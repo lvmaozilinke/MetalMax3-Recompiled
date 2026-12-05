@@ -233,6 +233,15 @@ src/                         源码
     │   ├── func_table.cs    函数地址表（2.0 MB）
     │   └── data.cs          数据段符号表
     └── ARM7/                37 个文件，1 723 个函数
+
+binary/                      ★ 预编译的 Windows 运行包（27 MB）
+├── README.md                使用说明：缺什么、怎么跑、会看到什么
+├── mm3.exe / mm3.dll        主程序（含 6 844 个重编译函数）
+├── LibRecomp.dll            CPU 状态 / 调度 / 执行桥
+├── NTRModern.dll            NDS 硬件模拟
+├── NDSRenderer.dll          Slang 着色器合成器
+├── Silk.NET.*.dll           Vulkan 绑定
+└── *.deps.json / *.runtimeconfig.json
 ```
 
 > **关于 `src/recompiled/`**
@@ -240,6 +249,23 @@ src/                         源码
 > 这是重编译的**真正产物**：每个 guest 函数被翻译成一个 C# 方法。
 > 它是纯文本、可 diff、可由 `tools/arm9.toml` 重新生成。
 > 之所以收录，是因为它本身就是本项目最有价值的输出之一。
+
+> **关于 `binary/`**
+>
+> 不想自己构建的话，可以直接用这份预编译包。**但它不含 ROM、DS 固件、
+> 官方 BIOS**——这三样是受版权保护的，需要你自己准备，放在 `binary/data/` 下：
+>
+> ```
+> binary/data/mm3.nds                    ← ROM（哈希见 §1）
+> binary/data/saves/mm3.ds.firmware      ← 真机固件 dump
+> binary/data/saves/[BIOS] ... .bin      ← 官方 BIOS
+> ```
+>
+> **没有这三样，程序启动即失败。** 详细说明见 [`binary/README.md`](binary/README.md)。
+>
+> 相对原构建输出（174 MB），已剔除：`data/`（全部是那三份受版权文件）、
+> `runtimes/{ios,tvos,osx,maccatalyst,iossimulator,tvossimulator}`（73 MB 跨平台原生库）、
+> `*.pdb` 调试符号、`obj/` 中间产物。
 >
 > 它**不包含** ROM 的原始数据段——`data.cs` 只有符号声明，函数体是逐指令翻译的代码。
 
