@@ -1,0 +1,21 @@
+[input]
+rom_file_path = "mm3.nds"
+symbols_file_path = "mm3_arm7.xmap"
+processor = "ARM7"
+output_func_path = "RecompiledFuncsARM7"
+returns_twice_funcs = ["FUN_037FCC18"]
+
+[patches]
+stubs = []
+ignored = [
+  "FUN_027F4D86",
+  "FUN_027EE338",
+  "FUN_037F8D24",
+  "FUN_027F49C4",
+  "FUN_027EFC94",
+  "FUN_03800E38",
+  "FUN_03800B4E",
+  "FUN_037FB004",
+  "FUN_027E610C",
+  "FUN_027E6070",
+]

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LibRecomp.Tests" />
+    <InternalsVisibleTo Include="Recompilation.Tests" />
+    <InternalsVisibleTo Include="gen_exec_test" />
+    <InternalsVisibleTo Include="mm3_explicit" />
+    <InternalsVisibleTo Include="mm3_bxyield" />
+    <InternalsVisibleTo Include="mm3_guesched" />
+    <InternalsVisibleTo Include="mm3_sched2" />
+    <InternalsVisibleTo Include="mm3_sched2_ldmpc" />
+    <InternalsVisibleTo Include="mm3_sched2_a1228" />
+    <InternalsVisibleTo Include="mm3_sched2_a1231" />
+    <InternalsVisibleTo Include="mm3_bxfix" />
+    <InternalsVisibleTo Include="full_compile_test" />
+    <InternalsVisibleTo Include="mm3_soundlab" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NTRModern\NTRModern.csproj" />
+  </ItemGroup>
+
+</Project>

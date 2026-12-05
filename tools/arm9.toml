@@ -1,0 +1,287 @@
+[input]
+rom_file_path = "mm3.nds"
+symbols_file_path = "mm3_arm9.xmap"
+processor = "ARM9"
+output_func_path = "RecompiledFuncs"
+
+[patches]
+stubs = []
+ignored = [
+  "FUN_01FF997C",
+  "FUN_01FF9B90",
+  "FUN_01FFB894",
+  "FUN_02000004",
+  "FUN_02000008",
+  "FUN_0200000C",
+  "FUN_02025218",
+  "FUN_0202B0BC",
+  "FUN_02030C80",
+  "FUN_02030D38",
+  "FUN_020313C8",
+  "FUN_02037634",
+  "FUN_020389F4",
+  "FUN_02038CC4",
+  "FUN_02038D40",
+  "FUN_0203A1C4",
+  "FUN_0203B81C",
+  "FUN_0203D120",
+  "FUN_0203D1BC",
+  "FUN_0203D500",
+  "FUN_0203E234",
+  "FUN_0203E628",
+  "FUN_0203E774",
+  "FUN_020405C0",
+  "FUN_020467F4",
+  "FUN_02049240",
+  "FUN_0204A370",
+  "FUN_0204AE10",
+  "FUN_0205ED48",
+  "FUN_0205F138",
+  "FUN_020631F0",
+  "FUN_02063234",
+  "FUN_02064DA0",
+  "FUN_02065B6C",
+  "FUN_020693D8",
+  "FUN_02069E74",
+  "FUN_0206A05C",
+  "FUN_0206A638",
+  "FUN_02073798",
+  "FUN_020737DC",
+  "FUN_0207388C",
+  "FUN_020739E0",
+  "FUN_020760B4",
+  "FUN_020761A4",
+  "FUN_02076A18",
+  "FUN_020772E4",
+  "FUN_0207B5E0",
+  "FUN_0207CDCC",
+  "FUN_0207D37C",
+  "FUN_0207E4C8",
+  "FUN_0207E534",
+  "FUN_020806CC",
+  "FUN_0208083C",
+  "FUN_02086B54",
+  "FUN_020871AC",
+  "FUN_02089B9C",
+  "FUN_0208F244",
+  "FUN_02091420",
+  "FUN_020926E4",
+  "FUN_020987A4",
+  "FUN_02098F24",
+  "FUN_0209C16C",
+  "FUN_0209EB0C",
+  "FUN_020A2BE8",
+  "FUN_020A2C70",
+  "FUN_020A3AB4",
+  "FUN_020AC5C0",
+  "FUN_020AC654",
+  "FUN_020ACB58",
+  "FUN_020B4C30",
+  "FUN_020B4DE8",
+  "FUN_020B6994",
+  "FUN_020B6E24",
+  "FUN_020BA2CC",
+  "FUN_020BCBF0",
+  "FUN_020BE540",
+  "FUN_020C0B34",
+  "FUN_020C2EF8",
+  "FUN_020C31B0",
+  "FUN_020CAE3C",
+  "FUN_020CB6B8",
+  "FUN_020CC6F0",
+  "FUN_020CC770",
+  "FUN_020CC800",
+  "FUN_020CC89C",
+  "FUN_020CF9D4",
+  "FUN_020D3A64",
+  "FUN_020D5A64",
+  "FUN_020D8658",
+  "FUN_020DAE74",
+  "FUN_020E6D4E",
+  "FUN_020EF9B0",
+  "FUN_020FA894",
+  "FUN_020FB190",
+  "FUN_020FB264",
+  "FUN_020FB298",
+  "FUN_020FB4F8",
+  "FUN_020FB528",
+  "FUN_020FB634",
+  "FUN_020FB7C8",
+  "FUN_020FB8BC",
+  "FUN_020FB9D0",
+  "FUN_020FC346",
+  "FUN_020FC8BE",
+  "FUN_020FCAA6",
+  "FUN_020FCC2A",
+  "FUN_020FCFFE",
+]
+
+[[patches.instruction]]
+func = "FUN_020D8B2C"
+address = 0x020D8BFA
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_02065CBC"
+address = 0x020662E0
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_02065CBC"
+address = 0x020662F8
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x02041600
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_020D8B2C"
+address = 0x020D8BBA
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_020D8B2C"
+address = 0x020D8BE8
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x02041602
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_020D8B2C"
+address = 0x020D8BEA
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x0204165C
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_020D8B2C"
+address = 0x020D8BA8
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x02041582
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_020D8B2C"
+address = 0x020D8B7E
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x02041580
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x020416B4
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_020D8B2C"
+address = 0x020D8B7C
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x0204165E
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x020416B6
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_020D8B2C"
+address = 0x020D8BAA
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x020416A4
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_020D8B2C"
+address = 0x020D8B6C
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x0204164C
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_020D8B2C"
+address = 0x020D8B6E
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x02041610
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x020416A6
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x0204164E
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_020D8B2C"
+address = 0x020D8BF8
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_02065CBC"
+address = 0x020662DE
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_020D8B2C"
+address = 0x020D8BB8
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x0204162A
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x02041612
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_0204153C"
+address = 0x02041628
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_02065CBC"
+address = 0x0206630A
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_02065CBC"
+address = 0x020662F6
+value = 0x000046C0
+
+[[patches.instruction]]
+func = "FUN_02065CBC"
+address = 0x0206630C
+value = 0x000046C0

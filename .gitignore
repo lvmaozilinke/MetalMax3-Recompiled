@@ -1,0 +1,68 @@
+# === ROM / 游戏资源：绝对不进仓库 ===
+*.nds
+*.srl
+*.gba
+*.ml1
+*.ml2
+*.ml3
+*.ml4
+*.ml5
+*.ml6
+*.sav
+*.dsv
+*.state
+*.firmware
+# 裸镜像（arm9.bin / arm7.bin / 各类 dump）——按内容排除，见下方白名单
+/api/*.bin
+/dumps/*.bin
+/roms/*.bin
+
+# === 构建产物 ===
+bin/
+obj/
+obj_*/
+[Bb]in/
+[Oo]bj/
+*.dll
+*.exe
+*.pdb
+*.cache
+*.user
+*.suo
+.vs/
+
+# === Ghidra ===
+*.gpr
+*.rep/
+*.lock
+*.lock~
+proj/
+
+# === Python ===
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+pylibs/
+
+# === 日志 / 截图 / 临时 ===
+*.log
+ring*.log
+shot*.png
+shot*.bin
+framemem*.bin
+log_*.txt
+/tmp/
+
+# === 编辑器 ===
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# === 大文件保护（单文件 > 50MB 的常见后缀）===
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
