@@ -31,6 +31,10 @@ obj_*/
 *.suo
 .vs/
 
+# 但 binary/ 是特意收录的预编译 Windows 运行包
+!/binary/*.dll
+!/binary/*.exe
+
 # === Ghidra ===
 *.gpr
 *.rep/
