@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>mm3_recompiled</AssemblyName>
+    <NoWarn>$(NoWarn);CS0162;CS0164;CS0219;CS8509;CS0168;CS0414</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\build\recompiled\ARM9\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\runtime\NTRModern\NTRModern.csproj" />
+    <ProjectReference Include="..\..\runtime\LibRecomp\LibRecomp.csproj" />
+  </ItemGroup>
+
+</Project>

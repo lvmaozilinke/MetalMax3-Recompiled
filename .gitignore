@@ -1,21 +1,18 @@
-# === ROM / 游戏资源：绝对不进仓库 ===
+# === ROM / 游戏资源 / 固件 / 存档：绝对不进仓库 ===
 *.nds
 *.srl
 *.gba
-*.ml1
-*.ml2
-*.ml3
-*.ml4
-*.ml5
-*.ml6
 *.sav
 *.dsv
 *.state
 *.firmware
-# 裸镜像（arm9.bin / arm7.bin / 各类 dump）——按内容排除，见下方白名单
-/api/*.bin
-/dumps/*.bin
-/roms/*.bin
+*.bin
+
+# === 本地生成的代码与分发目录（由 build.ps1 从用户自己的 ROM 本地生成）===
+build/
+dist/
+data/
+saves/
 
 # === 构建产物 ===
 bin/
@@ -30,10 +27,6 @@ obj_*/
 *.user
 *.suo
 .vs/
-
-# 但 binary/ 是特意收录的预编译 Windows 运行包
-!/binary/*.dll
-!/binary/*.exe
 
 # === Ghidra ===
 *.gpr
@@ -64,7 +57,7 @@ log_*.txt
 *.swp
 .DS_Store
 
-# === 大文件保护（单文件 > 50MB 的常见后缀）===
+# === 大文件压缩包 ===
 *.zip
 *.7z
 *.rar

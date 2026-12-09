@@ -1,0 +1,43 @@
+[input]
+rom_file_path = "mm3_for_recomp.nds"
+symbols_file_path = "mm3_arm9_with_ov.xmap"
+processor = "ARM9"
+output_func_path = "ARM9"
+returns_twice_funcs = ["FUN_020036F8"]
+
+[patches]
+stubs = []
+ignored = [
+  "FUN_01FF997C",
+  "FUN_01FF9B90",
+  "FUN_02000004",
+  "FUN_02000008",
+  "FUN_0200000C",
+  "FUN_02030C80",
+  "FUN_02030D38",
+  "FUN_020313C8",
+  "FUN_020E6D4E",
+  "FUN_020EF9B0",
+  "FUN_020FA894",
+  "FUN_020FB190",
+  "FUN_020FB264",
+  "FUN_020FB298",
+  "FUN_020FB4F8",
+  "FUN_020FB528",
+  "FUN_020FB634",
+  "FUN_020FB7C8",
+  "FUN_020FB8BC",
+  "FUN_020FB9D0",
+  "FUN_020FC346",
+  "FUN_020FC8BE",
+  "FUN_020FCAA6",
+  "FUN_020FCC2A",
+  "FUN_020FCFFE",
+  "OV0_FUN_02280990",
+  "OV0_FUN_02280F38",
+  "OV0_FUN_02281238",
+  "OV0_FUN_02281A48",
+  "OV0_FUN_02281F08",
+  "OV2_FUN_02280FE6",
+]
+

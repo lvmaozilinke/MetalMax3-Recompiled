@@ -1,0 +1,754 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using LibRecomp;
+using NDSRenderer;
+using NTRModern;
+using Silk.NET.Vulkan;
+
+namespace MetalMax3;
+
+internal static unsafe class Program
+{
+    private const string GameId = "mm3";
+    private const string RomSha1 = "7D3208918257332B6B3C20E0CEB5FC94644DADC6";
+    private const string Title = "Metal Max 3";
+
+    private static readonly int[] DefaultCaptureMilestones = [150, 390, 600, 860, 1000, 1150, 1400, 1650];
+
+    private static long s_frames;
+    private static uint s_lastDispA;
+    private static uint s_lastDispB;
+    private static uint s_lastBrightA;
+    private static uint s_lastBrightB;
+    private static int s_lastVramNz;
+    private static int s_lastPalNz;
+    private static int s_lastOamNz;
+
+    private static nint _hwnd;
+    private static nint _hinstance;
+    private static int _width = 512;
+    private static int _height = 768;
+    private static volatile bool _running = true;
+    private static bool _mouseDown;
+    private static FrameRenderer? _renderer;
+
+    private static int CountNonZero(ReadOnlySpan<byte> span)
+    {
+        int nz = 0;
+        for (int i = 0; i < span.Length; i++)
+        {
+            if (span[i] != 0) nz++;
+        }
+        return nz;
+    }
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        int seconds = 0;
+        bool hasSeconds = false;
+        bool forceWindow = false;
+        string? captureDir = null;
+
+        string? romOverride = null;
+
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--seconds" && i + 1 < args.Length && int.TryParse(args[i + 1], out int s))
+            {
+                seconds = s;
+                hasSeconds = true;
+                i++;
+            }
+            else if (args[i] == "--capture-dir" && i + 1 < args.Length)
+            {
+                captureDir = args[++i];
+            }
+            else if (args[i] == "--rom" && i + 1 < args.Length)
+            {
+                romOverride = args[++i];
+            }
+            else if (args[i] == "--window")
+            {
+                forceWindow = true;
+            }
+        }
+
+        bool headless = hasSeconds && !forceWindow;
+        if (!string.IsNullOrEmpty(captureDir))
+        {
+            Directory.CreateDirectory(captureDir);
+        }
+
+        string dataFolder = Path.Combine(AppContext.BaseDirectory, "data");
+        Directory.CreateDirectory(dataFolder);
+
+        Game.RegisterConfigPath(dataFolder);
+        Game.Register(new GameEntry(GameId, "METALMAX3", RomSha1, SaveType.EEPROM64K));
+
+        LibRecomp.ARM9.Recomp.RegisterSections(
+            RecompiledFuncs.ARM9.Funcs.Sections, RecompiledFuncs.ARM9.Funcs.OverlaySections);
+        LibRecomp.ARM7.Recomp.RegisterSections(
+            RecompiledFuncs.ARM7.Funcs.Sections, RecompiledFuncs.ARM7.Funcs.OverlaySections);
+
+        InstallCleanPatches();
+
+        if (!Game.IsROMValid(GameId))
+        {
+            string? romPath = FindRomPath(romOverride, dataFolder);
+            if (romPath is null)
+            {
+                Console.Error.WriteLine("No .nds ROM found. Place your Metal Max 3 ROM in the 'rom' or 'data' folder, or pass --rom <path>.");
+                return 1;
+            }
+            var err = Game.SelectROM(romPath, GameId);
+            if (err != ROMValidationError.Good)
+            {
+                Console.Error.WriteLine($"ROM error ({romPath}): {err}");
+                return 1;
+            }
+        }
+
+        if (headless)
+        {
+            if (!string.IsNullOrEmpty(captureDir))
+            {
+                _renderer = new FrameRenderer();
+            }
+        }
+        else
+        {
+            if (!CreateWindowClass() || !CreateGameWindow())
+            {
+                return 1;
+            }
+            _renderer = new FrameRenderer(["VK_KHR_surface", "VK_KHR_win32_surface"], CreateVulkanSurface);
+        }
+
+        var margins = new FrameMargins();
+        int engineBWordOffset = (VideoFrame.WordsPerLine - 4) / 2;
+        uint prevDispA = uint.MaxValue, prevDispB = uint.MaxValue, prevBrightA = uint.MaxValue, prevBrightB = uint.MaxValue;
+        int prevVramNz = -10000, prevPalNz = -10000;
+        Video.FrameFinished += frame =>
+        {
+            if (_renderer is not null)
+            {
+                _renderer.Submit(frame, ScreenSizing.Even, margins);
+            }
+            long n = Interlocked.Increment(ref s_frames);
+            s_lastDispA = frame.Lines[0];
+            s_lastDispB = frame.Lines[engineBWordOffset];
+            s_lastBrightA = frame.Lines[27] & 0xFFFFu;
+            s_lastBrightB = frame.Lines[engineBWordOffset + 27] & 0xFFFFu;
+            s_lastVramNz = CountNonZero(frame.VRAM);
+            s_lastPalNz = CountNonZero(frame.Palettes);
+            s_lastOamNz = CountNonZero(frame.OAM);
+            bool significant =
+                s_lastDispA != prevDispA || s_lastDispB != prevDispB ||
+                ((s_lastBrightA == 0) != (prevBrightA == 0)) ||
+                ((s_lastBrightB == 0) != (prevBrightB == 0)) ||
+                Math.Abs(s_lastVramNz - prevVramNz) >= 4096 ||
+                Math.Abs(s_lastPalNz - prevPalNz) >= 32;
+            if (n == 1 || (n % 30) == 0 || significant)
+            {
+                prevDispA = s_lastDispA;
+                prevDispB = s_lastDispB;
+                prevBrightA = s_lastBrightA;
+                prevBrightB = s_lastBrightB;
+                prevVramNz = s_lastVramNz;
+                prevPalNz = s_lastPalNz;
+                Console.Error.WriteLine(
+                    $"FRAME n={n} dispA=0x{s_lastDispA:X8} dispB=0x{s_lastDispB:X8} " +
+                    $"brightA=0x{s_lastBrightA:X4} brightB=0x{s_lastBrightB:X4} " +
+                    $"vramNZ={s_lastVramNz} palNZ={s_lastPalNz} oamNZ={s_lastOamNz}");
+            }
+        };
+
+        using var errorSignal = new ManualResetEventSlim(false);
+        Console.Error.WriteLine($"CLEAN HOST: starting (mode={(headless ? "headless" : "window")}, seconds={seconds})");
+        var settings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
+        bool started = Game.Start(GameId, Model.DS, settings, msg =>
+        {
+            Console.Error.WriteLine("GAME ERROR: " + msg);
+            errorSignal.Set();
+        });
+
+        if (!started)
+        {
+            Console.Error.WriteLine("CLEAN HOST: Game.Start returned false");
+            _renderer?.Dispose();
+            return 1;
+        }
+
+        int nextMilestoneIdx = 0;
+        var sw = Stopwatch.StartNew();
+        long nextTickMs = 2000;
+
+        if (headless)
+        {
+            long targetMs = seconds * 1000L;
+            while (sw.ElapsedMilliseconds < targetMs && !errorSignal.IsSet)
+            {
+                errorSignal.Wait(40);
+                long curFrame = Interlocked.Read(ref s_frames);
+
+                if (!string.IsNullOrEmpty(captureDir) &&
+                    nextMilestoneIdx < DefaultCaptureMilestones.Length &&
+                    curFrame >= DefaultCaptureMilestones[nextMilestoneIdx])
+                {
+                    CaptureAndSaveFrame(captureDir, curFrame);
+                    while (nextMilestoneIdx < DefaultCaptureMilestones.Length &&
+                           curFrame >= DefaultCaptureMilestones[nextMilestoneIdx])
+                    {
+                        nextMilestoneIdx++;
+                    }
+                }
+
+                if (sw.ElapsedMilliseconds >= nextTickMs)
+                {
+                    Console.Error.WriteLine(
+                        $"TICK t={sw.ElapsedMilliseconds / 1000}s frames={curFrame} " +
+                        $"arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7PC=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
+                    nextTickMs += 2000;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(captureDir) && Interlocked.Read(ref s_frames) > 0)
+            {
+                CaptureAndSaveFrame(captureDir, Interlocked.Read(ref s_frames), isFinal: true);
+            }
+        }
+        else
+        {
+            long targetMs = hasSeconds ? seconds * 1000L : long.MaxValue;
+            while (PumpMessages() && !errorSignal.IsSet && sw.ElapsedMilliseconds < targetMs)
+            {
+                _renderer?.Present(_width, _height);
+            }
+        }
+
+        Console.Error.WriteLine(
+            $"FINAL frames={Interlocked.Read(ref s_frames)} dispA=0x{s_lastDispA:X8} dispB=0x{s_lastDispB:X8} " +
+            $"brightA=0x{s_lastBrightA & 0xFFFF:X4} brightB=0x{s_lastBrightB & 0xFFFF:X4} " +
+            $"vramNZ={s_lastVramNz} palNZ={s_lastPalNz} oamNZ={s_lastOamNz} " +
+            $"arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7PC=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
+
+        if (!errorSignal.IsSet)
+        {
+            Game.Quit();
+        }
+        _renderer?.Dispose();
+        return errorSignal.IsSet ? 1 : 0;
+    }
+
+    private static void InstallCleanPatches()
+    {
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020036F8 =
+            ctx => LibRecomp.ARM9.Recomp.SaveContext(ctx, RecompiledFuncs.ARM9.Funcs.Original.FUN_020036F8);
+        RecompiledFuncs.ARM7.Funcs.Patches.FUN_037FCC18 =
+            ctx => LibRecomp.ARM7.Recomp.SaveContext(ctx, RecompiledFuncs.ARM7.Funcs.Original.FUN_037FCC18);
+
+        // ITCM __fill_mem (r0 = dst, r1 = byteVal, r2 = len)
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF997C = ctx =>
+        {
+            uint dst = ctx.R0;
+            byte val = (byte)(ctx.R1 & 0xFFu);
+            uint len = ctx.R2;
+            uint end = dst + len;
+            while (len > 0 && (dst & 3u) != 0)
+            {
+                NTRModern.ARM9.Memory.Write8(dst++, val);
+                len--;
+            }
+            if (len >= 4)
+            {
+                uint word = val * 0x01010101u;
+                while (len >= 4)
+                {
+                    NTRModern.ARM9.Memory.Write32(dst, word);
+                    dst += 4;
+                    len -= 4;
+                }
+            }
+            while (len > 0)
+            {
+                NTRModern.ARM9.Memory.Write8(dst++, val);
+                len--;
+            }
+            ctx.R0 = end;
+            ctx.R2 = 0;
+        };
+
+        // ITCM __copy_mem (r0 = src, r1 = dst, r2 = len) - NitroSDK argument order
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF9B90 = ctx =>
+        {
+            uint src = ctx.R0;
+            uint dst = ctx.R1;
+            uint len = ctx.R2;
+            uint srcEnd = src + len;
+            uint dstEnd = dst + len;
+            if (((src | dst) & 3u) == 0)
+            {
+                while (len >= 4)
+                {
+                    NTRModern.ARM9.Memory.Write32(dst, NTRModern.ARM9.Memory.Read32(src));
+                    src += 4;
+                    dst += 4;
+                    len -= 4;
+                }
+            }
+            while (len > 0)
+            {
+                NTRModern.ARM9.Memory.Write8(dst++, NTRModern.ARM9.Memory.Read8(src++));
+                len--;
+            }
+            ctx.R0 = srcEnd;
+            ctx.R1 = dstEnd;
+            ctx.R2 = 0;
+        };
+
+        // Dynamic ARM9 overlay loading on FS_StartOverlay (FUN_02007110)
+        static void DsProtectPass(RecompContext ctx)
+        {
+            uint callback = ctx.R0;
+            uint arg = ctx.R1;
+            if (callback != 0)
+            {
+                uint savedLr = ctx.R14;
+                ctx.R0 = arg;
+                LibRecomp.ARM9.Recomp.LookupFunc(callback)(ctx);
+                if (LibRecomp.ARM9.Recomp.IsUnwinding) return;
+                ctx.R14 = savedLr;
+            }
+            else
+            {
+                ctx.R0 = 0;
+            }
+        }
+
+        var origStartOverlay = RecompiledFuncs.ARM9.Funcs.Original.FUN_02007110;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02007110 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding)
+            {
+                uint ovId = NTRModern.ARM9.Memory.Read32(ctx.R0);
+                uint ram = NTRModern.ARM9.Memory.Read32(ctx.R0 + 4u);
+                uint size = NTRModern.ARM9.Memory.Read32(ctx.R0 + 8u);
+                Console.Error.WriteLine($"OVLOAD frame={Interlocked.Read(ref s_frames)} id={ovId} ram=0x{ram:X8} size=0x{size:X}");
+                LibRecomp.ARM9.Recomp.LoadOverlayById(ovId);
+                if (ovId == 0)
+                {
+                    foreach (uint addr in (uint[])[0x02280828u, 0x02280864u, 0x022808A0u, 0x022808DCu, 0x02280918u, 0x02280954u])
+                    {
+                        LibRecomp.ARM9.Recomp.RegisterOverlayFunc(addr, DsProtectPass);
+                    }
+                }
+            }
+            origStartOverlay(ctx);
+        };
+
+        // ov0 C++ static initializer wrappers (12B stubs: r0 = table, tail-jump to OV0_FUN_02280FD0)
+        RecompiledFuncs.ARM9.Funcs.Patches.OV0_FUN_02280990 = ctx =>
+        {
+            ctx.R0 = 0x0228099Cu;
+            RecompiledFuncs.ARM9.Funcs.OV0_FUN_02280FD0(ctx);
+        };
+        RecompiledFuncs.ARM9.Funcs.Patches.OV0_FUN_02280F38 = ctx =>
+        {
+            ctx.R0 = 0x02280F44u;
+            RecompiledFuncs.ARM9.Funcs.OV0_FUN_02280FD0(ctx);
+        };
+        RecompiledFuncs.ARM9.Funcs.Patches.OV0_FUN_02281238 = ctx =>
+        {
+            ctx.R0 = 0x02281244u;
+            RecompiledFuncs.ARM9.Funcs.OV0_FUN_02280FD0(ctx);
+        };
+        RecompiledFuncs.ARM9.Funcs.Patches.OV0_FUN_02281A48 = ctx =>
+        {
+            ctx.R0 = 0x02281A54u;
+            RecompiledFuncs.ARM9.Funcs.OV0_FUN_02280FD0(ctx);
+        };
+        RecompiledFuncs.ARM9.Funcs.Patches.OV0_FUN_02281F08 = ctx =>
+        {
+            ctx.R0 = 0x02281F14u;
+            RecompiledFuncs.ARM9.Funcs.OV0_FUN_02280FD0(ctx);
+        };
+    }
+
+    private static void CaptureAndSaveFrame(string captureDir, long frameNumber, bool isFinal = false)
+    {
+        if (_renderer is null) return;
+        _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+        var shot = _renderer.TakeScreenshot();
+        if (shot is null)
+        {
+            Console.Error.WriteLine($"SHOT frame={frameNumber} -> null");
+            return;
+        }
+
+        string name = isFinal ? $"frame_{frameNumber:D5}_final.png" : $"frame_{frameNumber:D5}.png";
+        string path = Path.Combine(captureDir, name);
+        WritePngRgba(path, shot.Width, shot.Height, shot.Pixels);
+
+        var uniq = new HashSet<uint>();
+        int nonBlackNonWhite = 0;
+        var words = MemoryMarshal.Cast<byte, uint>(shot.Pixels.AsSpan());
+        for (int i = 0; i < words.Length; i++)
+        {
+            uint px = words[i];
+            uniq.Add(px);
+            uint rgb = px & 0x00FFFFFFu;
+            if (rgb != 0u && rgb != 0x00FFFFFFu) nonBlackNonWhite++;
+        }
+
+        Console.Error.WriteLine(
+            $"SHOT {name} ({shot.Width}x{shot.Height}) uniqueColors={uniq.Count} nonBW={nonBlackNonWhite}/{words.Length}");
+    }
+
+    private static void WritePngRgba(string path, int width, int height, byte[] rgba)
+    {
+        using var fs = File.Create(path);
+        fs.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+
+        Span<byte> ihdr = stackalloc byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(ihdr[0..4], width);
+        BinaryPrimitives.WriteInt32BigEndian(ihdr[4..8], height);
+        ihdr[8] = 8; // bit depth
+        ihdr[9] = 6; // RGBA
+        ihdr[10] = 0;
+        ihdr[11] = 0;
+        ihdr[12] = 0;
+        WritePngChunk(fs, "IHDR"u8, ihdr);
+
+        using var idatMs = new MemoryStream();
+        using (var zlib = new ZLibStream(idatMs, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            int stride = width * 4;
+            Span<byte> zero = [0];
+            for (int y = 0; y < height; y++)
+            {
+                zlib.Write(zero);
+                zlib.Write(rgba, y * stride, stride);
+            }
+        }
+        WritePngChunk(fs, "IDAT"u8, idatMs.ToArray());
+        WritePngChunk(fs, "IEND"u8, []);
+    }
+
+    private static void WritePngChunk(Stream s, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
+    {
+        Span<byte> lenBuf = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(lenBuf, data.Length);
+        s.Write(lenBuf);
+        s.Write(type);
+        s.Write(data);
+        uint crc = Crc32(type, data);
+        Span<byte> crcBuf = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(crcBuf, crc);
+        s.Write(crcBuf);
+    }
+
+    private static uint Crc32(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
+    {
+        uint c = 0xFFFFFFFFu;
+        foreach (byte x in a)
+        {
+            c ^= x;
+            for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        }
+        foreach (byte x in b)
+        {
+            c ^= x;
+            for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        }
+        return c ^ 0xFFFFFFFFu;
+    }
+
+    // ---------------------------------------------------------------- Win32 Window & Input
+    private const int CS_HREDRAW = 0x0002;
+    private const int CS_VREDRAW = 0x0001;
+    private const uint WS_OVERLAPPEDWINDOW = 0x00CF0000;
+    private const int SW_SHOW = 5;
+    private const uint WM_DESTROY = 0x0002;
+    private const uint WM_SIZE = 0x0005;
+    private const uint WM_CLOSE = 0x0010;
+    private const uint WM_KEYDOWN = 0x0100;
+    private const uint WM_KEYUP = 0x0101;
+    private const uint WM_SYSKEYDOWN = 0x0104;
+    private const uint WM_SYSKEYUP = 0x0105;
+    private const uint WM_MOUSEMOVE = 0x0200;
+    private const uint WM_LBUTTONDOWN = 0x0201;
+    private const uint WM_LBUTTONUP = 0x0202;
+    private const int PM_REMOVE = 0x0001;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WNDCLASSEXW
+    {
+        public uint cbSize;
+        public uint style;
+        public nint lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public nint hInstance;
+        public nint hIcon;
+        public nint hCursor;
+        public nint hbrBackground;
+        public nint lpszMenuName;
+        public nint lpszClassName;
+        public nint hIconSm;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG
+    {
+        public nint hwnd;
+        public uint message;
+        public nint wParam;
+        public nint lParam;
+        public uint time;
+        public int ptX;
+        public int ptY;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int left, top, right, bottom;
+    }
+
+    private delegate nint WndProc(nint hwnd, uint message, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern ushort RegisterClassExW(ref WNDCLASSEXW descriptor);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint CreateWindowExW(uint exStyle, string className, string windowName,
+        uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint param);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint hwnd, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool UpdateWindow(nint hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern nint DefWindowProcW(nint hwnd, uint message, nint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool PeekMessageW(out MSG message, nint hwnd, uint min, uint max, uint remove);
+
+    [DllImport("user32.dll")]
+    private static extern bool TranslateMessage(ref MSG message);
+
+    [DllImport("user32.dll")]
+    private static extern nint DispatchMessageW(ref MSG message);
+
+    [DllImport("user32.dll")]
+    private static extern void PostQuitMessage(int code);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(nint hwnd, out RECT rect);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint GetModuleHandleW(string? name);
+
+    private static WndProc? _wndProc;
+    private const string ClassName = "MM3CleanHost";
+
+    private static bool CreateWindowClass()
+    {
+        _hinstance = GetModuleHandleW(null);
+        _wndProc = WindowProc;
+        var descriptor = new WNDCLASSEXW
+        {
+            cbSize = (uint)Marshal.SizeOf<WNDCLASSEXW>(),
+            style = CS_HREDRAW | CS_VREDRAW,
+            lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProc),
+            hInstance = _hinstance,
+            lpszClassName = Marshal.StringToHGlobalUni(ClassName),
+        };
+        return RegisterClassExW(ref descriptor) != 0;
+    }
+
+    private static bool CreateGameWindow()
+    {
+        _hwnd = CreateWindowExW(0, ClassName, Title, WS_OVERLAPPEDWINDOW,
+            60, 40, _width, _height, 0, 0, _hinstance, 0);
+        if (_hwnd == 0)
+        {
+            Console.Error.WriteLine("CreateWindowExW failed: " + Marshal.GetLastWin32Error());
+            return false;
+        }
+        ShowWindow(_hwnd, SW_SHOW);
+        UpdateWindow(_hwnd);
+        return true;
+    }
+
+    private static nint WindowProc(nint hwnd, uint message, nint wParam, nint lParam)
+    {
+        switch (message)
+        {
+            case WM_SIZE:
+                if (GetClientRect(hwnd, out var rect))
+                {
+                    _width = Math.Max(1, rect.right - rect.left);
+                    _height = Math.Max(1, rect.bottom - rect.top);
+                }
+                return 0;
+
+            case WM_KEYDOWN:
+            case WM_SYSKEYDOWN:
+                Press((int)wParam, true);
+                return 0;
+
+            case WM_KEYUP:
+            case WM_SYSKEYUP:
+                Press((int)wParam, false);
+                return 0;
+
+            case WM_LBUTTONDOWN:
+                _mouseDown = true;
+                UpdateTouch(lParam);
+                return 0;
+
+            case WM_MOUSEMOVE:
+                if (_mouseDown) UpdateTouch(lParam);
+                return 0;
+
+            case WM_LBUTTONUP:
+                _mouseDown = false;
+                TouchScreen.Release();
+                return 0;
+
+            case WM_CLOSE:
+                _running = false;
+                return 0;
+
+            case WM_DESTROY:
+                PostQuitMessage(0);
+                _running = false;
+                return 0;
+        }
+
+        return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+
+    private static void UpdateTouch(nint lParam)
+    {
+        if (_renderer is null) return;
+        short mx = unchecked((short)(lParam.ToInt64() & 0xFFFF));
+        short my = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
+        if (_renderer.TryFindPixel(mx, my, _width, _height, out int px, out int py) &&
+            py >= Video.VisibleLines && py < 2 * Video.VisibleLines)
+        {
+            TouchScreen.Touch(px, py - Video.VisibleLines);
+        }
+        else
+        {
+            TouchScreen.Release();
+        }
+    }
+
+    private static void Press(int virtualKey, bool down)
+    {
+        var button = virtualKey switch
+        {
+            0x5A => Buttons.A,        // Z
+            0x58 => Buttons.B,        // X
+            0x43 => Buttons.Y,        // C
+            0x56 => Buttons.X,        // V
+            0x0D => Buttons.Start,    // Enter
+            0x08 => Buttons.Select,   // Backspace
+            0x26 => Buttons.Up,
+            0x28 => Buttons.Down,
+            0x25 => Buttons.Left,
+            0x27 => Buttons.Right,
+            0x41 => Buttons.L,        // A
+            0x53 => Buttons.R,        // S
+            _ => Buttons.None,
+        };
+        if (button == Buttons.None) return;
+        var pressed = Keypad.Pressed;
+        Keypad.Pressed = down ? pressed | button : pressed & ~button;
+    }
+
+    private static bool PumpMessages()
+    {
+        while (PeekMessageW(out var message, 0, 0, 0, PM_REMOVE))
+        {
+            if (message.message == 0x0012) return false;
+            TranslateMessage(ref message);
+            DispatchMessageW(ref message);
+        }
+        return _running;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Win32SurfaceCreateInfo
+    {
+        public uint SType;
+        public nint PNext;
+        public uint Flags;
+        public nint Hinstance;
+        public nint Hwnd;
+    }
+
+    private const uint Win32SurfaceCreateInfoKhr = 1000009000;
+
+    private static string? FindRomPath(string? romOverride, string dataFolder)
+    {
+        if (!string.IsNullOrWhiteSpace(romOverride) && File.Exists(romOverride))
+        {
+            return Path.GetFullPath(romOverride);
+        }
+
+        string[] searchDirs =
+        [
+            dataFolder,
+            Path.Combine(AppContext.BaseDirectory, "rom"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "rom")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "rom")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "rom")),
+        ];
+
+        foreach (string dir in searchDirs)
+        {
+            if (!Directory.Exists(dir)) continue;
+            foreach (string file in Directory.EnumerateFiles(dir, "*.nds"))
+            {
+                if (!file.EndsWith("_for_recomp.nds", StringComparison.OrdinalIgnoreCase))
+                {
+                    return file;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static ulong CreateVulkanSurface(nint instance)
+    {
+        var vk = Vk.GetApi();
+        nint pointer = vk.GetInstanceProcAddr(new Instance(instance), "vkCreateWin32SurfaceKHR");
+        if (pointer == 0)
+        {
+            throw new InvalidOperationException("the Vulkan instance has no vkCreateWin32SurfaceKHR");
+        }
+
+        var create = (delegate* unmanaged<nint, Win32SurfaceCreateInfo*, nint, ulong*, int>)pointer;
+        var info = new Win32SurfaceCreateInfo
+        {
+            SType = Win32SurfaceCreateInfoKhr,
+            Hinstance = _hinstance,
+            Hwnd = _hwnd,
+        };
+        ulong surface = 0;
+        int result = create(instance, &info, 0, &surface);
+        if (result != 0)
+        {
+            throw new InvalidOperationException($"vkCreateWin32SurfaceKHR failed with {result}");
+        }
+        return surface;
+    }
+}

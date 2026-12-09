@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>mm3</AssemblyName>
+    <RootNamespace>MetalMax3</RootNamespace>
+    <NoWarn>$(NoWarn);CS0162;CS0164;CS0219;CS8509;CS0168;CS0414</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\recompiled_lib\mm3_recompiled.csproj" />
+    <ProjectReference Include="..\recompiled_lib_arm7\mm3_recompiled_arm7.csproj" />
+    <ProjectReference Include="..\..\runtime\NTRModern\NTRModern.csproj" />
+    <ProjectReference Include="..\..\runtime\LibRecomp\LibRecomp.csproj" />
+    <ProjectReference Include="..\..\runtime\NDSRenderer\NDSRenderer.csproj" />
+  </ItemGroup>
+
+</Project>
