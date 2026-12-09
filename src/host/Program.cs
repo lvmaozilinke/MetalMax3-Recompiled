@@ -33,6 +33,7 @@ internal static unsafe class Program
     private static volatile bool _running = true;
     private static bool _mouseDown;
     private static FrameRenderer? _renderer;
+    private static WinMmAudioOut? _audioOut;
 
     private static int CountNonZero(ReadOnlySpan<byte> span)
     {
@@ -125,6 +126,8 @@ internal static unsafe class Program
                 return 1;
             }
             _renderer = new FrameRenderer(["VK_KHR_surface", "VK_KHR_win32_surface"], CreateVulkanSurface);
+            _audioOut = new WinMmAudioOut(Sound.SampleRate);
+            Sound.SamplesReady += OnSamplesReady;
         }
 
         var margins = new FrameMargins();
@@ -239,6 +242,8 @@ internal static unsafe class Program
         {
             Game.Quit();
         }
+        Sound.SamplesReady -= OnSamplesReady;
+        _audioOut?.Dispose();
         _renderer?.Dispose();
         return errorSignal.IsSet ? 1 : 0;
     }
@@ -473,6 +478,7 @@ internal static unsafe class Program
     private const int SW_SHOW = 5;
     private const uint WM_DESTROY = 0x0002;
     private const uint WM_SIZE = 0x0005;
+    private const uint WM_KILLFOCUS = 0x0008;
     private const uint WM_CLOSE = 0x0010;
     private const uint WM_KEYDOWN = 0x0100;
     private const uint WM_KEYUP = 0x0101;
@@ -554,6 +560,15 @@ internal static unsafe class Program
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern nint GetModuleHandleW(string? name);
 
+    [DllImport("imm32.dll")]
+    private static extern nint ImmAssociateContext(nint hwnd, nint himc);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
     private static WndProc? _wndProc;
     private const string ClassName = "MM3CleanHost";
 
@@ -583,6 +598,7 @@ internal static unsafe class Program
         }
         ShowWindow(_hwnd, SW_SHOW);
         UpdateWindow(_hwnd);
+        ImmAssociateContext(_hwnd, 0);
         return true;
     }
 
@@ -620,6 +636,10 @@ internal static unsafe class Program
             case WM_LBUTTONUP:
                 _mouseDown = false;
                 TouchScreen.Release();
+                return 0;
+
+            case WM_KILLFOCUS:
+                Keypad.Pressed = Buttons.None;
                 return 0;
 
             case WM_CLOSE:
@@ -682,7 +702,173 @@ internal static unsafe class Program
             TranslateMessage(ref message);
             DispatchMessageW(ref message);
         }
+        PollKeyboard();
         return _running;
+    }
+
+    private static void PollKeyboard()
+    {
+        if (_hwnd == 0 || GetForegroundWindow() != _hwnd)
+        {
+            return;
+        }
+
+        Buttons state = Buttons.None;
+        if ((GetAsyncKeyState(0x5A) & 0x8000) != 0) state |= Buttons.A;       // Z
+        if ((GetAsyncKeyState(0x58) & 0x8000) != 0) state |= Buttons.B;       // X
+        if ((GetAsyncKeyState(0x43) & 0x8000) != 0) state |= Buttons.Y;       // C
+        if ((GetAsyncKeyState(0x56) & 0x8000) != 0) state |= Buttons.X;       // V
+        if ((GetAsyncKeyState(0x0D) & 0x8000) != 0) state |= Buttons.Start;   // Enter
+        if ((GetAsyncKeyState(0x08) & 0x8000) != 0) state |= Buttons.Select;  // Backspace
+        if ((GetAsyncKeyState(0x26) & 0x8000) != 0) state |= Buttons.Up;
+        if ((GetAsyncKeyState(0x28) & 0x8000) != 0) state |= Buttons.Down;
+        if ((GetAsyncKeyState(0x25) & 0x8000) != 0) state |= Buttons.Left;
+        if ((GetAsyncKeyState(0x27) & 0x8000) != 0) state |= Buttons.Right;
+        if ((GetAsyncKeyState(0x41) & 0x8000) != 0) state |= Buttons.L;       // A
+        if ((GetAsyncKeyState(0x53) & 0x8000) != 0) state |= Buttons.R;       // S
+        Keypad.Pressed = state;
+    }
+
+    private static void OnSamplesReady(ReadOnlySpan<short> samples, int sampleRate)
+    {
+        _audioOut?.Write(samples);
+    }
+
+    private sealed class WinMmAudioOut : IDisposable
+    {
+        private const int BufferCount = 12;
+        private const int BufferSamples = 512 * 2; // 512 stereo frames
+        private const ushort WaveFormatPcm = 1;
+        private const uint WhdrDone = 0x00000001;
+        private const uint WhdrPrepared = 0x00000002;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WAVEFORMATEX
+        {
+            public ushort wFormatTag;
+            public ushort nChannels;
+            public uint nSamplesPerSec;
+            public uint nAvgBytesPerSec;
+            public ushort nBlockAlign;
+            public ushort wBitsPerSample;
+            public ushort cbSize;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WAVEHDR
+        {
+            public nint lpData;
+            public uint dwBufferLength;
+            public uint dwBytesRecorded;
+            public nint dwUser;
+            public uint dwFlags;
+            public uint dwLoops;
+            public nint lpNext;
+            public nint reserved;
+        }
+
+        [DllImport("winmm.dll")]
+        private static extern int waveOutOpen(out nint phwo, uint uDeviceID, ref WAVEFORMATEX pwfx,
+            nint dwCallback, nint dwInstance, uint fdwOpen);
+
+        [DllImport("winmm.dll")]
+        private static extern int waveOutPrepareHeader(nint hwo, WAVEHDR* pwh, uint cbwh);
+
+        [DllImport("winmm.dll")]
+        private static extern int waveOutUnprepareHeader(nint hwo, WAVEHDR* pwh, uint cbwh);
+
+        [DllImport("winmm.dll")]
+        private static extern int waveOutWrite(nint hwo, WAVEHDR* pwh, uint cbwh);
+
+        [DllImport("winmm.dll")]
+        private static extern int waveOutReset(nint hwo);
+
+        [DllImport("winmm.dll")]
+        private static extern int waveOutClose(nint hwo);
+
+        private readonly nint _hwo;
+        private readonly WAVEHDR* _headers;
+        private readonly short* _pcm;
+        private readonly object _gate = new();
+        private int _next;
+        private bool _disposed;
+
+        public WinMmAudioOut(int sampleRate)
+        {
+            var fmt = new WAVEFORMATEX
+            {
+                wFormatTag = WaveFormatPcm,
+                nChannels = 2,
+                nSamplesPerSec = (uint)sampleRate,
+                wBitsPerSample = 16,
+                nBlockAlign = 4,
+                nAvgBytesPerSec = (uint)(sampleRate * 4),
+                cbSize = 0,
+            };
+
+            if (waveOutOpen(out _hwo, 0xFFFFFFFFu, ref fmt, 0, 0, 0) != 0)
+            {
+                _hwo = 0;
+                return;
+            }
+
+            _headers = (WAVEHDR*)NativeMemory.AllocZeroed(BufferCount, (nuint)sizeof(WAVEHDR));
+            _pcm = (short*)NativeMemory.AllocZeroed(BufferCount * BufferSamples, sizeof(short));
+            uint byteLen = BufferSamples * sizeof(short);
+            for (int i = 0; i < BufferCount; i++)
+            {
+                _headers[i].lpData = (nint)(_pcm + i * BufferSamples);
+                _headers[i].dwBufferLength = byteLen;
+                if (waveOutPrepareHeader(_hwo, &_headers[i], (uint)sizeof(WAVEHDR)) == 0)
+                {
+                    _headers[i].dwFlags |= WhdrDone;
+                }
+            }
+        }
+
+        public void Write(ReadOnlySpan<short> samples)
+        {
+            if (_hwo == 0 || _disposed) return;
+            int count = Math.Min(samples.Length, BufferSamples);
+            lock (_gate)
+            {
+                if (_disposed) return;
+                for (int attempt = 0; attempt < BufferCount; attempt++)
+                {
+                    int idx = (_next + attempt) % BufferCount;
+                    WAVEHDR* hdr = &_headers[idx];
+                    if ((hdr->dwFlags & WhdrDone) != 0 || (hdr->dwFlags & WhdrPrepared) != 0 && hdr->dwUser == 0)
+                    {
+                        hdr->dwUser = 1;
+                        samples[..count].CopyTo(new Span<short>(_pcm + idx * BufferSamples, BufferSamples));
+                        hdr->dwBufferLength = (uint)(count * sizeof(short));
+                        waveOutWrite(_hwo, hdr, (uint)sizeof(WAVEHDR));
+                        _next = (idx + 1) % BufferCount;
+                        return;
+                    }
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                if (_hwo != 0)
+                {
+                    waveOutReset(_hwo);
+                    for (int i = 0; i < BufferCount; i++)
+                    {
+                        waveOutUnprepareHeader(_hwo, &_headers[i], (uint)sizeof(WAVEHDR));
+                    }
+                    waveOutClose(_hwo);
+                }
+                if (_headers != null) NativeMemory.Free(_headers);
+                if (_pcm != null) NativeMemory.Free(_pcm);
+            }
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
