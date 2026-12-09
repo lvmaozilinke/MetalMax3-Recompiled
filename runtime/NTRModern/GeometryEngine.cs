@@ -119,6 +119,8 @@ internal static partial class GeometryEngine
 
     private static bool IsBusy => _isExecuting || PIPE.Count != 0 || FIFO.Count != 0;
 
+    public static bool IsFIFOLessThanHalfFull => FIFO.Count < FIFOSize / 2;
+
     public static uint Read(uint word)
     {
         Run(Now);
@@ -336,6 +338,11 @@ internal static partial class GeometryEngine
             {
                 PIPE.Enqueue(FIFO.Dequeue());
             }
+        }
+
+        if (IsFIFOLessThanHalfFull)
+        {
+            ARM9.IO.DMA.OnGeometryFIFOLessThanHalfFull();
         }
 
         return entry;

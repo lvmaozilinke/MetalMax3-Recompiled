@@ -31,6 +31,7 @@ internal sealed class DMA
         VBlank,
         HBlank,
         Card,
+        GeometryFIFO,
     }
 
     public uint Read(uint word)
@@ -77,6 +78,8 @@ internal sealed class DMA
 
     public void OnCardWordReady() => Run(Timing.Card);
 
+    public void OnGeometryFIFOLessThanHalfFull() => Run(Timing.GeometryFIFO);
+
     private void Run(Timing timing)
     {
         foreach (var channel in _channels)
@@ -90,7 +93,11 @@ internal sealed class DMA
 
     private void Start(Channel channel)
     {
-        if (channel.Index >= _transferring)
+        if (channel.Index == _transferring)
+        {
+            return;
+        }
+        if (channel.Index > _transferring)
         {
             channel.IsRequested = true;
             return;
@@ -169,7 +176,7 @@ internal sealed class DMA
             _destination = DestinationRegister;
             ReloadCount();
 
-            if (IsWaitingFor(Timing.Immediate))
+            if (IsWaitingFor(Timing.Immediate) || (IsWaitingFor(Timing.GeometryFIFO) && GeometryEngine.IsFIFOLessThanHalfFull))
             {
                 dma.Start(this);
             }
@@ -181,22 +188,34 @@ internal sealed class DMA
             uint sourceStep = Step((int)(Control >> 23) & 3, unit);
             uint destinationStep = Step((int)(Control >> 21) & 3, unit);
             bool isSequential = _source >> 24 != 0x02 || _destination >> 24 != 0x02;
+            bool isGxFifo = IsWaitingFor(Timing.GeometryFIFO);
 
             ref long cycles = ref SystemClock.CyclesOf(dma._processor);
-            for (uint count = _count; count > 0; count--)
+            while (_count > 0)
             {
-                if (!IsUndefined(_source) || !IsUndefined(_destination))
+                if (isGxFifo && !GeometryEngine.IsFIFOLessThanHalfFull)
                 {
-                    Copy(unit);
+                    return;
                 }
 
-                if (isSequential && count != _count)
+                uint burst = isGxFifo ? Math.Min(_count, 112u) : _count;
+                for (uint i = 0; i < burst; i++)
                 {
-                    cycles -= SequentialSaving(_source) + SequentialSaving(_destination);
+                    if (!IsUndefined(_source) || !IsUndefined(_destination))
+                    {
+                        Copy(unit);
+                    }
+
+                    if (isSequential && i != 0)
+                    {
+                        cycles -= SequentialSaving(_source) + SequentialSaving(_destination);
+                    }
+
+                    _source += sourceStep;
+                    _destination += destinationStep;
                 }
 
-                _source += sourceStep;
-                _destination += destinationStep;
+                _count -= burst;
             }
 
             Finish();
@@ -285,6 +304,7 @@ internal sealed class DMA
             (_, Timing.VBlank) => 1,
             (true, Timing.HBlank) => 2,
             (true, Timing.Card) => 5,
+            (true, Timing.GeometryFIFO) => 7,
             (false, Timing.Card) => 2,
             _ => null,
         };

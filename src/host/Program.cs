@@ -51,6 +51,7 @@ internal static unsafe class Program
         int seconds = 0;
         bool hasSeconds = false;
         bool forceWindow = false;
+        bool autoNewGame = false;
         string? captureDir = null;
 
         string? romOverride = null;
@@ -74,6 +75,10 @@ internal static unsafe class Program
             else if (args[i] == "--window")
             {
                 forceWindow = true;
+            }
+            else if (args[i] == "--auto-newgame")
+            {
+                autoNewGame = true;
             }
         }
 
@@ -141,6 +146,21 @@ internal static unsafe class Program
                 _renderer.Submit(frame, ScreenSizing.Even, margins);
             }
             long n = Interlocked.Increment(ref s_frames);
+            if (autoNewGame && n >= 1060)
+            {
+                long phase = (n - 1060) % 40;
+                if (phase == 0)
+                {
+                    long step = (n - 1060) / 40;
+                    Buttons btn = (step % 4 == 2) ? Buttons.Start : Buttons.A;
+                    Keypad.Pressed = btn;
+                    Console.Error.WriteLine($"AUTOPRESS frame={n} down={btn}");
+                }
+                else if (phase == 5)
+                {
+                    Keypad.Pressed = Buttons.None;
+                }
+            }
             s_lastDispA = frame.Lines[0];
             s_lastDispB = frame.Lines[engineBWordOffset];
             s_lastBrightA = frame.Lines[27] & 0xFFFFu;
@@ -379,6 +399,223 @@ internal static unsafe class Program
         {
             ctx.R0 = 0x02281F14u;
             RecompiledFuncs.ARM9.Funcs.OV0_FUN_02280FD0(ctx);
+        };
+
+        // Script/event record size calculator (halfword jump table at 0x02030C98..0x02030CE4)
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02030C80 = ctx =>
+        {
+            uint r2 = NTRModern.ARM9.Memory.Read32(ctx.R0 + 0x10u);
+            uint r0 = 0x14u;
+            uint tag = (r2 << 1) >> 29;
+            if (tag <= 6u)
+            {
+                uint low20 = (r2 << 12) >> 12;
+                r0 = tag switch
+                {
+                    0u or 1u or 2u => r0,
+                    3u => low20 * r0 + r0,
+                    4u => low20 * 0xCu + r0,
+                    5u => r0 + 0xCu,
+                    6u => r0 + 0x20u,
+                    _ => r0,
+                };
+            }
+            ctx.R0 = r0;
+        };
+
+        // 2D AABB bounding-box calculator (halfword jump table at 0x020313EC..0x020315C0)
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020313C8 = ctx =>
+        {
+            uint shape = ctx.R0;
+            uint outRect = ctx.R1;
+            uint r3 = NTRModern.ARM9.Memory.Read32(shape + 0x10u);
+            uint tag = (r3 << 1) >> 29;
+            switch (tag)
+            {
+                case 2u:
+                {
+                    uint x = NTRModern.ARM9.Memory.Read32(shape + 4u);
+                    uint ext = (r3 << 12) >> 12;
+                    uint z = NTRModern.ARM9.Memory.Read32(shape + 0xCu);
+                    NTRModern.ARM9.Memory.Write32(outRect, x - ext);
+                    NTRModern.ARM9.Memory.Write32(outRect + 4u, x + ext);
+                    NTRModern.ARM9.Memory.Write32(outRect + 8u, z - ext);
+                    NTRModern.ARM9.Memory.Write32(outRect + 0xCu, z + ext);
+                    ctx.R0 = 1u;
+                    return;
+                }
+                case 3u:
+                {
+                    uint p = shape + 0x14u;
+                    uint cx = NTRModern.ARM9.Memory.Read32(p);
+                    uint dx = NTRModern.ARM9.Memory.Read32(p + 0xCu);
+                    uint cz = NTRModern.ARM9.Memory.Read32(p + 8u);
+                    uint dz = NTRModern.ARM9.Memory.Read32(p + 0x10u);
+                    NTRModern.ARM9.Memory.Write32(outRect, cx - dx);
+                    NTRModern.ARM9.Memory.Write32(outRect + 4u, cx + dx);
+                    NTRModern.ARM9.Memory.Write32(outRect + 8u, cz - dz);
+                    NTRModern.ARM9.Memory.Write32(outRect + 0xCu, cz + dz);
+                    uint count = (NTRModern.ARM9.Memory.Read32(shape + 0x10u) << 12) >> 12;
+                    for (uint idx = 1u; idx < count; idx++)
+                    {
+                        p += 0x14u;
+                        cx = NTRModern.ARM9.Memory.Read32(p);
+                        dx = NTRModern.ARM9.Memory.Read32(p + 0xCu);
+                        cz = NTRModern.ARM9.Memory.Read32(p + 8u);
+                        dz = NTRModern.ARM9.Memory.Read32(p + 0x10u);
+                        int minX = (int)NTRModern.ARM9.Memory.Read32(outRect);
+                        int candMinX = (int)(cx - dx);
+                        if (minX >= candMinX) minX = candMinX;
+                        NTRModern.ARM9.Memory.Write32(outRect, (uint)minX);
+
+                        int maxX = (int)NTRModern.ARM9.Memory.Read32(outRect + 4u);
+                        int candMaxX = (int)(cx + dx);
+                        if (maxX <= candMaxX) maxX = candMaxX;
+                        NTRModern.ARM9.Memory.Write32(outRect + 4u, (uint)maxX);
+
+                        int minZ = (int)NTRModern.ARM9.Memory.Read32(outRect + 8u);
+                        int candMinZ = (int)(cz - dz);
+                        if (minZ >= candMinZ) minZ = candMinZ;
+                        NTRModern.ARM9.Memory.Write32(outRect + 8u, (uint)minZ);
+
+                        int maxZ = (int)NTRModern.ARM9.Memory.Read32(outRect + 0xCu);
+                        int candMaxZ = (int)(cz + dz);
+                        if (maxZ <= candMaxZ) maxZ = candMaxZ;
+                        NTRModern.ARM9.Memory.Write32(outRect + 0xCu, (uint)maxZ);
+                    }
+                    ctx.R0 = 1u;
+                    return;
+                }
+                case 5u:
+                {
+                    int ip = (int)NTRModern.ARM9.Memory.Read32(shape + 0x18u);
+                    uint x = NTRModern.ARM9.Memory.Read32(shape + 4u);
+                    uint ext = NTRModern.ARM9.Memory.Read32(shape + 0x14u);
+                    uint z = NTRModern.ARM9.Memory.Read32(shape + 0xCu);
+                    uint dz = ext;
+                    if (ip != 0)
+                    {
+                        int g = (int)NTRModern.ARM9.Memory.Read32(0x020FB0A0u);
+                        dz = g <= ip ? (uint)ip : (uint)g;
+                    }
+                    NTRModern.ARM9.Memory.Write32(outRect, x - ext);
+                    NTRModern.ARM9.Memory.Write32(outRect + 4u, x + ext);
+                    NTRModern.ARM9.Memory.Write32(outRect + 8u, z - dz);
+                    NTRModern.ARM9.Memory.Write32(outRect + 0xCu, z + dz);
+                    ctx.R0 = 1u;
+                    return;
+                }
+                case 6u:
+                {
+                    uint cx = NTRModern.ARM9.Memory.Read32(shape + 4u) + NTRModern.ARM9.Memory.Read32(shape + 0x14u);
+                    uint cz = NTRModern.ARM9.Memory.Read32(shape + 0xCu) + NTRModern.ARM9.Memory.Read32(shape + 0x1Cu);
+                    uint dx = NTRModern.ARM9.Memory.Read32(shape + 0x20u);
+                    uint dz = NTRModern.ARM9.Memory.Read32(shape + 0x28u);
+                    NTRModern.ARM9.Memory.Write32(outRect, cx - dx);
+                    NTRModern.ARM9.Memory.Write32(outRect + 4u, cx + dx);
+                    NTRModern.ARM9.Memory.Write32(outRect + 8u, cz - dz);
+                    NTRModern.ARM9.Memory.Write32(outRect + 0xCu, cz + dz);
+                    ctx.R0 = 1u;
+                    return;
+                }
+                default:
+                    ctx.R0 = 0u;
+                    return;
+            }
+        };
+
+        // 3D point-in-shape collision test (halfword jump table at 0x02030D64..0x0203105C)
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02030D38 = ctx =>
+        {
+            uint shape = ctx.R0;
+            uint pos = ctx.R1;
+            uint heightPtr = ctx.R2;
+            uint r4 = NTRModern.ARM9.Memory.Read32(shape + 0x10u);
+            uint tag = (r4 << 1) >> 29;
+            switch (tag)
+            {
+                case 2u:
+                {
+                    int py = (int)NTRModern.ARM9.Memory.Read32(pos + 4u);
+                    int sy = (int)NTRModern.ARM9.Memory.Read32(shape + 8u);
+                    int h = (int)NTRModern.ARM9.Memory.Read32(heightPtr);
+                    int dy = py - sy;
+                    if (dy < 0) dy = -dy;
+                    if (dy >= h) { ctx.R0 = 0u; return; }
+
+                    int rad = (int)((r4 << 12) >> 12);
+                    long dz = (int)NTRModern.ARM9.Memory.Read32(pos + 8u) - (int)NTRModern.ARM9.Memory.Read32(shape + 0xCu);
+                    long dx = (int)NTRModern.ARM9.Memory.Read32(pos) - (int)NTRModern.ARM9.Memory.Read32(shape + 4u);
+                    int distSq = (int)(((dx * dx + 0x800L) >> 12) + ((dz * dz + 0x800L) >> 12));
+                    int radSq = (int)(((long)rad * rad + 0x800L) >> 12);
+                    ctx.R0 = distSq < radSq ? 1u : 0u;
+                    return;
+                }
+                case 3u:
+                {
+                    uint count = (r4 << 12) >> 12;
+                    int h = (int)NTRModern.ARM9.Memory.Read32(heightPtr);
+                    int px = (int)NTRModern.ARM9.Memory.Read32(pos);
+                    int py = (int)NTRModern.ARM9.Memory.Read32(pos + 4u);
+                    int pz = (int)NTRModern.ARM9.Memory.Read32(pos + 8u);
+                    uint p = shape + 0x14u;
+                    for (uint i = 0; i < count; i++, p += 0x14u)
+                    {
+                        int dy = py - (int)NTRModern.ARM9.Memory.Read32(p + 4u);
+                        if (dy < 0) dy = -dy;
+                        if (dy >= h) continue;
+                        int dx = px - (int)NTRModern.ARM9.Memory.Read32(p);
+                        if (dx < 0) dx = -dx;
+                        if (dx >= (int)NTRModern.ARM9.Memory.Read32(p + 0xCu)) continue;
+                        int dz = pz - (int)NTRModern.ARM9.Memory.Read32(p + 8u);
+                        if (dz < 0) dz = -dz;
+                        if (dz < (int)NTRModern.ARM9.Memory.Read32(p + 0x10u)) { ctx.R0 = 1u; return; }
+                    }
+                    ctx.R0 = 0u;
+                    return;
+                }
+                case 5u:
+                {
+                    int r3 = (int)NTRModern.ARM9.Memory.Read32(shape + 0x18u);
+                    int h = (int)NTRModern.ARM9.Memory.Read32(heightPtr);
+                    int sy = (int)NTRModern.ARM9.Memory.Read32(shape + 8u);
+                    int py = (int)NTRModern.ARM9.Memory.Read32(pos + 4u);
+                    int top = (int)NTRModern.ARM9.Memory.Read32(shape + 0x1Cu);
+                    if (sy - h >= py || sy + top + h <= py) { ctx.R0 = 0u; return; }
+
+                    int dx = (int)NTRModern.ARM9.Memory.Read32(pos) - (int)NTRModern.ARM9.Memory.Read32(shape + 4u);
+                    if (dx < 0) dx = -dx;
+                    if (dx >= (int)NTRModern.ARM9.Memory.Read32(shape + 0x14u)) { ctx.R0 = 0u; return; }
+
+                    int dz = (int)NTRModern.ARM9.Memory.Read32(pos + 8u) - (int)NTRModern.ARM9.Memory.Read32(shape + 0xCu);
+                    if (dz < 0) dz = -dz;
+                    int lim = r3 == 0 ? (int)NTRModern.ARM9.Memory.Read32(shape + 0x14u) : (r3 < 0x4CD ? 0x4CD : r3);
+                    ctx.R0 = (dz >= 0 && dz < lim) ? 1u : 0u;
+                    return;
+                }
+                case 6u:
+                {
+                    int dx = (int)NTRModern.ARM9.Memory.Read32(pos) -
+                             ((int)NTRModern.ARM9.Memory.Read32(shape + 4u) + (int)NTRModern.ARM9.Memory.Read32(shape + 0x14u));
+                    if (dx < 0) dx = -dx;
+                    if (dx >= (int)NTRModern.ARM9.Memory.Read32(shape + 0x20u)) { ctx.R0 = 0u; return; }
+
+                    int dy = (int)NTRModern.ARM9.Memory.Read32(pos + 4u) -
+                             ((int)NTRModern.ARM9.Memory.Read32(shape + 8u) + (int)NTRModern.ARM9.Memory.Read32(shape + 0x18u));
+                    if (dy < 0) dy = -dy;
+                    int ey = (int)NTRModern.ARM9.Memory.Read32(shape + 0x24u) + (int)NTRModern.ARM9.Memory.Read32(heightPtr);
+                    if (dy >= ey) { ctx.R0 = 0u; return; }
+
+                    int dz = (int)NTRModern.ARM9.Memory.Read32(pos + 8u) -
+                             ((int)NTRModern.ARM9.Memory.Read32(shape + 0xCu) + (int)NTRModern.ARM9.Memory.Read32(shape + 0x1Cu));
+                    if (dz < 0) dz = -dz;
+                    ctx.R0 = dz < (int)NTRModern.ARM9.Memory.Read32(shape + 0x28u) ? 1u : 0u;
+                    return;
+                }
+                default:
+                    ctx.R0 = 0u;
+                    return;
+            }
         };
     }
 
