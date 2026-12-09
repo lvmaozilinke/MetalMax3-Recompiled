@@ -675,18 +675,18 @@ internal static unsafe class Program
     {
         var button = virtualKey switch
         {
-            0x5A => Buttons.A,        // Z
-            0x58 => Buttons.B,        // X
-            0x43 => Buttons.Y,        // C
-            0x56 => Buttons.X,        // V
-            0x0D => Buttons.Start,    // Enter
-            0x08 => Buttons.Select,   // Backspace
-            0x26 => Buttons.Up,
-            0x28 => Buttons.Down,
-            0x25 => Buttons.Left,
-            0x27 => Buttons.Right,
-            0x41 => Buttons.L,        // A
-            0x53 => Buttons.R,        // S
+            0x4B => Buttons.A,        // K
+            0x4A => Buttons.B,        // J
+            0x55 => Buttons.X,        // U
+            0x49 => Buttons.Y,        // I
+            0x32 => Buttons.Start,    // 2
+            0x31 => Buttons.Select,   // 1
+            0x57 => Buttons.Up,       // W
+            0x53 => Buttons.Down,     // S
+            0x41 => Buttons.Left,     // A
+            0x44 => Buttons.Right,    // D
+            0x51 => Buttons.L,        // Q
+            0x45 => Buttons.R,        // E
             _ => Buttons.None,
         };
         if (button == Buttons.None) return;
@@ -714,18 +714,18 @@ internal static unsafe class Program
         }
 
         Buttons state = Buttons.None;
-        if ((GetAsyncKeyState(0x5A) & 0x8000) != 0) state |= Buttons.A;       // Z
-        if ((GetAsyncKeyState(0x58) & 0x8000) != 0) state |= Buttons.B;       // X
-        if ((GetAsyncKeyState(0x43) & 0x8000) != 0) state |= Buttons.Y;       // C
-        if ((GetAsyncKeyState(0x56) & 0x8000) != 0) state |= Buttons.X;       // V
-        if ((GetAsyncKeyState(0x0D) & 0x8000) != 0) state |= Buttons.Start;   // Enter
-        if ((GetAsyncKeyState(0x08) & 0x8000) != 0) state |= Buttons.Select;  // Backspace
-        if ((GetAsyncKeyState(0x26) & 0x8000) != 0) state |= Buttons.Up;
-        if ((GetAsyncKeyState(0x28) & 0x8000) != 0) state |= Buttons.Down;
-        if ((GetAsyncKeyState(0x25) & 0x8000) != 0) state |= Buttons.Left;
-        if ((GetAsyncKeyState(0x27) & 0x8000) != 0) state |= Buttons.Right;
-        if ((GetAsyncKeyState(0x41) & 0x8000) != 0) state |= Buttons.L;       // A
-        if ((GetAsyncKeyState(0x53) & 0x8000) != 0) state |= Buttons.R;       // S
+        if ((GetAsyncKeyState(0x4B) & 0x8000) != 0) state |= Buttons.A;       // K
+        if ((GetAsyncKeyState(0x4A) & 0x8000) != 0) state |= Buttons.B;       // J
+        if ((GetAsyncKeyState(0x55) & 0x8000) != 0) state |= Buttons.X;       // U
+        if ((GetAsyncKeyState(0x49) & 0x8000) != 0) state |= Buttons.Y;       // I
+        if ((GetAsyncKeyState(0x32) & 0x8000) != 0) state |= Buttons.Start;   // 2
+        if ((GetAsyncKeyState(0x31) & 0x8000) != 0) state |= Buttons.Select;  // 1
+        if ((GetAsyncKeyState(0x57) & 0x8000) != 0) state |= Buttons.Up;      // W
+        if ((GetAsyncKeyState(0x53) & 0x8000) != 0) state |= Buttons.Down;    // S
+        if ((GetAsyncKeyState(0x41) & 0x8000) != 0) state |= Buttons.Left;    // A
+        if ((GetAsyncKeyState(0x44) & 0x8000) != 0) state |= Buttons.Right;   // D
+        if ((GetAsyncKeyState(0x51) & 0x8000) != 0) state |= Buttons.L;       // Q
+        if ((GetAsyncKeyState(0x45) & 0x8000) != 0) state |= Buttons.R;       // E
         Keypad.Pressed = state;
     }
 
