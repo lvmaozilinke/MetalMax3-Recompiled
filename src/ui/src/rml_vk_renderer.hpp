@@ -1,0 +1,136 @@
+#pragma once
+
+#include <RmlUi/Core/RenderInterface.h>
+
+#if defined(_WIN32)
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #include <windows.h>
+  #define VK_USE_PLATFORM_WIN32_KHR
+#endif
+
+#include "RmlUi_Include_Vulkan.h"
+
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+namespace ui {
+
+class RmlVkRenderer final : public Rml::RenderInterface {
+public:
+    RmlVkRenderer() = default;
+    ~RmlVkRenderer() override;
+
+    bool Init(VkInstance instance, VkPhysicalDevice physicalDevice, VkDevice device, VkQueue queue, uint32_t queueFamily);
+    void Shutdown();
+
+    bool BeginFrame(VkCommandBuffer cmd, VkImage targetImage, VkImageView targetView, VkFormat format,
+                    uint32_t width, uint32_t height, VkImageLayout currentLayout);
+    void EndFrame();
+
+    // Rml::RenderInterface
+    Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices, Rml::Span<const int> indices) override;
+    void RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation, Rml::TextureHandle texture) override;
+    void ReleaseGeometry(Rml::CompiledGeometryHandle geometry) override;
+
+    Rml::TextureHandle LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String& source) override;
+    Rml::TextureHandle GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i source_dimensions) override;
+    void ReleaseTexture(Rml::TextureHandle texture) override;
+
+    void EnableScissorRegion(bool enable) override;
+    void SetScissorRegion(Rml::Rectanglei region) override;
+    void SetTransform(const Rml::Matrix4f* transform) override;
+
+private:
+    struct VertexPushUBO {
+        Rml::Matrix4f transform;
+        Rml::Vector2f translate;
+    };
+
+    struct Geometry {
+        VkBuffer vertexBuffer = VK_NULL_HANDLE;
+        VmaAllocation vertexAlloc = VK_NULL_HANDLE;
+        VkBuffer indexBuffer = VK_NULL_HANDLE;
+        VmaAllocation indexAlloc = VK_NULL_HANDLE;
+        uint32_t indexCount = 0;
+    };
+
+    struct Texture {
+        VkImage image = VK_NULL_HANDLE;
+        VmaAllocation alloc = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+    };
+
+    struct FramebufferKey {
+        uint64_t view;
+        uint32_t width;
+        uint32_t height;
+        bool operator==(const FramebufferKey&) const = default;
+    };
+
+    struct FramebufferKeyHash {
+        size_t operator()(const FramebufferKey& k) const noexcept {
+            size_t h = std::hash<uint64_t>{}(k.view);
+            h ^= std::hash<uint32_t>{}(k.width) + 0x9e3779b9 + (h << 6) + (h >> 2);
+            h ^= std::hash<uint32_t>{}(k.height) + 0x9e3779b9 + (h << 6) + (h >> 2);
+            return h;
+        }
+    };
+
+    bool EnsureRenderPassAndPipelines(VkFormat format);
+    void DestroyRenderPassAndPipelines();
+    VkFramebuffer GetOrCreateFramebuffer(VkImageView view, uint32_t width, uint32_t height);
+    void FlushGarbage();
+
+    VkInstance mInstance = VK_NULL_HANDLE;
+    VkPhysicalDevice mPhysicalDevice = VK_NULL_HANDLE;
+    VkDevice mDevice = VK_NULL_HANDLE;
+    VkQueue mQueue = VK_NULL_HANDLE;
+    uint32_t mQueueFamily = 0;
+    VmaAllocator mAllocator = VK_NULL_HANDLE;
+
+    VkCommandPool mUploadPool = VK_NULL_HANDLE;
+    VkCommandBuffer mUploadCmd = VK_NULL_HANDLE;
+    VkFence mUploadFence = VK_NULL_HANDLE;
+
+    VkDescriptorSetLayout mUboLayout = VK_NULL_HANDLE;
+    VkDescriptorSetLayout mTexLayout = VK_NULL_HANDLE;
+    VkPipelineLayout mPipelineLayout = VK_NULL_HANDLE;
+    VkDescriptorPool mDescriptorPool = VK_NULL_HANDLE;
+    VkDescriptorSet mUboSet = VK_NULL_HANDLE;
+    VkSampler mSampler = VK_NULL_HANDLE;
+
+    VkShaderModule mVertShader = VK_NULL_HANDLE;
+    VkShaderModule mFragColorShader = VK_NULL_HANDLE;
+    VkShaderModule mFragTexShader = VK_NULL_HANDLE;
+
+    VkFormat mTargetFormat = VK_FORMAT_UNDEFINED;
+    VkRenderPass mRenderPass = VK_NULL_HANDLE;
+    VkPipeline mPipeColor = VK_NULL_HANDLE;
+    VkPipeline mPipeTexture = VK_NULL_HANDLE;
+
+    VkBuffer mUboBuffer = VK_NULL_HANDLE;
+    VmaAllocation mUboAlloc = VK_NULL_HANDLE;
+    uint8_t* mUboMapped = nullptr;
+    VkDeviceSize mUboCapacity = 0;
+    VkDeviceSize mUboStride = 256;
+    VkDeviceSize mUboOffset = 0;
+
+    std::unordered_map<FramebufferKey, VkFramebuffer, FramebufferKeyHash> mFramebuffers;
+    std::vector<Geometry*> mGarbageGeometry;
+    std::vector<Texture*> mGarbageTextures;
+
+    VkCommandBuffer mCmd = VK_NULL_HANDLE;
+    uint32_t mWidth = 0;
+    uint32_t mHeight = 0;
+    Rml::Matrix4f mProjection = Rml::Matrix4f::Identity();
+    Rml::Matrix4f mTransform = Rml::Matrix4f::Identity();
+    bool mScissorEnabled = false;
+    bool mInRenderPass = false;
+    bool mInitialized = false;
+};
+
+}  // namespace ui

@@ -1,0 +1,122 @@
+cmake_minimum_required(VERSION 3.24)
+project(mm3_ui VERSION 1.0.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD 11)
+
+if(MSVC)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  add_compile_options(/W3 /permissive- /utf-8 /wd4100 /wd4201)
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
+else()
+  add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+endif()
+
+include(FetchContent)
+
+# 1. SDL3 (shared so C# host & mm3_ui share identical SDL runtime state)
+set(SDL_SHARED ON CACHE BOOL "" FORCE)
+set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+  SDL3
+  GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+  GIT_TAG release-3.4.18
+  GIT_SHALLOW TRUE
+  EXCLUDE_FROM_ALL
+)
+FetchContent_MakeAvailable(SDL3)
+
+# 2. FreeType (static)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+foreach(dep ZLIB BZIP2 PNG HARFBUZZ BROTLI)
+  set(FT_DISABLE_${dep} ON CACHE BOOL "" FORCE)
+endforeach()
+FetchContent_Declare(
+  freetype
+  GIT_REPOSITORY https://github.com/freetype/freetype.git
+  GIT_TAG VER-2-14-3
+  GIT_SHALLOW TRUE
+  EXCLUDE_FROM_ALL
+)
+FetchContent_MakeAvailable(freetype)
+if(NOT TARGET Freetype::Freetype)
+  add_library(Freetype::Freetype ALIAS freetype)
+endif()
+
+# 3. RmlUi 6.3 (static)
+set(RMLUI_SAMPLES OFF CACHE BOOL "" FORCE)
+set(RMLUI_FONT_ENGINE "freetype" CACHE STRING "" FORCE)
+set(RMLUI_PRECOMPILED_HEADERS OFF CACHE BOOL "" FORCE)
+set(RMLUI_TESTS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+  RmlUi
+  GIT_REPOSITORY https://github.com/mikke89/RmlUi.git
+  GIT_TAG 6.3
+  GIT_SHALLOW TRUE
+  EXCLUDE_FROM_ALL
+)
+FetchContent_MakeAvailable(RmlUi)
+
+# 4. Embed UI assets (.rcss & fonts)
+set(MM3_UI_RES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/res)
+file(GLOB MM3_UI_STYLES CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/rml/*.rcss)
+set(MM3_UI_ASSET_FILES
+  ${MM3_UI_STYLES}
+  ${MM3_UI_RES_DIR}/fonts/AlegreyaSans-Regular.ttf
+  ${MM3_UI_RES_DIR}/fonts/AlegreyaSans-Bold.ttf
+  ${MM3_UI_RES_DIR}/fonts/Cinzel.ttf
+  ${MM3_UI_RES_DIR}/fonts/MaterialSymbolsRounded-Regular.ttf
+)
+set(MM3_UI_ASSETS_CPP ${CMAKE_CURRENT_BINARY_DIR}/ui_assets.cpp)
+add_custom_command(
+  OUTPUT ${MM3_UI_ASSETS_CPP}
+  COMMAND ${CMAKE_COMMAND}
+          -D BASE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+          -D OUTPUT=${MM3_UI_ASSETS_CPP}
+          "-DFILES=${MM3_UI_ASSET_FILES}"
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFiles.cmake
+  DEPENDS ${MM3_UI_ASSET_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFiles.cmake
+  COMMENT "Embedding Metal Max 3 UI styles and fonts"
+  VERBATIM
+)
+
+# 5. RmlUi SDL3 platform backend (shared SDL3)
+set(RMLUI_BACKENDS ${rmlui_SOURCE_DIR}/Backends)
+
+file(GLOB MM3_UI_SOURCES CONFIGURE_DEPENDS
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
+)
+
+add_library(mm3_ui SHARED
+  ${MM3_UI_SOURCES}
+  ${MM3_UI_ASSETS_CPP}
+  ${RMLUI_BACKENDS}/RmlUi_Platform_SDL.cpp
+)
+target_include_directories(mm3_ui PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+  ${RMLUI_BACKENDS}
+)
+target_compile_definitions(mm3_ui PRIVATE
+  MM3_UI_EXPORTS=1
+  RMLUI_SDL_VERSION_MAJOR=3
+  RMLUI_STATIC_DEFINE=1
+)
+target_link_libraries(mm3_ui PRIVATE
+  RmlUi::RmlUi
+  SDL3::SDL3
+)
+set_target_properties(mm3_ui PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/out
+  LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/out
+  RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out
+  LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out
+)
+
+foreach(t freetype rmlui_core rmlui_debugger)
+  if(TARGET ${t})
+    target_compile_options(${t} PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
+  endif()
+endforeach()

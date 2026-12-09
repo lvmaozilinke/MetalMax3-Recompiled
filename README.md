@@ -3,11 +3,11 @@
 《重装机兵 3》（*Metal Max 3*，NDS）的 **C# / .NET 10 原生静态重编译**移植项目（非传统模拟器）。
 通过 `NDSRecomp` 将 ARM9（含全部 4 个 Overlay）与 ARM7 机器码静态转译为 C#，配合 `NTRModern` + `LibRecomp` + Vulkan `NDSRenderer` 在 PC 上以 ~60 FPS 原生运行。
 
-> **当前进度：已亮屏、有声音与键鼠交互，可过标题/起名确认进入开场剧情与实机画面**
-> - ✅ 完整播完版权/开发商 Logo 与 *METAL MAX 3* 片头动画
-> - ✅ 通过 `ov0` + DS-Protect 校验并稳定进入标题画面（~58–60 FPS）
-> - ✅ 支持实时立体声音频输出（`winmm` `32768 Hz`）与键鼠控制（已屏蔽中文输入法干扰）
-> - ✅ 可通过主角起名确认并进入后续开场剧情与 3D/2D 场景（已补全 `FUN_02030C80` / `02030D38` / `020313C8` 与 ARM9 DMA Mode 7 GXFIFO）
+> **当前进度：已亮屏、可进入游戏与战斗，宿主已升级为跨平台 SDL3 + RmlUi（Dusklight 风格）UI**
+> - ✅ 完整播完版权/开发商 Logo 与 *METAL MAX 3* 片头动画，可通过起名确认与开场剧情进入实机游玩
+> - ✅ 补全 NDS 3D Geometry Engine 光照指令（`NORMAL` / `DIF_AMB` / `SPE_EMI` / `LIGHT_VECTOR` / `LIGHT_COLOR`），修复战斗中敌人表面发黑遮罩问题
+> - ✅ 宿主升级为跨平台 `.NET 10` + `SDL3`（窗口 / Vulkan 表面 / 立体声音频 / 键盘与手柄支持），移除 WinForms / `winmm` 平台依赖
+> - ✅ 新增独立 C++20 `src/ui/`（SDL3 + RmlUi Vulkan）UI 模块：支持 `zh-CN` / `zh-TW` / `en` / `ja` 多语言、启动器（Prelaunch）、顶部悬停 / `F1` 菜单栏、画面/布局/音频设置、键鼠与手柄映射及调试工具（Debug Tools）
 
 ---
 
@@ -27,7 +27,8 @@ MM3-StaticRecomp/
 ├── runtime/                     # 干净的 NDS 硬件运行库（NTRModern / LibRecomp / NDSRenderer）
 ├── recomp/                      # 重编译配置（arm9.toml / arm7.toml）与符号表（xmap）
 ├── src/
-│   ├── host/                    # 宿主机窗口、Vulkan 渲染桥接、键鼠映射与最小补丁
+│   ├── host/                    # 跨平台 SDL3 宿主机窗口、Vulkan 渲染桥接、键鼠/手柄映射与 UI 桥接
+│   ├── ui/                      # 独立 C++20 SDL3 + RmlUi (Dusklight 风格) Vulkan UI 模块（输出 mm3_ui.dll）
 │   ├── recompiled_lib/          # ARM9 重编译 C# 工程（编译 build/recompiled/ARM9）
 │   └── recompiled_lib_arm7/     # ARM7 重编译 C# 工程（编译 build/recompiled/ARM7）
 ├── tools/
@@ -43,6 +44,7 @@ MM3-StaticRecomp/
 
 ### 前置要求
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+- [CMake](https://cmake.org/) 3.22+ 与 C++20 编译器（首次构建独立 `src/ui/` 原生模块时需要）
 - 支持 Vulkan 的显卡驱动
 - 你自己持有的《重装机兵 3》NDS ROM（`BM9J`，已验证 SHA-1：`7D3208918257332B6B3C20E0CEB5FC94644DADC6`）
 - 你自己持有的 NDS 固件转储（首次运行需放在 `dist/data/saves/mm3.ds.firmware`）
@@ -71,3 +73,5 @@ MM3-StaticRecomp/
 | L / R | `Q` / `E` |
 | Select / Start | `1` / `2` |
 | 触摸屏（下屏） | 鼠标左键点击 / 拖拽 |
+| 显示 / 隐藏菜单栏 | `F1` 或鼠标移至窗口顶部 |
+| 全屏切换 | `F11` |

@@ -133,8 +133,27 @@ ignored = [
         Write-Host "[3/4] Skipping NDSRecomp."
     }
 
-    # 4. Build host executable and stage dist/
+    # 4. Build standalone SDL3 + RmlUi native UI module (if cmake available) and host executable -> dist\mm3.exe
     Write-Host "[4/4] Building Release host -> dist\mm3.exe..."
+    $uiDir = Join-Path $PSScriptRoot 'src\ui'
+    $uiBuild = Join-Path $uiDir 'build'
+    $uiDll = Join-Path $uiBuild 'out\mm3_ui.dll'
+    if (-not (Test-Path $uiDll)) {
+        $cmakeCmd = Get-Command cmake -ErrorAction SilentlyContinue
+        if ($cmakeCmd) {
+            $oldCC = $env:CC; $oldCXX = $env:CXX
+            $env:CC = $null; $env:CXX = $null
+            try {
+                & cmake -S $uiDir -B $uiBuild -DCMAKE_BUILD_TYPE=Release
+                if ($LASTEXITCODE -ne 0) { throw "UI CMake configure failed." }
+                & cmake --build $uiBuild --config Release -j 8
+                if ($LASTEXITCODE -ne 0) { throw "UI build failed." }
+            } finally {
+                $env:CC = $oldCC; $env:CXX = $oldCXX
+            }
+        }
+    }
+
     $hostProj = Join-Path $PSScriptRoot 'src\host\mm3.csproj'
     & dotnet build $hostProj -c Release
     if ($LASTEXITCODE -ne 0) { throw "Host build failed." }
@@ -142,7 +161,7 @@ ignored = [
     $distDir = Join-Path $PSScriptRoot 'dist'
     $distData = Join-Path $distDir 'data'
     New-Item -ItemType Directory -Force -Path $distDir, $distData | Out-Null
-    Copy-Item (Join-Path $PSScriptRoot 'src\host\bin\Release\net10.0-windows\*') $distDir -Recurse -Force
+    Copy-Item (Join-Path $PSScriptRoot 'src\host\bin\Release\net10.0\*') $distDir -Recurse -Force
     Copy-Item $RomPath (Join-Path $distData 'mm3.nds') -Force
 
     Write-Host ""

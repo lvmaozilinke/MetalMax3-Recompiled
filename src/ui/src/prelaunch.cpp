@@ -1,0 +1,231 @@
+#include "prelaunch.hpp"
+
+#include "app.hpp"
+#include "controls_window.hpp"
+#include "debug_window.hpp"
+#include "host.hpp"
+#include "menu_bar.hpp"
+#include "settings_window.hpp"
+#include "ui.hpp"
+#include "ui_i18n.hpp"
+
+namespace ui {
+namespace {
+
+const Rml::String kDocumentSource = R"RML(
+<rml>
+<head>
+    <link type="text/rcss" href="res/rml/theme.rcss" />
+    <link type="text/rcss" href="res/rml/controls.rcss" />
+    <link type="text/rcss" href="res/rml/prelaunch.rcss" />
+</head>
+<body>
+    <prelaunch-gradient />
+    <prelaunch-background />
+    <content id="root" open>
+        <menu>
+            <hero class="intro-item delay-0">
+                <eyebrow id="eyebrow">Metal Max 3 Static Recompilation</eyebrow>
+                <title-text id="title-text">METAL MAX 3</title-text>
+            </hero>
+            <menu-list id="menu-list" />
+        </menu>
+        <rom-info class="intro-item delay-5">
+            <rom-status id="rom-status">
+                <icon />
+                <rom-status-label id="rom-status-label" />
+            </rom-status>
+            <rom-version id="rom-version" />
+        </rom-info>
+        <version-info class="intro-item delay-6">
+            <version-label>Build <version-number id="version-text">SDL3 + RmlUi Vulkan</version-number></version-label>
+        </version-info>
+    </content>
+</body>
+</rml>
+)RML";
+
+void apply_delay(Rml::Element* el, const char* cls) {
+    if (!el || !cls) return;
+    el->SetClass("intro-item", true);
+    el->SetClass(cls, true);
+}
+
+}  // namespace
+
+Prelaunch::Prelaunch() : Document(kDocumentSource, false, DocumentScope::Prelaunch) {
+    mRoot = mDocument->GetElementById("root");
+    mMenuList = mDocument->GetElementById("menu-list");
+    mRomStatus = mDocument->GetElementById("rom-status");
+    mRomStatusLabel = mDocument->GetElementById("rom-status-label");
+    mRomDetail = mDocument->GetElementById("rom-version");
+    mEyebrow = mDocument->GetElementById("eyebrow");
+    mTitleText = mDocument->GetElementById("title-text");
+    mVersion = mDocument->GetElementById("version-text");
+
+    listen(mDocument, Rml::EventId::Transitionend, [this](Rml::Event& event) {
+        auto* target = event.GetTargetElement();
+        if (!target) return;
+        if (target == mDocument && !mDocument->HasAttribute("open")) {
+            Document::hide(true);
+        } else if (target->GetTagName() == "button" && !target->IsClassSet("anim-done")) {
+            target->SetClass("anim-done", true);
+        }
+    });
+
+    build_menu_buttons();
+    rebuild_text();
+    update_status();
+}
+
+void Prelaunch::build_menu_buttons() {
+    clear_children(mMenuList);
+
+    mPlayButton = std::make_unique<Button>(mMenuList, "");
+    apply_delay(mPlayButton->root(), "delay-1");
+    mPlayButton->on_pressed([this] {
+        if (!app().telemetry.rom_ready) {
+            play_sound(kSoundWarning);
+            app().emit(MM3_ACT_SELECT_ROM);
+            return;
+        }
+        play_sound(kSoundPlay);
+        if (app().telemetry.game_running) {
+            app().emit(MM3_ACT_RESUME_GAME);
+        } else {
+            app().emit(MM3_ACT_LAUNCH_GAME);
+            ui::show_menu_notification();
+        }
+        hide(true);
+    });
+
+    mSettingsButton = std::make_unique<Button>(mMenuList, "");
+    apply_delay(mSettingsButton->root(), "delay-2");
+    mSettingsButton->on_pressed([] {
+        play_sound(kSoundWindowOpen);
+        pop_to_or_push<SettingsWindow>([](auto& w) { w.rebuild_for_language(); });
+    });
+
+    mControlsButton = std::make_unique<Button>(mMenuList, "");
+    apply_delay(mControlsButton->root(), "delay-3");
+    mControlsButton->on_pressed([] {
+        play_sound(kSoundWindowOpen);
+        pop_to_or_push<ControlsWindow>([](auto&) {});
+    });
+
+    mDebugButton = std::make_unique<Button>(mMenuList, "");
+    apply_delay(mDebugButton->root(), "delay-4");
+    mDebugButton->on_pressed([] {
+        play_sound(kSoundWindowOpen);
+        pop_to_or_push<DebugWindow>([](auto&) {});
+    });
+
+    mSelectRomButton = std::make_unique<Button>(mMenuList, "");
+    apply_delay(mSelectRomButton->root(), "delay-5");
+    mSelectRomButton->on_pressed([] {
+        play_sound(kSoundClick);
+        app().emit(MM3_ACT_SELECT_ROM);
+    });
+
+    mQuitButton = std::make_unique<Button>(mMenuList, "");
+    apply_delay(mQuitButton->root(), "delay-6");
+    mQuitButton->on_pressed([] {
+        play_sound(kSoundWindowOpen);
+        request_quit_confirm();
+    });
+}
+
+void Prelaunch::rebuild_text() {
+    set_text_content(mEyebrow, i18n::pick("《重装机兵3》NDS 静态重编译 PC 端口",
+                                          "《重裝機兵3》NDS 靜態重編譯 PC 連接埠",
+                                          "Metal Max 3 — Static Recompilation",
+                                          "メタルマックス3 静的再コンパイル版"));
+    set_text_content(mTitleText, i18n::pick("重装机兵3", "重裝機兵3", "METAL MAX 3", "METAL MAX 3"));
+    if (mPlayButton) {
+        const char* playLbl = app().telemetry.game_running
+            ? i18n::pick("继续游戏", "繼續遊戲", "Resume Game", "ゲームを再開")
+            : i18n::pick("开始游戏", "開始遊戲", "Launch Game", "ゲーム開始");
+        mPlayButton->set_text(playLbl);
+    }
+    if (mSettingsButton) mSettingsButton->set_text(i18n::pick("系统设置", "系統設定", "Settings", "システム設定"));
+    if (mControlsButton) mControlsButton->set_text(i18n::pick("按键设置", "按鍵設定", "Controls", "操作設定"));
+    if (mDebugButton) mDebugButton->set_text(i18n::pick("调试工具", "除錯工具", "Debug Tools", "デバッグツール"));
+    if (mSelectRomButton) mSelectRomButton->set_text(i18n::pick("选择 ROM...", "選擇 ROM...", "Select ROM...", "ROMを選択..."));
+    if (mQuitButton) mQuitButton->set_text(i18n::pick("退出", "結束", "Quit", "終了"));
+    mLastLang = app().settings.language;
+}
+
+void Prelaunch::update_status() {
+    const bool ready = app().telemetry.rom_ready != 0;
+    const bool running = app().telemetry.game_running != 0;
+    const std::string lbl = app().telemetry.rom_label;
+
+    if (mLastRomReady == int(ready) && mLastRunning == int(running) && mLastRomLabel == lbl) {
+        return;
+    }
+    mLastRomReady = int(ready);
+    mLastRunning = int(running);
+    mLastRomLabel = lbl;
+
+    mDocument->SetClass("rom-ready", ready);
+    if (mRomStatus) {
+        mRomStatus->SetClass("ready", ready);
+        mRomStatus->SetClass("error", !ready);
+    }
+    set_text_content(mRomStatusLabel,
+                     ready ? i18n::pick("ROM 已就绪", "ROM 已就緒", "ROM Ready", "ROM準備完了")
+                           : i18n::pick("未找到 ROM", "未找到 ROM", "ROM Missing", "ROM未検出"));
+    set_text_content(mRomDetail, lbl.empty() ? i18n::pick("请点击“选择 ROM”指定 .nds 文件",
+                                                          "請點擊「選擇 ROM」指定 .nds 檔案",
+                                                          "Click Select ROM to pick a .nds file",
+                                                          "「ROMを選択」から.ndsファイルを指定してください")
+                                             : lbl);
+    rebuild_text();
+}
+
+void Prelaunch::show() {
+    Document::show();
+    if (mDocument) {
+        mDocument->SetAttribute("open", true);
+    }
+    if (mRoot) {
+        mRoot->SetAttribute("open", true);
+    }
+    focus();
+}
+
+void Prelaunch::hide(bool close) {
+    mPendingClose = close;
+    if (mDocument && host::animations_enabled()) {
+        mDocument->RemoveAttribute("open");
+    } else {
+        Document::hide(close);
+    }
+}
+
+void Prelaunch::update() {
+    if (mLastLang != app().settings.language) {
+        rebuild_text();
+    }
+    update_status();
+    Document::update();
+}
+
+bool Prelaunch::focus() {
+    return mPlayButton ? mPlayButton->focus() : Document::focus();
+}
+
+bool Prelaunch::visible() const {
+    return Document::visible();
+}
+
+bool Prelaunch::handle_nav_command(Rml::Event& event, NavCommand cmd) {
+    if (cmd == NavCommand::Cancel && app().telemetry.game_running) {
+        play_sound(kSoundWindowClose);
+        hide(true);
+        return true;
+    }
+    return Document::handle_nav_command(event, cmd);
+}
+
+}  // namespace ui

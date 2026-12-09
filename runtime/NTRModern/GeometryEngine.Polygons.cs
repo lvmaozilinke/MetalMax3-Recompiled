@@ -16,6 +16,7 @@ internal static partial class GeometryEngine
     private const int DirectTexture = 7;
     private const int TransformationModeShift = 30;
     private const int TexCoordSource = 1;
+    private const int NormalSource = 2;
     private const int VertexSource = 3;
     private const int OneDotDepthToW = 9;
     private const long RAMCountResetDelay = 10;
@@ -86,11 +87,170 @@ internal static partial class GeometryEngine
         return new NotSupportedException($"The geometry engine used {state} before the game set it.");
     }
 
-    private static void SetColor(int parameter)
+    private static readonly int[] Diffuse = new int[3];
+    private static readonly int[] Ambient = new int[3];
+    private static readonly int[] Specular = new int[3];
+    private static readonly int[] Emission = new int[3];
+    private static readonly int[,] LightDirection = new int[4, 3];
+    private static readonly int[,] LightColor = new int[4, 3];
+    private static readonly int[] SpecRecip = new int[4];
+    private static bool _useShininessTable;
+
+    private static void ResetLighting()
     {
-        _color = (Expand(parameter & 0x1F), Expand((parameter >> 5) & 0x1F), Expand((parameter >> 10) & 0x1F));
+        Array.Clear(Diffuse);
+        Array.Clear(Ambient);
+        Array.Clear(Specular);
+        Array.Clear(Emission);
+        Array.Clear(LightDirection);
+        Array.Clear(LightColor);
+        Array.Clear(SpecRecip);
+        _useShininessTable = false;
+    }
+
+    private static void SetColor(int parameter) => SetColorChannels(parameter & 0x1F, (parameter >> 5) & 0x1F, (parameter >> 10) & 0x1F);
+
+    private static void SetColorChannels(int r, int g, int b)
+    {
+        _color = (Expand(r), Expand(g), Expand(b));
 
         static byte Expand(int value) => (byte)((value * 2) + ((value + 31) / 32));
+    }
+
+    private static void SetDiffuseAmbient(int parameter)
+    {
+        Diffuse[0] = parameter & 0x1F;
+        Diffuse[1] = (parameter >> 5) & 0x1F;
+        Diffuse[2] = (parameter >> 10) & 0x1F;
+        Ambient[0] = (parameter >> 16) & 0x1F;
+        Ambient[1] = (parameter >> 21) & 0x1F;
+        Ambient[2] = (parameter >> 26) & 0x1F;
+        if ((parameter & 0x8000) != 0)
+        {
+            SetColorChannels(Diffuse[0], Diffuse[1], Diffuse[2]);
+        }
+    }
+
+    private static void SetSpecularEmission(int parameter)
+    {
+        Specular[0] = parameter & 0x1F;
+        Specular[1] = (parameter >> 5) & 0x1F;
+        Specular[2] = (parameter >> 10) & 0x1F;
+        _useShininessTable = (parameter & 0x8000) != 0;
+        Emission[0] = (parameter >> 16) & 0x1F;
+        Emission[1] = (parameter >> 21) & 0x1F;
+        Emission[2] = (parameter >> 26) & 0x1F;
+    }
+
+    private static void SetLightVector(int parameter)
+    {
+        int light = (parameter >> 30) & 3;
+        int x = (parameter << 22) >> 22;
+        int y = (parameter << 12) >> 22;
+        int z = (parameter << 2) >> 22;
+        int[] m = Vector.Values;
+        int tx = (x * m[0]) + (y * m[4]) + (z * m[8]);
+        int ty = (x * m[1]) + (y * m[5]) + (z * m[9]);
+        int tz = (x * m[2]) + (y * m[6]) + (z * m[10]);
+        LightDirection[light, 0] = (-(tx >> 12) << 21) >> 21;
+        LightDirection[light, 1] = (-(ty >> 12) << 21) >> 21;
+        LightDirection[light, 2] = (-(tz >> 12) << 21) >> 21;
+        int den = -((tz << 9) >> 21) + (1 << 9);
+        SpecRecip[light] = den == 0 ? 0 : (1 << 18) / den;
+    }
+
+    private static void SetLightColor(int parameter)
+    {
+        int light = (parameter >> 30) & 3;
+        LightColor[light, 0] = parameter & 0x1F;
+        LightColor[light, 1] = (parameter >> 5) & 0x1F;
+        LightColor[light, 2] = (parameter >> 10) & 0x1F;
+    }
+
+    private static long SetNormal(int parameter)
+    {
+        int nx = (parameter << 22) >> 22;
+        int ny = (parameter << 12) >> 22;
+        int nz = (parameter << 2) >> 22;
+        if (TextureParameters is not null && TransformationMode == NormalSource && _rawTexCoord is { } raw)
+        {
+            int[] t = KnownTexture().Values;
+            long ds = (((long)nx * t[0]) + ((long)ny * t[4]) + ((long)nz * t[8])) >> 21;
+            long dt = (((long)nx * t[1]) + ((long)ny * t[5]) + ((long)nz * t[9])) >> 21;
+            _texCoord = ((short)(raw.S + ds), (short)(raw.T + dt));
+        }
+
+        int[] m = Vector.Values;
+        int ntx = (((nx * m[0]) + (ny * m[4]) + (nz * m[8])) << 9) >> 21;
+        int nty = (((nx * m[1]) + (ny * m[5]) + (nz * m[9])) << 9) >> 21;
+        int ntz = (((nx * m[2]) + (ny * m[6]) + (nz * m[10])) << 9) >> 21;
+
+        uint attr = PolygonAttributes ?? 0;
+        uint r = (uint)Emission[0] << 14;
+        uint g = (uint)Emission[1] << 14;
+        uint b = (uint)Emission[2] << 14;
+        int activeLights = 0;
+
+        for (int i = 0; i < 4; i++)
+        {
+            if ((attr & (1u << i)) == 0)
+            {
+                continue;
+            }
+
+            int dot = ((LightDirection[i, 0] * ntx) >> 9)
+                + ((LightDirection[i, 1] * nty) >> 9)
+                + ((LightDirection[i, 2] * ntz) >> 9);
+
+            int shinelevel;
+            if (dot > 0)
+            {
+                int diffdot = (dot << 21) >> 21;
+                r += (uint)(Diffuse[0] * LightColor[i, 0] * diffdot) & 0xFFFFF;
+                g += (uint)(Diffuse[1] * LightColor[i, 1] * diffdot) & 0xFFFFF;
+                b += (uint)(Diffuse[2] * LightColor[i, 2] * diffdot) & 0xFFFFF;
+
+                dot = ((dot + ntz) << 21) >> 21;
+                dot = ((dot * dot) >> 10) & 0x3FF;
+                shinelevel = ((dot * SpecRecip[i]) >> 8) - (1 << 9);
+                if (shinelevel < 0)
+                {
+                    shinelevel = 0;
+                }
+                else
+                {
+                    shinelevel = (shinelevel << 18) >> 18;
+                    if (shinelevel < 0)
+                    {
+                        shinelevel = 0;
+                    }
+                    else if (shinelevel > 0x1FF)
+                    {
+                        shinelevel = 0x1FF;
+                    }
+                }
+            }
+            else
+            {
+                shinelevel = 0;
+            }
+
+            if (_useShininessTable)
+            {
+                shinelevel = Shininess[shinelevel >> 2] << 1;
+            }
+
+            r += (uint)(((Specular[0] * shinelevel) + (Ambient[0] << 9)) * LightColor[i, 0]);
+            g += (uint)(((Specular[1] * shinelevel) + (Ambient[1] << 9)) * LightColor[i, 1]);
+            b += (uint)(((Specular[2] * shinelevel) + (Ambient[2] << 9)) * LightColor[i, 2]);
+            activeLights++;
+        }
+
+        SetColorChannels(
+            Math.Min((int)(r >> 14), 31),
+            Math.Min((int)(g >> 14), 31),
+            Math.Min((int)(b >> 14), 31));
+        return Math.Max(activeLights, 1) * SystemClock.BusCycle;
     }
 
     private static void SetTexCoord(int parameter)

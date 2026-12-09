@@ -51,6 +51,7 @@ internal static partial class GeometryEngine
     private const byte MTX_SCALE = 0x1B;
     private const byte MTX_TRANS = 0x1C;
     private const byte COLOR = 0x20;
+    private const byte NORMAL = 0x21;
     private const byte TEXCOORD = 0x22;
     private const byte VTX_16 = 0x23;
     private const byte VTX_10 = 0x24;
@@ -61,6 +62,10 @@ internal static partial class GeometryEngine
     private const byte POLYGON_ATTR = 0x29;
     private const byte TEXIMAGE_PARAM = 0x2A;
     private const byte PLTT_BASE = 0x2B;
+    private const byte DIF_AMB = 0x30;
+    private const byte SPE_EMI = 0x31;
+    private const byte LIGHT_VECTOR = 0x32;
+    private const byte LIGHT_COLOR = 0x33;
     private const byte SHININESS = 0x34;
     private const byte BEGIN_VTXS = 0x40;
     private const byte END_VTXS = 0x41;
@@ -181,6 +186,7 @@ internal static partial class GeometryEngine
         }
 
         Array.Clear(Shininess);
+        ResetLighting();
         (PolygonAttributes, TextureParameters, PaletteBase, OneDotDepth, Viewport, SwapParameters) = (null, null, null, OneDotDepthAtBoot, null, null);
         ResetPolygons();
     }
@@ -401,6 +407,9 @@ internal static partial class GeometryEngine
             case COLOR:
                 SetColor(parameters[0]);
                 break;
+            case NORMAL:
+                cycles += SetNormal(parameters[0]);
+                break;
             case TEXCOORD:
                 SetTexCoord(parameters[0]);
                 break;
@@ -461,7 +470,17 @@ internal static partial class GeometryEngine
             case SHININESS:
                 MemoryMarshal.AsBytes(parameters).CopyTo(Shininess);
                 break;
-            case >= 0x30 and <= 0x33: // DIF_AMB, SPE_EMI, LIGHT_VECTOR, LIGHT_COLOR
+            case DIF_AMB:
+                SetDiffuseAmbient(parameters[0]);
+                break;
+            case SPE_EMI:
+                SetSpecularEmission(parameters[0]);
+                break;
+            case LIGHT_VECTOR:
+                SetLightVector(parameters[0]);
+                break;
+            case LIGHT_COLOR:
+                SetLightColor(parameters[0]);
                 break;
             default:
                 throw new NotSupportedException($"The geometry engine ran command 0x{command:X2}, which isn't supported.");

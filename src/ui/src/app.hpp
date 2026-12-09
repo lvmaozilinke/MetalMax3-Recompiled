@@ -1,0 +1,43 @@
+#pragma once
+
+#include "input_defs.hpp"
+#include "mm3_ui_api.h"
+
+namespace ui {
+
+struct App {
+    Mm3UiSettings settings{};
+    Mm3DebugTelemetry telemetry{};
+    ::input::Bindings bindingsData = ::input::Bindings::defaults();
+    ::input::Bindings* bindings = &bindingsData;
+    Mm3ActionCallback actionCallback = nullptr;
+
+    void emit(Mm3Action action, int32_t arg = 0, const char* path = nullptr) const {
+        if (actionCallback) {
+            actionCallback(static_cast<int32_t>(action), arg, path);
+        }
+    }
+
+    void sync_bindings_from_settings() {
+        for (int i = 0; i < MM3_CTRL_COUNT; ++i) {
+            if (settings.key_bindings[i] != 0) {
+                bindingsData.key[i] = static_cast<SDL_Scancode>(settings.key_bindings[i]);
+            }
+            if (settings.pad_bindings[i] != 0) {
+                bindingsData.pad[i] = ::input::PadInput::decode(settings.pad_bindings[i]);
+            }
+        }
+        sync_settings_from_bindings();
+    }
+
+    void sync_settings_from_bindings() {
+        for (int i = 0; i < MM3_CTRL_COUNT; ++i) {
+            settings.key_bindings[i] = static_cast<int32_t>(bindingsData.key[i]);
+            settings.pad_bindings[i] = bindingsData.pad[i].encode();
+        }
+    }
+};
+
+App& app();
+
+}  // namespace ui

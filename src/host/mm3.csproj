@@ -2,8 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -12,6 +11,7 @@
     <NoWarn>$(NoWarn);CS0162;CS0164;CS0219;CS8509;CS0168;CS0414</NoWarn>
   </PropertyGroup>
 
+
   <ItemGroup>
     <ProjectReference Include="..\recompiled_lib\mm3_recompiled.csproj" />
     <ProjectReference Include="..\recompiled_lib_arm7\mm3_recompiled_arm7.csproj" />
@@ -19,5 +19,13 @@
     <ProjectReference Include="..\..\runtime\LibRecomp\LibRecomp.csproj" />
     <ProjectReference Include="..\..\runtime\NDSRenderer\NDSRenderer.csproj" />
   </ItemGroup>
+
+  <Target Name="CopyNativeUi" AfterTargets="Build">
+    <PropertyGroup>
+      <UiBuildDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', 'ui', 'build'))</UiBuildDir>
+    </PropertyGroup>
+    <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
+    <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
+  </Target>
 
 </Project>

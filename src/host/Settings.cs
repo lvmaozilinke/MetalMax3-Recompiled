@@ -12,74 +12,121 @@ internal enum AppLanguage
 
 internal enum ScreenLayoutMode
 {
-    Stacked = 0,     // Even (Top above Bottom)
-    TopOnly = 1,     // Single: Top
-    BottomOnly = 2,  // Single: Bottom
-    Auto3D = 3,      // Auto (3D screen)
+    Stacked = 0,
+    TopOnly = 1,
+    BottomOnly = 2,
+    Auto3D = 3,
 }
 
-internal sealed class HostSettings
+internal enum ControlSlot
+{
+    Up = 0,
+    Down = 1,
+    Left = 2,
+    Right = 3,
+    A = 4,
+    B = 5,
+    X = 6,
+    Y = 7,
+    L = 8,
+    R = 9,
+    Select = 10,
+    Start = 11,
+    OpenMenu = 12,
+    Fullscreen = 13,
+}
+
+internal sealed unsafe class HostSettings
 {
     public AppLanguage Language { get; set; } = AppLanguage.ZhCn;
     public ScreenLayoutMode Layout { get; set; } = ScreenLayoutMode.Stacked;
     public bool SwapScreens { get; set; } = false;
-    public int Scale { get; set; } = 2; // 1..4
+    public int Scale { get; set; } = 2;
     public bool Fullscreen { get; set; } = false;
-    public int MarginWidth { get; set; } = 0; // 0 (4:3), 43 (16:9), 26 (16:10)
-    public int Volume { get; set; } = 100; // 0..100
+    public int MarginWidth { get; set; } = 0;
+    public int Volume { get; set; } = 100;
     public bool Muted { get; set; } = false;
+    public bool SkipLauncher { get; set; } = false;
+    public float UiScale { get; set; } = 0.0f;
+    public string? CustomRomPath { get; set; }
 
-    public Dictionary<Buttons, int> KeyBindings { get; } = CreateDefaultBindings();
+    public int[] KeyScancodes { get; } = CreateDefaultScancodes();
+    public int[] PadBindings { get; } = new int[UiBridge.ControlCount];
 
-    public static Dictionary<Buttons, int> CreateDefaultBindings() => new()
+    public static int[] CreateDefaultScancodes() =>
+    [
+        Sdl3Native.SDL_SCANCODE_W,   // Up
+        Sdl3Native.SDL_SCANCODE_S,   // Down
+        Sdl3Native.SDL_SCANCODE_A,   // Left
+        Sdl3Native.SDL_SCANCODE_D,   // Right
+        Sdl3Native.SDL_SCANCODE_K,   // A
+        Sdl3Native.SDL_SCANCODE_J,   // B
+        Sdl3Native.SDL_SCANCODE_U,   // X
+        Sdl3Native.SDL_SCANCODE_I,   // Y
+        Sdl3Native.SDL_SCANCODE_Q,   // L
+        Sdl3Native.SDL_SCANCODE_E,   // R
+        Sdl3Native.SDL_SCANCODE_1,   // Select
+        Sdl3Native.SDL_SCANCODE_2,   // Start
+        Sdl3Native.SDL_SCANCODE_F1,  // OpenMenu
+        Sdl3Native.SDL_SCANCODE_F11, // Fullscreen
+    ];
+
+    public static Buttons ButtonForSlot(int slot) => (ControlSlot)slot switch
     {
-        [Buttons.Up] = 0x57,     // W
-        [Buttons.Down] = 0x53,   // S
-        [Buttons.Left] = 0x41,   // A
-        [Buttons.Right] = 0x44,  // D
-        [Buttons.A] = 0x4B,      // K
-        [Buttons.B] = 0x4A,      // J
-        [Buttons.X] = 0x55,      // U
-        [Buttons.Y] = 0x49,      // I
-        [Buttons.L] = 0x51,      // Q
-        [Buttons.R] = 0x45,      // E
-        [Buttons.Select] = 0x31, // 1
-        [Buttons.Start] = 0x32,  // 2
+        ControlSlot.Up => Buttons.Up,
+        ControlSlot.Down => Buttons.Down,
+        ControlSlot.Left => Buttons.Left,
+        ControlSlot.Right => Buttons.Right,
+        ControlSlot.A => Buttons.A,
+        ControlSlot.B => Buttons.B,
+        ControlSlot.X => Buttons.X,
+        ControlSlot.Y => Buttons.Y,
+        ControlSlot.L => Buttons.L,
+        ControlSlot.R => Buttons.R,
+        ControlSlot.Select => Buttons.Select,
+        ControlSlot.Start => Buttons.Start,
+        _ => Buttons.None,
     };
 
-    public HostSettings Clone()
+    public UiBridge.Mm3UiSettings ToNative()
     {
-        var copy = new HostSettings
+        var n = new UiBridge.Mm3UiSettings
         {
-            Language = Language,
-            Layout = Layout,
-            SwapScreens = SwapScreens,
-            Scale = Scale,
-            Fullscreen = Fullscreen,
+            Language = (int)Language,
+            ScreenLayout = (int)Layout,
+            SwapScreens = SwapScreens ? 1 : 0,
+            WindowScale = Scale,
+            Fullscreen = Fullscreen ? 1 : 0,
             MarginWidth = MarginWidth,
             Volume = Volume,
-            Muted = Muted,
+            Muted = Muted ? 1 : 0,
+            SkipLauncher = SkipLauncher ? 1 : 0,
+            UiScale = UiScale,
         };
-        foreach (var kv in KeyBindings)
+        for (int i = 0; i < UiBridge.ControlCount; i++)
         {
-            copy.KeyBindings[kv.Key] = kv.Value;
+            n.KeyBindings[i] = KeyScancodes[i];
+            n.PadBindings[i] = PadBindings[i];
         }
-        return copy;
+        return n;
     }
 
-    public void CopyFrom(HostSettings other)
+    public void FromNative(in UiBridge.Mm3UiSettings n)
     {
-        Language = other.Language;
-        Layout = other.Layout;
-        SwapScreens = other.SwapScreens;
-        Scale = other.Scale;
-        Fullscreen = other.Fullscreen;
-        MarginWidth = other.MarginWidth;
-        Volume = other.Volume;
-        Muted = other.Muted;
-        foreach (var kv in other.KeyBindings)
+        Language = (AppLanguage)Math.Clamp(n.Language, 0, 3);
+        Layout = (ScreenLayoutMode)Math.Clamp(n.ScreenLayout, 0, 3);
+        SwapScreens = n.SwapScreens != 0;
+        Scale = Math.Clamp(n.WindowScale, 1, 6);
+        Fullscreen = n.Fullscreen != 0;
+        MarginWidth = Math.Clamp(n.MarginWidth, 0, 64);
+        Volume = Math.Clamp(n.Volume, 0, 100);
+        Muted = n.Muted != 0;
+        SkipLauncher = n.SkipLauncher != 0;
+        UiScale = n.UiScale;
+        for (int i = 0; i < UiBridge.ControlCount; i++)
         {
-            KeyBindings[kv.Key] = kv.Value;
+            KeyScancodes[i] = n.KeyBindings[i];
+            PadBindings[i] = n.PadBindings[i];
         }
     }
 
@@ -109,6 +156,15 @@ internal sealed class HostSettings
                         _ => s.Language,
                     };
                     break;
+                case "ui.skip_launcher":
+                    if (bool.TryParse(val, out bool sl)) s.SkipLauncher = sl;
+                    break;
+                case "ui.scale":
+                    if (float.TryParse(val, System.Globalization.CultureInfo.InvariantCulture, out float us)) s.UiScale = us;
+                    break;
+                case "rom.path":
+                    if (!string.IsNullOrWhiteSpace(val)) s.CustomRomPath = val;
+                    break;
                 case "display.layout":
                     s.Layout = val switch
                     {
@@ -123,13 +179,13 @@ internal sealed class HostSettings
                     if (bool.TryParse(val, out bool swap)) s.SwapScreens = swap;
                     break;
                 case "display.scale":
-                    if (int.TryParse(val, out int scale)) s.Scale = Math.Clamp(scale, 1, 4);
+                    if (int.TryParse(val, out int scale)) s.Scale = Math.Clamp(scale, 1, 6);
                     break;
                 case "display.fullscreen":
                     if (bool.TryParse(val, out bool fs)) s.Fullscreen = fs;
                     break;
                 case "display.margin_width":
-                    if (int.TryParse(val, out int mw)) s.MarginWidth = Math.Clamp(mw, 0, 72);
+                    if (int.TryParse(val, out int mw)) s.MarginWidth = Math.Clamp(mw, 0, 64);
                     break;
                 case "audio.volume":
                     if (int.TryParse(val, out int vol)) s.Volume = Math.Clamp(vol, 0, 100);
@@ -138,11 +194,17 @@ internal sealed class HostSettings
                     if (bool.TryParse(val, out bool muted)) s.Muted = muted;
                     break;
                 default:
-                    if (key.StartsWith("controls.", StringComparison.Ordinal) &&
-                        Enum.TryParse<Buttons>(key["controls.".Length..], ignoreCase: true, out var btn) &&
-                        int.TryParse(val, out int vk) && vk > 0 && vk < 256)
+                    if (key.StartsWith("controls.scancode.", StringComparison.Ordinal) &&
+                        Enum.TryParse<ControlSlot>(key["controls.scancode.".Length..], true, out var scSlot) &&
+                        int.TryParse(val, out int sc) && sc >= 0 && sc < 512)
                     {
-                        s.KeyBindings[btn] = vk;
+                        s.KeyScancodes[(int)scSlot] = sc;
+                    }
+                    else if (key.StartsWith("controls.pad.", StringComparison.Ordinal) &&
+                             Enum.TryParse<ControlSlot>(key["controls.pad.".Length..], true, out var pSlot) &&
+                             int.TryParse(val, out int pb))
+                    {
+                        s.PadBindings[(int)pSlot] = pb;
                     }
                     break;
             }
@@ -157,6 +219,8 @@ internal sealed class HostSettings
         {
             "# Metal Max 3 Static Recompilation Settings",
             $"ui.language = {Language switch { AppLanguage.ZhCn => "zh-CN", AppLanguage.ZhTw => "zh-TW", AppLanguage.En => "en", AppLanguage.Ja => "ja", _ => "zh-CN" }}",
+            $"ui.skip_launcher = {(SkipLauncher ? "true" : "false")}",
+            $"ui.scale = {UiScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
             $"display.layout = {Layout switch { ScreenLayoutMode.Stacked => "stacked", ScreenLayoutMode.TopOnly => "top", ScreenLayoutMode.BottomOnly => "bottom", ScreenLayoutMode.Auto3D => "auto", _ => "stacked" }}",
             $"display.swap = {(SwapScreens ? "true" : "false")}",
             $"display.scale = {Scale}",
@@ -165,36 +229,16 @@ internal sealed class HostSettings
             $"audio.volume = {Volume}",
             $"audio.muted = {(Muted ? "true" : "false")}",
         };
-        foreach (var kv in KeyBindings.OrderBy(k => (int)k.Key))
+        if (!string.IsNullOrWhiteSpace(CustomRomPath))
         {
-            lines.Add($"controls.{kv.Key.ToString().ToLowerInvariant()} = {kv.Value}");
+            lines.Add($"rom.path = {CustomRomPath}");
+        }
+        for (int i = 0; i < UiBridge.ControlCount; i++)
+        {
+            string slotName = ((ControlSlot)i).ToString().ToLowerInvariant();
+            lines.Add($"controls.scancode.{slotName} = {KeyScancodes[i]}");
+            lines.Add($"controls.pad.{slotName} = {PadBindings[i]}");
         }
         File.WriteAllLines(path, lines);
-    }
-
-    public static string KeyName(int vk)
-    {
-        if (vk >= 0x30 && vk <= 0x39) return ((char)vk).ToString();
-        if (vk >= 0x41 && vk <= 0x5A) return ((char)vk).ToString();
-        return vk switch
-        {
-            0x0D => "Enter",
-            0x10 => "Shift",
-            0x11 => "Ctrl",
-            0x12 => "Alt",
-            0x1B => "Esc",
-            0x20 => "Space",
-            0x25 => "Left",
-            0x26 => "Up",
-            0x27 => "Right",
-            0x28 => "Down",
-            0xBA => ";",
-            0xBB => "=",
-            0xBC => ",",
-            0xBD => "-",
-            0xBE => ".",
-            0xBF => "/",
-            _ => $"VK_{vk:X2}",
-        };
     }
 }

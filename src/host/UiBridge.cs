@@ -1,0 +1,161 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using NDSRenderer;
+using Silk.NET.Vulkan;
+
+namespace MetalMax3;
+
+internal enum Mm3Action : int
+{
+    None = 0,
+    LaunchGame = 1,
+    ResumeGame = 2,
+    PauseGame = 3,
+    ResetGame = 4,
+    Quit = 5,
+    SettingsChanged = 6,
+    SaveBattery = 7,
+    SelectRom = 8,
+    StepFrame = 9,
+    ForceBrightClear = 10,
+    ToggleFullscreen = 11,
+}
+
+internal static unsafe class UiBridge
+{
+    public const int ControlCount = 14;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Mm3UiSettings
+    {
+        public int Language;
+        public int ScreenLayout;
+        public int SwapScreens;
+        public int WindowScale;
+        public int Fullscreen;
+        public int MarginWidth;
+        public int Volume;
+        public int Muted;
+        public int SkipLauncher;
+        public float UiScale;
+        public fixed int KeyBindings[ControlCount];
+        public fixed int PadBindings[ControlCount];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Mm3DebugTelemetry
+    {
+        public float Fps;
+        public float CpuSpeedPct;
+        public uint Arm9Pc;
+        public uint Arm7Pc;
+        public uint DispA;
+        public uint DispB;
+        public ushort BrightA;
+        public ushort BrightB;
+        public ushort BldCntA;
+        public ushort BldCntB;
+        public uint Disp3dCnt;
+        public int PolygonCount;
+        public int VramNz;
+        public int PalNz;
+        public int OamNz;
+        public ulong FrameCount;
+        public int Paused;
+        public int GameRunning;
+        public int RomReady;
+        public fixed byte RomLabel[260];
+    }
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool mm3_ui_init(
+        nint sdlWindow,
+        Mm3UiSettings* initialSettings,
+        delegate* unmanaged[Cdecl]<int, int, byte*, void> onAction);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_shutdown();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool mm3_ui_handle_event(void* sdlEvent);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_update(Mm3DebugTelemetry* telemetry);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_get_settings(Mm3UiSettings* outSettings);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_settings(Mm3UiSettings* settings);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_show_toast(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string type,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string title,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string message,
+        int durationMs);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool mm3_ui_is_menu_open();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool mm3_ui_is_game_paused();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_open_prelaunch();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_open_menu_bar();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool mm3_ui_vk_init(
+        nint vkInstance, nint vkPhysicalDevice, nint vkDevice, nint vkQueue, uint queueFamily);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void mm3_ui_vk_draw(
+        nint vkCommandBuffer, nint vkImage, nint vkImageView, uint vkFormat, uint width, uint height, uint currentLayout);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void mm3_ui_vk_deinit();
+
+    public sealed class VulkanRenderHooks : IRenderHooks
+    {
+        public bool Supports(Vk api, PhysicalDevice physicalDevice) => true;
+
+        public void Configure(DeviceConfiguration configuration)
+        {
+            configuration.TargetUsage |= ImageUsageFlags.ColorAttachmentBit;
+        }
+
+        public void Init(RenderDevice device)
+        {
+            nint instance = device.Api.CurrentInstance?.Handle ?? 0;
+            if (!mm3_ui_vk_init(instance, device.PhysicalDevice.Handle, device.Device.Handle, device.Queue.Handle, device.QueueFamily))
+            {
+                Console.Error.WriteLine("UI: mm3_ui_vk_init failed.");
+            }
+        }
+
+        public void Draw(CommandBuffer commandBuffer, RenderTarget target)
+        {
+            mm3_ui_vk_draw(
+                commandBuffer.Handle,
+                (nint)target.Image.Handle,
+                (nint)target.View.Handle,
+                (uint)target.Format,
+                target.Size.Width,
+                target.Size.Height,
+                (uint)target.Layout);
+        }
+
+        public void Deinit()
+        {
+            mm3_ui_vk_deinit();
+        }
+    }
+}

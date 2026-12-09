@@ -1,0 +1,852 @@
+#define GLAD_VULKAN_IMPLEMENTATION
+#define VMA_IMPLEMENTATION
+#include "rml_vk_renderer.hpp"
+
+#include "RmlUi_Vulkan/ShadersCompiledSPV.h"
+
+#include <RmlUi/Core/Core.h>
+#include <RmlUi/Core/FileInterface.h>
+#include <RmlUi/Core/Log.h>
+#include <SDL3/SDL_surface.h>
+
+#include <algorithm>
+#include <cstring>
+
+namespace ui {
+namespace {
+
+VkDeviceSize align_up(VkDeviceSize v, VkDeviceSize align) {
+    return (v + align - 1) & ~(align - 1);
+}
+
+VkShaderModule create_shader(VkDevice device, const uint8_t* code, size_t size) {
+    VkShaderModuleCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    info.codeSize = size;
+    info.pCode = reinterpret_cast<const uint32_t*>(code);
+    VkShaderModule mod = VK_NULL_HANDLE;
+    if (vkCreateShaderModule(device, &info, nullptr, &mod) != VK_SUCCESS) {
+        return VK_NULL_HANDLE;
+    }
+    return mod;
+}
+
+}  // namespace
+
+RmlVkRenderer::~RmlVkRenderer() {
+    Shutdown();
+}
+
+bool RmlVkRenderer::Init(VkInstance instance, VkPhysicalDevice physicalDevice, VkDevice device, VkQueue queue, uint32_t queueFamily) {
+    if (mInitialized) {
+        return true;
+    }
+    if (!instance || !physicalDevice || !device || !queue) {
+        return false;
+    }
+
+    if (!gladLoaderLoadVulkan(instance, physicalDevice, device)) {
+        Rml::Log::Message(Rml::Log::LT_ERROR, "ui/vk: gladLoaderLoadVulkan failed");
+        return false;
+    }
+
+    mInstance = instance;
+    mPhysicalDevice = physicalDevice;
+    mDevice = device;
+    mQueue = queue;
+    mQueueFamily = queueFamily;
+
+    VmaVulkanFunctions vmaFuncs{};
+    vmaFuncs.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
+    vmaFuncs.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
+
+    VmaAllocatorCreateInfo allocInfo{};
+    allocInfo.vulkanApiVersion = VK_API_VERSION_1_0;
+    allocInfo.instance = mInstance;
+    allocInfo.physicalDevice = mPhysicalDevice;
+    allocInfo.device = mDevice;
+    allocInfo.pVulkanFunctions = &vmaFuncs;
+    if (vmaCreateAllocator(&allocInfo, &mAllocator) != VK_SUCCESS) {
+        Rml::Log::Message(Rml::Log::LT_ERROR, "ui/vk: vmaCreateAllocator failed");
+        return false;
+    }
+
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(mPhysicalDevice, &props);
+    VkDeviceSize minAlign = std::max<VkDeviceSize>(props.limits.minUniformBufferOffsetAlignment, 16);
+    mUboStride = align_up(sizeof(VertexPushUBO), minAlign);
+    mUboCapacity = mUboStride * 4096;
+
+    VkBufferCreateInfo uboInfo{};
+    uboInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    uboInfo.size = mUboCapacity;
+    uboInfo.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+    uboInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationCreateInfo uboAllocInfo{};
+    uboAllocInfo.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
+    uboAllocInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VmaAllocationInfo mappedInfo{};
+    if (vmaCreateBuffer(mAllocator, &uboInfo, &uboAllocInfo, &mUboBuffer, &mUboAlloc, &mappedInfo) != VK_SUCCESS) {
+        Rml::Log::Message(Rml::Log::LT_ERROR, "ui/vk: failed to create UBO ring buffer");
+        Shutdown();
+        return false;
+    }
+    mUboMapped = static_cast<uint8_t*>(mappedInfo.pMappedData);
+
+    VkCommandPoolCreateInfo poolInfo{};
+    poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT | VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    poolInfo.queueFamilyIndex = mQueueFamily;
+    if (vkCreateCommandPool(mDevice, &poolInfo, nullptr, &mUploadPool) != VK_SUCCESS) {
+        Shutdown();
+        return false;
+    }
+
+    VkCommandBufferAllocateInfo cmdInfo{};
+    cmdInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    cmdInfo.commandPool = mUploadPool;
+    cmdInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cmdInfo.commandBufferCount = 1;
+    if (vkAllocateCommandBuffers(mDevice, &cmdInfo, &mUploadCmd) != VK_SUCCESS) {
+        Shutdown();
+        return false;
+    }
+
+    VkFenceCreateInfo fenceInfo{};
+    fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    if (vkCreateFence(mDevice, &fenceInfo, nullptr, &mUploadFence) != VK_SUCCESS) {
+        Shutdown();
+        return false;
+    }
+
+    mVertShader = create_shader(mDevice, shader_vert, sizeof(shader_vert));
+    mFragColorShader = create_shader(mDevice, shader_frag_color, sizeof(shader_frag_color));
+    mFragTexShader = create_shader(mDevice, shader_frag_texture, sizeof(shader_frag_texture));
+    if (!mVertShader || !mFragColorShader || !mFragTexShader) {
+        Shutdown();
+        return false;
+    }
+
+    // set 0 binding 1: dynamic UBO
+    {
+        VkDescriptorSetLayoutBinding b{};
+        b.binding = 1;
+        b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+        b.descriptorCount = 1;
+        b.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+
+        VkDescriptorSetLayoutCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        info.bindingCount = 1;
+        info.pBindings = &b;
+        if (vkCreateDescriptorSetLayout(mDevice, &info, nullptr, &mUboLayout) != VK_SUCCESS) {
+            Shutdown();
+            return false;
+        }
+    }
+    // set 1 binding 2: combined image sampler
+    {
+        VkDescriptorSetLayoutBinding b{};
+        b.binding = 2;
+        b.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        b.descriptorCount = 1;
+        b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+        VkDescriptorSetLayoutCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        info.bindingCount = 1;
+        info.pBindings = &b;
+        if (vkCreateDescriptorSetLayout(mDevice, &info, nullptr, &mTexLayout) != VK_SUCCESS) {
+            Shutdown();
+            return false;
+        }
+    }
+
+    VkDescriptorSetLayout layouts[] = {mUboLayout, mTexLayout};
+    VkPipelineLayoutCreateInfo plInfo{};
+    plInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    plInfo.setLayoutCount = 2;
+    plInfo.pSetLayouts = layouts;
+    if (vkCreatePipelineLayout(mDevice, &plInfo, nullptr, &mPipelineLayout) != VK_SUCCESS) {
+        Shutdown();
+        return false;
+    }
+
+    VkSamplerCreateInfo sampInfo{};
+    sampInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampInfo.magFilter = VK_FILTER_LINEAR;
+    sampInfo.minFilter = VK_FILTER_LINEAR;
+    sampInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    sampInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    sampInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    if (vkCreateSampler(mDevice, &sampInfo, nullptr, &mSampler) != VK_SUCCESS) {
+        Shutdown();
+        return false;
+    }
+
+    VkDescriptorPoolSize poolSizes[] = {
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 8},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 512},
+    };
+    VkDescriptorPoolCreateInfo dpInfo{};
+    dpInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    dpInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    dpInfo.maxSets = 520;
+    dpInfo.poolSizeCount = 2;
+    dpInfo.pPoolSizes = poolSizes;
+    if (vkCreateDescriptorPool(mDevice, &dpInfo, nullptr, &mDescriptorPool) != VK_SUCCESS) {
+        Shutdown();
+        return false;
+    }
+
+    VkDescriptorSetAllocateInfo dsAlloc{};
+    dsAlloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    dsAlloc.descriptorPool = mDescriptorPool;
+    dsAlloc.descriptorSetCount = 1;
+    dsAlloc.pSetLayouts = &mUboLayout;
+    if (vkAllocateDescriptorSets(mDevice, &dsAlloc, &mUboSet) != VK_SUCCESS) {
+        Shutdown();
+        return false;
+    }
+
+    VkDescriptorBufferInfo dbInfo{};
+    dbInfo.buffer = mUboBuffer;
+    dbInfo.offset = 0;
+    dbInfo.range = sizeof(VertexPushUBO);
+
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = mUboSet;
+    write.dstBinding = 1;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+    write.pBufferInfo = &dbInfo;
+    vkUpdateDescriptorSets(mDevice, 1, &write, 0, nullptr);
+
+    mInitialized = true;
+    return true;
+}
+
+void RmlVkRenderer::Shutdown() {
+    if (!mDevice) {
+        return;
+    }
+    vkDeviceWaitIdle(mDevice);
+    FlushGarbage();
+    DestroyRenderPassAndPipelines();
+
+    if (mDescriptorPool) {
+        vkDestroyDescriptorPool(mDevice, mDescriptorPool, nullptr);
+        mDescriptorPool = VK_NULL_HANDLE;
+    }
+    mUboSet = VK_NULL_HANDLE;
+    if (mSampler) {
+        vkDestroySampler(mDevice, mSampler, nullptr);
+        mSampler = VK_NULL_HANDLE;
+    }
+    if (mPipelineLayout) {
+        vkDestroyPipelineLayout(mDevice, mPipelineLayout, nullptr);
+        mPipelineLayout = VK_NULL_HANDLE;
+    }
+    if (mUboLayout) {
+        vkDestroyDescriptorSetLayout(mDevice, mUboLayout, nullptr);
+        mUboLayout = VK_NULL_HANDLE;
+    }
+    if (mTexLayout) {
+        vkDestroyDescriptorSetLayout(mDevice, mTexLayout, nullptr);
+        mTexLayout = VK_NULL_HANDLE;
+    }
+    if (mVertShader) {
+        vkDestroyShaderModule(mDevice, mVertShader, nullptr);
+        mVertShader = VK_NULL_HANDLE;
+    }
+    if (mFragColorShader) {
+        vkDestroyShaderModule(mDevice, mFragColorShader, nullptr);
+        mFragColorShader = VK_NULL_HANDLE;
+    }
+    if (mFragTexShader) {
+        vkDestroyShaderModule(mDevice, mFragTexShader, nullptr);
+        mFragTexShader = VK_NULL_HANDLE;
+    }
+    if (mUploadFence) {
+        vkDestroyFence(mDevice, mUploadFence, nullptr);
+        mUploadFence = VK_NULL_HANDLE;
+    }
+    if (mUploadPool) {
+        vkDestroyCommandPool(mDevice, mUploadPool, nullptr);
+        mUploadPool = VK_NULL_HANDLE;
+    }
+    if (mUboBuffer) {
+        vmaDestroyBuffer(mAllocator, mUboBuffer, mUboAlloc);
+        mUboBuffer = VK_NULL_HANDLE;
+        mUboAlloc = VK_NULL_HANDLE;
+        mUboMapped = nullptr;
+    }
+    if (mAllocator) {
+        vmaDestroyAllocator(mAllocator);
+        mAllocator = VK_NULL_HANDLE;
+    }
+    mDevice = VK_NULL_HANDLE;
+    mInitialized = false;
+}
+
+void RmlVkRenderer::DestroyRenderPassAndPipelines() {
+    for (auto& [k, fb] : mFramebuffers) {
+        vkDestroyFramebuffer(mDevice, fb, nullptr);
+    }
+    mFramebuffers.clear();
+
+    if (mPipeColor) {
+        vkDestroyPipeline(mDevice, mPipeColor, nullptr);
+        mPipeColor = VK_NULL_HANDLE;
+    }
+    if (mPipeTexture) {
+        vkDestroyPipeline(mDevice, mPipeTexture, nullptr);
+        mPipeTexture = VK_NULL_HANDLE;
+    }
+    if (mRenderPass) {
+        vkDestroyRenderPass(mDevice, mRenderPass, nullptr);
+        mRenderPass = VK_NULL_HANDLE;
+    }
+    mTargetFormat = VK_FORMAT_UNDEFINED;
+}
+
+bool RmlVkRenderer::EnsureRenderPassAndPipelines(VkFormat format) {
+    if (mTargetFormat == format && mRenderPass && mPipeColor && mPipeTexture) {
+        return true;
+    }
+    vkDeviceWaitIdle(mDevice);
+    DestroyRenderPassAndPipelines();
+
+    VkAttachmentDescription colorAtt{};
+    colorAtt.format = format;
+    colorAtt.samples = VK_SAMPLE_COUNT_1_BIT;
+    colorAtt.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    colorAtt.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    colorAtt.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    colorAtt.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    colorAtt.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colorAtt.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+
+    VkAttachmentReference colorRef{};
+    colorRef.attachment = 0;
+    colorRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    VkSubpassDescription subpass{};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &colorRef;
+
+    VkSubpassDependency dep{};
+    dep.srcSubpass = VK_SUBPASS_EXTERNAL;
+    dep.dstSubpass = 0;
+    dep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dep.srcAccessMask = 0;
+    dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+    VkRenderPassCreateInfo rpInfo{};
+    rpInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    rpInfo.attachmentCount = 1;
+    rpInfo.pAttachments = &colorAtt;
+    rpInfo.subpassCount = 1;
+    rpInfo.pSubpasses = &subpass;
+    rpInfo.dependencyCount = 1;
+    rpInfo.pDependencies = &dep;
+    if (vkCreateRenderPass(mDevice, &rpInfo, nullptr, &mRenderPass) != VK_SUCCESS) {
+        return false;
+    }
+
+    VkVertexInputBindingDescription binding{};
+    binding.binding = 0;
+    binding.stride = sizeof(Rml::Vertex);
+    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+
+    VkVertexInputAttributeDescription attrs[3]{};
+    attrs[0] = {0, 0, VK_FORMAT_R32G32_SFLOAT, static_cast<uint32_t>(offsetof(Rml::Vertex, position))};
+    attrs[1] = {1, 0, VK_FORMAT_R8G8B8A8_UNORM, static_cast<uint32_t>(offsetof(Rml::Vertex, colour))};
+    attrs[2] = {2, 0, VK_FORMAT_R32G32_SFLOAT, static_cast<uint32_t>(offsetof(Rml::Vertex, tex_coord))};
+
+    VkPipelineVertexInputStateCreateInfo vertexInput{};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertexInput.vertexBindingDescriptionCount = 1;
+    vertexInput.pVertexBindingDescriptions = &binding;
+    vertexInput.vertexAttributeDescriptionCount = 3;
+    vertexInput.pVertexAttributeDescriptions = attrs;
+
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkPipelineViewportStateCreateInfo vp{};
+    vp.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vp.viewportCount = 1;
+    vp.scissorCount = 1;
+
+    VkPipelineRasterizationStateCreateInfo rs{};
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    rs.lineWidth = 1.0f;
+
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineDepthStencilStateCreateInfo ds{};
+    ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+
+    VkPipelineColorBlendAttachmentState blendAtt{};
+    blendAtt.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    blendAtt.blendEnable = VK_TRUE;
+    blendAtt.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    blendAtt.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    blendAtt.colorBlendOp = VK_BLEND_OP_ADD;
+    blendAtt.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    blendAtt.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    blendAtt.alphaBlendOp = VK_BLEND_OP_ADD;
+
+    VkPipelineColorBlendStateCreateInfo cb{};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 1;
+    cb.pAttachments = &blendAtt;
+
+    VkDynamicState dynStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dyn{};
+    dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dyn.dynamicStateCount = 2;
+    dyn.pDynamicStates = dynStates;
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = mVertShader;
+    stages[0].pName = "main";
+
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = mFragColorShader;
+    stages[1].pName = "main";
+
+    VkGraphicsPipelineCreateInfo gp{};
+    gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    gp.stageCount = 2;
+    gp.pStages = stages;
+    gp.pVertexInputState = &vertexInput;
+    gp.pInputAssemblyState = &ia;
+    gp.pViewportState = &vp;
+    gp.pRasterizationState = &rs;
+    gp.pMultisampleState = &ms;
+    gp.pDepthStencilState = &ds;
+    gp.pColorBlendState = &cb;
+    gp.pDynamicState = &dyn;
+    gp.layout = mPipelineLayout;
+    gp.renderPass = mRenderPass;
+    gp.subpass = 0;
+
+    if (vkCreateGraphicsPipelines(mDevice, VK_NULL_HANDLE, 1, &gp, nullptr, &mPipeColor) != VK_SUCCESS) {
+        DestroyRenderPassAndPipelines();
+        return false;
+    }
+
+    stages[1].module = mFragTexShader;
+    if (vkCreateGraphicsPipelines(mDevice, VK_NULL_HANDLE, 1, &gp, nullptr, &mPipeTexture) != VK_SUCCESS) {
+        DestroyRenderPassAndPipelines();
+        return false;
+    }
+
+    mTargetFormat = format;
+    return true;
+}
+
+VkFramebuffer RmlVkRenderer::GetOrCreateFramebuffer(VkImageView view, uint32_t width, uint32_t height) {
+    FramebufferKey key{reinterpret_cast<uint64_t>(view), width, height};
+    if (auto it = mFramebuffers.find(key); it != mFramebuffers.end()) {
+        return it->second;
+    }
+    VkFramebufferCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    info.renderPass = mRenderPass;
+    info.attachmentCount = 1;
+    info.pAttachments = &view;
+    info.width = width;
+    info.height = height;
+    info.layers = 1;
+    VkFramebuffer fb = VK_NULL_HANDLE;
+    if (vkCreateFramebuffer(mDevice, &info, nullptr, &fb) == VK_SUCCESS) {
+        mFramebuffers.emplace(key, fb);
+    }
+    return fb;
+}
+
+void RmlVkRenderer::FlushGarbage() {
+    for (Geometry* g : mGarbageGeometry) {
+        if (g->vertexBuffer) vmaDestroyBuffer(mAllocator, g->vertexBuffer, g->vertexAlloc);
+        if (g->indexBuffer) vmaDestroyBuffer(mAllocator, g->indexBuffer, g->indexAlloc);
+        delete g;
+    }
+    mGarbageGeometry.clear();
+
+    for (Texture* t : mGarbageTextures) {
+        if (t->set && mDescriptorPool) vkFreeDescriptorSets(mDevice, mDescriptorPool, 1, &t->set);
+        if (t->view) vkDestroyImageView(mDevice, t->view, nullptr);
+        if (t->image) vmaDestroyImage(mAllocator, t->image, t->alloc);
+        delete t;
+    }
+    mGarbageTextures.clear();
+}
+
+bool RmlVkRenderer::BeginFrame(VkCommandBuffer cmd, VkImage targetImage, VkImageView targetView, VkFormat format,
+                               uint32_t width, uint32_t height, VkImageLayout currentLayout) {
+    if (!mInitialized || !cmd || !targetImage || !targetView || width == 0 || height == 0) {
+        return false;
+    }
+
+    FlushGarbage();
+    if (!EnsureRenderPassAndPipelines(format)) {
+        return false;
+    }
+
+    VkFramebuffer fb = GetOrCreateFramebuffer(targetView, width, height);
+    if (!fb) {
+        return false;
+    }
+
+    mCmd = cmd;
+    mWidth = width;
+    mHeight = height;
+    mUboOffset = 0;
+    mScissorEnabled = false;
+
+    Rml::Matrix4f ortho = Rml::Matrix4f::ProjectOrtho(0.0f, float(width), float(height), 0.0f, -10000.0f, 10000.0f);
+    Rml::Matrix4f corr;
+    corr.SetColumns(
+        Rml::Vector4f(1.0f, 0.0f, 0.0f, 0.0f),
+        Rml::Vector4f(0.0f, -1.0f, 0.0f, 0.0f),
+        Rml::Vector4f(0.0f, 0.0f, 0.5f, 0.0f),
+        Rml::Vector4f(0.0f, 0.0f, 0.5f, 1.0f));
+    mProjection = corr * ortho;
+    mTransform = mProjection;
+
+    VkImageMemoryBarrier barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    barrier.oldLayout = currentLayout;
+    barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = targetImage;
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdPipelineBarrier(mCmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &barrier);
+
+    VkRenderPassBeginInfo rpBegin{};
+    rpBegin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    rpBegin.renderPass = mRenderPass;
+    rpBegin.framebuffer = fb;
+    rpBegin.renderArea = {{0, 0}, {width, height}};
+    vkCmdBeginRenderPass(mCmd, &rpBegin, VK_SUBPASS_CONTENTS_INLINE);
+    mInRenderPass = true;
+
+    VkViewport vp{0.0f, 0.0f, float(width), float(height), 0.0f, 1.0f};
+    vkCmdSetViewport(mCmd, 0, 1, &vp);
+    VkRect2D full{{0, 0}, {width, height}};
+    vkCmdSetScissor(mCmd, 0, 1, &full);
+    return true;
+}
+
+void RmlVkRenderer::EndFrame() {
+    if (mInRenderPass && mCmd) {
+        vkCmdEndRenderPass(mCmd);
+    }
+    mInRenderPass = false;
+    mCmd = VK_NULL_HANDLE;
+}
+
+Rml::CompiledGeometryHandle RmlVkRenderer::CompileGeometry(Rml::Span<const Rml::Vertex> vertices, Rml::Span<const int> indices) {
+    if (!mInitialized || vertices.empty() || indices.empty()) {
+        return 0;
+    }
+
+    auto* g = new Geometry{};
+    g->indexCount = static_cast<uint32_t>(indices.size());
+
+    auto createHostBuffer = [&](VkDeviceSize size, VkBufferUsageFlags usage, const void* src, VkBuffer& outBuf, VmaAllocation& outAlloc) {
+        VkBufferCreateInfo bInfo{};
+        bInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bInfo.size = size;
+        bInfo.usage = usage;
+        bInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+        VmaAllocationCreateInfo aInfo{};
+        aInfo.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
+        aInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        VmaAllocationInfo mInfo{};
+        if (vmaCreateBuffer(mAllocator, &bInfo, &aInfo, &outBuf, &outAlloc, &mInfo) != VK_SUCCESS) {
+            return false;
+        }
+        std::memcpy(mInfo.pMappedData, src, static_cast<size_t>(size));
+        return true;
+    };
+
+    if (!createHostBuffer(vertices.size() * sizeof(Rml::Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vertices.data(), g->vertexBuffer, g->vertexAlloc) ||
+        !createHostBuffer(indices.size() * sizeof(int), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, indices.data(), g->indexBuffer, g->indexAlloc)) {
+        mGarbageGeometry.push_back(g);
+        return 0;
+    }
+    return reinterpret_cast<Rml::CompiledGeometryHandle>(g);
+}
+
+void RmlVkRenderer::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation, Rml::TextureHandle texture) {
+    if (!mInRenderPass || !mCmd || !handle) {
+        return;
+    }
+    if (mUboOffset + mUboStride > mUboCapacity) {
+        return;
+    }
+
+    auto* g = reinterpret_cast<Geometry*>(handle);
+    auto* t = reinterpret_cast<Texture*>(texture);
+
+    auto* ubo = reinterpret_cast<VertexPushUBO*>(mUboMapped + mUboOffset);
+    ubo->transform = mTransform;
+    ubo->translate = translation;
+    uint32_t dynOffset = static_cast<uint32_t>(mUboOffset);
+    mUboOffset += mUboStride;
+
+    vkCmdBindPipeline(mCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, t ? mPipeTexture : mPipeColor);
+    if (t && t->set) {
+        VkDescriptorSet sets[] = {mUboSet, t->set};
+        vkCmdBindDescriptorSets(mCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mPipelineLayout, 0, 2, sets, 1, &dynOffset);
+    } else {
+        vkCmdBindDescriptorSets(mCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mPipelineLayout, 0, 1, &mUboSet, 1, &dynOffset);
+    }
+
+    VkDeviceSize vbOffset = 0;
+    vkCmdBindVertexBuffers(mCmd, 0, 1, &g->vertexBuffer, &vbOffset);
+    vkCmdBindIndexBuffer(mCmd, g->indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdDrawIndexed(mCmd, g->indexCount, 1, 0, 0, 0);
+}
+
+void RmlVkRenderer::ReleaseGeometry(Rml::CompiledGeometryHandle handle) {
+    if (handle) {
+        mGarbageGeometry.push_back(reinterpret_cast<Geometry*>(handle));
+    }
+}
+
+Rml::TextureHandle RmlVkRenderer::LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String& source) {
+    Rml::FileInterface* fi = Rml::GetFileInterface();
+    if (!fi) {
+        return 0;
+    }
+    Rml::FileHandle fh = fi->Open(source);
+    if (!fh) {
+        return 0;
+    }
+    fi->Seek(fh, 0, SEEK_END);
+    size_t len = fi->Tell(fh);
+    fi->Seek(fh, 0, SEEK_SET);
+    std::vector<uint8_t> data(len);
+    if (len > 0) {
+        fi->Read(data.data(), len, fh);
+    }
+    fi->Close(fh);
+
+    SDL_IOStream* io = SDL_IOFromConstMem(data.data(), data.size());
+    SDL_Surface* png = io ? SDL_LoadPNG_IO(io, true) : nullptr;
+    if (!png) {
+        return 0;
+    }
+    SDL_Surface* rgba = SDL_ConvertSurface(png, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(png);
+    if (!rgba) {
+        return 0;
+    }
+    std::vector<Rml::byte> pixels(size_t(rgba->w) * size_t(rgba->h) * 4);
+    for (int y = 0; y < rgba->h; ++y) {
+        const auto* src = static_cast<const uint8_t*>(rgba->pixels) + size_t(y) * size_t(rgba->pitch);
+        auto* dst = pixels.data() + size_t(y) * size_t(rgba->w) * 4;
+        for (int x = 0; x < rgba->w; ++x) {
+            const uint32_t a = src[x * 4 + 3];
+            dst[x * 4 + 0] = static_cast<uint8_t>((src[x * 4 + 0] * a) / 255);
+            dst[x * 4 + 1] = static_cast<uint8_t>((src[x * 4 + 1] * a) / 255);
+            dst[x * 4 + 2] = static_cast<uint8_t>((src[x * 4 + 2] * a) / 255);
+            dst[x * 4 + 3] = static_cast<uint8_t>(a);
+        }
+    }
+    texture_dimensions = {rgba->w, rgba->h};
+    SDL_DestroySurface(rgba);
+    return GenerateTexture({pixels.data(), pixels.size()}, texture_dimensions);
+}
+
+Rml::TextureHandle RmlVkRenderer::GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i source_dimensions) {
+    if (!mInitialized || source.empty() || source_dimensions.x <= 0 || source_dimensions.y <= 0) {
+        return 0;
+    }
+
+    auto* t = new Texture{};
+    const uint32_t w = static_cast<uint32_t>(source_dimensions.x);
+    const uint32_t h = static_cast<uint32_t>(source_dimensions.y);
+
+    VkBuffer staging = VK_NULL_HANDLE;
+    VmaAllocation stagingAlloc = VK_NULL_HANDLE;
+    {
+        VkBufferCreateInfo bInfo{};
+        bInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bInfo.size = source.size();
+        bInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        bInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+        VmaAllocationCreateInfo aInfo{};
+        aInfo.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
+        aInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        VmaAllocationInfo mInfo{};
+        if (vmaCreateBuffer(mAllocator, &bInfo, &aInfo, &staging, &stagingAlloc, &mInfo) != VK_SUCCESS) {
+            delete t;
+            return 0;
+        }
+        std::memcpy(mInfo.pMappedData, source.data(), source.size());
+    }
+
+    VkImageCreateInfo imgInfo{};
+    imgInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imgInfo.imageType = VK_IMAGE_TYPE_2D;
+    imgInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+    imgInfo.extent = {w, h, 1};
+    imgInfo.mipLevels = 1;
+    imgInfo.arrayLayers = 1;
+    imgInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imgInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imgInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    imgInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imgInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VmaAllocationCreateInfo imgAllocInfo{};
+    imgAllocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+    if (vmaCreateImage(mAllocator, &imgInfo, &imgAllocInfo, &t->image, &t->alloc, nullptr) != VK_SUCCESS) {
+        vmaDestroyBuffer(mAllocator, staging, stagingAlloc);
+        delete t;
+        return 0;
+    }
+
+    vkResetFences(mDevice, 1, &mUploadFence);
+    vkResetCommandPool(mDevice, mUploadPool, 0);
+
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(mUploadCmd, &beginInfo);
+
+    VkImageMemoryBarrier toDst{};
+    toDst.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    toDst.srcAccessMask = 0;
+    toDst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    toDst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    toDst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    toDst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toDst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toDst.image = t->image;
+    toDst.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdPipelineBarrier(mUploadCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &toDst);
+
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {w, h, 1};
+    vkCmdCopyBufferToImage(mUploadCmd, staging, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+    VkImageMemoryBarrier toSample{};
+    toSample.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    toSample.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    toSample.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    toSample.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    toSample.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    toSample.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toSample.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toSample.image = t->image;
+    toSample.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdPipelineBarrier(mUploadCmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &toSample);
+
+    vkEndCommandBuffer(mUploadCmd);
+
+    VkSubmitInfo submitInfo{};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &mUploadCmd;
+    vkQueueSubmit(mQueue, 1, &submitInfo, mUploadFence);
+    vkWaitForFences(mDevice, 1, &mUploadFence, VK_TRUE, UINT64_MAX);
+    vmaDestroyBuffer(mAllocator, staging, stagingAlloc);
+
+    VkImageViewCreateInfo ivInfo{};
+    ivInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    ivInfo.image = t->image;
+    ivInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    ivInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ivInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    if (vkCreateImageView(mDevice, &ivInfo, nullptr, &t->view) != VK_SUCCESS) {
+        mGarbageTextures.push_back(t);
+        return 0;
+    }
+
+    VkDescriptorSetAllocateInfo dsAlloc{};
+    dsAlloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    dsAlloc.descriptorPool = mDescriptorPool;
+    dsAlloc.descriptorSetCount = 1;
+    dsAlloc.pSetLayouts = &mTexLayout;
+    if (vkAllocateDescriptorSets(mDevice, &dsAlloc, &t->set) != VK_SUCCESS) {
+        mGarbageTextures.push_back(t);
+        return 0;
+    }
+
+    VkDescriptorImageInfo imgDesc{};
+    imgDesc.sampler = mSampler;
+    imgDesc.imageView = t->view;
+    imgDesc.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = t->set;
+    write.dstBinding = 2;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &imgDesc;
+    vkUpdateDescriptorSets(mDevice, 1, &write, 0, nullptr);
+
+    return reinterpret_cast<Rml::TextureHandle>(t);
+}
+
+void RmlVkRenderer::ReleaseTexture(Rml::TextureHandle texture) {
+    if (texture) {
+        mGarbageTextures.push_back(reinterpret_cast<Texture*>(texture));
+    }
+}
+
+void RmlVkRenderer::EnableScissorRegion(bool enable) {
+    mScissorEnabled = enable;
+    if (!enable && mInRenderPass && mCmd) {
+        VkRect2D full{{0, 0}, {mWidth, mHeight}};
+        vkCmdSetScissor(mCmd, 0, 1, &full);
+    }
+}
+
+void RmlVkRenderer::SetScissorRegion(Rml::Rectanglei region) {
+    if (!mInRenderPass || !mCmd || !mScissorEnabled) {
+        return;
+    }
+    int32_t x = std::clamp(region.Left(), 0, static_cast<int32_t>(mWidth));
+    int32_t y = std::clamp(region.Top(), 0, static_cast<int32_t>(mHeight));
+    int32_t r = std::clamp(region.Right(), x, static_cast<int32_t>(mWidth));
+    int32_t b = std::clamp(region.Bottom(), y, static_cast<int32_t>(mHeight));
+    VkRect2D rect{{x, y}, {static_cast<uint32_t>(r - x), static_cast<uint32_t>(b - y)}};
+    vkCmdSetScissor(mCmd, 0, 1, &rect);
+}
+
+void RmlVkRenderer::SetTransform(const Rml::Matrix4f* transform) {
+    mTransform = transform ? (mProjection * (*transform)) : mProjection;
+}
+
+}  // namespace ui

@@ -1,0 +1,103 @@
+#pragma once
+
+#include <cstdint>
+
+#if defined(_WIN32)
+  #if defined(MM3_UI_EXPORTS)
+    #define MM3_UI_API extern "C" __declspec(dllexport)
+  #else
+    #define MM3_UI_API extern "C" __declspec(dllimport)
+  #endif
+#else
+  #define MM3_UI_API extern "C" __attribute__((visibility("default")))
+#endif
+
+enum Mm3Action : int32_t {
+    MM3_ACT_NONE = 0,
+    MM3_ACT_LAUNCH_GAME = 1,
+    MM3_ACT_RESUME_GAME = 2,
+    MM3_ACT_PAUSE_GAME = 3,
+    MM3_ACT_RESET_GAME = 4,
+    MM3_ACT_QUIT = 5,
+    MM3_ACT_SETTINGS_CHANGED = 6,
+    MM3_ACT_SAVE_BATTERY = 7,
+    MM3_ACT_SELECT_ROM = 8,
+    MM3_ACT_STEP_FRAME = 9,
+    MM3_ACT_FORCE_BRIGHT_CLEAR = 10,
+    MM3_ACT_TOGGLE_FULLSCREEN = 11,
+};
+
+enum Mm3ControlIndex : int32_t {
+    MM3_CTRL_UP = 0,
+    MM3_CTRL_DOWN = 1,
+    MM3_CTRL_LEFT = 2,
+    MM3_CTRL_RIGHT = 3,
+    MM3_CTRL_A = 4,
+    MM3_CTRL_B = 5,
+    MM3_CTRL_X = 6,
+    MM3_CTRL_Y = 7,
+    MM3_CTRL_L = 8,
+    MM3_CTRL_R = 9,
+    MM3_CTRL_SELECT = 10,
+    MM3_CTRL_START = 11,
+    MM3_CTRL_OPEN_MENU = 12,
+    MM3_CTRL_FULLSCREEN = 13,
+    MM3_CTRL_COUNT = 14,
+};
+
+struct Mm3UiSettings {
+    int32_t language;      // 0=zh-CN, 1=zh-TW, 2=en, 3=ja
+    int32_t screen_layout; // 0=Even, 1=TopOnly, 2=BottomOnly, 3=Auto
+    int32_t swap_screens;  // 0/1
+    int32_t window_scale;  // 1..6
+    int32_t fullscreen;    // 0/1
+    int32_t margin_width;  // 0..64
+    int32_t volume;        // 0..100
+    int32_t muted;         // 0/1
+    int32_t skip_launcher; // 0/1
+    float ui_scale;        // 0.0f = auto display scale, else 0.5..2.0
+    int32_t key_bindings[MM3_CTRL_COUNT]; // SDL_Scancode
+    int32_t pad_bindings[MM3_CTRL_COUNT]; // encoded pad button/axis
+};
+
+struct Mm3DebugTelemetry {
+    float fps;
+    float cpu_speed_pct;
+    uint32_t arm9_pc;
+    uint32_t arm7_pc;
+    uint32_t disp_a;
+    uint32_t disp_b;
+    uint16_t bright_a;
+    uint16_t bright_b;
+    uint16_t bld_cnt_a;
+    uint16_t bld_cnt_b;
+    uint32_t disp3d_cnt;
+    int32_t polygon_count;
+    int32_t vram_nz;
+    int32_t pal_nz;
+    int32_t oam_nz;
+    uint64_t frame_count;
+    int32_t paused;
+    int32_t game_running;
+    int32_t rom_ready;
+    char rom_label[260];
+};
+
+typedef void (*Mm3ActionCallback)(int32_t action, int32_t arg, const char* path);
+
+MM3_UI_API bool mm3_ui_init(void* sdlWindow, const Mm3UiSettings* initialSettings, Mm3ActionCallback onAction);
+MM3_UI_API void mm3_ui_shutdown();
+MM3_UI_API bool mm3_ui_handle_event(const void* sdlEvent);
+MM3_UI_API void mm3_ui_update(const Mm3DebugTelemetry* telemetry);
+MM3_UI_API void mm3_ui_get_settings(Mm3UiSettings* outSettings);
+MM3_UI_API void mm3_ui_set_settings(const Mm3UiSettings* settings);
+MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const char* message, int32_t durationMs);
+MM3_UI_API bool mm3_ui_is_menu_open();
+MM3_UI_API bool mm3_ui_is_game_paused();
+MM3_UI_API void mm3_ui_open_prelaunch();
+MM3_UI_API void mm3_ui_open_menu_bar();
+
+// Vulkan hooks (bridged from NDSRenderer.IRenderHooks)
+MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily);
+MM3_UI_API void mm3_ui_vk_draw(void* vkCommandBuffer, void* vkImage, void* vkImageView, uint32_t vkFormat, uint32_t width, uint32_t height, uint32_t currentLayout);
+MM3_UI_API void mm3_ui_vk_deinit();
