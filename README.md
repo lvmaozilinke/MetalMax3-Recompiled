@@ -33,6 +33,7 @@ MM3-StaticRecomp/
 │   ├── NDSRecomp/               # 静态重编译器源码
 │   └── RomPrep/                 # 纯 .NET 10 BLZ Overlay 解压工具
 └── docs/                        # 历史排查记录与技术归档
+    └── AI_RECOMP_GUIDE.md       # 给 AI / 开发者看的 NDS《重装机兵》系列静态重编译方法论与避坑指南
 ```
 
 ---
