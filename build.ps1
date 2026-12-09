@@ -142,7 +142,7 @@ ignored = [
     $distDir = Join-Path $PSScriptRoot 'dist'
     $distData = Join-Path $distDir 'data'
     New-Item -ItemType Directory -Force -Path $distDir, $distData | Out-Null
-    Copy-Item (Join-Path $PSScriptRoot 'src\host\bin\Release\net10.0\*') $distDir -Recurse -Force
+    Copy-Item (Join-Path $PSScriptRoot 'src\host\bin\Release\net10.0-windows\*') $distDir -Recurse -Force
     Copy-Item $RomPath (Join-Path $distData 'mm3.nds') -Force
 
     Write-Host ""

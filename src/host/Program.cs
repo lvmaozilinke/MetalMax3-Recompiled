@@ -28,12 +28,18 @@ internal static unsafe class Program
 
     private static nint _hwnd;
     private static nint _hinstance;
+    private static nint _hMenu;
     private static int _width = 512;
     private static int _height = 768;
     private static volatile bool _running = true;
     private static bool _mouseDown;
     private static FrameRenderer? _renderer;
     private static WinMmAudioOut? _audioOut;
+    private static HostSettings _settings = new();
+    private static string _settingsPath = "";
+    private static bool _isFullscreen;
+    private static RECT _savedWindowRect;
+    private static bool _settingsOpen;
 
     private static int CountNonZero(ReadOnlySpan<byte> span)
     {
@@ -90,6 +96,9 @@ internal static unsafe class Program
 
         string dataFolder = Path.Combine(AppContext.BaseDirectory, "data");
         Directory.CreateDirectory(dataFolder);
+        _settingsPath = Path.Combine(dataFolder, "settings.ini");
+        _settings = HostSettings.Load(_settingsPath);
+        I18n.Current = _settings.Language;
 
         Game.RegisterConfigPath(dataFolder);
         Game.Register(new GameEntry(GameId, "METALMAX3", RomSha1, SaveType.EEPROM64K));
@@ -143,7 +152,9 @@ internal static unsafe class Program
         {
             if (_renderer is not null)
             {
-                _renderer.Submit(frame, ScreenSizing.Even, margins);
+                margins.Width = _settings.MarginWidth;
+                ScreenSizing sizing = GetEffectiveSizing();
+                _renderer.Submit(frame, sizing, margins);
             }
             long n = Interlocked.Increment(ref s_frames);
             if (autoNewGame && n >= 1060)
@@ -152,7 +163,7 @@ internal static unsafe class Program
                 if (phase == 0)
                 {
                     long step = (n - 1060) / 40;
-                    Buttons btn = (step % 4 == 2) ? Buttons.Start : Buttons.A;
+                    Buttons btn = (n < 1480 && step % 4 == 2) ? Buttons.Start : Buttons.A;
                     Keypad.Pressed = btn;
                     Console.Error.WriteLine($"AUTOPRESS frame={n} down={btn}");
                 }
@@ -338,11 +349,11 @@ internal static unsafe class Program
         static void DsProtectPass(RecompContext ctx)
         {
             uint callback = ctx.R0;
-            uint arg = ctx.R1;
+            uint passArg = ctx.R2;
             if (callback != 0)
             {
                 uint savedLr = ctx.R14;
-                ctx.R0 = arg;
+                ctx.R0 = passArg;
                 LibRecomp.ARM9.Recomp.LookupFunc(callback)(ctx);
                 if (LibRecomp.ARM9.Recomp.IsUnwinding) return;
                 ctx.R14 = savedLr;
@@ -806,6 +817,82 @@ internal static unsafe class Program
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
+    [DllImport("user32.dll")]
+    private static extern nint CreateMenu();
+
+    [DllImport("user32.dll")]
+    private static extern nint CreatePopupMenu();
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyMenu(nint hMenu);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool AppendMenuW(nint hMenu, uint uFlags, nuint uIDNewItem, string? lpNewItem);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetMenu(nint hWnd, nint hMenu);
+
+    [DllImport("user32.dll")]
+    private static extern bool DrawMenuBar(nint hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool SetWindowTextW(nint hWnd, string lpString);
+
+    [DllImport("user32.dll")]
+    private static extern bool AdjustWindowRectEx(ref RECT lpRect, uint dwStyle, bool bMenu, uint dwExStyle);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(nint hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetWindowLongPtrW(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern nint SetWindowLongPtrW(nint hWnd, int nIndex, nint dwNewLong);
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromWindow(nint hwnd, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfoW(nint hMonitor, ref MONITORINFO lpmi);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public uint cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    private const uint MF_STRING = 0x0000;
+    private const uint MF_POPUP = 0x0010;
+    private const uint MF_SEPARATOR = 0x0800;
+    private const uint MF_CHECKED = 0x0008;
+    private const uint WM_COMMAND = 0x0111;
+    private const int GWL_STYLE = -16;
+    private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_FRAMECHANGED = 0x0020;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint MONITOR_DEFAULTTONEAREST = 2;
+
+    private const nuint IDM_SETTINGS = 1001;
+    private const nuint IDM_EXIT = 1002;
+    private const nuint IDM_LAYOUT_STACKED = 2001;
+    private const nuint IDM_LAYOUT_TOP = 2002;
+    private const nuint IDM_LAYOUT_BOTTOM = 2003;
+    private const nuint IDM_LAYOUT_AUTO = 2004;
+    private const nuint IDM_SWAP = 2005;
+    private const nuint IDM_FULLSCREEN = 2006;
+    private const nuint IDM_MUTE = 3001;
+    private const nuint IDM_LANG_ZHCN = 4001;
+    private const nuint IDM_LANG_ZHTW = 4002;
+    private const nuint IDM_LANG_EN = 4003;
+    private const nuint IDM_LANG_JA = 4004;
+
     private static WndProc? _wndProc;
     private const string ClassName = "MM3CleanHost";
 
@@ -824,15 +911,159 @@ internal static unsafe class Program
         return RegisterClassExW(ref descriptor) != 0;
     }
 
+    private static ScreenSizing GetEffectiveSizing()
+    {
+        return _settings.Layout switch
+        {
+            ScreenLayoutMode.TopOnly => _settings.SwapScreens ? ScreenSizing.BottomOnly : ScreenSizing.TopOnly,
+            ScreenLayoutMode.BottomOnly => _settings.SwapScreens ? ScreenSizing.TopOnly : ScreenSizing.BottomOnly,
+            ScreenLayoutMode.Auto3D => ScreenSizing.Auto,
+            _ => ScreenSizing.Even,
+        };
+    }
+
+    private static void RebuildMenuBar()
+    {
+        if (_hwnd == 0) return;
+        I18n.Current = _settings.Language;
+        SetWindowTextW(_hwnd, I18n.T("app.title"));
+
+        if (_isFullscreen)
+        {
+            SetMenu(_hwnd, 0);
+            if (_hMenu != 0) { DestroyMenu(_hMenu); _hMenu = 0; }
+            return;
+        }
+
+        nint oldMenu = _hMenu;
+        nint bar = CreateMenu();
+
+        nint fileMenu = CreatePopupMenu();
+        AppendMenuW(fileMenu, MF_STRING, IDM_SETTINGS, I18n.T("menu.file.settings"));
+        AppendMenuW(fileMenu, MF_SEPARATOR, 0, null);
+        AppendMenuW(fileMenu, MF_STRING, IDM_EXIT, I18n.T("menu.file.exit"));
+        AppendMenuW(bar, MF_POPUP, (nuint)fileMenu, I18n.T("menu.file"));
+
+        nint viewMenu = CreatePopupMenu();
+        AppendMenuW(viewMenu, MF_STRING | (_settings.Layout == ScreenLayoutMode.Stacked ? MF_CHECKED : 0), IDM_LAYOUT_STACKED, I18n.T("menu.view.stacked"));
+        AppendMenuW(viewMenu, MF_STRING | (_settings.Layout == ScreenLayoutMode.TopOnly ? MF_CHECKED : 0), IDM_LAYOUT_TOP, I18n.T("menu.view.top"));
+        AppendMenuW(viewMenu, MF_STRING | (_settings.Layout == ScreenLayoutMode.BottomOnly ? MF_CHECKED : 0), IDM_LAYOUT_BOTTOM, I18n.T("menu.view.bottom"));
+        AppendMenuW(viewMenu, MF_STRING | (_settings.Layout == ScreenLayoutMode.Auto3D ? MF_CHECKED : 0), IDM_LAYOUT_AUTO, I18n.T("menu.view.auto"));
+        AppendMenuW(viewMenu, MF_SEPARATOR, 0, null);
+        AppendMenuW(viewMenu, MF_STRING | (_settings.SwapScreens ? MF_CHECKED : 0), IDM_SWAP, I18n.T("menu.view.swap"));
+        AppendMenuW(viewMenu, MF_STRING | (_settings.Fullscreen ? MF_CHECKED : 0), IDM_FULLSCREEN, I18n.T("menu.view.fullscreen"));
+        AppendMenuW(bar, MF_POPUP, (nuint)viewMenu, I18n.T("menu.view"));
+
+        nint audioMenu = CreatePopupMenu();
+        AppendMenuW(audioMenu, MF_STRING | (_settings.Muted ? MF_CHECKED : 0), IDM_MUTE, I18n.T("menu.audio.mute"));
+        AppendMenuW(bar, MF_POPUP, (nuint)audioMenu, I18n.T("menu.audio"));
+
+        nint langMenu = CreatePopupMenu();
+        AppendMenuW(langMenu, MF_STRING | (_settings.Language == AppLanguage.ZhCn ? MF_CHECKED : 0), IDM_LANG_ZHCN, "简体中文");
+        AppendMenuW(langMenu, MF_STRING | (_settings.Language == AppLanguage.ZhTw ? MF_CHECKED : 0), IDM_LANG_ZHTW, "繁體中文");
+        AppendMenuW(langMenu, MF_STRING | (_settings.Language == AppLanguage.En ? MF_CHECKED : 0), IDM_LANG_EN, "English");
+        AppendMenuW(langMenu, MF_STRING | (_settings.Language == AppLanguage.Ja ? MF_CHECKED : 0), IDM_LANG_JA, "日本語");
+        AppendMenuW(bar, MF_POPUP, (nuint)langMenu, I18n.T("menu.lang"));
+
+        _hMenu = bar;
+        SetMenu(_hwnd, _hMenu);
+        DrawMenuBar(_hwnd);
+        if (oldMenu != 0) DestroyMenu(oldMenu);
+    }
+
+    private static void ApplySettings(HostSettings next, bool resizeWindow = true)
+    {
+        bool sizeChanged = _settings.Scale != next.Scale || _settings.Layout != next.Layout || _settings.MarginWidth != next.MarginWidth;
+        bool fsChanged = _isFullscreen != next.Fullscreen;
+        _settings.CopyFrom(next);
+        I18n.Current = _settings.Language;
+        if (!string.IsNullOrEmpty(_settingsPath)) _settings.Save(_settingsPath);
+
+        if (_hwnd != 0)
+        {
+            if (fsChanged) SetFullscreen(_settings.Fullscreen);
+            else if (resizeWindow && sizeChanged && !_isFullscreen) ResizeClientToScale();
+            RebuildMenuBar();
+        }
+    }
+
+    private static void ResizeClientToScale()
+    {
+        if (_hwnd == 0 || _isFullscreen) return;
+        int baseW = 256 + 2 * _settings.MarginWidth;
+        int baseH = _settings.Layout is ScreenLayoutMode.TopOnly or ScreenLayoutMode.BottomOnly ? 192 : 384;
+        var rc = new RECT { left = 0, top = 0, right = baseW * _settings.Scale, bottom = baseH * _settings.Scale };
+        AdjustWindowRectEx(ref rc, WS_OVERLAPPEDWINDOW, true, 0);
+        SetWindowPos(_hwnd, 0, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
+    }
+
+    private static void SetFullscreen(bool enable)
+    {
+        if (_hwnd == 0 || _isFullscreen == enable) return;
+        _isFullscreen = enable;
+        _settings.Fullscreen = enable;
+        if (enable)
+        {
+            GetWindowRect(_hwnd, out _savedWindowRect);
+            nint style = GetWindowLongPtrW(_hwnd, GWL_STYLE);
+            SetWindowLongPtrW(_hwnd, GWL_STYLE, (nint)((long)style & ~WS_OVERLAPPEDWINDOW));
+            var mi = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
+            GetMonitorInfoW(MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST), ref mi);
+            SetMenu(_hwnd, 0);
+            SetWindowPos(_hwnd, 0, mi.rcMonitor.left, mi.rcMonitor.top,
+                mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top,
+                SWP_NOZORDER | SWP_FRAMECHANGED);
+        }
+        else
+        {
+            nint style = GetWindowLongPtrW(_hwnd, GWL_STYLE);
+            SetWindowLongPtrW(_hwnd, GWL_STYLE, (nint)((long)style | WS_OVERLAPPEDWINDOW));
+            RebuildMenuBar();
+            SetWindowPos(_hwnd, 0, _savedWindowRect.left, _savedWindowRect.top,
+                Math.Max(256, _savedWindowRect.right - _savedWindowRect.left),
+                Math.Max(192, _savedWindowRect.bottom - _savedWindowRect.top),
+                SWP_NOZORDER | SWP_FRAMECHANGED);
+        }
+    }
+
+    private static void OpenSettingsDialog()
+    {
+        if (_settingsOpen || _hwnd == 0) return;
+        _settingsOpen = true;
+        Keypad.Pressed = Buttons.None;
+        try
+        {
+            using var form = new SettingsForm(_settings, s => ApplySettings(s));
+            form.ShowDialog(new Win32Owner(_hwnd));
+        }
+        finally
+        {
+            _settingsOpen = false;
+            I18n.Current = _settings.Language;
+            RebuildMenuBar();
+        }
+    }
+
+    private sealed class Win32Owner(nint handle) : System.Windows.Forms.IWin32Window
+    {
+        public nint Handle => handle;
+    }
+
     private static bool CreateGameWindow()
     {
-        _hwnd = CreateWindowExW(0, ClassName, Title, WS_OVERLAPPEDWINDOW,
-            60, 40, _width, _height, 0, 0, _hinstance, 0);
+        int baseW = 256 + 2 * _settings.MarginWidth;
+        int baseH = _settings.Layout is ScreenLayoutMode.TopOnly or ScreenLayoutMode.BottomOnly ? 192 : 384;
+        var rc = new RECT { left = 0, top = 0, right = baseW * _settings.Scale, bottom = baseH * _settings.Scale };
+        AdjustWindowRectEx(ref rc, WS_OVERLAPPEDWINDOW, true, 0);
+        _hwnd = CreateWindowExW(0, ClassName, I18n.T("app.title"), WS_OVERLAPPEDWINDOW,
+            60, 40, rc.right - rc.left, rc.bottom - rc.top, 0, 0, _hinstance, 0);
         if (_hwnd == 0)
         {
             Console.Error.WriteLine("CreateWindowExW failed: " + Marshal.GetLastWin32Error());
             return false;
         }
+        RebuildMenuBar();
+        if (_settings.Fullscreen) SetFullscreen(true);
         ShowWindow(_hwnd, SW_SHOW);
         UpdateWindow(_hwnd);
         ImmAssociateContext(_hwnd, 0);
@@ -851,8 +1082,35 @@ internal static unsafe class Program
                 }
                 return 0;
 
+            case WM_COMMAND:
+                switch ((nuint)(wParam.ToInt64() & 0xFFFF))
+                {
+                    case IDM_SETTINGS: OpenSettingsDialog(); return 0;
+                    case IDM_EXIT: _running = false; return 0;
+                    case IDM_LAYOUT_STACKED: _settings.Layout = ScreenLayoutMode.Stacked; ApplySettings(_settings); return 0;
+                    case IDM_LAYOUT_TOP: _settings.Layout = ScreenLayoutMode.TopOnly; ApplySettings(_settings); return 0;
+                    case IDM_LAYOUT_BOTTOM: _settings.Layout = ScreenLayoutMode.BottomOnly; ApplySettings(_settings); return 0;
+                    case IDM_LAYOUT_AUTO: _settings.Layout = ScreenLayoutMode.Auto3D; ApplySettings(_settings); return 0;
+                    case IDM_SWAP: _settings.SwapScreens = !_settings.SwapScreens; ApplySettings(_settings, false); return 0;
+                    case IDM_FULLSCREEN: SetFullscreen(!_isFullscreen); _settings.Save(_settingsPath); RebuildMenuBar(); return 0;
+                    case IDM_MUTE: _settings.Muted = !_settings.Muted; _settings.Save(_settingsPath); RebuildMenuBar(); return 0;
+                    case IDM_LANG_ZHCN: _settings.Language = AppLanguage.ZhCn; ApplySettings(_settings, false); return 0;
+                    case IDM_LANG_ZHTW: _settings.Language = AppLanguage.ZhTw; ApplySettings(_settings, false); return 0;
+                    case IDM_LANG_EN: _settings.Language = AppLanguage.En; ApplySettings(_settings, false); return 0;
+                    case IDM_LANG_JA: _settings.Language = AppLanguage.Ja; ApplySettings(_settings, false); return 0;
+                }
+                break;
+
             case WM_KEYDOWN:
             case WM_SYSKEYDOWN:
+                if ((lParam.ToInt64() & (1L << 30)) == 0)
+                {
+                    int vk = (int)wParam;
+                    if (vk == 0x79) { OpenSettingsDialog(); return 0; }      // F10
+                    if (vk == 0x7A) { SetFullscreen(!_isFullscreen); _settings.Save(_settingsPath); RebuildMenuBar(); return 0; } // F11
+                    if (vk == 0x72) { _settings.SwapScreens = !_settings.SwapScreens; ApplySettings(_settings, false); return 0; } // F3
+                    if (vk == 0x4D) { _settings.Muted = !_settings.Muted; _settings.Save(_settingsPath); RebuildMenuBar(); return 0; } // M
+                }
                 Press((int)wParam, true);
                 return 0;
 
@@ -897,35 +1155,31 @@ internal static unsafe class Program
         if (_renderer is null) return;
         short mx = unchecked((short)(lParam.ToInt64() & 0xFFFF));
         short my = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
-        if (_renderer.TryFindPixel(mx, my, _width, _height, out int px, out int py) &&
-            py >= Video.VisibleLines && py < 2 * Video.VisibleLines)
+        if (_renderer.TryFindPixel(mx, my, _width, _height, out int px, out int py))
         {
-            TouchScreen.Touch(px, py - Video.VisibleLines);
+            ScreenSizing sizing = GetEffectiveSizing();
+            if (sizing == ScreenSizing.BottomOnly && py >= 0 && py < Video.VisibleLines)
+            {
+                TouchScreen.Touch(px, py);
+                return;
+            }
+            if (py >= Video.VisibleLines && py < 2 * Video.VisibleLines)
+            {
+                TouchScreen.Touch(px, py - Video.VisibleLines);
+                return;
+            }
         }
-        else
-        {
-            TouchScreen.Release();
-        }
+        TouchScreen.Release();
     }
 
     private static void Press(int virtualKey, bool down)
     {
-        var button = virtualKey switch
+        if (_settingsOpen) return;
+        Buttons button = Buttons.None;
+        foreach (var kv in _settings.KeyBindings)
         {
-            0x4B => Buttons.A,        // K
-            0x4A => Buttons.B,        // J
-            0x55 => Buttons.X,        // U
-            0x49 => Buttons.Y,        // I
-            0x32 => Buttons.Start,    // 2
-            0x31 => Buttons.Select,   // 1
-            0x57 => Buttons.Up,       // W
-            0x53 => Buttons.Down,     // S
-            0x41 => Buttons.Left,     // A
-            0x44 => Buttons.Right,    // D
-            0x51 => Buttons.L,        // Q
-            0x45 => Buttons.R,        // E
-            _ => Buttons.None,
-        };
+            if (kv.Value == virtualKey) { button = kv.Key; break; }
+        }
         if (button == Buttons.None) return;
         var pressed = Keypad.Pressed;
         Keypad.Pressed = down ? pressed | button : pressed & ~button;
@@ -945,24 +1199,16 @@ internal static unsafe class Program
 
     private static void PollKeyboard()
     {
-        if (_hwnd == 0 || GetForegroundWindow() != _hwnd)
+        if (_hwnd == 0 || _settingsOpen || GetForegroundWindow() != _hwnd)
         {
             return;
         }
 
         Buttons state = Buttons.None;
-        if ((GetAsyncKeyState(0x4B) & 0x8000) != 0) state |= Buttons.A;       // K
-        if ((GetAsyncKeyState(0x4A) & 0x8000) != 0) state |= Buttons.B;       // J
-        if ((GetAsyncKeyState(0x55) & 0x8000) != 0) state |= Buttons.X;       // U
-        if ((GetAsyncKeyState(0x49) & 0x8000) != 0) state |= Buttons.Y;       // I
-        if ((GetAsyncKeyState(0x32) & 0x8000) != 0) state |= Buttons.Start;   // 2
-        if ((GetAsyncKeyState(0x31) & 0x8000) != 0) state |= Buttons.Select;  // 1
-        if ((GetAsyncKeyState(0x57) & 0x8000) != 0) state |= Buttons.Up;      // W
-        if ((GetAsyncKeyState(0x53) & 0x8000) != 0) state |= Buttons.Down;    // S
-        if ((GetAsyncKeyState(0x41) & 0x8000) != 0) state |= Buttons.Left;    // A
-        if ((GetAsyncKeyState(0x44) & 0x8000) != 0) state |= Buttons.Right;   // D
-        if ((GetAsyncKeyState(0x51) & 0x8000) != 0) state |= Buttons.L;       // Q
-        if ((GetAsyncKeyState(0x45) & 0x8000) != 0) state |= Buttons.R;       // E
+        foreach (var kv in _settings.KeyBindings)
+        {
+            if ((GetAsyncKeyState(kv.Value) & 0x8000) != 0) state |= kv.Key;
+        }
         Keypad.Pressed = state;
     }
 
@@ -1077,7 +1323,23 @@ internal static unsafe class Program
                     if ((hdr->dwFlags & WhdrDone) != 0 || (hdr->dwFlags & WhdrPrepared) != 0 && hdr->dwUser == 0)
                     {
                         hdr->dwUser = 1;
-                        samples[..count].CopyTo(new Span<short>(_pcm + idx * BufferSamples, BufferSamples));
+                        var dst = new Span<short>(_pcm + idx * BufferSamples, BufferSamples);
+                        if (_settings.Muted || _settings.Volume == 0)
+                        {
+                            dst[..count].Clear();
+                        }
+                        else if (_settings.Volume >= 100)
+                        {
+                            samples[..count].CopyTo(dst);
+                        }
+                        else
+                        {
+                            int scale = _settings.Volume;
+                            for (int s = 0; s < count; s++)
+                            {
+                                dst[s] = (short)((samples[s] * scale) / 100);
+                            }
+                        }
                         hdr->dwBufferLength = (uint)(count * sizeof(short));
                         waveOutWrite(_hwo, hdr, (uint)sizeof(WAVEHDR));
                         _next = (idx + 1) % BufferCount;
