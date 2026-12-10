@@ -91,6 +91,91 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         PrepareEmbeddedContent();
     }
 
+    /// <summary>
+    /// Android-native settings sheet. This is the mobile equivalent of the desktop RmlUi menus: the RmlUi C++ UI is
+    /// still desktop-only (it needs a windowing/eventing backend), so the settings that matter on a phone are
+    /// exposed here instead. See docs/ANDROID_PORT_PLAN.md §8.3 for the RmlUi backend plan.
+    /// </summary>
+    private void ShowSettings()
+    {
+        var list = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        var scroll = new ScrollView(this);
+        scroll.AddView(list);
+
+        Button AddRow(string label)
+        {
+            var button = MakeButton("");
+            button.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 14f);
+            var lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+            lp.SetMargins(Dp(6), Dp(3), Dp(6), Dp(3));
+            list.AddView(button, lp);
+            button.Text = label;
+            return button;
+        }
+
+        void AddSetting(string label, Func<string> value, Action action)
+        {
+            var button = AddRow("");
+            void Sync() => button.Text = $"{label}：{value()}";
+            Sync();
+            button.Click += (_, _) =>
+            {
+                action();
+                Sync();
+                RefreshStatus();
+            };
+        }
+
+        void AddAction(string label, Action action)
+        {
+            var button = AddRow(label);
+            button.Click += (_, _) => action();
+        }
+
+        AddSetting("布局", () => AndroidHost.Settings.Layout switch
+        {
+            0 => "上下分屏",
+            1 => "仅上屏",
+            2 => "仅下屏",
+            3 => "自动 3D",
+            4 => "左右分屏",
+            _ => "角落小窗(PiP)",
+        }, AndroidHost.CycleLayout);
+
+        AddSetting("交换上下屏", () => AndroidHost.Settings.SwapScreens ? "开" : "关", AndroidHost.ToggleSwapScreens);
+        AddSetting("内部画质", () => $"{AndroidHost.Settings.RenderScale}x（越高越清晰越慢）", AndroidHost.CycleRenderScale);
+        AddSetting("缩放滤镜", () => AndroidHost.Settings.Filter switch
+        {
+            0 => "自动",
+            1 => "像素(最近邻)",
+            _ => "平滑(线性)",
+        }, AndroidHost.CycleFilter);
+        AddSetting("PiP 角落", () => AndroidHost.Settings.PipCorner switch
+        {
+            0 => "左上",
+            1 => "右上",
+            2 => "左下",
+            _ => "右下",
+        }, AndroidHost.CyclePipCorner);
+        AddSetting("PiP 尺寸", () => $"{AndroidHost.Settings.PipPercent}%", AndroidHost.CyclePipSize);
+        AddSetting("PiP 优先放外侧黑边", () => AndroidHost.Settings.PipPreferOutside ? "开" : "关", AndroidHost.TogglePipOutside);
+        AddSetting("两侧边距(宽屏背景)", () => $"{AndroidHost.Settings.MarginWidth}", AndroidHost.CycleMargin);
+        AddSetting("音量", () => $"{AndroidHost.Settings.Volume}%", AndroidHost.CycleVolume);
+        AddSetting("静音", () => AndroidHost.Settings.Muted ? "开" : "关", AndroidHost.ToggleMute);
+
+        AddAction("导出存档到 Download/mm3save", ExportSave);
+        AddAction("导出日志到 Download/mm3save", ExportLogs);
+        AddAction("截图（渲染器帧）到 Download/mm3save", () => AndroidHost.RequestScreenshot());
+
+        var dialog = new AlertDialog.Builder(this)
+            .SetTitle("设置")
+            .SetView(scroll)
+            .SetNegativeButton("关闭", (_, _) => { })
+            .Create();
+        dialog.Show();
+    }
+
     /// <summary>Pads the overlay controls by the system bars + display cutout, leaving the surface edge-to-edge.</summary>
     private sealed class ControlInsetsListener(MainActivity owner, View root, View bar, View status)
         : Java.Lang.Object, View.IOnApplyWindowInsetsListener
@@ -203,6 +288,10 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         };
         row2.AddView(quality);
 
+        var settings = MakeButton("设置");
+        settings.Click += (_, _) => ShowSettings();
+        row2.AddView(settings);
+
         bar.AddView(row2);
 
         return bar;
@@ -230,6 +319,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         button.SetTextColor(Color.White);
         button.SetBackgroundColor(Color.Argb(120, 0, 0, 0));
         button.SetPadding(Dp(10), Dp(2), Dp(10), Dp(2));
+        button.SetAllCaps(false); // Android upper-cases button text by default, which mangles CJK/URLs
         return button;
     }
 

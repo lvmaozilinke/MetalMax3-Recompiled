@@ -597,6 +597,7 @@ internal static unsafe class AndroidHost
         {
             _rendererBusy = true;
             Margins.Clear();
+            Margins.Width = Settings.MarginWidth;
             renderer.Submit(frame, EffectiveSizing(), Margins, 0, null, ViewOptions());
             Interlocked.Increment(ref _frameCount);
         }
@@ -707,6 +708,7 @@ internal static unsafe class AndroidHost
     public static void EnsureAudio()
     {
         _audio ??= new AndroidAudioOut(Sound.SampleRate);
+        _audio.SetVolume(Settings.Volume, Settings.Muted);
     }
 
     // ------------------------------------------------------------- config
@@ -773,8 +775,63 @@ internal static unsafe class AndroidHost
     public static void CycleLayout()
     {
         Settings.Layout = (Settings.Layout + 1) % 6;
+        SaveAndApply();
+    }
+
+    public static void ToggleSwapScreens()
+    {
+        Settings.SwapScreens = !Settings.SwapScreens;
+        SaveAndApply();
+    }
+
+    public static void CycleFilter()
+    {
+        Settings.Filter = (Settings.Filter + 1) % 3; // 0 auto, 1 nearest, 2 linear
+        SaveAndApply();
+    }
+
+    public static void CyclePipCorner()
+    {
+        Settings.PipCorner = (Settings.PipCorner + 1) % 4;
+        SaveAndApply();
+    }
+
+    public static void CyclePipSize()
+    {
+        Settings.PipSize = (Settings.PipSize + 1) % 9;
+        SaveAndApply();
+    }
+
+    public static void TogglePipOutside()
+    {
+        Settings.PipPreferOutside = !Settings.PipPreferOutside;
+        SaveAndApply();
+    }
+
+    public static void CycleMargin()
+    {
+        Settings.MarginWidth = Settings.MarginWidth >= 64 ? 0 : Settings.MarginWidth + 8;
+        SaveAndApply();
+    }
+
+    public static void CycleVolume()
+    {
+        Settings.Volume = Settings.Volume >= 100 ? 0 : Math.Min(100, Settings.Volume + 20);
+        Settings.Muted = false;
+        SaveAndApply();
+    }
+
+    public static void ToggleMute()
+    {
+        Settings.Muted = !Settings.Muted;
+        SaveAndApply();
+    }
+
+    private static void SaveAndApply()
+    {
         Settings.Save(Path.Combine(AndroidPaths.DataDir, "android.ini"));
         ApplyDisplayOptions();
+        _audio?.SetVolume(Settings.Volume, Settings.Muted);
     }
 
     /// <summary>

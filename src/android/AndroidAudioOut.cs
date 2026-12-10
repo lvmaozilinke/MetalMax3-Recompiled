@@ -29,6 +29,15 @@ internal sealed class AndroidAudioOut : IDisposable
     private int _count;
     private volatile bool _disposed;
     private volatile bool _running;
+    private volatile int _volume = 100;   // 0..100
+    private volatile bool _muted;
+
+    /// <summary>Host-side volume, applied when samples enter the ring buffer (same model as the desktop host).</summary>
+    public void SetVolume(int volume, bool muted)
+    {
+        _volume = Math.Clamp(volume, 0, 100);
+        _muted = muted;
+    }
 
     public AndroidAudioOut(int sampleRate)
     {
@@ -81,9 +90,21 @@ internal sealed class AndroidAudioOut : IDisposable
                 return; // device is behind: drop this chunk rather than grow latency
             }
 
+            int volume = _volume;
+            bool muted = _muted;
             for (int i = 0; i < samples.Length; i++)
             {
-                _ring[_tail] = samples[i];
+                short value = samples[i];
+                if (muted || volume == 0)
+                {
+                    value = 0;
+                }
+                else if (volume < 100)
+                {
+                    value = (short)(value * volume / 100);
+                }
+
+                _ring[_tail] = value;
                 _tail = (_tail + 1) % RingSamples;
                 if (_count < RingSamples)
                 {
