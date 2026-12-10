@@ -122,6 +122,15 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 {
                     _pad.Visibility = hidePad ? ViewStates.Gone : ViewStates.Visible;
                 }
+
+                // The big centred start button must disappear once the game runs (it can now be started from the
+                // RmlUi launcher too, which does not go through RefreshStatus) and while a UI document covers it.
+                if (_startOverlay is not null)
+                {
+                    _startOverlay.Visibility = (AndroidHost.IsGameStarted || uiOpen)
+                        ? ViewStates.Gone
+                        : ViewStates.Visible;
+                }
             });
         }, null, 400, 250);
     }

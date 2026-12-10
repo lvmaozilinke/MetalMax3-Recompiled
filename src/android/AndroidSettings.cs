@@ -39,9 +39,11 @@ internal sealed class AndroidSettings
 
     /// <summary>
     /// Internal supersampling factor for the GPU rasterizer (1 = DS-native 256x192 per screen, 2 = 2x).
-    /// The desktop default is driven by window size (up to 16x); a phone only needs a small factor.
+    /// The desktop default is driven by window size (up to 16x); a phone only needs a small factor. Defaults to 1
+    /// because the fallback (-O0) shader path used by Adreno 6xx-class GPUs is pixel bound - 2x costs 4x the work
+    /// for content that is only 256x192 to begin with.
     /// </summary>
-    public int RenderScale { get; set; } = 2;
+    public int RenderScale { get; set; } = 1;
 
     public int Volume { get; set; } = 100;
 
