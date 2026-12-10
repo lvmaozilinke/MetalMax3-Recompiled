@@ -73,6 +73,20 @@ public sealed unsafe class FrameRenderer : IDisposable
     private const uint FinishGroupSize = 8;
     private const uint MaxScale = 16;
 
+    /// <summary>
+    /// Upper bound for the internal supersampling scale. The renderer rasterizes into an offscreen image at
+    /// <c>viewSize * scale</c> and then blits it to the window; on desktop a large window can push that to 16x
+    /// (3072x2304 and beyond), which is wasteful for 256x192 DS content and far too heavy for a phone GPU.
+    /// Hosts may lower it (the Android host uses 2). Values below 1 are treated as 1.
+    /// </summary>
+    public uint MaxRenderScale
+    {
+        get => _maxRenderScale;
+        set => _maxRenderScale = Math.Max(1u, value);
+    }
+
+    private uint _maxRenderScale = MaxScale;
+
     private static readonly byte[] ObjectHeights = [8, 16, 32, 64, 8, 8, 16, 32, 16, 32, 32, 64];
 
     private readonly VulkanDevice _vulkan;
@@ -169,12 +183,28 @@ public sealed unsafe class FrameRenderer : IDisposable
         _vulkan = vulkan;
         _descriptorSetLayout = CreateDescriptorSetLayout();
         _pipelineLayout = CreatePipelineLayout();
-        _rasterize = CreatePipeline("Rasterize");
-        _finishRendering = CreatePipeline("FinishRendering");
-        _drawFrame = CreatePipeline("DrawFrame");
+
+        // Build every pipeline independently and report each one. Some mobile drivers (Adreno in particular) can
+        // reject a single compute pipeline with VK_ERROR_UNKNOWN while accepting the others, and without this the
+        // first failure hides which shader is actually too demanding for the driver.
+        string rasterizeEntry = vulkan.SupportsShaderInt64 ? "Rasterize" : "Rasterize_NoInt64";
+        Log($"shader variant: {(vulkan.SupportsShaderInt64 ? "Rasterize (native int64)" : "Rasterize_NoInt64 (32-bit)")}");
+
+        var failures = new List<string>();
+        _rasterize = TryCreatePipeline(rasterizeEntry, _pipelineLayout, failures);
+        _finishRendering = TryCreatePipeline("FinishRendering", _pipelineLayout, failures);
+        _drawFrame = TryCreatePipeline("DrawFrame", _pipelineLayout, failures);
         _marginDescriptorSetLayout = CreateMarginDescriptorSetLayout();
         _marginPipelineLayout = CreateMarginPipelineLayout();
-        _fillMargins = CreatePipeline("FillMargins", _marginPipelineLayout);
+        _fillMargins = TryCreatePipeline("FillMargins", _marginPipelineLayout, failures);
+        if (failures.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"The GPU driver rejected {failures.Count} compute pipeline(s): {string.Join(", ", failures)}. " +
+                "On Adreno this means the shader needs more registers than the driver can allocate " +
+                "(\"No spillable register?\").");
+        }
+
         _marginDescriptorPool = CreateMarginDescriptorPool();
         _marginDescriptorSet = AllocateDescriptorSet(_marginDescriptorPool, _marginDescriptorSetLayout);
         _descriptorPool = CreateDescriptorPool();
@@ -569,7 +599,7 @@ public sealed unsafe class FrameRenderer : IDisposable
         var (shaderViewW, shaderViewH) = ViewSize(shaderSizing, _margins);
         var (presentViewW, presentViewH) = ViewSize(_sizing, _margins);
         var destination = Fit(targetWidth, targetHeight, presentViewW, presentViewH);
-        uint scale = Math.Clamp(destination.Extent.Height / presentViewH, 1, MaxScale);
+        uint scale = Math.Clamp(destination.Extent.Height / presentViewH, 1, _maxRenderScale);
         bool outputChanged = EnsureOutput(shaderViewW * scale, shaderViewH * scale);
 
         if (uploaded || outputChanged)
@@ -1430,6 +1460,22 @@ public sealed unsafe class FrameRenderer : IDisposable
 
     private Pipeline CreatePipeline(string entryPoint) => CreatePipeline(entryPoint, _pipelineLayout);
 
+    private Pipeline TryCreatePipeline(string entryPoint, PipelineLayout layout, List<string> failures)
+    {
+        try
+        {
+            var pipeline = CreatePipeline(entryPoint, layout);
+            Log($"pipeline ok: {entryPoint}");
+            return pipeline;
+        }
+        catch (Exception e)
+        {
+            Log($"pipeline FAILED: {entryPoint}: {e.Message}");
+            failures.Add(entryPoint);
+            return default;
+        }
+    }
+
     private Pipeline CreatePipeline(string entryPoint, PipelineLayout pipelineLayout)
     {
         using var stream = typeof(FrameRenderer).Assembly.GetManifestResourceStream($"{entryPoint}.spv")!;
@@ -1455,7 +1501,14 @@ public sealed unsafe class FrameRenderer : IDisposable
                     },
                     Layout = pipelineLayout,
                 };
-                VulkanDevice.Check(_vulkan.Api.CreateComputePipelines(_vulkan.Device, default, 1, in info, null, out var pipeline), "vkCreateComputePipelines");
+                Result pipelineResult = _vulkan.Api.CreateComputePipelines(_vulkan.Device, default, 1, in info, null, out var pipeline);
+                if (pipelineResult != Result.Success)
+                {
+                    // Name the shader: a driver that rejects one variant (e.g. the no-int64 emulation) is otherwise
+                    // indistinguishable from a generic pipeline failure.
+                    throw new InvalidOperationException(
+                        $"vkCreateComputePipelines failed for '{entryPoint}' with {pipelineResult}.");
+                }
                 return pipeline;
             }
             finally

@@ -37,6 +37,12 @@ internal sealed class AndroidSettings
 
     public bool BattleHudSplit { get; set; }
 
+    /// <summary>
+    /// Internal supersampling factor for the GPU rasterizer (1 = DS-native 256x192 per screen, 2 = 2x).
+    /// The desktop default is driven by window size (up to 16x); a phone only needs a small factor.
+    /// </summary>
+    public int RenderScale { get; set; } = 2;
+
     public int Volume { get; set; } = 100;
 
     public bool Muted { get; set; }
@@ -86,6 +92,7 @@ internal sealed class AndroidSettings
                     case "battle_hud_split": BattleHudSplit = Bool(value, BattleHudSplit); break;
                     case "volume": Volume = Int(value, Volume); break;
                     case "muted": Muted = Bool(value, Muted); break;
+                    case "render_scale": RenderScale = Int(value, RenderScale); break;
                 }
             }
         }
@@ -111,6 +118,7 @@ internal sealed class AndroidSettings
                 $"battle_hud_split={(BattleHudSplit ? 1 : 0)}",
                 $"volume={Volume}",
                 $"muted={(Muted ? 1 : 0)}",
+                $"render_scale={RenderScale}",
             ]);
         }
         catch (IOException)

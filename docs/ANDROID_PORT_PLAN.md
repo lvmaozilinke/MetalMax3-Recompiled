@@ -584,7 +584,8 @@ src/android/
 | --- | --- | --- |
 | **真机运行** | ❌ **未验证** | 本机无 arm64 设备；`adb devices` 为空 |
 | **模拟器运行** | ❌ **未验证** | 本机 x86_64 AVD 需要 hypervisor 驱动（AEHD/WHPX），未安装，`emulator` 直接报 "x86_64 emulation currently requires hardware acceleration" |
-| **`shaderInt64` 降级着色器** | ❌ **未实现** | 当前仍硬性要求 `shaderInt64`（`VulkanDevice.SupportsInt64`）。Android 上大量 Adreno/Mali 机型不满足 → 会以清晰报错启动失败。**这是上真机前最该补的一项**，方案见 §7.2（`Rasterize.slang` 6 处 `int64_t`，建议用 SPIR-V `umulExtended` 精确模拟） |
+| **`shaderInt64` 降级着色器** | ✅ **已实现** | 见 §16.4：双 SPIR-V 变体 + 能力探测，能力位已核验。⚠️ 尚未在"无 int64 且寄存器够用"的 GPU 上实测 |
+| **Adreno 640 类 GPU** | ❌ **跑不了** | 驱动寄存器上限拒绝 `Rasterize`/`DrawFrame`（§16.3 设备 B），与 int64 无关。需重构大计算内核才能支持 |
 | **RmlUi Android 后端** | ❌ **未实现** | `src/ui` 的 C++ 仍只在桌面编译（SDL 耦合 11 个文件、99 个 SDL 符号）。Android 侧用原生 View 工具栏替代菜单；`libmm3_ui.so` 目前只是 Phase 1 的探针库（RmlUi+FreeType 已链通），尚未包含 `mm3_ui_api` 的真实实现 |
 | **音频真机听感** | ❌ 未验证 | 未在设备上评估延迟/欠载 |
 | **`Program.cs` 进一步拆分** | ⚠️ 部分 | 只拆出了补丁部分；`BuildTelemetry`/`GetEffectiveSizing`/`GetViewOptions` 在 Android 侧重写为等价小函数（~40 行），避免大改桌面 |
@@ -592,7 +593,56 @@ src/android/
 | **进程内"重启"** | ⚠️ 未实现 | 桌面 `RestartProcess` 在 Android 不可用；Android 目前不提供重置入口 |
 | **第二屏/HDMI** | ❌ 未实现 | 超出本次范围 |
 
-### 16.3 真机验证步骤（供后续执行）
+### 16.3 真机验证记录（2026-12-10）
+
+**设备 A：OnePlus PJZ110（Adreno 750，Android 17 / SDK 37，3168×1440）— 已跑通画面**
+
+| 验证项 | 结果 |
+| --- | --- |
+| Vulkan 表面/设备创建 | ✅ `Surface available 3168x1440` + `AdrenoVK` 驱动加载 |
+| 方向 | ✅ 修正后画面端正、左右分屏正常（用户目视确认） |
+| 输入 | ✅ 虚拟键 A/START 分别引起 56%/77% 画面变化 |
+| 帧率 | ✅ `submits` ≈ 58 fps（空闲场景） |
+| 存档往返 | ✅ 导出文件与桌面 `mm3.sav` SHA-1 完全一致 |
+
+真机暴露并已修复的两个 bug（都是**桌面不可见**的）：
+
+1. **每帧重建交换链**：`TryAcquire` 用窗口尺寸与交换链 extent 比较，而 Android 由驱动通过 `currentExtent` 决定 extent → 每帧判"尺寸变了" → 反复重建。改为记录"上次请求尺寸"，只在请求变化 / out-of-date / 尚无交换链时重建，并且 **`VK_SUBOPTIMAL_KHR` 不再触发重建**（只重建 `OUT_OF_DATE`）。
+2. **画面被旋转 90°**：`preTransform = currentTransform (ROTATE_90)` 等于宣称"内容已按 90° 旋转过"，合成器于是不再补偿，导致两屏躺着且上下互换。改为驱动支持时请求 **IDENTITY**，由合成器完成旋转。
+
+**设备 B：Xiaomi Pad 5（Adreno 640，Android 13 / SDK 33，2560×1600）— 渲染器无法创建**
+
+```
+AdrenoVK-0: Failed to link shaders.
+AdrenoVK-0: Info log: Assertion failed: false && "No spillable register?"
+pipeline FAILED: Rasterize_NoInt64
+pipeline FAILED: DrawFrame
+pipeline ok:     FinishRendering
+pipeline ok:     FillMargins
+```
+
+结论：**与 shaderInt64 无关**。Adreno 640 的着色器编译器寄存器分配上限装不下 `Rasterize` 与 `DrawFrame` 这两个大计算内核（`Rasterize_NoInt64` 与原始 int64 版都是同样结果）。要支持这类 GPU 需要重构这两个内核（拆分成多个小 kernel / 降低活跃变量数 / 提供更简单的降级光栅路径），属于独立工作量，**本轮未做**。
+
+### 16.4 `shaderInt64` 降级变体（已实现，部分验证）
+
+- `Rasterize.slang` 的 6 处 `int64_t` 已抽成 3 个 helper：`MulShiftS` / `Mul3Shift22` / `Mul3Shift13`。
+- 默认路径仍是原生 `int64_t`；`-DMM3_NO_INT64=1` 编出**纯 32 位分段算术**版本（按位移位拆分，数学上与 64 位结果**逐位一致**，无浮点）。
+- 编译产物 `Rasterize_NoInt64.spv` 已入库并随程序集内嵌；`SPIR-V` 能力位实测为 `[Shader]`（无 `Int64`），原始版本为 `[Int64, Shader]`。
+- 运行时按 `VkPhysicalDeviceFeatures::shaderInt64` 选择变体；不再把该能力作为选卡硬条件（有则优先）。
+- ⚠️ **该变体尚未在"缺少 int64 但寄存器够用"的 GPU 上实测**（唯一的 int64-less 测试机 Adreno 640 因寄存器问题拒绝了全部大内核）。
+
+### 16.5 新增的 Android 侧可观测性 / 可调项
+
+| 项 | 说明 |
+| --- | --- |
+| `perf:` 日志 | 每秒输出 `fps / submits / presents / handoffs / arm9 / arm7 PC` |
+| `swapchain:` 日志 | 交换链 extent、请求尺寸、current/supported transform、实际采用值（只在变化时打印，重建循环会立刻暴露） |
+| `pipeline ok/FAILED` 日志 | 逐个计算管线报告，直接定位是哪个着色器被驱动拒绝 |
+| 「截图」按钮 | 把渲染器自身合成帧导出到 `Download/mm3save/mm3_frame.png` |
+| 「导出存档 / 导出日志」 | 经 MediaStore 落到 `Download/mm3save/`（Android 11+ 上 adb 读不到 `/sdcard/Android/data`） |
+| 「画质」按钮 | 内部超采样倍数 1–4（默认 2）。桌面按窗口尺寸可到 16×，手机上纯属浪费：DS 内容只有 256×192 |
+
+### 16.6 真机验证步骤（供后续执行）
 
 ```powershell
 # 1) 构建（需要你的 ROM）

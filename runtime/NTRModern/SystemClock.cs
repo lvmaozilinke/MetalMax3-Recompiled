@@ -95,6 +95,7 @@ internal static class SystemClock
     public static void ResumeThreadAndWait(Processor processor, HostThread thread)
     {
         var current = Current[(int)processor]!;
+        Interlocked.Increment(ref Video.SyncHandOffs);
         Current[(int)processor] = thread;
         thread.Running.Release();
         current.Running.Wait();
@@ -264,6 +265,7 @@ internal static class SystemClock
     private static void HandOff(Processor self)
     {
         var current = Current[(int)self]!;
+        Interlocked.Increment(ref Video.SyncHandOffs);
         Current[(int)Other(self)]!.Running.Release();
         current.Running.Wait();
         ThrowIfStopping(current);

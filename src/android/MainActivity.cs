@@ -195,6 +195,14 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         };
         row2.AddView(screenshot);
 
+        var quality = MakeButton("画质");
+        quality.Click += (_, _) =>
+        {
+            AndroidHost.CycleRenderScale();
+            RefreshStatus();
+        };
+        row2.AddView(quality);
+
         bar.AddView(row2);
 
         return bar;
@@ -236,7 +244,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
         string rom = AndroidHost.HasStoredRom ? "ROM 已导入" : "未导入 ROM";
         string game = AndroidHost.IsGameStarted ? "运行中" : "未启动";
-        _status.Text = $"{rom} · {game} · 布局={AndroidHost.Settings.Layout}";
+        _status.Text = $"{rom} · {game} · 布局={AndroidHost.Settings.Layout} · 画质={AndroidHost.Settings.RenderScale}x";
 
         if (_startOverlay is not null)
         {

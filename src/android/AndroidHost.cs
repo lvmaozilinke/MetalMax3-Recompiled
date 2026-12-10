@@ -461,6 +461,7 @@ internal static unsafe class AndroidHost
             });
 
             _renderer = new FrameRenderer(AndroidVulkan.InstanceExtensions, createSurface, null, AndroidVulkan.NativeContext);
+            _renderer.MaxRenderScale = (uint)Settings.RenderScale;
             _renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
             _surfaceReady = true;
             StartPresentLoop();
@@ -562,6 +563,8 @@ internal static unsafe class AndroidHost
     private static long _frameCount;
     private static long _presentCount;
     private static volatile bool _screenshotPending;
+    private static long _lastPerfMs;
+    private static long _lastPerfSubmits;
 
     private static void OnFrameFinished(VideoFrame frame)
     {
@@ -654,10 +657,13 @@ internal static unsafe class AndroidHost
                 }
                 if (++_presentCount % 120 == 0)
                 {
-                    AndroidLog.Info($"perf: presents={_presentCount} submits={Interlocked.Read(ref _frameCount)} " +
-                                    $"size={_width}x{_height} paused={_paused} surfaceReady={_surfaceReady} " +
-                                    $"arm9=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7=0x{LibRecomp.ARM7.Recomp.LastPC:X8} " +
-                                    $"booted={_gameStarted}");
+                    long submits = Interlocked.Read(ref _frameCount);
+                    long now = System.Environment.TickCount64;
+                    double fps = _lastPerfMs == 0 ? 0 : (submits - _lastPerfSubmits) * 1000.0 / (now - _lastPerfMs);
+                    (_lastPerfMs, _lastPerfSubmits) = (now, submits);
+                    AndroidLog.Info($"perf: fps={fps:F1} submits={submits} presents={_presentCount} " +
+                                    $"handoffs={Interlocked.Read(ref Video.SyncHandOffs)} size={_width}x{_height} " +
+                                    $"arm9=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
                 }
             }
             catch (Exception e)
@@ -746,7 +752,11 @@ internal static unsafe class AndroidHost
     {
         try
         {
-            _renderer?.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+            if (_renderer is not null)
+            {
+                _renderer.MaxRenderScale = (uint)Settings.RenderScale;
+                _renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+            }
         }
         catch (Exception e)
         {
@@ -759,5 +769,17 @@ internal static unsafe class AndroidHost
         Settings.Layout = (Settings.Layout + 1) % 6;
         Settings.Save(Path.Combine(AndroidPaths.DataDir, "android.ini"));
         ApplyDisplayOptions();
+    }
+
+    /// <summary>
+    /// Cycles the internal render scale 1..4. 1 is DS-native (fastest), 2 is the default, higher values
+    /// supersample more at a quadratic cost - the compute rasterizer is pixel-bound on a phone GPU.
+    /// </summary>
+    public static void CycleRenderScale()
+    {
+        Settings.RenderScale = Settings.RenderScale >= 4 ? 1 : Settings.RenderScale + 1;
+        Settings.Save(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+        ApplyDisplayOptions();
+        AndroidLog.Info($"render scale -> {Settings.RenderScale}x");
     }
 }

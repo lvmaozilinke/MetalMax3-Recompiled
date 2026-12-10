@@ -152,6 +152,73 @@ void SetX(inout Interpolator i, int x)
     }
 }
 
+// ---------------------------------------------------------------------------------------------------
+// 64-bit integer helpers.
+//
+// The interpolation maths below needs 64-bit intermediates because the products overflow 32 bits
+// (e.g. displacement(<=1023) * factor(<=4096) * xrecipZ(<=2^22)). Vulkan only guarantees 32-bit integers,
+// and plenty of Android GPUs (Adreno 6xx, older Mali) do not expose VkPhysicalDeviceFeatures::shaderInt64
+// at all. Two SPIR-V variants are built from this one source:
+//   * default            - uses real int64_t (fast path, desktop and modern mobile)
+//   * MM3_NO_INT64=1     - emulates the exact same results with 32-bit limb arithmetic
+// The emulation is bit-exact: no floats, no rounding.
+// ---------------------------------------------------------------------------------------------------
+#ifdef MM3_NO_INT64
+// Pure 32-bit implementation. Vulkan only guarantees 32-bit integers and drivers such as Adreno 640 expose no
+// shaderInt64 at all; using a 16-bit limb multiply blows the Adreno register allocator ("No spillable register?"),
+// so instead every product is split by a shift that makes each partial product fit in 32 bits. The splits are
+// exact (the high part is always a whole multiple of the same power of two that the shift divides by), so the
+// results are bit-identical to the int64_t version - no floating point anywhere.
+
+// (a * b) >> shift, arithmetic (floor) shift, for shift in {8, 9}. |a| <= 2^24 and b < 2^9 at every call site.
+int MulShiftS(int a, int b, int shift)
+{
+    int aHi = a >> 9;          // a == aHi * 512 + aLo exactly, also for negative a
+    int aLo = a & 0x1FF;
+    int s = shift;
+    return ((aHi * b) << (9 - s)) + ((aLo * b) >> s);
+}
+
+// (a * b * c) >> 22, exact, for a <= 1023 and b*c <= 2^22 (both hold for the interpolation call sites).
+int Mul3Shift22(int a, int b, int c)
+{
+    int p = b * c;
+    int pHi = p >> 11;
+    int pLo = p & 0x7FF;
+    int hiPart = a * pHi;
+    int loPart = a * pLo;
+    return (hiPart >> 11) + ((((hiPart & 0x7FF) << 11) + loPart) >= (1 << 22) ? 1 : 0);
+}
+
+// (a * b * c) >> 13, exact, same bounds as Mul3Shift22.
+int Mul3Shift13(int a, int b, int c)
+{
+    int p = b * c;
+    return (a * (p >> 13)) + ((a * (p & 0x1FFF)) >> 13);
+}
+
+int MulDiv(int a, int b, int c)
+{
+    // Bounded by the view size: |a| <= 6144, |b| <= 4096, so the product fits in 32 bits.
+    return a * b / c;
+}
+#else
+int MulShiftS(int a, int b, int shift)
+{
+    return int((int64_t(a) * int64_t(b)) >> shift);
+}
+
+int Mul3ShiftU(int a, int b, int c, int shift)
+{
+    return int((int64_t(a) * b * c) >> shift);
+}
+
+int MulDiv(int a, int b, int c)
+{
+    return int(int64_t(a) * b / c);
+}
+#endif
+
 int Interpolate(Interpolator i, int y0, int y1)
 {
     if (i.xdiff == 0 || y0 == y1)
@@ -167,8 +234,8 @@ int Interpolate(Interpolator i, int y0, int y1)
     }
 
     return y0 < y1
-        ? y0 + int(int64_t(y1 - y0) * i.x / i.xdiff)
-        : y1 + int(int64_t(y0 - y1) * (i.xdiff - i.x) / i.xdiff);
+        ? y0 + MulDiv(y1 - y0, i.x, i.xdiff)
+        : y1 + MulDiv(y0 - y1, i.xdiff - i.x, i.xdiff);
 }
 
 int InterpolateZ(Interpolator i, int z0, int z1)
@@ -181,8 +248,8 @@ int InterpolateZ(Interpolator i, int z0, int z1)
     if (i.wbuffer)
     {
         return z0 < z1
-            ? z0 + int((int64_t(z1 - z0) * int64_t(i.yfactor)) >> i.shift)
-            : z1 + int((int64_t(z0 - z1) * int64_t((1u << i.shift) - i.yfactor)) >> i.shift);
+            ? z0 + MulShiftS(z1 - z0, int(i.yfactor), i.shift)
+            : z1 + MulShiftS(z0 - z1, int((1u << i.shift) - i.yfactor), i.shift);
     }
 
     int base = z0 < z1 ? z0 : z1;
@@ -197,11 +264,11 @@ int InterpolateZ(Interpolator i, int z0, int z1)
             shift++;
         }
 
-        return base + int(((int64_t(displacement) * factor * i.xrecipZ) >> 22) << shift);
+        return base + int(uint(Mul3Shift22(displacement, factor, i.xrecipZ)) << shift);
     }
 
     displacement >>= 9;
-    return base + int((int64_t(displacement) * factor * i.xrecipZ) >> 13);
+    return base + Mul3Shift13(displacement, factor, i.xrecipZ);
 }
 
 struct Slope

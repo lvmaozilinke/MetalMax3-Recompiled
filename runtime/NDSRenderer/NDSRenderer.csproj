@@ -28,6 +28,9 @@
     <ShaderEntry Include="Rasterize" Source="Rasterize.slang" />
     <ShaderEntry Include="FinishRendering" Source="Rasterize.slang" />
     <ShaderEntry Include="FillMargins" Source="FillMargins.comp" />
+    <!-- Fallback for GPUs without VkPhysicalDeviceFeatures::shaderInt64 (Adreno 6xx, older Mali).
+         Built from the same Rasterize.slang with MM3_NO_INT64=1; see docs/ANDROID_PORT_PLAN.md §7.2. -->
+    <ShaderEntry Include="Rasterize_NoInt64" Source="Rasterize.slang" />
   </ItemGroup>
 
   <Target Name="LocateShaders">

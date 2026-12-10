@@ -138,6 +138,13 @@ internal sealed unsafe class VulkanDevice : IDisposable
     /// </summary>
     public bool SupportsVulkan12 { get; private set; }
 
+    /// <summary>
+    /// True when the chosen GPU exposes <c>VkPhysicalDeviceFeatures::shaderInt64</c>. When false, the renderer uses
+    /// the <c>Rasterize_NoInt64</c> shader variant, which emulates the 64-bit interpolation maths with 32-bit limb
+    /// arithmetic (see docs/ANDROID_PORT_PLAN.md §7.2).
+    /// </summary>
+    public bool SupportsShaderInt64 { get; private set; }
+
     private PhysicalDevice ChoosePhysicalDevice(IRenderHooks? hooks, out uint queueFamily)
     {
         uint count = 0;
@@ -149,20 +156,24 @@ internal sealed unsafe class VulkanDevice : IDisposable
         }
 
         var chosen = devices
-            .Select(device => (Device: device, QueueFamily: FindQueueFamily(device), IsDiscrete: IsDiscrete(device)))
-            .Where(candidate => candidate.QueueFamily >= 0 && SupportsInt64(candidate.Device) && (hooks is null || hooks.Supports(Api, candidate.Device)))
-            .OrderByDescending(candidate => candidate.IsDiscrete)
+            .Select(device => (Device: device, QueueFamily: FindQueueFamily(device),
+                IsDiscrete: IsDiscrete(device), HasInt64: SupportsInt64(device)))
+            .Where(candidate => candidate.QueueFamily >= 0 && (hooks is null || hooks.Supports(Api, candidate.Device)))
+            // Prefer a GPU that has native 64-bit shader integers, then a discrete one. A GPU without it is still
+            // usable through the emulated shader variant, so it is no longer a hard requirement.
+            .OrderByDescending(candidate => candidate.HasInt64)
+            .ThenByDescending(candidate => candidate.IsDiscrete)
             .FirstOrDefault();
+
+        SupportsShaderInt64 = chosen.HasInt64;
 
         if (chosen.Device.Handle == 0)
         {
             string supported = hooks is null ? "" : "the render hooks support ";
             string window = Surface.Handle == 0 ? "" : " and show it in the window";
             throw new InvalidOperationException(
-                $"No GPU {supported}can run Vulkan compute and graphics work with 64-bit shader integers{window}. " +
-                "On Android, a shaderInt64-capable driver is required: the GPU compute rasterizer uses 64-bit " +
-                "integer intermediates. Devices whose driver omits VkPhysicalDeviceFeatures::shaderInt64 need the " +
-                "no-int64 shader variant described in docs/ANDROID_PORT_PLAN.md §7.2.");
+                $"No GPU {supported}can run the Vulkan compute and graphics work{window}. " +
+                "A device with a graphics+compute queue family that can present to this surface is required.");
         }
 
         queueFamily = (uint)chosen.QueueFamily;
@@ -236,7 +247,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
             PQueuePriorities = &priority,
         };
 
-        var features = (configuration?.Features ?? default) with { ShaderInt64 = true };
+        var features = (configuration?.Features ?? default) with { ShaderInt64 = SupportsShaderInt64 };
         var vulkan12 = (configuration?.Vulkan12Features ?? default) with { SType = StructureType.PhysicalDeviceVulkan12Features, PNext = null };
         var dynamicRendering = (configuration?.DynamicRenderingFeatures ?? default) with { SType = StructureType.PhysicalDeviceDynamicRenderingFeatures, PNext = null };
         if (dynamicRendering.DynamicRendering)

@@ -287,15 +287,18 @@ $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
 
 如实标注，不夸大：
 
-1. **未在 arm64 真机上验证**。本机无 arm64 设备，只能做「交叉编译 + APK 打包 + 模拟器冒烟」。
-   Vulkan 真机行为（尤其 `shaderInt64`、`AudioTrack` 延迟、触控手感）需你在真机上确认。
-2. **模拟器是 x86_64**，与真机 GPU/驱动不同，Vulkan 结论不能直接外推。
-3. **`shaderInt64` 降级着色器变体尚未实现**（方案 §7.2）。若你的机型启动时报
-   "No GPU ... 64-bit shader integers"，需要补 `Rasterize_NoInt64.spv`。
-4. **RmlUi 完整 Android 后端未接入**：原生菜单（设置/控制/调试窗口）目前仍是桌面专属；
-   Android 侧用简洁的原生工具栏 + 虚拟按键替代。方案 §8.3/§10 Phase 4 已给出接入设计。
+1. **已在真机验证通过**：OnePlus PJZ110（Adreno 750 / Android 17）——画面方向、左右分屏、虚拟按键、存档导出均正常，帧率约 58 fps。
+2. **部分 GPU 无法运行**：Xiaomi Pad 5（Adreno 640 / Android 13）在创建渲染器时被驱动拒绝：
+   ```
+   AdrenoVK-0: Info log: Assertion failed: false && "No spillable register?"
+   pipeline FAILED: Rasterize_NoInt64 / DrawFrame
+   ```
+   这是 Adreno 着色器编译器的寄存器上限，与 `shaderInt64` 无关；需要重构这两个计算内核才能支持，本轮未做。
+3. **模拟器未验证**：本机 x86_64 AVD 缺少 hypervisor 驱动。
+4. **RmlUi 完整 Android 后端未接入**：原生菜单仍是桌面专属；Android 用原生工具栏 + 虚拟按键替代。
 5. **第二屏/HDMI 输出**未实现。
-6. Android 侧暂不支持桌面端的「战斗镜头缩放」微调（`Program.Patches.cs` 中已用 `#if !ANDROID` 隔离）。
+6. **`shaderInt64` 降级变体未在缺少该能力的、寄存器足够的 GPU 上实测**（见 `ANDROID_PORT_PLAN.md` §16.4）。
+7. Android 侧暂不支持桌面端的「战斗镜头缩放」微调（`Program.Patches.cs` 中已用 `#if !ANDROID` 隔离）。
 
 ---
 

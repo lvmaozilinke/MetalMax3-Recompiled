@@ -6,6 +6,13 @@ public static class Video
     public const int VisibleLines = 192;
     public const int TotalLines = 263;
 
+    /// <summary>
+    /// Diagnostic counter: how many times the two emulated CPUs handed control to each other. On desktop each
+    /// handoff is a cheap futex round trip; on Android the scheduler cost is what dominates when the frame rate is
+    /// far below 60 Hz while neither CPU nor GPU is saturated.
+    /// </summary>
+    public static long SyncHandOffs;
+
     internal const long CyclesPerLine = DotsPerLine * BusCyclesPerDot * SystemClock.BusCycle;
 
     private const int RenderingStartLine = 214;
