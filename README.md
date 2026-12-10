@@ -46,7 +46,8 @@ MM3-StaticRecomp/
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 - [CMake](https://cmake.org/) 3.22+ 与 C++20 编译器（首次构建独立 `src/ui/` 原生模块时需要）
 - 支持 Vulkan 的显卡驱动
-- 你自己持有的《重装机兵 3》NDS ROM（`BM9J`，已验证 SHA-1：`7D3208918257332B6B3C20E0CEB5FC94644DADC6`）
+- 你自己持有的《重装机兵 3》NDS ROM：
+  - **当前默认底包**：`重装机兵3(JP)(泛游系&游趣星&α聯合漢化組)(512Mb)联机对战修复版.nds`（`BM9J`，已验证 SHA-1：`7D3208918257332B6B3C20E0CEB5FC94644DADC6`；后续可能会切换适配其他 ROM 版本）
 - 你自己持有的 NDS 固件转储（首次运行需放在 `dist/data/saves/mm3.ds.firmware`）
 
 ### 一键构建与运行
@@ -75,3 +76,16 @@ MM3-StaticRecomp/
 | 触摸屏（下屏） | 鼠标左键点击 / 拖拽 |
 | 显示 / 隐藏菜单栏 | `F1` 或鼠标移至窗口顶部 |
 | 全屏切换 | `F11` |
+
+---
+
+## 参考项目与工具致谢
+
+本项目在静态重编译、硬件运行时、UI 框架与逆向分析过程中参考或使用了以下项目与工具（对应本地 `tool/` 参考目录）：
+
+- **`NDSRecomp`**：静态重编译器核心，本仓库 `tools/NDSRecomp` 基于其进行适配改造，用于将 ARM9/ARM7 机器码静态转译为 C#。
+- **`NDSModernRuntime`**：NDS 硬件运行时与 Vulkan 渲染框架参考来源（对应 `runtime/NTRModern`、`runtime/LibRecomp`、`runtime/NDSRenderer`）。
+- **`FFCCEOT-Recomp`**：参考其 Dusklight 风格 `SDL3 + RmlUi` UI 框架（`src/ui/`，详见 [`NOTICE.md`](NOTICE.md)），以及纤程上下文切换的高位 Token（`0xEE000000`）方案。
+- **`DS-Kart-Recompiled`**：参考其缺失函数运行时反馈闭环（`missing` 函数收集与 `xmap` 补全）及 IRQ 退出时的调度唤醒（reschedule）思路。
+- **`DQIV-Recompiled` / `egg-of-time` / `ndsrecomp`**：作为 16:9 宽屏画面扩展、原生化改造与静态重编译工程实践的参考项目。
+- **`ghidra` / `dsd` / `desmume`**：用于函数符号逆向分析、ARM9 Overlay 提取与原版模拟器状态对照调试。

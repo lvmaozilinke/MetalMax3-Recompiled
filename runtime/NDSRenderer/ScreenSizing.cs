@@ -38,4 +38,34 @@ public enum ScreenSizing
 
     /// <summary>Both screens side by side horizontally, swapped (Bottom on left, Top on right).</summary>
     HorizontalSwapped,
+
+    /// <summary>Full main (top) screen with the bottom screen overlaid in a corner (Picture-in-Picture).</summary>
+    CornerOverlay,
+
+    /// <summary>Full bottom screen with the top screen overlaid in a corner (Picture-in-Picture).</summary>
+    CornerOverlaySwapped,
 }
+
+/// <summary>Corner where the overlaid secondary screen sits in <see cref="ScreenSizing.CornerOverlay"/>.</summary>
+public enum PipCorner
+{
+    TopLeft = 0,
+    TopRight = 1,
+    BottomLeft = 2,
+    BottomRight = 3,
+}
+
+/// <summary>Texture filtering mode used when blitting DS frames to the window.</summary>
+public enum GraphicsFilter
+{
+    Auto = 0,
+    Pixel = 1,
+    Smooth = 2,
+}
+
+/// <summary>Presentation options for Picture-in-Picture corner overlay and texture filtering.</summary>
+public readonly record struct ViewOptions(
+    PipCorner PipCorner = PipCorner.TopLeft,
+    int PipScalePercent = 33,
+    GraphicsFilter Filter = GraphicsFilter.Auto,
+    bool PipPreferOutside = true);

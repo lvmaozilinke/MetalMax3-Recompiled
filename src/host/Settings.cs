@@ -1,3 +1,4 @@
+using NDSRenderer;
 using NTRModern;
 
 namespace MetalMax3;
@@ -17,6 +18,7 @@ internal enum ScreenLayoutMode
     BottomOnly = 2,
     Auto3D = 3,
     Horizontal = 4,
+    CornerOverlay = 5,
 }
 
 internal enum ControlSlot
@@ -35,6 +37,7 @@ internal enum ControlSlot
     Start = 11,
     OpenMenu = 12,
     Fullscreen = 13,
+    FastForward = 14,
 }
 
 internal sealed unsafe class HostSettings
@@ -49,6 +52,12 @@ internal sealed unsafe class HostSettings
     public bool Muted { get; set; } = false;
     public bool SkipLauncher { get; set; } = false;
     public float UiScale { get; set; } = 0.0f;
+    public PipCorner PipCorner { get; set; } = PipCorner.TopLeft;
+    public int PipSize { get; set; } = 1; // 0=25%, 1=33%, 2=42%
+    public bool PipPreferOutside { get; set; } = true;
+    public GraphicsFilter Filter { get; set; } = GraphicsFilter.Auto;
+    public int FastForwardSpeed { get; set; } = 0; // 0=2x, 1=4x, 2=Unlimited
+    public bool PauseUnfocused { get; set; } = false;
     public string? CustomRomPath { get; set; }
 
     public int[] KeyScancodes { get; } = CreateDefaultScancodes();
@@ -70,6 +79,7 @@ internal sealed unsafe class HostSettings
         Sdl3Native.SDL_SCANCODE_2,   // Start
         Sdl3Native.SDL_SCANCODE_F1,  // OpenMenu
         Sdl3Native.SDL_SCANCODE_F11, // Fullscreen
+        Sdl3Native.SDL_SCANCODE_TAB, // FastForward
     ];
 
     public static Buttons ButtonForSlot(int slot) => (ControlSlot)slot switch
@@ -103,6 +113,12 @@ internal sealed unsafe class HostSettings
             Muted = Muted ? 1 : 0,
             SkipLauncher = SkipLauncher ? 1 : 0,
             UiScale = UiScale,
+            PipCorner = (int)PipCorner,
+            PipSize = PipSize,
+            PipPreferOutside = PipPreferOutside ? 1 : 0,
+            GraphicsFilter = (int)Filter,
+            FastForwardSpeed = FastForwardSpeed,
+            PauseUnfocused = PauseUnfocused ? 1 : 0,
         };
         for (int i = 0; i < UiBridge.ControlCount; i++)
         {
@@ -115,7 +131,7 @@ internal sealed unsafe class HostSettings
     public void FromNative(in UiBridge.Mm3UiSettings n)
     {
         Language = (AppLanguage)Math.Clamp(n.Language, 0, 3);
-        Layout = (ScreenLayoutMode)Math.Clamp(n.ScreenLayout, 0, 4);
+        Layout = (ScreenLayoutMode)Math.Clamp(n.ScreenLayout, 0, 5);
         SwapScreens = n.SwapScreens != 0;
         Scale = Math.Clamp(n.WindowScale, 1, 6);
         Fullscreen = n.Fullscreen != 0;
@@ -124,12 +140,32 @@ internal sealed unsafe class HostSettings
         Muted = n.Muted != 0;
         SkipLauncher = n.SkipLauncher != 0;
         UiScale = n.UiScale;
+        PipCorner = (PipCorner)Math.Clamp(n.PipCorner, 0, 3);
+        PipSize = Math.Clamp(n.PipSize, 0, 2);
+        PipPreferOutside = n.PipPreferOutside != 0;
+        Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 2);
+        FastForwardSpeed = Math.Clamp(n.FastForwardSpeed, 0, 2);
+        PauseUnfocused = n.PauseUnfocused != 0;
         for (int i = 0; i < UiBridge.ControlCount; i++)
         {
             KeyScancodes[i] = n.KeyBindings[i];
             PadBindings[i] = n.PadBindings[i];
         }
     }
+
+    public int GetPipPercent() => PipSize switch
+    {
+        0 => 25,
+        2 => 42,
+        _ => 33,
+    };
+
+    public float GetFastForwardMultiplier() => FastForwardSpeed switch
+    {
+        1 => 4.0f,
+        2 => 0.0f,
+        _ => 2.0f,
+    };
 
     public static HostSettings Load(string path)
     {
@@ -174,7 +210,39 @@ internal sealed unsafe class HostSettings
                         "bottom" => ScreenLayoutMode.BottomOnly,
                         "auto" => ScreenLayoutMode.Auto3D,
                         "horizontal" => ScreenLayoutMode.Horizontal,
+                        "corner" => ScreenLayoutMode.CornerOverlay,
                         _ => s.Layout,
+                    };
+                    break;
+                case "display.pip_corner":
+                    s.PipCorner = val switch
+                    {
+                        "topleft" => PipCorner.TopLeft,
+                        "topright" => PipCorner.TopRight,
+                        "bottomleft" => PipCorner.BottomLeft,
+                        "bottomright" => PipCorner.BottomRight,
+                        _ => s.PipCorner,
+                    };
+                    break;
+                case "display.pip_size":
+                    s.PipSize = val switch
+                    {
+                        "small" => 0,
+                        "large" => 2,
+                        "medium" => 1,
+                        _ => s.PipSize,
+                    };
+                    break;
+                case "display.pip_prefer_outside":
+                    if (bool.TryParse(val, out bool ppo)) s.PipPreferOutside = ppo;
+                    break;
+                case "display.filter":
+                    s.Filter = val switch
+                    {
+                        "pixel" => GraphicsFilter.Pixel,
+                        "smooth" => GraphicsFilter.Smooth,
+                        "auto" => GraphicsFilter.Auto,
+                        _ => s.Filter,
                     };
                     break;
                 case "display.swap":
@@ -188,6 +256,18 @@ internal sealed unsafe class HostSettings
                     break;
                 case "display.margin_width":
                     if (int.TryParse(val, out int mw)) s.MarginWidth = Math.Clamp(mw, 0, 64);
+                    break;
+                case "emulation.ff_speed":
+                    s.FastForwardSpeed = val switch
+                    {
+                        "4x" => 1,
+                        "max" => 2,
+                        "2x" => 0,
+                        _ => s.FastForwardSpeed,
+                    };
+                    break;
+                case "emulation.pause_unfocused":
+                    if (bool.TryParse(val, out bool pu)) s.PauseUnfocused = pu;
                     break;
                 case "audio.volume":
                     if (int.TryParse(val, out int vol)) s.Volume = Math.Clamp(vol, 0, 100);
@@ -223,11 +303,17 @@ internal sealed unsafe class HostSettings
             $"ui.language = {Language switch { AppLanguage.ZhCn => "zh-CN", AppLanguage.ZhTw => "zh-TW", AppLanguage.En => "en", AppLanguage.Ja => "ja", _ => "zh-CN" }}",
             $"ui.skip_launcher = {(SkipLauncher ? "true" : "false")}",
             $"ui.scale = {UiScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
-            $"display.layout = {Layout switch { ScreenLayoutMode.Stacked => "stacked", ScreenLayoutMode.TopOnly => "top", ScreenLayoutMode.BottomOnly => "bottom", ScreenLayoutMode.Auto3D => "auto", ScreenLayoutMode.Horizontal => "horizontal", _ => "horizontal" }}",
+            $"display.layout = {Layout switch { ScreenLayoutMode.Stacked => "stacked", ScreenLayoutMode.TopOnly => "top", ScreenLayoutMode.BottomOnly => "bottom", ScreenLayoutMode.Auto3D => "auto", ScreenLayoutMode.Horizontal => "horizontal", ScreenLayoutMode.CornerOverlay => "corner", _ => "horizontal" }}",
+            $"display.pip_corner = {PipCorner switch { PipCorner.TopRight => "topright", PipCorner.BottomLeft => "bottomleft", PipCorner.BottomRight => "bottomright", _ => "topleft" }}",
+            $"display.pip_size = {PipSize switch { 0 => "small", 2 => "large", _ => "medium" }}",
+            $"display.pip_prefer_outside = {(PipPreferOutside ? "true" : "false")}",
+            $"display.filter = {Filter switch { GraphicsFilter.Pixel => "pixel", GraphicsFilter.Smooth => "smooth", _ => "auto" }}",
             $"display.swap = {(SwapScreens ? "true" : "false")}",
             $"display.scale = {Scale}",
             $"display.fullscreen = {(Fullscreen ? "true" : "false")}",
             $"display.margin_width = {MarginWidth}",
+            $"emulation.ff_speed = {FastForwardSpeed switch { 1 => "4x", 2 => "max", _ => "2x" }}",
+            $"emulation.pause_unfocused = {(PauseUnfocused ? "true" : "false")}",
             $"audio.volume = {Volume}",
             $"audio.muted = {(Muted ? "true" : "false")}",
         };

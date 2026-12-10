@@ -100,6 +100,9 @@ public sealed unsafe class FrameRenderer : IDisposable
     private ImageView _outputView;
     private uint _outputWidth;
     private uint _outputHeight;
+    private Image _pipBorderImage;
+    private DeviceMemory _pipBorderMemory;
+    private bool _pipBorderCleared;
     private bool _hooksInitialized;
 
     private volatile bool _hasSubmittedFrame;
@@ -107,9 +110,14 @@ public sealed unsafe class FrameRenderer : IDisposable
     private ScreenSizing _submittedSizing;
     private ViewMargins _submittedMargins;
     private float _submittedScroll;
+    private ViewOptions _submittedOptions;
+    private bool _hasDisplayOverride;
+    private ScreenSizing _overrideSizing;
+    private ViewOptions _overrideOptions;
     private ScreenSizing _sizing;
     private ViewMargins _margins;
     private float _scroll;
+    private ViewOptions _options;
 
     /// <summary>Creates a renderer that draws into a window.</summary>
     /// <param name="instanceExtensions">The Vulkan instance extensions that the window needs, like the ones <c>SDL_Vulkan_GetInstanceExtensions</c> gives you.</param>
@@ -157,7 +165,7 @@ public sealed unsafe class FrameRenderer : IDisposable
     /// smoothly in a big window. <paramref name="insets"/> are drawn on top of the picture.
     /// </para>
     /// </summary>
-    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null)
+    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null)
     {
         lock (_submittedLock)
         {
@@ -199,6 +207,7 @@ public sealed unsafe class FrameRenderer : IDisposable
             }
             bool isEngineAOnTop = (frame.Lines[^1] & DisplaySwap) != 0;
             (_submittedSizing, _submittedMargins) = (Resolve(sizing, _mainScreenPositions, isEngineAOnTop), new ViewMargins((uint)margins.Width, (uint)margins.CroppedWidth));
+            _submittedOptions = options ?? default;
             _submittedScroll = Math.Clamp(scroll, 0, Height - (int)ViewSize(_submittedSizing, _submittedMargins).Height);
 
             var header = MemoryMarshal.Cast<byte, uint>(block.Slice(RenderingOffset, RenderingHeaderWords * sizeof(uint)));
@@ -279,6 +288,19 @@ public sealed unsafe class FrameRenderer : IDisposable
         SubmitCommands(default, default);
     }
 
+    /// <summary>Updates layout/filter options on the render thread so changes apply immediately even while paused.</summary>
+    public void SetDisplayOptions(ScreenSizing sizing, ViewOptions options)
+    {
+        lock (_submittedLock)
+        {
+            _overrideSizing = sizing == ScreenSizing.Auto
+                ? (_mainScreenPositions[0] ? ScreenSizing.TopOnly : ScreenSizing.BottomOnly)
+                : sizing;
+            _overrideOptions = options;
+            _hasDisplayOverride = true;
+        }
+    }
+
     /// <summary>
     /// Finds which pixel of the screens is under a point in a window of the given size, going by where
     /// <see cref="Present"/> put them last time. This is how you turn a mouse click into a touch on the touchscreen.
@@ -287,10 +309,15 @@ public sealed unsafe class FrameRenderer : IDisposable
     /// </summary>
     public bool TryFindPixel(float windowX, float windowY, int windowWidth, int windowHeight, out int x, out int y)
     {
-        return FindPixel(windowX, windowY, windowWidth, windowHeight, _sizing, _margins, _scroll, out x, out y);
+        return FindPixel(windowX, windowY, windowWidth, windowHeight, _sizing, _margins, _scroll, _options, out x, out y);
     }
 
     internal static bool FindPixel(float windowX, float windowY, int windowWidth, int windowHeight, ScreenSizing sizing, ViewMargins margins, float scroll, out int x, out int y)
+    {
+        return FindPixel(windowX, windowY, windowWidth, windowHeight, sizing, margins, scroll, default, out x, out y);
+    }
+
+    internal static bool FindPixel(float windowX, float windowY, int windowWidth, int windowHeight, ScreenSizing sizing, ViewMargins margins, float scroll, ViewOptions options, out int x, out int y)
     {
         (x, y) = (0, 0);
         var (viewWidth, viewHeight) = ViewSize(sizing, margins);
@@ -298,6 +325,30 @@ public sealed unsafe class FrameRenderer : IDisposable
         if (picture.Extent.Width == 0 || picture.Extent.Height == 0)
         {
             return false;
+        }
+
+        if (IsCornerOverlay(sizing))
+        {
+            bool swapped = sizing == ScreenSizing.CornerOverlaySwapped;
+            var pip = ComputePipRect(picture, (uint)Math.Max(windowWidth, 0), (uint)Math.Max(windowHeight, 0), options);
+            if (pip.Extent.Width > 0 && pip.Extent.Height > 0 &&
+                windowX >= pip.Offset.X && windowX < pip.Offset.X + pip.Extent.Width &&
+                windowY >= pip.Offset.Y && windowY < pip.Offset.Y + pip.Extent.Height)
+            {
+                float px = (windowX - pip.Offset.X) * Width / pip.Extent.Width;
+                float py = (windowY - pip.Offset.Y) * Video.VisibleLines / pip.Extent.Height;
+                (x, y) = (Math.Clamp((int)px, 0, Width - 1), Math.Clamp((int)py, 0, Video.VisibleLines - 1) + (swapped ? 0 : Video.VisibleLines));
+                return true;
+            }
+
+            float mCol = ((windowX - picture.Offset.X) * viewWidth / picture.Extent.Width) - margins.Width;
+            float mRow = (windowY - picture.Offset.Y) * viewHeight / picture.Extent.Height;
+            if (mCol < 0 || mCol >= Width || mRow < 0 || mRow >= Video.VisibleLines)
+            {
+                return false;
+            }
+            (x, y) = ((int)mCol, (int)mRow + (swapped ? Video.VisibleLines : 0));
+            return true;
         }
 
         if (IsHorizontal(sizing))
@@ -386,6 +437,7 @@ public sealed unsafe class FrameRenderer : IDisposable
 
         _swapchain?.Dispose();
         _vulkan.Api.DestroySemaphore(_vulkan.Device, _acquired, null);
+        DestroyPipBorder();
         DestroyOutput();
         DestroyBuffers();
         _vulkan.Api.DestroyFence(_vulkan.Device, _fence, null);
@@ -474,7 +526,7 @@ public sealed unsafe class FrameRenderer : IDisposable
     {
         bool uploaded = TryUpload();
 
-        var shaderSizing = IsHorizontal(_sizing) ? ScreenSizing.Even : _sizing;
+        var shaderSizing = (IsHorizontal(_sizing) || IsCornerOverlay(_sizing)) ? ScreenSizing.Even : _sizing;
         var (shaderViewW, shaderViewH) = ViewSize(shaderSizing, _margins);
         var (presentViewW, presentViewH) = ViewSize(_sizing, _margins);
         var destination = Fit(targetWidth, targetHeight, presentViewW, presentViewH);
@@ -507,6 +559,67 @@ public sealed unsafe class FrameRenderer : IDisposable
 
     private static bool IsHorizontal(ScreenSizing sizing) => sizing is ScreenSizing.Horizontal or ScreenSizing.HorizontalSwapped;
 
+    private static bool IsCornerOverlay(ScreenSizing sizing) => sizing is ScreenSizing.CornerOverlay or ScreenSizing.CornerOverlaySwapped;
+
+    internal static Rect2D ComputePipRect(Rect2D destination, ViewOptions options) =>
+        ComputePipRect(destination, (uint)(destination.Offset.X + destination.Extent.Width), (uint)(destination.Offset.Y + destination.Extent.Height), options);
+
+    internal static Rect2D ComputePipRect(Rect2D destination, uint targetWidth, uint targetHeight, ViewOptions options)
+    {
+        bool isRight = options.PipCorner is PipCorner.TopRight or PipCorner.BottomRight;
+        bool isBottom = options.PipCorner is PipCorner.BottomLeft or PipCorner.BottomRight;
+
+        if (options.PipPreferOutside && targetWidth > destination.Extent.Width)
+        {
+            int leftBar = Math.Max(0, destination.Offset.X);
+            int rightBar = Math.Max(0, (int)targetWidth - (destination.Offset.X + (int)destination.Extent.Width));
+            int barW = isRight ? rightBar : leftBar;
+            if (barW >= 112)
+            {
+                int outerPad = Math.Clamp(barW / 24, 6, 16);
+                int maxOuterW = Math.Max(96, barW - 2 * outerPad);
+                double barRatio = Math.Clamp((options.PipScalePercent - 20.0) / 22.0, 0.0, 1.0);
+                double scaleFactor = 0.72 + (0.28 * barRatio);
+                int outerW = Math.Clamp((int)Math.Round(maxOuterW * scaleFactor), 96, maxOuterW);
+                int outerH = (int)Math.Round(outerW * (double)Video.VisibleLines / Width);
+                int maxOuterH = Math.Max(72, (int)targetHeight - 2 * outerPad);
+                if (outerH > maxOuterH)
+                {
+                    outerH = maxOuterH;
+                    outerW = (int)Math.Round(outerH * (double)Width / Video.VisibleLines);
+                }
+
+                int barStart = isRight ? destination.Offset.X + (int)destination.Extent.Width : 0;
+                int outerX = barStart + (barW - outerW) / 2;
+                int yTop = Math.Max(outerPad, destination.Offset.Y + outerPad);
+                int yBot = Math.Min((int)targetHeight - outerH - outerPad, destination.Offset.Y + (int)destination.Extent.Height - outerH - outerPad);
+                int outerY = isBottom
+                    ? Math.Max(outerPad, yBot)
+                    : Math.Min(yTop, Math.Max(outerPad, (int)targetHeight - outerH - outerPad));
+                return new Rect2D(new Offset2D(outerX, outerY), new Extent2D((uint)outerW, (uint)outerH));
+            }
+        }
+
+        double pct = Math.Clamp(options.PipScalePercent, 20, 50) / 100.0;
+        int pipW = Math.Clamp((int)Math.Round(destination.Extent.Width * pct), 96, Math.Max(96, (int)(destination.Extent.Width * 0.55)));
+        int pipH = (int)Math.Round(pipW * (double)Video.VisibleLines / Width);
+        int maxH = Math.Max(72, (int)(destination.Extent.Height * 0.52));
+        if (pipH > maxH)
+        {
+            pipH = maxH;
+            pipW = (int)Math.Round(pipH * (double)Width / Video.VisibleLines);
+        }
+
+        int pad = Math.Clamp((int)Math.Round(Math.Min(destination.Extent.Width, destination.Extent.Height) / 48.0), 6, 20);
+        int x = isRight
+            ? destination.Offset.X + (int)destination.Extent.Width - pipW - pad
+            : destination.Offset.X + pad;
+        int y = isBottom
+            ? destination.Offset.Y + (int)destination.Extent.Height - pipH - pad
+            : destination.Offset.Y + pad;
+        return new Rect2D(new Offset2D(x, y), new Extent2D((uint)pipW, (uint)pipH));
+    }
+
     private static (uint Width, uint Height) ViewSize(ScreenSizing sizing, ViewMargins margins)
     {
         return sizing switch
@@ -527,8 +640,72 @@ public sealed unsafe class FrameRenderer : IDisposable
         return new Rect2D(new Offset2D((int)(targetWidth - width) / 2, (int)(targetHeight - height) / 2), new Extent2D(width, height));
     }
 
+    private Filter ResolveFilter(uint dstHeight, uint srcHeight) => _options.Filter switch
+    {
+        GraphicsFilter.Pixel => Filter.Nearest,
+        GraphicsFilter.Smooth => Filter.Linear,
+        _ => dstHeight == srcHeight ? Filter.Nearest : Filter.Linear,
+    };
+
     private void Blit(Image target, Rect2D destination)
     {
+        if (IsCornerOverlay(_sizing))
+        {
+            int srcHalfH = (int)_outputHeight / 2;
+            bool swapped = _sizing == ScreenSizing.CornerOverlaySwapped;
+            int mainSrcY0 = swapped ? srcHalfH : 0;
+            int mainSrcY1 = swapped ? (int)_outputHeight : srcHalfH;
+            int pipSrcY0 = swapped ? 0 : srcHalfH;
+            int pipSrcY1 = swapped ? srcHalfH : (int)_outputHeight;
+
+            var mainBlit = new ImageBlit
+            {
+                SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            };
+            mainBlit.SrcOffsets[0] = new Offset3D(0, mainSrcY0, 0);
+            mainBlit.SrcOffsets[1] = new Offset3D((int)_outputWidth, mainSrcY1, 1);
+            mainBlit.DstOffsets[0] = new Offset3D(destination.Offset.X, destination.Offset.Y, 0);
+            mainBlit.DstOffsets[1] = new Offset3D(destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height, 1);
+            _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &mainBlit, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
+
+            var pip = ComputePipRect(destination, _swapchain!.Width, _swapchain!.Height, _options);
+            EnsurePipBorder();
+            int border = Math.Clamp(Math.Min((int)pip.Extent.Width, (int)pip.Extent.Height) / 64, 2, 4);
+            int bx0 = Math.Max(0, pip.Offset.X - border);
+            int by0 = Math.Max(0, pip.Offset.Y - border);
+            int bx1 = Math.Min((int)_swapchain!.Width, pip.Offset.X + (int)pip.Extent.Width + border);
+            int by1 = Math.Min((int)_swapchain!.Height, pip.Offset.Y + (int)pip.Extent.Height + border);
+
+            Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+
+            var borderBlit = new ImageBlit
+            {
+                SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            };
+            borderBlit.SrcOffsets[1] = new Offset3D(1, 1, 1);
+            borderBlit.DstOffsets[0] = new Offset3D(bx0, by0, 0);
+            borderBlit.DstOffsets[1] = new Offset3D(bx1, by1, 1);
+            _vulkan.Api.CmdBlitImage(_commandBuffer, _pipBorderImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &borderBlit, Filter.Nearest);
+
+            Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+
+            uint totalUnits = Width + (2 * _margins.Width);
+            int pipMarginPx = totalUnits > 0 ? (int)((ulong)_margins.Width * _outputWidth / totalUnits) : 0;
+            var pipBlit = new ImageBlit
+            {
+                SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            };
+            pipBlit.SrcOffsets[0] = new Offset3D(pipMarginPx, pipSrcY0, 0);
+            pipBlit.SrcOffsets[1] = new Offset3D(Math.Max(pipMarginPx + 1, (int)_outputWidth - pipMarginPx), pipSrcY1, 1);
+            pipBlit.DstOffsets[0] = new Offset3D(pip.Offset.X, pip.Offset.Y, 0);
+            pipBlit.DstOffsets[1] = new Offset3D(pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height, 1);
+            _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &pipBlit, ResolveFilter(pip.Extent.Height, (uint)srcHalfH));
+            return;
+        }
+
         if (IsHorizontal(_sizing))
         {
             int srcHalfH = (int)_outputHeight / 2;
@@ -561,8 +738,7 @@ public sealed unsafe class FrameRenderer : IDisposable
             blits[1].DstOffsets[0] = new Offset3D(swapped ? dstX : dstX + dstHalfW, dstY, 0);
             blits[1].DstOffsets[1] = new Offset3D(swapped ? dstX + dstHalfW : dstX + dstHalfW + dstRightW, dstY2, 1);
 
-            var hFilter = (int)destination.Extent.Height == srcHalfH ? Filter.Nearest : Filter.Linear;
-            _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 2, blits, hFilter);
+            _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 2, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
             return;
         }
 
@@ -575,8 +751,59 @@ public sealed unsafe class FrameRenderer : IDisposable
         blit.DstOffsets[0] = new Offset3D(destination.Offset.X, destination.Offset.Y, 0);
         blit.DstOffsets[1] = new Offset3D(destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height, 1);
 
-        var filter = destination.Extent.Height == _outputHeight ? Filter.Nearest : Filter.Linear;
-        _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, filter);
+        _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, ResolveFilter(destination.Extent.Height, _outputHeight));
+    }
+
+    private void EnsurePipBorder()
+    {
+        if (_pipBorderImage.Handle == 0)
+        {
+            var info = new ImageCreateInfo
+            {
+                SType = StructureType.ImageCreateInfo,
+                ImageType = ImageType.Type2D,
+                Format = Format.R8G8B8A8Unorm,
+                Extent = new Extent3D(1, 1, 1),
+                MipLevels = 1,
+                ArrayLayers = 1,
+                Samples = SampleCountFlags.Count1Bit,
+                Tiling = ImageTiling.Optimal,
+                Usage = ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit,
+                SharingMode = SharingMode.Exclusive,
+                InitialLayout = ImageLayout.Undefined,
+            };
+            VulkanDevice.Check(_vulkan.Api.CreateImage(_vulkan.Device, in info, null, out _pipBorderImage), "vkCreateImage(pipBorder)");
+            _vulkan.Api.GetImageMemoryRequirements(_vulkan.Device, _pipBorderImage, out var requirements);
+            var alloc = new MemoryAllocateInfo
+            {
+                SType = StructureType.MemoryAllocateInfo,
+                AllocationSize = requirements.Size,
+                MemoryTypeIndex = _vulkan.FindMemoryType(requirements.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit),
+            };
+            VulkanDevice.Check(_vulkan.Api.AllocateMemory(_vulkan.Device, in alloc, null, out _pipBorderMemory), "vkAllocateMemory(pipBorder)");
+            VulkanDevice.Check(_vulkan.Api.BindImageMemory(_vulkan.Device, _pipBorderImage, _pipBorderMemory, 0), "vkBindImageMemory(pipBorder)");
+            _pipBorderCleared = false;
+        }
+
+        if (!_pipBorderCleared)
+        {
+            Barrier(_pipBorderImage, ImageLayout.Undefined, ImageLayout.TransferDstOptimal, 0, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+            var borderColor = new ClearColorValue { Float32_0 = 0.05f, Float32_1 = 0.07f, Float32_2 = 0.10f, Float32_3 = 1.0f };
+            var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+            _vulkan.Api.CmdClearColorImage(_commandBuffer, _pipBorderImage, ImageLayout.TransferDstOptimal, &borderColor, 1, &range);
+            Barrier(_pipBorderImage, ImageLayout.TransferDstOptimal, ImageLayout.TransferSrcOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+            _pipBorderCleared = true;
+        }
+    }
+
+    private void DestroyPipBorder()
+    {
+        if (_pipBorderImage.Handle != 0)
+        {
+            _vulkan.Api.DestroyImage(_vulkan.Device, _pipBorderImage, null);
+            _vulkan.Api.FreeMemory(_vulkan.Device, _pipBorderMemory, null);
+            (_pipBorderImage, _pipBorderMemory, _pipBorderCleared) = (default, default, false);
+        }
     }
 
     private void DrawHooks(IRenderHooks hooks, Image target, uint index)
@@ -607,6 +834,12 @@ public sealed unsafe class FrameRenderer : IDisposable
         {
             if (!_hasNewFrame)
             {
+                if (_hasDisplayOverride)
+                {
+                    _sizing = _overrideSizing;
+                    _options = _overrideOptions;
+                    _hasDisplayOverride = false;
+                }
                 return false;
             }
 
@@ -619,7 +852,13 @@ public sealed unsafe class FrameRenderer : IDisposable
 
             _frame.AsSpan(0, size).CopyTo(new Span<byte>(_staging, _frameCapacity));
             _hasNewFrame = false;
-            (_sizing, _margins, _scroll) = (_submittedSizing, _submittedMargins, _submittedScroll);
+            (_sizing, _margins, _scroll, _options) = (_submittedSizing, _submittedMargins, _submittedScroll, _submittedOptions);
+            if (_hasDisplayOverride)
+            {
+                _sizing = _overrideSizing;
+                _options = _overrideOptions;
+                _hasDisplayOverride = false;
+            }
         }
 
         var copy = new BufferCopy(0, 0, (ulong)size);
