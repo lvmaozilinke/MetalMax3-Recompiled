@@ -133,3 +133,20 @@ MM3_UI_API void mm3_ui_vk_draw(void* vkCommandBuffer, void* vkImage, void* vkIma
 MM3_UI_API void mm3_ui_vk_deinit() {
     ui::host::vk_deinit();
 }
+
+#if defined(MM3_UI_ANDROID)
+// Android-only: whether the UI is actually covering the game with a real document (menu bar, window, launcher).
+// mm3_ui_is_menu_open() reports any_document_visible(), which is always true because the Overlay document is
+// permanently visible, so the managed host needs this narrower query to know when to step out of the way.
+MM3_UI_API bool mm3_ui_android_is_ui_open() {
+    if (!sUiReady) return false;
+    if (auto* menu = ui::find_document(ui::DocumentScope::MenuBar)) {
+        if (menu->visible()) return true;
+    }
+    if (auto* top = ui::top_document()) {
+        auto* overlay = ui::find_document(ui::DocumentScope::Overlay);
+        if (top != overlay && top->visible()) return true;
+    }
+    return false;
+}
+#endif

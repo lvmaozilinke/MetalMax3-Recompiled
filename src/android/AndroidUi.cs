@@ -50,8 +50,21 @@ internal static unsafe class AndroidUi
         UiBridgeAndroid.mm3_ui_android_set_viewport(widthPx, heightPx, scale, 0, 0, 0, 0);
 
     /// <summary>Returns true when the UI consumed the pointer, in which case the game must not see it.</summary>
-    public static bool Pointer(int phase, float x, float y) =>
-        Ready && UiBridgeAndroid.mm3_ui_android_pointer(phase, x, y);
+    public static bool Pointer(int phase, float x, float y)
+    {
+        if (!Ready)
+        {
+            return false;
+        }
+
+        bool handled = UiBridgeAndroid.mm3_ui_android_pointer(phase, x, y);
+        if (phase != 1)
+        {
+            AndroidLog.Info($"UI pointer phase={phase} ({x:F0},{y:F0}) handled={handled}");
+        }
+
+        return handled;
+    }
 
     public static bool Key(int scancode, bool down) => Ready && UiBridgeAndroid.mm3_ui_android_key(scancode, down);
 
@@ -78,6 +91,16 @@ internal static unsafe class AndroidUi
     }
 
     public static bool IsMenuOpen => Ready && UiBridge.mm3_ui_is_menu_open();
+
+    /// <summary>True when a real UI document covers the game; the host hides its own overlay controls then.</summary>
+    public static bool IsUiOpen => Ready && UiBridgeAndroid.mm3_ui_android_is_ui_open();
+
+    /// <summary>Closes the top UI document (Escape), used by the Android back button.</summary>
+    public static void CloseTopDocument()
+    {
+        const int ScancodeEscape = 41;
+        SendHotkey(ScancodeEscape);
+    }
 
     public static void Update(float fps, long frames, bool running)
     {

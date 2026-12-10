@@ -34,6 +34,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private VirtualPadView? _pad;
     private TextView? _status;
     private LinearLayout? _bar;
+    private System.Threading.Timer? _overlayPoller;
+    private bool _overlaysHidden;
     private LinearLayout? _startOverlay;
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -89,6 +91,39 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
         RefreshStatus();
         PrepareEmbeddedContent();
+        StartOverlayPolling();
+    }
+
+    /// <summary>
+    /// The native RmlUi UI is drawn inside the game surface, underneath our Android Views, so the toolbar and the
+    /// virtual pad would both cover it and swallow its touches. Poll the UI state on the UI thread and step out of
+    /// the way while a UI document is open (the back key closes it).
+    /// </summary>
+    private void StartOverlayPolling()
+    {
+        _overlayPoller = new System.Threading.Timer(_ =>
+        {
+            bool uiOpen = AndroidUi.IsUiOpen;
+            bool hidePad = uiOpen || AndroidGamepad.LastInputWasPhysical;
+            if (uiOpen != _overlaysHidden)
+            {
+                _overlaysHidden = uiOpen;
+                AndroidLog.Info($"UI open={uiOpen}: native overlays {(uiOpen ? "hidden" : "shown")}");
+            }
+
+            RunOnUiThread(() =>
+            {
+                if (_bar is not null)
+                {
+                    _bar.Visibility = uiOpen ? ViewStates.Gone : ViewStates.Visible;
+                }
+
+                if (_pad is not null)
+                {
+                    _pad.Visibility = hidePad ? ViewStates.Gone : ViewStates.Visible;
+                }
+            });
+        }, null, 400, 250);
     }
 
     /// <summary>
@@ -441,6 +476,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
     protected override void OnDestroy()
     {
+        _overlayPoller?.Dispose();
+        _overlayPoller = null;
         AndroidHost.VirtualPad = null;
         AndroidHost.Shutdown();
         base.OnDestroy();
@@ -452,6 +489,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     {
         if (e is not null)
         {
+            // Back closes the top RmlUi document first (Escape), so the player is never trapped behind the UI.
+            if (e.KeyCode == Keycode.Back && e.Action == KeyEventActions.Down && AndroidUi.IsUiOpen)
+            {
+                AndroidUi.CloseTopDocument();
+                return true;
+            }
+
             AndroidGamepad.OnKeyEvent(e, e.Action == KeyEventActions.Down);
         }
 

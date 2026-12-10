@@ -132,14 +132,24 @@ bool mm3_ui_android_pointer(int phase, float x, float y) {
         gWindow.mouseX = x;
         gWindow.mouseY = y;
     } else {
+        // RmlUi hit-tests a button press against the last known mouse position, so a press must be preceded by a
+        // move to the same point (SDL always delivers motion before a click). Without this the UI sees every tap at
+        // (0,0) and nothing is ever clickable.
+        SDL_Event move{};
+        move.type = SDL_EVENT_MOUSE_MOTION;
+        move.motion.x = x;
+        move.motion.y = y;
+        move.motion.state = 0u;
+        gWindow.mouseX = x;
+        gWindow.mouseY = y;
+        ui::handle_event(move);
+
         ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
         ev.button.button = 1;
         ev.button.down = true;
         ev.button.x = x;
         ev.button.y = y;
         gWindow.mouseDown = true;
-        gWindow.mouseX = x;
-        gWindow.mouseY = y;
     }
     return ui::handle_event(ev);
 }

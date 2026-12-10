@@ -122,7 +122,15 @@ internal sealed class VirtualPadView : View
                 }
                 else
                 {
-                    _pointerButtons[pointerId] = HitButton(x, y, faceCx, faceCy, unit);
+                    var button = HitButton(x, y, faceCx, faceCy, unit);
+                    if (button == Buttons.None)
+                    {
+                        // Not one of our controls: pass the gesture through so the game surface underneath (which
+                        // also hosts the RmlUi UI) receives it.
+                        return false;
+                    }
+
+                    _pointerButtons[pointerId] = button;
                     RebuildPressed();
                 }
                 AndroidGamepad.LastInputWasPhysical = false;
@@ -131,6 +139,11 @@ internal sealed class VirtualPadView : View
             }
             case MotionEventActions.Move:
             {
+                if (_stickPointer < 0 && _pointerButtons.Count == 0)
+                {
+                    return false;
+                }
+
                 for (int i = 0; i < e.PointerCount; i++)
                 {
                     int id = e.GetPointerId(i);
@@ -146,6 +159,7 @@ internal sealed class VirtualPadView : View
             case MotionEventActions.PointerUp:
             case MotionEventActions.Cancel:
             {
+                bool tracked = pointerId == _stickPointer || _pointerButtons.ContainsKey(pointerId);
                 _pointerOrigins.Remove(pointerId);
                 if (pointerId == _stickPointer)
                 {
@@ -156,7 +170,7 @@ internal sealed class VirtualPadView : View
                 _pointerButtons.Remove(pointerId);
                 RebuildPressed();
                 Invalidate();
-                return true;
+                return tracked;
             }
         }
 

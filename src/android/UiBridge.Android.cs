@@ -32,4 +32,12 @@ internal static class UiBridgeAndroid
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern nint mm3_ui_android_window();
+
+    /// <summary>
+    /// True when a real UI document (menu bar / window / launcher) covers the game. Narrower than
+    /// <c>mm3_ui_is_menu_open()</c>, which is always true because the Overlay document never hides.
+    /// </summary>
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool mm3_ui_android_is_ui_open();
 }

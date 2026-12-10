@@ -731,13 +731,13 @@ internal static unsafe class AndroidHost
     {
         Buttons buttons = AndroidGamepad.Sample();
         var pad = VirtualPad;
-        if (pad is not null)
+        if (pad is not null && pad.Visibility == ViewStates.Visible)
         {
-            // Physical input wins: hide the overlay so it doesn't cover the picture (plan §8.4).
-            pad.SetVisible(!AndroidGamepad.LastInputWasPhysical);
             buttons |= pad.HeldButtons;
         }
 
+        // Visibility of the on-screen pad is owned by MainActivity's UI-thread poller (a View must not be touched
+        // from this thread, and it also has to hide while the RmlUi UI is open).
         Keypad.Pressed = buttons;
     }
 
