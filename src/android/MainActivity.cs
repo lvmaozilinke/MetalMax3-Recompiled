@@ -34,6 +34,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private VirtualPadView? _pad;
     private TextView? _status;
     private LinearLayout? _bar;
+    private LinearLayout? _startOverlay;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -53,6 +54,18 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         root.AddView(_pad, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
+        // Big, unmissable start affordance. Android 15+ forces edge-to-edge, so small top-left controls can sit
+        // under the status bar / camera cutout; the centre of the screen is always safe.
+        _startOverlay = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        _startOverlay.SetGravity(GravityFlags.Center);
+        var startBig = MakeButton("▶  开始游戏");
+        startBig.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 20f);
+        startBig.SetPadding(Dp(28), Dp(12), Dp(28), Dp(12));
+        startBig.Click += (_, _) => StartGame();
+        _startOverlay.AddView(startBig);
+        root.AddView(_startOverlay, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Center));
+
         _bar = BuildToolbar();
         root.AddView(_bar, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent,
@@ -69,8 +82,54 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             GravityFlags.Bottom | GravityFlags.Left) { LeftMargin = Dp(8), BottomMargin = Dp(8) });
 
         SetContentView(root);
+
+        // Keep the controls out of the system bars / cutout, but leave the game surface full-bleed.
+        root.SetOnApplyWindowInsetsListener(new ControlInsetsListener(this, root, _bar, _status));
+        root.RequestApplyInsets();
+
         RefreshStatus();
         PrepareEmbeddedContent();
+    }
+
+    /// <summary>Pads the overlay controls by the system bars + display cutout, leaving the surface edge-to-edge.</summary>
+    private sealed class ControlInsetsListener(MainActivity owner, View root, View bar, View status)
+        : Java.Lang.Object, View.IOnApplyWindowInsetsListener
+    {
+        public WindowInsets? OnApplyWindowInsets(View? v, WindowInsets? insets)
+        {
+            if (insets is null)
+            {
+                return null;
+            }
+
+            int left, top, right, bottom;
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.R)
+            {
+                var bars = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout())!;
+                (left, top, right, bottom) = (bars.Left, bars.Top, bars.Right, bars.Bottom);
+            }
+            else
+            {
+                (left, top, right, bottom) = (insets.SystemWindowInsetLeft, insets.SystemWindowInsetTop,
+                    insets.SystemWindowInsetRight, insets.SystemWindowInsetBottom);
+            }
+
+            if (bar.LayoutParameters is FrameLayout.LayoutParams barParams)
+            {
+                barParams.LeftMargin = owner.Dp(8) + left;
+                barParams.TopMargin = owner.Dp(8) + top;
+                bar.LayoutParameters = barParams;
+            }
+
+            if (status.LayoutParameters is FrameLayout.LayoutParams statusParams)
+            {
+                statusParams.LeftMargin = owner.Dp(8) + left;
+                statusParams.BottomMargin = owner.Dp(8) + bottom;
+                status.LayoutParameters = statusParams;
+            }
+
+            return insets;
+        }
     }
 
     /// <summary>
@@ -99,15 +158,16 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
     private LinearLayout BuildToolbar()
     {
-        var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        var bar = new LinearLayout(this) { Orientation = Orientation.Vertical };
 
+        var row1 = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         var import = MakeButton("导入 ROM");
         import.Click += (_, _) => PickRom();
-        bar.AddView(import);
+        row1.AddView(import);
 
         var start = MakeButton("开始");
         start.Click += (_, _) => StartGame();
-        bar.AddView(start);
+        row1.AddView(start);
 
         var layout = MakeButton("布局");
         layout.Click += (_, _) =>
@@ -115,9 +175,35 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             AndroidHost.CycleLayout();
             RefreshStatus();
         };
-        bar.AddView(layout);
+        row1.AddView(layout);
+        bar.AddView(row1);
+
+        var row2 = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        var exportSave = MakeButton("导出存档");
+        exportSave.Click += (_, _) => ExportSave();
+        row2.AddView(exportSave);
+
+        var exportLog = MakeButton("导出日志");
+        exportLog.Click += (_, _) => ExportLogs();
+        row2.AddView(exportLog);
+        bar.AddView(row2);
 
         return bar;
+    }
+
+    /// <summary>Copies the save into the app's external files dir, which <c>adb pull</c> can read.</summary>
+    private void ExportSave()
+    {
+        var (ok, message) = AndroidHost.ExportSaves(this);
+        Toast.MakeText(this, message, ToastLength.Long)?.Show();
+        AndroidLog.Info($"Export save ok={ok}: {message}");
+    }
+
+    private void ExportLogs()
+    {
+        var (ok, message) = AndroidHost.ExportLogs(this);
+        Toast.MakeText(this, message, ToastLength.Long)?.Show();
+        AndroidLog.Info($"Export logs ok={ok}: {message}");
     }
 
     private Button MakeButton(string text)
@@ -142,6 +228,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         string rom = AndroidHost.HasStoredRom ? "ROM 已导入" : "未导入 ROM";
         string game = AndroidHost.IsGameStarted ? "运行中" : "未启动";
         _status.Text = $"{rom} · {game} · 布局={AndroidHost.Settings.Layout}";
+
+        if (_startOverlay is not null)
+        {
+            _startOverlay.Visibility = AndroidHost.IsGameStarted ? ViewStates.Gone : ViewStates.Visible;
+        }
     }
 
     // ------------------------------------------------------------------ ROM

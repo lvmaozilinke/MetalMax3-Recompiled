@@ -11,8 +11,14 @@ namespace MetalMax3.Android;
 /// </summary>
 internal sealed class AndroidSettings
 {
-    /// <summary>0=stacked, 1=top only, 2=bottom only, 3=auto 3D, 4=horizontal, 5=corner overlay.</summary>
-    public int Layout { get; set; }
+    /// <summary>
+    /// 0=stacked, 1=top only, 2=bottom only, 3=auto 3D, 4=horizontal, 5=corner overlay.
+    /// <para>
+    /// Defaults to horizontal: phones are 16:9+ in landscape, and stacking two 256x192 screens leaves huge side
+    /// bars, while side-by-side fills the panel much better. Cycle with the 布局 button.
+    /// </para>
+    /// </summary>
+    public int Layout { get; set; } = 4;
 
     public bool SwapScreens { get; set; }
 

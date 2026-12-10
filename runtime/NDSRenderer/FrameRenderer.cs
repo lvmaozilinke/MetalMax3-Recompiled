@@ -20,6 +20,15 @@ public sealed unsafe class FrameRenderer : IDisposable
     public const int Width = 256;
     public const int Height = 2 * Video.VisibleLines;
 
+    /// <summary>
+    /// Optional sink for renderer diagnostics (swapchain configuration, surface capabilities). A host that has a
+    /// real log facility — the Android host writes to logcat — sets this so device-specific WSI problems can be
+    /// diagnosed without a debugger. Null by default.
+    /// </summary>
+    public static Action<string>? LogSink { get; set; }
+
+    internal static void Log(string message) => LogSink?.Invoke(message);
+
     private const int Engines = 2;
     private const int ObjectCount = 128;
     private const int ObjectGroups = ObjectCount / 32;

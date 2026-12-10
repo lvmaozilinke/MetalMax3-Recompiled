@@ -1,4 +1,6 @@
 using Android.Content;
+using Android.OS;
+using Android.Provider;
 using Android.Views;
 using LibRecomp;
 using NDSRenderer;
@@ -53,6 +55,8 @@ internal static unsafe class AndroidHost
         AndroidLog.Info($"Android host init: data={AndroidPaths.DataDir}");
 
         Settings.Load(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+
+        FrameRenderer.LogSink = AndroidLog.Info;
 
         Game.RegisterConfigPath(AndroidPaths.DataDir);
         Game.Register(new GameEntry(GameId, InternalName, RomSha1, SaveType.EEPROM64K));
@@ -186,6 +190,131 @@ internal static unsafe class AndroidHost
         catch (Java.IO.IOException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Copies the save (and firmware) into the app's external files dir so a plain <c>adb pull</c> can read them,
+    /// which works even for a non-debuggable build where <c>run-as</c> is unavailable.
+    /// </summary>
+    public static (bool Ok, string Message) ExportSaves(Context context)
+    {
+        try
+        {
+            string? external = context.GetExternalFilesDir(null)?.AbsolutePath;
+            if (string.IsNullOrEmpty(external))
+            {
+                return (false, "外部文件目录不可用。");
+            }
+
+            string target = Path.Combine(external, "export");
+            Directory.CreateDirectory(target);
+
+            int copied = 0;
+            foreach (string file in Directory.EnumerateFiles(AndroidPaths.SavesDir))
+            {
+                File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
+                copied++;
+            }
+
+            // Also publish to Download/ through MediaStore: on Android 11+ adb (and most file managers) cannot read
+            // /sdcard/Android/data/<pkg>, so this is what makes the save actually retrievable.
+            string published = PublishToDownloads(context);
+
+            return copied > 0
+                ? (true, $"已导出 {copied} 个文件到\n{published}")
+                : (false, "没有存档文件可导出。");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("Export saves failed", e);
+            return (false, "导出失败：" + e.Message);
+        }
+    }
+
+    /// <summary>
+    /// Publishes the save files to <c>Download/mm3save</c> via MediaStore. On Android 11+ neither adb nor file
+    /// managers can read <c>/sdcard/Android/data/&lt;pkg&gt;</c>, so without this the export would be unreachable.
+    /// </summary>
+    private static string PublishToDownloads(Context context)
+    {
+        var resolver = context.ContentResolver;
+        if (resolver is null || Build.VERSION.SdkInt < BuildVersionCodes.Q)
+        {
+            return "应用私有目录（Android 10 及以下可被 adb 直接读取）";
+        }
+
+        try
+        {
+            var collection = MediaStore.Downloads.ExternalContentUri;
+            if (collection is null)
+            {
+                return "外部文件目录";
+            }
+
+            int published = 0;
+            foreach (string file in Directory.EnumerateFiles(AndroidPaths.SavesDir))
+            {
+                var values = new ContentValues();
+                values.Put("_display_name", Path.GetFileName(file));
+                values.Put("mime_type", "application/octet-stream");
+                values.Put("relative_path", "Download/mm3save");
+
+                var uri = resolver.Insert(collection, values);
+                if (uri is null)
+                {
+                    continue;
+                }
+
+                using var output = resolver.OpenOutputStream(uri);
+                if (output is null)
+                {
+                    continue;
+                }
+
+                using var input = File.OpenRead(file);
+                input.CopyTo(output);
+                published++;
+            }
+
+            return published > 0 ? "Download/mm3save（可用 adb pull 或文件管理器读取）" : "导出失败";
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("MediaStore publish failed", e);
+            return "应用外部目录（MediaStore 导出失败）";
+        }
+    }
+
+    /// <summary>Copies the app's log files to the external files dir for <c>adb pull</c>.</summary>
+    public static (bool Ok, string Message) ExportLogs(Context context)
+    {
+        try
+        {
+            string? external = context.GetExternalFilesDir(null)?.AbsolutePath;
+            if (string.IsNullOrEmpty(external))
+            {
+                return (false, "外部文件目录不可用。");
+            }
+
+            string target = Path.Combine(external, "export", "logs");
+            Directory.CreateDirectory(target);
+
+            int copied = 0;
+            foreach (string file in Directory.EnumerateFiles(AndroidPaths.LogDir))
+            {
+                File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
+                copied++;
+            }
+
+            return copied > 0
+                ? (true, $"已导出 {copied} 个日志到\n{target}")
+                : (false, "没有日志文件可导出。");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("Export logs failed", e);
+            return (false, "导出失败：" + e.Message);
         }
     }
 
@@ -408,8 +537,8 @@ internal static unsafe class AndroidHost
 
     private static void WaitForParked(int timeoutMs)
     {
-        long deadline = Environment.TickCount64 + timeoutMs;
-        while (_rendererBusy && Environment.TickCount64 < deadline)
+        long deadline = System.Environment.TickCount64 + timeoutMs;
+        while (_rendererBusy && System.Environment.TickCount64 < deadline)
         {
             Thread.Sleep(2);
         }

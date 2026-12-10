@@ -3,6 +3,7 @@
   <application android:allowBackup="true"
                android:label="@string/app_name"
                android:supportsRtl="true"
+               android:theme="@style/Mm3Theme"
                android:hardwareAccelerated="true" />
 
   <!-- Vulkan 1.1 is the minimum we can run on (see docs/ANDROID_PORT_PLAN.md §7). -->

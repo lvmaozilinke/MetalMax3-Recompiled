@@ -11,6 +11,9 @@ internal sealed unsafe class Swapchain : IDisposable
     private ImageView[] _views = [];
     private Semaphore[] _rendered = [];
     private bool _needsRecreating;
+    private uint _requestedWidth;
+    private uint _requestedHeight;
+    private bool _hasSwapchain;
 
     public Swapchain(VulkanDevice vulkan)
     {
@@ -32,7 +35,16 @@ internal sealed unsafe class Swapchain : IDisposable
     public bool TryAcquire(uint width, uint height, Semaphore acquired, out uint index)
     {
         index = 0;
-        if ((_needsRecreating || width != Width || height != Height) && !Recreate(width, height))
+
+        // Compare against the size we last ASKED for, not against the swapchain extent. On Android the driver
+        // usually dictates the extent through VkSurfaceCapabilitiesKHR::currentExtent, so comparing with the extent
+        // would look "changed" every frame and rebuild the swapchain continuously, which shows up as a rotated and
+        // stretched picture (the classic Android symptom).
+        bool sizeChanged = width != _requestedWidth || height != _requestedHeight;
+        _requestedWidth = width;
+        _requestedHeight = height;
+
+        if ((_needsRecreating || sizeChanged || !_hasSwapchain) && !Recreate(width, height))
         {
             return false;
         }
@@ -109,6 +121,24 @@ internal sealed unsafe class Swapchain : IDisposable
 
         var oldSwapchain = _swapchain;
         var format = ChooseFormat();
+
+        // Android reports a non-identity CurrentTransform on most phones (the panel is natively portrait), which
+        // makes the presentation engine rotate the image. We render in the surface's natural orientation, so we
+        // ask for identity when the driver allows it; otherwise the picture comes out rotated and stretched.
+        // Desktop surfaces always support identity, so this is a no-op there.
+        var preTransform = capabilities.CurrentTransform;
+        bool identitySupported =
+            (capabilities.SupportedTransforms & SurfaceTransformFlagsKHR.IdentityBitKhr) != 0;
+        if (identitySupported)
+        {
+            preTransform = SurfaceTransformFlagsKHR.IdentityBitKhr;
+        }
+
+        FrameRenderer.Log($"swapchain: extent={extent.Width}x{extent.Height} " +
+                          $"requested={width}x{height} currentTransform={capabilities.CurrentTransform} " +
+                          $"supported={capabilities.SupportedTransforms} using={preTransform} " +
+                          $"identitySupported={identitySupported}");
+
         var info = new SwapchainCreateInfoKHR
         {
             SType = StructureType.SwapchainCreateInfoKhr,
@@ -120,7 +150,7 @@ internal sealed unsafe class Swapchain : IDisposable
             ImageArrayLayers = 1,
             ImageUsage = usage,
             ImageSharingMode = SharingMode.Exclusive,
-            PreTransform = capabilities.CurrentTransform,
+            PreTransform = preTransform,
             CompositeAlpha = CompositeAlphaFlagsKHR.OpaqueBitKhr,
             PresentMode = PresentModeKHR.FifoKhr,
             Clipped = true,
@@ -144,6 +174,7 @@ internal sealed unsafe class Swapchain : IDisposable
 
         (Width, Height, Format) = (extent.Width, extent.Height, format.Format);
         _needsRecreating = false;
+        _hasSwapchain = true;
         return true;
     }
 
