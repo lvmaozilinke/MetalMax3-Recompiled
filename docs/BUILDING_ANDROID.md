@@ -287,18 +287,14 @@ $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
 
 如实标注，不夸大：
 
-1. **已在真机验证通过**：OnePlus PJZ110（Adreno 750 / Android 17）——画面方向、左右分屏、虚拟按键、存档导出均正常，帧率约 58 fps。
-2. **部分 GPU 无法运行**：Xiaomi Pad 5（Adreno 640 / Android 13）在创建渲染器时被驱动拒绝：
-   ```
-   AdrenoVK-0: Info log: Assertion failed: false && "No spillable register?"
-   pipeline FAILED: Rasterize_NoInt64 / DrawFrame
-   ```
-   这是 Adreno 着色器编译器的寄存器上限，与 `shaderInt64` 无关；需要重构这两个计算内核才能支持，本轮未做。
-3. **模拟器未验证**：本机 x86_64 AVD 缺少 hypervisor 驱动。
-4. **RmlUi 完整 Android 后端未接入**：原生菜单仍是桌面专属；Android 用原生工具栏 + 虚拟按键替代。
-5. **第二屏/HDMI 输出**未实现。
-6. **`shaderInt64` 降级变体未在缺少该能力的、寄存器足够的 GPU 上实测**（见 `ANDROID_PORT_PLAN.md` §16.4）。
-7. Android 侧暂不支持桌面端的「战斗镜头缩放」微调（`Program.Patches.cs` 中已用 `#if !ANDROID` 隔离）。
+1. **已在两台真机验证通过**：
+   - OnePlus PJZ110（Adreno 750 / Android 17）：画面方向、左右分屏、虚拟按键、存档导出正常，约 58 fps（原生 int64 着色器）。
+   - Xiaomi Pad 5（Adreno 640 / Android 13）：无 `shaderInt64`，走 `-O0` 降级着色器（`Rasterize_NoInt64` / `DrawFrame_NoInt64`），约 47 fps。
+2. **模拟器未验证**：本机 x86_64 AVD 缺少 hypervisor 驱动。
+3. **RmlUi 完整 Android 后端未接入**：原生菜单仍是桌面专属；Android 用原生工具栏 + 虚拟按键替代。
+4. **第二屏/HDMI 输出**未实现。
+5. Android 侧暂不支持桌面端的「战斗镜头缩放」微调（`Program.Patches.cs` 中已用 `#if !ANDROID` 隔离）。
+6. **`SyncLeadLines = 4`** 是 Android 默认值（桌面为 1）。它放宽了两个被模拟 CPU 的同步粒度以换取帧率（每帧握手 ~6100 → ~1760 次）。若遇到时序相关的怪异行为，可把它调回 1 复现桌面级时序。
 
 ---
 

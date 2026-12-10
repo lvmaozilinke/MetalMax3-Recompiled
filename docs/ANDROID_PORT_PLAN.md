@@ -610,7 +610,9 @@ src/android/
 1. **每帧重建交换链**：`TryAcquire` 用窗口尺寸与交换链 extent 比较，而 Android 由驱动通过 `currentExtent` 决定 extent → 每帧判"尺寸变了" → 反复重建。改为记录"上次请求尺寸"，只在请求变化 / out-of-date / 尚无交换链时重建，并且 **`VK_SUBOPTIMAL_KHR` 不再触发重建**（只重建 `OUT_OF_DATE`）。
 2. **画面被旋转 90°**：`preTransform = currentTransform (ROTATE_90)` 等于宣称"内容已按 90° 旋转过"，合成器于是不再补偿，导致两屏躺着且上下互换。改为驱动支持时请求 **IDENTITY**，由合成器完成旋转。
 
-**设备 B：Xiaomi Pad 5（Adreno 640，Android 13 / SDK 33，2560×1600）— 渲染器无法创建**
+**设备 B：Xiaomi Pad 5（Adreno 640，Android 13 / SDK 33，2560×1600）— 已解决**
+
+初次尝试时驱动直接拒绝两个大计算内核：
 
 ```
 AdrenoVK-0: Failed to link shaders.
@@ -621,7 +623,31 @@ pipeline ok:     FinishRendering
 pipeline ok:     FillMargins
 ```
 
-结论：**与 shaderInt64 无关**。Adreno 640 的着色器编译器寄存器分配上限装不下 `Rasterize` 与 `DrawFrame` 这两个大计算内核（`Rasterize_NoInt64` 与原始 int64 版都是同样结果）。要支持这类 GPU 需要重构这两个内核（拆分成多个小 kernel / 降低活跃变量数 / 提供更简单的降级光栅路径），属于独立工作量，**本轮未做**。
+与 `shaderInt64` **无关**：Adreno 640 的着色器编译器寄存器分配装不下这两个内核。**解决方案：用 `-O0` 编译降级变体**（`Rasterize_NoInt64.spv` / `DrawFrame_NoInt64.spv`）。默认优化等级会把整条插值链内联，活跃变量暴增；`-O0` 保留函数调用，产物从 302 KB 降到 79/83 KB，寄存器压力随之下降，Adreno 640 接受：
+
+```
+shader variant: no-int64 / -O0 fallback
+pipeline ok: Rasterize_NoInt64
+pipeline ok: FinishRendering
+pipeline ok: DrawFrame_NoInt64
+pipeline ok: FillMargins
+```
+
+真机实测（同一台平板）：`Game started.`、画面在动（两帧差异 28–50%）、彩色像素 41.8%（草地绿）、**fps ≈ 47**。
+
+> 说明：`-O0` 变体只在设备缺少 `shaderInt64` 时启用；有该能力的设备（如 Adreno 750）仍走完全优化的原生 int64 分支。
+
+### 16.3.1 性能：CPU 线程握手（`Video.SyncLeadLines`）
+
+Android 侧的 `perf` 日志暴露了主要瓶颈不在 GPU：
+
+| 配置 | 每帧握手次数 | fps（平板） |
+| --- | --- | --- |
+| `SyncLeadLines = 1`（桌面默认） | ≈ 6,100 | 13.4 |
+| `SyncLeadLines = 4` | ≈ 1,760 | **47.0** |
+| `SyncLeadLines = 8` | ≈ 1,690 | 41.7 |
+
+原因：`SystemClock.MaxLead` 原本固定为**一条扫描线**（约 63 µs），两个被模拟 CPU 每 63 µs 就要通过 `SemaphoreSlim` 互相切换一次 —— 在 Android 上每次都是 futex 往返，于是每帧上万次。把 lead 提到 4 条扫描线（≈255 µs）后握手降到 1/3.5，帧率提升 3.5×。8 条线收益递减（瓶颈转移到 `-O0` 着色器与 JIT），故 Android 默认取 **4**，桌面保持 **1**（时序精度优先）。`Video.SyncLeadLines` 是公开可调项。
 
 ### 16.4 `shaderInt64` 降级变体（已实现，部分验证）
 

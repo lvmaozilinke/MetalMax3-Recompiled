@@ -13,6 +13,14 @@ public static class Video
     /// </summary>
     public static long SyncHandOffs;
 
+    /// <summary>
+    /// How many scanlines one emulated CPU may run ahead of the other before a resynchronising thread handoff.
+    /// 1 reproduces the desktop behaviour. Mobile hosts raise it: each handoff is a kernel futex round trip, and
+    /// with one scanline of lead they dominate the frame time (tens of thousands per second).
+    /// Hosts that need bit-tight inter-CPU timing should leave it at 1.
+    /// </summary>
+    public static long SyncLeadLines = 1;
+
     internal const long CyclesPerLine = DotsPerLine * BusCyclesPerDot * SystemClock.BusCycle;
 
     private const int RenderingStartLine = 214;

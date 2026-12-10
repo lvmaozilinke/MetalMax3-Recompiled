@@ -6,7 +6,14 @@ internal static class SystemClock
 {
     public const long CyclesPerSecond = 67027964;
     public const long BusCycle = 2;
-    public const long MaxLead = Video.CyclesPerLine;
+    /// <summary>
+    /// How far one CPU may run ahead of the other before they resynchronise. Each resync is a real thread handoff
+    /// (semaphore release + wait), which is cheap on desktop but expensive on mobile: at one scanline of lead the
+    /// two CPUs hand control to each other roughly 16 thousand times per emulated second, and that dominates the
+    /// frame time on Android. <see cref="Video.SyncLeadLines"/> scales it; raise it to trade inter-CPU timing
+    /// precision for speed.
+    /// </summary>
+    public static long MaxLead => Video.CyclesPerLine * Math.Max(1L, Video.SyncLeadLines);
 
     // Each emulated CPU (and each guest thread) is a real host thread with an explicit stack. The recompiled
     // code passes its state through RecompContext and dispatches iteratively (Functions.RunFrom/TailJump), so it

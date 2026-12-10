@@ -188,12 +188,13 @@ public sealed unsafe class FrameRenderer : IDisposable
         // reject a single compute pipeline with VK_ERROR_UNKNOWN while accepting the others, and without this the
         // first failure hides which shader is actually too demanding for the driver.
         string rasterizeEntry = vulkan.SupportsShaderInt64 ? "Rasterize" : "Rasterize_NoInt64";
-        Log($"shader variant: {(vulkan.SupportsShaderInt64 ? "Rasterize (native int64)" : "Rasterize_NoInt64 (32-bit)")}");
+        string drawFrameEntry = vulkan.SupportsShaderInt64 ? "DrawFrame" : "DrawFrame_NoInt64";
+        Log($"shader variant: {(vulkan.SupportsShaderInt64 ? "native int64" : "no-int64 / -O0 fallback")}");
 
         var failures = new List<string>();
         _rasterize = TryCreatePipeline(rasterizeEntry, _pipelineLayout, failures);
         _finishRendering = TryCreatePipeline("FinishRendering", _pipelineLayout, failures);
-        _drawFrame = TryCreatePipeline("DrawFrame", _pipelineLayout, failures);
+        _drawFrame = TryCreatePipeline(drawFrameEntry, _pipelineLayout, failures);
         _marginDescriptorSetLayout = CreateMarginDescriptorSetLayout();
         _marginPipelineLayout = CreateMarginPipelineLayout();
         _fillMargins = TryCreatePipeline("FillMargins", _marginPipelineLayout, failures);

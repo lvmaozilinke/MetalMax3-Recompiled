@@ -56,6 +56,12 @@ internal static unsafe class AndroidHost
 
         Settings.Load(Path.Combine(AndroidPaths.DataDir, "android.ini"));
 
+        // Thread handoffs are a futex round trip on Android; the desktop default of one scanline of lead costs tens
+        // of thousands of handoffs per emulated second. Four scanlines cuts that several-fold while keeping the two
+        // CPUs within ~1/65 of a frame of each other.
+        Video.SyncLeadLines = 4;
+        AndroidLog.Info($"sync lead: {Video.SyncLeadLines} line(s)");
+
         FrameRenderer.LogSink = AndroidLog.Info;
 
         Game.RegisterConfigPath(AndroidPaths.DataDir);
