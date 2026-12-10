@@ -371,7 +371,7 @@ def merge_roms(base_path: str, patch_path: str, out_rom_path: str, base_xmap_pat
 
     # Build .mod154 section entries (at 0x01F00000)
     mod154_funcs = {}
-    for a in (0x02285410, 0x022865E0, 0x02286600, 0x0228AE40, 0x0228AEC0, 0x0228B3C0, 0x0228B400, 0x0228B7C0, 0x0228B940, 0x0228BA40, 0x02295290):
+    for a in (0x02285410, 0x022865E0, 0x02286600, 0x0228AE40, 0x0228AEC0, 0x0228B3C0, 0x0228B400, 0x0228B7C0, 0x0228B940, 0x0228BA40, 0x0228CF6E, 0x02295290, 0x02296868):
         mod154_funcs[map_addr(a)] = "t"
     mod154_funcs[map_addr(0x02286620)] = "a"
     for r0, r1 in [(0x02284380, 0x0228D000), (0x02295290, 0x02296B40)]:
@@ -406,10 +406,12 @@ def merge_roms(base_path: str, patch_path: str, out_rom_path: str, base_xmap_pat
 
     # Build .mod8dir section entries (at 0x01F20000)
     mod8dir_addrs = [
-        (0x01F20000, 0x01C0, "EXT_FUN_01F20000"),  # 0x0200ABE0
+        (0x01F20002, 0x01BE, "EXT_FUN_01F20002"),  # 0x0200ABE2
+        (0x01F20220, 0x0100, "EXT_FUN_01F20220"),  # 0x0200AE00
         (0x01F20320, 0x0018, "EXT_FUN_01F20320"),  # 0x0200AF00
         (0x01F20338, 0x0028, "EXT_FUN_01F20338"),  # 0x0200AF18 (noreturn)
         (0x01F20360, 0x0020, "EXT_FUN_01F20360"),  # 0x0200AF40
+        (0x01F203A0, 0x0060, "EXT_FUN_01F203A0"),  # 0x0200AF80
         (0x01F20400, 0x0020, "EXT_FUN_01F20400"),  # 0x0200AFE0 (low_encounter)
     ]
     extra_sections.extend([

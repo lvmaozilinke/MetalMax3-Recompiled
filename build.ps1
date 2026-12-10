@@ -118,6 +118,35 @@ ctx.R0 = 1u;
 Funcs.FUN_020F91C0(ctx);
 ctx.R3 = savedR3;
 """
+
+[[patches.hook]]
+func = "EXT_FUN_01F20002"
+before_address = 0x01F20160
+text = "return;"
+
+[[patches.hook]]
+func = "FUN_020C2718"
+before_address = 0x020C2780
+text = """
+if ((ctx.R3 & ~1u) == 0x020C2AF6u) goto L_020C2AF6;
+"""
+
+[[patches.hook]]
+func = "FUN_01FFC804"
+before_address = 0x01FFC81A
+text = "return;"
+
+[[patches.hook]]
+func = "FUN_02080DE0"
+before_address = 0x02081352
+text = """
+if ((ctx.R3 & ~1u) == 0x02081372u)
+{
+    ctx.R14 = 0x02081377u;
+    Funcs.FUN_0207929C(ctx);
+    goto L_02081376;
+}
+"""
 "@
         $arm7Toml = @"
 [input]
