@@ -63,7 +63,7 @@ struct Mm3UiSettings {
     int32_t skip_launcher;      // 0/1
     float ui_scale;             // 0.0f = auto display scale, else 0.5..2.0
     int32_t pip_corner;         // 0=TopLeft, 1=TopRight, 2=BottomLeft, 3=BottomRight
-    int32_t pip_size;           // 0=Small(25%), 1=Medium(33%), 2=Large(42%)
+    int32_t pip_size;           // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%
     int32_t pip_prefer_outside; // 0=Inside corner, 1=Prefer outer black bars
     int32_t graphics_filter;    // 0=Auto, 1=Pixel(Nearest), 2=Smooth(Linear)
     int32_t fast_forward_speed; // 0=2x, 1=4x, 2=Unlimited

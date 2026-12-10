@@ -53,7 +53,7 @@ internal sealed unsafe class HostSettings
     public bool SkipLauncher { get; set; } = false;
     public float UiScale { get; set; } = 0.0f;
     public PipCorner PipCorner { get; set; } = PipCorner.TopLeft;
-    public int PipSize { get; set; } = 1; // 0=25%, 1=33%, 2=42%
+    public int PipSize { get; set; } = 1; // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%
     public bool PipPreferOutside { get; set; } = true;
     public GraphicsFilter Filter { get; set; } = GraphicsFilter.Auto;
     public int FastForwardSpeed { get; set; } = 0; // 0=2x, 1=4x, 2=Unlimited
@@ -141,7 +141,7 @@ internal sealed unsafe class HostSettings
         SkipLauncher = n.SkipLauncher != 0;
         UiScale = n.UiScale;
         PipCorner = (PipCorner)Math.Clamp(n.PipCorner, 0, 3);
-        PipSize = Math.Clamp(n.PipSize, 0, 2);
+        PipSize = Math.Clamp(n.PipSize, 0, 5);
         PipPreferOutside = n.PipPreferOutside != 0;
         Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 2);
         FastForwardSpeed = Math.Clamp(n.FastForwardSpeed, 0, 2);
@@ -157,6 +157,9 @@ internal sealed unsafe class HostSettings
     {
         0 => 25,
         2 => 42,
+        3 => 52,
+        4 => 62,
+        5 => 72,
         _ => 33,
     };
 
@@ -229,6 +232,9 @@ internal sealed unsafe class HostSettings
                     {
                         "small" => 0,
                         "large" => 2,
+                        "xlarge" => 3,
+                        "2xlarge" => 4,
+                        "max" => 5,
                         "medium" => 1,
                         _ => s.PipSize,
                     };
@@ -305,7 +311,7 @@ internal sealed unsafe class HostSettings
             $"ui.scale = {UiScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
             $"display.layout = {Layout switch { ScreenLayoutMode.Stacked => "stacked", ScreenLayoutMode.TopOnly => "top", ScreenLayoutMode.BottomOnly => "bottom", ScreenLayoutMode.Auto3D => "auto", ScreenLayoutMode.Horizontal => "horizontal", ScreenLayoutMode.CornerOverlay => "corner", _ => "horizontal" }}",
             $"display.pip_corner = {PipCorner switch { PipCorner.TopRight => "topright", PipCorner.BottomLeft => "bottomleft", PipCorner.BottomRight => "bottomright", _ => "topleft" }}",
-            $"display.pip_size = {PipSize switch { 0 => "small", 2 => "large", _ => "medium" }}",
+            $"display.pip_size = {PipSize switch { 0 => "small", 2 => "large", 3 => "xlarge", 4 => "2xlarge", 5 => "max", _ => "medium" }}",
             $"display.pip_prefer_outside = {(PipPreferOutside ? "true" : "false")}",
             $"display.filter = {Filter switch { GraphicsFilter.Pixel => "pixel", GraphicsFilter.Smooth => "smooth", _ => "auto" }}",
             $"display.swap = {(SwapScreens ? "true" : "false")}",

@@ -569,6 +569,16 @@ public sealed unsafe class FrameRenderer : IDisposable
         bool isRight = options.PipCorner is PipCorner.TopRight or PipCorner.BottomRight;
         bool isBottom = options.PipCorner is PipCorner.BottomLeft or PipCorner.BottomRight;
 
+        double pct = Math.Clamp(options.PipScalePercent, 20, 75) / 100.0;
+        int pipW = Math.Clamp((int)Math.Round(destination.Extent.Width * pct), 96, Math.Max(96, (int)(destination.Extent.Width * 0.75)));
+        int pipH = (int)Math.Round(pipW * (double)Video.VisibleLines / Width);
+        int maxH = Math.Max(72, (int)(destination.Extent.Height * 0.75));
+        if (pipH > maxH)
+        {
+            pipH = maxH;
+            pipW = (int)Math.Round(pipH * (double)Width / Video.VisibleLines);
+        }
+
         if (options.PipPreferOutside && targetWidth > destination.Extent.Width)
         {
             int leftBar = Math.Max(0, destination.Offset.X);
@@ -577,20 +587,21 @@ public sealed unsafe class FrameRenderer : IDisposable
             if (barW >= 112)
             {
                 int outerPad = Math.Clamp(barW / 24, 6, 16);
-                int maxOuterW = Math.Max(96, barW - 2 * outerPad);
-                double barRatio = Math.Clamp((options.PipScalePercent - 20.0) / 22.0, 0.0, 1.0);
-                double scaleFactor = 0.72 + (0.28 * barRatio);
-                int outerW = Math.Clamp((int)Math.Round(maxOuterW * scaleFactor), 96, maxOuterW);
+                int maxWinW = Math.Max(96, (int)targetWidth - 2 * outerPad);
+                int maxWinH = Math.Max(72, (int)targetHeight - 2 * outerPad);
+                int outerW = Math.Clamp(pipW, 96, maxWinW);
                 int outerH = (int)Math.Round(outerW * (double)Video.VisibleLines / Width);
-                int maxOuterH = Math.Max(72, (int)targetHeight - 2 * outerPad);
-                if (outerH > maxOuterH)
+                if (outerH > maxWinH)
                 {
-                    outerH = maxOuterH;
+                    outerH = maxWinH;
                     outerW = (int)Math.Round(outerH * (double)Width / Video.VisibleLines);
                 }
 
                 int barStart = isRight ? destination.Offset.X + (int)destination.Extent.Width : 0;
-                int outerX = barStart + (barW - outerW) / 2;
+                int outerX = outerW <= barW - (2 * outerPad)
+                    ? barStart + (barW - outerW) / 2
+                    : (isRight ? (int)targetWidth - outerW - outerPad : outerPad);
+
                 int yTop = Math.Max(outerPad, destination.Offset.Y + outerPad);
                 int yBot = Math.Min((int)targetHeight - outerH - outerPad, destination.Offset.Y + (int)destination.Extent.Height - outerH - outerPad);
                 int outerY = isBottom
@@ -598,16 +609,6 @@ public sealed unsafe class FrameRenderer : IDisposable
                     : Math.Min(yTop, Math.Max(outerPad, (int)targetHeight - outerH - outerPad));
                 return new Rect2D(new Offset2D(outerX, outerY), new Extent2D((uint)outerW, (uint)outerH));
             }
-        }
-
-        double pct = Math.Clamp(options.PipScalePercent, 20, 50) / 100.0;
-        int pipW = Math.Clamp((int)Math.Round(destination.Extent.Width * pct), 96, Math.Max(96, (int)(destination.Extent.Width * 0.55)));
-        int pipH = (int)Math.Round(pipW * (double)Video.VisibleLines / Width);
-        int maxH = Math.Max(72, (int)(destination.Extent.Height * 0.52));
-        if (pipH > maxH)
-        {
-            pipH = maxH;
-            pipW = (int)Math.Round(pipH * (double)Width / Video.VisibleLines);
         }
 
         int pad = Math.Clamp((int)Math.Round(Math.Min(destination.Extent.Width, destination.Extent.Height) / 48.0), 6, 20);
