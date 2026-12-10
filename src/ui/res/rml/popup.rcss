@@ -36,6 +36,20 @@ popup tab-bar {
 }
 
 popup tab-bar tab {
-    opacity: 0.35;
+    padding: 0 var(--space-md);
+    font-size: var(--font-size-lg);
+    opacity: 0.45;
     color: var(--color-text);
+}
+
+@media (max-width: 960dp) {
+    popup {
+        --toolbar-height: 52dp;
+        --toolbar-hidden-offset: -52dp;
+    }
+    popup tab-bar tab {
+        padding: 0 var(--space-sm);
+        font-size: var(--font-size-md);
+        line-height: 52dp;
+    }
 }

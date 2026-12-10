@@ -3,11 +3,23 @@
 《重装机兵 3》（*Metal Max 3*，NDS）的 **C# / .NET 10 原生静态重编译**移植项目（非传统模拟器）。
 通过 `NDSRecomp` 将 ARM9（含全部 4 个 Overlay）与 ARM7 机器码静态转译为 C#，配合 `NTRModern` + `LibRecomp` + Vulkan `NDSRenderer` 在 PC 上以 ~60 FPS 原生运行。
 
-> **当前进度：已亮屏、可进入游戏与战斗，宿主已升级为跨平台 SDL3 + RmlUi（Dusklight 风格）UI**
+> **当前进度：已亮屏、可进入游戏与战斗，宿主已升级为跨平台 SDL3 + RmlUi（《重装机兵 3》军绿/卡其风格）UI，支持 ReadyToRun (R2R) 预编译发布**
 > - ✅ 完整播完版权/开发商 Logo 与 *METAL MAX 3* 片头动画，可通过起名确认与开场剧情进入实机游玩
 > - ✅ 补全 NDS 3D Geometry Engine 光照指令（`NORMAL` / `DIF_AMB` / `SPE_EMI` / `LIGHT_VECTOR` / `LIGHT_COLOR`），修复战斗中敌人表面发黑遮罩问题
-> - ✅ 宿主升级为跨平台 `.NET 10` + `SDL3`（窗口 / Vulkan 表面 / 立体声音频 / 键盘与手柄支持），移除 WinForms / `winmm` 平台依赖
-> - ✅ 新增独立 C++20 `src/ui/`（SDL3 + RmlUi Vulkan）UI 模块：支持 `zh-CN` / `zh-TW` / `en` / `ja` 多语言、启动器（Prelaunch）、顶部悬停 / `F1` 菜单栏、画面/布局/音频设置、键鼠与手柄映射及调试工具（Debug Tools）
+> - ✅ 宿主升级为跨平台 `.NET 10` + `SDL3` + `Vulkan`，移除 WinForms / `winmm` 平台依赖，支持 R2R 预编译加速
+> - ✅ 新增独立 C++20 `src/ui/`（SDL3 + RmlUi Vulkan）UI 模块：军绿/卡其主题风格，支持 `zh-CN` / `zh-TW` / `en` / `ja` 多语言、启动器（Prelaunch）、顶部悬停 / `F1` 菜单栏、性能监控悬浮窗及调试工具
+
+---
+
+## 特殊功能（相较于原版新增）
+
+相比原版 NDS 实机，本项目新增了以下原生 PC 特性与增强功能：
+- **原生静态重编译与高性能运行**：非传统模拟器，将 ARM9/ARM7 机器码静态转译为 C# / .NET 10（支持 ReadyToRun 预编译），通过 Vulkan 硬件渲染与 SDL3 音频输出，实现流畅高帧率运行。
+- **16:9 宽屏与多种双屏布局**：支持 16:9 宽高比预设、水平双屏（Horizontal）、画中画（PiP，支持多种尺寸与外黑边/边缘叠放）及全屏切换（`F11`）。
+- **战斗 HUD 分离与边缘填充**：支持战斗界面 HUD 分离（Battle HUD Split）与 `FillMargins` 计算着色器，优化宽屏下的战斗视觉与黑边填充体验。
+- **专属主题 UI 与多语言支持**：内置《重装机兵 3》军绿/卡其（Olive/Khaki）风格独立 UI，支持简中/繁中/英/日四语切换、启动器、画面/布局/音频设置及调试工具（Debug Tools）。
+- **实时性能监控悬浮窗**：内置 FPS、帧时间等实时性能监控叠加层与性能尖峰日志。
+- **现代键鼠与手柄操作**：完整支持键盘自定义映射、游戏手柄即插即用，以及鼠标左键直接点击/拖拽操作下屏触摸。
 
 ---
 

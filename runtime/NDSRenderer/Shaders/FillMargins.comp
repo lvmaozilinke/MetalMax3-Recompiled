@@ -1,0 +1,35 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(set = 0, binding = 0, rgba8) uniform image2D outImage;
+layout(set = 0, binding = 1, rgba8) uniform readonly image2D backdropImage;
+
+layout(push_constant) uniform Params {
+    int marginPx;
+    int outWidth;
+    int outHeight;
+    int enabled;
+} params;
+
+void main() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (pos.x >= params.outWidth || pos.y >= params.outHeight || params.enabled == 0) {
+        return;
+    }
+    if (pos.x >= params.marginPx && pos.x < params.outWidth - params.marginPx) {
+        return;
+    }
+
+    vec4 cur = imageLoad(outImage, pos);
+    if (cur.r > 0.004 || cur.g > 0.004 || cur.b > 0.004) {
+        return;
+    }
+
+    ivec2 bgSize = imageSize(backdropImage);
+    ivec2 bgPos = clamp(
+        ivec2(pos.x * bgSize.x / max(params.outWidth, 1), pos.y * bgSize.y / max(params.outHeight, 1)),
+        ivec2(0),
+        bgSize - ivec2(1));
+    vec4 bg = imageLoad(backdropImage, bgPos);
+    imageStore(outImage, pos, vec4(bg.rgb * 0.55, 1.0));
+}

@@ -167,6 +167,7 @@ internal static unsafe class Program
 
             string[] vkExts = GetSdlVulkanExtensions();
             _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks());
+            TryLoadBattleBackdrop();
 
             var nativeSettings = _settings.ToNative();
             bool savedSkip = _settings.SkipLauncher;
@@ -1116,6 +1117,112 @@ internal static unsafe class Program
             ScreenLayoutMode.Auto3D => ScreenSizing.Auto,
             _ => ScreenSizing.Even,
         };
+    }
+
+    private static void TryLoadBattleBackdrop()
+    {
+        if (_renderer is null) return;
+        string[] candidates =
+        [
+            Path.Combine(AppContext.BaseDirectory, "data", "battle_bg.png"),
+            Path.Combine(AppContext.BaseDirectory, "battle_bg.png"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "src", "ui", "res", "images", "prelaunch-bg.png")),
+        ];
+        foreach (string path in candidates)
+        {
+            if (File.Exists(path) && TryDecodePngRgba(path, out int w, out int h, out byte[] rgba))
+            {
+                _renderer.SetBackdropImage(w, h, rgba);
+                return;
+            }
+        }
+    }
+
+    private static bool TryDecodePngRgba(string path, out int width, out int height, out byte[] rgba)
+    {
+        width = 0; height = 0; rgba = [];
+        try
+        {
+            byte[] file = File.ReadAllBytes(path);
+            if (file.Length < 33 || file[0] != 0x89 || file[1] != 0x50 || file[2] != 0x4E || file[3] != 0x47) return false;
+            int pos = 8;
+            byte bitDepth = 0, colorType = 0, interlace = 0;
+            using var idat = new MemoryStream();
+            while (pos + 12 <= file.Length)
+            {
+                int len = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(pos, 4));
+                var type = file.AsSpan(pos + 4, 4);
+                int dataPos = pos + 8;
+                if (len < 0 || dataPos + len + 4 > file.Length) break;
+                if (type.SequenceEqual("IHDR"u8) && len >= 13)
+                {
+                    width = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(dataPos, 4));
+                    height = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(dataPos + 4, 4));
+                    bitDepth = file[dataPos + 8];
+                    colorType = file[dataPos + 9];
+                    interlace = file[dataPos + 12];
+                }
+                else if (type.SequenceEqual("IDAT"u8))
+                {
+                    idat.Write(file, dataPos, len);
+                }
+                else if (type.SequenceEqual("IEND"u8))
+                {
+                    break;
+                }
+                pos = dataPos + len + 4;
+            }
+            if (width <= 0 || height <= 0 || bitDepth != 8 || interlace != 0) return false;
+            int bpp = colorType switch { 2 => 3, 6 => 4, _ => 0 };
+            if (bpp == 0) return false;
+
+            idat.Position = 0;
+            using var z = new ZLibStream(idat, CompressionMode.Decompress);
+            int stride = width * bpp;
+            byte[] prev = new byte[stride];
+            byte[] curr = new byte[stride];
+            rgba = new byte[width * height * 4];
+            for (int y = 0; y < height; y++)
+            {
+                int filter = z.ReadByte();
+                if (filter < 0) return false;
+                z.ReadExactly(curr);
+                for (int i = 0; i < stride; i++)
+                {
+                    byte a = i >= bpp ? curr[i - bpp] : (byte)0;
+                    byte b = prev[i];
+                    byte c = i >= bpp ? prev[i - bpp] : (byte)0;
+                    curr[i] = filter switch
+                    {
+                        1 => (byte)(curr[i] + a),
+                        2 => (byte)(curr[i] + b),
+                        3 => (byte)(curr[i] + ((a + b) >> 1)),
+                        4 => (byte)(curr[i] + Paeth(a, b, c)),
+                        _ => curr[i],
+                    };
+                }
+                int dstRow = y * width * 4;
+                for (int x = 0; x < width; x++)
+                {
+                    int s = x * bpp;
+                    int d = dstRow + x * 4;
+                    rgba[d] = curr[s];
+                    rgba[d + 1] = curr[s + 1];
+                    rgba[d + 2] = curr[s + 2];
+                    rgba[d + 3] = bpp == 4 ? curr[s + 3] : (byte)255;
+                }
+                (prev, curr) = (curr, prev);
+            }
+            return true;
+        }
+        catch { return false; }
+
+        static byte Paeth(byte a, byte b, byte c)
+        {
+            int p = a + b - c;
+            int pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
+            return pa <= pb && pa <= pc ? a : (pb <= pc ? b : c);
+        }
     }
 
     private static ViewOptions GetViewOptions() =>

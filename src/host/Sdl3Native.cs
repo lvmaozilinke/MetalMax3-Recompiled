@@ -14,6 +14,8 @@ internal static unsafe class Sdl3Native
     public const ulong SDL_WINDOW_VULKAN = 0x0000000010000000UL;
 
     public const uint SDL_EVENT_QUIT = 0x100u;
+    public const uint SDL_EVENT_WINDOW_FOCUS_GAINED = 0x20Cu;
+    public const uint SDL_EVENT_WINDOW_FOCUS_LOST = 0x20Du;
     public const uint SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED = 0x206u;
     public const uint SDL_EVENT_KEY_DOWN = 0x300u;
     public const uint SDL_EVENT_KEY_UP = 0x301u;
@@ -39,7 +41,11 @@ internal static unsafe class Sdl3Native
     public const int SDL_SCANCODE_1 = 30;
     public const int SDL_SCANCODE_2 = 31;
     public const int SDL_SCANCODE_F1 = 58;
+    public const int SDL_SCANCODE_F2 = 59;
+    public const int SDL_SCANCODE_F3 = 60;
+    public const int SDL_SCANCODE_F4 = 61;
     public const int SDL_SCANCODE_F11 = 68;
+    public const int SDL_SCANCODE_TAB = 43;
 
     public const int SDL_WINDOWPOS_CENTERED = 0x2FFF0000;
 
@@ -185,4 +191,13 @@ internal static unsafe class Sdl3Native
         int nfilters,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string? defaultLocation,
         [MarshalAs(UnmanagedType.U1)] bool allowMany);
+
+    [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void SDL_ShowSaveFileDialog(
+        delegate* unmanaged[Cdecl]<nint, byte**, int, void> callback,
+        nint userdata,
+        nint window,
+        SDL_DialogFileFilter* filters,
+        int nfilters,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? defaultLocation);
 }

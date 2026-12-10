@@ -46,9 +46,9 @@ internal sealed class SaveFile
         }
     }
 
-    public void Flush()
+    public void Flush(bool force = false)
     {
-        if (SaveMemory.IsModified || _framesUntilWrite > 0)
+        if (force || SaveMemory.IsModified || _framesUntilWrite > 0)
         {
             SaveMemory.IsModified = false;
             _framesUntilWrite = 0;

@@ -70,6 +70,7 @@ public:
 
     bool pending_close() const { return mPendingClose; }
     bool closed() const { return mClosed; }
+    Rml::ElementDocument* raw() const noexcept { return mDocument; }
     bool owns_element(const Rml::Element* element) const {
         return element != nullptr && element->GetOwnerDocument() == mDocument;
     }

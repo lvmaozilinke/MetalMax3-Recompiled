@@ -74,6 +74,11 @@ public sealed unsafe class FrameRenderer : IDisposable
     private readonly Pipeline _rasterize;
     private readonly Pipeline _finishRendering;
     private readonly Pipeline _drawFrame;
+    private readonly DescriptorSetLayout _marginDescriptorSetLayout;
+    private readonly PipelineLayout _marginPipelineLayout;
+    private readonly Pipeline _fillMargins;
+    private readonly DescriptorPool _marginDescriptorPool;
+    private readonly DescriptorSet _marginDescriptorSet;
     private readonly Buffer _renderingBuffer;
     private readonly DeviceMemory _renderingMemory;
     private readonly DescriptorPool _descriptorPool;
@@ -103,6 +108,13 @@ public sealed unsafe class FrameRenderer : IDisposable
     private Image _pipBorderImage;
     private DeviceMemory _pipBorderMemory;
     private bool _pipBorderCleared;
+    private Image _backdropImage;
+    private DeviceMemory _backdropMemory;
+    private ImageView _backdropView;
+    private byte[]? _pendingBackdropPixels;
+    private int _pendingBackdropWidth;
+    private int _pendingBackdropHeight;
+    private bool _backdropDirty = true;
     private bool _hooksInitialized;
 
     private volatile bool _hasSubmittedFrame;
@@ -146,6 +158,11 @@ public sealed unsafe class FrameRenderer : IDisposable
         _rasterize = CreatePipeline("Rasterize");
         _finishRendering = CreatePipeline("FinishRendering");
         _drawFrame = CreatePipeline("DrawFrame");
+        _marginDescriptorSetLayout = CreateMarginDescriptorSetLayout();
+        _marginPipelineLayout = CreateMarginPipelineLayout();
+        _fillMargins = CreatePipeline("FillMargins", _marginPipelineLayout);
+        _marginDescriptorPool = CreateMarginDescriptorPool();
+        _marginDescriptorSet = AllocateDescriptorSet(_marginDescriptorPool, _marginDescriptorSetLayout);
         _descriptorPool = CreateDescriptorPool();
         _descriptorSet = AllocateDescriptorSet();
         _commandPool = CreateCommandPool();
@@ -441,17 +458,22 @@ public sealed unsafe class FrameRenderer : IDisposable
         _swapchain?.Dispose();
         _vulkan.Api.DestroySemaphore(_vulkan.Device, _acquired, null);
         DestroyPipBorder();
+        DestroyBackdrop();
         DestroyOutput();
         DestroyBuffers();
         _vulkan.Api.DestroyFence(_vulkan.Device, _fence, null);
         _vulkan.Api.DestroyCommandPool(_vulkan.Device, _commandPool, null);
+        _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _marginDescriptorPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _descriptorPool, null);
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _renderingBuffer, null);
         _vulkan.Api.FreeMemory(_vulkan.Device, _renderingMemory, null);
+        _vulkan.Api.DestroyPipeline(_vulkan.Device, _fillMargins, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _rasterize, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _finishRendering, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawFrame, null);
+        _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _marginPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _pipelineLayout, null);
+        _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _marginDescriptorSetLayout, null);
         _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _descriptorSetLayout, null);
         _vulkan.Dispose();
     }
@@ -833,6 +855,149 @@ public sealed unsafe class FrameRenderer : IDisposable
         _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, ResolveFilter(destination.Extent.Height, _outputHeight));
     }
 
+    public void SetBackdropImage(int width, int height, ReadOnlySpan<byte> rgba)
+    {
+        if (width <= 0 || height <= 0 || rgba.Length < width * height * 4) return;
+        lock (_submittedLock)
+        {
+            _pendingBackdropWidth = width;
+            _pendingBackdropHeight = height;
+            _pendingBackdropPixels = rgba[..(width * height * 4)].ToArray();
+            _backdropDirty = true;
+        }
+    }
+
+    private void DestroyBackdrop()
+    {
+        if (_backdropView.Handle != 0) _vulkan.Api.DestroyImageView(_vulkan.Device, _backdropView, null);
+        if (_backdropImage.Handle != 0) _vulkan.Api.DestroyImage(_vulkan.Device, _backdropImage, null);
+        if (_backdropMemory.Handle != 0) _vulkan.Api.FreeMemory(_vulkan.Device, _backdropMemory, null);
+        (_backdropView, _backdropImage, _backdropMemory) = (default, default, default);
+    }
+
+    private void EnsureBackdropUploaded()
+    {
+        bool dirty;
+        byte[]? pixels;
+        int w, h;
+        lock (_submittedLock)
+        {
+            dirty = _backdropDirty || _backdropImage.Handle == 0;
+            pixels = _pendingBackdropPixels;
+            w = _pendingBackdropWidth;
+            h = _pendingBackdropHeight;
+            _backdropDirty = false;
+        }
+        if (!dirty) return;
+
+        if (pixels is null || w <= 0 || h <= 0)
+        {
+            w = 342;
+            h = 192;
+            pixels = new byte[w * h * 4];
+            for (int y = 0; y < h; y++)
+            {
+                double vy = y / (double)(h - 1);
+                for (int x = 0; x < w; x++)
+                {
+                    bool grid = (x % 16 == 0) || (y % 16 == 0);
+                    double vx = Math.Abs((x / (double)(w - 1)) - 0.5) * 2.0;
+                    double shade = Math.Clamp(1.0 - 0.35 * vx, 0.35, 1.0);
+                    byte r = (byte)Math.Clamp((48 - 18 * vy + (grid ? 12 : 0)) * shade, 12, 255);
+                    byte g = (byte)Math.Clamp((66 - 24 * vy + (grid ? 16 : 0)) * shade, 18, 255);
+                    byte b = (byte)Math.Clamp((44 - 16 * vy + (grid ? 10 : 0)) * shade, 12, 255);
+                    int idx = (y * w + x) * 4;
+                    pixels[idx] = r;
+                    pixels[idx + 1] = g;
+                    pixels[idx + 2] = b;
+                    pixels[idx + 3] = 255;
+                }
+            }
+        }
+
+        DestroyBackdrop();
+        var imgInfo = new ImageCreateInfo
+        {
+            SType = StructureType.ImageCreateInfo,
+            ImageType = ImageType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            Extent = new Extent3D((uint)w, (uint)h, 1),
+            MipLevels = 1,
+            ArrayLayers = 1,
+            Samples = SampleCountFlags.Count1Bit,
+            Tiling = ImageTiling.Optimal,
+            Usage = ImageUsageFlags.TransferDstBit | ImageUsageFlags.StorageBit,
+            SharingMode = SharingMode.Exclusive,
+            InitialLayout = ImageLayout.Undefined,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImage(_vulkan.Device, in imgInfo, null, out _backdropImage), "vkCreateImage(backdrop)");
+        _vulkan.Api.GetImageMemoryRequirements(_vulkan.Device, _backdropImage, out var req);
+        var memAlloc = new MemoryAllocateInfo
+        {
+            SType = StructureType.MemoryAllocateInfo,
+            AllocationSize = req.Size,
+            MemoryTypeIndex = _vulkan.FindMemoryType(req.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit),
+        };
+        VulkanDevice.Check(_vulkan.Api.AllocateMemory(_vulkan.Device, in memAlloc, null, out _backdropMemory), "vkAllocateMemory(backdrop)");
+        VulkanDevice.Check(_vulkan.Api.BindImageMemory(_vulkan.Device, _backdropImage, _backdropMemory, 0), "vkBindImageMemory(backdrop)");
+
+        var viewInfo = new ImageViewCreateInfo
+        {
+            SType = StructureType.ImageViewCreateInfo,
+            Image = _backdropImage,
+            ViewType = ImageViewType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImageView(_vulkan.Device, in viewInfo, null, out _backdropView), "vkCreateImageView(backdrop)");
+
+        var staging = CreateBuffer(pixels.Length, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, out var stagingMem);
+        try
+        {
+            void* mapped;
+            VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, stagingMem, 0, (ulong)pixels.Length, 0, &mapped), "vkMapMemory(backdrop)");
+            pixels.AsSpan().CopyTo(new Span<byte>(mapped, pixels.Length));
+            _vulkan.Api.UnmapMemory(_vulkan.Device, stagingMem);
+
+            Barrier(_backdropImage, ImageLayout.Undefined, ImageLayout.TransferDstOptimal, 0, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+            var copy = new BufferImageCopy
+            {
+                ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                ImageExtent = new Extent3D((uint)w, (uint)h, 1),
+            };
+            _vulkan.Api.CmdCopyBufferToImage(_commandBuffer, staging, _backdropImage, ImageLayout.TransferDstOptimal, 1, &copy);
+            Barrier(_backdropImage, ImageLayout.TransferDstOptimal, ImageLayout.General, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+        }
+        finally
+        {
+            // Keep staging alive until WaitForGPU? We already WaitForGPU before next frame, or better: submit a quick fence?
+            //Wait: RunShader is inside BeginRecording..EndRecording..SubmitCommands..WaitForGPU! So WaitForGPU happens right after SubmitCommands; destroying staging after WaitForGPU or keeping it?
+            //Wait: we cannot destroy staging before QueueSubmit finishes! Let's store _pendingStagingToFree or copy synchronously via WaitForGPU? Even simpler: keep _backdropStaging / _backdropStagingMem on FrameRenderer and destroy old one on next EnsureBackdropUploaded / Dispose!
+            _backdropStagingCleanup.Add((staging, stagingMem));
+        }
+
+        var outInfo = new DescriptorImageInfo { ImageView = _outputView, ImageLayout = ImageLayout.General };
+        var bgInfo = new DescriptorImageInfo { ImageView = _backdropView, ImageLayout = ImageLayout.General };
+        var writes = stackalloc WriteDescriptorSet[]
+        {
+            new() { SType = StructureType.WriteDescriptorSet, DstSet = _marginDescriptorSet, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.StorageImage, PImageInfo = &outInfo },
+            new() { SType = StructureType.WriteDescriptorSet, DstSet = _marginDescriptorSet, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.StorageImage, PImageInfo = &bgInfo },
+        };
+        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 2, writes, 0, null);
+    }
+
+    private readonly List<(Buffer Buf, DeviceMemory Mem)> _backdropStagingCleanup = [];
+
+    private void FlushBackdropStagingCleanup()
+    {
+        foreach (var (buf, mem) in _backdropStagingCleanup)
+        {
+            _vulkan.Api.DestroyBuffer(_vulkan.Device, buf, null);
+            _vulkan.Api.FreeMemory(_vulkan.Device, mem, null);
+        }
+        _backdropStagingCleanup.Clear();
+    }
+
     private void EnsurePipBorder()
     {
         if (_pipBorderImage.Handle == 0)
@@ -991,6 +1156,20 @@ public sealed unsafe class FrameRenderer : IDisposable
             (_outputHeight + ThreadGroupSize - 1) / ThreadGroupSize,
             1);
 
+        if (_options.InBattle && parameters.Margin > 0)
+        {
+            EnsureBackdropUploaded();
+            Barrier(_output, ImageLayout.General, ImageLayout.General, AccessFlags.ShaderWriteBit, AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit);
+            var marginSet = _marginDescriptorSet;
+            _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Compute, _marginPipelineLayout, 0, 1, &marginSet, 0, null);
+            _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _fillMargins);
+            uint totalUnits = Width + (2 * parameters.Margin);
+            int marginPx = totalUnits > 0 ? (int)((ulong)parameters.Margin * _outputWidth / totalUnits) : 0;
+            var mp = stackalloc int[] { marginPx, (int)_outputWidth, (int)_outputHeight, 1 };
+            _vulkan.Api.CmdPushConstants(_commandBuffer, _marginPipelineLayout, ShaderStageFlags.ComputeBit, 0, 16, mp);
+            _vulkan.Api.CmdDispatch(_commandBuffer, (_outputWidth + 15) / 16, (_outputHeight + 15) / 16, 1);
+        }
+
         Barrier(_output, ImageLayout.General, ImageLayout.TransferSrcOptimal, AccessFlags.ShaderWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
     }
 
@@ -1070,6 +1249,20 @@ public sealed unsafe class FrameRenderer : IDisposable
             PImageInfo = &imageInfo,
         };
         _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &write, 0, null);
+
+        if (_backdropView.Handle != 0)
+        {
+            var mWrite = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet,
+                DstSet = _marginDescriptorSet,
+                DstBinding = 0,
+                DescriptorCount = 1,
+                DescriptorType = DescriptorType.StorageImage,
+                PImageInfo = &imageInfo,
+            };
+            _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &mWrite, 0, null);
+        }
 
         _outputWidth = width;
         _outputHeight = height;
@@ -1157,6 +1350,7 @@ public sealed unsafe class FrameRenderer : IDisposable
     {
         var fence = _fence;
         VulkanDevice.Check(_vulkan.Api.WaitForFences(_vulkan.Device, 1, &fence, true, ulong.MaxValue), "vkWaitForFences");
+        FlushBackdropStagingCleanup();
     }
 
     private void BeginRecording()
@@ -1220,7 +1414,9 @@ public sealed unsafe class FrameRenderer : IDisposable
         return layout;
     }
 
-    private Pipeline CreatePipeline(string entryPoint)
+    private Pipeline CreatePipeline(string entryPoint) => CreatePipeline(entryPoint, _pipelineLayout);
+
+    private Pipeline CreatePipeline(string entryPoint, PipelineLayout pipelineLayout)
     {
         using var stream = typeof(FrameRenderer).Assembly.GetManifestResourceStream($"{entryPoint}.spv")!;
         byte[] code = new byte[stream.Length];
@@ -1243,7 +1439,7 @@ public sealed unsafe class FrameRenderer : IDisposable
                         Module = module,
                         PName = main,
                     },
-                    Layout = _pipelineLayout,
+                    Layout = pipelineLayout,
                 };
                 VulkanDevice.Check(_vulkan.Api.CreateComputePipelines(_vulkan.Device, default, 1, in info, null, out var pipeline), "vkCreateComputePipelines");
                 return pipeline;
@@ -1267,10 +1463,48 @@ public sealed unsafe class FrameRenderer : IDisposable
         return pool;
     }
 
-    private DescriptorSet AllocateDescriptorSet()
+    private DescriptorSetLayout CreateMarginDescriptorSetLayout()
     {
-        var layout = _descriptorSetLayout;
-        var info = new DescriptorSetAllocateInfo { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = _descriptorPool, DescriptorSetCount = 1, PSetLayouts = &layout };
+        var bindings = stackalloc DescriptorSetLayoutBinding[]
+        {
+            new() { Binding = 0, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+            new() { Binding = 1, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        };
+        var info = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 2, PBindings = bindings };
+        VulkanDevice.Check(_vulkan.Api.CreateDescriptorSetLayout(_vulkan.Device, in info, null, out var layout), "vkCreateDescriptorSetLayout(margin)");
+        return layout;
+    }
+
+    private PipelineLayout CreateMarginPipelineLayout()
+    {
+        var descriptorSetLayout = _marginDescriptorSetLayout;
+        var pushConstants = new PushConstantRange(ShaderStageFlags.ComputeBit, 0, 16);
+        var info = new PipelineLayoutCreateInfo
+        {
+            SType = StructureType.PipelineLayoutCreateInfo,
+            SetLayoutCount = 1,
+            PSetLayouts = &descriptorSetLayout,
+            PushConstantRangeCount = 1,
+            PPushConstantRanges = &pushConstants,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreatePipelineLayout(_vulkan.Device, in info, null, out var layout), "vkCreatePipelineLayout(margin)");
+        return layout;
+    }
+
+    private DescriptorPool CreateMarginDescriptorPool()
+    {
+        var size = new DescriptorPoolSize(DescriptorType.StorageImage, 2);
+        var info = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 1, PPoolSizes = &size };
+        VulkanDevice.Check(_vulkan.Api.CreateDescriptorPool(_vulkan.Device, in info, null, out var pool), "vkCreateDescriptorPool(margin)");
+        return pool;
+    }
+
+    private DescriptorSet AllocateDescriptorSet() => AllocateDescriptorSet(_descriptorPool, _descriptorSetLayout);
+
+    private DescriptorSet AllocateDescriptorSet(DescriptorPool pool, DescriptorSetLayout layout)
+    {
+        var l = layout;
+        var info = new DescriptorSetAllocateInfo { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = pool, DescriptorSetCount = 1, PSetLayouts = &l };
         VulkanDevice.Check(_vulkan.Api.AllocateDescriptorSets(_vulkan.Device, in info, out var set), "vkAllocateDescriptorSets");
         return set;
     }

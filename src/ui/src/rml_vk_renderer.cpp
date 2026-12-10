@@ -519,6 +519,7 @@ bool RmlVkRenderer::BeginFrame(VkCommandBuffer cmd, VkImage targetImage, VkImage
     mHeight = height;
     mUboOffset = 0;
     mScissorEnabled = false;
+    mScissorRegion = {};
     mLayerStack.clear();
     mLayerStack.push_back(0);
     mNextLayer = 1;
@@ -833,13 +834,24 @@ void RmlVkRenderer::ReleaseTexture(Rml::TextureHandle texture) {
 
 void RmlVkRenderer::EnableScissorRegion(bool enable) {
     mScissorEnabled = enable;
-    if (!enable && mInRenderPass && mCmd) {
+    if (!mInRenderPass || !mCmd) {
+        return;
+    }
+    if (!enable) {
         VkRect2D full{{0, 0}, {mWidth, mHeight}};
         vkCmdSetScissor(mCmd, 0, 1, &full);
+    } else if (mScissorRegion.Width() > 0 && mScissorRegion.Height() > 0) {
+        int32_t x = std::clamp(mScissorRegion.Left(), 0, static_cast<int32_t>(mWidth));
+        int32_t y = std::clamp(mScissorRegion.Top(), 0, static_cast<int32_t>(mHeight));
+        int32_t r = std::clamp(mScissorRegion.Right(), x, static_cast<int32_t>(mWidth));
+        int32_t b = std::clamp(mScissorRegion.Bottom(), y, static_cast<int32_t>(mHeight));
+        VkRect2D rect{{x, y}, {static_cast<uint32_t>(r - x), static_cast<uint32_t>(b - y)}};
+        vkCmdSetScissor(mCmd, 0, 1, &rect);
     }
 }
 
 void RmlVkRenderer::SetScissorRegion(Rml::Rectanglei region) {
+    mScissorRegion = region;
     if (!mInRenderPass || !mCmd || !mScissorEnabled) {
         return;
     }

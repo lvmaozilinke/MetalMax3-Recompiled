@@ -138,6 +138,7 @@ private:
     std::vector<Rml::LayerHandle> mLayerStack;
     Rml::LayerHandle mNextLayer = 1;
     bool mScissorEnabled = false;
+    Rml::Rectanglei mScissorRegion{};
     bool mInRenderPass = false;
     bool mInitialized = false;
 };

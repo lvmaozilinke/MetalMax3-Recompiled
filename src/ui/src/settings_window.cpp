@@ -373,33 +373,6 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
         btn.listen(Rml::EventId::Mouseover, onFocus);
     }
 
-    // Field Camera Distance (non-battle spring arm)
-    {
-        auto help = Rml::String(i18n::pick(
-            "调整非战斗探索模式下相机弹簧臂长度（100% ~ 145%），拉远相机可看到更广的地图范围。",
-            "調整非戰鬥探索模式下相機彈簧臂長度（100% ~ 145%），拉遠相機可看到更廣的地圖範圍。",
-            "Adjusts the non-battle field camera distance (100%–145%) to pull the camera back for a wider view.",
-            "探索時のカメラ距離（100%〜145%）を調整し、より広いフィールドを見渡せます。"));
-        auto& btn = left.add_select_button({
-            .key = i18n::pick("探索相机视距", "探索相機視距", "Field Camera Distance", "探索カメラ距離"),
-            .getValue = [] { return Rml::String(field_cam_label(cfg().field_camera_dist)); },
-        });
-        left.register_control(btn, right, [help](Pane& pane) {
-            for (int m : {0, 1, 2, 3}) {
-                auto& opt = pane.add_button({
-                    .text = field_cam_label(m),
-                    .isSelected = [m] { return cfg().field_camera_dist == m; },
-                });
-                opt.on_pressed([m] {
-                    play_sound(kSoundClick);
-                    cfg().field_camera_dist = m;
-                    commit();
-                });
-            }
-            pane.add_text(help);
-        });
-    }
-
     // Battle Camera Zoom (16:9 side black-bar mitigation)
     {
         auto help = Rml::String(i18n::pick(

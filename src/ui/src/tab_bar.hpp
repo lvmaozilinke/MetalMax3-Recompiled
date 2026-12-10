@@ -29,6 +29,7 @@ public:
     Button& add_tab(const Rml::String& title, TabCallback callback);
     void clear_tabs();
     bool set_active_tab(int index);
+    int active_tab_index() const noexcept { return mProps.selectedTabIndex; }
     void refresh_active_tab();
     bool focus_tab(int index);
     bool focus_tab(const Rml::String& title);

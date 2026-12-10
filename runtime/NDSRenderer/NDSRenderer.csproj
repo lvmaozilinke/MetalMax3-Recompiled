@@ -27,6 +27,7 @@
     <ShaderEntry Include="DrawFrame" Source="Frame.slang" />
     <ShaderEntry Include="Rasterize" Source="Rasterize.slang" />
     <ShaderEntry Include="FinishRendering" Source="Rasterize.slang" />
+    <ShaderEntry Include="FillMargins" Source="FillMargins.comp" />
   </ItemGroup>
 
   <Target Name="LocateShaders">
