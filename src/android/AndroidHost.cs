@@ -55,6 +55,19 @@ internal static unsafe class AndroidHost
 
     public static void RequestStartFromUi() => RequestPauseToggle(); // UI start/resume behaves like the toolbar button
 
+    /// <summary>Starts the game on behalf of the native UI's "launch" action.</summary>
+    public static void StartGameFromUi()
+    {
+        if (_gameStarted)
+        {
+            SetPausedFromUi(false);
+            return;
+        }
+
+        EnsureAudio();
+        StartGame(message => AndroidLog.Error("GAME ERROR (from UI): " + message));
+    }
+
     public static void SetPausedFromUi(bool paused)
     {
         _paused = paused;
@@ -536,6 +549,11 @@ internal static unsafe class AndroidHost
         _running = false;
         _presentThread?.Join(1500);
         _presentThread = null;
+
+        // Tear the native UI down *before* the Vulkan device goes away: it owns VMA allocations, pipelines and
+        // textures created against that device. Leaving it initialised across a surface recreation made the next
+        // vk_init/draw use stale handles and aborted the process (SIGABRT in monodroid, device-verified).
+        AndroidUi.Shutdown();
 
         _renderer?.Dispose();
         _renderer = null;

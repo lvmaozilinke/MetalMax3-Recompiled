@@ -138,7 +138,7 @@ internal static unsafe class AndroidUi
         settings.MarginWidth = current.MarginWidth;
         settings.Volume = current.Volume;
         settings.Muted = current.Muted ? 1 : 0;
-        settings.SkipLauncher = 1; // the Android host starts the game itself
+        settings.SkipLauncher = 0; // show the RmlUi launcher, like the desktop build
         settings.UiScale = 0.0f;    // auto: derive from display density
         settings.PipCorner = current.PipCorner;
         settings.PipSize = current.PipSize;
@@ -182,8 +182,10 @@ internal static unsafe class AndroidUi
             switch ((Mm3Action)action)
             {
                 case Mm3Action.LaunchGame:
+                    AndroidHost.StartGameFromUi();
+                    break;
                 case Mm3Action.ResumeGame:
-                    AndroidHost.RequestStartFromUi();
+                    AndroidHost.SetPausedFromUi(false);
                     break;
                 case Mm3Action.PauseGame:
                     AndroidHost.SetPausedFromUi(true);
