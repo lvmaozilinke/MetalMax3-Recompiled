@@ -30,6 +30,9 @@
        Shared rather than duplicated (see docs/ANDROID_PORT_PLAN.md §6.3). -->
   <ItemGroup>
     <Compile Include="..\host\Program.Patches.cs" Link="Program.Patches.cs" />
+    <!-- The UI bridge is platform-neutral (P/Invoke into mm3_ui + a Vulkan IRenderHooks), so Android reuses it
+         instead of keeping a second copy of the struct layouts in sync. -->
+    <Compile Include="..\host\UiBridge.cs" Link="UiBridge.cs" />
   </ItemGroup>
 
   <ItemGroup>

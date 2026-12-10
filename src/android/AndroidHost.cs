@@ -46,6 +46,40 @@ internal static unsafe class AndroidHost
 
     public static bool IsGameStarted => _gameStarted;
 
+    public static bool IsPaused => _paused;
+
+    private static float ResourcesDisplayDensity() =>
+        _context?.Resources?.DisplayMetrics?.Density ?? 1.0f;
+
+    // --- callbacks the native RmlUi layer uses (see AndroidUi.OnAction) -------------------------------------------
+
+    public static void RequestStartFromUi() => RequestPauseToggle(); // UI start/resume behaves like the toolbar button
+
+    public static void SetPausedFromUi(bool paused)
+    {
+        _paused = paused;
+        if (paused)
+        {
+            _audio?.Pause();
+        }
+        else
+        {
+            _audio?.Resume();
+        }
+    }
+
+    public static void RequestPauseToggle() => SetPausedFromUi(!_paused);
+
+    public static void RequestQuit()
+    {
+        // Android cannot re-launch the process; quitting means ending it (the save is flushed first).
+        SaveNow();
+        System.Environment.Exit(0);
+    }
+
+    /// <summary>Persists + re-applies host settings after the native UI changed them.</summary>
+    public static void SaveAndApplySettings() => SaveAndApply();
+
     /// <summary>Called once from <c>MainActivity.OnCreate</c>.</summary>
     public static void Initialize(Context context)
     {
@@ -466,10 +500,15 @@ internal static unsafe class AndroidHost
                 if (h > 0) _height = h;
             });
 
-            _renderer = new FrameRenderer(AndroidVulkan.InstanceExtensions, createSurface, null, AndroidVulkan.NativeContext);
+            _renderer = new FrameRenderer(AndroidVulkan.InstanceExtensions, createSurface, new UiBridge.VulkanRenderHooks(),
+                AndroidVulkan.NativeContext);
             _renderer.MaxRenderScale = (uint)Settings.RenderScale;
             _renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
             _surfaceReady = true;
+
+            float density = ResourcesDisplayDensity();
+            AndroidUi.SetViewport(_width, _height, density);
+            AndroidUi.Initialize();
             StartPresentLoop();
             _paused = false;
         }
@@ -483,6 +522,7 @@ internal static unsafe class AndroidHost
     {
         if (width > 0) _width = width;
         if (height > 0) _height = height;
+        AndroidUi.SetViewport(_width, _height, ResourcesDisplayDensity());
     }
 
     /// <summary>Called before the surface goes away. Parks the game thread, then tears the renderer down.</summary>
@@ -542,6 +582,7 @@ internal static unsafe class AndroidHost
     {
         _paused = true;
         _running = false;
+        AndroidUi.Shutdown();
         SaveNow();
         Video.FrameFinished -= OnFrameFinished;
         Sound.SamplesReady -= OnSamplesReady;
@@ -571,6 +612,7 @@ internal static unsafe class AndroidHost
     private static volatile bool _screenshotPending;
     private static long _lastPerfMs;
     private static long _lastPerfSubmits;
+    private static volatile float _lastFps;
 
     private static void OnFrameFinished(VideoFrame frame)
     {
@@ -668,10 +710,14 @@ internal static unsafe class AndroidHost
                     long now = System.Environment.TickCount64;
                     double fps = _lastPerfMs == 0 ? 0 : (submits - _lastPerfSubmits) * 1000.0 / (now - _lastPerfMs);
                     (_lastPerfMs, _lastPerfSubmits) = (now, submits);
+                    _lastFps = (float)fps;
                     AndroidLog.Info($"perf: fps={fps:F1} submits={submits} presents={_presentCount} " +
                                     $"handoffs={Interlocked.Read(ref Video.SyncHandOffs)} size={_width}x{_height} " +
                                     $"arm9=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
                 }
+
+                // RmlUi updates every presented frame (it drives animations and input repeat).
+                AndroidUi.Update(_lastFps, Interlocked.Read(ref _frameCount), _gameStarted);
             }
             catch (Exception e)
             {
@@ -732,17 +778,32 @@ internal static unsafe class AndroidHost
         Settings.BattleHudSplit);
 
     /// <summary>Touch on the game surface: map to an NDS stylus position (plan §8.4).</summary>
-    public static void HandleGameTouch(float x, float y, bool down)
+    /// <summary>
+    /// Touch on the game surface. The RmlUi layer gets first refusal (so menus, sliders and scrolling work with a
+    /// finger); whatever it does not consume becomes NDS stylus input on the bottom screen.
+    /// </summary>
+    /// <param name="phase">0 = down, 1 = move, 2 = up/cancel.</param>
+    public static void HandleGameTouch(float x, float y, int phase)
     {
-        var renderer = _renderer;
-        if (renderer is null || _width <= 0 || _height <= 0)
+        if (AndroidUi.Ready && AndroidUi.Pointer(phase, x, y))
         {
+            if (phase == 2)
+            {
+                TouchScreen.Release();
+            }
+
             return;
         }
 
-        if (!down)
+        if (phase == 2)
         {
             TouchScreen.Release();
+            return;
+        }
+
+        var renderer = _renderer;
+        if (renderer is null || _width <= 0 || _height <= 0)
+        {
             return;
         }
 

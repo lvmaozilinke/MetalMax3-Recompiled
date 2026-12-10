@@ -292,6 +292,10 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         settings.Click += (_, _) => ShowSettings();
         row2.AddView(settings);
 
+        var menu = MakeButton("菜单");
+        menu.Click += (_, _) => AndroidUi.ToggleMenu();
+        row2.AddView(menu);
+
         bar.AddView(row2);
 
         return bar;
@@ -490,16 +494,16 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 case MotionEventActions.Down:
                 case MotionEventActions.PointerDown:
                     _tracking = true;
-                    AndroidHost.HandleGameTouch(e.GetX(), e.GetY(), down: true);
+                    AndroidHost.HandleGameTouch(e.GetX(), e.GetY(), 0);
                     return true;
                 case MotionEventActions.Move when _tracking:
-                    AndroidHost.HandleGameTouch(e.GetX(), e.GetY(), down: true);
+                    AndroidHost.HandleGameTouch(e.GetX(), e.GetY(), 1);
                     return true;
                 case MotionEventActions.Up:
                 case MotionEventActions.PointerUp:
                 case MotionEventActions.Cancel:
                     _tracking = false;
-                    AndroidHost.HandleGameTouch(e.GetX(), e.GetY(), down: false);
+                    AndroidHost.HandleGameTouch(e.GetX(), e.GetY(), 2);
                     return true;
             }
 

@@ -17,7 +17,14 @@ bool sUiReady = false;
 
 MM3_UI_API bool mm3_ui_init(void* sdlWindow, const Mm3UiSettings* initialSettings, Mm3ActionCallback onAction) {
     if (sUiReady) return true;
+#if defined(MM3_UI_ANDROID)
+    // The managed Android host has no SDL window; host.cpp only needs a non-null token for its bookkeeping.
+    extern SDL_Window* mm3_ui_android_window();
+    SDL_Window* window = sdlWindow ? static_cast<SDL_Window*>(sdlWindow) : mm3_ui_android_window();
+#else
     if (!sdlWindow) return false;
+    SDL_Window* window = static_cast<SDL_Window*>(sdlWindow);
+#endif
 
     auto& a = ui::app();
     if (initialSettings) {
@@ -28,7 +35,7 @@ MM3_UI_API bool mm3_ui_init(void* sdlWindow, const Mm3UiSettings* initialSetting
     }
     a.actionCallback = onAction;
 
-    if (!ui::host::init(static_cast<SDL_Window*>(sdlWindow))) {
+    if (!ui::host::init(window)) {
         return false;
     }
     if (!ui::initialize()) {

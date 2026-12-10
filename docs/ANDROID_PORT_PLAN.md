@@ -657,7 +657,48 @@ Android 侧的 `perf` 日志暴露了主要瓶颈不在 GPU：
 - 运行时按 `VkPhysicalDeviceFeatures::shaderInt64` 选择变体；不再把该能力作为选卡硬条件（有则优先）。
 - ⚠️ **该变体尚未在"缺少 int64 但寄存器够用"的 GPU 上实测**（唯一的 int64-less 测试机 Adreno 640 因寄存器问题拒绝了全部大内核）。
 
-### 16.5 新增的 Android 侧可观测性 / 可调项
+### 16.5 RmlUi 原生 UI 已在 Android 上跑起来（Phase 4 收尾）
+
+原计划 §8.3 的做法是给 `src/ui` 加一层平台抽象；实际采用**更省事的等价方案**：为 Android 构建提供一套
+**SDL3 头文件桩**，UI 的 11 个 C++ 源文件**一行未改**即可编译。
+
+| 组件 | 内容 |
+| --- | --- |
+| `src/ui/android_sdl_stub/SDL3/*.h` | 只声明 UI 实际用到的 SDL 面：**23 个函数 / 14 类事件 / 19 个 scancode / 22 个手柄常量** |
+| `src/ui/android_sdl_stub/RmlUi_Platform_SDL.h` | `SystemInterface_SDL` + `RmlSDL::InputEventHandler` 的安卓实现声明 |
+| `src/ui/android_sdl_stub/RmlUi_Include_Vulkan.h` | 去掉上游 `VK_USE_PLATFORM_XCB_KHR`（Android 没有 X11），其余保持 glad + VMA |
+| `src/ui/src/sdl_compat_android.cpp` | 窗口尺寸/DPI/安全区来自 `mm3_ui_android_set_viewport`；鼠标/滚轮/按键来自合成事件；PNG 用 **stb_image**（公有领域）；`SystemInterface_SDL` 与 `RmlSDL::InputEventHandler` 的安卓实现 |
+| `android/native/CMakeLists.txt` | 编译**真实 UI 源码** + 内嵌资源 + RmlUi + FreeType + glad + VMA，产物 `libmm3_ui.so` |
+
+C# 侧接线（`src/android/UiBridge.Android.cs`、`AndroidUi.cs`）：
+
+- 复用桌面的 `src/host/UiBridge.cs`（P/Invoke + 结构体布局 + `VulkanRenderHooks`），Android 工程通过
+  `<Compile Include>` 引用，**不复制**结构体定义，避免两侧布局漂移。
+- 渲染器构造时挂上 `VulkanRenderHooks`，UI 与游戏共用一个 `VkDevice`/队列，每帧合成在同一个 command buffer。
+- 触摸先给 RmlUi（`mm3_ui_android_pointer`），未被消费才落到 NDS 触控笔；工具栏「菜单」按钮发送 F1 切换菜单。
+- `mm3_ui_update` 每帧喂 telemetry（fps / 帧数 / 运行状态）。
+
+**真机实测（Xiaomi Pad 5 / Adreno 640 / Android 13）**：
+
+```
+pipeline ok: Rasterize_NoInt64 / FinishRendering / DrawFrame_NoInt64 / FillMargins
+UI: RmlUi layer initialised
+UI: menu toggled, open=True
+perf: fps=48.2 submits=1876 ...          ← 与未接 UI 时的 47 fps 基本一致
+```
+
+`adb logcat` 中**无任何 Vulkan/UI 错误**；切换菜单时顶部条带亮度 24.6 → 40.5、54% 像素变化，说明
+RmlUi 文档确实被绘制并合成到了游戏画面上。
+
+**仍需人工确认 / 收尾的项**：
+
+1. 视觉确认（我无法读图）：菜单排版、字体、DPI 缩放是否符合预期；截图见 `dist/android/shots/menu-*.png`。
+2. `mm3_ui_is_menu_open()` 底层是 `any_document_visible()`，而 Overlay 文档常驻可见，所以它恒为 true ——
+   需要一个只针对 MenuBar 的查询接口，才能让「UI 是否吃掉了输入」的判定更精确。
+3. 软键盘（RmlUi 文本输入）未接；移动端菜单目前无需输入文本。
+4. 手柄→UI 导航尚未接线（Android 手柄事件目前只喂给 NDS 按键）。
+
+### 16.6 新增的 Android 侧可观测性 / 可调项
 
 | 项 | 说明 |
 | --- | --- |
