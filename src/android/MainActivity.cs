@@ -37,6 +37,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private System.Threading.Timer? _overlayPoller;
     private bool _overlaysHidden;
     private LinearLayout? _startOverlay;
+    private FrameLayout? _progress;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -85,6 +86,24 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
         SetContentView(root);
 
+        // Startup progress: Vulkan pipeline compilation blocks for 10-20 s on the first run (the -O0 fallback
+        // shaders dominate), and the renderer is now built off the UI thread so this view stays visible and can
+        // update until it is ready.
+        _progress = new FrameLayout(this);
+        _progress.SetBackgroundColor(Color.Argb(255, 12, 16, 12));
+        var progressText = new TextView(this)
+        {
+            Text = "正在初始化渲染器…\n\n首次启动需要编译着色器（约 10–20 秒）\n之后启动会复用缓存，快很多",
+            TextSize = 16f,
+        };
+        progressText.SetTextColor(Color.Argb(230, 220, 230, 210));
+        progressText.Gravity = GravityFlags.Center;
+        progressText.SetPadding(Dp(32), Dp(32), Dp(32), Dp(32));
+        _progress.AddView(progressText, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+        root.AddView(_progress, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
         // Keep the controls out of the system bars / cutout, but leave the game surface full-bleed.
         root.SetOnApplyWindowInsetsListener(new ControlInsetsListener(this, root, _bar, _status));
         root.RequestApplyInsets();
@@ -130,6 +149,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                     _startOverlay.Visibility = (AndroidHost.IsGameStarted || uiOpen)
                         ? ViewStates.Gone
                         : ViewStates.Visible;
+                }
+
+                if (_progress is not null)
+                {
+                    _progress.Visibility = AndroidHost.RendererReady ? ViewStates.Gone : ViewStates.Visible;
                 }
             });
         }, null, 400, 250);

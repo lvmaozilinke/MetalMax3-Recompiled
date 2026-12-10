@@ -181,6 +181,7 @@ public sealed unsafe class FrameRenderer : IDisposable
     private FrameRenderer(VulkanDevice vulkan)
     {
         _vulkan = vulkan;
+        CreatePipelineCache();
         _descriptorSetLayout = CreateDescriptorSetLayout();
         _pipelineLayout = CreatePipelineLayout();
 
@@ -205,6 +206,9 @@ public sealed unsafe class FrameRenderer : IDisposable
                 "On Adreno this means the shader needs more registers than the driver can allocate " +
                 "(\"No spillable register?\").");
         }
+
+        // Persist straight away: a later crash or a surface recreation would otherwise throw away 10+ s of work.
+        SavePipelineCache();
 
         _marginDescriptorPool = CreateMarginDescriptorPool();
         _marginDescriptorSet = AllocateDescriptorSet(_marginDescriptorPool, _marginDescriptorSetLayout);
@@ -495,6 +499,12 @@ public sealed unsafe class FrameRenderer : IDisposable
     public void Dispose()
     {
         _vulkan.Api.DeviceWaitIdle(_vulkan.Device);
+        SavePipelineCache();
+        if (_pipelineCache.Handle != 0)
+        {
+            _vulkan.Api.DestroyPipelineCache(_vulkan.Device, _pipelineCache, null);
+            _pipelineCache = default;
+        }
         if (_hooksInitialized)
         {
             _hooks!.Deinit();
@@ -1459,6 +1469,92 @@ public sealed unsafe class FrameRenderer : IDisposable
         return layout;
     }
 
+    /// <summary>
+    /// Optional path to a <c>VkPipelineCache</c> blob. When set, the SPIR-V is only translated to ISA once: later
+    /// runs load the driver's compiled pipelines instead of recompiling them (on an Adreno 640 the two fallback
+    /// shaders alone take ~17 s to compile, which is most of the Android startup black screen).
+    /// </summary>
+    public string? PipelineCachePath { get; set; }
+
+    /// <summary>
+    /// Process-wide default for <see cref="PipelineCachePath"/>. A host sets this once (the path can only be known
+    /// before the renderer is constructed, because the cache is created together with the Vulkan device).
+    /// </summary>
+    public static string? DefaultPipelineCachePath { get; set; }
+
+    private PipelineCache _pipelineCache;
+
+    private void CreatePipelineCache()
+    {
+        PipelineCachePath ??= DefaultPipelineCachePath;
+        byte[]? initial = null;
+        if (!string.IsNullOrEmpty(PipelineCachePath))
+        {
+            try
+            {
+                if (File.Exists(PipelineCachePath))
+                {
+                    initial = File.ReadAllBytes(PipelineCachePath);
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        fixed (byte* initialData = initial)
+        {
+            var info = new PipelineCacheCreateInfo
+            {
+                SType = StructureType.PipelineCacheCreateInfo,
+                InitialDataSize = initial is null ? 0 : (nuint)initial.Length,
+                PInitialData = initial is null ? null : initialData,
+            };
+            if (_vulkan.Api.CreatePipelineCache(_vulkan.Device, in info, null, out _pipelineCache) != Result.Success)
+            {
+                _pipelineCache = default;
+            }
+        }
+
+        Log($"pipeline cache: {(initial is null ? "cold start" : $"{initial.Length} bytes from disk")}");
+    }
+
+    private void SavePipelineCache()
+    {
+        if (_pipelineCache.Handle == 0 || string.IsNullOrEmpty(PipelineCachePath))
+        {
+            return;
+        }
+
+        try
+        {
+            nuint size = 0;
+            if (_vulkan.Api.GetPipelineCacheData(_vulkan.Device, _pipelineCache, ref size, null) != Result.Success || size == 0)
+            {
+                return;
+            }
+
+            var buffer = new byte[(int)size];
+            fixed (byte* pointer = buffer)
+            {
+                if (_vulkan.Api.GetPipelineCacheData(_vulkan.Device, _pipelineCache, ref size, pointer) != Result.Success)
+                {
+                    return;
+                }
+            }
+
+            File.WriteAllBytes(PipelineCachePath, buffer);
+            Log($"pipeline cache: saved {buffer.Length} bytes");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log($"pipeline cache: save failed ({e.Message})");
+        }
+    }
+
     private Pipeline CreatePipeline(string entryPoint) => CreatePipeline(entryPoint, _pipelineLayout);
 
     private Pipeline TryCreatePipeline(string entryPoint, PipelineLayout layout, List<string> failures)
@@ -1502,7 +1598,7 @@ public sealed unsafe class FrameRenderer : IDisposable
                     },
                     Layout = pipelineLayout,
                 };
-                Result pipelineResult = _vulkan.Api.CreateComputePipelines(_vulkan.Device, default, 1, in info, null, out var pipeline);
+                Result pipelineResult = _vulkan.Api.CreateComputePipelines(_vulkan.Device, _pipelineCache, 1, in info, null, out var pipeline);
                 if (pipelineResult != Result.Success)
                 {
                     // Name the shader: a driver that rejects one variant (e.g. the no-int64 emulation) is otherwise

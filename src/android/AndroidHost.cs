@@ -36,6 +36,11 @@ internal static unsafe class AndroidHost
     private static volatile bool _surfaceReady;
     private static volatile bool _gameStarted;
     private static volatile bool _rendererBusy;
+    private static volatile bool _initializing;
+    private static volatile bool _initCancelled;
+
+    /// <summary>True once the Vulkan renderer and the native UI are up; the progress view hides then.</summary>
+    public static bool RendererReady => _surfaceReady && _renderer is not null;
 
     private static Thread? _presentThread;
     private static Context? _context;
@@ -124,6 +129,8 @@ internal static unsafe class AndroidHost
         AndroidLog.Info($"sync lead: {Video.SyncLeadLines} line(s)");
 
         FrameRenderer.LogSink = AndroidLog.Info;
+        // Reuse the driver's compiled pipelines across runs: shader compilation dominates the Android startup wait.
+        FrameRenderer.DefaultPipelineCachePath = Path.Combine(AndroidPaths.CacheDir, "vk-pipelines.cache");
 
         Game.RegisterConfigPath(AndroidPaths.DataDir);
         Game.Register(new GameEntry(GameId, InternalName, RomSha1, SaveType.EEPROM64K));
@@ -508,7 +515,7 @@ internal static unsafe class AndroidHost
     /// <summary>Creates the renderer against a freshly available <see cref="Surface"/>.</summary>
     public static void OnSurfaceAvailable(Surface surface, int width, int height)
     {
-        if (_surfaceReady)
+        if (_surfaceReady || _initializing)
         {
             OnSurfaceSizeChanged(width, height);
             return;
@@ -519,6 +526,17 @@ internal static unsafe class AndroidHost
         _height = height > 0 ? height : AndroidVulkan.QueryHeight(_nativeWindow);
         AndroidLog.Info($"Surface available {_width}x{_height} (window=0x{_nativeWindow:X})");
 
+        // Vulkan device creation plus shader/pipeline compilation takes 10-20 s on an Adreno 6xx (the -O0 fallback
+        // shaders dominate), so run it off the UI thread; MainActivity shows a progress view meanwhile. On later
+        // runs the persisted pipeline cache makes this much shorter.
+        _initializing = true;
+        _initCancelled = false;
+        var thread = new Thread(InitializeRenderer) { IsBackground = true, Name = "mm3-vk-init" };
+        thread.Start();
+    }
+
+    private static void InitializeRenderer()
+    {
         try
         {
             var createSurface = AndroidVulkan.CreateSurfaceFactory(_nativeWindow, (w, h) =>
@@ -527,21 +545,35 @@ internal static unsafe class AndroidHost
                 if (h > 0) _height = h;
             });
 
-            _renderer = new FrameRenderer(AndroidVulkan.InstanceExtensions, createSurface, new UiBridge.VulkanRenderHooks(),
+            var renderer = new FrameRenderer(AndroidVulkan.InstanceExtensions, createSurface, new UiBridge.VulkanRenderHooks(),
                 AndroidVulkan.NativeContext);
-            _renderer.MaxRenderScale = (uint)Settings.RenderScale;
-            _renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+            renderer.MaxRenderScale = (uint)Settings.RenderScale;
+            renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+
+            if (_initCancelled)
+            {
+                // The surface went away while we were compiling; throw the half-built renderer away.
+                renderer.Dispose();
+                AndroidLog.Info("Renderer init cancelled (surface lost)");
+                return;
+            }
+
+            _renderer = renderer;
             _surfaceReady = true;
 
-            float density = UiDensity();
-            AndroidUi.SetViewport(_width, _height, density);
+            AndroidUi.SetViewport(_width, _height, UiDensity());
             AndroidUi.Initialize();
             StartPresentLoop();
             _paused = false;
+            AndroidLog.Info("Renderer ready");
         }
         catch (Exception e)
         {
             AndroidLog.Error("Renderer creation failed", e);
+        }
+        finally
+        {
+            _initializing = false;
         }
     }
 
@@ -558,6 +590,12 @@ internal static unsafe class AndroidHost
         AndroidLog.Info("Surface destroyed.");
         _paused = true;
         _surfaceReady = false;
+
+        // If the renderer is still being built (shader compilation), tell it to discard its work and wait for it:
+        // disposing a half-initialised renderer from two threads is what aborted the process before.
+        _initCancelled = true;
+        WaitForInit(20000);
+
         WaitForParked(500);
 
         _running = false;
@@ -685,8 +723,16 @@ internal static unsafe class AndroidHost
         }
     }
 
-    private static void WaitForParked(int timeoutMs)
+    private static void WaitForInit(int timeoutMs)
     {
+        long deadline = System.Environment.TickCount64 + timeoutMs;
+        while (_initializing && System.Environment.TickCount64 < deadline)
+        {
+            Thread.Sleep(5);
+        }
+    }
+
+    private static void WaitForParked(int timeoutMs)    {
         long deadline = System.Environment.TickCount64 + timeoutMs;
         while (_rendererBusy && System.Environment.TickCount64 < deadline)
         {
