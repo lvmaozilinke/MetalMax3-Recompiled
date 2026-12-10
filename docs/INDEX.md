@@ -56,6 +56,15 @@
 
 ---
 
+## Android 平台移植
+
+| 文档 | 内容 |
+| --- | --- |
+| [`ANDROID_PORT_PLAN.md`](ANDROID_PORT_PLAN.md) | ★ **方案书**：仓库审计、.NET for Android 评估、BYOR 形态、依赖交叉编译清单、桌面专属 API 清单、渲染器移动端适配、**实施状态与未验证项** |
+| [`BUILDING_ANDROID.md`](BUILDING_ANDROID.md) | **构建与部署**：环境要求、一键构建、手动分步、真机部署、`adb logcat` 排错 |
+
+---
+
 ## 阅读建议
 
 1. **只想了解项目** → `../README.md` + `../PLAN.md`

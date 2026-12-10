@@ -135,8 +135,13 @@ public sealed unsafe class FrameRenderer : IDisposable
     /// <param name="instanceExtensions">The Vulkan instance extensions that the window needs, like the ones <c>SDL_Vulkan_GetInstanceExtensions</c> gives you.</param>
     /// <param name="createSurface">Creates the window's <c>VkSurfaceKHR</c> for the <c>VkInstance</c> that you're given.</param>
     /// <param name="hooks">Your own drawing on top of the game, like a user interface.</param>
-    public FrameRenderer(IReadOnlyList<string> instanceExtensions, Func<nint, ulong> createSurface, IRenderHooks? hooks = null)
-        : this(new VulkanDevice(instanceExtensions, createSurface, hooks))
+    /// <param name="nativeContext">
+    /// Optional Vulkan loader context. Pass one on Android, where the loader is <c>libvulkan.so</c> and
+    /// Silk.NET's desktop-oriented probing does not locate it. Leave null on desktop.
+    /// </param>
+    public FrameRenderer(IReadOnlyList<string> instanceExtensions, Func<nint, ulong> createSurface, IRenderHooks? hooks = null,
+        Silk.NET.Core.Contexts.INativeContext? nativeContext = null)
+        : this(new VulkanDevice(instanceExtensions, createSurface, hooks, nativeContext))
     {
         _hooks = hooks;
         _swapchain = new Swapchain(_vulkan);

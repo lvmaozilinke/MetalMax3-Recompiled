@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application android:allowBackup="true"
+               android:label="@string/app_name"
+               android:supportsRtl="true"
+               android:hardwareAccelerated="true" />
+
+  <!-- Vulkan 1.1 is the minimum we can run on (see docs/ANDROID_PORT_PLAN.md §7). -->
+  <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00400003" android:required="true" />
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+  <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+
+  <!-- No storage permissions: the ROM is imported through the Storage Access Framework
+       and copied into app-private storage (no MANAGE_EXTERNAL_STORAGE, no READ_EXTERNAL_STORAGE). -->
+</manifest>

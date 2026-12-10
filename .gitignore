@@ -14,6 +14,12 @@ dist/
 data/
 saves/
 
+# === 本地第三方源码缓存（Android NDK 交叉编译用，宽松许可，不入库）===
+.deps/
+
+# Android NDK 交叉编译产物（libmm3_ui.so 等，由 android/build-android.ps1 生成）
+android/native/build-*/
+
 # === 构建产物 ===
 bin/
 obj/

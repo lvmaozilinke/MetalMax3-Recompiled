@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <RootNamespace>MetalMax3.Android</RootNamespace>
+    <AssemblyName>mm3_android</AssemblyName>
+
+    <ApplicationId>io.github.mm3recomp.android</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+
+    <!-- arm64-v8a is the shipping target; android-x64 is only for emulator smoke tests. -->
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+
+    <NoWarn>$(NoWarn);CS0162;CS0164;CS0219;CS8509;CS0168;CS0414</NoWarn>
+
+    <!-- The game loops are long-running and allocation-light; interpreter/AOT is fine. -->
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <RunAOTCompilation>false</RunAOTCompilation>
+  </PropertyGroup>
+
+  <!-- The platform-neutral half of the desktop host: the game-specific recompiled-code patches.
+       Shared rather than duplicated (see docs/ANDROID_PORT_PLAN.md §6.3). -->
+  <ItemGroup>
+    <Compile Include="..\host\Program.Patches.cs" Link="Program.Patches.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\recompiled_lib\mm3_recompiled.csproj" />
+    <ProjectReference Include="..\recompiled_lib_arm7\mm3_recompiled_arm7.csproj" />
+    <ProjectReference Include="..\..\runtime\NTRModern\NTRModern.csproj" />
+    <ProjectReference Include="..\..\runtime\LibRecomp\LibRecomp.csproj" />
+    <ProjectReference Include="..\..\runtime\NDSRenderer\NDSRenderer.csproj" />
+  </ItemGroup>
+
+  <!-- Native UI layer, cross-compiled by android/native (Phase 1). -->
+  <ItemGroup>
+    <AndroidNativeLibrary Include="..\..\android\native\build-arm64\out\libmm3_ui.so">
+      <Abi>arm64-v8a</Abi>
+    </AndroidNativeLibrary>
+    <AndroidNativeLibrary Include="..\..\android\native\build-x64\out\libmm3_ui.so"
+                          Condition="Exists('..\..\android\native\build-x64\out\libmm3_ui.so')">
+      <Abi>x86_64</Abi>
+    </AndroidNativeLibrary>
+  </ItemGroup>
+
+</Project>

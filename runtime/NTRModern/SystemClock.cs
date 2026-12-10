@@ -8,7 +8,15 @@ internal static class SystemClock
     public const long BusCycle = 2;
     public const long MaxLead = Video.CyclesPerLine;
 
+    // Each emulated CPU (and each guest thread) is a real host thread with an explicit stack. The recompiled
+    // code passes its state through RecompContext and dispatches iteratively (Functions.RunFrom/TailJump), so it
+    // does not need deep host recursion; Android gets a smaller reservation because phones can accumulate many
+    // guest threads and address space is tighter (docs/ANDROID_PORT_PLAN.md §9.1).
+#if ANDROID
+    private const int StackSize = 16 * 1024 * 1024;
+#else
     private const int StackSize = 64 * 1024 * 1024;
+#endif
 
     private static readonly List<Event> Events = [];
     private static readonly List<HostThread> Threads = [];

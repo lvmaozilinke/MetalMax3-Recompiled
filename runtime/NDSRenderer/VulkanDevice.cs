@@ -1,3 +1,4 @@
+using Silk.NET.Core.Contexts;
 using Silk.NET.Core.Native;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
@@ -9,9 +10,13 @@ internal sealed unsafe class VulkanDevice : IDisposable
     private const string PortabilityEnumeration = "VK_KHR_portability_enumeration";
     private const string PortabilitySubset = "VK_KHR_portability_subset";
 
-    public VulkanDevice(IReadOnlyList<string> instanceExtensions, Func<nint, ulong>? createSurface, IRenderHooks? hooks)
+    public VulkanDevice(IReadOnlyList<string> instanceExtensions, Func<nint, ulong>? createSurface, IRenderHooks? hooks,
+        INativeContext? nativeContext = null)
     {
-        Api = Vk.GetApi();
+        // On Android the Vulkan loader is libvulkan.so and Silk.NET's default per-desktop-OS probing does not
+        // find it, so the host may supply its own INativeContext (see docs/ANDROID_PORT_PLAN.md §7.1).
+        // Desktop keeps calling Vk.GetApi() exactly as before.
+        Api = nativeContext is null ? Vk.GetApi() : new Vk(nativeContext);
         Instance = CreateInstance(instanceExtensions);
         if (createSurface is not null)
         {
@@ -92,10 +97,23 @@ internal sealed unsafe class VulkanDevice : IDisposable
     {
         bool enumeratesPortability = InstanceExtensions().Contains(PortabilityEnumeration);
         string[] extensions = enumeratesPortability ? [.. requiredExtensions, PortabilityEnumeration] : [.. requiredExtensions];
+
+        // Ask for Vulkan 1.2 only when the loader/driver offers it. Android 9 devices and some older drivers are
+        // limited to Vulkan 1.1, and requesting 1.2 there makes vkCreateInstance fail with
+        // VK_ERROR_INCOMPATIBLE_DRIVER instead of running (see docs/ANDROID_PORT_PLAN.md §7.3).
+        uint driverVersion = Vk.Version10;
+        if (Api.EnumerateInstanceVersion(&driverVersion) != Result.Success || driverVersion == 0)
+        {
+            driverVersion = Vk.Version10;
+        }
+
+        SupportsVulkan12 = driverVersion >= Vk.Version12;
+        uint requestedVersion = SupportsVulkan12 ? Vk.Version12 : driverVersion;
+
         nint names = SilkMarshal.StringArrayToPtr(extensions);
         try
         {
-            var application = new ApplicationInfo { SType = StructureType.ApplicationInfo, ApiVersion = Vk.Version12 };
+            var application = new ApplicationInfo { SType = StructureType.ApplicationInfo, ApiVersion = requestedVersion };
             var info = new InstanceCreateInfo
             {
                 SType = StructureType.InstanceCreateInfo,
@@ -113,6 +131,12 @@ internal sealed unsafe class VulkanDevice : IDisposable
             SilkMarshal.Free(names);
         }
     }
+
+    /// <summary>
+    /// True when the instance was created with Vulkan 1.2 (or newer). Vulkan 1.2 feature structures may only be
+    /// chained into <c>VkDeviceCreateInfo</c> when this is true.
+    /// </summary>
+    public bool SupportsVulkan12 { get; private set; }
 
     private PhysicalDevice ChoosePhysicalDevice(IRenderHooks? hooks, out uint queueFamily)
     {
@@ -134,7 +158,11 @@ internal sealed unsafe class VulkanDevice : IDisposable
         {
             string supported = hooks is null ? "" : "the render hooks support ";
             string window = Surface.Handle == 0 ? "" : " and show it in the window";
-            throw new InvalidOperationException($"No GPU {supported}can run Vulkan compute and graphics work with 64-bit shader integers{window}.");
+            throw new InvalidOperationException(
+                $"No GPU {supported}can run Vulkan compute and graphics work with 64-bit shader integers{window}. " +
+                "On Android, a shaderInt64-capable driver is required: the GPU compute rasterizer uses 64-bit " +
+                "integer intermediates. Devices whose driver omits VkPhysicalDeviceFeatures::shaderInt64 need the " +
+                "no-int64 shader variant described in docs/ANDROID_PORT_PLAN.md §7.2.");
         }
 
         queueFamily = (uint)chosen.QueueFamily;
@@ -220,10 +248,12 @@ internal sealed unsafe class VulkanDevice : IDisposable
         nint names = SilkMarshal.StringArrayToPtr(extensions);
         try
         {
+            // A VkPhysicalDeviceVulkan12Features structure is only legal when the instance is 1.2+.
+            bool chainVulkan12 = configuration is not null && SupportsVulkan12;
             var info = new DeviceCreateInfo
             {
                 SType = StructureType.DeviceCreateInfo,
-                PNext = configuration is null ? null : &vulkan12,
+                PNext = chainVulkan12 ? &vulkan12 : null,
                 QueueCreateInfoCount = 1,
                 PQueueCreateInfos = &queue,
                 EnabledExtensionCount = (uint)extensions.Count,

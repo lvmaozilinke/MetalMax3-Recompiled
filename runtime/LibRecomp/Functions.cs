@@ -93,9 +93,15 @@ internal sealed class Functions
 
     public RecompFunc Lookup(uint address)
     {
-        return TryLookup(address, out var function)
-            ? function
-            : throw new InvalidOperationException($"No recompiled function at 0x{address & ~1u:X8}.");
+        if (TryLookup(address, out var function))
+        {
+            return function;
+        }
+
+        // Observability hook (plan §9.4): lets a front end record the address so the missing recompiled
+        // function can be added to the xmap. Null by default, so desktop behaviour is unchanged.
+        Game.ReportMissingFunction(address & ~1u, "lookup");
+        throw new InvalidOperationException($"No recompiled function at 0x{address & ~1u:X8}.");
     }
 
     public bool Contains(uint address) => TryLookup(address, out _);
@@ -150,6 +156,7 @@ internal sealed class Functions
     {
         if (IsUnwinding)
         {
+            Game.ReportMissingFunction(_unwindTarget, "jump");
             throw new InvalidOperationException($"The game jumped to 0x{_unwindTarget:X8}, which is not a recompiled function or anywhere a call returns to.");
         }
     }

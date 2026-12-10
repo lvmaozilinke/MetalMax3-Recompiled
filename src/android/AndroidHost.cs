@@ -1,0 +1,484 @@
+using Android.Content;
+using Android.Views;
+using LibRecomp;
+using NDSRenderer;
+using NTRModern;
+
+namespace MetalMax3.Android;
+
+/// <summary>
+/// Android game host (plan §7.4, §9). Owns the renderer, the frame submission hook, the present loop and the
+/// Android lifecycle state machine.
+/// <para>
+/// The desktop host in <c>src/host/Program.cs</c> keeps its SDL pipeline; this class only reuses the
+/// platform-neutral pieces: the recompiled-code patches (<c>Program.Patches.cs</c>), the runtime assemblies and
+/// <see cref="NDSRenderer.FrameRenderer"/>.
+/// </para>
+/// </summary>
+internal static unsafe class AndroidHost
+{
+    private const string GameId = "mm3";
+    private const string RomSha1 = "BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0";
+    private const string InternalName = "METALMAX3";
+
+    private static readonly FrameMargins Margins = new();
+
+    private static FrameRenderer? _renderer;
+    private static AndroidAudioOut? _audio;
+    private static nint _nativeWindow;
+    private static int _width;
+    private static int _height;
+
+    private static volatile bool _paused = true;
+    private static volatile bool _running;
+    private static volatile bool _surfaceReady;
+    private static volatile bool _gameStarted;
+    private static volatile bool _rendererBusy;
+
+    private static Thread? _presentThread;
+    private static Context? _context;
+
+    public static AndroidSettings Settings { get; } = new();
+
+    public static VirtualPadView? VirtualPad { get; set; }
+
+    public static bool IsGameStarted => _gameStarted;
+
+    /// <summary>Called once from <c>MainActivity.OnCreate</c>.</summary>
+    public static void Initialize(Context context)
+    {
+        _context = context;
+        AndroidPaths.Initialize(context);
+        AndroidLog.Initialize();
+        AndroidLog.Info($"Android host init: data={AndroidPaths.DataDir}");
+
+        Settings.Load(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+
+        Game.RegisterConfigPath(AndroidPaths.DataDir);
+        Game.Register(new GameEntry(GameId, InternalName, RomSha1, SaveType.EEPROM64K));
+
+        Program.RegisterRecompiledSections();
+        Program.InstallCleanPatches();
+
+        LibRecomp.Game.OnMissingFunction = OnMissingFunction;
+
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            AndroidLog.Error("Unhandled exception", e.ExceptionObject as Exception ?? new Exception("unknown"));
+
+        Video.FrameFinished += OnFrameFinished;
+        Sound.SamplesReady += OnSamplesReady;
+    }
+
+    private static void OnMissingFunction(uint address, string reason) =>
+        AndroidLog.Error($"MISSING_FUNC 0x{address:X8} {reason}");
+
+    // ---------------------------------------------------------------- ROM
+
+    public static bool HasStoredRom => File.Exists(AndroidPaths.StoredRomPath);
+
+    /// <summary>Copies a SAF-selected ROM into app-private storage and validates it (plan §8.2).</summary>
+    public static (bool Ok, string Message) ImportRom(Stream input, string displayName)
+    {
+        string temp = Path.Combine(AndroidPaths.RomDir, "incoming.nds");
+        try
+        {
+            using (var output = File.Create(temp))
+            {
+                input.CopyTo(output);
+            }
+
+            var error = Game.SelectROM(temp, GameId);
+            if (error != ROMValidationError.Good)
+            {
+                TryDelete(temp);
+                return (false, error switch
+                {
+                    ROMValidationError.FailedToOpen => "无法读取该文件。",
+                    ROMValidationError.NotAROM => "这不是一个 NDS ROM 文件。",
+                    ROMValidationError.IncorrectROM => "这不是《重装机兵3》的 ROM。",
+                    ROMValidationError.IncorrectVersion => "ROM 版本不匹配（必须是本项目重编译所用的那个版本）。",
+                    _ => "ROM 校验失败。",
+                });
+            }
+
+            if (File.Exists(AndroidPaths.StoredRomPath))
+            {
+                File.Delete(AndroidPaths.StoredRomPath);
+            }
+
+            File.Move(temp, AndroidPaths.StoredRomPath);
+            AndroidLog.Info($"ROM imported: {displayName} -> {AndroidPaths.StoredRomPath}");
+            return (true, "ROM 导入成功。");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("ROM import failed", e);
+            TryDelete(temp);
+            return (false, $"导入失败：{e.Message}");
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    // ---------------------------------------------------------------- game
+
+    public static bool StartGame(Action<string> onError)
+    {
+        if (_gameStarted)
+        {
+            return true;
+        }
+
+        if (!Game.IsROMValid(GameId) && !HasStoredRom)
+        {
+            onError("还没有导入 ROM。请先点「导入 ROM」。");
+            return false;
+        }
+
+        var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
+        Model model = File.Exists(Path.Combine(AndroidPaths.SavesDir, $"{GameId}.DS.firmware"))
+            ? Model.DS
+            : Model.DSLite;
+
+        bool ok = Game.Start(GameId, model, userSettings, message =>
+        {
+            AndroidLog.Error("GAME ERROR: " + message);
+            onError(message);
+        });
+
+        if (ok)
+        {
+            _gameStarted = true;
+            _paused = false;
+            AndroidLog.Info("Game started.");
+        }
+        else
+        {
+            AndroidLog.Error("Game.Start returned false.");
+        }
+
+        return ok;
+    }
+
+    // ------------------------------------------------------------- surface
+
+    /// <summary>Creates the renderer against a freshly available <see cref="Surface"/>.</summary>
+    public static void OnSurfaceAvailable(Surface surface, int width, int height)
+    {
+        if (_surfaceReady)
+        {
+            OnSurfaceSizeChanged(width, height);
+            return;
+        }
+
+        _nativeWindow = AndroidVulkan.NativeWindowFromSurface(surface);
+        _width = width > 0 ? width : AndroidVulkan.QueryWidth(_nativeWindow);
+        _height = height > 0 ? height : AndroidVulkan.QueryHeight(_nativeWindow);
+        AndroidLog.Info($"Surface available {_width}x{_height} (window=0x{_nativeWindow:X})");
+
+        try
+        {
+            var createSurface = AndroidVulkan.CreateSurfaceFactory(_nativeWindow, (w, h) =>
+            {
+                if (w > 0) _width = w;
+                if (h > 0) _height = h;
+            });
+
+            _renderer = new FrameRenderer(AndroidVulkan.InstanceExtensions, createSurface, null, AndroidVulkan.NativeContext);
+            _renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+            _surfaceReady = true;
+            StartPresentLoop();
+            _paused = false;
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("Renderer creation failed", e);
+        }
+    }
+
+    public static void OnSurfaceSizeChanged(int width, int height)
+    {
+        if (width > 0) _width = width;
+        if (height > 0) _height = height;
+    }
+
+    /// <summary>Called before the surface goes away. Parks the game thread, then tears the renderer down.</summary>
+    public static void OnSurfaceDestroyed()
+    {
+        AndroidLog.Info("Surface destroyed.");
+        _paused = true;
+        _surfaceReady = false;
+        WaitForParked(500);
+
+        _running = false;
+        _presentThread?.Join(1500);
+        _presentThread = null;
+
+        _renderer?.Dispose();
+        _renderer = null;
+
+        AndroidVulkan.ReleaseNativeWindow(_nativeWindow);
+        _nativeWindow = 0;
+    }
+
+    public static void OnPause()
+    {
+        _paused = true;
+        _audio?.Pause();
+        SaveNow();
+        AndroidLog.Info("Paused.");
+    }
+
+    public static void OnResume()
+    {
+        _audio?.Resume();
+        if (_surfaceReady)
+        {
+            _paused = false;
+        }
+
+        AndroidLog.Info("Resumed.");
+    }
+
+    public static void SaveNow()
+    {
+        try
+        {
+            if (_gameStarted)
+            {
+                Game.FlushSave();
+            }
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("Save failed", e);
+        }
+    }
+
+    public static void Shutdown()
+    {
+        _paused = true;
+        _running = false;
+        SaveNow();
+        Video.FrameFinished -= OnFrameFinished;
+        Sound.SamplesReady -= OnSamplesReady;
+        _audio?.Dispose();
+        _audio = null;
+        try
+        {
+            if (_gameStarted)
+            {
+                Game.Quit();
+            }
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("Quit failed", e);
+        }
+
+        OnSurfaceDestroyed();
+        AndroidLog.Info("Shutdown complete.");
+    }
+
+    // ------------------------------------------------------------- frames
+
+    private static volatile bool _parked;
+    private static long _frameCount;
+
+    private static void OnFrameFinished(VideoFrame frame)
+    {
+        // Android can destroy the surface at any time. Park the emulation thread here instead of blocking the
+        // UI thread on a renderer that is being torn down (same idea as the desktop pause path).
+        if (_paused)
+        {
+            _parked = true;
+            while (_paused && _running)
+            {
+                Thread.Sleep(4);
+            }
+
+            _parked = false;
+        }
+
+        var renderer = _renderer;
+        if (renderer is null || !_surfaceReady)
+        {
+            return;
+        }
+
+        try
+        {
+            _rendererBusy = true;
+            Margins.Clear();
+            renderer.Submit(frame, EffectiveSizing(), Margins, 0, null, ViewOptions());
+            Interlocked.Increment(ref _frameCount);
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("Submit failed", e);
+        }
+        finally
+        {
+            _rendererBusy = false;
+        }
+    }
+
+    private static void WaitForParked(int timeoutMs)
+    {
+        long deadline = Environment.TickCount64 + timeoutMs;
+        while (_rendererBusy && Environment.TickCount64 < deadline)
+        {
+            Thread.Sleep(2);
+        }
+
+        _ = _parked;
+    }
+
+    private static void StartPresentLoop()
+    {
+        if (_presentThread is not null)
+        {
+            return;
+        }
+
+        _running = true;
+        _presentThread = new Thread(PresentLoop) { IsBackground = true, Name = "mm3-present" };
+        _presentThread.Start();
+    }
+
+    private static void PresentLoop()
+    {
+        while (_running && _surfaceReady)
+        {
+            PollInput();
+
+            if (_paused)
+            {
+                Thread.Sleep(16);
+                continue;
+            }
+
+            var renderer = _renderer;
+            if (renderer is null)
+            {
+                Thread.Sleep(16);
+                continue;
+            }
+
+            try
+            {
+                renderer.Present(_width, _height);
+            }
+            catch (Exception e)
+            {
+                AndroidLog.Error("Present failed", e);
+                Thread.Sleep(100);
+            }
+        }
+    }
+
+    private static void PollInput()
+    {
+        Buttons buttons = AndroidGamepad.Sample();
+        var pad = VirtualPad;
+        if (pad is not null)
+        {
+            // Physical input wins: hide the overlay so it doesn't cover the picture (plan §8.4).
+            pad.SetVisible(!AndroidGamepad.LastInputWasPhysical);
+            buttons |= pad.HeldButtons;
+        }
+
+        Keypad.Pressed = buttons;
+    }
+
+    private static void OnSamplesReady(ReadOnlySpan<short> samples, int sampleRate)
+    {
+        if (_audio is null || _paused)
+        {
+            return;
+        }
+
+        _audio.Write(samples);
+    }
+
+    public static void EnsureAudio()
+    {
+        _audio ??= new AndroidAudioOut(Sound.SampleRate);
+    }
+
+    // ------------------------------------------------------------- config
+
+    private static ScreenSizing EffectiveSizing() => Settings.Layout switch
+    {
+        1 => ScreenSizing.TopOnly,
+        2 => ScreenSizing.BottomOnly,
+        3 => ScreenSizing.Auto,
+        4 => Settings.SwapScreens ? ScreenSizing.HorizontalSwapped : ScreenSizing.Horizontal,
+        5 => Settings.SwapScreens ? ScreenSizing.CornerOverlaySwapped : ScreenSizing.CornerOverlay,
+        _ => ScreenSizing.Even,
+    };
+
+    private static ViewOptions ViewOptions() => new(
+        (PipCorner)Settings.PipCorner,
+        Settings.PipPercent,
+        (GraphicsFilter)Settings.Filter,
+        Settings.PipPreferOutside,
+        Program.IsInBattleNow,
+        Settings.BattleHudSplit);
+
+    /// <summary>Touch on the game surface: map to an NDS stylus position (plan §8.4).</summary>
+    public static void HandleGameTouch(float x, float y, bool down)
+    {
+        var renderer = _renderer;
+        if (renderer is null || _width <= 0 || _height <= 0)
+        {
+            return;
+        }
+
+        if (!down)
+        {
+            TouchScreen.Release();
+            return;
+        }
+
+        if (renderer.TryFindPixel(x, y, _width, _height, out int px, out int py) && py is >= 192 and < 384)
+        {
+            TouchScreen.Touch(px, py - 192);
+        }
+        else
+        {
+            TouchScreen.Release();
+        }
+    }
+
+    public static void ApplyDisplayOptions()
+    {
+        try
+        {
+            _renderer?.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("ApplyDisplayOptions failed", e);
+        }
+    }
+
+    public static void CycleLayout()
+    {
+        Settings.Layout = (Settings.Layout + 1) % 6;
+        Settings.Save(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+        ApplyDisplayOptions();
+    }
+}
