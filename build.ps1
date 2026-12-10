@@ -48,7 +48,10 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Building NDSRecomp failed." }
         $recompDll = Join-Path $PSScriptRoot 'tools\NDSRecomp\bin\Release\net10.0\NDSRecomp.dll'
 
-        Copy-Item (Join-Path $PSScriptRoot 'recomp\mm3_arm9_with_ov.xmap') (Join-Path $buildDir 'mm3_arm9_with_ov.xmap') -Force
+        Copy-Item (Join-Path $PSScriptRoot 'build\mm3_merged.xmap') (Join-Path $buildDir 'mm3_arm9_with_ov.xmap') -Force -ErrorAction SilentlyContinue
+        if (-not (Test-Path (Join-Path $buildDir 'mm3_arm9_with_ov.xmap'))) {
+            Copy-Item (Join-Path $PSScriptRoot 'recomp\mm3_arm9_with_ov.xmap') (Join-Path $buildDir 'mm3_arm9_with_ov.xmap') -Force
+        }
         Copy-Item (Join-Path $PSScriptRoot 'recomp\mm3_arm7.xmap') (Join-Path $buildDir 'mm3_arm7.xmap') -Force
 
         $arm9Toml = @"
@@ -58,7 +61,7 @@ symbols_file_path = "mm3_arm9_with_ov.xmap"
 processor = "ARM9"
 output_func_path = "recompiled/ARM9"
 returns_twice_funcs = ["FUN_020036F8"]
-noreturn_funcs = ["FUN_0200AF18"]
+noreturn_funcs = ["EXT_FUN_01F20338"]
 
 [patches]
 stubs = []
@@ -94,11 +97,6 @@ ignored = [
   "OV0_FUN_02281A48",
   "OV0_FUN_02281F08",
   "OV2_FUN_02280FE6",
-  "FUN_0200B5F0",
-  "FUN_0200B6EC",
-  "FUN_0200B854",
-  "FUN_0200B9F0",
-  "FUN_0200C488",
 ]
 
 [[patches.instruction]]

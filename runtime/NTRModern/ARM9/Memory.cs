@@ -19,10 +19,13 @@ public static class Memory
     private const long BIOSLineFillCycles = 11 * SystemClock.BusCycle;
     private const uint BIOSLogoStart = 0xFFFF0020;
     private const int BIOSLogoSize = 0x9C;
+    private const uint ExtendedRAMBase = 0x01F00000;
+    private const uint ExtendedRAMSize = 0x40000;
 
     internal static readonly byte[] Palettes = new byte[PaletteSize];
     internal static readonly byte[] OAM = new byte[OAMSize];
     internal static readonly byte[] BIOSLogo = new byte[BIOSLogoSize];
+    private static readonly byte[] ExtendedRAM = new byte[ExtendedRAMSize];
 
     private static readonly byte[] PoweredOffPalette = new byte[4];
     private static readonly byte[] UnmappedVRAM = new byte[4];
@@ -254,6 +257,7 @@ public static class Memory
     {
         var span = address switch
         {
+            _ when address - ExtendedRAMBase < ExtendedRAMSize => ExtendedRAM.AsSpan((int)(address - ExtendedRAMBase)),
             _ when IsInITCM(address, isWrite) => CP15.ITCM.AsSpan((int)(address & (CP15.ITCMSize - 1))),
             _ when IsInDTCM(address, isWrite) => CP15.DTCM.AsSpan((int)((address - CP15.DTCMBase) & (CP15.DTCMSize - 1))),
             _ when address >> 24 == 0x02 => MainMemory.Data.AsSpan((int)(address & MainMemory.Mask)),
@@ -269,6 +273,12 @@ public static class Memory
 
     private static ref byte Locate(uint address, bool isWrite, bool isCPU, int size, out long cycles)
     {
+        if (address - ExtendedRAMBase < ExtendedRAMSize)
+        {
+            cycles = MainMemoryLineFillCycles;
+            return ref ExtendedRAM[address - ExtendedRAMBase];
+        }
+
         if (isCPU && IsInITCM(address, isWrite))
         {
             cycles = TCMCycles;
