@@ -19,11 +19,16 @@ internal enum Mm3Action : int
     StepFrame = 9,
     ForceBrightClear = 10,
     ToggleFullscreen = 11,
+    ImportSave = 12,
+    ExportSave = 13,
+    CycleLayout = 14,
+    ToggleSwap = 15,
+    CycleFilter = 16,
 }
 
 internal static unsafe class UiBridge
 {
-    public const int ControlCount = 14;
+    public const int ControlCount = 15;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Mm3UiSettings
@@ -38,6 +43,12 @@ internal static unsafe class UiBridge
         public int Muted;
         public int SkipLauncher;
         public float UiScale;
+        public int PipCorner;
+        public int PipSize;
+        public int PipPreferOutside;
+        public int GraphicsFilter;
+        public int FastForwardSpeed;
+        public int PauseUnfocused;
         public fixed int KeyBindings[ControlCount];
         public fixed int PadBindings[ControlCount];
     }
@@ -64,6 +75,7 @@ internal static unsafe class UiBridge
         public int Paused;
         public int GameRunning;
         public int RomReady;
+        public int FastForwarding;
         public fixed byte RomLabel[260];
     }
 

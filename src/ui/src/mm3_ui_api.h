@@ -25,6 +25,11 @@ enum Mm3Action : int32_t {
     MM3_ACT_STEP_FRAME = 9,
     MM3_ACT_FORCE_BRIGHT_CLEAR = 10,
     MM3_ACT_TOGGLE_FULLSCREEN = 11,
+    MM3_ACT_IMPORT_SAVE = 12,
+    MM3_ACT_EXPORT_SAVE = 13,
+    MM3_ACT_CYCLE_LAYOUT = 14,
+    MM3_ACT_TOGGLE_SWAP = 15,
+    MM3_ACT_CYCLE_FILTER = 16,
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -42,20 +47,27 @@ enum Mm3ControlIndex : int32_t {
     MM3_CTRL_START = 11,
     MM3_CTRL_OPEN_MENU = 12,
     MM3_CTRL_FULLSCREEN = 13,
-    MM3_CTRL_COUNT = 14,
+    MM3_CTRL_FAST_FORWARD = 14,
+    MM3_CTRL_COUNT = 15,
 };
 
 struct Mm3UiSettings {
-    int32_t language;      // 0=zh-CN, 1=zh-TW, 2=en, 3=ja
-    int32_t screen_layout; // 0=Stacked, 1=TopOnly, 2=BottomOnly, 3=Auto, 4=Horizontal
-    int32_t swap_screens;  // 0/1
-    int32_t window_scale;  // 1..6
-    int32_t fullscreen;    // 0/1
-    int32_t margin_width;  // 0..64
-    int32_t volume;        // 0..100
-    int32_t muted;         // 0/1
-    int32_t skip_launcher; // 0/1
-    float ui_scale;        // 0.0f = auto display scale, else 0.5..2.0
+    int32_t language;           // 0=zh-CN, 1=zh-TW, 2=en, 3=ja
+    int32_t screen_layout;      // 0=Stacked, 1=TopOnly, 2=BottomOnly, 3=Auto, 4=Horizontal, 5=CornerOverlay
+    int32_t swap_screens;       // 0/1
+    int32_t window_scale;       // 1..6
+    int32_t fullscreen;         // 0/1
+    int32_t margin_width;       // 0..64
+    int32_t volume;             // 0..100
+    int32_t muted;              // 0/1
+    int32_t skip_launcher;      // 0/1
+    float ui_scale;             // 0.0f = auto display scale, else 0.5..2.0
+    int32_t pip_corner;         // 0=TopLeft, 1=TopRight, 2=BottomLeft, 3=BottomRight
+    int32_t pip_size;           // 0=Small(25%), 1=Medium(33%), 2=Large(42%)
+    int32_t pip_prefer_outside; // 0=Inside corner, 1=Prefer outer black bars
+    int32_t graphics_filter;    // 0=Auto, 1=Pixel(Nearest), 2=Smooth(Linear)
+    int32_t fast_forward_speed; // 0=2x, 1=4x, 2=Unlimited
+    int32_t pause_unfocused;    // 0/1
     int32_t key_bindings[MM3_CTRL_COUNT]; // SDL_Scancode
     int32_t pad_bindings[MM3_CTRL_COUNT]; // encoded pad button/axis
 };
@@ -80,6 +92,7 @@ struct Mm3DebugTelemetry {
     int32_t paused;
     int32_t game_running;
     int32_t rom_ready;
+    int32_t fast_forwarding;
     char rom_label[260];
 };
 

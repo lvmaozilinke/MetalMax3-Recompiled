@@ -32,11 +32,49 @@ void commit() {
 const char* layout_label(int layout) {
     switch (layout) {
     case 4: return i18n::pick("左右并排（横屏）", "左右並排（橫屏）", "Side-by-Side (Landscape)", "左右並び（横画面）");
+    case 5: return i18n::pick("画中画叠加 (角落小屏)", "畫中畫疊加 (角落小螢幕)", "Corner Overlay (PiP)", "ピクチャーインピクチャー");
     case 0: return i18n::pick("上下并排", "上下並排", "Stacked (Even)", "上下表示");
     case 1: return i18n::pick("仅上屏", "僅上螢幕", "Top Screen Only", "上画面のみ");
     case 2: return i18n::pick("仅下屏", "僅下螢幕", "Bottom Screen Only", "下画面のみ");
     case 3: return i18n::pick("自动主屏", "自動主螢幕", "Auto", "自動");
     default: return i18n::pick("左右并排（横屏）", "左右並排（橫屏）", "Side-by-Side (Landscape)", "左右並び（横画面）");
+    }
+}
+
+const char* pip_corner_label(int corner) {
+    switch (corner) {
+    case 0: return i18n::pick("左上角 (默认)", "左上角 (預設)", "Top-Left", "左上");
+    case 1: return i18n::pick("右上角", "右上角", "Top-Right", "右上");
+    case 2: return i18n::pick("左下角", "左下角", "Bottom-Left", "左下");
+    case 3: return i18n::pick("右下角", "右下角", "Bottom-Right", "右下");
+    default: return i18n::pick("左上角 (默认)", "左上角 (預設)", "Top-Left", "左上");
+    }
+}
+
+const char* pip_size_label(int size) {
+    switch (size) {
+    case 0: return i18n::pick("小 (25%)", "小 (25%)", "Small (25%)", "小 (25%)");
+    case 1: return i18n::pick("中 (33%)", "中 (33%)", "Medium (33%)", "中 (33%)");
+    case 2: return i18n::pick("大 (42%)", "大 (42%)", "Large (42%)", "大 (42%)");
+    default: return i18n::pick("中 (33%)", "中 (33%)", "Medium (33%)", "中 (33%)");
+    }
+}
+
+const char* filter_label(int filter) {
+    switch (filter) {
+    case 0: return i18n::pick("自动", "自動", "Auto", "自動");
+    case 1: return i18n::pick("像素点对点 (最近邻)", "像素點對點 (最近鄰)", "Pixel (Nearest)", "ドット絵 (ニアレスト)");
+    case 2: return i18n::pick("平滑过滤 (线性)", "平滑過濾 (線性)", "Smooth (Linear)", "スムース (リニア)");
+    default: return i18n::pick("自动", "自動", "Auto", "自動");
+    }
+}
+
+const char* ff_speed_label(int speed) {
+    switch (speed) {
+    case 0: return "2x";
+    case 1: return "4x";
+    case 2: return i18n::pick("不限速 (Max)", "不限速 (Max)", "Unlimited", "無制限");
+    default: return "2x";
     }
 }
 
@@ -68,11 +106,15 @@ SettingsWindow::SettingsWindow() {
 }
 
 void SettingsWindow::rebuild_for_language() {
+    const int prevTab = (mTabBar && mTabBar->active_tab_index() >= 0) ? mTabBar->active_tab_index() : 0;
     if (mTabBar) {
         mTabBar->clear_tabs();
     }
     clear_content();
     build_tabs();
+    if (mTabBar) {
+        mTabBar->set_active_tab(prevTab);
+    }
 }
 
 void SettingsWindow::build_tabs() {
@@ -89,17 +131,17 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     // Screen Layout
     {
         auto help = Rml::String(i18n::pick(
-            "选择双屏排列方式：左右横屏并排、上下并排、仅显示主屏幕或自动切换。",
-            "選擇雙螢幕排列方式：左右橫屏並排、上下並排、僅顯示主螢幕或自動切換。",
-            "Choose how the DS top and bottom screens are arranged (Landscape side-by-side by default).",
-            "上下2画面のレイアウトを選択します（初期設定は横並び）。"));
+            "选择双屏排列方式（快捷键 F2）：左右横屏、画中画角落叠加、上下并排、单屏或自动切换。",
+            "選擇雙螢幕排列方式（快捷鍵 F2）：左右橫屏、畫中畫角落疊加、上下並排、單螢幕或自動切換。",
+            "Choose how the DS top and bottom screens are arranged (F2 cycles modes).",
+            "上下2画面のレイアウトを選択します（F2で切替）。"));
 
         auto& btn = left.add_select_button({
             .key = i18n::pick("屏幕布局", "螢幕佈局", "Screen Layout", "画面レイアウト"),
             .getValue = [] { return Rml::String(layout_label(cfg().screen_layout)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
-            for (int mode : {4, 0, 1, 2, 3}) {
+            for (int mode : {4, 5, 0, 1, 2, 3}) {
                 auto& opt = pane.add_button({
                     .text = layout_label(mode),
                     .isSelected = [mode] { return cfg().screen_layout == mode; },
@@ -114,13 +156,105 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
         });
     }
 
+    // PiP Corner (Corner Overlay)
+    {
+        auto help = Rml::String(i18n::pick(
+            "当屏幕布局为“画中画叠加”时，设置下屏（或主副切换后的小屏）叠放在主屏幕的哪个角落（参考 Egg of Time 方案）。",
+            "當螢幕佈局為「畫中畫疊加」時，設定小螢幕疊放在主螢幕的哪個角落。",
+            "Corner where the secondary screen is overlaid in Corner Overlay (PiP) mode.",
+            "ピクチャーインピクチャー時の小画面の配置位置を設定します。"));
+
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("小屏叠加位置", "小螢幕疊加位置", "PiP Corner", "小画面位置"),
+            .getValue = [] { return Rml::String(pip_corner_label(cfg().pip_corner)); },
+        });
+        left.register_control(btn, right, [help](Pane& pane) {
+            for (int corner : {0, 1, 2, 3}) {
+                auto& opt = pane.add_button({
+                    .text = pip_corner_label(corner),
+                    .isSelected = [corner] { return cfg().pip_corner == corner; },
+                });
+                opt.on_pressed([corner] {
+                    play_sound(kSoundClick);
+                    cfg().pip_corner = corner;
+                    commit();
+                });
+            }
+            pane.add_text(help);
+        });
+    }
+
+    // PiP Size (Corner Overlay)
+    {
+        auto help = Rml::String(i18n::pick(
+            "调整画中画叠加小屏的尺寸比例（25% / 33% / 42%），点击小屏区域仍可直接触发下屏触摸。",
+            "調整畫中畫疊加小螢幕的尺寸比例（25% / 33% / 42%），點擊小螢幕區域仍可直接觸發下螢幕觸控。",
+            "Size ratio of the overlaid screen in Corner Overlay mode. Clicking inside it still maps to DS touch.",
+            "小画面のサイズ倍率を設定します。小画面クリックでタッチ操作も可能です。"));
+
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("小屏叠加大小", "小螢幕疊加大小", "PiP Size", "小画面サイズ"),
+            .getValue = [] { return Rml::String(pip_size_label(cfg().pip_size)); },
+        });
+        left.register_control(btn, right, [help](Pane& pane) {
+            for (int sz : {0, 1, 2}) {
+                auto& opt = pane.add_button({
+                    .text = pip_size_label(sz),
+                    .isSelected = [sz] { return cfg().pip_size == sz; },
+                });
+                opt.on_pressed([sz] {
+                    play_sound(kSoundClick);
+                    cfg().pip_size = sz;
+                    commit();
+                });
+            }
+            pane.add_text(help);
+        });
+    }
+
     bool_row(left, right,
-        i18n::pick("交换双屏位置", "交換雙螢幕位置", "Swap Screens", "上下画面入替"),
+        i18n::pick("小屏优先外置黑边", "小螢幕優先外置黑邊", "Place PiP in Sidebars", "小画面を黒帯へ外出し"),
+        [](auto& s) -> int32_t& { return s.pip_prefer_outside; },
+        i18n::pick("全屏或宽屏存在左右黑边且空间足够时，自动将画中画小屏放到外侧黑边中，避免遮挡上屏；空间不足时自动回退到角落叠加。",
+                   "全螢幕或寬螢幕存在左右黑邊且空間足夠時，自動將畫中畫小螢幕放到外側黑邊中，避免遮擋上螢幕。",
+                   "In Corner Overlay (PiP) mode, place the secondary screen in the outer black sidebars when wide enough instead of covering the main screen.",
+                   "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ小画面を自動配置し、メイン画面の重なりを防ぎます。"));
+
+    bool_row(left, right,
+        i18n::pick("交换双屏位置 (F3)", "交換雙螢幕位置 (F3)", "Swap Screens (F3)", "上下画面入替 (F3)"),
         [](auto& s) -> int32_t& { return s.swap_screens; },
-        i18n::pick("对调主屏幕与副屏幕的位置（左右并排时为左右对调）。",
-                   "對調主螢幕與副螢幕的位置（左右並排時為左右對調）。",
-                   "Swap top/left and bottom/right screen positions.",
-                   "上画面（左）と下画面（右）の表示位置を入れ替えます。"));
+        i18n::pick("对调主屏幕与副屏幕的位置（左右并排为左右对调，画中画为大小屏互换）。",
+                   "對調主螢幕與副螢幕的位置。",
+                   "Swap top and bottom screens across Horizontal, Stacked, Single, and PiP modes (shortcut F3).",
+                   "上画面と下画面の表示位置を入れ替えます (F3)。"));
+
+    // Graphics Filter
+    {
+        auto help = Rml::String(i18n::pick(
+            "选择图像缩放过滤方式（快捷键 F4）：自动、像素最近邻（锐利像素网格）或平滑线性过滤。",
+            "選擇圖像縮放過濾方式（快捷鍵 F4）：自動、像素最近鄰或平滑線性過濾。",
+            "Scaling filter for Vulkan presentation (shortcut F4): Auto, Pixel (Nearest), or Smooth (Linear).",
+            "画面のスケーリングフィルタを選択します (F4)。"));
+
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("画面过滤 (F4)", "畫面過濾 (F4)", "Graphics Filter (F4)", "画面フィルタ (F4)"),
+            .getValue = [] { return Rml::String(filter_label(cfg().graphics_filter)); },
+        });
+        left.register_control(btn, right, [help](Pane& pane) {
+            for (int flt : {0, 1, 2}) {
+                auto& opt = pane.add_button({
+                    .text = filter_label(flt),
+                    .isSelected = [flt] { return cfg().graphics_filter == flt; },
+                });
+                opt.on_pressed([flt] {
+                    play_sound(kSoundClick);
+                    cfg().graphics_filter = flt;
+                    commit();
+                });
+            }
+            pane.add_text(help);
+        });
+    }
 
     // Window Scale
     {
@@ -225,6 +359,14 @@ void SettingsWindow::build_audio_tab(Rml::Element* content) {
     }
 
     bool_row(left, right,
+        i18n::pick("小屏优先外置黑边", "小螢幕優先外置黑邊", "Place PiP in Sidebars", "小画面を黒帯へ外出し"),
+        [](auto& s) -> int32_t& { return s.pip_prefer_outside; },
+        i18n::pick("全屏或宽屏存在左右黑边且空间足够时，自动将画中画小屏放到外侧黑边中，避免遮挡上屏；空间不足时自动回退到角落叠加。",
+                   "全螢幕或寬螢幕存在左右黑邊且空間足夠時，自動將畫中畫小螢幕放到外側黑邊中，避免遮擋上螢幕。",
+                   "In Corner Overlay (PiP) mode, place the secondary screen in the outer black sidebars when wide enough instead of covering the main screen.",
+                   "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ小画面を自動配置し、メイン画面の重なりを防ぎます。"));
+
+    bool_row(left, right,
         i18n::pick("静音", "靜音", "Mute Audio", "ミュート"),
         [](auto& s) -> int32_t& { return s.muted; },
         i18n::pick("静音所有游戏声音输出。",
@@ -314,6 +456,50 @@ void SettingsWindow::build_general_tab(Rml::Element* content) {
             pane.add_text(help);
         });
     }
+
+    // Fast-Forward Speed
+    {
+        auto help = Rml::String(i18n::pick(
+            "设置按住加速键（默认 Tab，可在按键设置中更改）时的游戏运行倍率。",
+            "設定按住加速鍵（預設 Tab）時的遊戲運行倍率。",
+            "Target speed when holding the Fast-Forward key (default: Tab).",
+            "早送りキー（初期設定 Tab）押下時の動作速度を設定します。"));
+
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("快进倍率", "快進倍率", "Fast-Forward Speed", "早送り速度"),
+            .getValue = [] { return Rml::String(ff_speed_label(cfg().fast_forward_speed)); },
+        });
+        left.register_control(btn, right, [help](Pane& pane) {
+            for (int spd : {0, 1, 2}) {
+                auto& opt = pane.add_button({
+                    .text = ff_speed_label(spd),
+                    .isSelected = [spd] { return cfg().fast_forward_speed == spd; },
+                });
+                opt.on_pressed([spd] {
+                    play_sound(kSoundClick);
+                    cfg().fast_forward_speed = spd;
+                    commit();
+                });
+            }
+            pane.add_text(help);
+        });
+    }
+
+    bool_row(left, right,
+        i18n::pick("小屏优先外置黑边", "小螢幕優先外置黑邊", "Place PiP in Sidebars", "小画面を黒帯へ外出し"),
+        [](auto& s) -> int32_t& { return s.pip_prefer_outside; },
+        i18n::pick("全屏或宽屏存在左右黑边且空间足够时，自动将画中画小屏放到外侧黑边中，避免遮挡上屏；空间不足时自动回退到角落叠加。",
+                   "全螢幕或寬螢幕存在左右黑邊且空間足夠時，自動將畫中畫小螢幕放到外側黑邊中，避免遮擋上螢幕。",
+                   "In Corner Overlay (PiP) mode, place the secondary screen in the outer black sidebars when wide enough instead of covering the main screen.",
+                   "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ小画面を自動配置し、メイン画面の重なりを防ぎます。"));
+
+    bool_row(left, right,
+        i18n::pick("窗口失焦时暂停", "視窗失焦時暫停", "Pause When Unfocused", "非アクティブ時に一時停止"),
+        [](auto& s) -> int32_t& { return s.pause_unfocused; },
+        i18n::pick("切换到其他窗口时自动暂停游戏，切回窗口后自动恢复。",
+                   "切換到其他視窗時自動暫停遊戲，切回視窗後自動恢復。",
+                   "Automatically pause emulation while the window loses focus.",
+                   "ウィンドウが非アクティブになった時に一時停止します。"));
 
     bool_row(left, right,
         i18n::pick("跳过启动画面直进游戏", "跳過啟動畫面直進遊戲", "Skip Launcher", "ランチャーをスキップ"),

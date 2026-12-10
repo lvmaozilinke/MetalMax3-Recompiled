@@ -49,6 +49,11 @@ internal static unsafe class Program
     private static bool _hasAppliedFirstScale;
     private static nint _activeGamepad;
     private static bool _prevFullscreenKey;
+    private static bool _prevF2Key;
+    private static bool _prevF3Key;
+    private static bool _prevF4Key;
+    private static bool _windowFocused = true;
+    private static bool _fastForwarding;
 
     private static readonly ConcurrentQueue<(Mm3Action Action, int Arg, string? Path)> s_actionQueue = new();
 
@@ -69,6 +74,7 @@ internal static unsafe class Program
         bool hasSeconds = false;
         bool forceWindow = false;
         bool autoNewGame = false;
+        bool autoStart = false;
         string? captureDir = null;
         string? romOverride = null;
 
@@ -95,6 +101,10 @@ internal static unsafe class Program
             else if (args[i] == "--auto-newgame")
             {
                 autoNewGame = true;
+            }
+            else if (args[i] == "--autostart")
+            {
+                autoStart = true;
             }
         }
 
@@ -148,6 +158,11 @@ internal static unsafe class Program
             _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks());
 
             var nativeSettings = _settings.ToNative();
+            bool savedSkip = _settings.SkipLauncher;
+            if (autoStart)
+            {
+                nativeSettings.SkipLauncher = 1;
+            }
             if (!UiBridge.mm3_ui_init(_sdlWindow, &nativeSettings, &OnUiAction))
             {
                 Console.Error.WriteLine("UI: mm3_ui_init failed.");
@@ -157,7 +172,14 @@ internal static unsafe class Program
                 var synced = new UiBridge.Mm3UiSettings();
                 UiBridge.mm3_ui_get_settings(&synced);
                 _settings.FromNative(in synced);
+                if (autoStart)
+                {
+                    _settings.SkipLauncher = savedSkip;
+                    var restored = _settings.ToNative();
+                    UiBridge.mm3_ui_set_settings(&restored);
+                }
                 ApplyWindowSettings();
+                _renderer.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
                 var initTelemetry = BuildTelemetry(0.0f);
                 UiBridge.mm3_ui_update(&initTelemetry);
             }
@@ -176,7 +198,7 @@ internal static unsafe class Program
             {
                 margins.Width = _settings.MarginWidth;
                 ScreenSizing sizing = GetEffectiveSizing();
-                _renderer.Submit(frame, sizing, margins);
+                _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions());
             }
             long n = Interlocked.Increment(ref s_frames);
             if (autoNewGame && n >= 1060)
@@ -224,7 +246,7 @@ internal static unsafe class Program
                     $"vramNZ={s_lastVramNz} palNZ={s_lastPalNz} oamNZ={s_lastOamNz}");
             }
 
-            while ((_paused || (!headless && UiBridge.mm3_ui_is_menu_open() && false)) && _running)
+            while ((_paused || (_settings.PauseUnfocused && !_windowFocused)) && _running)
             {
                 if (Interlocked.Exchange(ref _stepRequests, 0) > 0)
                 {
@@ -261,13 +283,17 @@ internal static unsafe class Program
             return ok;
         }
 
-        if (headless || hasSeconds || autoNewGame || (_settings.SkipLauncher && romReady))
+        if (headless || hasSeconds || autoNewGame || autoStart || (_settings.SkipLauncher && romReady))
         {
             if (!StartEmulation())
             {
                 Console.Error.WriteLine("CLEAN HOST: Game.Start returned false");
                 CleanupAll();
                 return 1;
+            }
+            if (autoStart && !headless)
+            {
+                UiBridge.mm3_ui_show_toast("info", "存档", "已加载所选 .sav 存档并启动游戏。", 2500);
             }
         }
 
@@ -843,6 +869,7 @@ internal static unsafe class Program
             Paused = _paused ? 1 : 0,
             GameRunning = _emulationStarted ? 1 : 0,
             RomReady = Game.IsROMValid(GameId) ? 1 : 0,
+            FastForwarding = _fastForwarding ? 1 : 0,
         };
 
         string lbl = !string.IsNullOrEmpty(_activeRomPath)
@@ -936,6 +963,7 @@ internal static unsafe class Program
             return _settings.Layout switch
             {
                 ScreenLayoutMode.Horizontal => ScreenSizing.HorizontalSwapped,
+                ScreenLayoutMode.CornerOverlay => ScreenSizing.CornerOverlaySwapped,
                 ScreenLayoutMode.TopOnly => ScreenSizing.BottomOnly,
                 ScreenLayoutMode.BottomOnly => ScreenSizing.TopOnly,
                 ScreenLayoutMode.Auto3D => ScreenSizing.Auto,
@@ -945,12 +973,16 @@ internal static unsafe class Program
         return _settings.Layout switch
         {
             ScreenLayoutMode.Horizontal => ScreenSizing.Horizontal,
+            ScreenLayoutMode.CornerOverlay => ScreenSizing.CornerOverlay,
             ScreenLayoutMode.TopOnly => ScreenSizing.TopOnly,
             ScreenLayoutMode.BottomOnly => ScreenSizing.BottomOnly,
             ScreenLayoutMode.Auto3D => ScreenSizing.Auto,
             _ => ScreenSizing.Even,
         };
     }
+
+    private static ViewOptions GetViewOptions() =>
+        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside);
 
     private static void ApplyWindowSettings(bool forceResize = false)
     {
@@ -980,15 +1012,99 @@ internal static unsafe class Program
         s_actionQueue.Enqueue(((Mm3Action)action, arg, path));
     }
 
+    private sealed class DialogAlloc(byte* name, byte* pat, Sdl3Native.SDL_DialogFileFilter* filter)
+    {
+        public void Free()
+        {
+            NativeMemory.Free(name);
+            NativeMemory.Free(pat);
+            NativeMemory.Free(filter);
+        }
+    }
+
+    private static nint AllocFilter(ReadOnlySpan<byte> nameUtf8, ReadOnlySpan<byte> patUtf8, out Sdl3Native.SDL_DialogFileFilter* filterPtr)
+    {
+        byte* name = (byte*)NativeMemory.Alloc((nuint)(nameUtf8.Length + 1));
+        nameUtf8.CopyTo(new Span<byte>(name, nameUtf8.Length));
+        name[nameUtf8.Length] = 0;
+
+        byte* pat = (byte*)NativeMemory.Alloc((nuint)(patUtf8.Length + 1));
+        patUtf8.CopyTo(new Span<byte>(pat, patUtf8.Length));
+        pat[patUtf8.Length] = 0;
+
+        filterPtr = (Sdl3Native.SDL_DialogFileFilter*)NativeMemory.Alloc((nuint)sizeof(Sdl3Native.SDL_DialogFileFilter));
+        *filterPtr = new Sdl3Native.SDL_DialogFileFilter { Name = name, Pattern = pat };
+        return GCHandle.ToIntPtr(GCHandle.Alloc(new DialogAlloc(name, pat, filterPtr)));
+    }
+
+    private static void FreeFilter(nint userdata)
+    {
+        if (userdata == 0) return;
+        var h = GCHandle.FromIntPtr(userdata);
+        (h.Target as DialogAlloc)?.Free();
+        h.Free();
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnRomDialogCallback(nint userdata, byte** filelist, int filter)
     {
+        FreeFilter(userdata);
         if (filelist == null || filelist[0] == null) return;
         string? picked = Marshal.PtrToStringUTF8((nint)filelist[0]);
         if (!string.IsNullOrWhiteSpace(picked))
         {
             s_actionQueue.Enqueue((Mm3Action.SelectRom, 1, picked));
         }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnImportSaveDialogCallback(nint userdata, byte** filelist, int filter)
+    {
+        FreeFilter(userdata);
+        if (filelist == null || filelist[0] == null) return;
+        string? picked = Marshal.PtrToStringUTF8((nint)filelist[0]);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            s_actionQueue.Enqueue((Mm3Action.ImportSave, 1, picked));
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnExportSaveDialogCallback(nint userdata, byte** filelist, int filter)
+    {
+        FreeFilter(userdata);
+        if (filelist == null || filelist[0] == null) return;
+        string? picked = Marshal.PtrToStringUTF8((nint)filelist[0]);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            s_actionQueue.Enqueue((Mm3Action.ExportSave, 1, picked));
+        }
+    }
+
+    private static void RestartProcess(bool autoStart)
+    {
+        if (_emulationStarted)
+        {
+            _paused = false;
+            Game.Quit();
+        }
+        string? exe = Environment.ProcessPath;
+        if (!string.IsNullOrEmpty(exe))
+        {
+            var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+            if (autoStart) psi.ArgumentList.Add("--autostart");
+            Process.Start(psi);
+        }
+        _running = false;
+    }
+
+    private static void SyncAndApplyDisplay(bool resizeWindow)
+    {
+        var native = _settings.ToNative();
+        UiBridge.mm3_ui_set_settings(&native);
+        _settings.Save(_settingsPath);
+        ApplyWindowSettings(forceResize: resizeWindow);
+        _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
     }
 
     private static void ProcessActionQueue(Func<bool> startEmulation)
@@ -1019,7 +1135,62 @@ internal static unsafe class Program
                     Interlocked.Increment(ref _stepRequests);
                     break;
                 case Mm3Action.SaveBattery:
-                    Interlocked.Increment(ref _stepRequests);
+                {
+                    if (_emulationStarted && Game.FlushSave())
+                    {
+                        UiBridge.mm3_ui_show_toast("info", "存档", "已将内存 EEPROM 写入 data/saves/mm3.sav（自动保留 .bak 备份）。", 2400);
+                    }
+                    else
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "存档", "游戏未运行或当前无激活的电池存档缓冲（注意：需先在游戏内记忆中心存档，或通过调试工具导入 .sav）。", 3200);
+                    }
+                    break;
+                }
+                case Mm3Action.ImportSave:
+                    if (item.Arg == 1 && !string.IsNullOrWhiteSpace(item.Path))
+                    {
+                        if (Game.ImportSave(item.Path, GameId, out string info))
+                        {
+                            if (_emulationStarted)
+                            {
+                                RestartProcess(autoStart: true);
+                            }
+                            else
+                            {
+                                UiBridge.mm3_ui_show_toast("info", "导入存档", $"已导入 {Path.GetFileName(item.Path)} -> data/saves/mm3.sav", 2600);
+                            }
+                        }
+                        else
+                        {
+                            UiBridge.mm3_ui_show_toast("warning", "导入存档", $"导入失败: {info}", 3200);
+                        }
+                    }
+                    else
+                    {
+                        nint ud = AllocFilter("NDS Save (.sav)"u8, "sav"u8, out var filter);
+                        string savesDir = Path.Combine(_dataFolder, "saves");
+                        Directory.CreateDirectory(savesDir);
+                        Sdl3Native.SDL_ShowOpenFileDialog(&OnImportSaveDialogCallback, ud, _sdlWindow, filter, 1, savesDir, false);
+                    }
+                    break;
+                case Mm3Action.ExportSave:
+                    if (item.Arg == 1 && !string.IsNullOrWhiteSpace(item.Path))
+                    {
+                        if (Game.ExportSave(item.Path, GameId, out string info))
+                        {
+                            UiBridge.mm3_ui_show_toast("info", "导出存档", $"已备份至: {Path.GetFileName(info)}", 2600);
+                        }
+                        else
+                        {
+                            UiBridge.mm3_ui_show_toast("warning", "导出存档", info, 3200);
+                        }
+                    }
+                    else
+                    {
+                        nint ud = AllocFilter("NDS Save (.sav)"u8, "sav"u8, out var filter);
+                        string defPath = Path.Combine(_dataFolder, "saves", "mm3_backup.sav");
+                        Sdl3Native.SDL_ShowSaveFileDialog(&OnExportSaveDialogCallback, ud, _sdlWindow, filter, 1, defPath);
+                    }
                     break;
                 case Mm3Action.ForceBrightClear:
                     if (_emulationStarted)
@@ -1038,17 +1209,55 @@ internal static unsafe class Program
                     _settings.FromNative(in native);
                     _settings.Save(_settingsPath);
                     ApplyWindowSettings(forceResize: oldScale != _settings.Scale || oldLayout != _settings.Layout || oldMargin != _settings.MarginWidth);
+                    _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
                     break;
                 }
                 case Mm3Action.ToggleFullscreen:
                     _settings.Fullscreen = !_settings.Fullscreen;
-                    {
-                        var native = _settings.ToNative();
-                        UiBridge.mm3_ui_set_settings(&native);
-                    }
-                    _settings.Save(_settingsPath);
-                    ApplyWindowSettings();
+                    SyncAndApplyDisplay(resizeWindow: false);
                     break;
+                case Mm3Action.CycleLayout:
+                {
+                    _settings.Layout = _settings.Layout switch
+                    {
+                        ScreenLayoutMode.Horizontal => ScreenLayoutMode.CornerOverlay,
+                        ScreenLayoutMode.CornerOverlay => ScreenLayoutMode.Stacked,
+                        ScreenLayoutMode.Stacked => ScreenLayoutMode.TopOnly,
+                        ScreenLayoutMode.TopOnly => ScreenLayoutMode.BottomOnly,
+                        ScreenLayoutMode.BottomOnly => ScreenLayoutMode.Auto3D,
+                        _ => ScreenLayoutMode.Horizontal,
+                    };
+                    SyncAndApplyDisplay(resizeWindow: true);
+                    string lbl = _settings.Layout switch
+                    {
+                        ScreenLayoutMode.Horizontal => "左右并排（横屏）",
+                        ScreenLayoutMode.CornerOverlay => "画中画叠加（角落小屏）",
+                        ScreenLayoutMode.Stacked => "上下并排",
+                        ScreenLayoutMode.TopOnly => "仅上屏",
+                        ScreenLayoutMode.BottomOnly => "仅下屏",
+                        _ => "自动主屏",
+                    };
+                    UiBridge.mm3_ui_show_toast("info", "屏幕布局", lbl, 1400);
+                    break;
+                }
+                case Mm3Action.ToggleSwap:
+                    _settings.SwapScreens = !_settings.SwapScreens;
+                    SyncAndApplyDisplay(resizeWindow: false);
+                    UiBridge.mm3_ui_show_toast("info", "双屏位置", _settings.SwapScreens ? "已交换主副屏" : "默认主副屏顺序", 1400);
+                    break;
+                case Mm3Action.CycleFilter:
+                {
+                    _settings.Filter = (GraphicsFilter)(((int)_settings.Filter + 1) % 3);
+                    SyncAndApplyDisplay(resizeWindow: false);
+                    string flt = _settings.Filter switch
+                    {
+                        GraphicsFilter.Pixel => "像素点对点 (Nearest)",
+                        GraphicsFilter.Smooth => "平滑过滤 (Linear)",
+                        _ => "自动",
+                    };
+                    UiBridge.mm3_ui_show_toast("info", "画面过滤", flt, 1400);
+                    break;
+                }
                 case Mm3Action.SelectRom:
                     if (item.Arg == 1 && !string.IsNullOrWhiteSpace(item.Path))
                     {
@@ -1067,31 +1276,13 @@ internal static unsafe class Program
                     }
                     else
                     {
-                        byte[] nameBytes = "NDS ROM (.nds)\0"u8.ToArray();
-                        byte[] patBytes = "nds\0"u8.ToArray();
-                        fixed (byte* pName = nameBytes)
-                        fixed (byte* pPat = patBytes)
-                        {
-                            var filter = new Sdl3Native.SDL_DialogFileFilter { Name = pName, Pattern = pPat };
-                            Sdl3Native.SDL_ShowOpenFileDialog(&OnRomDialogCallback, 0, _sdlWindow, &filter, 1, null, false);
-                        }
+                        nint ud = AllocFilter("NDS ROM (.nds)"u8, "nds"u8, out var filter);
+                        Sdl3Native.SDL_ShowOpenFileDialog(&OnRomDialogCallback, ud, _sdlWindow, filter, 1, null, false);
                     }
                     break;
                 case Mm3Action.ResetGame:
-                {
-                    if (_emulationStarted)
-                    {
-                        _paused = false;
-                        Game.Quit();
-                    }
-                    string? exe = Environment.ProcessPath;
-                    if (!string.IsNullOrEmpty(exe))
-                    {
-                        Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false });
-                    }
-                    _running = false;
+                    RestartProcess(autoStart: false);
                     break;
-                }
                 case Mm3Action.Quit:
                     _running = false;
                     break;
@@ -1111,6 +1302,14 @@ internal static unsafe class Program
                 {
                     _running = false;
                     return;
+                }
+                if (type == Sdl3Native.SDL_EVENT_WINDOW_FOCUS_LOST)
+                {
+                    _windowFocused = false;
+                }
+                else if (type == Sdl3Native.SDL_EVENT_WINDOW_FOCUS_GAINED)
+                {
+                    _windowFocused = true;
                 }
 
                 if (UiBridge.mm3_ui_handle_event(ev))
@@ -1166,11 +1365,38 @@ internal static unsafe class Program
         }
         _prevFullscreenKey = fsDown;
 
-        if (!_emulationStarted || UiBridge.mm3_ui_is_menu_open())
+        bool menuOpen = UiBridge.mm3_ui_is_menu_open();
+        bool f2Down = Sdl3Native.SDL_SCANCODE_F2 < numKeys && keys[Sdl3Native.SDL_SCANCODE_F2] != 0;
+        if (f2Down && !_prevF2Key && !menuOpen)
         {
+            s_actionQueue.Enqueue((Mm3Action.CycleLayout, 0, null));
+        }
+        _prevF2Key = f2Down;
+
+        bool f3Down = Sdl3Native.SDL_SCANCODE_F3 < numKeys && keys[Sdl3Native.SDL_SCANCODE_F3] != 0;
+        if (f3Down && !_prevF3Key && !menuOpen)
+        {
+            s_actionQueue.Enqueue((Mm3Action.ToggleSwap, 0, null));
+        }
+        _prevF3Key = f3Down;
+
+        bool f4Down = Sdl3Native.SDL_SCANCODE_F4 < numKeys && keys[Sdl3Native.SDL_SCANCODE_F4] != 0;
+        if (f4Down && !_prevF4Key && !menuOpen)
+        {
+            s_actionQueue.Enqueue((Mm3Action.CycleFilter, 0, null));
+        }
+        _prevF4Key = f4Down;
+
+        if (!_emulationStarted || menuOpen)
+        {
+            _fastForwarding = false;
+            Video.SetSpeedMultiplier(1.0f);
             Keypad.Pressed = Buttons.None;
             return;
         }
+
+        int ffScancode = _settings.KeyScancodes[(int)ControlSlot.FastForward];
+        bool ffActive = ffScancode > 0 && ffScancode < numKeys && keys[ffScancode] != 0;
 
         Buttons state = Buttons.None;
         for (int i = 0; i < 12; i++)
@@ -1228,8 +1454,30 @@ internal static unsafe class Program
             if (lx > 16384) state |= Buttons.Right;
             if (ly < -16384) state |= Buttons.Up;
             if (ly > 16384) state |= Buttons.Down;
+
+            int ffPad = _settings.PadBindings[(int)ControlSlot.FastForward];
+            if (ffPad != 0)
+            {
+                int kind = (ffPad >> 16) & 0xFF;
+                bool pos = ((ffPad >> 8) & 0xFF) != 0;
+                int idx = ffPad & 0xFF;
+                if (kind == 1 && Sdl3Native.SDL_GetGamepadButton(_activeGamepad, idx))
+                {
+                    ffActive = true;
+                }
+                else if (kind == 2)
+                {
+                    short val = Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, idx);
+                    if ((pos && val >= 16384) || (!pos && val <= -16384))
+                    {
+                        ffActive = true;
+                    }
+                }
+            }
         }
 
+        _fastForwarding = ffActive;
+        Video.SetSpeedMultiplier(_fastForwarding ? _settings.GetFastForwardMultiplier() : 1.0f);
         Keypad.Pressed = state;
     }
 
