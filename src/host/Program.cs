@@ -21,7 +21,8 @@ internal static unsafe class Program
 
     private static long s_frames;
     private static bool s_inBattle;
-    private static bool IsInBattle() => Volatile.Read(ref s_inBattle);
+    private static bool s_suppressBattleHud;
+    private static bool IsInBattle() => Volatile.Read(ref s_inBattle) && !Volatile.Read(ref s_suppressBattleHud);
 
     private static long s_prevFrameTs;
     private static double s_lastFrameMs;
@@ -838,6 +839,14 @@ internal static unsafe class Program
                 }
             }
             origCameraPersp(ctx);
+        };
+
+        var origDropShelfUi = RecompiledFuncs.ARM9.Funcs.Original.FUN_020856F8;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020856F8 = ctx =>
+        {
+            Volatile.Write(ref s_suppressBattleHud, true);
+            try { origDropShelfUi(ctx); }
+            finally { Volatile.Write(ref s_suppressBattleHud, false); }
         };
     }
 
