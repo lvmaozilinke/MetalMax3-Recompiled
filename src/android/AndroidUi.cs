@@ -46,8 +46,12 @@ internal static unsafe class AndroidUi
         UiBridge.mm3_ui_shutdown();
     }
 
-    public static void SetViewport(int widthPx, int heightPx, float scale) =>
+    public static void SetViewport(int widthPx, int heightPx, float scale)
+    {
         UiBridgeAndroid.mm3_ui_android_set_viewport(widthPx, heightPx, scale, 0, 0, 0, 0);
+        AndroidLog.Info($"UI viewport: {widthPx}x{heightPx}px scale={scale:F2} " +
+                        $"logical={(scale > 0 ? widthPx / scale : 0):F0}x{(scale > 0 ? heightPx / scale : 0):F0} dip");
+    }
 
     /// <summary>Returns true when the UI consumed the pointer, in which case the game must not see it.</summary>
     public static bool Pointer(int phase, float x, float y)

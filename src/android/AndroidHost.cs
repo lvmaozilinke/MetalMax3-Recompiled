@@ -48,8 +48,22 @@ internal static unsafe class AndroidHost
 
     public static bool IsPaused => _paused;
 
-    private static float ResourcesDisplayDensity() =>
-        _context?.Resources?.DisplayMetrics?.Density ?? 1.0f;
+    /// <summary>
+    /// DIP ratio for the native UI. Android's raw display density is physical (2.25 on the tablet, up to 4.0 on a
+    /// dense phone) and would leave the UI only ~790x360 DIP on a 3168-wide phone - the desktop layouts are built
+    /// for roughly 1280x720 DIP and get squeezed. Cap the ratio so the logical viewport never drops below that.
+    /// </summary>
+    private static float UiDensity()
+    {
+        float density = _context?.Resources?.DisplayMetrics?.Density ?? 1.0f;
+        if (_width <= 0 || _height <= 0)
+        {
+            return density;
+        }
+
+        float cap = Math.Min(_width / 1280.0f, _height / 720.0f);
+        return Math.Max(1.0f, Math.Min(density, cap));
+    }
 
     // --- callbacks the native RmlUi layer uses (see AndroidUi.OnAction) -------------------------------------------
 
@@ -519,7 +533,7 @@ internal static unsafe class AndroidHost
             _renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
             _surfaceReady = true;
 
-            float density = ResourcesDisplayDensity();
+            float density = UiDensity();
             AndroidUi.SetViewport(_width, _height, density);
             AndroidUi.Initialize();
             StartPresentLoop();
@@ -535,7 +549,7 @@ internal static unsafe class AndroidHost
     {
         if (width > 0) _width = width;
         if (height > 0) _height = height;
-        AndroidUi.SetViewport(_width, _height, ResourcesDisplayDensity());
+        AndroidUi.SetViewport(_width, _height, UiDensity());
     }
 
     /// <summary>Called before the surface goes away. Parks the game thread, then tears the renderer down.</summary>
