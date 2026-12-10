@@ -248,7 +248,8 @@ internal static unsafe class Program
                 }
             }
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
-            bool ok = Game.Start(GameId, Model.DS, userSettings, msg =>
+            Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
+            bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
                 Console.Error.WriteLine("GAME ERROR: " + msg);
                 errorSignal.Set();

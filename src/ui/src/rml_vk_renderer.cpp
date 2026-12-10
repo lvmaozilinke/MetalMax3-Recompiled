@@ -519,6 +519,9 @@ bool RmlVkRenderer::BeginFrame(VkCommandBuffer cmd, VkImage targetImage, VkImage
     mHeight = height;
     mUboOffset = 0;
     mScissorEnabled = false;
+    mLayerStack.clear();
+    mLayerStack.push_back(0);
+    mNextLayer = 1;
 
     Rml::Matrix4f ortho = Rml::Matrix4f::ProjectOrtho(0.0f, float(width), float(height), 0.0f, -10000.0f, 10000.0f);
     Rml::Matrix4f corr;
@@ -602,6 +605,9 @@ Rml::CompiledGeometryHandle RmlVkRenderer::CompileGeometry(Rml::Span<const Rml::
 
 void RmlVkRenderer::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation, Rml::TextureHandle texture) {
     if (!mInRenderPass || !mCmd || !handle) {
+        return;
+    }
+    if (!mLayerStack.empty() && mLayerStack.back() != 0) {
         return;
     }
     if (mUboOffset + mUboStride > mUboCapacity) {
@@ -847,6 +853,32 @@ void RmlVkRenderer::SetScissorRegion(Rml::Rectanglei region) {
 
 void RmlVkRenderer::SetTransform(const Rml::Matrix4f* transform) {
     mTransform = transform ? (mProjection * (*transform)) : mProjection;
+}
+
+void RmlVkRenderer::EnableClipMask(bool) {}
+
+void RmlVkRenderer::RenderToClipMask(Rml::ClipMaskOperation, Rml::CompiledGeometryHandle, Rml::Vector2f) {}
+
+Rml::LayerHandle RmlVkRenderer::PushLayer() {
+    const Rml::LayerHandle h = mNextLayer++;
+    mLayerStack.push_back(h);
+    return h;
+}
+
+void RmlVkRenderer::PopLayer() {
+    if (mLayerStack.size() > 1) {
+        mLayerStack.pop_back();
+    }
+}
+
+void RmlVkRenderer::CompositeLayers(Rml::LayerHandle, Rml::LayerHandle, Rml::BlendMode, Rml::Span<const Rml::CompiledFilterHandle>) {}
+
+Rml::TextureHandle RmlVkRenderer::SaveLayerAsTexture() {
+    return 0;
+}
+
+Rml::CompiledFilterHandle RmlVkRenderer::SaveLayerAsMaskImage() {
+    return 0;
 }
 
 }  // namespace ui

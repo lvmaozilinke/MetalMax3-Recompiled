@@ -2,11 +2,12 @@ button,
 select-button {
     color: var(--button-color);
     background-color: var(--button-background);
-    opacity: 0.9;
+    opacity: 0.95;
     padding: var(--space-sm) var(--space-lg);
-    border-radius: var(--radius-window);
-    box-shadow: rgba(var(--color-border-rgb), 25%) 0 0 0 1dp;
-    transition: background-color 0.1s linear-in-out, opacity 0.1s linear-in-out;
+    border-radius: var(--radius-panel);
+    border-width: 2dp;
+    border-color: rgba(var(--color-border-rgb), 35%);
+    transition: background-color 0.1s linear-in-out, border-color 0.1s linear-in-out, opacity 0.1s linear-in-out;
 }
 
 button {
@@ -19,7 +20,8 @@ button:not(:disabled):focus-visible,
 select-button:not(:disabled):hover,
 select-button:not(:disabled):focus-visible {
     background-color: var(--button-background-hover);
-    box-shadow: var(--color-accent) 0 0 0 2dp;
+    border-width: 2dp;
+    border-color: var(--color-accent);
 }
 
 button:not(:disabled):selected,
@@ -32,7 +34,8 @@ button:not(:disabled):active,
 select-button:not(:disabled):active {
     opacity: 1;
     background-color: var(--button-background-active);
-    box-shadow: var(--color-accent) 0 0 0 2dp;
+    border-width: 2dp;
+    border-color: var(--color-accent);
 }
 
 button:disabled,
@@ -187,7 +190,8 @@ button.primary {
     --button-background-hover: rgba(var(--color-interactive-rgb), 42%);
     --button-background-selected: rgba(var(--color-interactive-rgb), 42%);
     --button-background-active: rgba(var(--color-interactive-rgb), 65%);
-    box-shadow: rgba(var(--color-accent-rgb), 65%) 0 0 0 1dp;
+    border-width: 1dp;
+    border-color: rgba(var(--color-accent-rgb), 65%);
 }
 
 button.overlay {
@@ -195,11 +199,13 @@ button.overlay {
     --button-background-hover: rgba(var(--color-control-rgb), 90%);
     --button-background-selected: rgba(var(--color-control-rgb), 90%);
     --button-background-active: rgba(var(--color-surface-rgb), 90%);
-    box-shadow: rgba(var(--color-border-rgb), 60%) 0 0 0 1dp;
+    border-width: 1dp;
+    border-color: rgba(var(--color-border-rgb), 60%);
 }
 
 button.danger {
-    box-shadow: rgba(var(--color-error-rgb), 55%) 0 0 0 1dp;
+    border-width: 1dp;
+    border-color: rgba(var(--color-error-rgb), 55%);
 }
 
 button.icon-button {

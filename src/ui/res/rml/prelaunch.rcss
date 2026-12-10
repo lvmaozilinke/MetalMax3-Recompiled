@@ -127,6 +127,8 @@ menu-list {
     height: 54dp;
     padding: var(--space-sm) var(--space-lg);
     border-radius: var(--radius-panel);
+    border-width: 0dp;
+    background-color: rgba(10, 14, 18, 52%);
     text-align: left;
     text-transform: uppercase;
     font-family: var(--font-family-heading);
@@ -150,6 +152,8 @@ menu-list {
 #menu-list button:not(:disabled):hover,
 #menu-list button:not(:disabled):focus-visible {
     color: var(--color-black);
+    background-color: transparent;
+    border-width: 0dp;
     decorator: var(--menu-button-decorator-hover);
 }
 
