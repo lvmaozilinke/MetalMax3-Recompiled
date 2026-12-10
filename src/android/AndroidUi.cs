@@ -55,13 +55,26 @@ internal static unsafe class AndroidUi
 
     public static bool Key(int scancode, bool down) => Ready && UiBridgeAndroid.mm3_ui_android_key(scancode, down);
 
-    /// <summary>Toggles the in-game menu bar (RmlUi listens for F1).</summary>
+    /// <summary>
+    /// Opens the in-game menu bar. The F1 hotkey path inside ui::handle_event only fires when no document is
+    /// visible, and the always-present Overlay counts as visible, so the explicit API is used instead.
+    /// </summary>
     public static void ToggleMenu()
     {
-        const int ScancodeF1 = 58;
-        Key(ScancodeF1, true);
-        Key(ScancodeF1, false);
-        AndroidLog.Info($"UI: menu toggled, open={UiBridge.mm3_ui_is_menu_open()}");
+        if (!Ready)
+        {
+            return;
+        }
+
+        UiBridge.mm3_ui_open_menu_bar();
+        AndroidLog.Info($"UI: menu bar requested, open={UiBridge.mm3_ui_is_menu_open()}");
+    }
+
+    /// <summary>Sends the F1 hotkey, used for the UI's own hotkey handling (e.g. closing the menu).</summary>
+    public static void SendHotkey(int scancode)
+    {
+        Key(scancode, true);
+        Key(scancode, false);
     }
 
     public static bool IsMenuOpen => Ready && UiBridge.mm3_ui_is_menu_open();

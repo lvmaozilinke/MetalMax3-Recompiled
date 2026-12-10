@@ -92,6 +92,10 @@ file(GLOB MM3_UI_SOURCES CONFIGURE_DEPENDS
   ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
 )
 
+# Android-only: provides the SDL3 surface shim used when the UI is built for Android. On desktop SDL3 is the real
+# library, so compiling it would duplicate every SDL symbol.
+list(REMOVE_ITEM MM3_UI_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/sdl_compat_android.cpp)
+
 add_library(mm3_ui SHARED
   ${MM3_UI_SOURCES}
   ${MM3_UI_ASSETS_CPP}
