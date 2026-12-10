@@ -42,6 +42,13 @@ public:
     void EnableScissorRegion(bool enable) override;
     void SetScissorRegion(Rml::Rectanglei region) override;
     void SetTransform(const Rml::Matrix4f* transform) override;
+    void EnableClipMask(bool enable) override;
+    void RenderToClipMask(Rml::ClipMaskOperation operation, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation) override;
+    Rml::LayerHandle PushLayer() override;
+    void PopLayer() override;
+    void CompositeLayers(Rml::LayerHandle source, Rml::LayerHandle destination, Rml::BlendMode blend_mode, Rml::Span<const Rml::CompiledFilterHandle> filters) override;
+    Rml::TextureHandle SaveLayerAsTexture() override;
+    Rml::CompiledFilterHandle SaveLayerAsMaskImage() override;
 
 private:
     struct VertexPushUBO {
@@ -128,6 +135,8 @@ private:
     uint32_t mHeight = 0;
     Rml::Matrix4f mProjection = Rml::Matrix4f::Identity();
     Rml::Matrix4f mTransform = Rml::Matrix4f::Identity();
+    std::vector<Rml::LayerHandle> mLayerStack;
+    Rml::LayerHandle mNextLayer = 1;
     bool mScissorEnabled = false;
     bool mInRenderPass = false;
     bool mInitialized = false;
