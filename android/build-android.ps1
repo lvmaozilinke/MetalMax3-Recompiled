@@ -29,11 +29,25 @@
 .PARAMETER Install
     After building, install the APK on the connected device with adb.
 
+.PARAMETER EmbedRom
+    LOCAL TEST ONLY. Copies your ROM into the APK so the app needs no manual import.
+    The resulting APK contains copyrighted game data: keep it on your own device, never distribute it.
+    Nothing is committed (src/android/Assets is gitignored) and the staging copies are deleted afterwards.
+
+.PARAMETER EmbedFirmware
+    LOCAL TEST ONLY. Bundles the DS firmware dump so the game runs in Model.DS instead of the synthesised DSLite.
+
+.PARAMETER EmbedSave
+    LOCAL TEST ONLY. Bundles an existing .sav so you can continue from your desktop progress.
+
+.PARAMETER KeepEmbedded
+    Keep src/android/Assets staged after the build (faster repeated local builds; still gitignored).
+
 .EXAMPLE
     .\android\build-android.ps1 -RomPath 'D:\roms\mm3.nds'
 
 .EXAMPLE
-    .\android\build-android.ps1 -Abi x86_64 -Install
+    .\android\build-android.ps1 -EmbedRom -EmbedFirmware -EmbedSave -Configuration Release
 #>
 param(
     [string]$RomPath = "",
@@ -43,11 +57,19 @@ param(
     [string]$Configuration = "Debug",
     [switch]$SkipRecompile,
     [switch]$SkipNative,
-    [switch]$Install
+    [switch]$Install,
+    [switch]$EmbedRom,
+    [switch]$EmbedFirmware,
+    [switch]$EmbedSave,
+    [string]$FirmwarePath = "",
+    [string]$SavePath = "",
+    [switch]$KeepEmbedded,
+    [switch]$Clean
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
+$assetsDir = Join-Path $repo 'src\android\Assets'
 Push-Location $repo
 try {
     # ---------------------------------------------------------------- 0. toolchain checks
@@ -67,12 +89,15 @@ try {
 
     # JAVA_HOME is frequently stale (pointing at a moved Android Studio). Prefer the Microsoft OpenJDK that
     # ships with the .NET Android workload, then fall back to whatever is configured.
+    # Force an array: a single match would otherwise be a string and $jdkCandidates[0] would be 'C'.
     $jdkCandidates = @(
-        (Get-ChildItem 'C:\Program Files\Microsoft\jdk-*' -Directory -ErrorAction SilentlyContinue |
-            Sort-Object Name -Descending | Select-Object -First 1).FullName,
-        (Get-ChildItem 'C:\Program Files\Android\jdk\*' -Directory -ErrorAction SilentlyContinue |
-            Sort-Object Name -Descending | Select-Object -First 1).FullName
-    ) | Where-Object { $_ -and (Test-Path (Join-Path $_ 'bin\java.exe')) }
+        @(
+            (Get-ChildItem 'C:\Program Files\Microsoft\jdk-*' -Directory -ErrorAction SilentlyContinue |
+                Sort-Object Name -Descending | Select-Object -First 1).FullName
+            (Get-ChildItem 'C:\Program Files\Android\jdk\*' -Directory -ErrorAction SilentlyContinue |
+                Sort-Object Name -Descending | Select-Object -First 1).FullName
+        ) | Where-Object { $_ -and (Test-Path (Join-Path $_ 'bin\java.exe')) }
+    )
 
     if ($jdkCandidates.Count -gt 0) {
         $env:JAVA_HOME = $jdkCandidates[0]
@@ -138,9 +163,57 @@ try {
     }
     Write-Host "      libmm3_ui.so -> $nativeSo"
 
+    # ---------------------------------------------------------------- 2.5 optional local-only bundled content
+    if ($EmbedRom -or $EmbedFirmware -or $EmbedSave) {
+        Write-Host "[2.5/3] Staging bundled content (LOCAL TEST ONLY) ..."
+
+        if (Test-Path $assetsDir) { Remove-Item $assetsDir -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path (Join-Path $assetsDir 'rom'), (Join-Path $assetsDir 'saves') | Out-Null
+
+        if ($EmbedRom) {
+            $srcRom = if (-not [string]::IsNullOrWhiteSpace($RomPath)) { $RomPath }
+                      else { Join-Path $repo 'dist\data\mm3.nds' }
+            if (-not (Test-Path $srcRom)) { throw "-EmbedRom: ROM not found at '$srcRom'. Pass -RomPath." }
+            Copy-Item $srcRom (Join-Path $assetsDir 'rom\mm3.nds') -Force
+            $hash = (Get-FileHash (Join-Path $assetsDir 'rom\mm3.nds') -Algorithm SHA1).Hash
+            Write-Host "      ROM      -> $hash"
+            if ($hash -ne 'BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0') {
+                Write-Warning "This ROM does not match the build's expected SHA-1; the app will refuse to import it."
+            }
+        }
+
+        if ($EmbedFirmware) {
+            $srcFw = if (-not [string]::IsNullOrWhiteSpace($FirmwarePath)) { $FirmwarePath }
+                     else {
+                         $candidate = Get-ChildItem (Join-Path $repo 'dist\data\saves') -Filter '*.firmware' -ErrorAction SilentlyContinue |
+                             Select-Object -First 1
+                         if ($candidate) { $candidate.FullName }
+                     }
+            if (-not $srcFw -or -not (Test-Path $srcFw)) {
+                throw "-EmbedFirmware: no firmware dump found. Pass -FirmwarePath <path to a .firmware>."
+            }
+            Copy-Item $srcFw (Join-Path $assetsDir 'saves\mm3.DS.firmware') -Force
+            Write-Host "      Firmware -> $srcFw"
+        }
+
+        if ($EmbedSave) {
+            $srcSave = if (-not [string]::IsNullOrWhiteSpace($SavePath)) { $SavePath }
+                       else { Join-Path $repo 'dist\data\saves\mm3.sav' }
+            if (-not (Test-Path $srcSave)) { throw "-EmbedSave: no save found at '$srcSave'. Pass -SavePath." }
+            Copy-Item $srcSave (Join-Path $assetsDir 'saves\mm3.sav') -Force
+            Write-Host "      Save     -> $srcSave"
+        }
+
+        Write-Warning "This APK embeds copyrighted game data from your own dump. Keep it on your own device; do not distribute it."
+    }
+
     # ---------------------------------------------------------------- 3. APK
     Write-Host "[3/3] Building the Android APK ($Configuration) ..."
     $proj = Join-Path $repo 'src\android\mm3.android.csproj'
+    if ($Clean) {
+        & dotnet clean $proj -c $Configuration | Out-Null
+        Remove-Item (Join-Path $repo "src\android\obj\$Configuration") -Recurse -Force -ErrorAction SilentlyContinue
+    }
     & dotnet build $proj -c $Configuration
     if ($LASTEXITCODE -ne 0) { throw "Android build failed." }
 
@@ -166,5 +239,9 @@ try {
     }
 }
 finally {
+    # Never leave staged ROM/firmware/save copies lying around, unless explicitly asked to keep them.
+    if (-not $KeepEmbedded -and (Test-Path $assetsDir)) {
+        Remove-Item $assetsDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Pop-Location
 }

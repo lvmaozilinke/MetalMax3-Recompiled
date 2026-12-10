@@ -20,6 +20,9 @@ saves/
 # Android NDK 交叉编译产物（libmm3_ui.so 等，由 android/build-android.ps1 生成）
 android/native/build-*/
 
+# Android 本地测试包内嵌内容（ROM/固件/存档，仅本机测试用，绝对不入库）
+src/android/Assets/
+
 # === 构建产物 ===
 bin/
 obj/

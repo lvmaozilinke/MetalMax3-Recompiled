@@ -43,7 +43,6 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         AndroidHost.Initialize(this);
 
         var root = new FrameLayout(this);
-
         _gameSurface = new GameSurfaceView(this);
         _gameSurface.Holder?.AddCallback(this);
         root.AddView(_gameSurface, new FrameLayout.LayoutParams(
@@ -71,6 +70,31 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
         SetContentView(root);
         RefreshStatus();
+        PrepareEmbeddedContent();
+    }
+
+    /// <summary>
+    /// Installs bundled content off the UI thread. A local test package can carry the player's own ROM/firmware/save
+    /// (see android/build-android.ps1 -EmbedRom); a normal build carries none and this is a no-op.
+    /// </summary>
+    private void PrepareEmbeddedContent()
+    {
+        var thread = new Thread(() =>
+        {
+            AndroidHost.InstallEmbeddedContent(this, message => RunOnUiThread(() =>
+            {
+                if (_status is not null)
+                {
+                    _status.Text = message;
+                }
+            }));
+            RunOnUiThread(RefreshStatus);
+        })
+        {
+            IsBackground = true,
+            Name = "mm3-bundle",
+        };
+        thread.Start();
     }
 
     private LinearLayout BuildToolbar()

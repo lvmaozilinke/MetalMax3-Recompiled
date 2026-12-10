@@ -99,6 +99,26 @@ tar xzf .deps/ft.tar.gz -C .deps && mv .deps/freetype-VER-2-14-3 .deps/freetype-
 dist\android\mm3-android-arm64-v8a-debug.apk
 ```
 
+### 2.1 内嵌 ROM / 固件 / 存档（**仅本机测试**）
+
+默认 APK **不含任何 ROM**，首次运行需手动「导入 ROM」。若只是自己在本机测试、想省掉导入这一步，可显式加参数把**你自己的**数据打进包里：
+
+```powershell
+.\android\build-android.ps1 -SkipRecompile -SkipNative `
+    -EmbedRom -EmbedFirmware -EmbedSave -Configuration Release
+```
+
+| 参数 | 内容 | 默认来源 |
+| --- | --- | --- |
+| `-EmbedRom` | ROM → `assets/rom/mm3.nds`，首启自动校验并装入 | `dist\data\mm3.nds` 或 `-RomPath` |
+| `-EmbedFirmware` | 固件 → `assets/saves/mm3.DS.firmware`（使 `Model.DS` 生效） | `dist\data\saves\*.firmware` 或 `-FirmwarePath` |
+| `-EmbedSave` | 存档 → `assets/saves/mm3.sav`（续用桌面进度） | `dist\data\saves\mm3.sav` 或 `-SavePath` |
+
+> ⚠️ **合规**：这样打出的 APK 含版权游戏数据（你 dump 的 ROM/固件）。**只能留在你自己的设备上，绝不可分发或提交**。
+> 相应目录 `src/android/Assets/` 已加入 `.gitignore`，脚本构建完成后会自动删除暂存副本（`-KeepEmbedded` 可保留）。
+>
+> 切换内嵌/非内嵌构建时建议加 `-Clean`，避免 aapt2 资源缓存残留。
+
 ---
 
 ## 3. 手动分步构建

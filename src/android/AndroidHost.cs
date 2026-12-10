@@ -74,7 +74,11 @@ internal static unsafe class AndroidHost
 
     // ---------------------------------------------------------------- ROM
 
-    public static bool HasStoredRom => File.Exists(AndroidPaths.StoredRomPath);
+    /// <summary>
+    /// True when a validated ROM copy exists. <see cref="Game.SelectROM"/> stores the authoritative copy at
+    /// <c>filesDir/mm3.nds</c>, so that file (and not a second copy) is the marker.
+    /// </summary>
+    public static bool HasStoredRom => File.Exists(Path.Combine(AndroidPaths.DataDir, $"{GameId}.nds"));
 
     /// <summary>Copies a SAF-selected ROM into app-private storage and validates it (plan §8.2).</summary>
     public static (bool Ok, string Message) ImportRom(Stream input, string displayName)
@@ -82,6 +86,7 @@ internal static unsafe class AndroidHost
         string temp = Path.Combine(AndroidPaths.RomDir, "incoming.nds");
         try
         {
+            Directory.CreateDirectory(AndroidPaths.RomDir);
             using (var output = File.Create(temp))
             {
                 input.CopyTo(output);
@@ -101,13 +106,9 @@ internal static unsafe class AndroidHost
                 });
             }
 
-            if (File.Exists(AndroidPaths.StoredRomPath))
-            {
-                File.Delete(AndroidPaths.StoredRomPath);
-            }
-
-            File.Move(temp, AndroidPaths.StoredRomPath);
-            AndroidLog.Info($"ROM imported: {displayName} -> {AndroidPaths.StoredRomPath}");
+            // Game.SelectROM already stored the authoritative copy at filesDir/mm3.nds.
+            TryDelete(temp);
+            AndroidLog.Info($"ROM imported: {displayName} (sha1={RomSha1})");
             return (true, "ROM 导入成功。");
         }
         catch (Exception e)
@@ -115,6 +116,76 @@ internal static unsafe class AndroidHost
             AndroidLog.Error("ROM import failed", e);
             TryDelete(temp);
             return (false, $"导入失败：{e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Installs content that was bundled into the APK at build time (<c>src/android/Assets/</c>). This exists only for
+    /// a local, personal test package; normal builds embed nothing (see docs/BUILDING_ANDROID.md).
+    /// </summary>
+    public static void InstallEmbeddedContent(Context context, Action<string> status)
+    {
+        var assets = context.Assets;
+        if (assets is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!HasStoredRom && AssetExists(assets, "rom/mm3.nds"))
+            {
+                status("正在安装内置 ROM…");
+                using var rom = assets.Open("rom/mm3.nds");
+                var (ok, message) = ImportRom(rom, "bundled mm3.nds");
+                AndroidLog.Info($"Embedded ROM: {message}");
+                if (!ok)
+                {
+                    status(message);
+                    return;
+                }
+            }
+
+            // Firmware goes where SaveFile looks for it: <model>.firmware, and the model must be Model.DS.
+            string firmwareTarget = Path.Combine(AndroidPaths.SavesDir, $"{GameId}.DS.firmware");
+            if (!File.Exists(firmwareTarget) && AssetExists(assets, "saves/mm3.DS.firmware"))
+            {
+                status("正在安装内置固件…");
+                using var source = assets.Open("saves/mm3.DS.firmware");
+                using var target = File.Create(firmwareTarget);
+                source.CopyTo(target);
+                AndroidLog.Info("Embedded firmware installed.");
+            }
+
+            string saveTarget = Path.Combine(AndroidPaths.SavesDir, $"{GameId}.sav");
+            if (!File.Exists(saveTarget) && AssetExists(assets, "saves/mm3.sav"))
+            {
+                status("正在安装内置存档…");
+                using var source = assets.Open("saves/mm3.sav");
+                using var target = File.Create(saveTarget);
+                source.CopyTo(target);
+                AndroidLog.Info("Embedded save installed.");
+            }
+
+            status(HasStoredRom ? "内置内容已就绪" : "未找到 ROM");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("Embedded content install failed", e);
+            status("内置内容安装失败：" + e.Message);
+        }
+    }
+
+    private static bool AssetExists(global::Android.Content.Res.AssetManager assets, string path)
+    {
+        try
+        {
+            using var probe = assets.Open(path);
+            return true;
+        }
+        catch (Java.IO.IOException)
+        {
+            return false;
         }
     }
 
@@ -141,7 +212,7 @@ internal static unsafe class AndroidHost
             return true;
         }
 
-        if (!Game.IsROMValid(GameId) && !HasStoredRom)
+        if (!HasStoredRom)
         {
             onError("还没有导入 ROM。请先点「导入 ROM」。");
             return false;

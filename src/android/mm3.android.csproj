@@ -40,6 +40,13 @@
     <ProjectReference Include="..\..\runtime\NDSRenderer\NDSRenderer.csproj" />
   </ItemGroup>
 
+  <!-- Optional local-only bundled content (ROM / firmware / save) put here by
+       `android/build-android.ps1 -EmbedRom`. The folder is gitignored: nothing copyrighted is ever committed,
+       and a default build carries no content. -->
+  <ItemGroup>
+    <AndroidAsset Include="Assets\**\*" />
+  </ItemGroup>
+
   <!-- Native UI layer, cross-compiled by android/native (Phase 1). -->
   <ItemGroup>
     <AndroidNativeLibrary Include="..\..\android\native\build-arm64\out\libmm3_ui.so">
