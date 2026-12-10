@@ -53,6 +53,9 @@ const char* pip_corner_label(int corner) {
 
 const char* pip_size_label(int size) {
     switch (size) {
+    case 6: return i18n::pick("极小 (12%)", "極小 (12%)", "Tiny (12%)", "極小 (12%)");
+    case 7: return i18n::pick("超小 (16%)", "超小 (16%)", "X-Small (16%)", "超小 (16%)");
+    case 8: return i18n::pick("较小 (20%)", "較小 (20%)", "Mini (20%)", "小さめ (20%)");
     case 0: return i18n::pick("小 (25%)", "小 (25%)", "Small (25%)", "小 (25%)");
     case 1: return i18n::pick("中 (33%)", "中 (33%)", "Medium (33%)", "中 (33%)");
     case 2: return i18n::pick("大 (42%)", "大 (42%)", "Large (42%)", "大 (42%)");
@@ -70,6 +73,24 @@ const char* aspect_label(int margin_width) {
     case 43: return i18n::pick("宽屏 16:9 (43 px)", "寬螢幕 16:9 (43 px)", "Widescreen 16:9 (43 px)", "ワイド 16:9 (43 px)");
     case 64: return i18n::pick("超宽扩展 (64 px)", "超寬擴展 (64 px)", "Ultrawide (64 px)", "ウルトラワイド (64 px)");
     default: return i18n::pick("自定义边距", "自訂邊距", "Custom Margin", "カスタム余白");
+    }
+}
+
+const char* field_cam_label(int mode) {
+    switch (mode) {
+    case 1: return i18n::pick("较远 (115%)", "較遠 (115%)", "Far (115%)", "遠め (115%)");
+    case 2: return i18n::pick("广角 (130%)", "廣角 (130%)", "Wide (130%)", "ワイド (130%)");
+    case 3: return i18n::pick("超广 (145%)", "超廣 (145%)", "Ultra-Wide (145%)", "超ワイド (145%)");
+    default: return i18n::pick("原版 (100%)", "原版 (100%)", "Original (100%)", "標準 (100%)");
+    }
+}
+
+const char* battle_zoom_label(int mode) {
+    switch (mode) {
+    case 1: return i18n::pick("轻度推近 (115%)", "輕度推近 (115%)", "Mild (115%)", "少し拡大 (115%)");
+    case 2: return i18n::pick("中度推近 (125%)", "中度推近 (125%)", "Medium (125%)", "中拡大 (125%)");
+    case 3: return i18n::pick("高度推近 (135%)", "高度推近 (135%)", "Strong (135%)", "強拡大 (135%)");
+    default: return i18n::pick("关闭 (100%)", "關閉 (100%)", "Off (100%)", "オフ (100%)");
     }
 }
 
@@ -200,17 +221,17 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     // PiP Size (Corner Overlay)
     {
         auto help = Rml::String(i18n::pick(
-            "调整画中画叠加小屏的尺寸比例（25% ~ 72%）；开启外置黑边时，超出黑边宽度的较大档位会自然延伸覆盖到主屏边缘。点击小屏区域仍可直接触发下屏触摸。",
-            "調整畫中畫疊加小螢幕的尺寸比例（25% ~ 72%）；開啟外置黑邊時，超出黑邊寬度的較大檔位會自然延伸覆蓋到主螢幕邊緣。",
-            "Size ratio of the overlaid screen in Corner Overlay mode (25%–72%). Larger sizes extend from the sidebar onto the main screen edge. Clicking inside it still maps to DS touch.",
-            "小画面のサイズ倍率（25%〜72%）を設定します。大きいサイズは黒帯からメイン画面端へ重なります。"));
+            "调整画中画叠加小屏的尺寸比例（12% ~ 72%）；开启外置黑边时，超出黑边宽度的较大档位会自然延伸覆盖到主屏边缘。点击小屏区域仍可直接触发下屏触摸。",
+            "調整畫中畫疊加小螢幕的尺寸比例（12% ~ 72%）；開啟外置黑邊時，超出黑邊寬度的較大檔位會自然延伸覆蓋到主螢幕邊緣。",
+            "Size ratio of the overlaid screen in Corner Overlay mode (12%–72%). Larger sizes extend from the sidebar onto the main screen edge. Clicking inside it still maps to DS touch.",
+            "小画面のサイズ倍率（12%〜72%）を設定します。大きいサイズは黒帯からメイン画面端へ重なります。"));
 
         auto& btn = left.add_select_button({
             .key = i18n::pick("小屏叠加大小", "小螢幕疊加大小", "PiP Size", "小画面サイズ"),
             .getValue = [] { return Rml::String(pip_size_label(cfg().pip_size)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
-            for (int sz : {0, 1, 2, 3, 4, 5}) {
+            for (int sz : {6, 7, 8, 0, 1, 2, 3, 4, 5}) {
                 auto& opt = pane.add_button({
                     .text = pip_size_label(sz),
                     .isSelected = [sz] { return cfg().pip_size == sz; },
@@ -351,6 +372,76 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
         btn.listen(Rml::EventId::Focus, onFocus);
         btn.listen(Rml::EventId::Mouseover, onFocus);
     }
+
+    // Field Camera Distance (non-battle spring arm)
+    {
+        auto help = Rml::String(i18n::pick(
+            "调整非战斗探索模式下相机弹簧臂长度（100% ~ 145%），拉远相机可看到更广的地图范围。",
+            "調整非戰鬥探索模式下相機彈簧臂長度（100% ~ 145%），拉遠相機可看到更廣的地圖範圍。",
+            "Adjusts the non-battle field camera distance (100%–145%) to pull the camera back for a wider view.",
+            "探索時のカメラ距離（100%〜145%）を調整し、より広いフィールドを見渡せます。"));
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("探索相机视距", "探索相機視距", "Field Camera Distance", "探索カメラ距離"),
+            .getValue = [] { return Rml::String(field_cam_label(cfg().field_camera_dist)); },
+        });
+        left.register_control(btn, right, [help](Pane& pane) {
+            for (int m : {0, 1, 2, 3}) {
+                auto& opt = pane.add_button({
+                    .text = field_cam_label(m),
+                    .isSelected = [m] { return cfg().field_camera_dist == m; },
+                });
+                opt.on_pressed([m] {
+                    play_sound(kSoundClick);
+                    cfg().field_camera_dist = m;
+                    commit();
+                });
+            }
+            pane.add_text(help);
+        });
+    }
+
+    // Battle Camera Zoom (16:9 side black-bar mitigation)
+    {
+        auto help = Rml::String(i18n::pick(
+            "在 16:9 宽屏战斗中略微推近 3D 战斗镜头（115% ~ 135%），让 3D 地面与场景铺满两侧，减少战斗左右黑边。",
+            "在 16:9 寬螢幕戰鬥中略微推近 3D 戰鬥鏡頭（115% ~ 135%），讓 3D 地面與場景鋪滿兩側，減少戰鬥左右黑邊。",
+            "Slightly zooms the 3D battle camera in 16:9 widescreen (115%–135%) so the 3D arena fills the side margins.",
+            "16:9戦闘時に3Dカメラを少しズームし、左右の黒帯を減らします。"));
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("宽屏战斗镜头缩放", "寬螢幕戰鬥鏡頭縮放", "Widescreen Battle Zoom", "ワイド戦闘ズーム"),
+            .getValue = [] { return Rml::String(battle_zoom_label(cfg().battle_camera_zoom)); },
+        });
+        left.register_control(btn, right, [help](Pane& pane) {
+            for (int m : {0, 1, 2, 3}) {
+                auto& opt = pane.add_button({
+                    .text = battle_zoom_label(m),
+                    .isSelected = [m] { return cfg().battle_camera_zoom == m; },
+                });
+                opt.on_pressed([m] {
+                    play_sound(kSoundClick);
+                    cfg().battle_camera_zoom = m;
+                    commit();
+                });
+            }
+            pane.add_text(help);
+        });
+    }
+
+    bool_row(left, right,
+        i18n::pick("战斗下屏血条右移 (实验)", "戰鬥下螢幕血條右移 (實驗)", "Battle HUD Split (Exp.)", "戦闘HUD右端分割 (実験)"),
+        [](auto& s) -> int32_t& { return s.battle_hud_split; },
+        i18n::pick("进入战斗时，将下屏中队伍角色的血条/状态栏裁剪拆分并贴靠到主屏最右侧对应精灵旁（需在“画中画叠加”布局下生效）。",
+                   "進入戰鬥時，將下螢幕中隊伍角色的血條/狀態欄裁剪拆分並貼靠到主螢幕最右側對應精靈旁。",
+                   "In battle (Corner Overlay mode), crops party status bars from the bottom screen and places them along the right edge beside the sprites.",
+                   "戦闘中、下画面のパーティステータス欄を切り出して右端のスプライト横に配置します。"));
+
+    bool_row(left, right,
+        i18n::pick("性能叠加层 (FPS/卡顿监测)", "效能疊加層 (FPS/卡頓監測)", "Performance Overlay", "パフォーマンス表示"),
+        [](auto& s) -> int32_t& { return s.show_perf_overlay; },
+        i18n::pick("在画面左上角显示实时 FPS、帧耗时 (ms)、峰值卡顿耗时与 ARM9 PC；同时自动将 >40ms 的卡顿帧写入 perf_spikes.log。",
+                   "在畫面左上角顯示即時 FPS、幀耗時 (ms)、峰值卡頓耗時與 ARM9 PC；同時自動將 >40ms 的卡頓幀寫入 perf_spikes.log。",
+                   "Shows live FPS, frame time (ms), spike peak, and ARM9 PC in the top-left corner, and logs >40ms spikes to perf_spikes.log.",
+                   "左上にFPS・フレーム時間・スパイク最大値・ARM9 PCを表示します。"));
 
     show_help(right, i18n::pick("调整显示布局、全屏与宽屏边距设置。",
                                 "調整顯示佈局、全螢幕與寬螢幕邊距設定。",

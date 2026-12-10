@@ -20,6 +20,17 @@ internal static unsafe class Program
     private static readonly int[] DefaultCaptureMilestones = [150, 390, 600, 860, 1000, 1150, 1400, 1650];
 
     private static long s_frames;
+    private static bool s_inBattle;
+    private static bool IsInBattle() => Volatile.Read(ref s_inBattle);
+
+    private static long s_prevFrameTs;
+    private static double s_lastFrameMs;
+    private static double s_maxFrameMs;
+    private static int s_lastGc0 = GC.CollectionCount(0);
+    private static int s_lastGc1 = GC.CollectionCount(1);
+    private static int s_lastGc2 = GC.CollectionCount(2);
+    private static int s_lastOvLoadInFrame = -1;
+    private static readonly string PerfLogPath = Path.Combine(AppContext.BaseDirectory, "perf_spikes.log");
     private static uint s_lastDispA;
     private static uint s_lastDispB;
     private static uint s_lastBrightA;
@@ -194,13 +205,38 @@ internal static unsafe class Program
         int prevVramNz = -10000, prevPalNz = -10000;
         Video.FrameFinished += frame =>
         {
+            long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
+            long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
+            double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
+            double submitMs = 0.0;
             if (_renderer is not null)
             {
+                long subStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                margins.Clear();
                 margins.Width = _settings.MarginWidth;
+                if (margins.Width > 0)
+                {
+                    PopulateWidescreenBackgroundMargins(frame, margins);
+                }
                 ScreenSizing sizing = GetEffectiveSizing();
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions());
+                submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
             long n = Interlocked.Increment(ref s_frames);
+            s_lastFrameMs = dtMs;
+            if (dtMs > s_maxFrameMs) s_maxFrameMs = dtMs;
+
+            int gc0 = GC.CollectionCount(0), gc1 = GC.CollectionCount(1), gc2 = GC.CollectionCount(2);
+            int dGc0 = gc0 - s_lastGc0, dGc1 = gc1 - s_lastGc1, dGc2 = gc2 - s_lastGc2;
+            s_lastGc0 = gc0; s_lastGc1 = gc1; s_lastGc2 = gc2;
+            int ovLoaded = Interlocked.Exchange(ref s_lastOvLoadInFrame, -1);
+
+            if (n > 120 && dtMs >= 40.0)
+            {
+                string msg = $"[{DateTime.Now:HH:mm:ss.fff}] frame={n} dt={dtMs:F1}ms submit={submitMs:F1}ms gc=({dGc0},{dGc1},{dGc2}) ov={ovLoaded} battle={(IsInBattle() ? 1 : 0)} arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8}";
+                Console.Error.WriteLine($"[PERF_SPIKE] {msg}");
+                try { File.AppendAllText(PerfLogPath, msg + Environment.NewLine); } catch { }
+            }
             if (autoNewGame && n >= 1060)
             {
                 long phase = (n - 1060) % 40;
@@ -504,6 +540,7 @@ internal static unsafe class Program
                 uint ram = NTRModern.ARM9.Memory.Read32(ctx.R0 + 4u);
                 uint size = NTRModern.ARM9.Memory.Read32(ctx.R0 + 8u);
                 Console.Error.WriteLine($"OVLOAD frame={Interlocked.Read(ref s_frames)} id={ovId} ram=0x{ram:X8} size=0x{size:X}");
+                Volatile.Write(ref s_lastOvLoadInFrame, (int)ovId);
                 LibRecomp.ARM9.Recomp.LoadOverlayById(ovId);
                 if (ovId == 0)
                 {
@@ -669,6 +706,7 @@ internal static unsafe class Program
         // 3D point-in-shape collision test (halfword jump table at 0x02030D64..0x0203105C)
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_02030D38 = ctx =>
         {
+            if (Volatile.Read(ref s_inBattle)) Volatile.Write(ref s_inBattle, false);
             uint shape = ctx.R0;
             uint pos = ctx.R1;
             uint heightPtr = ctx.R2;
@@ -759,6 +797,103 @@ internal static unsafe class Program
                     return;
             }
         };
+
+        // Overworld/town camera perspective setup (FUN_020272A4): clears battle flag when returning to field
+        var origFieldCamPersp = RecompiledFuncs.ARM9.Funcs.Original.FUN_020272A4;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020272A4 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding)
+            {
+                Volatile.Write(ref s_inBattle, false);
+            }
+            origFieldCamPersp(ctx);
+        };
+
+        // Camera perspective setup (FUN_02027280): battle detection + optional 16:9 battle zoom
+        var origCameraPersp = RecompiledFuncs.ARM9.Funcs.Original.FUN_02027280;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02027280 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding)
+            {
+                if (ctx.R14 == 0x020958C1u)
+                {
+                    Volatile.Write(ref s_inBattle, true);
+                    if (_settings.MarginWidth > 0 && _settings.BattleCameraZoom > 0)
+                    {
+                        double zoom = _settings.GetBattleCameraZoom();
+                        double sinVal = (int)ctx.R1 / 4096.0;
+                        if (sinVal > 0.05 && sinVal < 0.99)
+                        {
+                            double newSin = Math.Clamp(sinVal / zoom, 0.04, 0.98);
+                            double newCos = Math.Sqrt(1.0 - newSin * newSin);
+                            ctx.R1 = (uint)Math.Round(newSin * 4096.0);
+                            ctx.R2 = (uint)Math.Round(newCos * 4096.0);
+                        }
+                    }
+                }
+                else if (ctx.R14 is 0x02039E43u or 0x02039F0Bu or 0x020455B9u)
+                {
+                    Volatile.Write(ref s_inBattle, false);
+                }
+            }
+            origCameraPersp(ctx);
+        };
+    }
+
+    private static void PopulateWidescreenBackgroundMargins(VideoFrame frame, FrameMargins margins)
+    {
+        int engineWords = (VideoFrame.WordsPerLine - 4) / 2;
+        var words = frame.Lines.AsSpan(96 * VideoFrame.WordsPerLine, engineWords);
+        uint dispcnt = words[0];
+        if ((dispcnt & 0x30000u) != 0x10000u) return; // Display Mode must be Normal (1)
+        if ((dispcnt & 0x100u) == 0) return; // BG0 must be enabled
+
+        ushort bg0Cnt = (ushort)(words[2] & 0xFFFFu);
+        uint bg0Priority = bg0Cnt & 3u;
+        uint bgMode = dispcnt & 7u;
+        uint screenBaseStep = ((dispcnt >> 27) & 7u) * 0x10000u;
+
+        int cols = Math.Min(margins.ColumnsShown, FrameMargins.ColumnsPerSide);
+        for (int bg = 1; bg <= 3; bg++)
+        {
+            if ((dispcnt & (0x100u << bg)) == 0) continue;
+            bool isText = bgMode == 0 || (bgMode == 1 && bg <= 2) || (bgMode == 2 && bg == 1);
+            if (!isText) continue;
+
+            uint bgCnt = (bg % 2 == 0) ? (words[2 + (bg / 2)] & 0xFFFFu) : (words[2 + (bg / 2)] >> 16);
+            if ((bgCnt & 3u) < bg0Priority) continue; // Only extend layers behind 3D
+
+            uint screenBaseBlock = (bgCnt >> 8) & 0x1Fu;
+            uint mapBaseAddr = 0x06000000u + screenBaseStep + (screenBaseBlock * 0x800u);
+
+            uint hv = words[4 + bg];
+            int hofs = (int)(hv & 0x3FFu);
+            int vofs = (int)((hv >> 16) & 0x3FFu);
+            int sizeMode = (int)((bgCnt >> 14) & 3u);
+            int wTiles = (sizeMode & 1) != 0 ? 64 : 32;
+            int hTiles = (sizeMode & 2) != 0 ? 64 : 32;
+
+            uint TileOffset(int tx, int ty)
+            {
+                int block = (tx >= 32 ? 1 : 0) + (ty >= 32 ? ((sizeMode & 1) != 0 ? 2 : 1) : 0);
+                return (uint)((block * 0x800) + (((ty & 31) * 32 + (tx & 31)) * 2));
+            }
+
+            int leftTx = (hofs >> 3) % wTiles;
+            int rightTx = ((hofs >> 3) + 31) % wTiles;
+
+            for (int c = 0; c < cols; c++)
+            {
+                var leftSpan = margins.Supply(0, bg, -c);
+                var rightSpan = margins.Supply(0, bg, 32 + c);
+                for (int r = 0; r < 24 && r < leftSpan.Length; r++)
+                {
+                    int ty = ((vofs >> 3) + r) % hTiles;
+                    leftSpan[r] = NTRModern.ARM9.Memory.Read16(mapBaseAddr + TileOffset(leftTx, ty));
+                    rightSpan[r] = NTRModern.ARM9.Memory.Read16(mapBaseAddr + TileOffset(rightTx, ty));
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- Headless Capture
@@ -852,6 +987,8 @@ internal static unsafe class Program
         {
             Fps = measuredFps,
             CpuSpeedPct = measuredFps * (100.0f / 60.0f),
+            FrameMs = (float)s_lastFrameMs,
+            MaxFrameMs = (float)s_maxFrameMs,
             Arm9Pc = LibRecomp.ARM9.Recomp.LastPC,
             Arm7Pc = LibRecomp.ARM7.Recomp.LastPC,
             DispA = s_lastDispA,
@@ -982,7 +1119,7 @@ internal static unsafe class Program
     }
 
     private static ViewOptions GetViewOptions() =>
-        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside);
+        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit);
 
     private static void ApplyWindowSettings(bool forceResize = false)
     {

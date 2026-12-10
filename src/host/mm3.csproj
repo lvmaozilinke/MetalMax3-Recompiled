@@ -8,6 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>mm3</AssemblyName>
     <RootNamespace>MetalMax3</RootNamespace>
+    <PublishReadyToRun>true</PublishReadyToRun>
     <NoWarn>$(NoWarn);CS0162;CS0164;CS0219;CS8509;CS0168;CS0414</NoWarn>
   </PropertyGroup>
 
@@ -26,6 +27,14 @@
     </PropertyGroup>
     <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
     <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
+  </Target>
+
+  <Target Name="CopyNativeUiPublish" AfterTargets="Publish">
+    <PropertyGroup>
+      <UiBuildDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', 'ui', 'build'))</UiBuildDir>
+    </PropertyGroup>
+    <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
+    <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
   </Target>
 
 </Project>

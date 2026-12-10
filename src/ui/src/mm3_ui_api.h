@@ -63,11 +63,15 @@ struct Mm3UiSettings {
     int32_t skip_launcher;      // 0/1
     float ui_scale;             // 0.0f = auto display scale, else 0.5..2.0
     int32_t pip_corner;         // 0=TopLeft, 1=TopRight, 2=BottomLeft, 3=BottomRight
-    int32_t pip_size;           // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%
+    int32_t pip_size;           // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%, 6=12%, 7=16%, 8=20%
     int32_t pip_prefer_outside; // 0=Inside corner, 1=Prefer outer black bars
     int32_t graphics_filter;    // 0=Auto, 1=Pixel(Nearest), 2=Smooth(Linear)
     int32_t fast_forward_speed; // 0=2x, 1=4x, 2=Unlimited
     int32_t pause_unfocused;    // 0/1
+    int32_t field_camera_dist;  // 0=100%, 1=115%, 2=130%, 3=145%
+    int32_t battle_camera_zoom; // 0=100%(Off), 1=115%, 2=125%, 3=135%
+    int32_t battle_hud_split;   // 0/1: split bottom-screen status strips to right edge in battle
+    int32_t show_perf_overlay;  // 0/1: show FPS & frame-time performance overlay
     int32_t key_bindings[MM3_CTRL_COUNT]; // SDL_Scancode
     int32_t pad_bindings[MM3_CTRL_COUNT]; // encoded pad button/axis
 };
@@ -75,6 +79,8 @@ struct Mm3UiSettings {
 struct Mm3DebugTelemetry {
     float fps;
     float cpu_speed_pct;
+    float frame_ms;
+    float max_frame_ms;
     uint32_t arm9_pc;
     uint32_t arm7_pc;
     uint32_t disp_a;

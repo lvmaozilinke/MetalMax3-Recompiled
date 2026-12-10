@@ -330,15 +330,18 @@ public sealed unsafe class FrameRenderer : IDisposable
         if (IsCornerOverlay(sizing))
         {
             bool swapped = sizing == ScreenSizing.CornerOverlaySwapped;
-            var pip = ComputePipRect(picture, (uint)Math.Max(windowWidth, 0), (uint)Math.Max(windowHeight, 0), options);
-            if (pip.Extent.Width > 0 && pip.Extent.Height > 0 &&
-                windowX >= pip.Offset.X && windowX < pip.Offset.X + pip.Extent.Width &&
-                windowY >= pip.Offset.Y && windowY < pip.Offset.Y + pip.Extent.Height)
+            if (!(options.InBattle && options.BattleHudSplit && !swapped))
             {
-                float px = (windowX - pip.Offset.X) * Width / pip.Extent.Width;
-                float py = (windowY - pip.Offset.Y) * Video.VisibleLines / pip.Extent.Height;
-                (x, y) = (Math.Clamp((int)px, 0, Width - 1), Math.Clamp((int)py, 0, Video.VisibleLines - 1) + (swapped ? 0 : Video.VisibleLines));
-                return true;
+                var pip = ComputePipRect(picture, (uint)Math.Max(windowWidth, 0), (uint)Math.Max(windowHeight, 0), options);
+                if (pip.Extent.Width > 0 && pip.Extent.Height > 0 &&
+                    windowX >= pip.Offset.X && windowX < pip.Offset.X + pip.Extent.Width &&
+                    windowY >= pip.Offset.Y && windowY < pip.Offset.Y + pip.Extent.Height)
+                {
+                    float px = (windowX - pip.Offset.X) * Width / pip.Extent.Width;
+                    float py = (windowY - pip.Offset.Y) * Video.VisibleLines / pip.Extent.Height;
+                    (x, y) = (Math.Clamp((int)px, 0, Width - 1), Math.Clamp((int)py, 0, Video.VisibleLines - 1) + (swapped ? 0 : Video.VisibleLines));
+                    return true;
+                }
             }
 
             float mCol = ((windowX - picture.Offset.X) * viewWidth / picture.Extent.Width) - margins.Width;
@@ -569,10 +572,10 @@ public sealed unsafe class FrameRenderer : IDisposable
         bool isRight = options.PipCorner is PipCorner.TopRight or PipCorner.BottomRight;
         bool isBottom = options.PipCorner is PipCorner.BottomLeft or PipCorner.BottomRight;
 
-        double pct = Math.Clamp(options.PipScalePercent, 20, 75) / 100.0;
-        int pipW = Math.Clamp((int)Math.Round(destination.Extent.Width * pct), 96, Math.Max(96, (int)(destination.Extent.Width * 0.75)));
+        double pct = Math.Clamp(options.PipScalePercent, 10, 75) / 100.0;
+        int pipW = Math.Clamp((int)Math.Round(destination.Extent.Width * pct), 48, Math.Max(48, (int)(destination.Extent.Width * 0.75)));
         int pipH = (int)Math.Round(pipW * (double)Video.VisibleLines / Width);
-        int maxH = Math.Max(72, (int)(destination.Extent.Height * 0.75));
+        int maxH = Math.Max(36, (int)(destination.Extent.Height * 0.75));
         if (pipH > maxH)
         {
             pipH = maxH;
@@ -584,12 +587,12 @@ public sealed unsafe class FrameRenderer : IDisposable
             int leftBar = Math.Max(0, destination.Offset.X);
             int rightBar = Math.Max(0, (int)targetWidth - (destination.Offset.X + (int)destination.Extent.Width));
             int barW = isRight ? rightBar : leftBar;
-            if (barW >= 112)
+            if (barW >= 64)
             {
                 int outerPad = Math.Clamp(barW / 24, 6, 16);
-                int maxWinW = Math.Max(96, (int)targetWidth - 2 * outerPad);
-                int maxWinH = Math.Max(72, (int)targetHeight - 2 * outerPad);
-                int outerW = Math.Clamp(pipW, 96, maxWinW);
+                int maxWinW = Math.Max(48, (int)targetWidth - 2 * outerPad);
+                int maxWinH = Math.Max(36, (int)targetHeight - 2 * outerPad);
+                int outerW = Math.Clamp(pipW, 48, maxWinW);
                 int outerH = (int)Math.Round(outerW * (double)Video.VisibleLines / Width);
                 if (outerH > maxWinH)
                 {
@@ -670,8 +673,85 @@ public sealed unsafe class FrameRenderer : IDisposable
             mainBlit.DstOffsets[1] = new Offset3D(destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height, 1);
             _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &mainBlit, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
 
-            var pip = ComputePipRect(destination, _swapchain!.Width, _swapchain!.Height, _options);
             EnsurePipBorder();
+            uint totalUnits = Width + (2 * _margins.Width);
+            int pipMarginPx = totalUnits > 0 ? (int)((ulong)_margins.Width * _outputWidth / totalUnits) : 0;
+
+            if (_options.InBattle && _options.BattleHudSplit && !swapped)
+            {
+                int dsW = Math.Max(1, (int)_outputWidth - 2 * pipMarginPx);
+                int dsH = Math.Max(1, pipSrcY1 - pipSrcY0);
+                int pad = Math.Clamp((int)Math.Round(destination.Extent.Width / 120.0), 4, 12);
+                int gap = Math.Clamp((int)Math.Round(destination.Extent.Height / 120.0), 2, 7);
+                int cardH = Math.Clamp((int)Math.Round(destination.Extent.Height * 0.095), 24, 104);
+                int portW = (int)Math.Round(cardH * (88.0 / 72.0));
+                int infoW = (int)Math.Round(cardH * (74.0 / 60.0));
+                int cardW = portW + infoW;
+                int nameH = Math.Max(7, (int)Math.Round(cardH * 0.27));
+                int cardX = destination.Offset.X + (int)destination.Extent.Width - cardW - pad;
+                int totalH = (4 * cardH) + (3 * gap);
+                int startY = destination.Offset.Y + Math.Max(pad, ((int)destination.Extent.Height - totalH) / 2);
+
+                // Rearrange each character's portrait + name + HP/LV from 256x192 into a clean compact rectangle:
+                // (avX0, avY0, avX1, avY1, nmX0, nmY0, nmX1, nmY1, stX0, stY0, stX1, stY1)
+                (int avX0, int avY0, int avX1, int avY1, int nmX0, int nmY0, int nmX1, int nmY1, int stX0, int stY0, int stX1, int stY1)[] slots =
+                [
+                    (4,   20,  92,  92,   4,   2,  92,  18,  96,   2, 158,  46), // 左上1
+                    (164,  4, 252,  76, 164,  76, 252,  94,  96,  50, 158,  94), // 右上2
+                    (4,  116,  92, 188,   4,  98,  92, 114,  96,  98, 158, 142), // 左下1
+                    (164,100, 252, 172, 164, 172, 252, 190,  96, 146, 158, 190), // 右下2
+                ];
+
+                void BlitCrop(int sx0, int sy0, int sx1, int sy1, int dx0, int dy0, int dx1, int dy1)
+                {
+                    int srcX0 = pipMarginPx + (int)Math.Round(dsW * (sx0 / (double)Width));
+                    int srcX1 = pipMarginPx + (int)Math.Round(dsW * (sx1 / (double)Width));
+                    int srcY0 = pipSrcY0 + (int)Math.Round(dsH * (sy0 / (double)Video.VisibleLines));
+                    int srcY1 = pipSrcY0 + (int)Math.Round(dsH * (sy1 / (double)Video.VisibleLines));
+                    if (srcX1 <= srcX0 || srcY1 <= srcY0 || dx1 <= dx0 || dy1 <= dy0) return;
+
+                    var blit = new ImageBlit
+                    {
+                        SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                        DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                    };
+                    blit.SrcOffsets[0] = new Offset3D(srcX0, srcY0, 0);
+                    blit.SrcOffsets[1] = new Offset3D(srcX1, srcY1, 1);
+                    blit.DstOffsets[0] = new Offset3D(dx0, dy0, 0);
+                    blit.DstOffsets[1] = new Offset3D(dx1, dy1, 1);
+                    _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, ResolveFilter((uint)(dy1 - dy0), (uint)(srcY1 - srcY0)));
+                }
+
+                for (int i = 0; i < slots.Length; i++)
+                {
+                    var s = slots[i];
+                    int cy = startY + i * (cardH + gap);
+
+                    int bbx0 = Math.Max(0, cardX - 2);
+                    int bby0 = Math.Max(0, cy - 2);
+                    int bbx1 = Math.Min((int)_swapchain!.Width, cardX + cardW + 2);
+                    int bby1 = Math.Min((int)_swapchain!.Height, cy + cardH + 2);
+                    Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+                    var sb = new ImageBlit
+                    {
+                        SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                        DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                    };
+                    sb.SrcOffsets[1] = new Offset3D(1, 1, 1);
+                    sb.DstOffsets[0] = new Offset3D(bbx0, bby0, 0);
+                    sb.DstOffsets[1] = new Offset3D(bbx1, bby1, 1);
+                    _vulkan.Api.CmdBlitImage(_commandBuffer, _pipBorderImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &sb, Filter.Nearest);
+                    Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+
+                    // Left: square portrait; Right top: name; Right bottom: HP/LV/EXP
+                    BlitCrop(s.avX0, s.avY0, s.avX1, s.avY1, cardX, cy, cardX + portW, cy + cardH);
+                    BlitCrop(s.nmX0, s.nmY0, s.nmX1, s.nmY1, cardX + portW, cy, cardX + cardW, cy + nameH);
+                    BlitCrop(s.stX0, s.stY0, s.stX1, s.stY1, cardX + portW, cy + nameH, cardX + cardW, cy + cardH);
+                }
+                return;
+            }
+
+            var pip = ComputePipRect(destination, _swapchain!.Width, _swapchain!.Height, _options);
             int border = Math.Clamp(Math.Min((int)pip.Extent.Width, (int)pip.Extent.Height) / 64, 2, 4);
             int bx0 = Math.Max(0, pip.Offset.X - border);
             int by0 = Math.Max(0, pip.Offset.Y - border);
@@ -692,8 +772,6 @@ public sealed unsafe class FrameRenderer : IDisposable
 
             Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
 
-            uint totalUnits = Width + (2 * _margins.Width);
-            int pipMarginPx = totalUnits > 0 ? (int)((ulong)_margins.Width * _outputWidth / totalUnits) : 0;
             var pipBlit = new ImageBlit
             {
                 SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),

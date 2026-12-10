@@ -155,13 +155,11 @@ ignored = [
     }
 
     $hostProj = Join-Path $PSScriptRoot 'src\host\mm3.csproj'
-    & dotnet build $hostProj -c Release
-    if ($LASTEXITCODE -ne 0) { throw "Host build failed." }
-
     $distDir = Join-Path $PSScriptRoot 'dist'
     $distData = Join-Path $distDir 'data'
     New-Item -ItemType Directory -Force -Path $distDir, $distData | Out-Null
-    Copy-Item (Join-Path $PSScriptRoot 'src\host\bin\Release\net10.0\*') $distDir -Recurse -Force
+    & dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir
+    if ($LASTEXITCODE -ne 0) { throw "Host publish (ReadyToRun) failed." }
     Copy-Item $RomPath (Join-Path $distData 'mm3.nds') -Force
 
     Write-Host ""

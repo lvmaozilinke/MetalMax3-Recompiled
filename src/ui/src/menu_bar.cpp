@@ -112,13 +112,15 @@ void MenuBar::rebuild_tabs() {
         pop_to_or_push<DebugWindow>([](auto&) {});
     });
 
-    mTabBar->add_tab(i18n::pick("保存存档", "儲存存檔", "Save", "セーブ"), [this] {
+    mTabBar->add_tab(i18n::pick("写入存档", "寫入存檔", "Flush Save", "セーブ書込"), [this] {
         play_sound(kSoundClick);
         app().emit(MM3_ACT_SAVE_BATTERY);
-        push_toast({"info", i18n::pick("存档", "存檔", "Save", "セーブ"),
-                    i18n::pick("已请求写入存档数据。", "已請求寫入存檔資料。",
-                               "Battery save flushed.", "セーブデータを書き込みました。"),
-                    std::chrono::milliseconds(1800)});
+        hide(false);
+    });
+
+    mTabBar->add_tab(i18n::pick("导入存档", "匯入存檔", "Load .sav", "読込 .sav"), [this] {
+        play_sound(kSoundClick);
+        app().emit(MM3_ACT_IMPORT_SAVE);
         hide(false);
     });
 
@@ -136,6 +138,9 @@ void MenuBar::rebuild_tabs() {
 
 void MenuBar::show() {
     mHiding = false;
+    if (mTabBar) {
+        mTabBar->set_active_tab(-1);
+    }
     Document::show();
     if (mRoot) {
         if (host::animations_enabled()) {
@@ -149,6 +154,9 @@ void MenuBar::show() {
 }
 
 void MenuBar::hide(bool close) {
+    if (mTabBar) {
+        mTabBar->set_active_tab(-1);
+    }
     mPendingClose = close;
     mHiding = true;
     mHideStartMs = SDL_GetTicks();

@@ -138,8 +138,8 @@ void Prelaunch::build_menu_buttons() {
 }
 
 void Prelaunch::rebuild_text() {
-    set_text_content(mEyebrow, i18n::pick("《重装机兵3》NDS 静态重编译 PC 端口",
-                                          "《重裝機兵3》NDS 靜態重編譯 PC 連接埠",
+    set_text_content(mEyebrow, i18n::pick("《重装机兵3》NDS 静态重编译 PC",
+                                          "《重裝機兵3》NDS 靜態重編譯 PC",
                                           "Metal Max 3 — Static Recompilation",
                                           "メタルマックス3 静的再コンパイル版"));
     set_text_content(mTitleText, i18n::pick("重装机兵3", "重裝機兵3", "METAL MAX 3", "METAL MAX 3"));
