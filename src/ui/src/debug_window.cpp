@@ -135,12 +135,26 @@ void DebugWindow::build_tab(Rml::Element* content) {
                    "Clears Engine A/B MASTER_BRIGHT to 0 for debugging black/white fades.",
                    "Engine A/BのMASTER_BRIGHTを強制的に0へリセットします。"));
 
-    add_btn(i18n::pick("立即刷写存档 (.sav)", "立即寫入存檔 (.sav)", "Flush Battery Save", "セーブデータを書き込む"),
+    add_btn(i18n::pick("导入 / 加载存档 (.sav)...", "匯入 / 載入存檔 (.sav)...", "Load / Import Save (.sav)...", "セーブデータ読込 (.sav)..."),
+        MM3_ACT_IMPORT_SAVE,
+        i18n::pick("打开文件选择器选取外部 .sav 存档并导入到 data/saves/mm3.sav（原有存档自动备份为 .bak；若游戏运行中将自动重启生效）。",
+                   "開啟檔案選擇器選取外部 .sav 存檔並匯入到 data/saves/mm3.sav。",
+                   "Open a file dialog to choose a .sav file, import it to data/saves/mm3.sav (backing up .bak), and reload if running.",
+                   "ファイル選択ダイアログから外部の.savを読み込み、適用します（実行中の場合は自動再起動）。"));
+
+    add_btn(i18n::pick("导出 / 备份存档 (.sav)...", "匯出 / 備份存檔 (.sav)...", "Export / Backup Save (.sav)...", "セーブデータ書き出し (.sav)..."),
+        MM3_ACT_EXPORT_SAVE,
+        i18n::pick("打开保存文件对话框，将当前电池存档另存为指定 .sav 文件。",
+                   "開啟儲存檔案對話方塊，將目前電池存檔另存為指定 .sav 檔案。",
+                   "Save a copy of the active SRAM/EEPROM save data to a chosen .sav path.",
+                   "現在のセーブデータを指定した.savファイルへ書き出します。"));
+
+    add_btn(i18n::pick("立即写入当前存档到磁盘", "立即寫入目前存檔到磁碟", "Flush Battery Save to Disk", "現在のセーブをディスクへ書込"),
         MM3_ACT_SAVE_BATTERY,
-        i18n::pick("强制将当前 SRAM/EEPROM 数据写入 data/saves/mm3.sav。",
-                   "強制將目前 SRAM/EEPROM 資料寫入 data/saves/mm3.sav。",
-                   "Immediately persist save RAM to data/saves/mm3.sav.",
-                   "現在のセーブデータを即座にディスクへ保存します。"));
+        i18n::pick("立即将内存中的 EEPROM 存档写入 data/saves/mm3.sav（注意：需先在游戏内的记忆中心存档）。",
+                   "立即將記憶體中的 EEPROM 存檔寫入 data/saves/mm3.sav。",
+                   "Flush active EEPROM memory to data/saves/mm3.sav (requires saving in-game first).",
+                   "メモリ上のEEPROMデータを即座にディスクへ書き込みます。"));
 
     set_help(i18n::pick("选择左侧项目以查看硬件状态或执行调试指令。",
                         "選擇左側項目以檢視硬體狀態或執行除錯指令。",

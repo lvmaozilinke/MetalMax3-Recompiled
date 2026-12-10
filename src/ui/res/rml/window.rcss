@@ -114,7 +114,6 @@ window tab-bar tab {
 
 window content {
     display: flex;
-    flex-direction: row;
     flex: 1 1 0;
     min-width: 0;
     min-height: 0;
@@ -122,14 +121,15 @@ window content {
 }
 
 window content pane {
-    display: block;
+    display: flex;
+    flex-flow: column;
     flex: 1 1 0;
     min-width: 0;
     min-height: 0;
-    padding: var(--space-lg);
-    overflow-y: auto;
-    overflow-x: hidden;
-    font-size: var(--font-size-2xl);
+    padding: var(--space-md);
+    gap: var(--space-xs);
+    overflow: hidden auto;
+    font-size: var(--font-size-xl);
     font-effect: shadow(1dp 1dp #0E140E);
 }
 
@@ -146,10 +146,9 @@ window content pane:last-of-type {
 }
 
 window content pane > * {
-    display: block;
+    flex: 0 0 auto;
     max-width: 100%;
     min-width: 0;
-    margin-bottom: var(--space-sm);
 }
 
 window content pane > div,

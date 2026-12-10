@@ -72,6 +72,7 @@ const char* action_name(::input::Action a) {
     case A::Start: return "START";
     case A::OpenMenu: return i18n::pick("打开菜单", "開啟選單", "Open Menu", "メニューを開く");
     case A::Fullscreen: return i18n::pick("切换全屏", "切換全螢幕", "Fullscreen", "フルスクリーン");
+    case A::FastForward: return i18n::pick("快进 / 加速", "快進 / 加速", "Fast Forward", "早送り");
     default: return "";
     }
 }
@@ -170,7 +171,7 @@ void ControlsWindow::render_page(Pane& pane, Page page) {
     }
 
     pane.add_section(i18n::pick("系统快捷键", "系統快捷鍵", "Shortcuts", "ショートカット"));
-    for (A a : {A::OpenMenu, A::Fullscreen}) {
+    for (A a : {A::OpenMenu, A::Fullscreen, A::FastForward}) {
         add_binding_row(a);
     }
 

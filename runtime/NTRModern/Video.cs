@@ -43,6 +43,9 @@ public static class Video
     /// </summary>
     public static event Action<VideoFrame>? FrameFinished;
 
+    /// <summary>Sets presentation speed multiplier (1.0 = normal 60 Hz, 2.0/4.0 = fast-forward, &lt;= 0 = uncapped).</summary>
+    public static void SetSpeedMultiplier(float multiplier) => FramePacer.SpeedMultiplier = multiplier;
+
     internal static ushort VCOUNT => (ushort)_line;
 
     internal static ushort ReadDISPSTAT(Processor processor)

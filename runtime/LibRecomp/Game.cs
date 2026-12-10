@@ -166,6 +166,82 @@ public static class Game
         _saveFile?.Flush();
     }
 
+    /// <summary>Returns the stored battery save path for <paramref name="gameId"/>.</summary>
+    public static string GetSavePath(string gameId) => Path.Combine(ConfigPath, "saves", $"{gameId}.sav");
+
+    /// <summary>Immediately writes active battery save RAM to disk (preserving <c>.bak</c>).</summary>
+    public static bool FlushSave()
+    {
+        if (_saveFile is null || SaveMemory.Data.Length == 0)
+        {
+            return false;
+        }
+
+        _saveFile.Flush(force: true);
+        return true;
+    }
+
+    /// <summary>Imports a <c>.sav</c> file into the stored save location (backing up any existing save to <c>.bak</c>).</summary>
+    public static bool ImportSave(string sourcePath, string gameId, out string message)
+    {
+        try
+        {
+            byte[] data = File.ReadAllBytes(sourcePath);
+            if (data.Length == 0 || data.Length > 0x20000)
+            {
+                message = $"Invalid .sav file size ({data.Length} bytes, expected <= 128 KB).";
+                return false;
+            }
+
+            string targetPath = GetSavePath(gameId);
+            BackedUpFile.Write(targetPath, data);
+            if (SaveMemory.Data.Length > 0)
+            {
+                SaveMemory.Load(data);
+                SaveMemory.IsModified = false;
+            }
+            message = targetPath;
+            return true;
+        }
+        catch (Exception e)
+        {
+            message = e.Message;
+            return false;
+        }
+    }
+
+    /// <summary>Exports current save RAM (or the stored <c>.sav</c> file if idle) to <paramref name="destPath"/>.</summary>
+    public static bool ExportSave(string destPath, string gameId, out string message)
+    {
+        try
+        {
+            byte[] data;
+            if (SaveMemory.Data.Length > 0)
+            {
+                data = SaveMemory.Data.ToArray();
+            }
+            else if (BackedUpFile.TryRead(GetSavePath(gameId), contents => contents, out var stored))
+            {
+                data = stored;
+            }
+            else
+            {
+                message = "No save data available to export.";
+                return false;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destPath))!);
+            File.WriteAllBytes(destPath, data);
+            message = destPath;
+            return true;
+        }
+        catch (Exception e)
+        {
+            message = e.Message;
+            return false;
+        }
+    }
+
     private static void OnFrameFinished(VideoFrame frame)
     {
         _saveFile!.Update();
