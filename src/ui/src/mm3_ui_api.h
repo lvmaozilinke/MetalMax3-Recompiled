@@ -47,7 +47,7 @@ enum Mm3ControlIndex : int32_t {
 
 struct Mm3UiSettings {
     int32_t language;      // 0=zh-CN, 1=zh-TW, 2=en, 3=ja
-    int32_t screen_layout; // 0=Even, 1=TopOnly, 2=BottomOnly, 3=Auto
+    int32_t screen_layout; // 0=Stacked, 1=TopOnly, 2=BottomOnly, 3=Auto, 4=Horizontal
     int32_t swap_screens;  // 0/1
     int32_t window_scale;  // 1..6
     int32_t fullscreen;    // 0/1

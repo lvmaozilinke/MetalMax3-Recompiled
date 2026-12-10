@@ -300,6 +300,26 @@ public sealed unsafe class FrameRenderer : IDisposable
             return false;
         }
 
+        if (IsHorizontal(sizing))
+        {
+            uint singleW = Width + (2 * margins.Width);
+            float viewX = (windowX - picture.Offset.X) * viewWidth / picture.Extent.Width;
+            float viewY = (windowY - picture.Offset.Y) * viewHeight / picture.Extent.Height;
+            if (viewX < 0 || viewX >= viewWidth || viewY < 0 || viewY >= viewHeight)
+            {
+                return false;
+            }
+            bool onRight = viewX >= singleW;
+            float col = (onRight ? viewX - singleW : viewX) - margins.Width;
+            if (col < 0 || col >= Width)
+            {
+                return false;
+            }
+            bool isBottom = sizing == ScreenSizing.Horizontal ? onRight : !onRight;
+            (x, y) = ((int)col, (int)viewY + (isBottom ? Video.VisibleLines : 0));
+            return true;
+        }
+
         float column = ((windowX - picture.Offset.X) * viewWidth / picture.Extent.Width) - ShownMargin(sizing, margins);
         float row = (windowY - picture.Offset.Y) * viewHeight / picture.Extent.Height;
         if (column < 0 || column >= Width || row < 0 || row >= viewHeight)
@@ -454,14 +474,16 @@ public sealed unsafe class FrameRenderer : IDisposable
     {
         bool uploaded = TryUpload();
 
-        var (viewWidth, viewHeight) = ViewSize(_sizing, _margins);
-        var destination = Fit(targetWidth, targetHeight, viewWidth, viewHeight);
-        uint scale = Math.Clamp(destination.Extent.Height / viewHeight, 1, MaxScale);
-        bool outputChanged = EnsureOutput(viewWidth * scale, viewHeight * scale);
+        var shaderSizing = IsHorizontal(_sizing) ? ScreenSizing.Even : _sizing;
+        var (shaderViewW, shaderViewH) = ViewSize(shaderSizing, _margins);
+        var (presentViewW, presentViewH) = ViewSize(_sizing, _margins);
+        var destination = Fit(targetWidth, targetHeight, presentViewW, presentViewH);
+        uint scale = Math.Clamp(destination.Extent.Height / presentViewH, 1, MaxScale);
+        bool outputChanged = EnsureOutput(shaderViewW * scale, shaderViewH * scale);
 
         if (uploaded || outputChanged)
         {
-            RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(_sizing, _margins), Sizing = (uint)_sizing, Scroll = (uint)MathF.Round(_scroll * scale) }, outputChanged);
+            RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale) }, outputChanged);
         }
 
         return destination;
@@ -483,11 +505,14 @@ public sealed unsafe class FrameRenderer : IDisposable
         return mainScreenPositions[0] ? ScreenSizing.TopOnly : ScreenSizing.BottomOnly;
     }
 
+    private static bool IsHorizontal(ScreenSizing sizing) => sizing is ScreenSizing.Horizontal or ScreenSizing.HorizontalSwapped;
+
     private static (uint Width, uint Height) ViewSize(ScreenSizing sizing, ViewMargins margins)
     {
         return sizing switch
         {
             ScreenSizing.Even => (Width + (2 * margins.Width), Height),
+            ScreenSizing.Horizontal or ScreenSizing.HorizontalSwapped => (2 * (Width + (2 * margins.Width)), Video.VisibleLines),
             ScreenSizing.Cropped => (Width + (2 * margins.Cropped), (uint)FrameMargins.LinesCroppedFor((int)margins.Width, (int)margins.Cropped)),
             _ => (Width + (2 * margins.Width), Video.VisibleLines),
         };
@@ -504,6 +529,43 @@ public sealed unsafe class FrameRenderer : IDisposable
 
     private void Blit(Image target, Rect2D destination)
     {
+        if (IsHorizontal(_sizing))
+        {
+            int srcHalfH = (int)_outputHeight / 2;
+            int dstHalfW = (int)destination.Extent.Width / 2;
+            int dstRightW = (int)destination.Extent.Width - dstHalfW;
+            int dstX = destination.Offset.X;
+            int dstY = destination.Offset.Y;
+            int dstY2 = dstY + (int)destination.Extent.Height;
+            bool swapped = _sizing == ScreenSizing.HorizontalSwapped;
+
+            var blits = stackalloc ImageBlit[2];
+            for (int i = 0; i < 2; i++)
+            {
+                blits[i] = new ImageBlit
+                {
+                    SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                    DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                };
+            }
+
+            // Screen 0 (top half of _output) -> left (or right if swapped)
+            blits[0].SrcOffsets[0] = new Offset3D(0, 0, 0);
+            blits[0].SrcOffsets[1] = new Offset3D((int)_outputWidth, srcHalfH, 1);
+            blits[0].DstOffsets[0] = new Offset3D(swapped ? dstX + dstHalfW : dstX, dstY, 0);
+            blits[0].DstOffsets[1] = new Offset3D(swapped ? dstX + (int)destination.Extent.Width : dstX + dstHalfW, dstY2, 1);
+
+            // Screen 1 (bottom half of _output) -> right (or left if swapped)
+            blits[1].SrcOffsets[0] = new Offset3D(0, srcHalfH, 0);
+            blits[1].SrcOffsets[1] = new Offset3D((int)_outputWidth, (int)_outputHeight, 1);
+            blits[1].DstOffsets[0] = new Offset3D(swapped ? dstX : dstX + dstHalfW, dstY, 0);
+            blits[1].DstOffsets[1] = new Offset3D(swapped ? dstX + dstHalfW : dstX + dstHalfW + dstRightW, dstY2, 1);
+
+            var hFilter = (int)destination.Extent.Height == srcHalfH ? Filter.Nearest : Filter.Linear;
+            _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 2, blits, hFilter);
+            return;
+        }
+
         var blit = new ImageBlit
         {
             SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),

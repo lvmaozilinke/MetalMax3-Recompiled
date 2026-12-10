@@ -66,6 +66,8 @@ protected:
     std::vector<std::unique_ptr<Component>> mContentComponents;
     Insets mBodyPadding;
     bool mInitialOpen = true;
+    bool mHiding = false;
+    uint64_t mHideStartMs = 0;
 };
 
 // Shared shell for small-style windows such as Modal and PresetWindow

@@ -19,7 +19,7 @@ body {
 toast {
     position: absolute;
     border-width: 1dp;
-    background-color: rgba(var(--color-surface-rgb), 80%);
+    background-color: rgba(18, 24, 30, 82%);
 }
 
 toast {

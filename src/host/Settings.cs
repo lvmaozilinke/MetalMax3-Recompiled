@@ -16,6 +16,7 @@ internal enum ScreenLayoutMode
     TopOnly = 1,
     BottomOnly = 2,
     Auto3D = 3,
+    Horizontal = 4,
 }
 
 internal enum ControlSlot
@@ -39,7 +40,7 @@ internal enum ControlSlot
 internal sealed unsafe class HostSettings
 {
     public AppLanguage Language { get; set; } = AppLanguage.ZhCn;
-    public ScreenLayoutMode Layout { get; set; } = ScreenLayoutMode.Stacked;
+    public ScreenLayoutMode Layout { get; set; } = ScreenLayoutMode.Horizontal;
     public bool SwapScreens { get; set; } = false;
     public int Scale { get; set; } = 2;
     public bool Fullscreen { get; set; } = false;
@@ -114,7 +115,7 @@ internal sealed unsafe class HostSettings
     public void FromNative(in UiBridge.Mm3UiSettings n)
     {
         Language = (AppLanguage)Math.Clamp(n.Language, 0, 3);
-        Layout = (ScreenLayoutMode)Math.Clamp(n.ScreenLayout, 0, 3);
+        Layout = (ScreenLayoutMode)Math.Clamp(n.ScreenLayout, 0, 4);
         SwapScreens = n.SwapScreens != 0;
         Scale = Math.Clamp(n.WindowScale, 1, 6);
         Fullscreen = n.Fullscreen != 0;
@@ -172,6 +173,7 @@ internal sealed unsafe class HostSettings
                         "top" => ScreenLayoutMode.TopOnly,
                         "bottom" => ScreenLayoutMode.BottomOnly,
                         "auto" => ScreenLayoutMode.Auto3D,
+                        "horizontal" => ScreenLayoutMode.Horizontal,
                         _ => s.Layout,
                     };
                     break;
@@ -221,7 +223,7 @@ internal sealed unsafe class HostSettings
             $"ui.language = {Language switch { AppLanguage.ZhCn => "zh-CN", AppLanguage.ZhTw => "zh-TW", AppLanguage.En => "en", AppLanguage.Ja => "ja", _ => "zh-CN" }}",
             $"ui.skip_launcher = {(SkipLauncher ? "true" : "false")}",
             $"ui.scale = {UiScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
-            $"display.layout = {Layout switch { ScreenLayoutMode.Stacked => "stacked", ScreenLayoutMode.TopOnly => "top", ScreenLayoutMode.BottomOnly => "bottom", ScreenLayoutMode.Auto3D => "auto", _ => "stacked" }}",
+            $"display.layout = {Layout switch { ScreenLayoutMode.Stacked => "stacked", ScreenLayoutMode.TopOnly => "top", ScreenLayoutMode.BottomOnly => "bottom", ScreenLayoutMode.Auto3D => "auto", ScreenLayoutMode.Horizontal => "horizontal", _ => "horizontal" }}",
             $"display.swap = {(SwapScreens ? "true" : "false")}",
             $"display.scale = {Scale}",
             $"display.fullscreen = {(Fullscreen ? "true" : "false")}",

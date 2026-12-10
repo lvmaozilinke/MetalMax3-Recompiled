@@ -48,6 +48,8 @@ private:
     int mLastRunning = -1;
     int mLastRomReady = -1;
     std::string mLastRomLabel;
+    bool mHiding = false;
+    uint64_t mHideStartMs = 0;
 };
 
 }  // namespace ui
