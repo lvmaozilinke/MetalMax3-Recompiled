@@ -56,7 +56,20 @@ const char* pip_size_label(int size) {
     case 0: return i18n::pick("小 (25%)", "小 (25%)", "Small (25%)", "小 (25%)");
     case 1: return i18n::pick("中 (33%)", "中 (33%)", "Medium (33%)", "中 (33%)");
     case 2: return i18n::pick("大 (42%)", "大 (42%)", "Large (42%)", "大 (42%)");
+    case 3: return i18n::pick("特大 (52%)", "特大 (52%)", "X-Large (52%)", "特大 (52%)");
+    case 4: return i18n::pick("超大 (62%)", "超大 (62%)", "2X-Large (62%)", "超大 (62%)");
+    case 5: return i18n::pick("极大 (72%)", "極大 (72%)", "Max (72%)", "最大 (72%)");
     default: return i18n::pick("中 (33%)", "中 (33%)", "Medium (33%)", "中 (33%)");
+    }
+}
+
+const char* aspect_label(int margin_width) {
+    switch (margin_width) {
+    case 0: return i18n::pick("原版 4:3 (0 px)", "原版 4:3 (0 px)", "Original 4:3 (0 px)", "オリジナル 4:3 (0 px)");
+    case 26: return i18n::pick("宽屏 16:10 (26 px)", "寬螢幕 16:10 (26 px)", "Widescreen 16:10 (26 px)", "ワイド 16:10 (26 px)");
+    case 43: return i18n::pick("宽屏 16:9 (43 px)", "寬螢幕 16:9 (43 px)", "Widescreen 16:9 (43 px)", "ワイド 16:9 (43 px)");
+    case 64: return i18n::pick("超宽扩展 (64 px)", "超寬擴展 (64 px)", "Ultrawide (64 px)", "ウルトラワイド (64 px)");
+    default: return i18n::pick("自定义边距", "自訂邊距", "Custom Margin", "カスタム余白");
     }
 }
 
@@ -187,17 +200,17 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     // PiP Size (Corner Overlay)
     {
         auto help = Rml::String(i18n::pick(
-            "调整画中画叠加小屏的尺寸比例（25% / 33% / 42%），点击小屏区域仍可直接触发下屏触摸。",
-            "調整畫中畫疊加小螢幕的尺寸比例（25% / 33% / 42%），點擊小螢幕區域仍可直接觸發下螢幕觸控。",
-            "Size ratio of the overlaid screen in Corner Overlay mode. Clicking inside it still maps to DS touch.",
-            "小画面のサイズ倍率を設定します。小画面クリックでタッチ操作も可能です。"));
+            "调整画中画叠加小屏的尺寸比例（25% ~ 72%）；开启外置黑边时，超出黑边宽度的较大档位会自然延伸覆盖到主屏边缘。点击小屏区域仍可直接触发下屏触摸。",
+            "調整畫中畫疊加小螢幕的尺寸比例（25% ~ 72%）；開啟外置黑邊時，超出黑邊寬度的較大檔位會自然延伸覆蓋到主螢幕邊緣。",
+            "Size ratio of the overlaid screen in Corner Overlay mode (25%–72%). Larger sizes extend from the sidebar onto the main screen edge. Clicking inside it still maps to DS touch.",
+            "小画面のサイズ倍率（25%〜72%）を設定します。大きいサイズは黒帯からメイン画面端へ重なります。"));
 
         auto& btn = left.add_select_button({
             .key = i18n::pick("小屏叠加大小", "小螢幕疊加大小", "PiP Size", "小画面サイズ"),
             .getValue = [] { return Rml::String(pip_size_label(cfg().pip_size)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
-            for (int sz : {0, 1, 2}) {
+            for (int sz : {0, 1, 2, 3, 4, 5}) {
                 auto& opt = pane.add_button({
                     .text = pip_size_label(sz),
                     .isSelected = [sz] { return cfg().pip_size == sz; },
@@ -288,13 +301,40 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
                    "Toggle borderless fullscreen mode (shortcut: F11).",
                    "フルスクリーンとウィンドウ表示を切り替えます (F11)。"));
 
+    // Aspect Ratio Preset (sets margin_width)
+    {
+        auto help = Rml::String(i18n::pick(
+            "一键切换主屏画面比例（通过扩展两侧 3D 视野而非拉伸画面）：原版 4:3 (0px)、16:10 (26px)、16:9 (43px) 或 64px 超宽。",
+            "一鍵切換主螢幕畫面比例（透過擴展兩側 3D 視野而非拉伸畫面）：原版 4:3 (0px)、16:10 (26px)、16:9 (43px) 或 64px 超寬。",
+            "Quickly switch main screen aspect ratio by expanding 3D side margins without stretching: 4:3 (0px), 16:10 (26px), 16:9 (43px), or 64px.",
+            "3D描画の左右視野を拡張してアスペクト比を切り替えます（4:3 / 16:10 / 16:9 / 64px）。"));
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("画面比例 (16:9扩展)", "畫面比例 (16:9擴展)", "Aspect Ratio", "アスペクト比"),
+            .getValue = [] { return Rml::String(aspect_label(cfg().margin_width)); },
+        });
+        left.register_control(btn, right, [help](Pane& pane) {
+            for (int mw : {0, 43, 26, 64}) {
+                auto& opt = pane.add_button({
+                    .text = aspect_label(mw),
+                    .isSelected = [mw] { return cfg().margin_width == mw; },
+                });
+                opt.on_pressed([mw] {
+                    play_sound(kSoundClick);
+                    cfg().margin_width = mw;
+                    commit();
+                });
+            }
+            pane.add_text(help);
+        });
+    }
+
     // Side margin width
     {
         auto help = Rml::String(i18n::pick(
-            "扩展 3D/2D 两侧视野边距像素 (0 = 标准 4:3，最多 64 像素宽屏扩展)。",
-            "擴展 3D/2D 兩側視野邊距像素 (0 = 標準 4:3，最多 64 像素寬螢幕擴展)。",
-            "Extra 3D side margin width rendered outside standard 256px (0 = 4:3, up to 64px).",
-            "標準256pxの左右に追加描画するワイド余白幅 (0〜64px)。"));
+            "微调扩展 3D/2D 两侧视野边距像素 (0 = 标准 4:3，43 = 16:9，最多 64 像素)。",
+            "微調擴展 3D/2D 兩側視野邊距像素 (0 = 標準 4:3，43 = 16:9，最多 64 像素)。",
+            "Fine-tune extra 3D side margin width rendered outside standard 256px (0 = 4:3, 43 = 16:9, up to 64px).",
+            "標準256pxの左右に追加描画するワイド余白幅を微調整します (0〜64px、43=16:9)。"));
         auto& btn = left.add_child<NumberButton>(NumberButton::Props{
             .key = i18n::pick("宽屏侧边距", "寬螢幕側邊距", "Side Margin Width", "ワイド余白幅"),
             .getValue = [] { return cfg().margin_width; },
@@ -304,7 +344,7 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
             },
             .min = 0,
             .max = 64,
-            .step = 8,
+            .step = 1,
             .suffix = " px",
         });
         auto onFocus = [&right, help](Rml::Event&) { show_help(right, help); };
