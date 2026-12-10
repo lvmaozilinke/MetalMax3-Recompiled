@@ -14,7 +14,7 @@ namespace MetalMax3;
 internal static unsafe class Program
 {
     private const string GameId = "mm3";
-    private const string RomSha1 = "7D3208918257332B6B3C20E0CEB5FC94644DADC6";
+    private const string RomSha1 = "1A43B9DA04F64A98FFF23D4F7D864C712F63E2F5";
     private const string Title = "Metal Max 3";
 
     private static readonly int[] DefaultCaptureMilestones = [150, 390, 600, 860, 1000, 1150, 1400, 1650];

@@ -58,6 +58,7 @@ symbols_file_path = "mm3_arm9_with_ov.xmap"
 processor = "ARM9"
 output_func_path = "recompiled/ARM9"
 returns_twice_funcs = ["FUN_020036F8"]
+noreturn_funcs = ["FUN_0200AF18"]
 
 [patches]
 stubs = []
@@ -93,7 +94,32 @@ ignored = [
   "OV0_FUN_02281A48",
   "OV0_FUN_02281F08",
   "OV2_FUN_02280FE6",
+  "FUN_0200B5F0",
+  "FUN_0200B6EC",
+  "FUN_0200B854",
+  "FUN_0200B9F0",
+  "FUN_0200C488",
 ]
+
+[[patches.instruction]]
+func = "FUN_02080DE0"
+address = 0x02082862
+value = 0xF002
+
+[[patches.instruction]]
+func = "FUN_02080DE0"
+address = 0x02082864
+value = 0xFE67
+
+[[patches.hook]]
+func = "FUN_02080DE0"
+before_address = 0x02082862
+text = """
+uint savedR3 = ctx.R3;
+ctx.R0 = 1u;
+Funcs.FUN_020F91C0(ctx);
+ctx.R3 = savedR3;
+"""
 "@
         $arm7Toml = @"
 [input]

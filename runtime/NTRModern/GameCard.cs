@@ -280,7 +280,10 @@ internal static class GameCard
         }
 
         uint address = (_address & ~(BlockWrap - 1)) | ((_address + (uint)offset) & (BlockWrap - 1));
-        address &= _capacity - 1;
+        if ((uint)_rom.Length <= _capacity)
+        {
+            address &= _capacity - 1;
+        }
         if (address < FirstDataAddress)
         {
             address = FirstDataAddress + (address & RedirectMask);

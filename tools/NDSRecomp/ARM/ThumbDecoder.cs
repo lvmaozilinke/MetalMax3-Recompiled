@@ -222,7 +222,7 @@ internal static class ThumbDecoder
         byte rs = (byte)((encoding >> 3) & 0xF);
         int operation = (encoding >> 8) & 3;
 
-        if (operation != 3 && rd < 8 && rs < 8)
+        if (operation != 3 && operation != 2 && rd < 8 && rs < 8)
         {
             return instruction with { Opcode = Opcode.Undefined };
         }
