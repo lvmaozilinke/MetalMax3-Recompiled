@@ -21,6 +21,9 @@ const Rml::String kDocumentSource = R"RML(
     <link type="text/rcss" href="res/rml/overlay.rcss" />
 </head>
 <body>
+    <perf-hud id="perf-hud"></perf-hud>
+    <menu-notif-wrap id="menu-notif-wrap"></menu-notif-wrap>
+    <toast-stack id="toast-stack"></toast-stack>
 </body>
 </rml>
 )RML";
@@ -83,6 +86,7 @@ void remove_element(Rml::Element*& elem) noexcept {
 }  // namespace
 
 Overlay::Overlay() : Document(kDocumentSource, true, DocumentScope::Overlay) {
+    mPerfHudElement = mDocument ? mDocument->GetElementById("perf-hud") : nullptr;
     listen(mDocument, Rml::EventId::Transitionend, [this](Rml::Event& event) {
         auto* target = event.GetTargetElement();
         if (!target || target->HasAttribute("open")) return;
@@ -105,18 +109,45 @@ void Overlay::update() {
     check_menu_notification();
     update_menu_notification();
     update_toasts();
+    update_perf_hud();
     Document::update();
+}
+
+void Overlay::update_perf_hud() {
+    if (!mPerfHudElement) return;
+    const bool show = app().settings.show_perf_overlay && app().telemetry.game_running;
+    mPerfHudElement->SetClass("visible", show);
+    if (!show) return;
+    char buf[160];
+    std::snprintf(buf, sizeof(buf),
+                  "FPS: %.1f<br/>Frame: %.1f ms (Max %.1f ms)",
+                  app().telemetry.fps,
+                  app().telemetry.frame_ms,
+                  app().telemetry.max_frame_ms);
+    mPerfHudElement->SetInnerRML(buf);
 }
 
 void Overlay::check_toasts() {
     auto& queue = get_toasts();
+    Rml::Element* stack = mDocument ? mDocument->GetElementById("toast-stack") : nullptr;
+    if (!stack) stack = mDocument;
     while (!queue.empty()) {
         Toast toast = std::move(queue.front());
         queue.pop_front();
-        Rml::Element* elem = create_toast(mDocument, toast);
+        if (mMenuNotificationElement) {
+            remove_element(mMenuNotificationElement);
+            mMenuNotificationShownAt.reset();
+            mMenuNotificationHideAt.reset();
+        }
+        // Replace existing non-menu toasts cleanly so multiple toasts never overlap on top of each other
+        for (auto& existing : mDisplayedToasts) {
+            remove_element(existing.element);
+        }
+        mDisplayedToasts.clear();
+        Rml::Element* elem = create_toast(stack, toast);
         Rml::Element* prog = elem->QuerySelector("progress");
         elem->SetAttribute("open", true);
-        mDisplayedToasts.push_back({elem, prog, clock::now(), toast.duration});
+        mDisplayedToasts.push_back({elem, prog, clock::now(), toast.duration, false, {}});
     }
 }
 
@@ -125,29 +156,56 @@ void Overlay::check_menu_notification() {
     if (mMenuNotificationElement) {
         remove_element(mMenuNotificationElement);
     }
-    mMenuNotificationElement = create_menu_notification(mDocument);
+    Rml::Element* wrap = mDocument ? mDocument->GetElementById("menu-notif-wrap") : nullptr;
+    if (!wrap) wrap = mDocument;
+    mMenuNotificationElement = create_menu_notification(wrap);
     mMenuNotificationElement->SetAttribute("open", true);
     mMenuNotificationShownAt = clock::now();
+    mMenuNotificationHideAt.reset();
 }
 
 void Overlay::update_menu_notification() {
     if (!mMenuNotificationElement || !mMenuNotificationShownAt) return;
-    if (clock::now() - *mMenuNotificationShownAt >= kMenuNotificationDuration) {
+    const auto now = clock::now();
+    if (!mMenuNotificationHideAt && now - *mMenuNotificationShownAt >= kMenuNotificationDuration) {
         mMenuNotificationElement->RemoveAttribute("open");
+        mMenuNotificationHideAt = now;
+        if (!host::animations_enabled()) {
+            remove_element(mMenuNotificationElement);
+            mMenuNotificationShownAt.reset();
+            mMenuNotificationHideAt.reset();
+        }
+    } else if (mMenuNotificationHideAt && now - *mMenuNotificationHideAt >= std::chrono::milliseconds(260)) {
+        remove_element(mMenuNotificationElement);
+        mMenuNotificationShownAt.reset();
+        mMenuNotificationHideAt.reset();
     }
 }
 
 void Overlay::update_toasts() {
     const auto now = clock::now();
-    for (auto& t : mDisplayedToasts) {
+    for (auto it = mDisplayedToasts.begin(); it != mDisplayedToasts.end();) {
+        auto& t = *it;
         const auto elapsed = now - t.shownAt;
-        if (t.progress && t.duration.count() > 0) {
+        if (!t.hiding && t.progress && t.duration.count() > 0) {
             float rem = 1.0f - float(elapsed.count()) / float(t.duration.count());
             t.progress->SetAttribute("value", std::clamp(rem, 0.0f, 1.0f));
         }
-        if (elapsed >= t.duration && t.element && t.element->HasAttribute("open")) {
+        if (!t.hiding && elapsed >= t.duration && t.element && t.element->HasAttribute("open")) {
             t.element->RemoveAttribute("open");
+            t.hiding = true;
+            t.hideStartedAt = now;
+            if (!host::animations_enabled()) {
+                remove_element(t.element);
+                it = mDisplayedToasts.erase(it);
+                continue;
+            }
+        } else if (t.hiding && now - t.hideStartedAt >= std::chrono::milliseconds(260)) {
+            remove_element(t.element);
+            it = mDisplayedToasts.erase(it);
+            continue;
         }
+        ++it;
     }
 }
 

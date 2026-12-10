@@ -16,26 +16,70 @@ body {
     pointer-events: none;
 }
 
-toast {
+perf-hud {
     position: absolute;
+    top: 72dp;
+    right: 16dp;
+    left: auto;
+    padding: 7dp 12dp;
+    border-radius: 6dp;
     border-width: 1dp;
-    background-color: rgba(18, 24, 30, 82%);
+    border-color: #88A870;
+    background-color: rgba(32, 46, 32, 86%);
+    color: #FFFDF4;
+    font-size: var(--font-size-xs);
+    font-family: var(--font-family-monospace);
+    line-height: 1.45;
+    font-effect: shadow(1dp 1dp #0E140E);
+    display: none;
+    pointer-events: none;
+}
+
+perf-hud.visible {
+    display: block;
+}
+
+menu-notif-wrap {
+    position: absolute;
+    top: 24dp;
+    left: 24dp;
+    right: 24dp;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    pointer-events: none;
+}
+
+toast-stack {
+    position: absolute;
+    top: 24dp;
+    right: 24dp;
+    left: auto;
+    width: 380dp;
+    max-width: 82%;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-sm);
+    pointer-events: none;
 }
 
 toast {
+    position: relative;
+    border-width: 1dp;
+    background-color: rgba(18, 24, 30, 88%);
     border-color: var(--toast-border-color);
-    top: 40dp;
-    right: 40dp;
+    width: 100%;
     display: flex;
     flex-flow: column;
     border-radius: var(--radius-window);
     overflow: hidden;
     opacity: 0;
-    transform: scale(0.9);
-    transform-origin: center;
+    transform: scale(0.92);
+    transform-origin: right top;
     transition: opacity transform 0.2s cubic-in-out;
-    padding: 18dp var(--space-xl);
-    gap: var(--space-sm);
+    padding: 14dp var(--space-lg);
+    gap: var(--space-xs);
 }
 
 toast[open] {
@@ -45,35 +89,46 @@ toast[open] {
 
 toast heading {
     display: flex;
-    gap: 18dp;
+    gap: 12dp;
     align-items: center;
     font-family: var(--font-family-heading);
-    font-size: var(--font-size-xl);
+    font-size: var(--font-size-lg);
     font-weight: bold;
-    line-height: 1.2;
+    line-height: 1.25;
     text-transform: uppercase;
     color: var(--toast-heading-color);
+    min-width: 0;
 }
 
 toast heading > toast-title {
-    flex: 1 0 auto;
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: normal;
+    word-break: break-word;
 }
 
 toast heading > row {
-    flex: 1 0 auto;
+    flex: 1 1 auto;
     display: flex;
     align-items: center;
     gap: var(--space-xs);
+    min-width: 0;
 }
 
 toast message {
     display: flex;
     flex-flow: column;
-    gap: var(--space-sm);
+    gap: var(--space-xs);
+    min-width: 0;
+    font-size: var(--font-size-md);
+    line-height: 1.35;
+    white-space: normal;
+    word-break: break-word;
 }
 
 toast message row {
     display: flex;
+    flex-wrap: wrap;
 }
 
 toast message row.muted {
@@ -86,16 +141,15 @@ toast.warning {
 }
 
 toast.menu-notification {
-    top: 40dp;
-    right: auto;
-    bottom: auto;
-    left: 50%;
-    max-width: 90%;
-    transform: translateX(-50%) scale(0.9);
+    width: auto;
+    min-width: 0;
+    max-width: 84%;
+    transform-origin: center top;
+    transform: scale(0.92);
 }
 
 toast.menu-notification[open] {
-    transform: translateX(-50%) scale(1);
+    transform: scale(1);
 }
 
 toast.menu-notification message {
@@ -105,6 +159,7 @@ toast.menu-notification message {
 
 toast.menu-notification message row {
     align-items: center;
+    justify-content: center;
     gap: 6dp;
 }
 
@@ -114,13 +169,51 @@ toast icon {
     font-size: 1.2em;
 }
 
-@media (max-height: 640dp) {
-    toast {
-        top: 20dp;
-        right: 20dp;
+@media (max-width: 768dp) {
+    perf-hud {
+    position: absolute;
+    top: 72dp;
+    right: 16dp;
+    left: auto;
+    padding: 7dp 12dp;
+    border-radius: 6dp;
+    border-width: 1dp;
+    border-color: #88A870;
+    background-color: rgba(32, 46, 32, 86%);
+    color: #FFFDF4;
+    font-size: var(--font-size-xs);
+    font-family: var(--font-family-monospace);
+    line-height: 1.45;
+    font-effect: shadow(1dp 1dp #0E140E);
+    display: none;
+    pointer-events: none;
+}
+
+perf-hud.visible {
+    display: block;
+}
+
+menu-notif-wrap {
+        top: 16dp;
+        left: 16dp;
+        right: 16dp;
+    }
+
+    toast-stack {
+        top: 16dp;
+        right: 16dp;
+        width: 320dp;
+        max-width: 86%;
     }
 
     toast.menu-notification {
-        top: 20dp;
+        max-width: 92%;
+    }
+}
+
+@media (max-height: 640dp) {
+    menu-notif-wrap,
+    toast-stack {
+        top: 16dp;
     }
 }

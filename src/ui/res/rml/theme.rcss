@@ -37,15 +37,15 @@ body {
     --toolbar-height: 64dp;
     --toolbar-hidden-offset: -64dp;
 
-    --color-text-rgb: 236, 229, 214;
+    --color-text-rgb: 255, 253, 244;
     --color-text: rgb(var(--color-text-rgb));
-    --color-accent-rgb: 242, 188, 78;
+    --color-accent-rgb: 214, 196, 128;
     --color-accent: rgb(var(--color-accent-rgb));
-    --color-border-rgb: 196, 146, 58;
+    --color-border-rgb: 136, 168, 112;
     --color-border: rgb(var(--color-border-rgb));
-    --color-surface-rgb: 18, 24, 30;
-    --color-interactive-rgb: 255, 198, 92;
-    --color-control-rgb: 10, 14, 18;
+    --color-surface-rgb: 32, 46, 32;
+    --color-interactive-rgb: 192, 176, 112;
+    --color-control-rgb: 18, 26, 18;
     --color-neutral-rgb: 214, 212, 206;
     --color-neutral: rgb(var(--color-neutral-rgb));
     --color-white-rgb: 255, 255, 255;
@@ -66,10 +66,10 @@ body {
     --color-danger-heading: #B3261E;
 
     --button-color: var(--color-text);
-    --button-background: rgba(var(--color-control-rgb), 35%);
-    --button-background-hover: rgba(var(--color-interactive-rgb), 22%);
-    --button-background-selected: rgba(var(--color-interactive-rgb), 38%);
-    --button-background-active: rgba(var(--color-interactive-rgb), 45%);
+    --button-background: rgba(var(--color-control-rgb), 58%);
+    --button-background-hover: rgba(var(--color-interactive-rgb), 28%);
+    --button-background-selected: rgba(var(--color-interactive-rgb), 44%);
+    --button-background-active: rgba(var(--color-interactive-rgb), 52%);
 
     --toast-border-color: var(--color-border);
     --toast-heading-color: var(--color-border);

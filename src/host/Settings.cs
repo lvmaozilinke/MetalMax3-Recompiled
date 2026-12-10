@@ -53,11 +53,15 @@ internal sealed unsafe class HostSettings
     public bool SkipLauncher { get; set; } = false;
     public float UiScale { get; set; } = 0.0f;
     public PipCorner PipCorner { get; set; } = PipCorner.TopLeft;
-    public int PipSize { get; set; } = 1; // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%
+    public int PipSize { get; set; } = 1; // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%, 6=12%, 7=16%, 8=20%
     public bool PipPreferOutside { get; set; } = true;
     public GraphicsFilter Filter { get; set; } = GraphicsFilter.Auto;
     public int FastForwardSpeed { get; set; } = 0; // 0=2x, 1=4x, 2=Unlimited
     public bool PauseUnfocused { get; set; } = false;
+    public int FieldCameraDist { get; set; } = 0; // 0=100%, 1=115%, 2=130%, 3=145%
+    public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
+    public bool BattleHudSplit { get; set; } = false;
+    public bool ShowPerfOverlay { get; set; } = false;
     public string? CustomRomPath { get; set; }
 
     public int[] KeyScancodes { get; } = CreateDefaultScancodes();
@@ -119,6 +123,10 @@ internal sealed unsafe class HostSettings
             GraphicsFilter = (int)Filter,
             FastForwardSpeed = FastForwardSpeed,
             PauseUnfocused = PauseUnfocused ? 1 : 0,
+            FieldCameraDist = FieldCameraDist,
+            BattleCameraZoom = BattleCameraZoom,
+            BattleHudSplit = BattleHudSplit ? 1 : 0,
+            ShowPerfOverlay = ShowPerfOverlay ? 1 : 0,
         };
         for (int i = 0; i < UiBridge.ControlCount; i++)
         {
@@ -141,11 +149,15 @@ internal sealed unsafe class HostSettings
         SkipLauncher = n.SkipLauncher != 0;
         UiScale = n.UiScale;
         PipCorner = (PipCorner)Math.Clamp(n.PipCorner, 0, 3);
-        PipSize = Math.Clamp(n.PipSize, 0, 5);
+        PipSize = Math.Clamp(n.PipSize, 0, 8);
         PipPreferOutside = n.PipPreferOutside != 0;
         Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 2);
         FastForwardSpeed = Math.Clamp(n.FastForwardSpeed, 0, 2);
         PauseUnfocused = n.PauseUnfocused != 0;
+        FieldCameraDist = Math.Clamp(n.FieldCameraDist, 0, 3);
+        BattleCameraZoom = Math.Clamp(n.BattleCameraZoom, 0, 3);
+        BattleHudSplit = n.BattleHudSplit != 0;
+        ShowPerfOverlay = n.ShowPerfOverlay != 0;
         for (int i = 0; i < UiBridge.ControlCount; i++)
         {
             KeyScancodes[i] = n.KeyBindings[i];
@@ -155,12 +167,31 @@ internal sealed unsafe class HostSettings
 
     public int GetPipPercent() => PipSize switch
     {
+        6 => 12,
+        7 => 16,
+        8 => 20,
         0 => 25,
         2 => 42,
         3 => 52,
         4 => 62,
         5 => 72,
         _ => 33,
+    };
+
+    public float GetFieldCameraScale() => FieldCameraDist switch
+    {
+        1 => 1.15f,
+        2 => 1.30f,
+        3 => 1.45f,
+        _ => 1.00f,
+    };
+
+    public double GetBattleCameraZoom() => BattleCameraZoom switch
+    {
+        1 => 1.15,
+        2 => 1.25,
+        3 => 1.35,
+        _ => 1.00,
     };
 
     public float GetFastForwardMultiplier() => FastForwardSpeed switch
@@ -230,6 +261,9 @@ internal sealed unsafe class HostSettings
                 case "display.pip_size":
                     s.PipSize = val switch
                     {
+                        "tiny" => 6,
+                        "xsmall" => 7,
+                        "mini" => 8,
                         "small" => 0,
                         "large" => 2,
                         "xlarge" => 3,
@@ -262,6 +296,18 @@ internal sealed unsafe class HostSettings
                     break;
                 case "display.margin_width":
                     if (int.TryParse(val, out int mw)) s.MarginWidth = Math.Clamp(mw, 0, 64);
+                    break;
+                case "display.field_camera_dist":
+                    if (int.TryParse(val, out int fcd)) s.FieldCameraDist = Math.Clamp(fcd, 0, 3);
+                    break;
+                case "display.battle_camera_zoom":
+                    if (int.TryParse(val, out int bcz)) s.BattleCameraZoom = Math.Clamp(bcz, 0, 3);
+                    break;
+                case "display.battle_hud_split":
+                    if (bool.TryParse(val, out bool bhs)) s.BattleHudSplit = bhs;
+                    break;
+                case "display.perf_overlay":
+                    if (bool.TryParse(val, out bool po)) s.ShowPerfOverlay = po;
                     break;
                 case "emulation.ff_speed":
                     s.FastForwardSpeed = val switch
@@ -311,13 +357,17 @@ internal sealed unsafe class HostSettings
             $"ui.scale = {UiScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
             $"display.layout = {Layout switch { ScreenLayoutMode.Stacked => "stacked", ScreenLayoutMode.TopOnly => "top", ScreenLayoutMode.BottomOnly => "bottom", ScreenLayoutMode.Auto3D => "auto", ScreenLayoutMode.Horizontal => "horizontal", ScreenLayoutMode.CornerOverlay => "corner", _ => "horizontal" }}",
             $"display.pip_corner = {PipCorner switch { PipCorner.TopRight => "topright", PipCorner.BottomLeft => "bottomleft", PipCorner.BottomRight => "bottomright", _ => "topleft" }}",
-            $"display.pip_size = {PipSize switch { 0 => "small", 2 => "large", 3 => "xlarge", 4 => "2xlarge", 5 => "max", _ => "medium" }}",
+            $"display.pip_size = {PipSize switch { 6 => "tiny", 7 => "xsmall", 8 => "mini", 0 => "small", 2 => "large", 3 => "xlarge", 4 => "2xlarge", 5 => "max", _ => "medium" }}",
             $"display.pip_prefer_outside = {(PipPreferOutside ? "true" : "false")}",
             $"display.filter = {Filter switch { GraphicsFilter.Pixel => "pixel", GraphicsFilter.Smooth => "smooth", _ => "auto" }}",
             $"display.swap = {(SwapScreens ? "true" : "false")}",
             $"display.scale = {Scale}",
             $"display.fullscreen = {(Fullscreen ? "true" : "false")}",
             $"display.margin_width = {MarginWidth}",
+            $"display.field_camera_dist = {FieldCameraDist}",
+            $"display.battle_camera_zoom = {BattleCameraZoom}",
+            $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
+            $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
             $"emulation.ff_speed = {FastForwardSpeed switch { 1 => "4x", 2 => "max", _ => "2x" }}",
             $"emulation.pause_unfocused = {(PauseUnfocused ? "true" : "false")}",
             $"audio.volume = {Volume}",

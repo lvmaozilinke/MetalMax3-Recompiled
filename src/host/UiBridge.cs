@@ -49,6 +49,10 @@ internal static unsafe class UiBridge
         public int GraphicsFilter;
         public int FastForwardSpeed;
         public int PauseUnfocused;
+        public int FieldCameraDist;
+        public int BattleCameraZoom;
+        public int BattleHudSplit;
+        public int ShowPerfOverlay;
         public fixed int KeyBindings[ControlCount];
         public fixed int PadBindings[ControlCount];
     }
@@ -58,6 +62,8 @@ internal static unsafe class UiBridge
     {
         public float Fps;
         public float CpuSpeedPct;
+        public float FrameMs;
+        public float MaxFrameMs;
         public uint Arm9Pc;
         public uint Arm7Pc;
         public uint DispA;
