@@ -232,6 +232,70 @@ internal static unsafe class AndroidHost
         }
     }
 
+    /// <summary>Queues a capture of the renderer's own composed frame (independent of the swapchain/WSI).</summary>
+    public static void RequestScreenshot() => _screenshotPending = true;
+
+    private static void SaveRendererScreenshot(FrameRenderer renderer)
+    {
+        try
+        {
+            var shot = renderer.TakeScreenshot();
+            if (shot is null)
+            {
+                AndroidLog.Warn("screenshot: renderer has no output yet");
+                return;
+            }
+
+            var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(
+                shot.Width, shot.Height, global::Android.Graphics.Bitmap.Config.Argb8888!);
+            if (bitmap is null)
+            {
+                return;
+            }
+
+            var pixels = new int[shot.Width * shot.Height];
+            for (int i = 0, p = 0; i < pixels.Length; i++, p += 4)
+            {
+                pixels[i] = (shot.Pixels[p + 3] << 24) | (shot.Pixels[p] << 16)
+                            | (shot.Pixels[p + 1] << 8) | shot.Pixels[p + 2];
+            }
+
+            bitmap.SetPixels(pixels, 0, shot.Width, 0, 0, shot.Width, shot.Height);
+            using var stream = new MemoryStream();
+            bitmap.Compress(global::Android.Graphics.Bitmap.CompressFormat.Png!, 100, stream);
+            bitmap.Recycle();
+            PublishBytes("mm3_frame.png", "image/png", stream.ToArray());
+            AndroidLog.Info($"screenshot saved: {shot.Width}x{shot.Height}");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("screenshot failed", e);
+        }
+    }
+
+    /// <summary>Writes bytes into Download/mm3save via MediaStore (adb-readable on Android 11+).</summary>
+    private static void PublishBytes(string name, string mimeType, byte[] data)
+    {
+        var resolver = _context?.ContentResolver;
+        if (resolver is null)
+        {
+            return;
+        }
+
+        var values = new ContentValues();
+        values.Put("_display_name", name);
+        values.Put("mime_type", mimeType);
+        values.Put("relative_path", "Download/mm3save");
+        var uri = resolver.Insert(MediaStore.Downloads.ExternalContentUri!, values);
+        if (uri is null)
+        {
+            return;
+        }
+
+        using var output = resolver.OpenOutputStream(uri);
+        output?.Write(data, 0, data.Length);
+    }
+
     /// <summary>
     /// Publishes the save files to <c>Download/mm3save</c> via MediaStore. On Android 11+ neither adb nor file
     /// managers can read <c>/sdcard/Android/data/&lt;pkg&gt;</c>, so without this the export would be unreachable.
@@ -496,6 +560,8 @@ internal static unsafe class AndroidHost
 
     private static volatile bool _parked;
     private static long _frameCount;
+    private static long _presentCount;
+    private static volatile bool _screenshotPending;
 
     private static void OnFrameFinished(VideoFrame frame)
     {
@@ -580,6 +646,19 @@ internal static unsafe class AndroidHost
             try
             {
                 renderer.Present(_width, _height);
+
+                if (_screenshotPending)
+                {
+                    _screenshotPending = false;
+                    SaveRendererScreenshot(renderer);
+                }
+                if (++_presentCount % 120 == 0)
+                {
+                    AndroidLog.Info($"perf: presents={_presentCount} submits={Interlocked.Read(ref _frameCount)} " +
+                                    $"size={_width}x{_height} paused={_paused} surfaceReady={_surfaceReady} " +
+                                    $"arm9=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7=0x{LibRecomp.ARM7.Recomp.LastPC:X8} " +
+                                    $"booted={_gameStarted}");
+                }
             }
             catch (Exception e)
             {

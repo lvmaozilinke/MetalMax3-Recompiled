@@ -186,6 +186,15 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         var exportLog = MakeButton("导出日志");
         exportLog.Click += (_, _) => ExportLogs();
         row2.AddView(exportLog);
+
+        var screenshot = MakeButton("截图");
+        screenshot.Click += (_, _) =>
+        {
+            AndroidHost.RequestScreenshot();
+            Toast.MakeText(this, "已排队截图 → Download/mm3save/mm3_frame.png", ToastLength.Short)?.Show();
+        };
+        row2.AddView(screenshot);
+
         bar.AddView(row2);
 
         return bar;

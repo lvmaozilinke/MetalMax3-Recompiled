@@ -56,8 +56,10 @@ internal sealed unsafe class Swapchain : IDisposable
             return false;
         }
 
-        _needsRecreating = result == Result.SuboptimalKhr;
-        if (!_needsRecreating)
+        // VK_SUBOPTIMAL_KHR is still a usable image. Rebuilding on it (as this used to) causes a recreate every
+        // frame on Android when the requested transform/extent never matches exactly - the visible result is a
+        // violently tearing/rotated picture. Only a genuinely out-of-date swapchain justifies a rebuild.
+        if (result != Result.Success && result != Result.SuboptimalKhr)
         {
             VulkanDevice.Check(result, "vkAcquireNextImageKHR");
         }
@@ -80,11 +82,26 @@ internal sealed unsafe class Swapchain : IDisposable
         };
 
         var result = _vulkan.SwapchainApi!.QueuePresent(_vulkan.Queue, &info);
-        _needsRecreating = result is Result.ErrorOutOfDateKhr or Result.SuboptimalKhr;
-        if (!_needsRecreating)
+        // Same reasoning as TryAcquire: SUBOPTIMAL is a hint, not a reason to rebuild every frame.
+        _needsRecreating = result == Result.ErrorOutOfDateKhr;
+        if (result != Result.Success && result != Result.SuboptimalKhr && !_needsRecreating)
         {
             VulkanDevice.Check(result, "vkQueuePresentKHR");
         }
+    }
+
+    private string? _lastLog;
+
+    /// <summary>Logs swapchain parameters once per distinct configuration, so a rebuild loop stays obvious.</summary>
+    private void LogSwapchain(string message)
+    {
+        if (message == _lastLog)
+        {
+            return;
+        }
+
+        _lastLog = message;
+        FrameRenderer.Log("swapchain: " + message);
     }
 
     public void Dispose()
@@ -122,10 +139,15 @@ internal sealed unsafe class Swapchain : IDisposable
         var oldSwapchain = _swapchain;
         var format = ChooseFormat();
 
-        // Android reports a non-identity CurrentTransform on most phones (the panel is natively portrait), which
-        // makes the presentation engine rotate the image. We render in the surface's natural orientation, so we
-        // ask for identity when the driver allows it; otherwise the picture comes out rotated and stretched.
-        // Desktop surfaces always support identity, so this is a no-op there.
+        // Android's panel is natively portrait, so a landscape surface reports currentTransform = ROTATE_90. That
+        // value means "the presentation engine will rotate the image by 90" — it is NOT what the app should claim to
+        // have already applied. Claiming ROTATE_90 while rendering upright made the compositor skip its rotation and
+        // the picture appeared rotated 90 with the two DS screens swapped top/bottom (device-verified).
+        //
+        // Declaring IDENTITY (when the driver supports it) makes the presentation engine apply the rotation for us,
+        // which is the standard approach for landscape Android apps on portrait panels. Because the requested
+        // transform then intentionally differs from currentTransform, the driver returns VK_SUBOPTIMAL_KHR on
+        // acquire; TryAcquire no longer rebuilds on that, so there is no recreate loop.
         var preTransform = capabilities.CurrentTransform;
         bool identitySupported =
             (capabilities.SupportedTransforms & SurfaceTransformFlagsKHR.IdentityBitKhr) != 0;
@@ -134,10 +156,9 @@ internal sealed unsafe class Swapchain : IDisposable
             preTransform = SurfaceTransformFlagsKHR.IdentityBitKhr;
         }
 
-        FrameRenderer.Log($"swapchain: extent={extent.Width}x{extent.Height} " +
-                          $"requested={width}x{height} currentTransform={capabilities.CurrentTransform} " +
-                          $"supported={capabilities.SupportedTransforms} using={preTransform} " +
-                          $"identitySupported={identitySupported}");
+        LogSwapchain($"extent={extent.Width}x{extent.Height} requested={width}x{height} " +
+                     $"currentTransform={capabilities.CurrentTransform} using={preTransform} " +
+                     $"identitySupported={identitySupported}");
 
         var info = new SwapchainCreateInfoKHR
         {
