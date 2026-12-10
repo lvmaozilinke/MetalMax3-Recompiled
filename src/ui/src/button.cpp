@@ -2,7 +2,6 @@
 
 #include "ui.hpp"
 
-
 #include <utility>
 
 namespace ui {

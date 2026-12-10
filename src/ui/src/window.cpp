@@ -5,6 +5,7 @@
 #include "pane.hpp"
 #include "ui.hpp"
 
+#include <SDL3/SDL_timer.h>
 #include <format>
 
 #include <algorithm>
@@ -123,6 +124,7 @@ Window::Window(Props props)
 }
 
 void Window::show() {
+    mHiding = false;
     Document::show();
     mRoot->SetAttribute("open", "");
     if (mInitialOpen) {
@@ -134,13 +136,20 @@ void Window::show() {
 void Window::hide(bool close) {
     mRoot->RemoveAttribute("open");
     mPendingClose = close;
+    mHiding = true;
+    mHideStartMs = SDL_GetTicks();
     if (!host::animations_enabled()) {
-        // No transition will end (tests turn them off): hide right away.
+        mHiding = false;
         Document::hide(close);
     }
 }
 
 void Window::update() {
+    if (mHiding && SDL_GetTicks() - mHideStartMs >= 260) {
+        mHiding = false;
+        Document::hide(mPendingClose);
+        return;
+    }
     update_safe_area();
     for (const auto& component : mContentComponents) {
         component->update();

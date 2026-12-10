@@ -53,16 +53,44 @@ window[open] {
 
 @media (max-height: 640dp) {
     body {
+        --toolbar-height: 48dp;
         padding: var(--space-lg);
     }
     window {
         box-shadow: none;
     }
+    window tab-bar {
+        flex: 0 0 48dp;
+        height: 48dp;
+        font-size: var(--font-size-lg);
+    }
+    window content pane {
+        padding: var(--space-md);
+        font-size: var(--font-size-lg);
+    }
 }
 
 @media (max-width: 768dp) {
     body {
-        padding: var(--space-lg);
+        --toolbar-height: 48dp;
+        padding: var(--space-md);
+    }
+    window tab-bar {
+        flex: 0 0 48dp;
+        height: 48dp;
+        font-size: var(--font-size-md);
+    }
+    window content {
+        flex-direction: column;
+    }
+    window content pane {
+        padding: var(--space-md);
+        font-size: var(--font-size-lg);
+    }
+    window content pane:not(:last-of-type) {
+        border-right-width: 0dp;
+        border-bottom-width: 1dp;
+        border-bottom-color: var(--color-border);
     }
     window.modal {
         width: 100%;

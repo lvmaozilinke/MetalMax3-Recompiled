@@ -41,6 +41,17 @@ internal static unsafe class Sdl3Native
     public const int SDL_SCANCODE_F1 = 58;
     public const int SDL_SCANCODE_F11 = 68;
 
+    public const int SDL_WINDOWPOS_CENTERED = 0x2FFF0000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SDL_Rect
+    {
+        public int X;
+        public int Y;
+        public int W;
+        public int H;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct SDL_AudioSpec
     {
@@ -85,6 +96,23 @@ internal static unsafe class Sdl3Native
     [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool SDL_SetWindowSize(nint window, int w, int h);
+
+    [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool SDL_SetWindowPosition(nint window, int x, int y);
+
+    [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint SDL_GetPrimaryDisplay();
+
+    [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
+    public static extern float SDL_GetDisplayContentScale(uint displayID);
+
+    [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool SDL_GetDisplayUsableBounds(uint displayID, out SDL_Rect rect);
+
+    [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
+    public static extern float SDL_GetWindowDisplayScale(nint window);
 
     [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]

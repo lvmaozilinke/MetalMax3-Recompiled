@@ -11,6 +11,7 @@
 #include "window.hpp"
 
 #include <RmlUi/Core.h>
+#include <SDL3/SDL_timer.h>
 #include <cmath>
 
 namespace ui {
@@ -134,6 +135,7 @@ void MenuBar::rebuild_tabs() {
 }
 
 void MenuBar::show() {
+    mHiding = false;
     Document::show();
     if (mRoot) {
         if (host::animations_enabled()) {
@@ -148,14 +150,22 @@ void MenuBar::show() {
 
 void MenuBar::hide(bool close) {
     mPendingClose = close;
+    mHiding = true;
+    mHideStartMs = SDL_GetTicks();
     if (mRoot && mRoot->HasAttribute("open") && host::animations_enabled()) {
         mRoot->RemoveAttribute("open");
     } else {
+        mHiding = false;
         Document::hide(close);
     }
 }
 
 void MenuBar::update() {
+    if (mHiding && SDL_GetTicks() - mHideStartMs >= 260) {
+        mHiding = false;
+        Document::hide(mPendingClose);
+        return;
+    }
     if (mTabBar) mTabBar->update();
     if (mRoot && visible() && active() && host::window()) {
         const auto pos = mRoot->GetAbsoluteOffset();

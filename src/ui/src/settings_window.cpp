@@ -31,11 +31,12 @@ void commit() {
 
 const char* layout_label(int layout) {
     switch (layout) {
+    case 4: return i18n::pick("左右并排（横屏）", "左右並排（橫屏）", "Side-by-Side (Landscape)", "左右並び（横画面）");
     case 0: return i18n::pick("上下并排", "上下並排", "Stacked (Even)", "上下表示");
     case 1: return i18n::pick("仅上屏", "僅上螢幕", "Top Screen Only", "上画面のみ");
     case 2: return i18n::pick("仅下屏", "僅下螢幕", "Bottom Screen Only", "下画面のみ");
     case 3: return i18n::pick("自动主屏", "自動主螢幕", "Auto", "自動");
-    default: return i18n::pick("上下并排", "上下並排", "Stacked (Even)", "上下表示");
+    default: return i18n::pick("左右并排（横屏）", "左右並排（橫屏）", "Side-by-Side (Landscape)", "左右並び（横画面）");
     }
 }
 
@@ -88,17 +89,17 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     // Screen Layout
     {
         auto help = Rml::String(i18n::pick(
-            "选择双屏排列方式：上下并排、仅显示主屏幕或根据主机电源控制自动切换。",
-            "選擇雙螢幕排列方式：上下並排、僅顯示主螢幕或根據主機電源控制自動切換。",
-            "Choose how the DS top and bottom screens are arranged in the window.",
-            "上下2画面のレイアウトを選択します。"));
+            "选择双屏排列方式：左右横屏并排、上下并排、仅显示主屏幕或自动切换。",
+            "選擇雙螢幕排列方式：左右橫屏並排、上下並排、僅顯示主螢幕或自動切換。",
+            "Choose how the DS top and bottom screens are arranged (Landscape side-by-side by default).",
+            "上下2画面のレイアウトを選択します（初期設定は横並び）。"));
 
         auto& btn = left.add_select_button({
             .key = i18n::pick("屏幕布局", "螢幕佈局", "Screen Layout", "画面レイアウト"),
             .getValue = [] { return Rml::String(layout_label(cfg().screen_layout)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
-            for (int mode = 0; mode <= 3; ++mode) {
+            for (int mode : {4, 0, 1, 2, 3}) {
                 auto& opt = pane.add_button({
                     .text = layout_label(mode),
                     .isSelected = [mode] { return cfg().screen_layout == mode; },
@@ -114,12 +115,12 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     }
 
     bool_row(left, right,
-        i18n::pick("交换上下屏", "交換上下螢幕", "Swap Screens", "上下画面入替"),
+        i18n::pick("交换双屏位置", "交換雙螢幕位置", "Swap Screens", "上下画面入替"),
         [](auto& s) -> int32_t& { return s.swap_screens; },
-        i18n::pick("将主屏幕与副屏幕的显示位置对调。",
-                   "將主螢幕與副螢幕的顯示位置對調。",
-                   "Swap the positions of the top and bottom screens.",
-                   "上画面と下画面の表示位置を入れ替えます。"));
+        i18n::pick("对调主屏幕与副屏幕的位置（左右并排时为左右对调）。",
+                   "對調主螢幕與副螢幕的位置（左右並排時為左右對調）。",
+                   "Swap top/left and bottom/right screen positions.",
+                   "上画面（左）と下画面（右）の表示位置を入れ替えます。"));
 
     // Window Scale
     {

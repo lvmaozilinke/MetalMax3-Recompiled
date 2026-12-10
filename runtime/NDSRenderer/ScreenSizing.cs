@@ -32,4 +32,10 @@ public enum ScreenSizing
     /// <see cref="FrameMargins.CroppedLines"/> tells you how many lines that is.
     /// </summary>
     Cropped,
+
+    /// <summary>Both screens side by side horizontally (Top on left, Bottom on right).</summary>
+    Horizontal,
+
+    /// <summary>Both screens side by side horizontally, swapped (Bottom on left, Top on right).</summary>
+    HorizontalSwapped,
 }

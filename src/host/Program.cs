@@ -158,6 +158,8 @@ internal static unsafe class Program
                 UiBridge.mm3_ui_get_settings(&synced);
                 _settings.FromNative(in synced);
                 ApplyWindowSettings();
+                var initTelemetry = BuildTelemetry(0.0f);
+                UiBridge.mm3_ui_update(&initTelemetry);
             }
 
             _audioOut = new SdlAudioOut(Sound.SampleRate);
@@ -328,37 +330,7 @@ internal static unsafe class Program
                     lastFpsTimeMs = nowMs;
                 }
 
-                var telemetry = new UiBridge.Mm3DebugTelemetry
-                {
-                    Fps = measuredFps,
-                    CpuSpeedPct = measuredFps * (100.0f / 60.0f),
-                    Arm9Pc = LibRecomp.ARM9.Recomp.LastPC,
-                    Arm7Pc = LibRecomp.ARM7.Recomp.LastPC,
-                    DispA = s_lastDispA,
-                    DispB = s_lastDispB,
-                    BrightA = (ushort)s_lastBrightA,
-                    BrightB = (ushort)s_lastBrightB,
-                    BldCntA = (ushort)s_lastBldA,
-                    BldCntB = (ushort)s_lastBldB,
-                    Disp3dCnt = s_lastDisp3d,
-                    PolygonCount = 0,
-                    VramNz = s_lastVramNz,
-                    PalNz = s_lastPalNz,
-                    OamNz = s_lastOamNz,
-                    FrameCount = (ulong)Interlocked.Read(ref s_frames),
-                    Paused = _paused ? 1 : 0,
-                    GameRunning = _emulationStarted ? 1 : 0,
-                    RomReady = Game.IsROMValid(GameId) ? 1 : 0,
-                };
-
-                string lbl = !string.IsNullOrEmpty(_activeRomPath)
-                    ? Path.GetFileName(_activeRomPath)
-                    : (Game.IsROMValid(GameId) ? "mm3.nds (stored)" : "");
-                byte[] utf8 = Encoding.UTF8.GetBytes(lbl);
-                int copyLen = Math.Min(utf8.Length, 259);
-                for (int i = 0; i < copyLen; i++) telemetry.RomLabel[i] = utf8[i];
-                telemetry.RomLabel[copyLen] = 0;
-
+                var telemetry = BuildTelemetry(measuredFps);
                 UiBridge.mm3_ui_update(&telemetry);
                 Sdl3Native.SDL_GetWindowSizeInPixels(_sdlWindow, out _width, out _height);
                 _renderer?.Present(_width, _height);
@@ -847,6 +819,63 @@ internal static unsafe class Program
         return c ^ 0xFFFFFFFFu;
     }
 
+    private static UiBridge.Mm3DebugTelemetry BuildTelemetry(float measuredFps)
+    {
+        var telemetry = new UiBridge.Mm3DebugTelemetry
+        {
+            Fps = measuredFps,
+            CpuSpeedPct = measuredFps * (100.0f / 60.0f),
+            Arm9Pc = LibRecomp.ARM9.Recomp.LastPC,
+            Arm7Pc = LibRecomp.ARM7.Recomp.LastPC,
+            DispA = s_lastDispA,
+            DispB = s_lastDispB,
+            BrightA = (ushort)s_lastBrightA,
+            BrightB = (ushort)s_lastBrightB,
+            BldCntA = (ushort)s_lastBldA,
+            BldCntB = (ushort)s_lastBldB,
+            Disp3dCnt = s_lastDisp3d,
+            PolygonCount = 0,
+            VramNz = s_lastVramNz,
+            PalNz = s_lastPalNz,
+            OamNz = s_lastOamNz,
+            FrameCount = (ulong)Interlocked.Read(ref s_frames),
+            Paused = _paused ? 1 : 0,
+            GameRunning = _emulationStarted ? 1 : 0,
+            RomReady = Game.IsROMValid(GameId) ? 1 : 0,
+        };
+
+        string lbl = !string.IsNullOrEmpty(_activeRomPath)
+            ? Path.GetFileName(_activeRomPath)
+            : (Game.IsROMValid(GameId) ? "mm3.nds (stored)" : "");
+        byte[] utf8 = Encoding.UTF8.GetBytes(lbl);
+        int copyLen = Math.Min(utf8.Length, 259);
+        for (int i = 0; i < copyLen; i++) telemetry.RomLabel[i] = utf8[i];
+        telemetry.RomLabel[copyLen] = 0;
+        return telemetry;
+    }
+
+    private static (int Width, int Height) ComputeWindowSize(float dpiScale)
+    {
+        int scale = Math.Clamp(_settings.Scale, 1, 6);
+        int singleW = 256 + 2 * _settings.MarginWidth;
+        int rawW = (_settings.Layout == ScreenLayoutMode.Horizontal ? singleW * 2 : singleW) * scale;
+        int rawH = (_settings.Layout == ScreenLayoutMode.Stacked ? 384 : 192) * scale;
+
+        int dpW = Math.Max(rawW, 1024);
+        int dpH = Math.Max(rawH, 576);
+        float clampedScale = Math.Clamp(dpiScale, 1.0f, 2.0f);
+        int pxW = (int)MathF.Round(dpW * clampedScale);
+        int pxH = (int)MathF.Round(dpH * clampedScale);
+
+        uint disp = _sdlWindow != 0 ? Sdl3Native.SDL_GetPrimaryDisplay() : Sdl3Native.SDL_GetPrimaryDisplay();
+        if (disp != 0 && Sdl3Native.SDL_GetDisplayUsableBounds(disp, out var bounds) && bounds.W > 0 && bounds.H > 0)
+        {
+            pxW = Math.Min(pxW, (int)(bounds.W * 0.92f));
+            pxH = Math.Min(pxH, (int)(bounds.H * 0.90f));
+        }
+        return (Math.Max(640, pxW), Math.Max(420, pxH));
+    }
+
     // ---------------------------------------------------------------- SDL3 Window, UI & Input
     private static bool InitSdlWindow()
     {
@@ -858,8 +887,10 @@ internal static unsafe class Program
             return false;
         }
 
-        int initW = Math.Max(1, (256 + 2 * _settings.MarginWidth) * Math.Clamp(_settings.Scale, 1, 6));
-        int initH = Math.Max(1, (_settings.Layout == ScreenLayoutMode.Stacked ? 384 : 192) * Math.Clamp(_settings.Scale, 1, 6));
+        uint primary = Sdl3Native.SDL_GetPrimaryDisplay();
+        float contentScale = primary != 0 ? Sdl3Native.SDL_GetDisplayContentScale(primary) : 1.0f;
+        if (contentScale <= 0.0f) contentScale = 1.0f;
+        var (initW, initH) = ComputeWindowSize(contentScale);
         ulong flags = Sdl3Native.SDL_WINDOW_VULKAN | Sdl3Native.SDL_WINDOW_RESIZABLE | Sdl3Native.SDL_WINDOW_HIGH_PIXEL_DENSITY;
         _sdlWindow = Sdl3Native.SDL_CreateWindow(Title, initW, initH, flags);
         if (_sdlWindow == 0)
@@ -868,6 +899,7 @@ internal static unsafe class Program
             return false;
         }
 
+        Sdl3Native.SDL_SetWindowPosition(_sdlWindow, Sdl3Native.SDL_WINDOWPOS_CENTERED, Sdl3Native.SDL_WINDOWPOS_CENTERED);
         Sdl3Native.SDL_GetWindowSizeInPixels(_sdlWindow, out _width, out _height);
         return true;
     }
@@ -902,6 +934,7 @@ internal static unsafe class Program
         {
             return _settings.Layout switch
             {
+                ScreenLayoutMode.Horizontal => ScreenSizing.HorizontalSwapped,
                 ScreenLayoutMode.TopOnly => ScreenSizing.BottomOnly,
                 ScreenLayoutMode.BottomOnly => ScreenSizing.TopOnly,
                 ScreenLayoutMode.Auto3D => ScreenSizing.Auto,
@@ -910,6 +943,7 @@ internal static unsafe class Program
         }
         return _settings.Layout switch
         {
+            ScreenLayoutMode.Horizontal => ScreenSizing.Horizontal,
             ScreenLayoutMode.TopOnly => ScreenSizing.TopOnly,
             ScreenLayoutMode.BottomOnly => ScreenSizing.BottomOnly,
             ScreenLayoutMode.Auto3D => ScreenSizing.Auto,
@@ -930,9 +964,11 @@ internal static unsafe class Program
         if (!_isFullscreen && (!_hasAppliedFirstScale || forceResize))
         {
             _hasAppliedFirstScale = true;
-            int w = (256 + 2 * _settings.MarginWidth) * Math.Clamp(_settings.Scale, 1, 6);
-            int h = (_settings.Layout == ScreenLayoutMode.Stacked ? 384 : 192) * Math.Clamp(_settings.Scale, 1, 6);
+            float dispScale = Sdl3Native.SDL_GetWindowDisplayScale(_sdlWindow);
+            if (dispScale <= 0.0f) dispScale = 1.0f;
+            var (w, h) = ComputeWindowSize(dispScale);
             Sdl3Native.SDL_SetWindowSize(_sdlWindow, w, h);
+            Sdl3Native.SDL_SetWindowPosition(_sdlWindow, Sdl3Native.SDL_WINDOWPOS_CENTERED, Sdl3Native.SDL_WINDOWPOS_CENTERED);
         }
     }
 
@@ -961,8 +997,16 @@ internal static unsafe class Program
             switch (item.Action)
             {
                 case Mm3Action.LaunchGame:
-                    startEmulation();
+                {
+                    bool ok = startEmulation();
+                    Console.Error.WriteLine($"UI: LaunchGame -> StartEmulation={ok}");
+                    if (!ok)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "ROM", "Failed to start game: select a valid Metal Max 3 .nds ROM.", 3500);
+                        UiBridge.mm3_ui_open_prelaunch();
+                    }
                     break;
+                }
                 case Mm3Action.ResumeGame:
                     _paused = false;
                     break;

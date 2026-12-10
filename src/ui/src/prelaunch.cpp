@@ -9,6 +9,8 @@
 #include "ui.hpp"
 #include "ui_i18n.hpp"
 
+#include <SDL3/SDL_timer.h>
+
 namespace ui {
 namespace {
 
@@ -20,8 +22,8 @@ const Rml::String kDocumentSource = R"RML(
     <link type="text/rcss" href="res/rml/prelaunch.rcss" />
 </head>
 <body>
-    <prelaunch-gradient />
     <prelaunch-background />
+    <prelaunch-gradient />
     <content id="root" open>
         <menu>
             <hero class="intro-item delay-0">
@@ -168,6 +170,7 @@ void Prelaunch::update_status() {
     mLastRomLabel = lbl;
 
     mDocument->SetClass("rom-ready", ready);
+    mDocument->SetClass("game-running", running);
     if (mRomStatus) {
         mRomStatus->SetClass("ready", ready);
         mRomStatus->SetClass("error", !ready);
@@ -184,9 +187,12 @@ void Prelaunch::update_status() {
 }
 
 void Prelaunch::show() {
+    mHiding = false;
     Document::show();
     if (mDocument) {
         mDocument->SetAttribute("open", true);
+        mDocument->SetClass("animate-in", true);
+        mDocument->SetClass("game-running", app().telemetry.game_running != 0);
     }
     if (mRoot) {
         mRoot->SetAttribute("open", true);
@@ -196,14 +202,22 @@ void Prelaunch::show() {
 
 void Prelaunch::hide(bool close) {
     mPendingClose = close;
+    mHiding = true;
+    mHideStartMs = SDL_GetTicks();
     if (mDocument && host::animations_enabled()) {
         mDocument->RemoveAttribute("open");
     } else {
+        mHiding = false;
         Document::hide(close);
     }
 }
 
 void Prelaunch::update() {
+    if (mHiding && SDL_GetTicks() - mHideStartMs >= 260) {
+        mHiding = false;
+        Document::hide(mPendingClose);
+        return;
+    }
     if (mLastLang != app().settings.language) {
         rebuild_text();
     }
