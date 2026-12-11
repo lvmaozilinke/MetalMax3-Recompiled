@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 
 namespace NTRModern;
@@ -6,7 +7,59 @@ internal static class SystemClock
 {
     public const long CyclesPerSecond = 67027964;
     public const long BusCycle = 2;
+
+    /// <summary>允许的最小 / 最大预算倍数。低于 1 等于给掌机降频（会拉长真实帧时间），仍保持自洽。</summary>
+    public const double MinBudgetScale = 0.5;
+
+    public const double MaxBudgetScale = 8.0;
+
+    /// <summary>
+    /// 每帧模拟周期预算的放大倍数（环境变量 <c>MM3_CPU_BUDGET_SCALE</c>，默认 <c>1.0</c> = 100% 原版基线）。
+    /// <para>
+    /// 语义:行数（<see cref="Video.TotalLines"/>）不变,只把每行的模拟周期乘以这个倍数,于是“一个 VBlank 间隔”能
+    /// 装下 <c>scale</c> 倍的模拟周期。游戏每帧的工作量（周期数）不变,因此大世界不会再因为超出单帧预算而
+    /// 退化成 2 个 VBlank 换一次 <c>SWAP_BUFFERS</c>。
+    /// </para>
+    /// <para>
+    /// 由静态初始化在进程内只读一次并缓存为只读字段:全部使用点都是“每次事件 / 每个采样”级别的冷路径,
+    /// 不涉及 <c>ARM9.Scheduler.Cycles</c> 之类的逐指令热路径,因此 <b>零热路径开销</b>。
+    /// </para>
+    /// <para>
+    /// 必须声明在 <see cref="MaxLead"/> 之前（字段初始化按文本顺序执行),并且 <see cref="MaxLead"/> 保持
+    /// <c>const</c>——否则会触发 <c>SystemClock ⇄ Video</c> 的静态初始化环（Video 的静态构造函数会回调
+    /// <see cref="CreateEvent"/>,此时 <c>Events</c> 还没初始化）。
+    /// </para>
+    /// </summary>
+    public static readonly double BudgetScale = ReadBudgetScale();
+
+    /// <summary>
+    /// 放大后“模拟时钟每真实秒推进的周期数” = <see cref="CyclesPerSecond"/> × <see cref="BudgetScale"/>。
+    /// 凡是需要“按真实时间”而不是“按模拟周期”表达的量（帧节拍、音频采样时钟）都以它为分母。
+    /// </summary>
+    public static readonly long ScaledCyclesPerSecond = (long)Math.Round(CyclesPerSecond * BudgetScale);
+
+    /// <summary>把一段“原版硬件周期”换算成当前预算下的模拟周期。仅用于静态初始化，不进热路径。</summary>
+    public static long ScaleCycles(long cycles) => BudgetScale == 1.0 ? cycles : (long)Math.Round(cycles * BudgetScale);
+
     public const long MaxLead = Video.CyclesPerLine;
+
+    private static double ReadBudgetScale()
+    {
+        string? raw = Environment.GetEnvironmentVariable("MM3_CPU_BUDGET_SCALE");
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return 1.0;
+        }
+
+        if (!double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+            || !double.IsFinite(value)
+            || value <= 0.0)
+        {
+            return 1.0;
+        }
+
+        return Math.Clamp(value, MinBudgetScale, MaxBudgetScale);
+    }
 
     private const int StackSize = 64 * 1024 * 1024;
 

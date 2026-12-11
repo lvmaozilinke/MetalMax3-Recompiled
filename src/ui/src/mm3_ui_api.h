@@ -100,6 +100,14 @@ struct Mm3DebugTelemetry {
     int32_t rom_ready;
     int32_t fast_forwarding;
     char rom_label[260];
+    // 追加字段:必须与 C# 端 Mm3DebugTelemetry 末尾字段顺序/类型完全一致。
+    int32_t win_width;
+    int32_t win_height;
+    int32_t render_width_3d;
+    int32_t render_height_3d;
+    int32_t scale_3d;
+    float submit_ms;
+    int32_t mem_mb;
 };
 
 typedef void (*Mm3ActionCallback)(int32_t action, int32_t arg, const char* path);

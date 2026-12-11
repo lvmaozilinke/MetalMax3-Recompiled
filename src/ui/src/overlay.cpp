@@ -118,12 +118,22 @@ void Overlay::update_perf_hud() {
     const bool show = app().settings.show_perf_overlay && app().telemetry.game_running;
     mPerfHudElement->SetClass("visible", show);
     if (!show) return;
-    char buf[160];
+    const auto& t = app().telemetry;
+    char buf[320];
     std::snprintf(buf, sizeof(buf),
-                  "FPS: %.1f<br/>Frame: %.1f ms (Max %.1f ms)",
-                  app().telemetry.fps,
-                  app().telemetry.frame_ms,
-                  app().telemetry.max_frame_ms);
+                  "Win: %dx%d | 3D: %dx (%dx%d)<br/>"
+                  "FPS: %.1f | Frame: %.1fms (Max %.1fms)<br/>"
+                  "Submit: %.1fms | Mem: %dMB",
+                  t.win_width,
+                  t.win_height,
+                  t.scale_3d,
+                  t.render_width_3d,
+                  t.render_height_3d,
+                  t.fps,
+                  t.frame_ms,
+                  t.max_frame_ms,
+                  t.submit_ms,
+                  t.mem_mb);
     mPerfHudElement->SetInnerRML(buf);
 }
 

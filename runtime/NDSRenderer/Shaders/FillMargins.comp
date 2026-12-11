@@ -31,5 +31,5 @@ void main() {
         ivec2(0),
         bgSize - ivec2(1));
     vec4 bg = imageLoad(backdropImage, bgPos);
-    imageStore(outImage, pos, vec4(bg.rgb * 0.55, 1.0));
+    imageStore(outImage, pos, vec4(bg.rgb * (params.enabled == 2 ? 1.0 : 0.55), 1.0));
 }

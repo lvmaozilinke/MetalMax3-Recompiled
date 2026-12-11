@@ -314,8 +314,17 @@ internal static partial class GeometryEngine
     {
         while (FIFO.Count == FIFOSize)
         {
-            SystemClock.CyclesOf(Processor.ARM9) = Math.Max(Now, _executingUntil);
-            Run(_executingUntil);
+            if (!GeometryDebug.UnlockGeometryCycles)
+            {
+                // 原版:把 ARM9 时钟推进到几何命令执行完毕,模拟真机上的几何引擎 Stall。
+                SystemClock.CyclesOf(Processor.ARM9) = Math.Max(Now, _executingUntil);
+                Run(_executingUntil);
+            }
+            else
+            {
+                // 解锁:绝不推进 ARM9 时钟,但仍必须把队列排空,否则这里会死循环。
+                Run(Math.Max(_executingUntil, Now));
+            }
         }
 
         if (FIFO.Count == 0 && PIPE.Count < PIPESize)
@@ -463,8 +472,7 @@ internal static partial class GeometryEngine
                 break;
             case SWAP_BUFFERS:
                 cycles += SwapBuffers((uint)parameters[0], at);
-                break;
-            case VIEWPORT:
+                break;            case VIEWPORT:
                 Viewport = (uint)parameters[0];
                 break;
             case SHININESS:
@@ -486,7 +494,9 @@ internal static partial class GeometryEngine
                 throw new NotSupportedException($"The geometry engine ran command 0x{command:X2}, which isn't supported.");
         }
 
-        return cycles;
+        // A2:MM3_UNLOCK_GE_CYCLES=1 时几何命令几乎不耗周期(保留 1 个 ARM9 周期,保证
+        // _executingUntil 严格向前推进、不会产生零时长事件)。默认关闭 → 原版逐周期一致。
+        return GeometryDebug.UnlockGeometryCycles ? 1 : cycles;
     }
 
     private static void ForEachCurrent(Action<Matrix> action, bool includesVector)

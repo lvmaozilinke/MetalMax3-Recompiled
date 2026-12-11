@@ -63,13 +63,27 @@ internal sealed class Timers
 
         private bool IsClocked => IsRunning && (Control & CountUp) == 0;
 
-        private long CyclesPerTick => SystemClock.BusCycle << ((Control & 3) switch
-        {
-            0 => 0,
-            1 => 6,
-            2 => 8,
-            _ => 10,
-        });
+        /// <summary>
+        /// 4 个分频档位各自“每个计数 tick 的模拟周期数”,已按 <c>SystemClock.BudgetScale</c> 放大。
+        /// <para>
+        /// 放大预算后,模拟时钟每真实秒推进 <c>scale</c> 倍的周期。硬件定时器如果仍按原版每 tick 2/128/512/2048 周期
+        /// 计数,同一段“定时器时间”只花 1/<c>scale</c> 真实秒——挂在定时器中断上的逻辑（包含 ARM7 声音驱动的
+        /// 音序步进）节奏就会快 <c>scale</c> 倍。把每 tick 的周期成本同步乘 <c>scale</c>,定时器计的就始终是
+        /// <b>真实时间</b>:读 <see cref="Counter"/> 得到的毫秒数、以及所有由它换算出来的时长都与原版一致。
+        /// </para>
+        /// <para>
+        /// 这是冷路径:只在 I/O 读计数、写控制、溢出重载时使用,不在逐指令热路径上。
+        /// </para>
+        /// </summary>
+        private static readonly long[] ScaledTickCycles =
+        [
+            SystemClock.ScaleCycles(SystemClock.BusCycle << 0),
+            SystemClock.ScaleCycles(SystemClock.BusCycle << 6),
+            SystemClock.ScaleCycles(SystemClock.BusCycle << 8),
+            SystemClock.ScaleCycles(SystemClock.BusCycle << 10),
+        ];
+
+        private long CyclesPerTick => ScaledTickCycles[Control & 3];
 
         public void WriteControl(ushort value)
         {
