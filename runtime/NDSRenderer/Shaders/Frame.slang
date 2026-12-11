@@ -123,7 +123,10 @@ uint TextBackgroundPixel(uint line, uint engine, uint bg, int2 pixel)
     uint x = uint(mapX) & 0x1FF;
     uint y = uint(mapY) & 0x1FF;
 
-    uint entry;
+    // 边距列只认宿主 Supply() 的图块(原生库约定)。文本图块映射是 512x512 周期性回绕的,
+    // 若对未供应的边距列回落标准卷轴映射,就会把中心 4:3 的对话文字整块复制到右侧扩展区 ——
+    // 这正是"对话文字出现在黑边里"的根因。未供应即整层透明。
+    uint entry = Transparent;
     if (IsPastScreen(pixel.x))
     {
         entry = MarginEntry(engine, bg, (mapX >> 3) - (scrollX >> 3), (mapY >> 3) - (scrollY >> 3));
@@ -281,7 +284,14 @@ uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x)
         return TextBackgroundPixel(line, engine, bg, pixel);
     }
 
-    return IsPastScreen(pixel.x) ? Transparent : AffineBackgroundPixel(line, engine, bg, kind, pixel);
+    // 仿射/扩展/大型 BG 在边距列一律透明:这些 BG 的采样坐标(参照点 + 仿射矩阵)对屏幕外 x 是连续的,
+    // 走同一条路径就会把背景层渗进右侧扩展区(与上面的文字复制同源)。边距内容只由 Supply() 提供。
+    if (IsPastScreen(x))
+    {
+        return Transparent;
+    }
+
+    return AffineBackgroundPixel(line, engine, bg, kind, pixel);
 }
 
 struct ObjectPixel
@@ -498,6 +508,7 @@ bool IsInsideWindow(uint line, uint engine, uint window, int x)
         return false;
     }
 
+    int origX = x;
     bool isMargin = IsPastScreen(x);
     if (isMargin)
     {
@@ -506,8 +517,6 @@ bool IsInsideWindow(uint line, uint engine, uint window, int x)
         {
             return IsInsideSpan(x, SignExtend(edges & 0xFFFF, 16), SignExtend(edges >> 16, 16));
         }
-
-        x = clamp(x, 0, 255);
     }
 
     uint horizontal = Register(line, engine, WIN0H + window * 2);
@@ -522,15 +531,24 @@ bool IsInsideWindow(uint line, uint engine, uint window, int x)
     {
         x2 = 256;
     }
-    else if (isMargin && x2 == 255)
+
+    // 16:9 边距窗口判定的对称性:WIN0H 比全屏略窄时(如 [8,248] 或 [0,255]),过去 clamp 到
+    // 0/255 会把左右边距判进 WINOUT(触发暗化/半透明滤镜或丢层),而中心 4:3 却在 WININ。
+    // 按库的约定"窗口在屏边原样延续":左边界贴屏左就给整条左边距、右边界贴屏右就给整条右边距。
+    if (isMargin)
     {
-        // 边距专用:WIN0H = 0x00FF 这类"整屏窗口"的右端是排他的 255,中心只有第 255 列落在
-        // 窗口外;但边距会把 255 当成"屏幕边缘那一列",于是整条右边距被判成窗口外(WINOUT),
-        // 左边距(钳到 0)却在窗口内 —— 两侧和中心用上不同的 WIN/特效。按库的约定"窗口在边缘
-        // 原样继续",这里把停在屏边的窗口当作延伸到屏外,左右对称。
-        x2 = 256;
+        if (x1 <= 16 && origX < 0)
+        {
+            return true;
+        }
+
+        if (x2 >= 240 && origX >= 256)
+        {
+            return true;
+        }
     }
 
+    x = clamp(x, 0, 255);
     return x >= x1 && x < x2;
 }
 
@@ -694,20 +712,12 @@ uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBel
         object.color = Transparent;
     }
 
-    // Bug 2 根因:16:9 左右 Margin 区以前有一条"边距快捷路径" —— 只要该列没有供应 2D tile
-    // (IsAnySupplied 为假)就整体短路,直接返回 UnsuppliedColor()(3D 颜色 * 自身 alpha >> 5)。
-    // 它一次性丢掉三样东西,导致两侧和中心 4:3 不再一致:
-    //   1. 该列所有 2D BG 层 —— 包括本该透过半透明 3D 的背景图层,以及 WINOUT 遮掉/放开的层;
-    //   2. BLDCNT 的 Blend / Brighten / Darken 和 WIN 的 bit5(特效使能)—— 中心的变暗/变亮特应
-    //      完全作用不到两侧;
-    //   3. 3D 层的"未乘 alpha"语义 —— 边距里 3D 像素被强行乘上 alpha,半透明处整片变暗,
-    //      看起来就像给两侧盖了一层黑色半透明滤镜(大世界/战斗都能看到,中心不受影响)。
-    // 现在边距像素(除 Cover 层外)与中心走同一条合成路径,亮度/色彩由构造保证一致。
-    if (IsPastScreen(x) && covered != 0)
-    {
-        return Under3D(line, engine, x, CoverPixel(engine, covered, position).color, pixel3D);
-    }
-
+    // Bug 2 根因(已修复):16:9 左右 Margin 区以前有两条"边距快捷路径",都让两侧和中心 4:3 走了不同的合成:
+    //   A. 只要该列没有供应 2D tile 就直接返回 UnsuppliedColor()(3D 颜色 * 自身 alpha >> 5)——
+    //      丢掉 2D BG 层、丢掉 BLDCNT 的 Blend/Brighten/Darken 与 WIN bit5,并把 3D 像素强行乘 alpha,
+    //      半透明处整片变暗,看起来就是"给两侧盖了一层黑色半透明滤镜";
+    //   B. 有 Cover 层时提前 return Under3D(...),同样绕过 WIN/BLDCNT。
+    // 现在两条快捷路径都已删除:边距像素(含 Cover 层)与中心走完全同一条合成路径,亮度/色彩由构造保证一致。
     LayerPixel top = covered != 0 ? CoverPixel(engine, covered, position) : TwoDPixel(PaletteColor(line, engine, 0), LayerBackdrop);
     LayerPixel under = top;
     uint found = 0;

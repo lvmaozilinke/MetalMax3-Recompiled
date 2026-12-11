@@ -357,7 +357,8 @@ void EdgeParameters(Slope s, bool isRight, bool swapped, out int length, out uin
 
 uint PolygonWord(uint polygon, uint word)
 {
-    uint start = frame[parameters.window == ScreenWindow ? PolygonsStartWord : MarginPolygonsStartWord];
+    bool useMarginList = parameters.margin > 0 || parameters.window != ScreenWindow;
+    uint start = frame[useMarginList ? MarginPolygonsStartWord : PolygonsStartWord];
     return frame[start + polygon * PolygonWords + word];
 }
 
@@ -944,6 +945,21 @@ void Rasterize(uint3 id : SV_DispatchThreadID)
     int scale = int(Scale3D());
     uint x = id.x;
     int y = int(id.y);
+
+    // 4K GPU 优化:左右窗口只覆盖边距列,其余列对这两个窗口不可见。不早退的话,4x 下 83% 的线程
+    // 会为 218 个多边形白白跑完整光栅化。多留 1 像素给 EdgeMarking 的邻域读取(TopAttributes 在
+    // ±1 列上采样),保证边缘绝不会出现硬切瑕疵。
+    int margin3D = int(parameters.margin) * scale;
+    if (parameters.window == LeftWindow && int(x) < int(Width3D()) - margin3D - 1)
+    {
+        return;
+    }
+
+    if (parameters.window == RightWindow && int(x) > margin3D)
+    {
+        return;
+    }
+
     int nx = int(x) / scale;
     int ny = y / scale;
     int origin = WindowOrigins[parameters.window];
@@ -957,9 +973,13 @@ void Rasterize(uint3 id : SV_DispatchThreadID)
     uint dispcnt = DISP3DCNT();
     bool isAntiAliased = (dispcnt & AntiAliasing) != 0;
     uint alphaReference = AlphaReference();
-    uint polygonCount = frame[parameters.window == ScreenWindow ? PolygonCountWord : MarginPolygonCountWord];
+    // 宽屏模式下(margin > 0),ScreenWindow 与 LeftWindow/RightWindow 统一光栅化同一份未在 x=0/256
+    // 处裁切的 MarginPolygons,从根源消除主屏与两侧扩展区交界处的顶点色/深度插值色差与假描边。
+    // 非宽屏(margin == 0)保持原版 MainPolygons,基线 100% 不变。
+    bool useMarginList = parameters.margin > 0 || parameters.window != ScreenWindow;
+    uint polygonCount = frame[useMarginList ? MarginPolygonCountWord : PolygonCountWord];
     // P1:多边形基址在当前窗口内是常量,先取一次,避免每个 (像素 x 多边形) 都重复读 frame。
-    uint polygonsStart = frame[parameters.window == ScreenWindow ? PolygonsStartWord : MarginPolygonsStartWord];
+    uint polygonsStart = frame[useMarginList ? MarginPolygonsStartWord : PolygonsStartWord];
 
     for (uint polygon = 0; polygon < polygonCount; polygon++)
     {
@@ -1164,22 +1184,52 @@ void Rasterize(uint3 id : SV_DispatchThreadID)
 
 uint TopAttributes(int x, int y)
 {
-    if (x < 0 || x >= int(Width3D()) || y < 0 || y >= int(Lines3D()))
+    if (y < 0 || y >= int(Lines3D()))
     {
         return ClearPolygonID();
     }
 
-    return rendering[parameters.window * WindowSize3D() + AttributeLayers() + uint(y) * Width3D() + uint(x)];
+    uint win = parameters.window;
+    int w = int(Width3D());
+    if (x < 0)
+    {
+        if (parameters.margin > 0 && win == ScreenWindow) { win = LeftWindow; x += w; }
+        else if (parameters.margin > 0 && win == RightWindow) { win = ScreenWindow; x += w; }
+        else return ClearPolygonID();
+    }
+    else if (x >= w)
+    {
+        if (parameters.margin > 0 && win == ScreenWindow) { win = RightWindow; x -= w; }
+        else if (parameters.margin > 0 && win == LeftWindow) { win = ScreenWindow; x -= w; }
+        else return ClearPolygonID();
+    }
+
+    return rendering[win * WindowSize3D() + AttributeLayers() + uint(y) * Width3D() + uint(x)];
 }
 
 uint TopDepth(int x, int y)
 {
-    if (x < 0 || x >= int(Width3D()) || y < 0 || y >= int(Lines3D()))
+    if (y < 0 || y >= int(Lines3D()))
     {
         return ClearDepth();
     }
 
-    return rendering[parameters.window * WindowSize3D() + DepthLayers() + uint(y) * Width3D() + uint(x)];
+    uint win = parameters.window;
+    int w = int(Width3D());
+    if (x < 0)
+    {
+        if (parameters.margin > 0 && win == ScreenWindow) { win = LeftWindow; x += w; }
+        else if (parameters.margin > 0 && win == RightWindow) { win = ScreenWindow; x += w; }
+        else return ClearDepth();
+    }
+    else if (x >= w)
+    {
+        if (parameters.margin > 0 && win == ScreenWindow) { win = RightWindow; x -= w; }
+        else if (parameters.margin > 0 && win == LeftWindow) { win = ScreenWindow; x -= w; }
+        else return ClearDepth();
+    }
+
+    return rendering[win * WindowSize3D() + DepthLayers() + uint(y) * Width3D() + uint(x)];
 }
 
 uint FogDensity(uint depth)
@@ -1224,6 +1274,19 @@ uint Fog(uint color, uint depth)
 void FinishRendering(uint3 id : SV_DispatchThreadID)
 {
     if (id.x >= Width3D() || id.y >= Lines3D())
+    {
+        return;
+    }
+
+    // 与 Rasterize 同源的可见列早退:左右窗口只处理边距列。这里没有邻域读取需求,
+    // 因而不留那 1 像素余量(边界列交给相邻窗口自己的 finished 像素)。
+    int margin3D = int(parameters.margin) * int(Scale3D());
+    if (parameters.window == LeftWindow && int(id.x) < int(Width3D()) - margin3D)
+    {
+        return;
+    }
+
+    if (parameters.window == RightWindow && int(id.x) >= margin3D)
     {
         return;
     }

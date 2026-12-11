@@ -25,45 +25,24 @@ internal static unsafe class Program
     private static long s_frames;
     private static bool s_inBattle;
     private static bool s_suppressBattleHud;
-    /// <summary>最近一次确认"仍在战斗"的帧号(由战斗场景函数刷新)。</summary>
-    private static long s_battleStampFrame;
-    /// <summary>连续多少帧没有战斗场景活动就判定战斗已结束(60fps 下约 50ms)。</summary>
-    private const int BattleStaleFrames = 3;
+    /// <summary>战斗场景开场函数 <c>FUN_02095720</c> 的代码范围(0x02095720..0x02097110,长度 0x19F0)。</summary>
+    private const uint BattleSceneStart = 0x02095720u;
+    private const uint BattleSceneEnd = 0x02097110u;
     /// <summary>功能3:遇敌率优化开关(宿主侧挂载点,默认关闭)。</summary>
     private static bool s_encounterRateOpt;
 
     /// <summary>
-    /// 当前是否处于战斗(宽屏边距/战斗镜头/下屏拆分等表现都以此为准)。
+    /// 当前是否处于战斗(宽屏边距 / 战斗镜头 / 下屏拆分 / 战斗高清素材都以此为准)。
     /// <para>
-    /// 除了 ARM9 的"进入战斗"信号外,这里还带"帧号活性"检查:战斗场景函数
-    /// <c>FUN_02095720</c> 在战斗期间每帧都会执行,一旦连续 <see cref="BattleStaleFrames"/>
-    /// 帧都没有执行,就说明战斗已经结束。
-    /// 这样即使战斗刚结束、玩家还没推摇杆(大世界相机 <c>FUN_020272A4</c> / 碰撞
-    /// <c>FUN_02030D38</c> / 相机 <c>FUN_02027280</c> 还没被调用),也能立刻恢复 4:3 画面与下屏布局。
+    /// 判定策略:纯事件锁存(无任何帧号超时):
+    /// 进战斗由 <c>FUN_02092A80</c> / <c>FUN_02095720</c> / <c>FUN_02027280</c>(战斗镜头)置位;
+    /// 出战斗由 <c>FUN_020955B4</c>(战斗退场清理,在 <c>FUN_02092A80</c> 终态调用,无需推摇杆)
+    /// 或 <c>FUN_02027280</c>(大世界相机接管)精准清位。
     /// </para>
     /// </summary>
     private static bool IsInBattle()
     {
-        if (!Volatile.Read(ref s_inBattle)) return false;
-        if (Interlocked.Read(ref s_frames) - Interlocked.Read(ref s_battleStampFrame) > BattleStaleFrames)
-        {
-            Volatile.Write(ref s_inBattle, false);
-            return false;
-        }
-        return !Volatile.Read(ref s_suppressBattleHud);
-    }
-
-    /// <summary>标记"本帧仍在战斗"(进入战斗时置位,战斗期间每帧刷新时间戳)。</summary>
-    private static void MarkBattleActivity()
-    {
-        Interlocked.Exchange(ref s_battleStampFrame, Interlocked.Read(ref s_frames));
-        Volatile.Write(ref s_inBattle, true);
-    }
-
-    /// <summary>标记"已离开战斗"(大世界/城镇的相机、碰撞、地图绘制任一信号命中即立即恢复)。</summary>
-    private static void MarkBattleExit()
-    {
-        if (Volatile.Read(ref s_inBattle)) Volatile.Write(ref s_inBattle, false);
+        return Volatile.Read(ref s_inBattle) && !Volatile.Read(ref s_suppressBattleHud);
     }
 
     private static long s_prevFrameTs;
@@ -318,6 +297,11 @@ internal static unsafe class Program
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
             long n = Interlocked.Increment(ref s_frames);
+            // 低频 16:9 寄存器诊断:每 300 帧(约 5 秒)只打 1 行,便于定位任何残留色差。
+            if (n % 300 == 0 && _settings.MarginWidth > 0)
+            {
+                LogWidescreenDiag(frame);
+            }
             s_lastFrameMs = dtMs;
             Volatile.Write(ref s_lastSubmitMs, submitMs);
             if (dtMs > s_maxFrameMs) s_maxFrameMs = dtMs;
@@ -808,7 +792,6 @@ internal static unsafe class Program
         // 3D point-in-shape collision test (halfword jump table at 0x02030D64..0x0203105C)
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_02030D38 = ctx =>
         {
-            MarkBattleExit();
             uint shape = ctx.R0;
             uint pos = ctx.R1;
             uint heightPtr = ctx.R2;
@@ -900,16 +883,8 @@ internal static unsafe class Program
             }
         };
 
-        // Overworld/town camera perspective setup (FUN_020272A4): clears battle flag when returning to field
-        var origFieldCamPersp = RecompiledFuncs.ARM9.Funcs.Original.FUN_020272A4;
-        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020272A4 = ctx =>
-        {
-            if (!LibRecomp.ARM9.Recomp.IsUnwinding)
-            {
-                MarkBattleExit();
-            }
-            origFieldCamPersp(ctx);
-        };
+        // ★ 已删除 FUN_020272A4(大世界/城镇相机透视)上的"清位"hook:
+        // 战斗背景的相机在战斗中也会走这条路径,同样会在战斗期间把战斗标记清掉。
 
         // Camera perspective setup (FUN_02027280): battle detection + optional 16:9 battle zoom
         var origCameraPersp = RecompiledFuncs.ARM9.Funcs.Original.FUN_02027280;
@@ -917,58 +892,85 @@ internal static unsafe class Program
         {
             if (!LibRecomp.ARM9.Recomp.IsUnwinding)
             {
-                if (ctx.R14 == 0x020958C1u)
+                // ★ 战斗镜头置位:战斗场景主函数 FUN_02095720 内部会调用本相机透视函数
+                // (已知的战斗镜头调用点返回地址 0x020958C1,位于 FUN_02095720 体内)。
+                // 这里同时保留"返回地址落在战斗场景函数区间内"的判定,覆盖换镜头/切目标/演出等其它调用点。
+                uint caller = ctx.R14 & ~1u;
+                bool fromBattleScene = ctx.R14 == 0x020958C1u ||
+                                       (caller >= BattleSceneStart && caller < BattleSceneEnd);
+                if (fromBattleScene)
                 {
-                    MarkBattleActivity();
-                    if (_settings.MarginWidth > 0 && _settings.BattleCameraZoom > 0)
-                    {
-                        double zoom = _settings.GetBattleCameraZoom();
-                        double sinVal = (int)ctx.R1 / 4096.0;
-                        if (sinVal > 0.05 && sinVal < 0.99)
-                        {
-                            double newSin = Math.Clamp(sinVal / zoom, 0.04, 0.98);
-                            double newCos = Math.Sqrt(1.0 - newSin * newSin);
-                            ctx.R1 = (uint)Math.Round(newSin * 4096.0);
-                            ctx.R2 = (uint)Math.Round(newCos * 4096.0);
-                        }
-                    }
+                    Volatile.Write(ref s_inBattle, true);
                 }
+                // ★ 大世界相机重新接管 = 战斗结束:只认这几个精确返回地址(战斗背景不会走它们)。
+                // 仅在真正发生 true -> false 时打一行日志,避免每帧刷屏。
                 else if (ctx.R14 is 0x02039E43u or 0x02039F0Bu or 0x020455B9u)
                 {
-                    MarkBattleExit();
+                    if (Volatile.Read(ref s_inBattle))
+                    {
+                        Volatile.Write(ref s_inBattle, false);
+                        Console.Error.WriteLine($"[BATTLE] exit via FUN_02027280 R14=0x{ctx.R14:X8}");
+                    }
+                }
+
+                // 16:9 战斗镜头缩放:仍然只作用于已知的战斗镜头调用点,避免影响其它透视计算。
+                if (ctx.R14 == 0x020958C1u && _settings.MarginWidth > 0 && _settings.BattleCameraZoom > 0)
+                {
+                    double zoom = _settings.GetBattleCameraZoom();
+                    double sinVal = (int)ctx.R1 / 4096.0;
+                    if (sinVal > 0.05 && sinVal < 0.99)
+                    {
+                        double newSin = Math.Clamp(sinVal / zoom, 0.04, 0.98);
+                        double newCos = Math.Sqrt(1.0 - newSin * newSin);
+                        ctx.R1 = (uint)Math.Round(newSin * 4096.0);
+                        ctx.R2 = (uint)Math.Round(newCos * 4096.0);
+                    }
                 }
             }
             origCameraPersp(ctx);
         };
 
-        // 战斗场景主函数 (FUN_02095720): 战斗期间由事件脚本派发器 FUN_02092A80 每帧调用。
-        // 每次进入都刷新"s_inBattle 活性时间戳",战斗结束(不再被调用)后由 IsInBattle() 自动判定退出。
+        // 战斗状态机调度器 (FUN_02092A80): 进入战斗时置位锁存(无超时)。
+        var origBattleMachine = RecompiledFuncs.ARM9.Funcs.Original.FUN_02092A80;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02092A80 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding && !Volatile.Read(ref s_inBattle))
+            {
+                Volatile.Write(ref s_inBattle, true);
+                Console.Error.WriteLine("[BATTLE] enter via FUN_02092A80");
+            }
+            origBattleMachine(ctx);
+        };
+
+        // 战斗开场/场景建立 (FUN_02095720): 仅在入口置位,绝不在返回时清位。
         var origBattleScene = RecompiledFuncs.ARM9.Funcs.Original.FUN_02095720;
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_02095720 = ctx =>
         {
-            if (!LibRecomp.ARM9.Recomp.IsUnwinding)
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding && !Volatile.Read(ref s_inBattle))
             {
-                MarkBattleActivity();
+                Volatile.Write(ref s_inBattle, true);
+                Console.Error.WriteLine("[BATTLE] enter via FUN_02095720");
             }
             origBattleScene(ctx);
         };
 
-        // 大世界地图绘制函数(FUN_02039C94 / FUN_02039E74): 野外/城镇场景每帧绘制,
-        // 战斗结束后它们一旦被调用就说明已经回到大世界 —— 此时立刻清掉战斗标记,
-        // 无需等待玩家推摇杆触发相机重算。
-        var origFieldMapDrawA = RecompiledFuncs.ARM9.Funcs.Original.FUN_02039C94;
-        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02039C94 = ctx =>
+        // 战斗退场清理 (FUN_020955B4, 由 FUN_02092A80 退场态调用): 战斗彻底结束时立刻清位,无需推摇杆。
+        var origBattleCleanup = RecompiledFuncs.ARM9.Funcs.Original.FUN_020955B4;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020955B4 = ctx =>
         {
-            if (!LibRecomp.ARM9.Recomp.IsUnwinding) MarkBattleExit();
-            origFieldMapDrawA(ctx);
+            origBattleCleanup(ctx);
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding && Volatile.Read(ref s_inBattle))
+            {
+                Volatile.Write(ref s_inBattle, false);
+                Console.Error.WriteLine("[BATTLE] exit via FUN_020955B4");
+            }
         };
 
-        var origFieldMapDrawB = RecompiledFuncs.ARM9.Funcs.Original.FUN_02039E74;
-        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02039E74 = ctx =>
-        {
-            if (!LibRecomp.ARM9.Recomp.IsUnwinding) MarkBattleExit();
-            origFieldMapDrawB(ctx);
-        };
+        // ★ 已删除 FUN_02039C94 / FUN_02039E74 的"大世界地图绘制即清位"hook:
+        // 这两个函数不只是大世界在用 —— 战斗背景/战斗地面在战斗期间同样会走到这条绘制路径,
+        // 在 FUN_02095720 内部调用它们时会把刚置位的战斗标记立刻清掉,导致战斗中 IsInBattle() 恒为 false
+        // (表现就是:下屏拆分消失、战斗高清素材不替换)。战斗结束改由上面的精准信号判定。
+
 
         var origDropShelfUi = RecompiledFuncs.ARM9.Funcs.Original.FUN_020856F8;
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_020856F8 = ctx =>
@@ -1006,6 +1008,21 @@ internal static unsafe class Program
     {
         s_encounterRateOpt = enabled;
         Console.Error.WriteLine($"[ENCOUNTER] EncounterRateOpt={(s_encounterRateOpt ? 1 : 0)} (ARM9 curve patch not wired yet)");
+    }
+
+    /// <summary>
+    /// 低频 16:9 诊断(每 300 帧 1 行):打印 Engine A 第 96 行的 DISPCNT / BLDCNT / BLDALPHA / BLDY /
+    /// WIN0H / WIN1H / WININ / WINOUT。两侧残留色差时可直接看窗口与混色寄存器的实际取值。
+    /// </summary>
+    private static void LogWidescreenDiag(VideoFrame frame)
+    {
+        int engineWords = (VideoFrame.WordsPerLine - 4) / 2;
+        var words = frame.Lines.AsSpan(96 * VideoFrame.WordsPerLine, engineWords);
+        static ushort Reg(ReadOnlySpan<uint> w, int offset) => (ushort)((w[offset >> 2] >> ((offset & 2) * 8)) & 0xFFFFu);
+        Console.Error.WriteLine(
+            $"[WIDESCREEN_DIAG] inBattle={(IsInBattle() ? 1 : 0)} dispcnt=0x{words[0]:X8} " +
+            $"bldcnt=0x{Reg(words, 0x50):X4} bldalpha=0x{Reg(words, 0x52):X4} bldy=0x{Reg(words, 0x54):X4} " +
+            $"win0h=0x{Reg(words, 0x40):X4} win1h=0x{Reg(words, 0x42):X4} winin=0x{Reg(words, 0x48):X4} winout=0x{Reg(words, 0x4A):X4}");
     }
 
     private static void PopulateWidescreenBackgroundMargins(VideoFrame frame, FrameMargins margins)
@@ -1047,11 +1064,22 @@ internal static unsafe class Program
                 return (uint)((block * 0x800) + (((ty & 31) * 32 + (tx & 31)) * 2));
             }
 
-            int leftTx = (hofs >> 3) % wTiles;
-            int rightTx = ((hofs >> 3) + 31) % wTiles;
+            // Bug 2 残留根因(其三):以前这里对左右两侧都用同一个图块列(leftTx / rightTx 与 c 无关),
+            // 等于把"屏幕最左/最右那一列图块"横向复制满整个边距 —— 两侧显示的根本不是中心内容的横向延续,
+            // 而是一条重复错位的条纹,看起来就是"两侧和中心有色差"。右侧还多偏了一列(+31 应为 +32)。
+            // Supply(0,bg,-c) 的约定是:0 = 屏幕最左列所在图块列,-c = 它左边第 c 列;右侧 32+c 同理。
+            // 现在按列真实取图块,边距因此成为中心 BG 的严格横向延续(超出地图宽度时按图块地图回绕)。
+            static int WrapMod(int value, int modulus)
+            {
+                int remainder = value % modulus;
+                return remainder < 0 ? remainder + modulus : remainder;
+            }
 
+            int firstTile = hofs >> 3;
             for (int c = 0; c < cols; c++)
             {
+                int leftTx = WrapMod(firstTile - c, wTiles);
+                int rightTx = WrapMod(firstTile + 32 + c, wTiles);
                 var leftSpan = margins.Supply(0, bg, -c);
                 var rightSpan = margins.Supply(0, bg, 32 + c);
                 for (int r = 0; r < 24 && r < leftSpan.Length; r++)
