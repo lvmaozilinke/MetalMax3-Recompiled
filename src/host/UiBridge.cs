@@ -24,6 +24,8 @@ internal enum Mm3Action : int
     CycleLayout = 14,
     ToggleSwap = 15,
     CycleFilter = 16,
+    /// <summary>设置窗口关闭时用户确认“立即重启”：保存设置 / 存档后重启本进程。</summary>
+    RestartApp = 17,
 }
 
 internal static unsafe class UiBridge
@@ -56,6 +58,11 @@ internal static unsafe class UiBridge
         public int ShowPerfOverlay;
         public fixed int KeyBindings[ControlCount];
         public fixed int PadBindings[ControlCount];
+
+        // 追加字段:必须与 src/ui/src/mm3_ui_api.h 的 Mm3UiSettings 末尾字段顺序/类型完全一致。
+        public int RenderScale3D;   // 1=1x(原版 256x192), 2=2x(512x384), 4=4x(1024x768), 6=6x(1536x1152)
+        public int CpuBudgetMode;   // 兼容旧 INI 保留字段;宿主默认恒为满速 2.0x,不再由菜单控制
+        public int HdBattleBg;      // 0/1: 战斗 3D 高清背景材质包开关
     }
 
     [StructLayout(LayoutKind.Sequential)]

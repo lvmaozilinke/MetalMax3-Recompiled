@@ -159,6 +159,10 @@ internal static unsafe class Program
         Directory.CreateDirectory(_dataFolder);
         _settingsPath = Path.Combine(_dataFolder, "settings.ini");
         _settings = HostSettings.Load(_settingsPath);
+        // 画质 / 性能设置以环境变量默认值的形式注入:必须早于任何读取环境变量的初始化
+        // （BattleBackdropPack.Init / FrameRenderer 创建 / NTRModern 静态初始化）。
+        // 仅当外部未显式设置对应变量时才注入,从而保留 .bat 里环境变量的覆盖能力。
+        InjectSettingsEnvDefaults();
         if (!string.IsNullOrWhiteSpace(romOverride))
         {
             _settings.CustomRomPath = Path.GetFullPath(romOverride);
@@ -1181,12 +1185,17 @@ internal static unsafe class Program
     {
         int scale3D = _renderer?.Scale3D ?? 1;
         long memMb = Environment.WorkingSet / (1024L * 1024L);
+        // 真实可见帧率 = min(模拟器 VBlank FPS, 实际 GPU Present FPS)，避免 GPU 卡顿时仍误报 60 FPS。
+        float presentMs = FrameRenderer.LastPresentMs;
+        float waitGpuMs = FrameRenderer.LastWaitGpuMs;
+        float displayFps = presentMs > 1.0f ? MathF.Min(measuredFps, 1000.0f / presentMs) : measuredFps;
+        float displayFrameMs = MathF.Max((float)s_lastFrameMs, presentMs);
         var telemetry = new UiBridge.Mm3DebugTelemetry
         {
-            Fps = measuredFps,
+            Fps = displayFps,
             CpuSpeedPct = measuredFps * (100.0f / 60.0f),
-            FrameMs = (float)s_lastFrameMs,
-            MaxFrameMs = (float)s_maxFrameMs,
+            FrameMs = displayFrameMs,
+            MaxFrameMs = MathF.Max((float)s_maxFrameMs, presentMs),
             Arm9Pc = LibRecomp.ARM9.Recomp.LastPC,
             Arm7Pc = LibRecomp.ARM7.Recomp.LastPC,
             DispA = s_lastDispA,
@@ -1210,7 +1219,7 @@ internal static unsafe class Program
             RenderWidth3D = 256 * scale3D,
             RenderHeight3D = 192 * scale3D,
             Scale3D = scale3D,
-            SubmitMs = (float)s_lastSubmitMs,
+            SubmitMs = waitGpuMs,
             MemMb = (int)memMb,
         };
 
@@ -1505,24 +1514,52 @@ internal static unsafe class Program
             + $"音频 {Sound.SampleRate}Hz 原速(采样时钟/通道 tick/硬件定时器 tick 均按 {scale:0.####}× 反向补偿)");
     }
 
-    /// <summary>A2:3D 内部渲染倍率。支持 1 / 2 / 4,非法或未设置时回落到 1(原版基线)。</summary>
+    /// <summary>
+    /// A2:3D 内部渲染倍率。支持 1 / 2 / 3 / 4(旧配置里的 6×/8× 自动归一化为 4×),
+    /// 非法或未设置时回落到 1(原版基线)。
+    /// </summary>
     private static int ReadIrScale()
     {
         string? raw = Environment.GetEnvironmentVariable("MM3_IR_SCALE");
         if (int.TryParse(raw, out int scale))
         {
-            if (scale >= 4)
-            {
-                return 4;
-            }
-
-            if (scale >= 2)
-            {
-                return 2;
-            }
+            return Math.Clamp(scale, 1, 4);
         }
 
         return 1;
+    }
+
+    /// <summary>
+    /// 将 settings.ini 中的画质 / 性能设置作为环境变量默认值注入。
+    /// 仅在对应环境变量尚未被外部显式设置时注入,因此 .bat 中的覆盖仍然优先。
+    /// </summary>
+    private static void InjectSettingsEnvDefaults()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_IR_SCALE")))
+        {
+            int irScale = _settings.RenderScale3D;
+            if (HostSettings.IsValidRenderScale3D(irScale))
+            {
+                Environment.SetEnvironmentVariable("MM3_IR_SCALE", irScale.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        // 性能联动:不再需要用户在菜单里配“60 帧性能模式”。只要外部没有显式覆盖,
+        // 一律按满速 2.0x 周期预算 + 解除几何引擎周期限制注入,任何渲染分辨率都默认满速 60 帧流畅大世界。
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_CPU_BUDGET_SCALE")))
+        {
+            Environment.SetEnvironmentVariable("MM3_CPU_BUDGET_SCALE", "2.0");
+        }
+
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_UNLOCK_GE_CYCLES")))
+        {
+            Environment.SetEnvironmentVariable("MM3_UNLOCK_GE_CYCLES", "1");
+        }
+
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_HD_BATTLE_BG")))
+        {
+            Environment.SetEnvironmentVariable("MM3_HD_BATTLE_BG", _settings.HdBattleBg ? "1" : "0");
+        }
     }
 
     private static bool TryDecodePngRgba(string path, out int width, out int height, out byte[] rgba)
@@ -1842,6 +1879,8 @@ internal static unsafe class Program
                     ApplyEncounterRateOpt(_settings.EncounterRateOpt);
                     ApplyWindowSettings(forceResize: oldScale != _settings.Scale || oldLayout != _settings.Layout || oldMargin != _settings.MarginWidth);
                     _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
+                    // 需要重启才生效的项(渲染分辨率 / 高清材质包)不再弹 Toast:
+                    // 设置窗口关闭时由 UI 统一弹出“需要重启生效”确认框,用户确认后走 MM3_ACT_RESTART_APP。
                     break;
                 }
                 case Mm3Action.ToggleFullscreen:
@@ -1915,6 +1954,52 @@ internal static unsafe class Program
                 case Mm3Action.ResetGame:
                     RestartProcess(autoStart: false);
                     break;
+                case Mm3Action.RestartApp:
+                {
+                    // 设置窗口关闭时用户点了「立即重启」:先落盘设置与电池存档,再拉起新实例并退出主循环。
+                    var native = new UiBridge.Mm3UiSettings();
+                    UiBridge.mm3_ui_get_settings(&native);
+                    _settings.FromNative(in native);
+                    _settings.Save(_settingsPath);
+                    if (_emulationStarted && Game.FlushSave())
+                    {
+                        Console.Error.WriteLine("[RESTART] 电池存档已刷新到 data/saves/mm3.sav");
+                    }
+
+                    string? exePath = Environment.ProcessPath;
+                    if (!string.IsNullOrEmpty(exePath))
+                    {
+                        try
+                        {
+                            var psi = new ProcessStartInfo(exePath)
+                            {
+                                WorkingDirectory = Environment.CurrentDirectory,
+                                UseShellExecute = false,
+                            };
+                            // 关键:本进程启动时 InjectSettingsEnvDefaults() 已把「旧」画质/性能值写进了自己的
+                            // 环境变量(MM3_IR_SCALE / MM3_HD_BATTLE_BG / MM3_CPU_BUDGET_SCALE / MM3_UNLOCK_GE_CYCLES),
+                            // 子进程默认会完整继承这些变量,导致它跳过刚保存的 settings.ini,新分辨率/材质包开关不生效。
+                            // 这里显式移除,确保新进程 100% 从 settings.ini 重新读取设置。
+                            psi.Environment.Remove("MM3_IR_SCALE");
+                            psi.Environment.Remove("MM3_HD_BATTLE_BG");
+                            psi.Environment.Remove("MM3_CPU_BUDGET_SCALE");
+                            psi.Environment.Remove("MM3_UNLOCK_GE_CYCLES");
+                            Process.Start(psi);
+                            Console.Error.WriteLine($"[RESTART] 已启动新实例: {exePath}");
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.Error.WriteLine($"[RESTART] 启动新实例失败: {ex.Message}");
+                        }
+                    }
+                    else
+                    {
+                        Console.Error.WriteLine("[RESTART] 无法获取当前进程路径,跳过重启");
+                    }
+
+                    _running = false; // 与 MM3_ACT_QUIT 完全一致:退出主循环
+                    break;
+                }
                 case Mm3Action.Quit:
                     _running = false;
                     break;

@@ -13,6 +13,7 @@ select-button {
 button {
     text-align: center;
     font-size: var(--font-size-2xl);
+    font-weight: bold;
 }
 
 button:not(:disabled):hover,
@@ -70,6 +71,7 @@ select-button value {
     flex: 1 0 20%;
     text-align: right;
     font-size: var(--font-size-2xl);
+    font-weight: bold;
 }
 
 select-button value.modified {
@@ -79,6 +81,7 @@ select-button value.modified {
 select-button input {
     text-align: right;
     font-size: var(--font-size-2xl);
+    font-weight: bold;
 }
 
 /* The slider of a number setting, in the right pane above the help text. */
@@ -162,6 +165,15 @@ button.compact,
 select-button.compact {
     padding: 6dp var(--space-md);
     font-size: var(--font-size-sm);
+}
+
+/* 设置窗口里的长列表(按键映射 15 行等):收紧行的垂直 padding 并禁止收缩,
+   保证字号加大后整列仍能完整约束在窗口边界内平滑滚动。 */
+window content pane > button,
+window content pane > select-button {
+    flex: 0 0 auto;
+    padding-top: 6dp;
+    padding-bottom: 6dp;
 }
 
 select-button.compact key {

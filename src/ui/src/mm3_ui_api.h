@@ -30,6 +30,7 @@ enum Mm3Action : int32_t {
     MM3_ACT_CYCLE_LAYOUT = 14,
     MM3_ACT_TOGGLE_SWAP = 15,
     MM3_ACT_CYCLE_FILTER = 16,
+    MM3_ACT_RESTART_APP = 17,   // 设置窗口关闭时确认「立即重启」:保存设置/存档后重启进程
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -75,6 +76,10 @@ struct Mm3UiSettings {
     int32_t show_perf_overlay;  // 0/1: show FPS & frame-time performance overlay
     int32_t key_bindings[MM3_CTRL_COUNT]; // SDL_Scancode
     int32_t pad_bindings[MM3_CTRL_COUNT]; // encoded pad button/axis
+    // 追加字段:必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
+    int32_t render_scale_3d;   // 1=1x(原版 256x192), 2=2x(512x384), 4=4x(1024x768), 6=6x(1536x1152), 默认 4
+    int32_t cpu_budget_mode;   // 兼容旧 INI 的保留字段(宿主恒按满速 2.0x 注入), 默认 0
+    int32_t hd_battle_bg;      // 0/1: 战斗 3D 高清背景材质包开关, 默认 0
 };
 
 struct Mm3DebugTelemetry {

@@ -20,7 +20,7 @@ public static class GeometryDebug
     public static float BattleBgWidenScale = 1.0f;
 
     /// <summary>
-    /// A2:3D 内部渲染倍率(1 / 2 / 4),由 <c>Program.cs</c> 在启动时与 <c>FrameRenderer.SetScale3D</c> 同步。
+    /// A2:3D 内部渲染倍率(1 / 2 / 4 / 8),由 <c>Program.cs</c> 在启动时与 <c>FrameRenderer.SetScale3D</c> 同步。
     /// <para>
     /// &gt;1 时 <c>OnScreen()</c> 把顶点屏幕坐标直接算到高分辨率网格上(而不是先量化到 256x192 再放大),
     /// 消除模型移动时按 2x/4x 大格子跳动的“果冻抖动”。为 1 时公式与原版逐位一致。

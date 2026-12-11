@@ -62,6 +62,12 @@ private:
         VkBuffer indexBuffer = VK_NULL_HANDLE;
         VmaAllocation indexAlloc = VK_NULL_HANDLE;
         uint32_t indexCount = 0;
+        // Local-space (untranslated) axis-aligned bounds of the source vertices, used by RenderToClipMask.
+        float minX = 0.0f;
+        float minY = 0.0f;
+        float maxX = 0.0f;
+        float maxY = 0.0f;
+        bool hasBounds = false;
     };
 
     struct Texture {
@@ -91,6 +97,8 @@ private:
     void DestroyRenderPassAndPipelines();
     VkFramebuffer GetOrCreateFramebuffer(VkImageView view, uint32_t width, uint32_t height);
     void FlushGarbage();
+    // Recomputes and applies the effective scissor rectangle (viewport ∩ scissor region ∩ clip mask).
+    void ApplyActiveScissor();
 
     VkInstance mInstance = VK_NULL_HANDLE;
     VkPhysicalDevice mPhysicalDevice = VK_NULL_HANDLE;
@@ -139,6 +147,9 @@ private:
     Rml::LayerHandle mNextLayer = 1;
     bool mScissorEnabled = false;
     Rml::Rectanglei mScissorRegion{};
+    bool mClipMaskEnabled = false;
+    Rml::Rectanglei mClipMaskRect = {};
+    bool mHasClipMaskRect = false;
     bool mInRenderPass = false;
     bool mInitialized = false;
 };

@@ -623,7 +623,10 @@ uint RenderedPixel(uint line, int x, int2 pixel3D)
     }
 
     int scale = int(Scale3D());
-    uint column3D = scrolled * uint(scale) + uint(pixel3D.x & (scale - 1));
+    // 取子像素列必须用真正的取模：以前用 `pixel3D.x & (scale - 1)` 只对 2 的幂成立，
+    // 6× (1536x1152) 下会取到错误的内部列，故改为通用的 `% uint(scale)`。
+    // 该分支 IsPastScreen(x) 为 false，pixel3D.x 必然 >= 0，uint 强转安全。
+    uint column3D = scrolled * uint(scale) + uint(pixel3D.x) % uint(scale);
     return rendering[Output3D() + uint(pixel3D.y) * Width3D() + column3D];
 }
 

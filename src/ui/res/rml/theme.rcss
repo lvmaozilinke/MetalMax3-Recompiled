@@ -7,19 +7,19 @@ body {
     --font-family-icons: Material Symbols Rounded;
     --font-family-display: Cinzel;
 
-    --font-size-3xs: 11dp;
-    --font-size-2xs: 12dp;
-    --font-size-xs: 13dp;
-    --font-size-sm: 14dp;
-    --font-size-base: 15dp;
-    --font-size-md: 16dp;
-    --font-size-lg: 17dp;
-    --font-size-xl: 18dp;
-    --font-size-2xl: 20dp;
-    --font-size-3xl: 22dp;
-    --font-size-4xl: 24dp;
-    --font-size-5xl: 28dp;
-    --font-size-6xl: 32dp;
+    --font-size-3xs: 13dp;
+    --font-size-2xs: 14dp;
+    --font-size-xs: 15dp;
+    --font-size-sm: 16dp;
+    --font-size-base: 17dp;
+    --font-size-md: 18dp;
+    --font-size-lg: 19dp;
+    --font-size-xl: 20dp;
+    --font-size-2xl: 22dp;
+    --font-size-3xl: 24dp;
+    --font-size-4xl: 26dp;
+    --font-size-5xl: 30dp;
+    --font-size-6xl: 34dp;
 
     --space-2xs: 2dp;
     --space-xs: 4dp;
@@ -37,16 +37,16 @@ body {
     --toolbar-height: 64dp;
     --toolbar-hidden-offset: -64dp;
 
-    --color-text-rgb: 255, 253, 244;
+    --color-text-rgb: 255, 255, 252;
     --color-text: rgb(var(--color-text-rgb));
-    --color-accent-rgb: 214, 196, 128;
+    --color-accent-rgb: 242, 218, 138;
     --color-accent: rgb(var(--color-accent-rgb));
     --color-border-rgb: 136, 168, 112;
     --color-border: rgb(var(--color-border-rgb));
     --color-surface-rgb: 32, 46, 32;
     --color-interactive-rgb: 192, 176, 112;
     --color-control-rgb: 18, 26, 18;
-    --color-neutral-rgb: 214, 212, 206;
+    --color-neutral-rgb: 232, 230, 224;
     --color-neutral: rgb(var(--color-neutral-rgb));
     --color-white-rgb: 255, 255, 255;
     --color-white: rgb(var(--color-white-rgb));
@@ -66,7 +66,7 @@ body {
     --color-danger-heading: #B3261E;
 
     --button-color: var(--color-text);
-    --button-background: rgba(var(--color-control-rgb), 58%);
+    --button-background: rgba(var(--color-control-rgb), 72%);
     --button-background-hover: rgba(var(--color-interactive-rgb), 28%);
     --button-background-selected: rgba(var(--color-interactive-rgb), 44%);
     --button-background-active: rgba(var(--color-interactive-rgb), 52%);

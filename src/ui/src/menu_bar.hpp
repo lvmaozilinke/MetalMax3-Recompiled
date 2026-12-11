@@ -27,6 +27,7 @@ private:
     Rml::Element* mRoot = nullptr;
     std::unique_ptr<TabBar> mTabBar;
     bool mHiding = false;
+    bool mRebuildPending = false;
     uint64_t mHideStartMs = 0;
 };
 

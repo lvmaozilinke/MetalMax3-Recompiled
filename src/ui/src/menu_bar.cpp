@@ -1,8 +1,6 @@
 #include "menu_bar.hpp"
 
 #include "app.hpp"
-#include "controls_window.hpp"
-#include "debug_window.hpp"
 #include "host.hpp"
 #include "modal.hpp"
 #include "settings_window.hpp"
@@ -32,6 +30,7 @@ const Rml::String kDocumentSource = R"RML(
 )RML";
 
 bool sQuitConfirmOpen = false;
+bool sResetConfirmOpen = false;
 
 }  // namespace
 
@@ -44,8 +43,8 @@ void request_quit_confirm() {
     };
     push_document(std::make_unique<Modal>(Modal::Props{
         .title = i18n::pick("退出游戏", "結束遊戲", "Quit", "終了"),
-        .bodyText = i18n::pick("未保存的进度将会丢失，确定退出吗？", "未儲存的進度將會遺失，確定結束嗎？",
-                               "Unsaved progress will be lost.", "未保存の進行状況は失われます。終了しますか？"),
+        .bodyText = i18n::pick("未保存的进度将会丢失，\n确定退出吗？", "未儲存的進度將會遺失，\n確定結束嗎？",
+                               "Unsaved progress will be lost.\nQuit anyway?", "未保存の進行状況は失われます。\n終了しますか？"),
         .actions = {
             ModalAction{
                 .label = i18n::pick("取消", "取消", "Cancel", "キャンセル"),
@@ -60,6 +59,45 @@ void request_quit_confirm() {
                     play_sound(kSoundClick);
                     dismiss(modal);
                     app().emit(MM3_ACT_QUIT);
+                },
+            },
+        },
+        .onDismiss = dismiss,
+        .icon = "question-mark",
+    }));
+}
+
+void request_reset_confirm() {
+    if (sResetConfirmOpen) return;
+    sResetConfirmOpen = true;
+    const auto dismiss = [](Modal& modal) {
+        sResetConfirmOpen = false;
+        modal.pop();
+    };
+    push_document(std::make_unique<Modal>(Modal::Props{
+        .title = i18n::pick("重置游戏", "重置遊戲", "Reset Game", "ゲームをリセット"),
+        .bodyText = i18n::pick(
+            "重置将会重启游戏，\n未保存的进度将会丢失，\n确定要重置吗？",
+            "重置將會重啟遊戲，\n未儲存的進度將會遺失，\n確定要重置嗎？",
+            "Resetting restarts the game, and any\nunsaved progress will be lost.\nContinue?",
+            "リセットするとゲームが再起動し、\n未保存の進行状況は失われます。\nよろしいですか？"),
+        .actions = {
+            ModalAction{
+                .label = i18n::pick("取消", "取消", "Cancel", "キャンセル"),
+                .onPressed = [dismiss](Modal& modal) {
+                    play_sound(kSoundWindowClose);
+                    dismiss(modal);
+                },
+            },
+            ModalAction{
+                .label = i18n::pick("确认重置", "確認重置", "Confirm Reset", "リセット実行"),
+                .onPressed = [dismiss](Modal& modal) {
+                    play_sound(kSoundClick);
+                    dismiss(modal);
+                    app().emit(MM3_ACT_RESET_GAME);
+                    if (auto* doc = find_document(DocumentScope::MenuBar)) {
+                        static_cast<MenuBar&>(*doc).hide(false);
+                    }
                 },
             },
         },
@@ -102,15 +140,18 @@ void MenuBar::rebuild_tabs() {
         pop_to_or_push<SettingsWindow>([](auto& w) { w.rebuild_for_language(); });
     });
 
-    mTabBar->add_tab(i18n::pick("按键", "按鍵", "Controls", "操作設定"), [] {
-        play_sound(kSoundWindowOpen);
-        pop_to_or_push<ControlsWindow>([](auto&) {});
-    });
-
-    mTabBar->add_tab(i18n::pick("调试", "除錯", "Debug", "デバッグ"), [] {
-        play_sound(kSoundWindowOpen);
-        pop_to_or_push<DebugWindow>([](auto&) {});
-    });
+    // 叠加层一键开关:文案随当前状态切换,点击后立即生效并刷新菜单栏文案。
+    const bool overlayOn = app().settings.show_perf_overlay != 0;
+    mTabBar->add_tab(overlayOn
+            ? i18n::pick("叠加层: 开", "疊加層: 開", "Overlay: On", "オーバーレイ: オン")
+            : i18n::pick("叠加层: 关", "疊加層: 關", "Overlay: Off", "オーバーレイ: オフ"),
+        [this] {
+            play_sound(kSoundClick);
+            app().settings.show_perf_overlay = app().settings.show_perf_overlay ? 0 : 1;
+            app().emit(MM3_ACT_SETTINGS_CHANGED);
+            // 不能在页签自身的点击回调里重建页签(会销毁正在派发事件的元素),推迟到下一次 update()。
+            mRebuildPending = true;
+        });
 
     mTabBar->add_tab(i18n::pick("写入存档", "寫入存檔", "Flush Save", "セーブ書込"), [this] {
         play_sound(kSoundClick);
@@ -124,10 +165,9 @@ void MenuBar::rebuild_tabs() {
         hide(false);
     });
 
-    mTabBar->add_tab(i18n::pick("重置", "重置", "Reset", "リセット"), [this] {
-        play_sound(kSoundClick);
-        app().emit(MM3_ACT_RESET_GAME);
-        hide(false);
+    mTabBar->add_tab(i18n::pick("重置", "重置", "Reset", "リセット"), [] {
+        play_sound(kSoundWindowOpen);
+        request_reset_confirm();
     });
 
     mTabBar->add_tab(i18n::pick("退出", "結束", "Quit", "終了"), [] {
@@ -169,6 +209,10 @@ void MenuBar::hide(bool close) {
 }
 
 void MenuBar::update() {
+    if (mRebuildPending) {
+        mRebuildPending = false;
+        rebuild_tabs();
+    }
     if (mHiding && SDL_GetTicks() - mHideStartMs >= 260) {
         mHiding = false;
         Document::hide(mPendingClose);

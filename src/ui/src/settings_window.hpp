@@ -1,6 +1,9 @@
 #pragma once
 
+#include "input_defs.hpp"
 #include "window.hpp"
+
+#include <optional>
 
 namespace ui {
 
@@ -12,11 +15,52 @@ public:
 
     void rebuild_for_language();
 
+    void show() override;
+    void hide(bool close) override;
+    void update() override;
+
 private:
+    // 「按键设置」页签内嵌的映射页面(键盘 / 手柄)。
+    enum class ControlsPage { Keyboard, Gamepad };
+
+    struct CaptureState {
+        ControlsPage page;
+        ::input::Action action;
+        Uint64 deadlineMs = 0;
+    };
+
     void build_tabs();
-    void build_video_tab(Rml::Element* content);
+    void build_display_tab(Rml::Element* content);
+    void build_quality_tab(Rml::Element* content);
+    void build_experimental_tab(Rml::Element* content);
     void build_audio_tab(Rml::Element* content);
+    void build_controls_tab(Rml::Element* content);
+    void build_debug_tab(Rml::Element* content);
     void build_general_tab(Rml::Element* content);
+
+    // 按键映射(内嵌,不再弹出独立 ControlsWindow)。
+    void render_controls_page(Pane& pane, ControlsPage page);
+    void refresh_controls_pane();
+    void begin_capture(ControlsPage page, ::input::Action action, const Rml::String& label);
+    void cancel_capture();
+    bool handle_capture_event(const SDL_Event& event);
+
+    // 调试遥测(内嵌,不再弹出独立 DebugWindow)。
+    void render_debug_telemetry(Pane& pane);
+    void refresh_debug_telemetry();
+
+    // 打开设置窗口那一刻的「需重启」项快照;关闭时若有变化就弹重启确认框。
+    void snapshot_restart_settings();
+    void show_restart_prompt();
+
+    int32_t mInitialRenderScale3D = 0;
+    int32_t mInitialHdBattleBg = 0;
+
+    ControlsPage mControlsPage = ControlsPage::Keyboard;
+    std::optional<CaptureState> mCapture;
+    Pane* mControlsPane = nullptr;
+    Rml::Element* mDebugText = nullptr;
+    Uint64 mLastTelemetryRefreshMs = 0;
 };
 
 }  // namespace ui

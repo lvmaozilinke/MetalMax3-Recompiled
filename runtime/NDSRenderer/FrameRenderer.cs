@@ -201,15 +201,15 @@ public sealed unsafe class FrameRenderer : IDisposable
     public static bool InterpolationEnabled { get; set; } = false;
 
     /// <summary>
-    /// 3D 内部渲染倍率(1 / 2 / 4)。1 表示与原版 256x192 完全一致的基线行为。
-    /// 改动会重建 3D 常驻缓冲(1x 约 3.9 MiB,2x 约 15.8 MiB,4x 约 63 MiB),因此只在启动时设置一次。
+    /// 3D 内部渲染倍率(1 / 2 / 4 / 6)。1 表示与原版 256x192 完全一致的基线行为。
+    /// 改动会重建 3D 常驻缓冲(1x 约 3.9 MiB,2x 约 15.8 MiB,4x 约 63 MiB,6x 约 141 MiB),因此只在启动时设置一次。
     /// </summary>
     public int Scale3D { get; private set; } = 1;
 
-    /// <summary>设置 3D 内部渲染倍率。只接受 1 / 2 / 4,其它值按就近向下取整。</summary>
+    /// <summary>设置 3D 内部渲染倍率。支持 1 / 2 / 3 / 4(更高值钳到 4)。</summary>
     public void SetScale3D(int scale)
     {
-        scale = scale >= 4 ? 4 : scale >= 2 ? 2 : 1;
+        scale = Math.Clamp(scale, 1, 4);
         if (scale == Scale3D)
         {
             return;
@@ -612,7 +612,7 @@ public sealed unsafe class FrameRenderer : IDisposable
     }
 
     /// <summary>
-    /// A2:排序 + 包围盒。3D 内部渲染倍率 &gt; 1 时顶点屏幕坐标已是高分辨率行号(最大 192*4=768),
+    /// A2:排序 + 包围盒。3D 内部渲染倍率 &gt; 1 时顶点屏幕坐标已是高分辨率行号(最大 192*8=1536),
     /// 而 <see cref="SortedPolygon.SortKey"/> 是 <c>(Bottom &lt;&lt; 8) | Top</c>,只装得下 8 位的 Top,
     /// 会溢出并污染 Bottom 字段;另外 <c>YSorting.From</c> 用 192 作 top 初值哨兵,高分辨率下会把 top
     /// 错误钳制到 192。因此 scale3D &gt; 1 时在这里按顶点重算包围盒并用 16 位字段排序;
@@ -700,7 +700,7 @@ public sealed unsafe class FrameRenderer : IDisposable
                 var vertex = vertices[polygon.Vertices[v]];
                 var vertexWords = words.Slice(PolygonHeaderWords + (v * VertexWords), VertexWords);
                 // 位宽:X 走有符号 16 位(着色器 SignExtend(...,16)),Y 走无符号 16 位。
-                // 4x 时边距窗口 X 范围约 -1024..2048、Y <= 192*4=768,均在 16 位内,打包安全。
+                // 8x 时边距窗口 X 范围约 -2048..4096、Y <= 192*8=1536,均在 16 位内,打包安全。
                 vertexWords[0] = (ushort)vertex.ScreenX | (((uint)vertex.ScreenY & 0xFFFF) << 16);
                 vertexWords[1] = (uint)polygon.Depths[v];
                 vertexWords[2] = (uint)polygon.NormalizedWs[v];
@@ -750,7 +750,7 @@ public sealed unsafe class FrameRenderer : IDisposable
     /// 需要重新上传并重跑着色器。
     /// <para>
     /// 触发条件:有新帧上传,或 <paramref name="alpha"/> 相对上次呈现变化 ≥ <see cref="AlphaStep"/>。
-    /// 插值结束后统一走 <see cref="SortPolygons"/>,因此 2x/4x 下的 <see cref="FixBounds"/> 与
+    /// 插值结束后统一走 <see cref="SortPolygons"/>,因此 2x/4x/8x 下的 <see cref="FixBounds"/> 与
     /// <see cref="HighResSortKey"/> 都会同步刷新每个多边形的 Top / Bottom,不会出现扫描线截断。
     /// </para>
     /// </summary>
