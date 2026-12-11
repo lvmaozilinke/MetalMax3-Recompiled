@@ -1189,11 +1189,13 @@ public sealed unsafe class FrameRenderer : IDisposable
                 for (int x = 0; x < w; x++)
                 {
                     bool grid = (x % 16 == 0) || (y % 16 == 0);
-                    double vx = Math.Abs((x / (double)(w - 1)) - 0.5) * 2.0;
-                    double shade = Math.Clamp(1.0 - 0.35 * vx, 0.35, 1.0);
-                    byte r = (byte)Math.Clamp((48 - 18 * vy + (grid ? 12 : 0)) * shade, 12, 255);
-                    byte g = (byte)Math.Clamp((66 - 24 * vy + (grid ? 16 : 0)) * shade, 18, 255);
-                    byte b = (byte)Math.Clamp((44 - 16 * vy + (grid ? 10 : 0)) * shade, 12, 255);
+                    // Bug 2 残留根因(其四):这里原来还乘了一个以屏幕中心为 1.0、两侧降到 0.65 的径向
+                    // "shade" —— 背板自己就带一层左右渐暗。FillMargins 只用它填两侧的黑边,
+                    // 于是两侧无论如何都会比中心暗一档,就是那条去不掉的"暗边滤镜"。
+                    // 背板必须亮度均匀,不再对 x 做任何衰减。
+                    byte r = (byte)Math.Clamp(48 - 18 * vy + (grid ? 12 : 0), 12, 255);
+                    byte g = (byte)Math.Clamp(66 - 24 * vy + (grid ? 16 : 0), 18, 255);
+                    byte b = (byte)Math.Clamp(44 - 16 * vy + (grid ? 10 : 0), 12, 255);
                     int idx = (y * w + x) * 4;
                     pixels[idx] = r;
                     pixels[idx + 1] = g;
