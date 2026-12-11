@@ -32,6 +32,7 @@ internal static partial class GeometryEngine
     private const int ColorFractionBits = 12;
     private const int ColorFraction = (1 << ColorFractionBits) - 1;
     private const long MarginReach = 256;
+    private const long FarBackgroundDepth = 16_000_000;
 
     private static readonly List<Vertex> VertexRAM = new(MaxVertices);
     private static readonly List<Polygon> PolygonRAM = new(MaxPolygons);
@@ -351,20 +352,85 @@ internal static partial class GeometryEngine
         return ((short)S(0, raw.S), (short)S(1, raw.T));
     }
 
+    // ---- 热路径去 LINQ:全部改成普通 for 循环 + 复用缓冲,语义与原实现逐条对应 ----
+
+    /// <summary>
+    /// 单线程几何热路径复用的临时多边形缓冲。每次 <see cref="Submit"/> 开头都会 <c>Clear()</c>
+    /// 并完整重建,且从不被外部持有,因此不会把状态带到下一次调用。
+    /// 几何引擎只在 ARM9 上串行推进,<see cref="Submit"/> 不会被重入。
+    /// </summary>
+    private static readonly List<Vertex> SubmitScratch = new(8);
+
+    private static readonly int[] ClipAxes = [2, 1, 0];
+
+    private static bool AnyBeyondW(List<Vertex> polygon)
+    {
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            if (polygon[i].Z > polygon[i].W)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool AnyOutside(List<Vertex> polygon, Reach reach)
+    {
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            if (IsOutside(polygon[i], reach))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool AnyWithoutTexCoord(List<Vertex> polygon)
+    {
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            if (!polygon[i].HasTexCoord)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void Submit(int[] order)
     {
-        var polygon = order.Select(index => Pending[index].Vertex).ToList();
+        // 复用缓冲:每次调用都 Clear() 后完整重建,不会把上一次的状态带进来。
+        // 几何引擎只在 ARM9 上串行推进,Submit 不会被重入。
+        var polygon = SubmitScratch;
+        polygon.Clear();
+        for (int i = 0; i < order.Length; i++)
+        {
+            polygon.Add(Pending[order[i]].Vertex);
+        }
+
         Int128 facing = Facing(polygon);
         bool isShown = facing == 0 || (_attributesInUse & (facing > 0 ? FrontSurface : BackSurface)) != 0;
-        if (!isShown || ((_attributesInUse & FarPlaneIntersecting) == 0 && polygon.Any(vertex => vertex.Z > vertex.W)))
+        if (!isShown || ((_attributesInUse & FarPlaneIntersecting) == 0 && AnyBeyondW(polygon)))
         {
             Forget();
             return;
         }
 
+        // A2:战斗 L 型远景背景横向拓宽。必须在 AddMarginPolygon 与 Clip 之前完成,
+        // 这样边距副本和主画面拿到的是同一份已拓宽的几何。WidenScale == 1.0 时完全跳过(基线行为)。
+        if (GeometryDebug.BattleBgWidenScale > 1.001f && IsBattleBackgroundPolygon(polygon))
+        {
+            WidenBackground(polygon, GeometryDebug.BattleBgWidenScale);
+        }
+
         AddMarginPolygon(polygon, facing >= 0);
 
-        bool isClipped = polygon.Any(vertex => IsOutside(vertex, Reach.Screen));
+        bool isClipped = AnyOutside(polygon, Reach.Screen);
         if (isClipped)
         {
             polygon = Clip(polygon, Reach.Screen);
@@ -377,15 +443,33 @@ internal static partial class GeometryEngine
         }
 
         uint viewport = Viewport ?? throw Unknown("VIEWPORT");
-        polygon = [.. polygon.Select(vertex => OnScreen(vertex, viewport))];
+        var onScreen = new List<Vertex>(polygon.Count);
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            onScreen.Add(OnScreen(polygon[i], viewport));
+        }
+
+        polygon = onScreen;
         if (IsHiddenOneDot(polygon))
         {
             Forget();
             return;
         }
 
-        int[] shared = isClipped ? [] : [.. order.Where(index => Pending[index].Index >= 0)];
-        if (PolygonRAM.Count >= MaxPolygons || VertexRAM.Count + polygon.Count - shared.Length > MaxVertices)
+        // 只需要"未被裁剪且仍有效的顶点数",无需真的构造数组。
+        int sharedCount = 0;
+        if (!isClipped)
+        {
+            for (int i = 0; i < order.Length; i++)
+            {
+                if (Pending[order[i]].Index >= 0)
+                {
+                    sharedCount++;
+                }
+            }
+        }
+
+        if (PolygonRAM.Count >= MaxPolygons || VertexRAM.Count + polygon.Count - sharedCount > MaxVertices)
         {
             Engine2D.A.SetPolygonVertexRAMOverflow();
             Forget();
@@ -394,7 +478,7 @@ internal static partial class GeometryEngine
 
         uint textureParameters = TextureParameters ?? throw Unknown("TEXIMAGE_PARAM");
         int format = TextureFormat;
-        if (format != 0 && polygon.Any(vertex => !vertex.HasTexCoord))
+        if (format != 0 && AnyWithoutTexCoord(polygon))
         {
             throw Unknown("TEXCOORD");
         }
@@ -428,6 +512,66 @@ internal static partial class GeometryEngine
         PolygonRAM.Add(new Polygon(_attributesInUse, textureParameters, paletteBase, indices, facing >= 0, depths, ws));
     }
 
+    /// <summary>
+    /// 判断一个多边形是否属于"远景 3D 背景"(A2 拓宽对象)。
+    /// 判据与 <see cref="GeometryDebug.HideFarBackground"/> 一致:投影深度 &gt;= <see cref="FarBackgroundDepth"/>。
+    /// 要求<b>全部</b>顶点都达到阈值,避免误伤站在背景前面的角色/物件。
+    /// </summary>
+    private static bool IsBattleBackgroundPolygon(List<Vertex> polygon)
+    {
+        if (polygon.Count == 0)
+        {
+            return false;
+        }
+
+        bool usesWBuffer = ((SwapParameters ?? 0) & WBuffering) != 0;
+        int size = 0;
+        foreach (var vertex in polygon)
+        {
+            int candidate = 0;
+            // 这里的 W 还是未裁剪的 clip-space W(尚未经 OnScreen 掩码),必须显式封顶,
+            // 否则 uint 移位在 candidate >= 32 时按 &31 回绕,会无限循环。
+            while (candidate < 32 && ((uint)vertex.W >> candidate) != 0)
+            {
+                candidate += WSizeStep;
+            }
+
+            if (candidate > size)
+            {
+                size = candidate;
+            }
+        }
+
+        foreach (var vertex in polygon)
+        {
+            long depth = usesWBuffer
+                ? size < NormalizedWBits ? vertex.W : (vertex.W >> (size - NormalizedWBits)) << (size - NormalizedWBits)
+                : vertex.W != 0 ? ((((long)vertex.Z * ZScale) / vertex.W) + ZBias) * DepthScale
+                : ZeroWDepth;
+            if (depth < FarBackgroundDepth)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 只缩放 clip-space 的 X,保持 Y / Z / W 与 UV 不变。
+    /// 顶点在屏幕上被横向推开,原本正好铺满 256px 的背景几何遂覆盖到边距窗口,
+    /// 且 UV 跨度不变 → 原始贴图被完整横向拉伸铺满 16:9,不产生黑边。
+    /// </summary>
+    private static void WidenBackground(List<Vertex> polygon, float scale)
+    {
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            var vertex = polygon[i];
+            long widened = (long)Math.Round(vertex.X * (double)scale);
+            polygon[i] = vertex with { X = (int)Math.Clamp(widened, int.MinValue, int.MaxValue) };
+        }
+    }
+
     private static void AddMarginPolygon(List<Vertex> polygon, bool isFrontFacing)
     {
         if (Viewport is not { } viewport || TextureParameters is not { } textureParameters || SwapParameters is not { } swapParameters)
@@ -437,20 +581,26 @@ internal static partial class GeometryEngine
 
         int format = (int)(textureParameters >> TextureFormatShift) & 7;
         uint? paletteBase = format is 0 or DirectTexture ? 0 : PaletteBase;
-        if (paletteBase is null || (format != 0 && polygon.Any(vertex => !vertex.HasTexCoord)))
+        if (paletteBase is null || (format != 0 && AnyWithoutTexCoord(polygon)))
         {
             return;
         }
 
         long viewportWidth = ((viewport >> 16) & 0xFF) - (viewport & 0xFF) + 1;
         var reach = new Reach(viewportWidth + (2 * MarginReach), viewportWidth);
-        var clipped = polygon.Any(vertex => IsOutside(vertex, reach)) ? Clip(polygon, reach) : polygon;
+        var clipped = AnyOutside(polygon, reach) ? Clip(polygon, reach) : polygon;
         if (clipped.Count == 0)
         {
             return;
         }
 
-        clipped = [.. clipped.Select(vertex => OnScreen(vertex, viewport))];
+        var onScreen = new List<Vertex>(clipped.Count);
+        for (int i = 0; i < clipped.Count; i++)
+        {
+            onScreen.Add(OnScreen(clipped[i], viewport));
+        }
+
+        clipped = onScreen;
         if (IsHiddenOneDot(clipped) || MarginPolygons.Count >= MaxPolygons || MarginVertices.Count + clipped.Count > MaxVertices)
         {
             return;
@@ -491,20 +641,38 @@ internal static partial class GeometryEngine
 
     private static List<Vertex> Clip(List<Vertex> polygon, Reach reachX)
     {
-        var vertices = polygon.Select(ClipVertex.From).ToList();
-        foreach (int axis in (int[])[2, 1, 0])
+        var vertices = new List<ClipVertex>(polygon.Count + 2);
+        for (int i = 0; i < polygon.Count; i++)
         {
-            var reach = axis == 0 ? reachX : Reach.Screen;
-            vertices = [.. ClipAgainst(ClipAgainst(vertices, axis, 1, reach), axis, -1, reach).Select(vertex => vertex.WithWholeColors())];
+            vertices.Add(ClipVertex.From(polygon[i]));
         }
 
-        return [.. vertices.Select(vertex => vertex.ToVertex())];
+        for (int a = 0; a < ClipAxes.Length; a++)
+        {
+            int axis = ClipAxes[a];
+            var reach = axis == 0 ? reachX : Reach.Screen;
+            vertices = ClipAgainst(ClipAgainst(vertices, axis, 1, reach), axis, -1, reach);
+            // 原实现在每轮后做一次 WithWholeColors();就地改写,省掉一次列表分配。
+            for (int i = 0; i < vertices.Count; i++)
+            {
+                vertices[i] = vertices[i].WithWholeColors();
+            }
+        }
+
+        var result = new List<Vertex>(vertices.Count);
+        for (int i = 0; i < vertices.Count; i++)
+        {
+            result.Add(vertices[i].ToVertex());
+        }
+
+        return result;
     }
 
     private static List<ClipVertex> ClipAgainst(List<ClipVertex> vertices, int axis, int side, Reach reach)
     {
         var clipped = new List<ClipVertex>(vertices.Count + 2);
-        for (int i = 0; i < vertices.Count; i++)
+        int count = vertices.Count;
+        for (int i = 0; i < count; i++)
         {
             var vertex = vertices[i];
             if (!vertex.IsOutside(axis, side, reach))
@@ -513,12 +681,17 @@ internal static partial class GeometryEngine
                 continue;
             }
 
-            foreach (var neighbor in (ClipVertex[])[vertices[(i + vertices.Count - 1) % vertices.Count], vertices[(i + 1) % vertices.Count]])
+            // 原实现每个顶点分配一个 ClipVertex[2];这里按同样的"前一个邻居、后一个邻居"顺序直接取。
+            var previous = vertices[(i + count - 1) % count];
+            if (!previous.IsOutside(axis, side, reach))
             {
-                if (!neighbor.IsOutside(axis, side, reach))
-                {
-                    clipped.Add(vertex.TowardsInside(neighbor, axis, side, reach));
-                }
+                clipped.Add(vertex.TowardsInside(previous, axis, side, reach));
+            }
+
+            var next = vertices[(i + 1) % count];
+            if (!next.IsOutside(axis, side, reach))
+            {
+                clipped.Add(vertex.TowardsInside(next, axis, side, reach));
             }
         }
 
@@ -542,8 +715,15 @@ internal static partial class GeometryEngine
             throw new NotSupportedException($"The geometry engine used the inverted VIEWPORT 0x{viewport:X8}.");
         }
 
-        long x = ((vertex.X + (long)w) * (x2 - x1 + 1) / (2L * w)) + x1;
-        long line = (((long)w - vertex.Y) * (y2 - y1 + 1) / (2L * w)) + (Video.VisibleLines - 1 - y2);
+        // A2:3D 内部渲染倍率。>1 时把屏幕坐标直接算到高分辨率网格(视口宽高与偏移等效乘以倍率),
+        // 保留精确的高分辨率像素坐标,不再先截断成 256x192 整数再放大 —— 那是移动时“果冻抖动”的根因。
+        // RenderScale3D == 1 时下面的公式与原版完全一致(scale 恒为 1,乘除法退化回原式)。
+        long scale = GeometryDebug.RenderScale3D > 1 ? GeometryDebug.RenderScale3D : 1;
+        long width = (x2 - x1 + 1) * scale;
+        long height = (y2 - y1 + 1) * scale;
+
+        long x = ((vertex.X + (long)w) * width / (2L * w)) + (x1 * scale);
+        long line = (((long)w - vertex.Y) * height / (2L * w)) + ((Video.VisibleLines - 1 - y2) * scale);
         return vertex with { W = w, ScreenX = (int)x, ScreenY = (int)line };
     }
 
@@ -608,8 +788,30 @@ internal static partial class GeometryEngine
             return;
         }
 
-        (RenderingVertices, RenderingPolygons, RenderingSwapParameters) = ([.. VertexRAM], [.. PolygonRAM], _listSwapParameters);
-        (RenderingMarginVertices, RenderingMarginPolygons) = ([.. MarginVertices], [.. MarginPolygons]);
+        GeometryDebug.Snapshot(VertexRAM, PolygonRAM);
+        IReadOnlyList<Polygon> polys;
+        if (GeometryDebug.HideFarBackground)
+        {
+            var filtered = new List<Polygon>(PolygonRAM.Count);
+            for (int i = 0; i < PolygonRAM.Count; i++)
+            {
+                var candidate = PolygonRAM[i];
+                if (candidate.Depths.Length == 0 || candidate.Depths[0] < 16_000_000)
+                {
+                    filtered.Add(candidate);
+                }
+            }
+            polys = filtered;
+        }
+        else
+        {
+            polys = PolygonRAM.ToArray();
+        }
+
+        (RenderingVertices, RenderingPolygons, RenderingSwapParameters) = (VertexRAM.ToArray(), polys, _listSwapParameters);
+        (RenderingMarginVertices, RenderingMarginPolygons) = (MarginVertices.ToArray(), MarginPolygons.ToArray());
+        // F9 性能录制:记录本次 Swap 的几何量(仅字段写入,零分配)。
+        GeometryDebug.RecordSwap(RenderingPolygons.Count, RenderingVertices.Count, RenderingMarginPolygons.Count);
         VertexRAM.Clear();
         PolygonRAM.Clear();
         MarginVertices.Clear();

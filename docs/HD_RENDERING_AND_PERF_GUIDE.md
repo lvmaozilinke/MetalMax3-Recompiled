@@ -1,0 +1,92 @@
+# Metal Max 3 静态重编译 — 高清渲染、战斗 3D 贴图替换与 60fps 性能优化指南
+
+> 更新日期：2026-12-11  
+> 所有新增特性均通过环境变量开关控制，**默认关闭时 100% 保持原版基线行为**。
+
+---
+
+## 一、核心功能总览
+
+| 功能模块 | 环境变量开关 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| **大世界真 60fps 解锁（零热路径开销）** | `MM3_CPU_BUDGET_SCALE` | `1.0` | 推荐 `1.5`（可选 `1.5`~`2.0`）。放大每扫描线模拟周期预算，并同步对 `Video`、`FramePacer`、`Sound`（音高+采样时钟）与 `Timers` 做数学归一，彻底消除大世界 30fps 慢动作，且音乐与 60Hz 现实帧率 100% 原速 |
+| **3D 内部高分辨率渲染（IR Scale）** | `MM3_IR_SCALE` | `1` | 支持 `1`（256×192）/ `2`（512×384）/ `4`（1024×768）。`OnScreen()` 直接按高分辨率视口计算顶点坐标（子像素精度），`Scale3D > 1` 时跳过 O(W²) 原生 AA 前缀和，保留 2D UI 原生清晰度 |
+| **战斗 L 型 3D 模型 16:9 拓宽 + 高清贴图替换** | `MM3_HD_BATTLE_BG` | `0` | 设为 `1` 开启。在 16:9 宽屏下自动横向拓宽远景 3D 战斗背景多边形消除黑边，并支持从 `data/texturepack/battle_3d/` 加载任意分辨率（如 2K/4K）高清 RGBA PNG 贴图（保留 12.4 子纹素 UV 精度 + 2×2 双线性插值） |
+| **解除几何引擎硬件周期扣除** | `MM3_UNLOCK_GE_CYCLES` | `0` | 设为 `1` 开启。解除 NDS 几何命令硬件周期扣除 |
+| **ARM9 原生加速补丁** | `MM3_DISABLE_FAST_PATCHES` | `0`（默认开启） | 默认原生化 ITCM VRAM-safe `memcpy` (`FUN_01FF9A60`)；设为 `1` 可一键关闭回退做 A/B 对比 |
+| **实验性：3D 帧间插值** | `MM3_INTERP` | `0` | 实验性功能（屏幕空间顶点插值），默认关闭 |
+
+---
+
+## 二、快速启动组合示例
+
+### 1. 大世界 60fps + 2× 高清 + 战斗高清材质包（推荐日常）
+```bat
+set MM3_CPU_BUDGET_SCALE=1.5
+set MM3_IR_SCALE=2
+set MM3_HD_BATTLE_BG=1
+set MM3_UNLOCK_GE_CYCLES=1
+mm3.exe
+```
+
+### 2. 原版基线模式
+直接双击 `mm3.exe`（不设任何环境变量），100% 保持原版 NDS 行为。
+
+---
+
+## 三、战斗场景 3D 贴图导出与高清替换规范
+
+### 1. 运行时无损导出当前战斗背景贴图
+开启 `MM3_HD_BATTLE_BG=1` 进入战斗后，程序会自动将当前战斗远景背景多边形（`z >= 16,000,000`）用到的原版 3D 贴图，按 NDS `fmt=5`（4×4 压缩纹理 + 调色板）100% 原色无损导出至：
+```text
+data/texturepack/battle_3d_dump/
+  tex_800_256x256.png    ← 地面
+  tex_4800_128x64.png    ← 天空
+  tex_5000_128x32.png    ← 飘动云层
+  tex_5400_256x32.png    ← 远山/地平线
+```
+
+### 2. 放入高清替换贴图
+将高清化后的**标准 8-bit RGBA PNG**（支持任意分辨率，如 `2048×2048`、`4096×512`，总显存预算上限 64 MB）保持上述原文件名，放入：
+```text
+data/texturepack/battle_3d/
+```
+> 注意：请确保文件为真实 PNG 格式（而非改了后缀的 JPEG），否则会被解码器跳过。
+
+### 3. 离线战斗背景专项导出脚本
+仓库提供离线导出工具 [`tools/export_battle_bg_only.py`](../tools/export_battle_bg_only.py)（零第三方依赖，仅用 Python 标准库），已与运行时 VRAM 导出完成 0 像素差异校验：
+```powershell
+python tools/export_battle_bg_only.py --rom data/mm3.nds --out <输出目录> --limit 5
+```
+
+---
+
+## 四、性能监控与 F9 一键录制工具
+
+### 1. 右上角性能叠加层
+在 `src/ui/src/overlay.cpp` 与 `UiBridge.cs` 中扩展了实时遥测，游戏右上角实时显示：
+```text
+Win: 窗口分辨率 | 3D: 倍率 (渲染分辨率)
+FPS: 帧率 | Frame: 帧耗时 (Max 峰值)
+Submit: 提交耗时 | Mem: 内存占用MB
+```
+
+### 2. F9 一键性能录制器
+游戏运行中按 **`F9`** 即可开始/停止录制（录制期间纯内存缓冲、零磁盘 IO），停止后自动保存：
+- `perf_report.txt`（固定名，便于脚本分析）
+- `perf_report_yyyyMMdd_HHmmss.txt`（带时间戳留档）
+
+报告包含：
+- 总 VBlank FPS 与 **真实 3D Swap FPS**（精确区分主机卡顿 vs 游戏本体 30fps 逻辑掉帧）
+- `pacerWait`（节流睡眠时间）与 `emulWork`（模拟器真实执行时间）
+- 按秒分桶趋势表及最慢 Top 20 帧明细（含 `arm9PC`）。
+
+---
+
+## 五、关键文件变更索引
+
+- **3D 高分辨率渲染与外部贴图**：`runtime/NDSRenderer/FrameRenderer.cs`、`Shaders/Common.slang`、`Shaders/Rasterize.slang`、`Shaders/Frame.slang`、`VramTextureDumper.cs`、`src/host/BattleBackdropPack.cs`
+- **零开销 60fps 周期预算缩放**：`runtime/NTRModern/SystemClock.cs`、`Video.cs`、`FramePacer.cs`、`Sound.cs`、`Timers.cs`
+- **几何引擎与热路径优化**：`runtime/NTRModern/GeometryDebug.cs`、`GeometryEngine.cs`、`GeometryEngine.Polygons.cs`、`src/host/NativeFastPatches.cs`
+- **性能录制与叠加层**：`src/host/PerfRecorder.cs`、`src/host/UiBridge.cs`、`src/ui/src/mm3_ui_api.h`、`src/ui/src/overlay.cpp`
+- **离线解包脚本**：`tools/export_battle_bg_only.py`、`tools/export_battle_3d_tex.py`

@@ -83,6 +83,15 @@ internal static unsafe class UiBridge
         public int RomReady;
         public int FastForwarding;
         public fixed byte RomLabel[260];
+
+        // 追加字段:必须与 src/ui/src/mm3_ui_api.h 的 Mm3DebugTelemetry 末尾字段顺序/类型完全一致。
+        public int WinWidth;
+        public int WinHeight;
+        public int RenderWidth3D;
+        public int RenderHeight3D;
+        public int Scale3D;
+        public float SubmitMs;
+        public int MemMb;
     }
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]

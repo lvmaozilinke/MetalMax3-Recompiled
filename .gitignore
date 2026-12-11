@@ -11,6 +11,8 @@
 # === 本地生成的代码与分发目录（由 build.ps1 从用户自己的 ROM 本地生成）===
 build/
 dist/
+dist_r2r/
+dist_r2r_bg_map/
 data/
 saves/
 

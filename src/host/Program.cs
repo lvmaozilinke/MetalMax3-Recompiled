@@ -17,6 +17,9 @@ internal static unsafe class Program
     private const string RomSha1 = "BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0";
     private const string Title = "Metal Max 3";
 
+    /// <summary>SDL3 的 F9 scancode(66)。Sdl3Native 未定义它,这里本地声明以免改动该文件。</summary>
+    private const int SdlScancodeF9 = 66;
+
     private static readonly int[] DefaultCaptureMilestones = [150, 390, 600, 860, 1000, 1150, 1400, 1650];
 
     private static long s_frames;
@@ -27,6 +30,8 @@ internal static unsafe class Program
     private static long s_prevFrameTs;
     private static double s_lastFrameMs;
     private static double s_maxFrameMs;
+    /// <summary>最近一帧 <c>_renderer.Submit</c> 的耗时(毫秒),供窗口标题实时显示。</summary>
+    private static double s_lastSubmitMs;
     private static int s_lastGc0 = GC.CollectionCount(0);
     private static int s_lastGc1 = GC.CollectionCount(1);
     private static int s_lastGc2 = GC.CollectionCount(2);
@@ -52,6 +57,12 @@ internal static unsafe class Program
     private static int _stepRequests;
     private static bool _mouseDown;
     private static FrameRenderer? _renderer;
+
+    // A2:高清 3D 贴图的加载/导出都走后台线程,这几个字段负责防重入与结果交接。
+    private static readonly object s_hdTextureLoadLock = new();
+    private static bool s_hdTextureLoadRunning;
+    private static List<FrameRenderer.HdTexture>? s_pendingHdTextures;
+    private static volatile bool s_battleTextureDumpRunning;
     private static SdlAudioOut? _audioOut;
     private static HostSettings _settings = new();
     private static string _settingsPath = "";
@@ -168,7 +179,7 @@ internal static unsafe class Program
 
             string[] vkExts = GetSdlVulkanExtensions();
             _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks());
-            TryLoadBattleBackdrop();
+            BattleBackdropPack.Init(); // A2:在首帧前读取 MM3_HD_BATTLE_BG
 
             var nativeSettings = _settings.ToNative();
             bool savedSkip = _settings.SkipLauncher;
@@ -201,6 +212,30 @@ internal static unsafe class Program
             Sound.SamplesReady += OnSamplesReady;
         }
 
+        // A2:3D 内部渲染倍率必须在首帧之前定下来(设置它会重建 3D 常驻缓冲)。
+        int irScale = ReadIrScale();
+        _renderer?.SetScale3D(irScale);
+        // 顶点屏幕坐标必须与 3D 内部缓冲同倍率,否则会双重放大或出现移动“果冻抖动”。
+        GeometryDebug.RenderScale3D = _renderer?.Scale3D ?? irScale;
+
+        // 路线 1 Phase 3:3D 帧间插值(默认关闭 = 100% 原版基线)。
+        FrameRenderer.InterpolationEnabled = ReadEnvFlag("MM3_INTERP");
+        if (FrameRenderer.InterpolationEnabled)
+        {
+            Console.Error.WriteLine("[INTERP] MM3_INTERP=1:3D 帧间插值已开启(60/120Hz 平滑渲染)");
+        }
+
+        // A2:解除几何引擎硬件周期限制(默认关闭 = 原版基线)。大世界多边形多时消除掌机慢动作。
+        GeometryDebug.UnlockGeometryCycles = ReadEnvFlag("MM3_UNLOCK_GE_CYCLES");
+        if (GeometryDebug.UnlockGeometryCycles)
+        {
+            Console.Error.WriteLine("[A2] MM3_UNLOCK_GE_CYCLES=1:几何引擎周期限制已解除");
+        }
+
+        // 零热路径开销的每帧周期预算放大(MM3_CPU_BUDGET_SCALE,默认 1.0 = 原版基线)。
+        // 解析发生在 NTRModern.SystemClock 的静态初始化(进程内只读一次),这里只汇报生效值。
+        ReportCpuBudgetScale();
+
         var margins = new FrameMargins();
         int engineBWordOffset = (VideoFrame.WordsPerLine - 4) / 2;
         uint prevDispA = uint.MaxValue, prevDispB = uint.MaxValue, prevBrightA = uint.MaxValue, prevBrightB = uint.MaxValue;
@@ -220,18 +255,44 @@ internal static unsafe class Program
                 {
                     PopulateWidescreenBackgroundMargins(frame, margins);
                 }
+                // A2:战斗 3D 背景横向拓宽 + 外部高清 3D 贴图。开关关闭时下面几行都不改变基线行为。
+                bool reloadBattle3D = BattleBackdropPack.OnFrame(IsInBattle(), margins.Width, FrameRenderer.LastFrameHasFarBackground);
+                FrameRenderer.MarginBackdropEnabled = !BattleBackdropPack.Enabled;
+                NTRModern.GeometryDebug.HideFarBackground = false;
+                if (reloadBattle3D)
+                {
+                    ApplyBattle3DTextures();
+                }
+
+                // 后台解码完成的高清贴图只在帧线程上绑定,绝不在后台线程直接改渲染器状态。
+                var pendingHdTextures = Interlocked.Exchange(ref s_pendingHdTextures, null);
+                if (pendingHdTextures is not null && _renderer is not null)
+                {
+                    _renderer.SetHdTextures(pendingHdTextures);
+                }
+                if (BattleBackdropPack.TakeTextureDumpRequest())
+                {
+                    DumpBattle3DTextures(frame);
+                }
                 ScreenSizing sizing = GetEffectiveSizing();
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions());
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
             long n = Interlocked.Increment(ref s_frames);
             s_lastFrameMs = dtMs;
+            Volatile.Write(ref s_lastSubmitMs, submitMs);
             if (dtMs > s_maxFrameMs) s_maxFrameMs = dtMs;
 
             int gc0 = GC.CollectionCount(0), gc1 = GC.CollectionCount(1), gc2 = GC.CollectionCount(2);
             int dGc0 = gc0 - s_lastGc0, dGc1 = gc1 - s_lastGc1, dGc2 = gc2 - s_lastGc2;
             s_lastGc0 = gc0; s_lastGc1 = gc1; s_lastGc2 = gc2;
             int ovLoaded = Interlocked.Exchange(ref s_lastOvLoadInFrame, -1);
+
+            // F9 性能录制:未录制时每帧只多一次静态 bool 读取,零分配、零磁盘 IO。
+            if (PerfRecorder.IsRecording)
+            {
+                PerfRecorder.OnFrame(n, dtMs, submitMs, dGc0, dGc1, dGc2);
+            }
 
             if (n > 120 && dtMs >= 40.0)
             {
@@ -848,6 +909,10 @@ internal static unsafe class Program
             try { origDropShelfUi(ctx); }
             finally { Volatile.Write(ref s_suppressBattleHud, false); }
         };
+
+        // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。默认开启;
+        // MM3_DISABLE_FAST_PATCHES=1 可整体回退到原版重编译函数做 A/B 对比。
+        NativeFastPatches.Install();
     }
 
     private static void PopulateWidescreenBackgroundMargins(VideoFrame frame, FrameMargins margins)
@@ -993,6 +1058,8 @@ internal static unsafe class Program
 
     private static UiBridge.Mm3DebugTelemetry BuildTelemetry(float measuredFps)
     {
+        int scale3D = _renderer?.Scale3D ?? 1;
+        long memMb = Environment.WorkingSet / (1024L * 1024L);
         var telemetry = new UiBridge.Mm3DebugTelemetry
         {
             Fps = measuredFps,
@@ -1017,6 +1084,13 @@ internal static unsafe class Program
             GameRunning = _emulationStarted ? 1 : 0,
             RomReady = Game.IsROMValid(GameId) ? 1 : 0,
             FastForwarding = _fastForwarding ? 1 : 0,
+            WinWidth = _width,
+            WinHeight = _height,
+            RenderWidth3D = 256 * scale3D,
+            RenderHeight3D = 192 * scale3D,
+            Scale3D = scale3D,
+            SubmitMs = (float)s_lastSubmitMs,
+            MemMb = (int)memMb,
         };
 
         string lbl = !string.IsNullOrEmpty(_activeRomPath)
@@ -1128,23 +1202,206 @@ internal static unsafe class Program
         };
     }
 
-    private static void TryLoadBattleBackdrop()
+    /// <summary>
+    /// A2:把当前战斗背景(远景 3D 多边形)用到的贴图无损导出为 PNG 到
+    /// <c>data/texturepack/battle_3d_dump/</c>。每次战斗只调用一次。
+    /// </summary>
+    private static void DumpBattle3DTextures(VideoFrame frame)
+    {
+        if (s_battleTextureDumpRunning)
+        {
+            return;
+        }
+
+        List<VramTextureDumper.DumpedTexture> textures;
+        try
+        {
+            // VRAM 解码必须留在帧线程上(直接读本帧快照),只有 PNG 编码与写盘挪到后台。
+            textures = VramTextureDumper.DecodeBackgroundTextures(frame);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[A2] 背景贴图导出失败: {ex.Message}");
+            return;
+        }
+
+        if (textures.Count == 0)
+        {
+            Console.Error.WriteLine("[A2] 背景贴图导出:未找到远景背景多边形");
+            return;
+        }
+
+        s_battleTextureDumpRunning = true;
+        Task.Run(() =>
+        {
+            try
+            {
+                string directory = Path.Combine(BattleBackdropPack.Root, "battle_3d_dump");
+                Directory.CreateDirectory(directory);
+                foreach (var texture in textures)
+                {
+                    string path = Path.Combine(directory, $"tex_{texture.VramOfs:X}_{texture.Width}x{texture.Height}.png");
+                    WritePngRgba(path, texture.Width, texture.Height, texture.Rgba);
+                    Console.Error.WriteLine($"[A2] 导出 {Path.GetFileName(path)}: fmt={texture.Format} palBase=0x{texture.PaletteBase:X}");
+                }
+
+                Console.Error.WriteLine($"[A2] 背景贴图导出完成,共 {textures.Count} 张 -> {directory}");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[A2] 背景贴图导出失败: {ex.Message}");
+            }
+            finally
+            {
+                s_battleTextureDumpRunning = false;
+            }
+        });
+    }
+
+    /// <summary>
+    /// A2:加载 battle_3d 外部贴图并交给渲染器。目录为空时生成一张测试网格贴图
+    /// (同时尝试落盘到 battle_3d/,便于下次直接使用)。仅在进出战斗/目录变化时调用。
+    /// </summary>
+    private static void ApplyBattle3DTextures()
     {
         if (_renderer is null) return;
-        string[] candidates =
-        [
-            Path.Combine(AppContext.BaseDirectory, "data", "battle_bg.png"),
-            Path.Combine(AppContext.BaseDirectory, "battle_bg.png"),
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "src", "ui", "res", "images", "prelaunch-bg.png")),
-        ];
-        foreach (string path in candidates)
+        if (!BattleBackdropPack.Enabled)
         {
-            if (File.Exists(path) && TryDecodePngRgba(path, out int w, out int h, out byte[] rgba))
+            _renderer.SetHdTextures(null);
+            return;
+        }
+
+        // 防重入:后台还在解码就跳过,等它完成后由帧循环取走结果。
+        lock (s_hdTextureLoadLock)
+        {
+            if (s_hdTextureLoadRunning)
             {
-                _renderer.SetBackdropImage(w, h, rgba);
                 return;
             }
+
+            s_hdTextureLoadRunning = true;
         }
+
+        // 磁盘读取 + PNG 解码(单张 2048x2048 可达 ~200ms)全部挪到后台线程,
+        // 主线程不再为进战斗停顿;绑定在下一帧由 FrameFinished 完成。
+        Task.Run(() =>
+        {
+            try
+            {
+                s_pendingHdTextures = LoadBattle3DTextures();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[A2] 贴图后台加载失败: {ex.Message}");
+            }
+            finally
+            {
+                lock (s_hdTextureLoadLock)
+                {
+                    s_hdTextureLoadRunning = false;
+                }
+            }
+        });
+    }
+
+    /// <summary>纯 CPU/IO 部分:扫描目录并解码全部高清贴图。可在任意线程调用。</summary>
+    private static List<FrameRenderer.HdTexture> LoadBattle3DTextures()
+    {
+        var files = BattleBackdropPack.ScanTextureFiles();
+        var textures = new List<FrameRenderer.HdTexture>(files.Count);
+        foreach (var file in files)
+        {
+            // 文件名里的 origW x origH 是原版尺寸(匹配键);PNG 自身分辨率任意,作为 HD 尺寸。
+            if (TryDecodePngRgba(file.Path, out int hdWidth, out int hdHeight, out byte[] rgba) && hdWidth > 0 && hdHeight > 0)
+            {
+                textures.Add(new FrameRenderer.HdTexture(file.VramOfs, file.OrigWidth, file.OrigHeight, hdWidth, hdHeight, rgba));
+                Console.Error.WriteLine($"[A2] 绑定 {Path.GetFileName(file.Path)}: vramOfs=0x{file.VramOfs:X} (TEXIMAGE_PARAM 字段=0x{file.VramOfs >> 3:X}) 原版 {file.OrigWidth}x{file.OrigHeight} <- HD {hdWidth}x{hdHeight}");
+            }
+            else
+            {
+                Console.Error.WriteLine($"[A2] 跳过贴图 {Path.GetFileName(file.Path)}:PNG 解码失败");
+            }
+        }
+
+        if (textures.Count == 0)
+        {
+            // 没有任何外部贴图:生成 0x800 / 256x256 测试网格,验证 UV 方向与 16:9 接缝。
+            const int testWidth = 256;
+            const int testHeight = 256;
+            byte[] rgba = BattleBackdropPack.BuildTestTexture(testWidth, testHeight);
+            textures.Add(new FrameRenderer.HdTexture(0x800u, testWidth, testHeight, testWidth, testHeight, rgba));
+            try
+            {
+                Directory.CreateDirectory(BattleBackdropPack.Battle3DRoot);
+                string testPath = Path.Combine(BattleBackdropPack.Battle3DRoot, "tex_800_256x256.png");
+                WritePngRgba(testPath, testWidth, testHeight, rgba);
+                Console.Error.WriteLine($"[A2] 已生成测试网格贴图: {testPath}");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[A2] 测试贴图落盘失败(仅内存使用): {ex.Message}");
+            }
+        }
+
+        Console.Error.WriteLine($"[A2] 已绑定 {textures.Count} 张外部 3D 贴图");
+        return textures;
+    }
+
+    /// <summary>A2:读取布尔型环境变量,<c>1</c> 或 <c>true</c> 视为开启。</summary>
+    private static bool ReadEnvFlag(string name)
+    {
+        string? raw = Environment.GetEnvironmentVariable(name);
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        raw = raw.Trim();
+        return raw == "1" || string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 汇报每帧周期预算放大（<c>MM3_CPU_BUDGET_SCALE</c>）的生效值。
+    /// <para>
+    /// 解析只在 <c>NTRModern.SystemClock</c> 的静态初始化里做一次（进程内只读一次,任何启动顺序都无法绕过）,
+    /// 这里只是把生效值打出来,方便确认三处补偿同时在线:
+    /// <c>Video</c> 每行周期 ×scale、<c>FramePacer</c> 真实帧节拍按 scale 归一（真实帧率仍 59.83Hz）、
+    /// <c>Sound</c>/<c>Timers</c> 采样时钟与通道 tick、硬件定时器 tick 成本 ×scale（音高与节奏原速）。
+    /// 默认 <c>1.0</c> 时什么都不打印,行为与改动前逐位一致。
+    /// </para>
+    /// </summary>
+    private static void ReportCpuBudgetScale()
+    {
+        double scale = Video.CpuBudgetScale;
+        if (scale == 1.0)
+        {
+            return;
+        }
+
+        Console.Error.WriteLine(
+            $"[BUDGET] MM3_CPU_BUDGET_SCALE={scale:0.####}:每帧模拟周期 {Video.FrameCycleBudget}(原版 1120380);"
+            + $"真实帧率不变(pacer 已按 {scale:0.####}× 归一);"
+            + $"音频 {Sound.SampleRate}Hz 原速(采样时钟/通道 tick/硬件定时器 tick 均按 {scale:0.####}× 反向补偿)");
+    }
+
+    /// <summary>A2:3D 内部渲染倍率。支持 1 / 2 / 4,非法或未设置时回落到 1(原版基线)。</summary>
+    private static int ReadIrScale()
+    {
+        string? raw = Environment.GetEnvironmentVariable("MM3_IR_SCALE");
+        if (int.TryParse(raw, out int scale))
+        {
+            if (scale >= 4)
+            {
+                return 4;
+            }
+
+            if (scale >= 2)
+            {
+                return 2;
+            }
+        }
+
+        return 1;
     }
 
     private static bool TryDecodePngRgba(string path, out int width, out int height, out byte[] rgba)
@@ -1563,6 +1820,19 @@ internal static unsafe class Program
                 else if (type == Sdl3Native.SDL_EVENT_WINDOW_FOCUS_GAINED)
                 {
                     _windowFocused = true;
+                }
+
+                // F9:一键性能录制开关。SDL_KeyboardEvent 布局:type@0, timestamp@8, windowID@16,
+                // which@20, scancode@24(int32), key@28, mod@32, raw@34, down@36, repeat@37。
+                // 只处理非 repeat 的 KEY_DOWN(长按不会反复切换),菜单打开时不抢键。
+                if (type == Sdl3Native.SDL_EVENT_KEY_DOWN && _emulationStarted && !UiBridge.mm3_ui_is_menu_open())
+                {
+                    int scancode = *(int*)(ev + 24);
+                    bool isRepeat = ev[37] != 0;
+                    if (!isRepeat && scancode == SdlScancodeF9)
+                    {
+                        PerfRecorder.Toggle();
+                    }
                 }
 
                 if (UiBridge.mm3_ui_handle_event(ev))

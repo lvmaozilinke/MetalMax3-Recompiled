@@ -574,18 +574,30 @@ LayerPixel TwoDPixel(uint color, uint layer)
     return pixel;
 }
 
-uint RenderedPixel(uint line, int x)
+/// 3D 层从内部高分辨率缓冲采样。<paramref name="pixel3D"/> 是由输出像素直接映射出的 3D 坐标
+/// (x 为窗口内 3D 列并带子像素余量,y 为 3D 行),不再先整除回落到 256x192。
+/// 2D BG1..3 / OBJ 仍然走各自的原版 256x192 采样路径,只有 3D 层享受内部高分辨率。
+uint RenderedPixel(uint line, int x, int2 pixel3D)
 {
     if (IsPastScreen(x))
     {
         int rendered = x + SignExtend(Register(line, EngineA, BG0HOFS) & 0x1FF, 9);
-        uint window = rendered < 0 ? LeftWindow : rendered >= int(Width3D) ? RightWindow : ScreenWindow;
-        int column = rendered - WindowOrigins[window];
-        return column >= 0 && column < int(Width3D) ? rendering[window * WindowSize + Output3D + line * Width3D + uint(column)] : 0;
+        uint window = rendered < 0 ? LeftWindow : rendered >= int(NativeWidth3D) ? RightWindow : ScreenWindow;
+        int column = pixel3D.x - WindowOrigin3D(window);
+        return column >= 0 && column < int(Width3D())
+            ? rendering[window * WindowSize3D() + Output3D() + uint(pixel3D.y) * Width3D() + uint(column)]
+            : 0;
     }
 
     uint scrolled = uint(x + int(Register(line, EngineA, BG0HOFS))) & 0x1FF;
-    return scrolled < Width3D ? rendering[Output3D + line * Width3D + scrolled] : 0;
+    if (scrolled >= NativeWidth3D)
+    {
+        return 0;
+    }
+
+    int scale = int(Scale3D());
+    uint column3D = scrolled * uint(scale) + uint(pixel3D.x & (scale - 1));
+    return rendering[Output3D() + uint(pixel3D.y) * Width3D() + column3D];
 }
 
 uint3 Blend(LayerPixel top, LayerPixel under, uint eva, uint evb)
@@ -640,14 +652,14 @@ bool IsAnySupplied(uint line, uint engine, int x, uint dispcnt, uint window)
     return false;
 }
 
-uint3 UnsuppliedColor(uint line, uint engine, int x, uint dispcnt, uint window)
+uint3 UnsuppliedColor(uint line, uint engine, int x, uint dispcnt, uint window, int2 pixel3D)
 {
     if (!IsShownBackground(line, engine, 0, dispcnt, window) || BackgroundKind(line, engine, 0) != Kind3D)
     {
         return uint3(0, 0, 0);
     }
 
-    uint rendered = RenderedPixel(line, x);
+    uint rendered = RenderedPixel(line, x, pixel3D);
     uint3 color = uint3(rendered & 0x3F, (rendered >> 8) & 0x3F, (rendered >> 16) & 0x3F);
     uint eva = ((rendered >> 24) & 0x1F) + 1;
     return (rendered >> 24) == 0 ? uint3(0, 0, 0) : eva == 32 ? color : ((color * eva) + 16) >> 5;
@@ -681,7 +693,7 @@ LayerPixel CoverPixel(uint engine, uint layers, float2 position)
     return TwoDPixel(PaletteColor(line, engine, 0), LayerBackdrop);
 }
 
-uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position)
+uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
 {
     uint covered = frame[CoveredLayersStart + engine];
     uint dispcnt = Register32(line, engine, DISPCNT) & ~((hiddenLayers | covered) << 8);
@@ -710,7 +722,7 @@ uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBel
 
     if (IsPastScreen(x) && !IsAnySupplied(line, engine, x, dispcnt, window))
     {
-        return covered != 0 ? Under3D(line, engine, x, CoverPixel(engine, covered, position).color) : UnsuppliedColor(line, engine, x, dispcnt, window);
+        return covered != 0 ? Under3D(line, engine, x, CoverPixel(engine, covered, position).color, pixel3D) : UnsuppliedColor(line, engine, x, dispcnt, window, pixel3D);
     }
 
     LayerPixel top = covered != 0 ? CoverPixel(engine, covered, position) : TwoDPixel(PaletteColor(line, engine, 0), LayerBackdrop);
@@ -738,7 +750,7 @@ uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBel
             LayerPixel pixel;
             if (kind == Kind3D)
             {
-                uint rendered = RenderedPixel(line, x);
+                uint rendered = RenderedPixel(line, x, pixel3D);
                 if ((rendered >> 24) == 0)
                 {
                     continue;
@@ -837,7 +849,7 @@ uint3 ApplyMasterBrightness(uint3 color, uint masterBright)
     }
 }
 
-uint3 ScreenColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position)
+uint3 ScreenColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
 {
     uint powcnt1 = LineWord(line, POWCNT1Word);
     if ((powcnt1 & BothLCDsEnable) == 0)
@@ -867,7 +879,7 @@ uint3 ScreenColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelow
     }
     else
     {
-        color = GraphicsColor(line, engine, x, hiddenLayers, isBelowJoin, position);
+        color = GraphicsColor(line, engine, x, hiddenLayers, isBelowJoin, position, pixel3D);
     }
 
     return ApplyMasterBrightness(color, Register(line, engine, MASTER_BRIGHT));
@@ -875,20 +887,20 @@ uint3 ScreenColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelow
 
 static const uint InsetObjects = 1u << 4;
 
-uint3 Under3D(uint line, uint engine, int x, uint3 color)
+uint3 Under3D(uint line, uint engine, int x, uint3 color, int2 pixel3D)
 {
     if ((Register32(line, engine, DISPCNT) & 0x100) == 0 || BackgroundKind(line, engine, 0) != Kind3D)
     {
         return color;
     }
 
-    uint rendered = RenderedPixel(line, x);
+    uint rendered = RenderedPixel(line, x, pixel3D);
     uint eva = ((rendered >> 24) & 0x1F) + 1;
     uint3 over = uint3(rendered & 0x3F, (rendered >> 8) & 0x3F, (rendered >> 16) & 0x3F);
     return (rendered >> 24) == 0 ? color : eva == 32 ? over : ((over * eva) + (color * (32 - eva)) + 16) >> 5;
 }
 
-bool TryInsetColor(uint line, uint engine, int x, uint layers, out uint3 color)
+bool TryInsetColor(uint line, uint engine, int x, uint layers, out uint3 color, int2 pixel3D)
 {
     color = Black;
     uint dispcnt = Register32(line, engine, DISPCNT);
@@ -930,7 +942,7 @@ bool TryInsetColor(uint line, uint engine, int x, uint layers, out uint3 color)
 
         if ((Register(line, engine, BG0CNT) & 3) <= priority)
         {
-            color = Under3D(line, engine, x, color);
+            color = Under3D(line, engine, x, color, pixel3D);
         }
 
         return true;
@@ -939,7 +951,7 @@ bool TryInsetColor(uint line, uint engine, int x, uint layers, out uint3 color)
     return false;
 }
 
-uint3 InsetsOver(uint3 color, float2 view, uint line, uint baseEngine, int x)
+uint3 InsetsOver(uint3 color, float2 view, uint line, uint baseEngine, int x, int2 pixel3D)
 {
     uint count = frame[InsetCountWord];
     for (uint index = 0; index < count; index++)
@@ -959,11 +971,11 @@ uint3 InsetsOver(uint3 color, float2 view, uint line, uint baseEngine, int x)
 
         int2 pixel = source + texel;
         uint3 insetColor;
-        if (pixel.y >= 0 && pixel.y < int(Lines) && TryInsetColor(uint(pixel.y), engine, pixel.x, layers, insetColor))
+        if (pixel.y >= 0 && pixel.y < int(Lines) && TryInsetColor(uint(pixel.y), engine, pixel.x, layers, insetColor, pixel3D))
         {
             color = engine == baseEngine
                 ? ApplyMasterBrightness(insetColor, Register(uint(pixel.y), engine, MASTER_BRIGHT))
-                : ApplyMasterBrightness(Under3D(line, baseEngine, x, insetColor), Register(line, baseEngine, MASTER_BRIGHT));
+                : ApplyMasterBrightness(Under3D(line, baseEngine, x, insetColor, pixel3D), Register(line, baseEngine, MASTER_BRIGHT));
         }
     }
 
@@ -992,6 +1004,15 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
     float2 view = (float2(id.xy) + 0.5) / float(parameters.scale);
     float lineY = isScrolled ? (float(id.y + parameters.scroll) + 0.5) / float(parameters.scale) : view.y;
     float2 position = float2(view.x - float(parameters.margin), fmod(lineY, float(Lines)));
-    uint3 color = ScreenColor(line, engine, x, frame[HiddenLayersStart + engine], showsBothScreens && !isTop, position);
-    output[id.xy] = float4(float3(InsetsOver(color, view, line, engine, x)) / 63.0, 1);
+
+    // 输出像素直接映射到 3D 内部渲染坐标:列按 256 宽屏幕缩放,行按 192 行屏幕缩放。
+    // 2D BG / OBJ 依旧使用上面的原版 256x192 坐标,只有 3D 层走这条高分辨率路径。
+    uint scale3D = Scale3D();
+    uint rowSource = isScrolled ? id.y + parameters.scroll : id.y;
+    int column3D = int(id.x * scale3D / parameters.scale) - int(parameters.margin * scale3D);
+    int row3D = int(rowSource * scale3D / parameters.scale) % int(Lines3D());
+    int2 pixel3D = int2(column3D, row3D);
+
+    uint3 color = ScreenColor(line, engine, x, frame[HiddenLayersStart + engine], showsBothScreens && !isTop, position, pixel3D);
+    output[id.xy] = float4(float3(InsetsOver(color, view, line, engine, x, pixel3D)) / 63.0, 1);
 }

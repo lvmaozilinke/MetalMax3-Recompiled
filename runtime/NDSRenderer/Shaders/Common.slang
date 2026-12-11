@@ -37,13 +37,9 @@ static const uint PalettesKilobyte = 656;
 static const uint OAMKilobyte = 658;
 static const uint WordsPerKilobyte = 0x400 / 4;
 
-static const uint Width3D = 256;
-static const uint BufferSize = Width3D * Lines;
-static const uint ColorLayers = 0;
-static const uint DepthLayers = 2 * BufferSize;
-static const uint AttributeLayers = 4 * BufferSize;
-static const uint Output3D = 6 * BufferSize;
-static const uint WindowSize = 7 * BufferSize;
+// 3D 内部渲染分辨率(IR)。scale3D == 1 时与原版 256x192 完全一致。
+static const uint NativeWidth3D = 256;
+static const uint LayersPerWindow = 7;
 static const uint ScreenWindow = 0;
 static const uint LeftWindow = 1;
 static const uint RightWindow = 2;
@@ -56,10 +52,30 @@ struct DrawParameters
     uint sizing;
     uint window;
     uint scroll;
+    // 3D 内部渲染倍率:1 / 2 / 4。0 视作 1,避免未初始化的 push constant 造成除零。
+    uint scale3D;
 };
 
 [[vk::push_constant]]
 ConstantBuffer<DrawParameters> parameters;
+
+// 下面这批派生量必须由同一处计算,保证 3 个窗口 x 7 层下标永远一致。
+uint Scale3D() { return parameters.scale3D < 1u ? 1u : parameters.scale3D; }
+uint Width3D() { return NativeWidth3D * Scale3D(); }
+uint Lines3D() { return Lines * Scale3D(); }
+uint BufferSize3D() { return Width3D() * Lines3D(); }
+uint ColorLayers() { return 0; }
+uint DepthLayers() { return 2 * BufferSize3D(); }
+uint AttributeLayers() { return 4 * BufferSize3D(); }
+uint Output3D() { return 6 * BufferSize3D(); }
+uint WindowSize3D() { return LayersPerWindow * BufferSize3D(); }
+
+int WindowOrigin3D(uint window)
+{
+    if (window == LeftWindow) return -int(Width3D());
+    if (window == RightWindow) return int(Width3D());
+    return 0;
+}
 
 [[vk::binding(0, 0)]]
 StructuredBuffer<uint> frame;

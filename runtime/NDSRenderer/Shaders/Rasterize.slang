@@ -1,5 +1,18 @@
 #include "Common.slang"
 
+// A2:外部 3D 高清贴图表(binding 3)。
+// 布局(uint 字数):[0] = 条目数 n;
+//   随后 n 个条目,每个 HdEntryWords 字:
+//     [0]=vramOfs(字节地址,与 battle_polys.txt 的 vramOfs 列一致)
+//     [1]=origW  [2]=origH   (原版贴图尺寸,用于匹配)
+//     [3]=pixelOffset        (像素区字偏移)
+//     [4]=hdW    [5]=hdH     (外部高清贴图实际尺寸,可与 orig 不同)
+//   像素区:每像素 1 字,打包 R | G<<8 | B<<16 | A<<24。
+[[vk::binding(3, 0)]]
+StructuredBuffer<uint> hdTextures;
+
+static const uint HdEntryWords = 6;
+
 static const uint PolygonWords = 55;
 static const uint VertexWords = 5;
 static const uint FirstVertexWord = 5;
@@ -38,10 +51,10 @@ static const uint DotFlag = 1u << 5;
 static const uint ShadowMaskFlag = 1u << 6;
 static const uint ShadowFlag = 1u << 7;
 
-static const int Width3DSigned = 256;
 static const uint RearColorSlot = 0x40000;
 static const uint RearDepthSlot = 0x60000;
 
+// 只在 scale3D == 1 的原始 AA 覆盖前缀和里使用:此时 dispatch 的 x 恰好是组内 0..255。
 groupshared uint drawsOpaque[256];
 
 uint ControlByte(uint offset)
@@ -340,6 +353,8 @@ uint PolygonWord(uint polygon, uint word)
     return frame[start + polygon * PolygonWords + word];
 }
 
+// 顶点屏幕坐标已经是 3D 内部渲染网格坐标(C# 侧 OnScreen() 按 RenderScale3D 直接算出高分辨率值),
+// 这里绝对不能再乘 scale3D,否则会双重放大。
 int VertexX(uint polygon, uint vertex)
 {
     return SignExtend(PolygonWord(polygon, FirstVertexWord + vertex * VertexWords) & 0xFFFF, 16);
@@ -403,6 +418,7 @@ Span SetupSpan(uint polygon, int y, uint polygonAlpha)
     bool facing = (flags & FacingFlag) != 0;
     uint vtop = (flags >> 8) & 0xF;
     uint vbottom = (flags >> 12) & 0xF;
+    // 包围盒高、顶点 Y 均已是高分辨率行号,不再乘 scale3D。
     int ytop = int(PolygonWord(polygon, 4) & 0xFFFF);
     int ybottom = int(PolygonWord(polygon, 4) >> 16);
     bool wbuffer = UsesWBuffer();
@@ -539,11 +555,96 @@ uint Mix(uint color0, uint color1, uint weight0, uint weight1, uint shift)
     return red | green | blue;
 }
 
+/// A2:按 (vramOfs 字节地址, origW, origH) 在外部高清贴图表中查找并采样。
+/// <para>
+/// <c>vramOfsByte</c> 是 <c>(TEXIMAGE_PARAM &amp; 0xFFFF) &lt;&lt; 3</c>,即字节地址 —— 与
+/// <c>battle_polys.txt</c> 导出的 vramOfs 列同一单位。
+/// 同时兼容按原始字段值(未 &lt;&lt;3)命名的贴图,避免单位歧义导致静默不命中。
+/// </para>
+/// <para>
+/// <paramref name="s"/>/<paramref name="t"/> 是 wrap/clamp 之后的整纹素下标,<paramref name="sFrac"/>/
+/// <paramref name="tFrac"/> 是原 12.4 定点中被截掉的 1/16 子纹素余量。两者合起来才是未截断的纹素坐标,
+/// 因此 2x/4x 内部渲染时高清贴图能真正按子纹素采样,而不是每个 NDS 纹素吸附成一整块。
+/// 采样走 2x2 双线性,输出 BGR555 + 5bit alpha。
+/// </para>
+bool HdTextureLookup(uint vramOfsByte, uint origWidth, uint origHeight, int s, int t, int sFrac, int tFrac, out uint color, out uint alpha)
+{
+    color = 0;
+    alpha = 31;
+    uint count = hdTextures[0];
+    // P1:大世界/非战斗时没有绑定任何高清贴图,直接短路,零额外开销。
+    if (count == 0)
+    {
+        return false;
+    }
+
+    for (uint i = 0; i < count; i++)
+    {
+        uint entry = 1 + i * HdEntryWords;
+        uint key = hdTextures[entry];
+        if ((key != vramOfsByte && key != (vramOfsByte >> 3))
+            || hdTextures[entry + 1] != origWidth
+            || hdTextures[entry + 2] != origHeight)
+        {
+            continue;
+        }
+
+        uint origW = hdTextures[entry + 1];
+        uint origH = hdTextures[entry + 2];
+        uint pixelOffset = hdTextures[entry + 3];
+        uint hdW = hdTextures[entry + 4];
+        uint hdH = hdTextures[entry + 5];
+        if (origW == 0 || origH == 0 || hdW == 0 || hdH == 0)
+        {
+            return false;
+        }
+
+        // 未截断的纹素坐标(以原版纹素为单位,含 1/16 小数),再换算到高清纹素中心。
+        float fx = (float(s) + float(sFrac) * (1.0 / 16.0)) * float(hdW) / float(origW) - 0.5;
+        float fy = (float(t) + float(tFrac) * (1.0 / 16.0)) * float(hdH) / float(origH) - 0.5;
+        float x0f = floor(fx);
+        float y0f = floor(fy);
+        float ax = fx - x0f;
+        float ay = fy - y0f;
+        int x0 = clamp(int(x0f), 0, int(hdW) - 1);
+        int y0 = clamp(int(y0f), 0, int(hdH) - 1);
+        int x1 = min(x0 + 1, int(hdW) - 1);
+        int y1 = min(y0 + 1, int(hdH) - 1);
+
+        uint p00 = hdTextures[pixelOffset + uint(y0) * hdW + uint(x0)];
+        uint p10 = hdTextures[pixelOffset + uint(y0) * hdW + uint(x1)];
+        uint p01 = hdTextures[pixelOffset + uint(y1) * hdW + uint(x0)];
+        uint p11 = hdTextures[pixelOffset + uint(y1) * hdW + uint(x1)];
+
+        float w00 = (1.0 - ax) * (1.0 - ay);
+        float w10 = ax * (1.0 - ay);
+        float w01 = (1.0 - ax) * ay;
+        float w11 = ax * ay;
+
+        float red = float(p00 & 0xFF) * w00 + float(p10 & 0xFF) * w10 + float(p01 & 0xFF) * w01 + float(p11 & 0xFF) * w11;
+        float green = float((p00 >> 8) & 0xFF) * w00 + float((p10 >> 8) & 0xFF) * w10 + float((p01 >> 8) & 0xFF) * w01 + float((p11 >> 8) & 0xFF) * w11;
+        float blue = float((p00 >> 16) & 0xFF) * w00 + float((p10 >> 16) & 0xFF) * w10 + float((p01 >> 16) & 0xFF) * w01 + float((p11 >> 16) & 0xFF) * w11;
+        float alpha8 = float(p00 >> 24) * w00 + float(p10 >> 24) * w10 + float(p01 >> 24) * w01 + float(p11 >> 24) * w11;
+
+        uint red5 = min(uint(red + 0.5), 0xFFu) >> 3;
+        uint green5 = min(uint(green + 0.5), 0xFFu) >> 3;
+        uint blue5 = min(uint(blue + 0.5), 0xFFu) >> 3;
+        color = red5 | (green5 << 5) | (blue5 << 10);
+        alpha = min(uint(alpha8 + 0.5), 0xFFu) >> 3;
+        return true;
+    }
+
+    return false;
+}
+
 void TextureLookup(uint parameters, uint paletteBase, int s, int t, out uint color, out uint alpha)
 {
     uint address = (parameters & 0xFFFF) << 3;
     int width = 8 << ((parameters >> 20) & 7);
     int height = 8 << ((parameters >> 23) & 7);
+    // 保留 12.4 定点被截断的 1/16 余量:VRAM 路径仍用整纹素,高清路径用它做子纹素双线性。
+    int sFrac = s & 0xF;
+    int tFrac = t & 0xF;
     s >>= 4;
     t >>= 4;
 
@@ -566,6 +667,14 @@ void TextureLookup(uint parameters, uint paletteBase, int s, int t, out uint col
     }
 
     uint alpha0 = (parameters & (1u << 29)) != 0 ? 0 : 31;
+
+    // A2:命中外部高清贴图则直接返回,未命中回落原 VRAM 路径。
+    // 注意单位:TEXIMAGE_PARAM 的低 16 位是 8 字节为单位,<<3 后才是字节地址。
+    if (HdTextureLookup((parameters & 0xFFFF) << 3, uint(width), uint(height), s, t, sFrac, tFrac, color, alpha))
+    {
+        return;
+    }
+
     uint texel = uint(t * width + s);
     switch ((parameters >> 26) & 7)
     {
@@ -813,6 +922,7 @@ uint AlphaReference()
 
 bool IsCovered(uint polygon, int y)
 {
+    // 包围盒已经是高分辨率行号(见 C# 侧 OnScreen / WritePolygons),不再乘 scale3D。
     int ytop = int(PolygonWord(polygon, 4) & 0xFFFF);
     int ybottom = int(PolygonWord(polygon, 4) >> 16);
     return y >= ytop && (y < ybottom || (y == ytop && ybottom == ytop));
@@ -822,22 +932,35 @@ bool IsCovered(uint polygon, int y)
 [numthreads(256, 1, 1)]
 void Rasterize(uint3 id : SV_DispatchThreadID)
 {
+    // x / y 是 3D 内部渲染网格坐标(窗口内);nx / ny 是原版 256x192 网格坐标。
+    int scale = int(Scale3D());
     uint x = id.x;
     int y = int(id.y);
+    int nx = int(x) / scale;
+    int ny = y / scale;
     int origin = WindowOrigins[parameters.window];
-    int windowEnd = origin + Width3DSigned;
-    int px = origin + int(x);
+    int origin3D = WindowOrigin3D(parameters.window);
+    int windowEnd = origin3D + int(Width3D());
+    int px = origin3D + int(x);
     Layers layers;
-    ClearLayers(layers, uint(px), uint(y));
+    // 后方平面位图是 256x256 的原版贴图,必须照旧用原版坐标索引。
+    ClearLayers(layers, uint(origin + nx), uint(ny));
     bool isStenciled = false;
     uint dispcnt = DISP3DCNT();
     bool isAntiAliased = (dispcnt & AntiAliasing) != 0;
     uint alphaReference = AlphaReference();
     uint polygonCount = frame[parameters.window == ScreenWindow ? PolygonCountWord : MarginPolygonCountWord];
+    // P1:多边形基址在当前窗口内是常量,先取一次,避免每个 (像素 x 多边形) 都重复读 frame。
+    uint polygonsStart = frame[parameters.window == ScreenWindow ? PolygonsStartWord : MarginPolygonsStartWord];
 
     for (uint polygon = 0; polygon < polygonCount; polygon++)
     {
-        if (!IsCovered(polygon, y))
+        // P1:先用包围盒 Y 范围剔除。大世界有几百个多边形时,绝大多数在这一步就被跳过,
+        // 不会进入后面的边缘斜率设置、跨度插值与纹理采样。
+        uint bounds = frame[polygonsStart + polygon * PolygonWords + 4];
+        int ytop = int(bounds & 0xFFFF);
+        int ybottom = int(bounds >> 16);
+        if (y < ytop || (y >= ybottom && !(y == ytop && ybottom == ytop)))
         {
             continue;
         }
@@ -949,28 +1072,37 @@ void Rasterize(uint3 id : SV_DispatchThreadID)
         uint coverage = 0;
         if (isAntiAliased)
         {
-            drawsOpaque[x] = drawsOpaqueEdge ? 1u : 0u;
-            GroupMemoryBarrierWithGroupSync();
-            uint edgeCoverage = (edge & 1) != 0 ? span.leftCoverage : span.rightCoverage;
-            if (drawsOpaqueEdge && (edgeCoverage & XMajorCoverage) != 0)
+            if (scale == 1)
             {
-                uint first = uint(((edge & 1) != 0 ? max(start, origin) : afterInner) - origin);
-                uint drawnBefore = 0;
-                for (uint before = first; before < x; before++)
+                drawsOpaque[x] = drawsOpaqueEdge ? 1u : 0u;
+                GroupMemoryBarrierWithGroupSync();
+                uint edgeCoverage = (edge & 1) != 0 ? span.leftCoverage : span.rightCoverage;
+                if (drawsOpaqueEdge && (edgeCoverage & XMajorCoverage) != 0)
                 {
-                    drawnBefore += drawsOpaque[before];
+                    uint first = uint(((edge & 1) != 0 ? max(start, origin3D) : afterInner) - origin3D);
+                    uint drawnBefore = 0;
+                    for (uint before = first; before < x; before++)
+                    {
+                        drawnBefore += drawsOpaque[before];
+                    }
+
+                    uint startCoverage = (edgeCoverage >> 12) & 0x3FF;
+                    uint xcov = (startCoverage == 0x3FF ? 0 : startCoverage) + drawnBefore * (edgeCoverage & 0x3FF);
+                    coverage = (edge & 1) != 0 ? min(xcov >> 5, 31u) : uint(max(0x1F - int(xcov >> 5), 0));
+                }
+                else if (drawsOpaqueEdge)
+                {
+                    coverage = edgeCoverage;
                 }
 
-                uint startCoverage = (edgeCoverage >> 12) & 0x3FF;
-                uint xcov = (startCoverage == 0x3FF ? 0 : startCoverage) + drawnBefore * (edgeCoverage & 0x3FF);
-                coverage = (edge & 1) != 0 ? min(xcov >> 5, 31u) : uint(max(0x1F - int(xcov >> 5), 0));
+                GroupMemoryBarrierWithGroupSync();
             }
-            else if (drawsOpaqueEdge)
+            else
             {
-                coverage = edgeCoverage;
+                // IR:每个 3D 采样点远小于原版像素,原版基于 X 主边的 O(W^2) 前缀和已经没有意义,
+                // 直接当作整像素覆盖,避免 4x 下约 64 倍的光栅化开销。
+                coverage = drawsOpaqueEdge ? 0x1Fu : 0u;
             }
-
-            GroupMemoryBarrierWithGroupSync();
         }
 
         if (!draws)
@@ -1013,33 +1145,33 @@ void Rasterize(uint3 id : SV_DispatchThreadID)
         }
     }
 
-    uint pixel = parameters.window * WindowSize + uint(y) * Width3D + x;
+    uint pixel = parameters.window * WindowSize3D() + uint(y) * Width3D() + x;
     for (uint layer = 0; layer < 2; layer++)
     {
-        rendering[ColorLayers + layer * BufferSize + pixel] = layers.color[layer];
-        rendering[DepthLayers + layer * BufferSize + pixel] = layers.depth[layer];
-        rendering[AttributeLayers + layer * BufferSize + pixel] = layers.attributes[layer];
+        rendering[ColorLayers() + layer * BufferSize3D() + pixel] = layers.color[layer];
+        rendering[DepthLayers() + layer * BufferSize3D() + pixel] = layers.depth[layer];
+        rendering[AttributeLayers() + layer * BufferSize3D() + pixel] = layers.attributes[layer];
     }
 }
 
 uint TopAttributes(int x, int y)
 {
-    if (x < 0 || x >= Width3DSigned || y < 0 || y >= int(Lines))
+    if (x < 0 || x >= int(Width3D()) || y < 0 || y >= int(Lines3D()))
     {
         return ClearPolygonID();
     }
 
-    return rendering[parameters.window * WindowSize + AttributeLayers + uint(y) * Width3D + uint(x)];
+    return rendering[parameters.window * WindowSize3D() + AttributeLayers() + uint(y) * Width3D() + uint(x)];
 }
 
 uint TopDepth(int x, int y)
 {
-    if (x < 0 || x >= Width3DSigned || y < 0 || y >= int(Lines))
+    if (x < 0 || x >= int(Width3D()) || y < 0 || y >= int(Lines3D()))
     {
         return ClearDepth();
     }
 
-    return rendering[parameters.window * WindowSize + DepthLayers + uint(y) * Width3D + uint(x)];
+    return rendering[parameters.window * WindowSize3D() + DepthLayers() + uint(y) * Width3D() + uint(x)];
 }
 
 uint FogDensity(uint depth)
@@ -1083,23 +1215,23 @@ uint Fog(uint color, uint depth)
 [numthreads(8, 8, 1)]
 void FinishRendering(uint3 id : SV_DispatchThreadID)
 {
-    if (id.x >= Width3D || id.y >= Lines)
+    if (id.x >= Width3D() || id.y >= Lines3D())
     {
         return;
     }
 
     int x = int(id.x);
     int y = int(id.y);
-    uint pixel = parameters.window * WindowSize + id.y * Width3D + id.x;
+    uint pixel = parameters.window * WindowSize3D() + id.y * Width3D() + id.x;
     uint dispcnt = DISP3DCNT();
-    uint top = rendering[ColorLayers + pixel];
-    uint bottom = rendering[ColorLayers + BufferSize + pixel];
-    uint attributes = rendering[AttributeLayers + pixel];
+    uint top = rendering[ColorLayers() + pixel];
+    uint bottom = rendering[ColorLayers() + BufferSize3D() + pixel];
+    uint attributes = rendering[AttributeLayers() + pixel];
 
     if ((dispcnt & EdgeMarking) != 0 && (attributes & EdgeFlags) != 0)
     {
         uint polygonID = attributes >> 24;
-        uint depth = rendering[DepthLayers + pixel];
+        uint depth = rendering[DepthLayers() + pixel];
         int2 neighbors[4] = { int2(x - 1, y), int2(x + 1, y), int2(x, y - 1), int2(x, y + 1) };
         bool isEdge = false;
         for (uint n = 0; n < 4; n++)
@@ -1118,12 +1250,12 @@ void FinishRendering(uint3 id : SV_DispatchThreadID)
     {
         if ((attributes & FogFlag) != 0)
         {
-            top = Fog(top, rendering[DepthLayers + pixel]);
+            top = Fog(top, rendering[DepthLayers() + pixel]);
         }
 
-        if ((attributes & EdgeFlags) != 0 && (rendering[AttributeLayers + BufferSize + pixel] & FogFlag) != 0)
+        if ((attributes & EdgeFlags) != 0 && (rendering[AttributeLayers() + BufferSize3D() + pixel] & FogFlag) != 0)
         {
-            bottom = Fog(bottom, rendering[DepthLayers + BufferSize + pixel]);
+            bottom = Fog(bottom, rendering[DepthLayers() + BufferSize3D() + pixel]);
         }
     }
 
@@ -1149,5 +1281,5 @@ void FinishRendering(uint3 id : SV_DispatchThreadID)
         }
     }
 
-    rendering[Output3D + pixel] = top;
+    rendering[Output3D() + pixel] = top;
 }
