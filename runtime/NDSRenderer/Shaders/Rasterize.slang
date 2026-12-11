@@ -159,9 +159,17 @@ void SetX(inout Interpolator i, int x)
     i.x = x;
     if (i.xdiff != 0 && (!i.linear || i.wbuffer))
     {
-        uint numerator = uint(x * i.w0n) << i.shift;
-        uint denominator = uint(x * i.w0d) + uint((i.xdiff - x) * i.w1d);
-        i.yfactor = denominator == 0 ? 0 : numerator / denominator;
+        // 2x/4x 内部渲染的根因修正:原版这套 32 位余量是按 256x192 网格算的 ——
+        //   横向 (x * w0) << 8 在 x = 256、w0 = 0xFFFF 时正好是 0xFFFF0000,贴着 2^32 上限;
+        //   纵向 (x * w0n) << 9 在 x = 192、w0n = 0x7FFF 时同样刚好放得下。
+        // scale3D > 1 后 x 变成 512/1024、跨度变成 384/768,同一表达式直接 32 位溢出,
+        // yfactor 变成垃圾值 ⇒ 整个跨度内 S/T、顶点色、Z 的透视插值全错。
+        // 只有"超宽/超高"的多边形会踩中(远景地面被斜视时就是整屏宽的超长跨度),
+        // 短跨度看不出问题 —— 完全对应"2x 下远处地面材质突然错乱、走近就正常"。
+        // 改用 64 位中间量:不溢出时结果与 32 位逐位相同,scale3D == 1 基线一字不变。
+        int64_t numerator = (int64_t(x) * int64_t(i.w0n)) << i.shift;
+        int64_t denominator = (int64_t(x) * int64_t(i.w0d)) + (int64_t(i.xdiff - x) * int64_t(i.w1d));
+        i.yfactor = denominator == 0 ? 0u : uint(numerator / denominator);
     }
 }
 

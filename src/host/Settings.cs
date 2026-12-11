@@ -61,6 +61,8 @@ internal sealed unsafe class HostSettings
     public int FieldCameraDist { get; set; } = 0; // 0=100%, 1=115%, 2=130%, 3=145%
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
+    /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
+    public bool EncounterRateOpt { get; set; } = false;
     public bool ShowPerfOverlay { get; set; } = false;
     public string? CustomRomPath { get; set; }
 
@@ -126,6 +128,7 @@ internal sealed unsafe class HostSettings
             FieldCameraDist = FieldCameraDist,
             BattleCameraZoom = BattleCameraZoom,
             BattleHudSplit = BattleHudSplit ? 1 : 0,
+            EncounterRateOpt = EncounterRateOpt ? 1 : 0,
             ShowPerfOverlay = ShowPerfOverlay ? 1 : 0,
         };
         for (int i = 0; i < UiBridge.ControlCount; i++)
@@ -157,6 +160,7 @@ internal sealed unsafe class HostSettings
         FieldCameraDist = Math.Clamp(n.FieldCameraDist, 0, 3);
         BattleCameraZoom = Math.Clamp(n.BattleCameraZoom, 0, 3);
         BattleHudSplit = n.BattleHudSplit != 0;
+        EncounterRateOpt = n.EncounterRateOpt != 0;
         ShowPerfOverlay = n.ShowPerfOverlay != 0;
         for (int i = 0; i < UiBridge.ControlCount; i++)
         {
@@ -306,6 +310,9 @@ internal sealed unsafe class HostSettings
                 case "display.battle_hud_split":
                     if (bool.TryParse(val, out bool bhs)) s.BattleHudSplit = bhs;
                     break;
+                case "gameplay.encounter_rate_opt":
+                    if (bool.TryParse(val, out bool ero)) s.EncounterRateOpt = ero;
+                    break;
                 case "display.perf_overlay":
                     if (bool.TryParse(val, out bool po)) s.ShowPerfOverlay = po;
                     break;
@@ -367,6 +374,7 @@ internal sealed unsafe class HostSettings
             $"display.field_camera_dist = {FieldCameraDist}",
             $"display.battle_camera_zoom = {BattleCameraZoom}",
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
+            $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
             $"emulation.ff_speed = {FastForwardSpeed switch { 1 => "4x", 2 => "max", _ => "2x" }}",
             $"emulation.pause_unfocused = {(PauseUnfocused ? "true" : "false")}",

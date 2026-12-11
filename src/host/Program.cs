@@ -25,7 +25,46 @@ internal static unsafe class Program
     private static long s_frames;
     private static bool s_inBattle;
     private static bool s_suppressBattleHud;
-    private static bool IsInBattle() => Volatile.Read(ref s_inBattle) && !Volatile.Read(ref s_suppressBattleHud);
+    /// <summary>最近一次确认"仍在战斗"的帧号(由战斗场景函数刷新)。</summary>
+    private static long s_battleStampFrame;
+    /// <summary>连续多少帧没有战斗场景活动就判定战斗已结束(60fps 下约 50ms)。</summary>
+    private const int BattleStaleFrames = 3;
+    /// <summary>功能3:遇敌率优化开关(宿主侧挂载点,默认关闭)。</summary>
+    private static bool s_encounterRateOpt;
+
+    /// <summary>
+    /// 当前是否处于战斗(宽屏边距/战斗镜头/下屏拆分等表现都以此为准)。
+    /// <para>
+    /// 除了 ARM9 的"进入战斗"信号外,这里还带"帧号活性"检查:战斗场景函数
+    /// <c>FUN_02095720</c> 在战斗期间每帧都会执行,一旦连续 <see cref="BattleStaleFrames"/>
+    /// 帧都没有执行,就说明战斗已经结束。
+    /// 这样即使战斗刚结束、玩家还没推摇杆(大世界相机 <c>FUN_020272A4</c> / 碰撞
+    /// <c>FUN_02030D38</c> / 相机 <c>FUN_02027280</c> 还没被调用),也能立刻恢复 4:3 画面与下屏布局。
+    /// </para>
+    /// </summary>
+    private static bool IsInBattle()
+    {
+        if (!Volatile.Read(ref s_inBattle)) return false;
+        if (Interlocked.Read(ref s_frames) - Interlocked.Read(ref s_battleStampFrame) > BattleStaleFrames)
+        {
+            Volatile.Write(ref s_inBattle, false);
+            return false;
+        }
+        return !Volatile.Read(ref s_suppressBattleHud);
+    }
+
+    /// <summary>标记"本帧仍在战斗"(进入战斗时置位,战斗期间每帧刷新时间戳)。</summary>
+    private static void MarkBattleActivity()
+    {
+        Interlocked.Exchange(ref s_battleStampFrame, Interlocked.Read(ref s_frames));
+        Volatile.Write(ref s_inBattle, true);
+    }
+
+    /// <summary>标记"已离开战斗"(大世界/城镇的相机、碰撞、地图绘制任一信号命中即立即恢复)。</summary>
+    private static void MarkBattleExit()
+    {
+        if (Volatile.Read(ref s_inBattle)) Volatile.Write(ref s_inBattle, false);
+    }
 
     private static long s_prevFrameTs;
     private static double s_lastFrameMs;
@@ -769,7 +808,7 @@ internal static unsafe class Program
         // 3D point-in-shape collision test (halfword jump table at 0x02030D64..0x0203105C)
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_02030D38 = ctx =>
         {
-            if (Volatile.Read(ref s_inBattle)) Volatile.Write(ref s_inBattle, false);
+            MarkBattleExit();
             uint shape = ctx.R0;
             uint pos = ctx.R1;
             uint heightPtr = ctx.R2;
@@ -867,7 +906,7 @@ internal static unsafe class Program
         {
             if (!LibRecomp.ARM9.Recomp.IsUnwinding)
             {
-                Volatile.Write(ref s_inBattle, false);
+                MarkBattleExit();
             }
             origFieldCamPersp(ctx);
         };
@@ -880,7 +919,7 @@ internal static unsafe class Program
             {
                 if (ctx.R14 == 0x020958C1u)
                 {
-                    Volatile.Write(ref s_inBattle, true);
+                    MarkBattleActivity();
                     if (_settings.MarginWidth > 0 && _settings.BattleCameraZoom > 0)
                     {
                         double zoom = _settings.GetBattleCameraZoom();
@@ -896,10 +935,39 @@ internal static unsafe class Program
                 }
                 else if (ctx.R14 is 0x02039E43u or 0x02039F0Bu or 0x020455B9u)
                 {
-                    Volatile.Write(ref s_inBattle, false);
+                    MarkBattleExit();
                 }
             }
             origCameraPersp(ctx);
+        };
+
+        // 战斗场景主函数 (FUN_02095720): 战斗期间由事件脚本派发器 FUN_02092A80 每帧调用。
+        // 每次进入都刷新"s_inBattle 活性时间戳",战斗结束(不再被调用)后由 IsInBattle() 自动判定退出。
+        var origBattleScene = RecompiledFuncs.ARM9.Funcs.Original.FUN_02095720;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02095720 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding)
+            {
+                MarkBattleActivity();
+            }
+            origBattleScene(ctx);
+        };
+
+        // 大世界地图绘制函数(FUN_02039C94 / FUN_02039E74): 野外/城镇场景每帧绘制,
+        // 战斗结束后它们一旦被调用就说明已经回到大世界 —— 此时立刻清掉战斗标记,
+        // 无需等待玩家推摇杆触发相机重算。
+        var origFieldMapDrawA = RecompiledFuncs.ARM9.Funcs.Original.FUN_02039C94;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02039C94 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding) MarkBattleExit();
+            origFieldMapDrawA(ctx);
+        };
+
+        var origFieldMapDrawB = RecompiledFuncs.ARM9.Funcs.Original.FUN_02039E74;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02039E74 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding) MarkBattleExit();
+            origFieldMapDrawB(ctx);
         };
 
         var origDropShelfUi = RecompiledFuncs.ARM9.Funcs.Original.FUN_020856F8;
@@ -913,6 +981,31 @@ internal static unsafe class Program
         // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。默认开启;
         // MM3_DISABLE_FAST_PATCHES=1 可整体回退到原版重编译函数做 A/B 对比。
         NativeFastPatches.Install();
+
+        // 功能3:遇敌率优化开关(默认关闭)。目前只在宿主侧记录/挂载,
+        // 具体 ARM9 遇敌曲线补丁见 ApplyEncounterRateOpt 注释。
+        ApplyEncounterRateOpt(_settings.EncounterRateOpt);
+    }
+
+    /// <summary>
+    /// 功能3:遇敌率优化(低遇敌)开关的宿主侧挂载点。
+    /// <para>
+    /// 仓库检索结论:当前<b>没有</b>宿主侧的遇敌率 patch 代码。已知的低遇敌曲线只存在于
+    /// 离线 ROM 补丁链里(<c>tools/MergeRom/merge_rom.py</c> 的 <c>EXT_FUN_01F20400</c>,
+    /// 对应原始 ARM9 <c>0x0200AFE0</c> 处注入的 32 字节低遇敌例程;曲线为
+    /// <c>r &lt;= 4</c> 不变、<c>r &gt; 4</c> 时收敛到 <c>4 + (r - 4) / 8</c>)。
+    /// </para>
+    /// <para>
+    /// 因此这里先完整打通 UI 开关 → settings.ini → 宿主设置 → 本挂载点。
+    /// 后续把 <c>Settings.EncounterRateOpt</c> 接到对应的 ARM9 遇敌判定函数
+    /// (候选:重编译侧 <c>FUN_0200AFD8</c> 附近的 <c>0x0200AFE0</c> 段)时,只需在此处
+    /// 安装/卸载 patch,无需再改 UI 与持久化层。
+    /// </para>
+    /// </summary>
+    private static void ApplyEncounterRateOpt(bool enabled)
+    {
+        s_encounterRateOpt = enabled;
+        Console.Error.WriteLine($"[ENCOUNTER] EncounterRateOpt={(s_encounterRateOpt ? 1 : 0)} (ARM9 curve patch not wired yet)");
     }
 
     private static void PopulateWidescreenBackgroundMargins(VideoFrame frame, FrameMargins margins)
@@ -1718,6 +1811,7 @@ internal static unsafe class Program
                     UiBridge.mm3_ui_get_settings(&native);
                     _settings.FromNative(in native);
                     _settings.Save(_settingsPath);
+                    ApplyEncounterRateOpt(_settings.EncounterRateOpt);
                     ApplyWindowSettings(forceResize: oldScale != _settings.Scale || oldLayout != _settings.Layout || oldMargin != _settings.MarginWidth);
                     _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
                     break;

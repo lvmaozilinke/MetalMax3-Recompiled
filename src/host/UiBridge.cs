@@ -52,6 +52,7 @@ internal static unsafe class UiBridge
         public int FieldCameraDist;
         public int BattleCameraZoom;
         public int BattleHudSplit;
+        public int EncounterRateOpt;
         public int ShowPerfOverlay;
         public fixed int KeyBindings[ControlCount];
         public fixed int PadBindings[ControlCount];

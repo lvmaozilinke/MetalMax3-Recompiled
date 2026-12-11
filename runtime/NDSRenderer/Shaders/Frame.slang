@@ -498,7 +498,8 @@ bool IsInsideWindow(uint line, uint engine, uint window, int x)
         return false;
     }
 
-    if (IsPastScreen(x))
+    bool isMargin = IsPastScreen(x);
+    if (isMargin)
     {
         uint edges = MarginWindow(engine, window, line);
         if (edges != NoMarginWindow)
@@ -519,6 +520,14 @@ bool IsInsideWindow(uint line, uint engine, uint window, int x)
 
     if (x2 == 0 || x1 > x2)
     {
+        x2 = 256;
+    }
+    else if (isMargin && x2 == 255)
+    {
+        // 边距专用:WIN0H = 0x00FF 这类"整屏窗口"的右端是排他的 255,中心只有第 255 列落在
+        // 窗口外;但边距会把 255 当成"屏幕边缘那一列",于是整条右边距被判成窗口外(WINOUT),
+        // 左边距(钳到 0)却在窗口内 —— 两侧和中心用上不同的 WIN/特效。按库的约定"窗口在边缘
+        // 原样继续",这里把停在屏边的窗口当作延伸到屏外,左右对称。
         x2 = 256;
     }
 
@@ -625,44 +634,9 @@ uint3 Darken(LayerPixel top, uint evy)
     return top.is3D ? color : color * 2;
 }
 
-bool IsSupplied(uint line, uint engine, uint bg, int x)
-{
-    int scrollX = int(Register(line, engine, BG0HOFS + bg * 4) & 0x1FF);
-    int scrollY = int(Register(line, engine, BG0VOFS + bg * 4) & 0x1FF);
-    int column = ((x + scrollX) >> 3) - (scrollX >> 3);
-    int row = ((int(line) + scrollY) >> 3) - (scrollY >> 3);
-    return MarginEntry(engine, bg, column, row) != Transparent;
-}
-
 bool IsShownBackground(uint line, uint engine, uint bg, uint dispcnt, uint window)
 {
     return (dispcnt & (0x100u << bg)) != 0 && (window & (1u << bg)) != 0 && BackgroundKind(line, engine, bg) != KindNone;
-}
-
-bool IsAnySupplied(uint line, uint engine, int x, uint dispcnt, uint window)
-{
-    for (uint bg = 0; bg < 4; bg++)
-    {
-        if (IsShownBackground(line, engine, bg, dispcnt, window) && BackgroundKind(line, engine, bg) == KindText && IsSupplied(line, engine, bg, x))
-        {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-uint3 UnsuppliedColor(uint line, uint engine, int x, uint dispcnt, uint window, int2 pixel3D)
-{
-    if (!IsShownBackground(line, engine, 0, dispcnt, window) || BackgroundKind(line, engine, 0) != Kind3D)
-    {
-        return uint3(0, 0, 0);
-    }
-
-    uint rendered = RenderedPixel(line, x, pixel3D);
-    uint3 color = uint3(rendered & 0x3F, (rendered >> 8) & 0x3F, (rendered >> 16) & 0x3F);
-    uint eva = ((rendered >> 24) & 0x1F) + 1;
-    return (rendered >> 24) == 0 ? uint3(0, 0, 0) : eva == 32 ? color : ((color * eva) + 16) >> 5;
 }
 
 LayerPixel CoverPixel(uint engine, uint layers, float2 position)
@@ -720,9 +694,18 @@ uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBel
         object.color = Transparent;
     }
 
-    if (IsPastScreen(x) && !IsAnySupplied(line, engine, x, dispcnt, window))
+    // Bug 2 根因:16:9 左右 Margin 区以前有一条"边距快捷路径" —— 只要该列没有供应 2D tile
+    // (IsAnySupplied 为假)就整体短路,直接返回 UnsuppliedColor()(3D 颜色 * 自身 alpha >> 5)。
+    // 它一次性丢掉三样东西,导致两侧和中心 4:3 不再一致:
+    //   1. 该列所有 2D BG 层 —— 包括本该透过半透明 3D 的背景图层,以及 WINOUT 遮掉/放开的层;
+    //   2. BLDCNT 的 Blend / Brighten / Darken 和 WIN 的 bit5(特效使能)—— 中心的变暗/变亮特应
+    //      完全作用不到两侧;
+    //   3. 3D 层的"未乘 alpha"语义 —— 边距里 3D 像素被强行乘上 alpha,半透明处整片变暗,
+    //      看起来就像给两侧盖了一层黑色半透明滤镜(大世界/战斗都能看到,中心不受影响)。
+    // 现在边距像素(除 Cover 层外)与中心走同一条合成路径,亮度/色彩由构造保证一致。
+    if (IsPastScreen(x) && covered != 0)
     {
-        return covered != 0 ? Under3D(line, engine, x, CoverPixel(engine, covered, position).color, pixel3D) : UnsuppliedColor(line, engine, x, dispcnt, window, pixel3D);
+        return Under3D(line, engine, x, CoverPixel(engine, covered, position).color, pixel3D);
     }
 
     LayerPixel top = covered != 0 ? CoverPixel(engine, covered, position) : TwoDPixel(PaletteColor(line, engine, 0), LayerBackdrop);
