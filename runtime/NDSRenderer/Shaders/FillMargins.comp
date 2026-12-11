@@ -31,5 +31,8 @@ void main() {
         ivec2(0),
         bgSize - ivec2(1));
     vec4 bg = imageLoad(backdropImage, bgPos);
-    imageStore(outImage, pos, vec4(bg.rgb * (params.enabled == 2 ? 1.0 : 0.55), 1.0));
+    // Bug 2:以前 enabled != 2 时这里把背板乘 0.55,等于给 16:9 两侧的黑色区域盖一层
+    // "黑色半透明滤镜"(中心 4:3 没有这一步),两侧永远比中间暗。边距必须与中心一致,
+    // 所以只补背板颜色,不再压暗。
+    imageStore(outImage, pos, vec4(bg.rgb, 1.0));
 }

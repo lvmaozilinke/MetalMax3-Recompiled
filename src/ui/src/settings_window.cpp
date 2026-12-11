@@ -598,6 +598,19 @@ void SettingsWindow::build_general_tab(Rml::Element* content) {
                    "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ小画面を自動配置し、メイン画面の重なりを防ぎます。"));
 
     bool_row(left, right,
+        i18n::pick("遇敌率优化 (低遇敌, 实验)", "遇敵率優化 (低遇敵, 實驗)", "Encounter Rate Optimization (Exp.)", "エンカウント率最適化 (実験)"),
+        [](auto& s) -> int32_t& { return s.encounter_rate_opt; },
+        i18n::pick("降低野外高遇敌率的极端情况（原版高段曲线收敛为 4+(r-4)/8），减少长途行走的连续战斗。默认关闭；"
+                   "宿主侧会记录并持久化到 settings.ini，ARM9 遇敌曲线补丁挂载点已预留。",
+                   "降低野外高遇敵率的極端情況（原版高段曲線收斂為 4+(r-4)/8），減少長途行走的連續戰鬥。預設關閉；"
+                   "宿主端會記錄並持久化到 settings.ini，ARM9 遇敵曲線補丁掛載點已預留。",
+                   "Reduces extreme high encounter rolls in the field (the original high range collapses to 4+(r-4)/8), "
+                   "so long walks trigger fewer back-to-back battles. Off by default; the host persists it to settings.ini "
+                   "and the ARM9 encounter-curve patch hook point is reserved.",
+                   "フィールドでの高エンカウント率を緩和します（元の高域カーブを 4+(r-4)/8 に収束）。既定はオフ。"
+                   "ホスト側で settings.ini に保存され、ARM9 エンカウント曲線パッチの取付点は確保済みです。"));
+
+    bool_row(left, right,
         i18n::pick("窗口失焦时暂停", "視窗失焦時暫停", "Pause When Unfocused", "非アクティブ時に一時停止"),
         [](auto& s) -> int32_t& { return s.pause_unfocused; },
         i18n::pick("切换到其他窗口时自动暂停游戏，切回窗口后自动恢复。",

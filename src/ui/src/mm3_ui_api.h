@@ -71,6 +71,7 @@ struct Mm3UiSettings {
     int32_t field_camera_dist;  // 0=100%, 1=115%, 2=130%, 3=145%
     int32_t battle_camera_zoom; // 0=100%(Off), 1=115%, 2=125%, 3=135%
     int32_t battle_hud_split;   // 0/1: split bottom-screen status strips to right edge in battle
+    int32_t encounter_rate_opt; // 0/1: 遇敌率优化(低遇敌,默认关闭)
     int32_t show_perf_overlay;  // 0/1: show FPS & frame-time performance overlay
     int32_t key_bindings[MM3_CTRL_COUNT]; // SDL_Scancode
     int32_t pad_bindings[MM3_CTRL_COUNT]; // encoded pad button/axis
