@@ -21,6 +21,7 @@ tab-bar tab {
     padding: 0 var(--space-xl);
     line-height: var(--toolbar-height);
     white-space: nowrap;
+    font-weight: bold;
     decorator: vertical-gradient(rgba(var(--color-accent-rgb), 0%) rgba(var(--color-accent-rgb), 0%));
     transition: decorator 0.1s linear-in-out, opacity 0.1s linear-in-out;
     cursor: pointer;

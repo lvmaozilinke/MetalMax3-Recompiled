@@ -123,7 +123,7 @@ void Overlay::update_perf_hud() {
     std::snprintf(buf, sizeof(buf),
                   "Win: %dx%d | 3D: %dx (%dx%d)<br/>"
                   "FPS: %.1f | Frame: %.1fms (Max %.1fms)<br/>"
-                  "Submit: %.1fms | Mem: %dMB",
+                  "GPU: %.1fms | Mem: %dMB",
                   t.win_width,
                   t.win_height,
                   t.scale_3d,

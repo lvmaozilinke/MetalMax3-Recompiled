@@ -64,6 +64,13 @@ internal sealed unsafe class HostSettings
     /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
     public bool EncounterRateOpt { get; set; } = false;
     public bool ShowPerfOverlay { get; set; } = false;
+    /// <summary>3D 内部渲染分辨率倍率。仅允许 1(原版 256x192) / 2(512x384) / 4(1024x768) / 6(1536x1152)。默认 4。</summary>
+    public int RenderScale3D { get; set; } = 4;
+    /// <summary>模拟 CPU 周期预算档位(旧 INI 兼容字段)。0=原版(1.0x), 1=流畅(1.5x), 2=满速60帧(2.0x)。
+    /// 现在宿主在 <c>InjectSettingsEnvDefaults()</c> 里恒按满速 2.0x 注入,不再由设置菜单控制。</summary>
+    public int CpuBudgetMode { get; set; } = 0;
+    /// <summary>战斗 3D 高清背景材质包开关(默认关闭)。</summary>
+    public bool HdBattleBg { get; set; } = false;
     public string? CustomRomPath { get; set; }
 
     public int[] KeyScancodes { get; } = CreateDefaultScancodes();
@@ -130,6 +137,9 @@ internal sealed unsafe class HostSettings
             BattleHudSplit = BattleHudSplit ? 1 : 0,
             EncounterRateOpt = EncounterRateOpt ? 1 : 0,
             ShowPerfOverlay = ShowPerfOverlay ? 1 : 0,
+            RenderScale3D = RenderScale3D,
+            CpuBudgetMode = CpuBudgetMode,
+            HdBattleBg = HdBattleBg ? 1 : 0,
         };
         for (int i = 0; i < UiBridge.ControlCount; i++)
         {
@@ -162,10 +172,39 @@ internal sealed unsafe class HostSettings
         BattleHudSplit = n.BattleHudSplit != 0;
         EncounterRateOpt = n.EncounterRateOpt != 0;
         ShowPerfOverlay = n.ShowPerfOverlay != 0;
+        RenderScale3D = TryNormalizeRenderScale3D(n.RenderScale3D, out int renderScale) ? renderScale : 4;
+        CpuBudgetMode = Math.Clamp(n.CpuBudgetMode, 0, 2);
+        HdBattleBg = n.HdBattleBg != 0;
         for (int i = 0; i < UiBridge.ControlCount; i++)
         {
             KeyScancodes[i] = n.KeyBindings[i];
             PadBindings[i] = n.PadBindings[i];
+        }
+    }
+
+    /// <summary>3D 内部渲染倍率是否合法：只接受 1 / 2 / 3 / 4。</summary>
+    public static bool IsValidRenderScale3D(int scale) => scale is 1 or 2 or 3 or 4;
+
+    /// <summary>
+    /// 归一化 3D 内部渲染倍率：1 / 2 / 3 / 4 原样接受；
+    /// 旧配置里的 6×/8× 兼容降级为 4×(1024×768 推荐)，其它非法值返回 false 回退默认 4×。
+    /// </summary>
+    public static bool TryNormalizeRenderScale3D(int raw, out int scale)
+    {
+        switch (raw)
+        {
+            case 1: scale = 1; return true;
+            case 2: scale = 2; return true;
+            case 3: scale = 3; return true;
+            default:
+                // 4×(1024×768 推荐)及以上（含旧配置的 6×/8×）统一归一化为 4×。
+                if (raw >= 4)
+                {
+                    scale = 4;
+                    return true;
+                }
+                scale = 4;
+                return false;
         }
     }
 
@@ -316,6 +355,16 @@ internal sealed unsafe class HostSettings
                 case "display.perf_overlay":
                     if (bool.TryParse(val, out bool po)) s.ShowPerfOverlay = po;
                     break;
+                case "video.render_scale_3d":
+                    // 旧 INI 里的 8× 兼容降级映射为 6×，其它非法值保持默认。
+                    if (int.TryParse(val, out int rs3) && TryNormalizeRenderScale3D(rs3, out int nrs3)) s.RenderScale3D = nrs3;
+                    break;
+                case "performance.cpu_budget_mode":
+                    if (int.TryParse(val, out int cbm)) s.CpuBudgetMode = Math.Clamp(cbm, 0, 2);
+                    break;
+                case "video.hd_battle_bg":
+                    if (bool.TryParse(val, out bool hdbg)) s.HdBattleBg = hdbg;
+                    break;
                 case "emulation.ff_speed":
                     s.FastForwardSpeed = val switch
                     {
@@ -376,6 +425,9 @@ internal sealed unsafe class HostSettings
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
+            $"video.render_scale_3d = {RenderScale3D}",
+            $"performance.cpu_budget_mode = {CpuBudgetMode}",
+            $"video.hd_battle_bg = {(HdBattleBg ? "true" : "false")}",
             $"emulation.ff_speed = {FastForwardSpeed switch { 1 => "4x", 2 => "max", _ => "2x" }}",
             $"emulation.pause_unfocused = {(PauseUnfocused ? "true" : "false")}",
             $"audio.volume = {Volume}",

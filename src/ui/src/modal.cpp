@@ -1,5 +1,7 @@
 #include "modal.hpp"
 
+#include "ui.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -22,7 +24,9 @@ Modal::Modal(Props props) : WindowSmall("modal"), mProps(std::move(props)) {
 
     auto* body = append(mDialog, "modal-body");
     if (mProps.bodyText) {
-        append_text(body, *mProps.bodyText);
+        // 中文正文没有空格,靠 RCSS 的 word-break: break-all 逐字换行;
+        // 这里再把正文里的 \n 显式转成 <br/>,双保险保证每行都不会冲出弹窗右侧边框。
+        body->SetInnerRML(escape_lines(*mProps.bodyText));
     } else {
         body->SetInnerRML(mProps.bodyRml);
     }

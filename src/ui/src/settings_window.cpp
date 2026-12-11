@@ -3,7 +3,7 @@
 #include "app.hpp"
 #include "bool_button.hpp"
 #include "button.hpp"
-#include "controls_window.hpp"
+#include "modal.hpp"
 #include "number_button.hpp"
 #include "pane.hpp"
 #include "slider.hpp"
@@ -11,6 +11,9 @@
 #include "ui_i18n.hpp"
 
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_timer.h>
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -18,7 +21,19 @@
 namespace ui {
 namespace {
 
+// 「按键设置」/「调试」页签在设置窗口内的页签序号(0 起)。
+constexpr int kControlsTabIndex = 4;
+constexpr int kDebugTabIndex = 5;
+
+// 抓键超时与手柄轴触发阈值(与独立 ControlsWindow 完全一致)。
+constexpr Uint64 kCaptureTimeoutMs = 8000;
+constexpr int kAxisCaptureThreshold = 22000;
+// 调试遥测文本的刷新间隔(毫秒)。
+constexpr Uint64 kTelemetryRefreshMs = 200;
+
 Mm3UiSettings& cfg() { return app().settings; }
+
+bool sRestartPromptOpen = false;
 
 void apply_live() {
     apply_scale();
@@ -29,10 +44,72 @@ void commit() {
     apply_live();
 }
 
+// 按键绑定提交:先把绑定回写到 settings,再通知宿主。
+void commit_bindings() {
+    app().sync_settings_from_bindings();
+    app().emit(MM3_ACT_SETTINGS_CHANGED);
+}
+
+SDL_Gamepad* first_gamepad() {
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    SDL_Gamepad* res = nullptr;
+    if (ids && count > 0) {
+        res = SDL_GetGamepadFromID(ids[0]);
+        if (!res) res = SDL_OpenGamepad(ids[0]);
+    }
+    SDL_free(ids);
+    return res;
+}
+
+SDL_GamepadType gamepad_type() {
+    SDL_Gamepad* pad = first_gamepad();
+    return pad ? SDL_GetGamepadType(pad) : SDL_GAMEPAD_TYPE_STANDARD;
+}
+
+Rml::String gamepad_name() {
+    SDL_Gamepad* pad = first_gamepad();
+    const char* n = pad ? SDL_GetGamepadName(pad) : nullptr;
+    return n ? Rml::String(n) : Rml::String(i18n::pick("未检测到手柄", "未偵測到手把", "No gamepad detected", "コントローラー未接続"));
+}
+
+Rml::String key_text(SDL_Scancode sc) {
+    std::string t = ::input::key_label(sc);
+    if (t == "Return") t = "Enter";
+    return t.empty() ? Rml::String(i18n::pick("未绑定", "未綁定", "Unbound", "未設定")) : Rml::String(t);
+}
+
+Rml::String pad_text(const ::input::PadInput& p) {
+    std::string t = ::input::pad_label(p, gamepad_type());
+    return t.empty() ? Rml::String(i18n::pick("未绑定", "未綁定", "Unbound", "未設定")) : Rml::String(t);
+}
+
+const char* control_action_name(::input::Action a) {
+    using A = ::input::Action;
+    switch (a) {
+    case A::Up: return i18n::pick("方向 上", "方向 上", "D-Pad Up", "十字キー 上");
+    case A::Down: return i18n::pick("方向 下", "方向 下", "D-Pad Down", "十字キー 下");
+    case A::Left: return i18n::pick("方向 左", "方向 左", "D-Pad Left", "十字キー 左");
+    case A::Right: return i18n::pick("方向 右", "方向 右", "D-Pad Right", "十字キー 右");
+    case A::A: return "A";
+    case A::B: return "B";
+    case A::X: return "X";
+    case A::Y: return "Y";
+    case A::L: return "L";
+    case A::R: return "R";
+    case A::Select: return "SELECT";
+    case A::Start: return "START";
+    case A::OpenMenu: return i18n::pick("打开菜单", "開啟選單", "Open Menu", "メニューを開く");
+    case A::Fullscreen: return i18n::pick("切换全屏", "切換全螢幕", "Fullscreen", "フルスクリーン");
+    case A::FastForward: return i18n::pick("快进 / 加速", "快進 / 加速", "Fast Forward", "早送り");
+    default: return "";
+    }
+}
+
 const char* layout_label(int layout) {
     switch (layout) {
     case 4: return i18n::pick("左右并排（横屏）", "左右並排（橫屏）", "Side-by-Side (Landscape)", "左右並び（横画面）");
-    case 5: return i18n::pick("画中画叠加 (角落小屏)", "畫中畫疊加 (角落小螢幕)", "Corner Overlay (PiP)", "ピクチャーインピクチャー");
+    case 5: return i18n::pick("画中画叠加 (角落叠加)", "畫中畫疊加 (角落疊加)", "Corner Overlay (PiP)", "ピクチャーインピクチャー");
     case 0: return i18n::pick("上下并排", "上下並排", "Stacked (Even)", "上下表示");
     case 1: return i18n::pick("仅上屏", "僅上螢幕", "Top Screen Only", "上画面のみ");
     case 2: return i18n::pick("仅下屏", "僅下螢幕", "Bottom Screen Only", "下画面のみ");
@@ -76,15 +153,6 @@ const char* aspect_label(int margin_width) {
     }
 }
 
-const char* field_cam_label(int mode) {
-    switch (mode) {
-    case 1: return i18n::pick("较远 (115%)", "較遠 (115%)", "Far (115%)", "遠め (115%)");
-    case 2: return i18n::pick("广角 (130%)", "廣角 (130%)", "Wide (130%)", "ワイド (130%)");
-    case 3: return i18n::pick("超广 (145%)", "超廣 (145%)", "Ultra-Wide (145%)", "超ワイド (145%)");
-    default: return i18n::pick("原版 (100%)", "原版 (100%)", "Original (100%)", "標準 (100%)");
-    }
-}
-
 const char* battle_zoom_label(int mode) {
     switch (mode) {
     case 1: return i18n::pick("轻度推近 (115%)", "輕度推近 (115%)", "Mild (115%)", "少し拡大 (115%)");
@@ -112,6 +180,16 @@ const char* ff_speed_label(int speed) {
     }
 }
 
+const char* render_scale_label(int scale) {
+    switch (scale) {
+    case 1: return i18n::pick("1× (256×192 原版)", "1× (256×192 原版)", "1× (256×192 Original)", "1× (256×192 オリジナル)");
+    case 2: return i18n::pick("2× (512×384)", "2× (512×384)", "2× (512×384)", "2× (512×384)");
+    case 3: return i18n::pick("3× (768×576)", "3× (768×576)", "3× (768×576)", "3× (768×576)");
+    case 4:
+    default: return i18n::pick("4× (1024×768 推荐)", "4× (1024×768 推薦)", "4× (1024×768 Recommended)", "4× (1024×768 推奨)");
+    }
+}
+
 void show_help(Pane& rightPane, const Rml::String& text) {
     rightPane.clear();
     rightPane.add_text(text);
@@ -136,7 +214,110 @@ void bool_row(Pane& left, Pane& right, Rml::String key, Ref getRef, Rml::String 
 }  // namespace
 
 SettingsWindow::SettingsWindow() {
+    snapshot_restart_settings();
     build_tabs();
+}
+
+void SettingsWindow::snapshot_restart_settings() {
+    mInitialRenderScale3D = cfg().render_scale_3d;
+    mInitialHdBattleBg = cfg().hd_battle_bg;
+}
+
+void SettingsWindow::show() {
+    Window::show();
+    // 每次打开设置窗口都重新记录「需重启」项初值,关闭时据此判断是否需要询问重启。
+    snapshot_restart_settings();
+}
+
+void SettingsWindow::hide(bool close) {
+    // 关闭设置窗口时自动取消抓键,避免事件捕获状态泄漏到游戏输入。
+    cancel_capture();
+    mControlsPane = nullptr;
+    mDebugText = nullptr;
+
+    const bool needsRestart = close &&
+        (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg);
+    if (needsRestart) {
+        // 先更新初值,避免同一批改动重复弹窗。
+        snapshot_restart_settings();
+    }
+
+    Window::hide(close);
+
+    if (needsRestart) {
+        show_restart_prompt();
+    }
+}
+
+void SettingsWindow::update() {
+    const int activeTab = mTabBar ? mTabBar->active_tab_index() : -1;
+
+    if (mCapture) {
+        const bool onControlsTab = activeTab == kControlsTabIndex;
+        // 离开「按键设置」页签、或抓键超时,立即取消抓键并把该行显示恢复原状。
+        if (!onControlsTab || SDL_GetTicks() >= mCapture->deadlineMs) {
+            cancel_capture();
+            if (onControlsTab) {
+                refresh_controls_pane();
+            }
+        }
+    }
+
+    // 页签切走后对应的 DOM 已被 clear_content() 释放,指针必须立刻失效,防止悬垂访问。
+    if (activeTab != kControlsTabIndex) {
+        mControlsPane = nullptr;
+    }
+    if (activeTab != kDebugTabIndex) {
+        mDebugText = nullptr;
+    }
+
+    // 「调试」页签:定时刷新实时遥测文本(FPS / 帧耗时 / PC / DISPCNT / 多边形 / VRAM ...)。
+    if (mDebugText != nullptr && SDL_GetTicks() - mLastTelemetryRefreshMs >= kTelemetryRefreshMs) {
+        mLastTelemetryRefreshMs = SDL_GetTicks();
+        refresh_debug_telemetry();
+    }
+
+    Window::update();
+}
+
+void SettingsWindow::show_restart_prompt() {
+    if (sRestartPromptOpen) {
+        return;
+    }
+    sRestartPromptOpen = true;
+
+    const auto dismiss = [](Modal& modal) {
+        sRestartPromptOpen = false;
+        modal.pop();
+    };
+
+    push_document(std::make_unique<Modal>(Modal::Props{
+        .title = i18n::pick("需要重启生效", "需要重啟生效", "Restart Required", "再起動が必要です"),
+        .bodyText = i18n::pick(
+            "渲染分辨率或材质包设置已更改，\n是否立即重启游戏以应用新设置？",
+            "渲染解析度或材質包設定已變更，\n是否立即重啟遊戲以套用新設定？",
+            "The render resolution or texture pack\nsetting changed. Restart the game now\nto apply it?",
+            "描画解像度またはテクスチャパックの\n設定が変更されました。\n今すぐ再起動しますか？"),
+        .actions = {
+            ModalAction{
+                .label = i18n::pick("稍后重启", "稍後重啟", "Later", "後で再起動"),
+                .onPressed = [dismiss](Modal& modal) {
+                    play_sound(kSoundWindowClose);
+                    dismiss(modal);
+                },
+            },
+            ModalAction{
+                .label = i18n::pick("立即重启", "立即重啟", "Restart Now", "今すぐ再起動"),
+                .onPressed = [dismiss](Modal& modal) {
+                    play_sound(kSoundClick);
+                    dismiss(modal);
+                    app().emit(MM3_ACT_RESTART_APP);
+                },
+            },
+        },
+        .onDismiss = dismiss,
+        .icon = "question-mark",
+    }));
 }
 
 void SettingsWindow::rebuild_for_language() {
@@ -152,13 +333,23 @@ void SettingsWindow::rebuild_for_language() {
 }
 
 void SettingsWindow::build_tabs() {
-    add_tab(i18n::pick("画面", "畫面", "Video", "ビデオ"), [this](Rml::Element* c) { build_video_tab(c); });
-    add_tab(i18n::pick("音频", "音訊", "Audio", "オーディオ"), [this](Rml::Element* c) { build_audio_tab(c); });
-    add_tab(i18n::pick("通用 / 语言", "通用 / 語言", "General / Language", "一般・言語"),
+    add_tab(i18n::pick("显示布局", "顯示佈局", "Display Layout", "画面レイアウト"),
+            [this](Rml::Element* c) { build_display_tab(c); });
+    add_tab(i18n::pick("画质性能", "畫質效能", "Quality / Performance", "画質・性能"),
+            [this](Rml::Element* c) { build_quality_tab(c); });
+    add_tab(i18n::pick("实验性功能", "實驗性功能", "Experimental", "実験的機能"),
+            [this](Rml::Element* c) { build_experimental_tab(c); });
+    add_tab(i18n::pick("音频", "音訊", "Audio", "オーディオ"),
+            [this](Rml::Element* c) { build_audio_tab(c); });
+    add_tab(i18n::pick("按键设置", "按鍵設定", "Controls", "操作設定"),
+            [this](Rml::Element* c) { build_controls_tab(c); });
+    add_tab(i18n::pick("调试", "除錯", "Debug", "デバッグ"),
+            [this](Rml::Element* c) { build_debug_tab(c); });
+    add_tab(i18n::pick("通用 · 语言", "通用 · 語言", "General · Language", "一般・言語"),
             [this](Rml::Element* c) { build_general_tab(c); });
 }
 
-void SettingsWindow::build_video_tab(Rml::Element* content) {
+void SettingsWindow::build_display_tab(Rml::Element* content) {
     auto& left = add_child<Pane>(content, Pane::Type::Controlled);
     auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
 
@@ -193,13 +384,13 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     // PiP Corner (Corner Overlay)
     {
         auto help = Rml::String(i18n::pick(
-            "当屏幕布局为“画中画叠加”时，设置下屏（或主副切换后的小屏）叠放在主屏幕的哪个角落（参考 Egg of Time 方案）。",
-            "當螢幕佈局為「畫中畫疊加」時，設定小螢幕疊放在主螢幕的哪個角落。",
-            "Corner where the secondary screen is overlaid in Corner Overlay (PiP) mode.",
-            "ピクチャーインピクチャー時の小画面の配置位置を設定します。"));
+            "当屏幕布局为“画中画叠加”时，设置下屏（或主副切换后的另一块屏幕）叠放在主屏幕的哪个角落（参考 Egg of Time 方案）。",
+            "當螢幕佈局為「畫中畫疊加」時，設定下屏（或主副切換後的另一塊螢幕）疊放在主螢幕的哪個角落。",
+            "Corner where the bottom screen is overlaid in Corner Overlay (PiP) mode.",
+            "ピクチャーインピクチャー時の下画面の配置位置を設定します。"));
 
         auto& btn = left.add_select_button({
-            .key = i18n::pick("小屏叠加位置", "小螢幕疊加位置", "PiP Corner", "小画面位置"),
+            .key = i18n::pick("下屏叠加位置", "下屏疊加位置", "PiP Corner", "下画面位置"),
             .getValue = [] { return Rml::String(pip_corner_label(cfg().pip_corner)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
@@ -221,13 +412,13 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     // PiP Size (Corner Overlay)
     {
         auto help = Rml::String(i18n::pick(
-            "调整画中画叠加小屏的尺寸比例（12% ~ 72%）；开启外置黑边时，超出黑边宽度的较大档位会自然延伸覆盖到主屏边缘。点击小屏区域仍可直接触发下屏触摸。",
-            "調整畫中畫疊加小螢幕的尺寸比例（12% ~ 72%）；開啟外置黑邊時，超出黑邊寬度的較大檔位會自然延伸覆蓋到主螢幕邊緣。",
-            "Size ratio of the overlaid screen in Corner Overlay mode (12%–72%). Larger sizes extend from the sidebar onto the main screen edge. Clicking inside it still maps to DS touch.",
-            "小画面のサイズ倍率（12%〜72%）を設定します。大きいサイズは黒帯からメイン画面端へ重なります。"));
+            "调整画中画叠加下屏的尺寸比例（12% ~ 72%）；开启外置黑边时，超出黑边宽度的较大档位会自然延伸覆盖到主屏边缘。点击下屏区域仍可直接触发下屏触摸。",
+            "調整畫中畫疊加下屏的尺寸比例（12% ~ 72%）；開啟外置黑邊時，超出黑邊寬度的較大檔位會自然延伸覆蓋到主螢幕邊緣。",
+            "Size ratio of the overlaid bottom screen in Corner Overlay mode (12%–72%). Larger sizes extend from the sidebar onto the main screen edge. Clicking inside it still maps to DS touch.",
+            "下画面のサイズ倍率（12%〜72%）を設定します。大きいサイズは黒帯からメイン画面端へ重なります。"));
 
         auto& btn = left.add_select_button({
-            .key = i18n::pick("小屏叠加大小", "小螢幕疊加大小", "PiP Size", "小画面サイズ"),
+            .key = i18n::pick("下屏叠加大小", "下屏疊加大小", "PiP Size", "下画面サイズ"),
             .getValue = [] { return Rml::String(pip_size_label(cfg().pip_size)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
@@ -247,17 +438,17 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     }
 
     bool_row(left, right,
-        i18n::pick("小屏优先外置黑边", "小螢幕優先外置黑邊", "Place PiP in Sidebars", "小画面を黒帯へ外出し"),
+        i18n::pick("下屏优先外置黑边", "下屏優先外置黑邊", "Place PiP in Sidebars", "下画面を黒帯へ外出し"),
         [](auto& s) -> int32_t& { return s.pip_prefer_outside; },
-        i18n::pick("全屏或宽屏存在左右黑边且空间足够时，自动将画中画小屏放到外侧黑边中，避免遮挡上屏；空间不足时自动回退到角落叠加。",
-                   "全螢幕或寬螢幕存在左右黑邊且空間足夠時，自動將畫中畫小螢幕放到外側黑邊中，避免遮擋上螢幕。",
-                   "In Corner Overlay (PiP) mode, place the secondary screen in the outer black sidebars when wide enough instead of covering the main screen.",
-                   "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ小画面を自動配置し、メイン画面の重なりを防ぎます。"));
+        i18n::pick("全屏或宽屏存在左右黑边且空间足够时，自动将画中画下屏放到外侧黑边中，避免遮挡上屏；空间不足时自动回退到角落叠加。",
+                   "全螢幕或寬螢幕存在左右黑邊且空間足夠時，自動將畫中畫下屏放到外側黑邊中，避免遮擋上螢幕。",
+                   "In Corner Overlay (PiP) mode, place the bottom screen in the outer black sidebars when wide enough instead of covering the main screen.",
+                   "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ下画面を自動配置し、メイン画面の重なりを防ぎます。"));
 
     bool_row(left, right,
         i18n::pick("交换双屏位置 (F3)", "交換雙螢幕位置 (F3)", "Swap Screens (F3)", "上下画面入替 (F3)"),
         [](auto& s) -> int32_t& { return s.swap_screens; },
-        i18n::pick("对调主屏幕与副屏幕的位置（左右并排为左右对调，画中画为大小屏互换）。",
+        i18n::pick("对调主屏幕与副屏幕的位置（左右并排为左右对调，画中画为两块屏幕互换）。",
                    "對調主螢幕與副螢幕的位置。",
                    "Swap top and bottom screens across Horizontal, Stacked, Single, and PiP modes (shortcut F3).",
                    "上画面と下画面の表示位置を入れ替えます (F3)。"));
@@ -288,30 +479,6 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
             }
             pane.add_text(help);
         });
-    }
-
-    // Window Scale
-    {
-        auto help = Rml::String(i18n::pick(
-            "设置窗口缩放倍数 (1x - 6x)。全屏模式下会自动铺满适配。",
-            "設定視窗縮放倍數 (1x - 6x)。全螢幕模式下會自動填滿適配。",
-            "Sets the window integer scale multiplier (1x - 6x).",
-            "ウィンドウの表示倍率を設定します (1x - 6x)。"));
-        auto& btn = left.add_child<NumberButton>(NumberButton::Props{
-            .key = i18n::pick("窗口缩放", "視窗縮放", "Window Scale", "ウィンドウ倍率"),
-            .getValue = [] { return cfg().window_scale; },
-            .setValue = [](int v) {
-                cfg().window_scale = std::clamp(v, 1, 6);
-                commit();
-            },
-            .min = 1,
-            .max = 6,
-            .step = 1,
-            .suffix = "x",
-        });
-        auto onFocus = [&right, help](Rml::Event&) { show_help(right, help); };
-        btn.listen(Rml::EventId::Focus, onFocus);
-        btn.listen(Rml::EventId::Mouseover, onFocus);
     }
 
     bool_row(left, right,
@@ -373,15 +540,70 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
         btn.listen(Rml::EventId::Mouseover, onFocus);
     }
 
+    show_help(right, i18n::pick("调整显示布局、全屏与宽屏边距设置。",
+                                "調整顯示佈局、全螢幕與寬螢幕邊距設定。",
+                                "Configure DS screen layout, fullscreen, and margins.",
+                                "画面レイアウト・フルスクリーン・ワイド余白を設定します。"));
+}
+
+void SettingsWindow::build_quality_tab(Rml::Element* content) {
+    auto& left = add_child<Pane>(content, Pane::Type::Controlled);
+    auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
+
+    // 3D internal render scale
+    {
+        auto help = Rml::String(i18n::pick(
+            "【需重启游戏生效】渲染分辨率：1× 原版 256×192、2× 512×384、3× 768×576、4× 1024×768（推荐）。"
+            "提高倍率可让 3D 画面更清晰，但 GPU 开销同步上升。",
+            "【需重啟遊戲生效】渲染解析度：1× 原版 256×192、2× 512×384、3× 768×576、4× 1024×768（推薦）。"
+            "提高倍率可讓 3D 畫面更清晰，但 GPU 開銷同步上升。",
+            "[Requires game restart] Render resolution: 1× original 256×192, 2× 512×384, 3× 768×576, 4× 1024×768 (recommended). "
+            "Higher values sharpen the 3D image but raise GPU cost.",
+            "【ゲーム再起動で反映】描画解像度：1× オリジナル 256×192、2× 512×384、3× 768×576、4× 1024×768（推奨）。"));
+
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("渲染分辨率", "渲染解析度", "Render Resolution", "描画解像度"),
+            .getValue = [] { return Rml::String(render_scale_label(cfg().render_scale_3d)); },
+        });
+        left.register_control(btn, right, [help](Pane& pane) {
+            for (int sc : {1, 2, 3, 4}) {
+                auto& opt = pane.add_button({
+                    .text = render_scale_label(sc),
+                    .isSelected = [sc] { return cfg().render_scale_3d == sc; },
+                });
+                opt.on_pressed([sc] {
+                    play_sound(kSoundClick);
+                    cfg().render_scale_3d = sc;
+                    commit();
+                });
+            }
+            pane.add_text(help);
+        });
+    }
+
+    // HD battle backdrop package
+    bool_row(left, right,
+        i18n::pick("战斗场景高清材质包", "戰鬥場景高畫質材質包",
+                   "HD Battle Texture Pack", "戦闘シーン HD テクスチャパック"),
+        [](auto& s) -> int32_t& { return s.hd_battle_bg; },
+        i18n::pick("【需重启游戏生效】开启后战斗中加载外部高清 3D 背景材质包，并横向拓宽战斗 3D 背景，减少左右黑边。"
+                   "需要把材质包放在 data/hd_battle 目录；关闭时完全保持原版战斗画面。",
+                   "【需重啟遊戲生效】開啟後戰鬥中載入外部高畫質 3D 背景材質包，並橫向拓寬戰鬥 3D 背景，減少左右黑邊。"
+                   "需將材質包放在 data/hd_battle 目錄；關閉時完全保持原版戰鬥畫面。",
+                   "[Requires game restart] Loads the external HD 3D battle backdrop pack from data/hd_battle and widens the battle "
+                   "3D backdrop to cut the side black bars. When off, the original battle visuals are preserved bit-for-bit.",
+                   "【ゲーム再起動で反映】外部の高画質3D戦闘背景パックを data/hd_battle から読み込み、戦闘背景を横に広げて"
+                   "左右の黒帯を減らします。オフの場合はオリジナルの戦闘画面をそのまま維持します。"));
+
     // Battle Camera Zoom (16:9 side black-bar mitigation)
     {
         auto help = Rml::String(i18n::pick(
-            "在 16:9 宽屏战斗中略微推近 3D 战斗镜头（115% ~ 135%），让 3D 地面与场景铺满两侧，减少战斗左右黑边。",
-            "在 16:9 寬螢幕戰鬥中略微推近 3D 戰鬥鏡頭（115% ~ 135%），讓 3D 地面與場景鋪滿兩側，減少戰鬥左右黑邊。",
-            "Slightly zooms the 3D battle camera in 16:9 widescreen (115%–135%) so the 3D arena fills the side margins.",
-            "16:9戦闘時に3Dカメラを少しズームし、左右の黒帯を減らします。"));
+            "在 16:9 宽屏战斗中略微推近 3D 战斗镜头（115% ~ 135%），让 3D 地面与场景铺满两侧，减少战斗左右黑边。立即生效。",
+            "在 16:9 寬螢幕戰鬥中略微推近 3D 戰鬥鏡頭（115% ~ 135%），讓 3D 地面與場景鋪滿兩側，減少戰鬥左右黑邊。立即生效。",
+            "Slightly zooms the 3D battle camera in 16:9 widescreen (115%–135%) so the 3D arena fills the side margins. Applies immediately.",
+            "16:9戦闘時に3Dカメラを少しズームし、左右の黒帯を減らします。即時反映されます。"));
         auto& btn = left.add_select_button({
-            .key = i18n::pick("宽屏战斗镜头缩放", "寬螢幕戰鬥鏡頭縮放", "Widescreen Battle Zoom", "ワイド戦闘ズーム"),
+            .key = i18n::pick("战斗场景相机视距", "戰鬥場景相機視距", "Battle Camera Distance", "戦闘カメラ距離"),
             .getValue = [] { return Rml::String(battle_zoom_label(cfg().battle_camera_zoom)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
@@ -401,25 +623,66 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     }
 
     bool_row(left, right,
-        i18n::pick("战斗下屏血条右移 (实验)", "戰鬥下螢幕血條右移 (實驗)", "Battle HUD Split (Exp.)", "戦闘HUD右端分割 (実験)"),
-        [](auto& s) -> int32_t& { return s.battle_hud_split; },
-        i18n::pick("进入战斗时，将下屏中队伍角色的血条/状态栏裁剪拆分并贴靠到主屏最右侧对应精灵旁（需在“画中画叠加”布局下生效）。",
-                   "進入戰鬥時，將下螢幕中隊伍角色的血條/狀態欄裁剪拆分並貼靠到主螢幕最右側對應精靈旁。",
-                   "In battle (Corner Overlay mode), crops party status bars from the bottom screen and places them along the right edge beside the sprites.",
-                   "戦闘中、下画面のパーティステータス欄を切り出して右端のスプライト横に配置します。"));
-
-    bool_row(left, right,
         i18n::pick("性能叠加层 (FPS/卡顿监测)", "效能疊加層 (FPS/卡頓監測)", "Performance Overlay", "パフォーマンス表示"),
         [](auto& s) -> int32_t& { return s.show_perf_overlay; },
-        i18n::pick("在画面左上角显示实时 FPS、帧耗时 (ms)、峰值卡顿耗时与 ARM9 PC；同时自动将 >40ms 的卡顿帧写入 perf_spikes.log。",
-                   "在畫面左上角顯示即時 FPS、幀耗時 (ms)、峰值卡頓耗時與 ARM9 PC；同時自動將 >40ms 的卡頓幀寫入 perf_spikes.log。",
-                   "Shows live FPS, frame time (ms), spike peak, and ARM9 PC in the top-left corner, and logs >40ms spikes to perf_spikes.log.",
-                   "左上にFPS・フレーム時間・スパイク最大値・ARM9 PCを表示します。"));
+        i18n::pick("在画面左上角显示实时 FPS、帧耗时 (ms)、峰值卡顿耗时与 ARM9 PC；同时自动将 >40ms 的卡顿帧写入 perf_spikes.log。"
+                   "F1 菜单栏的「叠加层」按钮也可一键开关。",
+                   "在畫面左上角顯示即時 FPS、幀耗時 (ms)、峰值卡頓耗時與 ARM9 PC；同時自動將 >40ms 的卡頓幀寫入 perf_spikes.log。"
+                   "F1 選單列的「疊加層」按鈕也可一鍵開關。",
+                   "Shows live FPS, frame time (ms), spike peak, and ARM9 PC in the top-left corner, and logs >40ms spikes to perf_spikes.log. "
+                   "The Overlay button in the F1 menu bar toggles this instantly too.",
+                   "左上にFPS・フレーム時間・スパイク最大値・ARM9 PCを表示します。F1メニューバーの「オーバーレイ」ボタンでも切替できます。"));
 
-    show_help(right, i18n::pick("调整显示布局、全屏与宽屏边距设置。",
-                                "調整顯示佈局、全螢幕與寬螢幕邊距設定。",
-                                "Configure DS screen layout, window scale, fullscreen, and margins.",
-                                "画面レイアウト・フルスクリーン・ワイド余白を設定します。"));
+    show_help(right, i18n::pick(
+        "画质与性能设置。注意：渲染分辨率与战斗场景高清材质包修改后需要重启游戏才会生效"
+        "（关闭设置窗口时会询问是否立即重启）；其余选项立即生效。"
+        "大世界 60 帧性能联动已在后台全分辨率自动开启，无需手动配置。",
+        "畫質與效能設定。注意：渲染解析度與戰鬥場景高畫質材質包修改後需要重啟遊戲才會生效"
+        "（關閉設定視窗時會詢問是否立即重啟）；其餘選項立即生效。"
+        "大世界 60 幀效能聯動已在背景全解析度自動開啟，無需手動設定。",
+        "Quality and performance settings. The render resolution and HD battle texture pack take effect only after a restart "
+        "(you will be asked whether to restart now when closing this window); everything else applies immediately. "
+        "The world-map 60 fps performance linkage is now enabled automatically at every resolution.",
+        "画質と性能の設定です。描画解像度と戦闘シーン HD テクスチャパックはゲームの再起動が必要です"
+        "（このウィンドウを閉じる際に確認されます）。その他は即時反映されます。"
+        "ワールドマップ60fpsの性能連動は全解像度で自動的に有効になります。"));
+}
+
+void SettingsWindow::build_experimental_tab(Rml::Element* content) {
+    auto& left = add_child<Pane>(content, Pane::Type::Controlled);
+    auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
+
+    bool_row(left, right,
+        i18n::pick("战斗场景玩家信息布局优化", "戰鬥場景玩家資訊佈局優化",
+                   "Battle Player Info Layout Optimization", "戦闘プレイヤー情報レイアウト最適化"),
+        [](auto& s) -> int32_t& { return s.battle_hud_split; },
+        i18n::pick("进入战斗时将下屏中队伍角色的血条/状态栏裁剪拆分，并贴靠到下屏最右侧对应精灵旁，"
+                   "让战斗信息在宽屏下更紧凑（需在“画中画叠加”布局下生效）。",
+                   "進入戰鬥時將下屏中隊伍角色的血條/狀態欄裁剪拆分，並貼靠到下屏最右側對應精靈旁，"
+                   "讓戰鬥資訊在寬螢幕下更緊湊。",
+                   "In battle, crops party status bars from the bottom screen and places them along the right edge next to the sprites, "
+                   "keeping battle info compact in widescreen (Corner Overlay mode).",
+                   "戦闘中、下画面のパーティステータス欄を切り出して右端のスプライト横に配置し、"
+                   "ワイド画面でも戦闘情報をコンパクトに表示します。"));
+
+    bool_row(left, right,
+        i18n::pick("遇敌率优化", "遇敵率優化", "Encounter Rate Optimization", "エンカウント率最適化"),
+        [](auto& s) -> int32_t& { return s.encounter_rate_opt; },
+        i18n::pick("降低野外高遇敌率的极端情况（原版高段曲线收敛为 4+(r-4)/8），减少长途行走的连续战斗。默认关闭；"
+                   "宿主侧会记录并持久化到 settings.ini，ARM9 遇敌曲线补丁挂载点已预留。",
+                   "降低野外高遇敵率的極端情況（原版高段曲線收斂為 4+(r-4)/8），減少長途行走的連續戰鬥。預設關閉；"
+                   "宿主端會記錄並持久化到 settings.ini，ARM9 遇敵曲線補丁掛載點已預留。",
+                   "Reduces extreme high encounter rolls in the field (the original high range collapses to 4+(r-4)/8), "
+                   "so long walks trigger fewer back-to-back battles. Off by default; the host persists it to settings.ini "
+                   "and the ARM9 encounter-curve patch hook point is reserved.",
+                   "フィールドでの高エンカウント率を緩和します（元の高域カーブを 4+(r-4)/8 に収束）。既定はオフ。"
+                   "ホスト側で settings.ini に保存され、ARM9 エンカウント曲線パッチの取付点は確保済みです。"));
+
+    show_help(right, i18n::pick(
+        "实验性功能：可能随版本调整或移除，默认全部关闭。",
+        "實驗性功能：可能隨版本調整或移除，預設全部關閉。",
+        "Experimental features that may change or be removed. All off by default.",
+        "実験的機能です。予告なく変更・削除される場合があります。既定はすべてオフです。"));
 }
 
 void SettingsWindow::build_audio_tab(Rml::Element* content) {
@@ -463,14 +726,6 @@ void SettingsWindow::build_audio_tab(Rml::Element* content) {
     }
 
     bool_row(left, right,
-        i18n::pick("小屏优先外置黑边", "小螢幕優先外置黑邊", "Place PiP in Sidebars", "小画面を黒帯へ外出し"),
-        [](auto& s) -> int32_t& { return s.pip_prefer_outside; },
-        i18n::pick("全屏或宽屏存在左右黑边且空间足够时，自动将画中画小屏放到外侧黑边中，避免遮挡上屏；空间不足时自动回退到角落叠加。",
-                   "全螢幕或寬螢幕存在左右黑邊且空間足夠時，自動將畫中畫小螢幕放到外側黑邊中，避免遮擋上螢幕。",
-                   "In Corner Overlay (PiP) mode, place the secondary screen in the outer black sidebars when wide enough instead of covering the main screen.",
-                   "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ小画面を自動配置し、メイン画面の重なりを防ぎます。"));
-
-    bool_row(left, right,
         i18n::pick("静音", "靜音", "Mute Audio", "ミュート"),
         [](auto& s) -> int32_t& { return s.muted; },
         i18n::pick("静音所有游戏声音输出。",
@@ -482,6 +737,261 @@ void SettingsWindow::build_audio_tab(Rml::Element* content) {
                                 "配置音訊音量與靜音狀態。",
                                 "Configure SDL3 audio output volume and mute toggle.",
                                 "音量とミュート設定を行います。"));
+}
+
+void SettingsWindow::build_controls_tab(Rml::Element* content) {
+    cancel_capture();
+    mControlsPage = ControlsPage::Keyboard;
+
+    auto& left = add_child<Pane>(content, Pane::Type::Controlled);
+    auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
+    mControlsPane = &right;
+
+    // 左栏:键盘映射 / 手柄映射(切换右栏 15 项) / 当前手柄 / 恢复默认按键。
+    auto& keyboardBtn =
+        left.add_group_button({.text = i18n::pick("键盘映射", "鍵盤映射", "Keyboard", "キーボード")});
+    left.register_control(keyboardBtn, right, [this](Pane& pane) {
+        cancel_capture();
+        render_controls_page(pane, ControlsPage::Keyboard);
+    });
+
+    auto& gamepadBtn =
+        left.add_group_button({.text = i18n::pick("手柄映射", "手把映射", "Gamepad", "ゲームパッド")});
+    left.register_control(gamepadBtn, right, [this](Pane& pane) {
+        cancel_capture();
+        render_controls_page(pane, ControlsPage::Gamepad);
+    });
+
+    // 「当前手柄」只显示已连接手柄名称,不切换右栏(右栏必须常驻 15 项绑定列表)。
+    left.add_select_button({
+        .key = i18n::pick("当前手柄", "目前手把", "Device", "デバイス"),
+        .getValue = [] { return gamepad_name(); },
+        .submit = false,
+    });
+
+    auto& resetBtn =
+        left.add_button(i18n::pick("恢复默认按键", "恢復預設按鍵", "Reset to Defaults", "デフォルトに戻す"));
+    resetBtn.on_pressed([this] {
+        play_sound(kSoundClick);
+        app().bindingsData = ::input::Bindings::defaults();
+        commit_bindings();
+        refresh_controls_pane();
+        push_toast({"info", i18n::pick("按键重置", "按鍵重置", "Controls", "操作設定"),
+                    i18n::pick("已恢复默认键位 (WSAD / KJUI / QE / 1 2)。",
+                               "已恢復預設鍵位 (WSAD / KJUI / QE / 1 2)。",
+                               "Default bindings restored (WSAD / KJUI / QE / 1 2).",
+                               "デフォルトキー設定を復元しました。"),
+                    std::chrono::milliseconds(1800)});
+    });
+
+    // 默认直接渲染键盘 15 项,不需要再点任何按钮。
+    render_controls_page(right, ControlsPage::Keyboard);
+}
+
+void SettingsWindow::render_controls_page(Pane& pane, ControlsPage page) {
+    mControlsPage = page;
+    mControlsPane = &pane;
+    pane.clear();
+    pane.add_section(i18n::pick("NDS 手柄按键", "NDS 手把按鍵", "DS Buttons", "DSボタン"));
+
+    auto add_binding_row = [&](::input::Action act) {
+        const Rml::String lbl = control_action_name(act);
+        auto& row = pane.add_select_button({
+            .key = lbl,
+            .getValue = [this, page, act] {
+                if (mCapture && mCapture->page == page && mCapture->action == act) {
+                    return Rml::String(i18n::pick("请按键...", "請按鍵...", "Press input...", "入力待ち..."));
+                }
+                if (page == ControlsPage::Keyboard) {
+                    return key_text(app().bindingsData.key[int(act)]);
+                }
+                return pad_text(app().bindingsData.pad[int(act)]);
+            },
+        });
+        row.on_pressed([this, page, act, lbl] {
+            play_sound(kSoundClick);
+            begin_capture(page, act, lbl);
+        });
+    };
+
+    using A = ::input::Action;
+    for (A a : {A::Up, A::Down, A::Left, A::Right, A::A, A::B, A::X, A::Y, A::L, A::R, A::Select, A::Start}) {
+        add_binding_row(a);
+    }
+
+    pane.add_section(i18n::pick("系统快捷键", "系統快捷鍵", "Shortcuts", "ショートカット"));
+    for (A a : {A::OpenMenu, A::Fullscreen, A::FastForward}) {
+        add_binding_row(a);
+    }
+
+    pane.add_text(i18n::pick("点击任意条目后按下新按键 / 手柄按钮;Esc 取消,Delete 或 Backspace 清除绑定。",
+                             "點擊任意項目後按下新按鍵 / 手把按鈕;Esc 取消,Delete 或 Backspace 清除綁定。",
+                             "Click any row then press a key or gamepad button. Esc cancels; Delete clears the binding.",
+                             "項目を選んでキー／パッドボタンを押してください。Escでキャンセル、Deleteで解除。"));
+}
+
+void SettingsWindow::refresh_controls_pane() {
+    if (mControlsPane != nullptr) {
+        render_controls_page(*mControlsPane, mControlsPage);
+    }
+}
+
+void SettingsWindow::begin_capture(ControlsPage page, ::input::Action action, const Rml::String&) {
+    mCapture = CaptureState{page, action, SDL_GetTicks() + kCaptureTimeoutMs};
+    ui::set_event_capture([this](const SDL_Event& ev) { return handle_capture_event(ev); });
+}
+
+void SettingsWindow::cancel_capture() {
+    if (mCapture) {
+        mCapture.reset();
+        ui::set_event_capture({});
+    }
+}
+
+bool SettingsWindow::handle_capture_event(const SDL_Event& event) {
+    if (!mCapture) {
+        return false;
+    }
+
+    if (event.type == SDL_EVENT_KEY_DOWN) {
+        if (event.key.repeat) {
+            return true;
+        }
+        if (event.key.scancode == SDL_SCANCODE_ESCAPE) {
+            play_sound(kSoundWindowClose);
+            cancel_capture();
+            refresh_controls_pane();
+            return true;
+        }
+        if (event.key.scancode == SDL_SCANCODE_DELETE || event.key.scancode == SDL_SCANCODE_BACKSPACE) {
+            if (mCapture->page == ControlsPage::Keyboard) {
+                ::input::bind_key(app().bindingsData, mCapture->action, SDL_SCANCODE_UNKNOWN);
+            } else {
+                ::input::bind_pad(app().bindingsData, mCapture->action, {});
+            }
+            play_sound(kSoundBindingChanged);
+            commit_bindings();
+            cancel_capture();
+            return true;
+        }
+        if (mCapture->page == ControlsPage::Keyboard) {
+            ::input::bind_key(app().bindingsData, mCapture->action, event.key.scancode);
+            play_sound(kSoundBindingChanged);
+            commit_bindings();
+            cancel_capture();
+            return true;
+        }
+        return true;
+    }
+
+    if (mCapture->page == ControlsPage::Gamepad) {
+        if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+            ::input::bind_pad(app().bindingsData, mCapture->action,
+                              ::input::PadInput::button(SDL_GamepadButton(event.gbutton.button)));
+            play_sound(kSoundBindingChanged);
+            commit_bindings();
+            cancel_capture();
+            return true;
+        }
+        if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+            const int v = event.gaxis.value;
+            if (v >= kAxisCaptureThreshold || v <= -kAxisCaptureThreshold) {
+                ::input::bind_pad(app().bindingsData, mCapture->action,
+                                  ::input::PadInput::axis(SDL_GamepadAxis(event.gaxis.axis), v > 0));
+                play_sound(kSoundBindingChanged);
+                commit_bindings();
+                cancel_capture();
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void SettingsWindow::build_debug_tab(Rml::Element* content) {
+    auto& left = add_child<Pane>(content, Pane::Type::Controlled);
+    auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
+
+    // 左栏:常用调试动作按钮(直接内嵌,不再弹出独立 DebugWindow)。
+    left.add_section(i18n::pick("常用调试操作", "常用除錯操作", "Quick Actions", "操作"));
+
+    auto add_action = [&left](const Rml::String& text, Mm3Action act) {
+        auto& btn = left.add_button(text);
+        btn.on_pressed([act] {
+            play_sound(kSoundClick);
+            app().emit(act);
+        });
+    };
+
+    add_action(i18n::pick("暂停 / 继续执行", "暫停 / 繼續執行", "Pause / Resume", "一時停止 / 再開"),
+               MM3_ACT_PAUSE_GAME);
+    add_action(i18n::pick("单帧步进 (Step Frame)", "單幀步進 (Step Frame)", "Step 1 Frame", "1フレーム進める"),
+               MM3_ACT_STEP_FRAME);
+    add_action(i18n::pick("清除屏幕亮度遮罩", "清除螢幕亮度遮罩", "Clear Master Brightness", "ブライトネス遮罩解除"),
+               MM3_ACT_FORCE_BRIGHT_CLEAR);
+
+    left.add_section(i18n::pick("存档操作", "存檔操作", "Save Data", "セーブデータ"));
+    add_action(i18n::pick("立即写入当前存档到磁盘", "立即寫入目前存檔到磁碟", "Flush Save to Disk", "セーブをディスクへ書込"),
+               MM3_ACT_SAVE_BATTERY);
+    add_action(i18n::pick("导入 / 加载存档 (.sav)...", "匯入 / 載入存檔 (.sav)...", "Load / Import Save (.sav)...",
+                          "セーブデータ読込 (.sav)..."),
+               MM3_ACT_IMPORT_SAVE);
+    add_action(i18n::pick("导出 / 备份存档 (.sav)...", "匯出 / 備份存檔 (.sav)...", "Export / Backup Save (.sav)...",
+                          "セーブデータ書き出し (.sav)..."),
+               MM3_ACT_EXPORT_SAVE);
+
+    left.add_text(i18n::pick("存档类操作会弹出系统文件对话框;暂停状态下可用单帧步进配合寄存器观察。",
+                             "存檔類操作會彈出系統檔案對話方塊;暫停狀態下可用單幀步進配合暫存器觀察。",
+                             "Save actions open the system file dialog; while paused, use single-frame stepping to inspect registers.",
+                             "セーブ操作ではシステムのファイルダイアログが開きます。一時停止中は1フレーム実行でレジスタを確認できます。"));
+
+    // 右栏:实时遥测文本(在 update() 中每 200 ms 刷新一次)。
+    render_debug_telemetry(right);
+    refresh_debug_telemetry();
+}
+
+void SettingsWindow::render_debug_telemetry(Pane& pane) {
+    pane.clear();
+    pane.add_section(i18n::pick("实时遥测", "即時遙測", "Live Telemetry", "リアルタイム計測"));
+    mDebugText = pane.add_text(Rml::String());
+    pane.add_text(i18n::pick("数值每 200 毫秒自动刷新。",
+                             "數值每 200 毫秒自動重新整理。",
+                             "Values refresh automatically every 200 ms.",
+                             "数値は200ミリ秒ごとに自動更新されます。"));
+    mLastTelemetryRefreshMs = 0;
+}
+
+void SettingsWindow::refresh_debug_telemetry() {
+    if (mDebugText == nullptr) {
+        return;
+    }
+
+    const auto& t = app().telemetry;
+    const char* status = !t.game_running
+        ? i18n::pick("未启动", "未啟動", "Idle", "停止中")
+        : (t.paused ? i18n::pick("已暂停", "已暫停", "Paused", "一時停止中")
+                    : i18n::pick("运行中", "運行中", "Running", "実行中"));
+
+    // 行与行之间用 <br/>,避免依赖中文文本的自动换行。
+    std::string rml = std::format(
+        "状态 {} · FPS {:.1f} · CPU {:.1f}%<br/>"
+        "帧耗时 {:.2f} ms (峰值 {:.2f} ms)<br/>"
+        "ARM9 PC {:08X} · ARM7 PC {:08X}<br/>"
+        "DISPCNT A {:08X} · B {:08X}<br/>"
+        "MASTER_BRIGHT {:04X}/{:04X} · BLDCNT {:04X}/{:04X}<br/>"
+        "DISP3DCNT {:08X} · 多边形 {}<br/>"
+        "VRAM {} · 调色板 {} · OAM {}<br/>"
+        "3D 渲染 {}×{} (Scale3D {}×)",
+        status, t.fps, t.cpu_speed_pct,
+        t.frame_ms, t.max_frame_ms,
+        t.arm9_pc, t.arm7_pc,
+        t.disp_a, t.disp_b,
+        t.bright_a, t.bright_b, t.bld_cnt_a, t.bld_cnt_b,
+        t.disp3d_cnt, t.polygon_count,
+        t.vram_nz, t.pal_nz, t.oam_nz,
+        t.render_width_3d, t.render_height_3d, t.scale_3d);
+
+    mDebugText->SetInnerRML(rml);
 }
 
 void SettingsWindow::build_general_tab(Rml::Element* content) {
@@ -513,7 +1023,8 @@ void SettingsWindow::build_general_tab(Rml::Element* content) {
                         commit();
                         ui::rebuild_localized_documents();
                         rebuild_for_language();
-                        set_active_tab(2);
+                        // 第 7 个页签(索引 6)就是「通用 · 语言」。
+                        set_active_tab(6);
                     }
                 });
             }
@@ -588,27 +1099,6 @@ void SettingsWindow::build_general_tab(Rml::Element* content) {
             pane.add_text(help);
         });
     }
-
-    bool_row(left, right,
-        i18n::pick("小屏优先外置黑边", "小螢幕優先外置黑邊", "Place PiP in Sidebars", "小画面を黒帯へ外出し"),
-        [](auto& s) -> int32_t& { return s.pip_prefer_outside; },
-        i18n::pick("全屏或宽屏存在左右黑边且空间足够时，自动将画中画小屏放到外侧黑边中，避免遮挡上屏；空间不足时自动回退到角落叠加。",
-                   "全螢幕或寬螢幕存在左右黑邊且空間足夠時，自動將畫中畫小螢幕放到外側黑邊中，避免遮擋上螢幕。",
-                   "In Corner Overlay (PiP) mode, place the secondary screen in the outer black sidebars when wide enough instead of covering the main screen.",
-                   "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ小画面を自動配置し、メイン画面の重なりを防ぎます。"));
-
-    bool_row(left, right,
-        i18n::pick("遇敌率优化 (低遇敌, 实验)", "遇敵率優化 (低遇敵, 實驗)", "Encounter Rate Optimization (Exp.)", "エンカウント率最適化 (実験)"),
-        [](auto& s) -> int32_t& { return s.encounter_rate_opt; },
-        i18n::pick("降低野外高遇敌率的极端情况（原版高段曲线收敛为 4+(r-4)/8），减少长途行走的连续战斗。默认关闭；"
-                   "宿主侧会记录并持久化到 settings.ini，ARM9 遇敌曲线补丁挂载点已预留。",
-                   "降低野外高遇敵率的極端情況（原版高段曲線收斂為 4+(r-4)/8），減少長途行走的連續戰鬥。預設關閉；"
-                   "宿主端會記錄並持久化到 settings.ini，ARM9 遇敵曲線補丁掛載點已預留。",
-                   "Reduces extreme high encounter rolls in the field (the original high range collapses to 4+(r-4)/8), "
-                   "so long walks trigger fewer back-to-back battles. Off by default; the host persists it to settings.ini "
-                   "and the ARM9 encounter-curve patch hook point is reserved.",
-                   "フィールドでの高エンカウント率を緩和します（元の高域カーブを 4+(r-4)/8 に収束）。既定はオフ。"
-                   "ホスト側で settings.ini に保存され、ARM9 エンカウント曲線パッチの取付点は確保済みです。"));
 
     bool_row(left, right,
         i18n::pick("窗口失焦时暂停", "視窗失焦時暫停", "Pause When Unfocused", "非アクティブ時に一時停止"),

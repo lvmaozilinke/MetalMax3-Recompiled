@@ -117,6 +117,9 @@ window content {
     flex: 1 1 0;
     min-width: 0;
     min-height: 0;
+    /* 内容区自己必须裁剪:否则 RmlUi 会把超出窗口底框的按钮/文字照常画出来(截图里右侧列表穿出下边框)。 */
+    max-width: 100%;
+    max-height: 100%;
     overflow: hidden;
 }
 
@@ -126,9 +129,16 @@ window content pane {
     flex: 1 1 0;
     min-width: 0;
     min-height: 0;
+    /* 滚动容器必须有明确受限的高度,并显式裁剪,绝不让任何按钮/文字溢出窗口上下边框。 */
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    box-sizing: border-box;
     padding: var(--space-md);
     gap: var(--space-xs);
-    overflow: hidden auto;
+    /* 左右两侧列表(按键映射 15 行、画质/显示各项)必须在窗口内滚动,绝不溢出上下边界。 */
+    overflow-x: hidden;
+    overflow-y: auto;
     font-size: var(--font-size-xl);
     font-effect: shadow(1dp 1dp #0E140E);
 }
@@ -272,11 +282,17 @@ window.modal.danger modal-header icon {
 modal-body {
     display: block;
     width: 100%;
+    max-width: 100%;
     flex: 0 0 auto;
     min-width: 0;
     font-size: var(--font-size-2xl);
     color: var(--color-white);
     font-weight: normal;
+    /* 中文正文没有空格:RmlUi 必须开 word-break: break-all 才会逐字换行,
+       否则长句子会直接冲出弹窗右侧边框。max-width 再兜一层,绝不溢出。 */
+    white-space: normal;
+    word-break: break-all;
+    overflow: hidden;
 }
 
 modal-body modal-tip {

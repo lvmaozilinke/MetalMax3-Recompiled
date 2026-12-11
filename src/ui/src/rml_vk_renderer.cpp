@@ -10,7 +10,9 @@
 #include <SDL3/SDL_surface.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace ui {
 namespace {
@@ -520,6 +522,9 @@ bool RmlVkRenderer::BeginFrame(VkCommandBuffer cmd, VkImage targetImage, VkImage
     mUboOffset = 0;
     mScissorEnabled = false;
     mScissorRegion = {};
+    mClipMaskEnabled = false;
+    mClipMaskRect = {};
+    mHasClipMaskRect = false;
     mLayerStack.clear();
     mLayerStack.push_back(0);
     mNextLayer = 1;
@@ -577,6 +582,17 @@ Rml::CompiledGeometryHandle RmlVkRenderer::CompileGeometry(Rml::Span<const Rml::
 
     auto* g = new Geometry{};
     g->indexCount = static_cast<uint32_t>(indices.size());
+
+    // Record the local-space AABB so a clip mask can be approximated by a hardware scissor later.
+    g->minX = g->maxX = vertices[0].position.x;
+    g->minY = g->maxY = vertices[0].position.y;
+    for (const Rml::Vertex& v : vertices) {
+        g->minX = std::min(g->minX, v.position.x);
+        g->minY = std::min(g->minY, v.position.y);
+        g->maxX = std::max(g->maxX, v.position.x);
+        g->maxY = std::max(g->maxY, v.position.y);
+    }
+    g->hasBounds = true;
 
     auto createHostBuffer = [&](VkDeviceSize size, VkBufferUsageFlags usage, const void* src, VkBuffer& outBuf, VmaAllocation& outAlloc) {
         VkBufferCreateInfo bInfo{};
@@ -832,44 +848,102 @@ void RmlVkRenderer::ReleaseTexture(Rml::TextureHandle texture) {
     }
 }
 
-void RmlVkRenderer::EnableScissorRegion(bool enable) {
-    mScissorEnabled = enable;
+void RmlVkRenderer::ApplyActiveScissor() {
     if (!mInRenderPass || !mCmd) {
         return;
     }
-    if (!enable) {
-        VkRect2D full{{0, 0}, {mWidth, mHeight}};
-        vkCmdSetScissor(mCmd, 0, 1, &full);
-    } else if (mScissorRegion.Width() > 0 && mScissorRegion.Height() > 0) {
-        int32_t x = std::clamp(mScissorRegion.Left(), 0, static_cast<int32_t>(mWidth));
-        int32_t y = std::clamp(mScissorRegion.Top(), 0, static_cast<int32_t>(mHeight));
-        int32_t r = std::clamp(mScissorRegion.Right(), x, static_cast<int32_t>(mWidth));
-        int32_t b = std::clamp(mScissorRegion.Bottom(), y, static_cast<int32_t>(mHeight));
-        VkRect2D rect{{x, y}, {static_cast<uint32_t>(r - x), static_cast<uint32_t>(b - y)}};
-        vkCmdSetScissor(mCmd, 0, 1, &rect);
+
+    int32_t x = 0;
+    int32_t y = 0;
+    int32_t r = static_cast<int32_t>(mWidth);
+    int32_t b = static_cast<int32_t>(mHeight);
+
+    if (mScissorEnabled) {
+        x = std::clamp(mScissorRegion.Left(), x, r);
+        y = std::clamp(mScissorRegion.Top(), y, b);
+        r = std::clamp(mScissorRegion.Right(), x, r);
+        b = std::clamp(mScissorRegion.Bottom(), y, b);
     }
+
+    if (mClipMaskEnabled && mHasClipMaskRect) {
+        x = std::clamp(mClipMaskRect.Left(), x, r);
+        y = std::clamp(mClipMaskRect.Top(), y, b);
+        r = std::clamp(mClipMaskRect.Right(), x, r);
+        b = std::clamp(mClipMaskRect.Bottom(), y, b);
+    }
+
+    VkRect2D rect{{x, y}, {static_cast<uint32_t>(r - x), static_cast<uint32_t>(b - y)}};
+    vkCmdSetScissor(mCmd, 0, 1, &rect);
+}
+
+void RmlVkRenderer::EnableScissorRegion(bool enable) {
+    mScissorEnabled = enable;
+    ApplyActiveScissor();
 }
 
 void RmlVkRenderer::SetScissorRegion(Rml::Rectanglei region) {
     mScissorRegion = region;
-    if (!mInRenderPass || !mCmd || !mScissorEnabled) {
-        return;
-    }
-    int32_t x = std::clamp(region.Left(), 0, static_cast<int32_t>(mWidth));
-    int32_t y = std::clamp(region.Top(), 0, static_cast<int32_t>(mHeight));
-    int32_t r = std::clamp(region.Right(), x, static_cast<int32_t>(mWidth));
-    int32_t b = std::clamp(region.Bottom(), y, static_cast<int32_t>(mHeight));
-    VkRect2D rect{{x, y}, {static_cast<uint32_t>(r - x), static_cast<uint32_t>(b - y)}};
-    vkCmdSetScissor(mCmd, 0, 1, &rect);
+    ApplyActiveScissor();
 }
 
 void RmlVkRenderer::SetTransform(const Rml::Matrix4f* transform) {
     mTransform = transform ? (mProjection * (*transform)) : mProjection;
 }
 
-void RmlVkRenderer::EnableClipMask(bool) {}
+void RmlVkRenderer::EnableClipMask(bool enable) {
+    mClipMaskEnabled = enable;
+    ApplyActiveScissor();
+}
 
-void RmlVkRenderer::RenderToClipMask(Rml::ClipMaskOperation, Rml::CompiledGeometryHandle, Rml::Vector2f) {}
+void RmlVkRenderer::RenderToClipMask(Rml::ClipMaskOperation operation, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation) {
+    if (!geometry) {
+        return;
+    }
+    const auto* g = reinterpret_cast<const Geometry*>(geometry);
+    if (!g->hasBounds) {
+        return;
+    }
+
+    // The vertex shader evaluates transform * vec4(position + translate, 0, 1); mirror that here so the mask
+    // AABB lands in the same framebuffer pixel space as RenderGeometry. Content outside it is scissored away.
+    const Rml::Vector2f local[4] = {
+        {g->minX, g->minY},
+        {g->maxX, g->minY},
+        {g->minX, g->maxY},
+        {g->maxX, g->maxY},
+    };
+
+    float minX = std::numeric_limits<float>::max();
+    float minY = std::numeric_limits<float>::max();
+    float maxX = std::numeric_limits<float>::lowest();
+    float maxY = std::numeric_limits<float>::lowest();
+    for (const Rml::Vector2f& p : local) {
+        const Rml::Vector4f clip = mTransform * Rml::Vector4f(p.x + translation.x, p.y + translation.y, 0.0f, 1.0f);
+        const float invW = clip.w != 0.0f ? 1.0f / clip.w : 1.0f;
+        const float px = (clip.x * invW * 0.5f + 0.5f) * static_cast<float>(mWidth);
+        const float py = (clip.y * invW * 0.5f + 0.5f) * static_cast<float>(mHeight);
+        minX = std::min(minX, px);
+        minY = std::min(minY, py);
+        maxX = std::max(maxX, px);
+        maxY = std::max(maxY, py);
+    }
+
+    const Rml::Rectanglei rect = Rml::Rectanglei::FromCorners(
+        Rml::Vector2i(static_cast<int>(std::floor(minX)), static_cast<int>(std::floor(minY))),
+        Rml::Vector2i(static_cast<int>(std::ceil(maxX)), static_cast<int>(std::ceil(maxY))));
+
+    // SetInverse has no hardware-scissor equivalent; degrading it to Set keeps the mask conservative.
+    if (operation == Rml::ClipMaskOperation::Intersect && mHasClipMaskRect) {
+        mClipMaskRect = mClipMaskRect.Intersect(rect);
+    } else {
+        mClipMaskRect = rect;
+    }
+    mHasClipMaskRect = true;
+
+    if (mClipMaskEnabled) {
+        ApplyActiveScissor();
+    }
+}
 
 Rml::LayerHandle RmlVkRenderer::PushLayer() {
     const Rml::LayerHandle h = mNextLayer++;

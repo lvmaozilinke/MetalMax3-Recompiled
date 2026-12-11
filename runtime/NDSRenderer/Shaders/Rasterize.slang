@@ -54,8 +54,42 @@ static const uint ShadowFlag = 1u << 7;
 static const uint RearColorSlot = 0x40000;
 static const uint RearDepthSlot = 0x60000;
 
+static const uint BatchSize = 64;
+
+struct CachedSpan
+{
+    uint polygon;
+    uint attributes;
+    uint flags;
+    int xstart;
+    int xend;
+    int wl;
+    int wr;
+    int zl;
+    int zr;
+    int colorL0;
+    int colorL1;
+    int colorL2;
+    int colorR0;
+    int colorR1;
+    int colorR2;
+    int texCoordL0;
+    int texCoordL1;
+    int texCoordR0;
+    int texCoordR1;
+    int leftLength;
+    int rightLength;
+    uint leftCoverage;
+    uint rightCoverage;
+    uint edgeFillFlags; // bit0: fillLeft, bit1: fillRight, bits 2..5: yEdge
+};
+
 // 只在 scale3D == 1 的原始 AA 覆盖前缀和里使用:此时 dispatch 的 x 恰好是组内 0..255。
 groupshared uint drawsOpaque[256];
+// 64 个多边形一批的扫描线 Span 缓存(约 6KB):同一 workgroup 内 256 个线程位于同一条扫描线 y,
+// 64 线程并行完成 Y 剔除 + SetupSpan + Workgroup X 区间剔除,避免每像素重复计算 256 次 SetupSpan。
+groupshared CachedSpan batchSpans[BatchSize];
+groupshared uint batchActiveMask[2];
 
 uint ControlByte(uint offset)
 {
@@ -159,17 +193,21 @@ void SetX(inout Interpolator i, int x)
     i.x = x;
     if (i.xdiff != 0 && (!i.linear || i.wbuffer))
     {
-        // 2x/4x 内部渲染的根因修正:原版这套 32 位余量是按 256x192 网格算的 ——
-        //   横向 (x * w0) << 8 在 x = 256、w0 = 0xFFFF 时正好是 0xFFFF0000,贴着 2^32 上限;
-        //   纵向 (x * w0n) << 9 在 x = 192、w0n = 0x7FFF 时同样刚好放得下。
-        // scale3D > 1 后 x 变成 512/1024、跨度变成 384/768,同一表达式直接 32 位溢出,
-        // yfactor 变成垃圾值 ⇒ 整个跨度内 S/T、顶点色、Z 的透视插值全错。
-        // 只有"超宽/超高"的多边形会踩中(远景地面被斜视时就是整屏宽的超长跨度),
-        // 短跨度看不出问题 —— 完全对应"2x 下远处地面材质突然错乱、走近就正常"。
-        // 改用 64 位中间量:不溢出时结果与 32 位逐位相同,scale3D == 1 基线一字不变。
-        int64_t numerator = (int64_t(x) * int64_t(i.w0n)) << i.shift;
-        int64_t denominator = (int64_t(x) * int64_t(i.w0d)) + (int64_t(i.xdiff - x) * int64_t(i.w1d));
-        i.yfactor = denominator == 0 ? 0u : uint(numerator / denominator);
+        // scale3D == 1 保持原版 32 位整数精确计算,基线逐位一致;
+        // scale3D > 1 时原 32 位表达式在超宽/超高多边形会溢出,改用单精度浮点除法
+        // (yfactor 仅需 0..512 整数精度,float 24-bit 尾数绰绰有余,且比 GPU 软件模拟 int64 除法快 20x+)。
+        if (Scale3D() == 1u)
+        {
+            uint numerator = uint(x * i.w0n) << i.shift;
+            uint denominator = uint(x * i.w0d) + uint((i.xdiff - x) * i.w1d);
+            i.yfactor = denominator == 0u ? 0u : numerator / denominator;
+        }
+        else
+        {
+            float num = float(x) * float(i.w0n) * float(1u << i.shift);
+            float den = float(x) * float(i.w0d) + float(i.xdiff - x) * float(i.w1d);
+            i.yfactor = den == 0.0 ? 0u : uint(clamp(num / den, 0.0, float(1u << i.shift)));
+        }
     }
 }
 
@@ -939,39 +977,71 @@ bool IsCovered(uint polygon, int y)
 
 [shader("compute")]
 [numthreads(256, 1, 1)]
-void Rasterize(uint3 id : SV_DispatchThreadID)
+void Rasterize(uint3 id : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
 {
     // x / y 是 3D 内部渲染网格坐标(窗口内);nx / ny 是原版 256x192 网格坐标。
     int scale = int(Scale3D());
+    uint tid = gtid.x;
     uint x = id.x;
     int y = int(id.y);
+    int width3D = int(Width3D());
 
-    // 4K GPU 优化:左右窗口只覆盖边距列,其余列对这两个窗口不可见。不早退的话,4x 下 83% 的线程
-    // 会为 218 个多边形白白跑完整光栅化。多留 1 像素给 EdgeMarking 的邻域读取(TopAttributes 在
-    // ±1 列上采样),保证边缘绝不会出现硬切瑕疵。
+    // Workgroup 级可见列早退:左右窗口只覆盖边距列,其余列不可见。
+    // 只有整个 256 线程组都不可见时才统一 return,跨界组用 activePixel 掩码屏蔽不可见列,
+    // 确保组内所有线程始终一致到达 GroupMemoryBarrierWithGroupSync,杜绝 barrier 分歧死锁。
     int margin3D = int(parameters.margin) * scale;
-    if (parameters.window == LeftWindow && int(x) < int(Width3D()) - margin3D - 1)
+    int wgXStart = int(gid.x) * 256;
+    int wgXEnd = wgXStart + 255;
+    int visXStart = wgXStart;
+    int visXEnd = wgXEnd;
+    bool activePixel = true;
+    if (parameters.window == LeftWindow)
     {
-        return;
+        int leftMin = width3D - margin3D - 1;
+        if (wgXEnd < leftMin)
+        {
+            return;
+        }
+        visXStart = max(wgXStart, leftMin);
+        activePixel = int(x) >= leftMin;
     }
-
-    if (parameters.window == RightWindow && int(x) > margin3D)
+    else if (parameters.window == RightWindow)
     {
-        return;
+        if (wgXStart > margin3D)
+        {
+            return;
+        }
+        visXEnd = min(wgXEnd, margin3D);
+        activePixel = int(x) <= margin3D;
     }
 
     int nx = int(x) / scale;
     int ny = y / scale;
     int origin = WindowOrigins[parameters.window];
     int origin3D = WindowOrigin3D(parameters.window);
-    int windowEnd = origin3D + int(Width3D());
+    int windowEnd = origin3D + width3D;
     int px = origin3D + int(x);
+    int wgPxMin = origin3D + visXStart;
+    int wgPxMax = origin3D + visXEnd;
+
     Layers layers;
     // 后方平面位图是 256x256 的原版贴图,必须照旧用原版坐标索引。
-    ClearLayers(layers, uint(origin + nx), uint(ny));
+    if (activePixel)
+    {
+        ClearLayers(layers, uint(origin + nx), uint(ny));
+    }
+    else
+    {
+        layers.color[0] = 0; layers.color[1] = 0;
+        layers.depth[0] = 0; layers.depth[1] = 0;
+        layers.attributes[0] = 0; layers.attributes[1] = 0;
+    }
+
     bool isStenciled = false;
     uint dispcnt = DISP3DCNT();
     bool isAntiAliased = (dispcnt & AntiAliasing) != 0;
+    bool needsAaSync = isAntiAliased && scale == 1;
+    bool wbuffer = UsesWBuffer();
     uint alphaReference = AlphaReference();
     // 宽屏模式下(margin > 0),ScreenWindow 与 LeftWindow/RightWindow 统一光栅化同一份未在 x=0/256
     // 处裁切的 MarginPolygons,从根源消除主屏与两侧扩展区交界处的顶点色/深度插值色差与假描边。
@@ -981,204 +1051,287 @@ void Rasterize(uint3 id : SV_DispatchThreadID)
     // P1:多边形基址在当前窗口内是常量,先取一次,避免每个 (像素 x 多边形) 都重复读 frame。
     uint polygonsStart = frame[useMarginList ? MarginPolygonsStartWord : PolygonsStartWord];
 
-    for (uint polygon = 0; polygon < polygonCount; polygon++)
+    for (uint batchBase = 0; batchBase < polygonCount; batchBase += BatchSize)
     {
-        // P1:先用包围盒 Y 范围剔除。大世界有几百个多边形时,绝大多数在这一步就被跳过,
-        // 不会进入后面的边缘斜率设置、跨度插值与纹理采样。
-        uint bounds = frame[polygonsStart + polygon * PolygonWords + 4];
-        int ytop = int(bounds & 0xFFFF);
-        int ybottom = int(bounds >> 16);
-        if (y < ytop || (y >= ybottom && !(y == ytop && ybottom == ytop)))
+        if (tid < 2u)
         {
-            continue;
+            batchActiveMask[tid] = 0u;
         }
+        GroupMemoryBarrierWithGroupSync();
 
-        uint attributes = PolygonWord(polygon, 0);
-        uint flags = PolygonWord(polygon, 3);
-        bool isDot = (flags & DotFlag) != 0;
-        bool isShadowMask = (flags & ShadowMaskFlag) != 0;
-        bool isShadow = (flags & ShadowFlag) != 0;
-        uint polygonAlpha = (attributes >> 16) & 0x1F;
-        bool wireframe = polygonAlpha == 0;
-        uint polygonAttributes = attributes & 0x3F008000;
-        Span span = SetupSpan(polygon, y, polygonAlpha);
-
-        int start = span.xstart;
-        int leftEnd = min(min(span.xstart + span.leftLength, span.xend + 1), windowEnd);
-        int afterLeft = max(start, leftEnd);
-        int innerEnd = min(min(span.xend - span.rightLength + 1, span.xend + 1), windowEnd);
-        int afterInner = max(afterLeft, innerEnd);
-        int rightEnd = min(span.xend + 1, windowEnd);
-
-        uint edge = 0;
-        bool isInSpan = false;
-        if (px >= start && px < leftEnd)
+        // Stage A:64 线程并行执行 Y 剔除 + SetupSpan + Workgroup X 区间相交剔除。
+        // 同一 workgroup 的 256 个像素位于同一扫描线 y,每个多边形只需算 1 次 SetupSpan(而非 256 次)。
+        if (tid < BatchSize)
         {
-            isInSpan = span.fillLeft;
-            edge = span.yEdge | 1;
-        }
-        else if (px >= afterLeft && px < innerEnd)
-        {
-            isInSpan = !(wireframe && span.yEdge == 0);
-            edge = span.yEdge;
-        }
-        else if (px >= afterInner && px < rightEnd)
-        {
-            isInSpan = span.fillRight;
-            edge = span.yEdge | 2;
-        }
-
-        Interpolator across = MakeInterpolator(span.xstart, span.xend + 1, span.wl, span.wr, UsesWBuffer(), false);
-        SetX(across, px);
-        int z = isDot ? VertexDepth(polygon, 0) : InterpolateZ(across, span.zl, span.zr);
-
-        if (isShadowMask)
-        {
-            uint maskAlpha = wireframe ? 31 : polygonAlpha;
-            if (isInSpan && maskAlpha > alphaReference)
+            uint polygon = batchBase + tid;
+            if (polygon < polygonCount)
             {
-                bool passes = DepthTest(attributes, layers.depth[0], z)
-                    || ((layers.attributes[0] & EdgeFlags) != 0 && DepthTest(attributes, layers.depth[1], z));
-                if (passes)
+                uint bounds = frame[polygonsStart + polygon * PolygonWords + 4];
+                int ytop = int(bounds & 0xFFFF);
+                int ybottom = int(bounds >> 16);
+                if (y >= ytop && (y < ybottom || (y == ytop && ybottom == ytop)))
                 {
-                    isStenciled = true;
+                    uint attributes = frame[polygonsStart + polygon * PolygonWords + 0];
+                    uint flags = frame[polygonsStart + polygon * PolygonWords + 3];
+                    uint polygonAlpha = (attributes >> 16) & 0x1F;
+                    Span s = SetupSpan(polygon, y, polygonAlpha);
+                    int rightEnd = min(s.xend + 1, windowEnd);
+                    if (s.xstart <= wgPxMax && rightEnd > wgPxMin)
+                    {
+                        CachedSpan cs;
+                        cs.polygon = polygon;
+                        cs.attributes = attributes;
+                        cs.flags = flags;
+                        cs.xstart = s.xstart;
+                        cs.xend = s.xend;
+                        cs.wl = s.wl;
+                        cs.wr = s.wr;
+                        cs.zl = s.zl;
+                        cs.zr = s.zr;
+                        cs.colorL0 = s.colorL[0];
+                        cs.colorL1 = s.colorL[1];
+                        cs.colorL2 = s.colorL[2];
+                        cs.colorR0 = s.colorR[0];
+                        cs.colorR1 = s.colorR[1];
+                        cs.colorR2 = s.colorR[2];
+                        cs.texCoordL0 = s.texCoordL[0];
+                        cs.texCoordL1 = s.texCoordL[1];
+                        cs.texCoordR0 = s.texCoordR[0];
+                        cs.texCoordR1 = s.texCoordR[1];
+                        cs.leftLength = s.leftLength;
+                        cs.rightLength = s.rightLength;
+                        cs.leftCoverage = s.leftCoverage;
+                        cs.rightCoverage = s.rightCoverage;
+                        cs.edgeFillFlags = (s.fillLeft ? 1u : 0u) | (s.fillRight ? 2u : 0u) | (s.yEdge << 2);
+                        batchSpans[tid] = cs;
+                        InterlockedOr(batchActiveMask[tid >> 5], 1u << (tid & 31u));
+                    }
                 }
             }
-
-            if (isAntiAliased)
-            {
-                GroupMemoryBarrierWithGroupSync();
-                GroupMemoryBarrierWithGroupSync();
-            }
-
-            continue;
         }
+        GroupMemoryBarrierWithGroupSync();
 
-        uint layer = 0;
-        bool draws = isInSpan;
-        if (draws && isShadow && isStenciled)
+        // Stage B:256 像素线程按严格递增顺序消费命中的多边形(保证画家/半透明/阴影顺序 100% 一致)。
+        for (uint maskWord = 0u; maskWord < 2u; maskWord++)
         {
-            isStenciled = false;
-            draws = false;
-        }
-
-        if (draws && !DepthTest(attributes, layers.depth[0], z))
-        {
-            draws = (layers.attributes[0] & EdgeFlags) != 0 && DepthTest(attributes, layers.depth[1], z);
-            layer = 1;
-        }
-
-        uint color = 0;
-        uint alpha = 0;
-        if (draws)
-        {
-            uint3 vertexColor;
-            int s;
-            int t;
-            if (isDot)
+            uint m = batchActiveMask[maskWord];
+            while (m != 0u)
             {
-                vertexColor = uint3(VertexColor(polygon, 0, 0), VertexColor(polygon, 0, 1), VertexColor(polygon, 0, 2)) >> 3;
-                s = VertexTexCoord(polygon, 0, 0);
-                t = VertexTexCoord(polygon, 0, 1);
-            }
-            else
-            {
-                vertexColor = uint3(
-                    uint(Interpolate(across, span.colorL[0], span.colorR[0])) >> 3,
-                    uint(Interpolate(across, span.colorL[1], span.colorR[1])) >> 3,
-                    uint(Interpolate(across, span.colorL[2], span.colorR[2])) >> 3);
-                s = SignExtend(uint(Interpolate(across, span.texCoordL[0], span.texCoordR[0])), 16);
-                t = SignExtend(uint(Interpolate(across, span.texCoordL[1], span.texCoordR[1])), 16);
-            }
+                uint bit = firstbitlow(m);
+                m &= m - 1u;
+                uint slot = (maskWord << 5) | bit;
+                CachedSpan cs = batchSpans[slot];
 
-            color = PolygonPixel(polygon, vertexColor, s, t);
-            alpha = color >> 24;
-            draws = alpha > alphaReference;
-        }
+                uint polygon = cs.polygon;
+                uint attributes = cs.attributes;
+                uint flags = cs.flags;
+                bool isDot = (flags & DotFlag) != 0;
+                bool isShadowMask = (flags & ShadowMaskFlag) != 0;
+                bool isShadow = (flags & ShadowFlag) != 0;
+                uint polygonAlpha = (attributes >> 16) & 0x1F;
+                bool wireframe = polygonAlpha == 0;
+                uint polygonAttributes = attributes & 0x3F008000;
 
-        bool drawsOpaqueEdge = draws && alpha == 31 && (edge & 3) != 0;
-        uint coverage = 0;
-        if (isAntiAliased)
-        {
-            if (scale == 1)
-            {
-                drawsOpaque[x] = drawsOpaqueEdge ? 1u : 0u;
-                GroupMemoryBarrierWithGroupSync();
-                uint edgeCoverage = (edge & 1) != 0 ? span.leftCoverage : span.rightCoverage;
-                if (drawsOpaqueEdge && (edgeCoverage & XMajorCoverage) != 0)
+                int start = cs.xstart;
+                int leftEnd = min(min(cs.xstart + cs.leftLength, cs.xend + 1), windowEnd);
+                int afterLeft = max(start, leftEnd);
+                int innerEnd = min(min(cs.xend - cs.rightLength + 1, cs.xend + 1), windowEnd);
+                int afterInner = max(afterLeft, innerEnd);
+                int rightEnd = min(cs.xend + 1, windowEnd);
+
+                uint yEdge = cs.edgeFillFlags >> 2;
+                uint edge = 0;
+                bool isInSpan = false;
+                if (activePixel)
                 {
-                    uint first = uint(((edge & 1) != 0 ? max(start, origin3D) : afterInner) - origin3D);
-                    uint drawnBefore = 0;
-                    for (uint before = first; before < x; before++)
+                    if (px >= start && px < leftEnd)
                     {
-                        drawnBefore += drawsOpaque[before];
+                        isInSpan = (cs.edgeFillFlags & 1u) != 0;
+                        edge = yEdge | 1;
+                    }
+                    else if (px >= afterLeft && px < innerEnd)
+                    {
+                        isInSpan = !(wireframe && yEdge == 0);
+                        edge = yEdge;
+                    }
+                    else if (px >= afterInner && px < rightEnd)
+                    {
+                        isInSpan = (cs.edgeFillFlags & 2u) != 0;
+                        edge = yEdge | 2;
+                    }
+                }
+
+                // 非 scale==1 AA 路径:不在多边形跨度内的像素直接跳过,省去全部插值、除法与纹理开销。
+                if (!isInSpan && !needsAaSync)
+                {
+                    continue;
+                }
+
+                Interpolator across;
+                int z = 0;
+                if (isInSpan)
+                {
+                    across = MakeInterpolator(cs.xstart, cs.xend + 1, cs.wl, cs.wr, wbuffer, false);
+                    SetX(across, px);
+                    z = isDot ? VertexDepth(polygon, 0) : InterpolateZ(across, cs.zl, cs.zr);
+                }
+
+                if (isShadowMask)
+                {
+                    uint maskAlpha = wireframe ? 31 : polygonAlpha;
+                    if (isInSpan && maskAlpha > alphaReference)
+                    {
+                        bool passes = DepthTest(attributes, layers.depth[0], z)
+                            || ((layers.attributes[0] & EdgeFlags) != 0 && DepthTest(attributes, layers.depth[1], z));
+                        if (passes)
+                        {
+                            isStenciled = true;
+                        }
                     }
 
-                    uint startCoverage = (edgeCoverage >> 12) & 0x3FF;
-                    uint xcov = (startCoverage == 0x3FF ? 0 : startCoverage) + drawnBefore * (edgeCoverage & 0x3FF);
-                    coverage = (edge & 1) != 0 ? min(xcov >> 5, 31u) : uint(max(0x1F - int(xcov >> 5), 0));
+                    if (needsAaSync)
+                    {
+                        GroupMemoryBarrierWithGroupSync();
+                        GroupMemoryBarrierWithGroupSync();
+                    }
+
+                    continue;
                 }
-                else if (drawsOpaqueEdge)
+
+                uint layer = 0;
+                bool draws = isInSpan;
+                if (draws && isShadow && isStenciled)
                 {
-                    coverage = edgeCoverage;
+                    isStenciled = false;
+                    draws = false;
                 }
 
-                GroupMemoryBarrierWithGroupSync();
-            }
-            else
-            {
-                // IR:每个 3D 采样点远小于原版像素,原版基于 X 主边的 O(W^2) 前缀和已经没有意义,
-                // 直接当作整像素覆盖,避免 4x 下约 64 倍的光栅化开销。
-                coverage = drawsOpaqueEdge ? 0x1Fu : 0u;
+                if (draws && !DepthTest(attributes, layers.depth[0], z))
+                {
+                    draws = (layers.attributes[0] & EdgeFlags) != 0 && DepthTest(attributes, layers.depth[1], z);
+                    layer = 1;
+                }
+
+                uint color = 0;
+                uint alpha = 0;
+                if (draws)
+                {
+                    uint3 vertexColor;
+                    int s;
+                    int t;
+                    if (isDot)
+                    {
+                        vertexColor = uint3(VertexColor(polygon, 0, 0), VertexColor(polygon, 0, 1), VertexColor(polygon, 0, 2)) >> 3;
+                        s = VertexTexCoord(polygon, 0, 0);
+                        t = VertexTexCoord(polygon, 0, 1);
+                    }
+                    else
+                    {
+                        vertexColor = uint3(
+                            uint(Interpolate(across, cs.colorL0, cs.colorR0)) >> 3,
+                            uint(Interpolate(across, cs.colorL1, cs.colorR1)) >> 3,
+                            uint(Interpolate(across, cs.colorL2, cs.colorR2)) >> 3);
+                        s = SignExtend(uint(Interpolate(across, cs.texCoordL0, cs.texCoordR0)), 16);
+                        t = SignExtend(uint(Interpolate(across, cs.texCoordL1, cs.texCoordR1)), 16);
+                    }
+
+                    color = PolygonPixel(polygon, vertexColor, s, t);
+                    alpha = color >> 24;
+                    draws = alpha > alphaReference;
+                }
+
+                bool drawsOpaqueEdge = draws && alpha == 31 && (edge & 3) != 0;
+                uint coverage = 0;
+                if (isAntiAliased)
+                {
+                    if (scale == 1)
+                    {
+                        drawsOpaque[x] = drawsOpaqueEdge ? 1u : 0u;
+                        GroupMemoryBarrierWithGroupSync();
+                        uint edgeCoverage = (edge & 1) != 0 ? cs.leftCoverage : cs.rightCoverage;
+                        if (drawsOpaqueEdge && (edgeCoverage & XMajorCoverage) != 0)
+                        {
+                            uint first = uint(((edge & 1) != 0 ? max(start, origin3D) : afterInner) - origin3D);
+                            uint drawnBefore = 0;
+                            for (uint before = first; before < x; before++)
+                            {
+                                drawnBefore += drawsOpaque[before];
+                            }
+
+                            uint startCoverage = (edgeCoverage >> 12) & 0x3FF;
+                            uint xcov = (startCoverage == 0x3FF ? 0 : startCoverage) + drawnBefore * (edgeCoverage & 0x3FF);
+                            coverage = (edge & 1) != 0 ? min(xcov >> 5, 31u) : uint(max(0x1F - int(xcov >> 5), 0));
+                        }
+                        else if (drawsOpaqueEdge)
+                        {
+                            coverage = edgeCoverage;
+                        }
+
+                        GroupMemoryBarrierWithGroupSync();
+                    }
+                    else
+                    {
+                        // IR:每个 3D 采样点远小于原版像素,原版基于 X 主边的 O(W^2) 前缀和已经没有意义,
+                        // 直接当作整像素覆盖,避免 4x 下约 64 倍的光栅化开销。
+                        coverage = drawsOpaqueEdge ? 0x1Fu : 0u;
+                    }
+                }
+
+                if (!draws)
+                {
+                    continue;
+                }
+
+                if (alpha == 31)
+                {
+                    uint written = polygonAttributes | edge;
+                    if (isAntiAliased && (edge & 3) != 0)
+                    {
+                        written |= coverage << CoverageShift;
+                    }
+                    else if (isAntiAliased && edge != 0)
+                    {
+                        written |= 0x1Fu << CoverageShift;
+                    }
+
+                    if (isAntiAliased && edge != 0 && layer == 0)
+                    {
+                        layers.color[1] = layers.color[0];
+                        layers.depth[1] = layers.depth[0];
+                        layers.attributes[1] = layers.attributes[0];
+                    }
+
+                    layers.depth[layer] = uint(z);
+                    layers.color[layer] = color;
+                    layers.attributes[layer] = written;
+                }
+                else
+                {
+                    bool updatesDepth = (attributes & UpdateTranslucentDepth) != 0;
+                    uint destination = layers.attributes[layer];
+                    PlotTranslucent(layers, layer, color, z, updatesDepth, polygonAttributes, isShadow);
+                    if ((destination & EdgeFlags) != 0 && layer == 0)
+                    {
+                        PlotTranslucent(layers, 1, color, z, updatesDepth, polygonAttributes, isShadow);
+                    }
+                }
             }
         }
 
-        if (!draws)
-        {
-            continue;
-        }
-
-        if (alpha == 31)
-        {
-            uint written = polygonAttributes | edge;
-            if (isAntiAliased && (edge & 3) != 0)
-            {
-                written |= coverage << CoverageShift;
-            }
-            else if (isAntiAliased && edge != 0)
-            {
-                written |= 0x1Fu << CoverageShift;
-            }
-
-            if (isAntiAliased && edge != 0 && layer == 0)
-            {
-                layers.color[1] = layers.color[0];
-                layers.depth[1] = layers.depth[0];
-                layers.attributes[1] = layers.attributes[0];
-            }
-
-            layers.depth[layer] = uint(z);
-            layers.color[layer] = color;
-            layers.attributes[layer] = written;
-        }
-        else
-        {
-            bool updatesDepth = (attributes & UpdateTranslucentDepth) != 0;
-            uint destination = layers.attributes[layer];
-            PlotTranslucent(layers, layer, color, z, updatesDepth, polygonAttributes, isShadow);
-            if ((destination & EdgeFlags) != 0 && layer == 0)
-            {
-                PlotTranslucent(layers, 1, color, z, updatesDepth, polygonAttributes, isShadow);
-            }
-        }
+        // 必须等全组 256 线程全部读完本批 batchActiveMask / batchSpans,下一轮 tid<2 才能清零重写,
+        // 否则空闲 warp 抢先进入下一轮清零 batchActiveMask,导致慢 warp 漏画多边形(出现 32px 水平黑块)。
+        GroupMemoryBarrierWithGroupSync();
     }
 
-    uint pixel = parameters.window * WindowSize3D() + uint(y) * Width3D() + x;
-    for (uint layer = 0; layer < 2; layer++)
+    if (activePixel)
     {
-        rendering[ColorLayers() + layer * BufferSize3D() + pixel] = layers.color[layer];
-        rendering[DepthLayers() + layer * BufferSize3D() + pixel] = layers.depth[layer];
-        rendering[AttributeLayers() + layer * BufferSize3D() + pixel] = layers.attributes[layer];
+        uint pixel = parameters.window * WindowSize3D() + uint(y) * Width3D() + x;
+        for (uint layer = 0; layer < 2; layer++)
+        {
+            rendering[ColorLayers() + layer * BufferSize3D() + pixel] = layers.color[layer];
+            rendering[DepthLayers() + layer * BufferSize3D() + pixel] = layers.depth[layer];
+            rendering[AttributeLayers() + layer * BufferSize3D() + pixel] = layers.attributes[layer];
+        }
     }
 }
 
