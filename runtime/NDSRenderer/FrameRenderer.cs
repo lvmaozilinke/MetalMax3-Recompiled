@@ -16,7 +16,7 @@ public sealed record Screenshot(int Width, int Height, byte[] Pixels);
 /// of them. Please note that <see cref="Submit"/> has to be called from <see cref="Video.FrameFinished"/>, and
 /// everything else from one thread of your choice.
 /// </summary>
-public sealed unsafe class FrameRenderer : IDisposable
+public sealed unsafe partial class FrameRenderer : IDisposable
 {
     public const int Width = 256;
     public const int Height = 2 * Video.VisibleLines;
@@ -127,15 +127,20 @@ public sealed unsafe class FrameRenderer : IDisposable
     /// <summary>alpha 步进门限:60/120Hz 显示器需要在这两个游戏帧之间呈现新的插值帧。</summary>
     private const float AlphaStep = 0.015f;
 
-    private readonly FrameInterpolator _interpolator = new();
-    private bool _interpolationActive;
+    /// <summary>实帧的主多边形数(混合帧合理性检查用)。</summary>
+    private int _mainPolygonCount;
+
+    /// <summary>实帧的边距多边形数。</summary>
+    private int _marginPolygonCount;
+
+    /// <summary>上一帧实际渲染用的混合系数(-1 = 本帧未混合 / 真帧)。供调试与性能面板读取。</summary>
+    public float LastInterpolatedAlpha => _lastRenderedAlpha;
+
     private float _lastRenderedAlpha = -1f;
     /// <summary>3D 多边形区(主 + 边距,连续)在 <see cref="_frame"/> 中的字节偏移。</summary>
     private int _polygonsOffset;
     /// <summary>3D 多边形区(主 + 边距,连续)的字节长度。</summary>
     private int _polygonBytes;
-    private int _mainPolygonCount;
-    private int _marginPolygonCount;
     private ScreenSizing _submittedSizing;
     private ViewMargins _submittedMargins;
     private float _submittedScroll;
@@ -190,12 +195,15 @@ public sealed unsafe class FrameRenderer : IDisposable
         CreateBuffers(SmallestFrameSize);
         CreateHdTextureBuffer(HdTextureHeaderWords * sizeof(uint));
         BindStorageBuffer(3, _hdTexturesBuffer);
+        // 方案 A:读取 MM3_GX_VERIFY 等调试开关,并同步“是否需要录制 GX 命令流”。
+        EnsureGxConfiguration();
+        ApplyGxRecordingSetting();
     }
 
     /// <summary>
     /// 路线 1 Phase 3:3D 帧间插值总开关。默认 <c>false</c>,此时 <see cref="Submit"/> / <see cref="Present"/> /
     /// <see cref="Render"/> 完全走原版路径,没有任何额外开销(逐帧只多一次静态 bool 判断)。
-    /// 开启后由 <see cref="FrameInterpolator"/> 在相邻两个 3D 场景之间做线性插值,让 30fps 的大世界场景
+    /// 开启后由方案 A(GX 命令流矩阵插值,<see cref="GxInterpolator"/> + <see cref="GxReplayer"/>) 在相邻两个 3D 场景之间做矩阵混合,让 30/60fps 的大世界场景
     /// 在 60/120Hz 显示器上仍然平滑。宿主通过环境变量 <c>MM3_INTERP=1</c> 设置。
     /// </summary>
     public static bool InterpolationEnabled { get; set; } = false;
@@ -205,6 +213,18 @@ public sealed unsafe class FrameRenderer : IDisposable
     /// 改动会重建 3D 常驻缓冲(1x 约 3.9 MiB,2x 约 15.8 MiB,4x 约 63 MiB,6x 约 141 MiB),因此只在启动时设置一次。
     /// </summary>
     public int Scale3D { get; private set; } = 1;
+
+    /// <summary>
+    /// 实验性高刷新模式:当前交换链实际使用的呈现模式名(例如 <c>MailboxKhr</c> / <c>ImmediateKhr</c> / <c>FifoKhr</c>)。
+    /// 没有窗口时返回 <c>"None"</c>。
+    /// </summary>
+    public string ActivePresentMode => _swapchain?.ActivePresentMode.ToString() ?? "None";
+
+    /// <summary>
+    /// 当前呈现模式是否被垂直同步锁定(无窗口或 Fifo)。
+    /// 宿主据此决定是否需要自己的高刷新软限帧(避免 vsync + 软限帧叠加导致掉帧)。
+    /// </summary>
+    public bool PresentIsVsyncLocked => _swapchain is null || _swapchain.IsVsyncLocked;
 
     /// <summary>设置 3D 内部渲染倍率。支持 1 / 2 / 3 / 4(更高值钳到 4)。</summary>
     public void SetScale3D(int scale)
@@ -228,6 +248,29 @@ public sealed unsafe class FrameRenderer : IDisposable
         Scale3D = scale;
         _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
         BindStorageBuffer(2, _renderingBuffer);
+    }
+
+    /// <summary>
+    /// 实验性 120FPS 高刷新呈现模式开关,支持运行中实时切换,默认关闭(关闭 = 100% 原版 FifoKhr 60Hz 基线)。
+    /// <para>
+    /// 开启时同步打开 <see cref="InterpolationEnabled"/> 让 30fps 的 3D 场景在两次游戏帧之间产生插值帧,
+    /// 并请求交换链改用 Mailbox/Immediate 呈现模式(不锁 60Hz);关闭时恢复 FifoKhr 并清掉插值 alpha,
+    /// 迫使下一帧重新按原版路径输出。
+    /// </para>
+    /// </summary>
+    public void SetHighRefreshMode(bool enabled)
+    {
+        InterpolationEnabled = enabled;
+        ApplyGxRecordingSetting();
+        if (_swapchain is not null)
+        {
+            _swapchain.SetHighRefreshMode(enabled);
+        }
+
+        if (!enabled)
+        {
+            _lastRenderedAlpha = -1f;
+        }
     }
 
     /// <summary>
@@ -306,25 +349,13 @@ public sealed unsafe class FrameRenderer : IDisposable
             // 路线 1 Phase 3:记下 3D 多边形区(主 + 边距,两者在 _frame 里连续)的位置,
             // 帧间插值只需要就地重写这一段并单独上传。关闭插值时只有几行赋值,不影响基线。
             _polygonsOffset = polygonsOffset;
+            _polygonBytes = (polygons.Count + marginPolygons.Count) * PolygonWords * sizeof(uint);
             _mainPolygonCount = polygons.Count;
             _marginPolygonCount = marginPolygons.Count;
-            _polygonBytes = (polygons.Count + marginPolygons.Count) * PolygonWords * sizeof(uint);
 
-            if (InterpolationEnabled)
-            {
-                if (!_interpolationActive)
-                {
-                    _interpolationActive = true;
-                    _interpolator.Reset();
-                    _lastRenderedAlpha = -1f;
-                }
-
-                _interpolator.OnSubmit(rendering, Stopwatch.GetTimestamp(), Scale3D);
-            }
-            else
-            {
-                _interpolationActive = false;
-            }
+            // 方案 A:GX 命令流矩阵插值(FFCCEOT-Recomp 同款)。录制 / 快照 / 校验全部在这里挂进去,
+            // 关闭时只有两次静态 bool 判断,基线行为零变化。
+            OnGxSubmit(rendering);
         }
     }
 
@@ -718,13 +749,19 @@ public sealed unsafe class FrameRenderer : IDisposable
 
     private Rect2D RenderFrame(uint targetWidth, uint targetHeight)
     {
-        // 路线 1 Phase 3:先按当前时刻的 alpha 把插值后的多边形写回 _frame,
-        // 这样有新帧时 TryUpload 的整帧上传就已经包含插值结果;没有新帧时只需补传多边形段。
+        // 方案 A:先按当前时刻的混合系数重放 GX 命令流并把结果写回 _frame,
+        // 这样有新帧时 TryUpload 的整帧上传就已经包含混合结果;没有新帧时新路径已在 Prepare 里补传渲染头 + 多边形区。
         bool interpolated = PrepareInterpolatedFrame();
+        bool gxUploaded = _gxUploadedRegions;
+        _gxUploadedRegions = false;
         bool uploaded = TryUpload();
         if (interpolated && !uploaded)
         {
-            UploadPolygonRegions();
+            if (!gxUploaded)
+            {
+                UploadPolygonRegions();
+            }
+
             uploaded = true;
         }
 
@@ -745,13 +782,12 @@ public sealed unsafe class FrameRenderer : IDisposable
     }
 
     /// <summary>
-    /// 路线 1 Phase 3:按当前时刻的 alpha 重建插值多边形,并就地把结果写回 <see cref="_frame"/> 的
-    /// 3D 多边形段(主列表 + 边距列表,两者连续存放)。返回 <c>true</c> 表示内容确有更新,
-    /// 需要重新上传并重跑着色器。
+    /// 方案 A:按当前时刻的混合系数 α 重放混合后的 GX 命令流,并把结果写回 <see cref="_frame"/>
+    /// 的多边形区(主列表 + 边距列表动态排布)。返回 <c>true</c> 表示内容确有更新,需要重跑着色器。
     /// <para>
-    /// 触发条件:有新帧上传,或 <paramref name="alpha"/> 相对上次呈现变化 ≥ <see cref="AlphaStep"/>。
-    /// 插值结束后统一走 <see cref="SortPolygons"/>,因此 2x/4x/8x 下的 <see cref="FixBounds"/> 与
-    /// <see cref="HighResSortKey"/> 都会同步刷新每个多边形的 Top / Bottom,不会出现扫描线截断。
+    /// 触发条件:有新帧上传,或 α 相对上次呈现变化 ≥ <see cref="AlphaStep"/>。
+    /// 重放结束后统一走 <see cref="SortPolygons"/>,因此 2x/4x 下的 <see cref="FixBounds"/> 与
+    /// <see cref="HighResSortKey"/> 都会按混合后的顶点同步刷新每个多边形的 Top / Bottom。
     /// </para>
     /// </summary>
     private bool PrepareInterpolatedFrame()
@@ -764,63 +800,31 @@ public sealed unsafe class FrameRenderer : IDisposable
 
         lock (_submittedLock)
         {
-            if (!_interpolator.CanInterpolate || !_hasSubmittedFrame)
+            if (!_gxActive || !_hasSubmittedFrame)
             {
                 _lastRenderedAlpha = -1f;
                 return false;
             }
 
-            double duration = _interpolator.SceneDurationTicks;
+            double duration = _gxInterpolator.SceneDurationTicks;
             if (duration < 1.0)
             {
                 return false;
             }
 
-            float alpha = (float)Math.Clamp((Stopwatch.GetTimestamp() - _interpolator.CurrTimestamp) / duration, 0.0, 1.0);
-            if (!_hasNewFrame && Math.Abs(alpha - _lastRenderedAlpha) < AlphaStep)
+            // α = 距当前场景提交时刻过去的时间 / 场景间隔:0 表示上一帧,1 表示当前帧。
+            // 调试钩子:探针模式下直接用强制值,便于在同一时刻采集一组 α 的画面。
+            float alpha = float.IsNaN(GxDebugForcedAlpha)
+                ? (float)Math.Clamp((Stopwatch.GetTimestamp() - _gxInterpolator.CurrTimestamp) / duration, 0.0, 1.0)
+                : Math.Clamp(GxDebugForcedAlpha, 0.0f, 1.0f);
+            if (!_hasNewFrame && _gxDirty && Math.Abs(alpha - _gxLastWrittenAlpha) < AlphaStep)
             {
                 return false;
             }
 
-            int mainByteLength = _mainPolygonCount * PolygonWords * sizeof(uint);
-            int marginByteLength = _marginPolygonCount * PolygonWords * sizeof(uint);
-            if (mainByteLength <= 0 || _polygonsOffset + mainByteLength + marginByteLength > _frame.Length)
+            if (!PrepareGxInterpolatedFrame(alpha))
             {
                 return false;
-            }
-
-            lock (_interpolator.SyncRoot)
-            {
-                _interpolator.BuildInterpolated(alpha, out var vertices, out var polygons, out var marginVertices, out var marginPolygons);
-
-                // 插值后再排序:2x/4x 下 FixBounds 会按插值后的顶点重算包围盒,双向一致。
-                var sortedMain = SortPolygons(polygons, vertices, _interpolator.CurrSwapParameters);
-                if (sortedMain.Count != _mainPolygonCount)
-                {
-                    // W=0 的多边形被过滤掉的数量必须与提交时一致,否则缓冲区会留下旧数据。
-                    return false;
-                }
-
-                List<SortedPolygon> sortedMargin;
-                if (marginByteLength > 0)
-                {
-                    sortedMargin = SortPolygons(marginPolygons, marginVertices, _interpolator.CurrSwapParameters);
-                    if (sortedMargin.Count != _marginPolygonCount)
-                    {
-                        return false;
-                    }
-                }
-                else
-                {
-                    sortedMargin = [];
-                }
-
-                var span = _frame.AsSpan();
-                WritePolygons(sortedMain, vertices, MemoryMarshal.Cast<byte, uint>(span.Slice(_polygonsOffset, mainByteLength)));
-                if (marginByteLength > 0)
-                {
-                    WritePolygons(sortedMargin, marginVertices, MemoryMarshal.Cast<byte, uint>(span.Slice(_polygonsOffset + mainByteLength, marginByteLength)));
-                }
             }
 
             _lastRenderedAlpha = alpha;

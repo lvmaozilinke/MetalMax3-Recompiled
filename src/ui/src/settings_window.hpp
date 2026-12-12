@@ -37,6 +37,7 @@ private:
     void build_controls_tab(Rml::Element* content);
     void build_debug_tab(Rml::Element* content);
     void build_general_tab(Rml::Element* content);
+    void build_cheats_tab(Rml::Element* content);
 
     // 按键映射(内嵌,不再弹出独立 ControlsWindow)。
     void render_controls_page(Pane& pane, ControlsPage page);
@@ -60,6 +61,7 @@ private:
     std::optional<CaptureState> mCapture;
     Pane* mControlsPane = nullptr;
     Rml::Element* mDebugText = nullptr;
+    int32_t mCheatWanState = -1;
     Uint64 mLastTelemetryRefreshMs = 0;
 };
 

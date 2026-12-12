@@ -8,7 +8,11 @@
 #include <SDL3/SDL_gamepad.h>
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdio>
+#include <format>
 #include <string>
+#include <string_view>
 
 namespace ui {
 namespace {
@@ -23,12 +27,18 @@ const Rml::String kDocumentSource = R"RML(
 <body>
     <perf-hud id="perf-hud"></perf-hud>
     <menu-notif-wrap id="menu-notif-wrap"></menu-notif-wrap>
+    <chat-stack id="chat-stack"></chat-stack>
     <toast-stack id="toast-stack"></toast-stack>
 </body>
 </rml>
 )RML";
 
 constexpr auto kMenuNotificationDuration = std::chrono::milliseconds(3000);
+
+// 聊天小浮窗最多保留最近 3 条,再多就把最旧的一条顶掉。
+constexpr std::size_t kMaxChatBubbles = 3;
+constexpr auto kChatFallbackDuration = std::chrono::milliseconds(6000);
+constexpr auto kChatFadeMs = std::chrono::milliseconds(260);
 
 Rml::Element* create_toast(Rml::Element* parent, const Toast& toast) {
     auto* elem = append(parent, "toast");
@@ -51,6 +61,14 @@ Rml::Element* create_toast(Rml::Element* parent, const Toast& toast) {
         auto* progress = append(elem, "progress");
         progress->SetAttribute("value", 1.f);
     }
+    return elem;
+}
+
+// 聊天气泡:发送者与正文一律走 append_text,避免玩家昵称/消息里的 < > & 破坏 RML 结构。
+Rml::Element* create_chat_bubble(Rml::Element* parent, const Toast& toast) {
+    auto* elem = append(parent, "chat-bubble");
+    append_text(append(elem, "chat-sender"), toast.title);
+    append_text(append(elem, "chat-text"), toast.content);
     return elem;
 }
 
@@ -83,16 +101,67 @@ void remove_element(Rml::Element*& elem) noexcept {
     elem = nullptr;
 }
 
+// 定长 char[] 字段可能被宿主完全写满而不带 '\0',按容量做有界读取。
+Rml::String bounded_string(const char* src, std::size_t capacity) {
+    if (src == nullptr) {
+        return {};
+    }
+    std::size_t len = 0;
+    while (len < capacity && src[len] != '\0') {
+        ++len;
+    }
+    return Rml::String(src, len);
+}
+
+Rml::String wan_link_label(const char* link) {
+    const std::string_view value{link != nullptr ? link : ""};
+    if (value == "LAN_DIRECT") {
+        return i18n::pick("LAN直连", "LAN直連", "LAN Direct", "LAN直結");
+    }
+    if (value == "P2P_DIRECT") {
+        return i18n::pick("P2P直连", "P2P直連", "P2P Direct", "P2P直結");
+    }
+    if (value == "RELAY") {
+        return i18n::pick("中继RELAY", "中繼RELAY", "Relay", "リレー");
+    }
+    return i18n::pick("探测中", "探測中", "Probing", "検出中");
+}
+
+Rml::String wan_quality_label(int32_t rttMs) {
+    if (rttMs < 0) {
+        return i18n::pick("--", "--", "--", "--");
+    }
+    if (rttMs < 40) {
+        return i18n::pick("极佳", "極佳", "Excellent", "最高");
+    }
+    if (rttMs < 80) {
+        return i18n::pick("良好", "良好", "Good", "良好");
+    }
+    if (rttMs < 150) {
+        return i18n::pick("一般", "一般", "Fair", "普通");
+    }
+    return i18n::pick("较差", "較差", "Poor", "不良");
+}
+
 }  // namespace
 
 Overlay::Overlay() : Document(kDocumentSource, true, DocumentScope::Overlay) {
     mPerfHudElement = mDocument ? mDocument->GetElementById("perf-hud") : nullptr;
+    mChatStackElement = mDocument ? mDocument->GetElementById("chat-stack") : nullptr;
     listen(mDocument, Rml::EventId::Transitionend, [this](Rml::Event& event) {
         auto* target = event.GetTargetElement();
         if (!target || target->HasAttribute("open")) return;
         if (target == mMenuNotificationElement) {
             remove_element(mMenuNotificationElement);
             mMenuNotificationShownAt.reset();
+            return;
+        }
+        const auto chatIt = std::find_if(
+            mDisplayedChats.begin(), mDisplayedChats.end(),
+            [target](const auto& d) { return d.element == target; });
+        if (chatIt != mDisplayedChats.end()) {
+            remove_element(chatIt->element);
+            mDisplayedChats.erase(chatIt);
             return;
         }
         const auto it = std::find_if(mDisplayedToasts.begin(), mDisplayedToasts.end(),
@@ -109,32 +178,56 @@ void Overlay::update() {
     check_menu_notification();
     update_menu_notification();
     update_toasts();
+    update_chats();
     update_perf_hud();
     Document::update();
 }
 
 void Overlay::update_perf_hud() {
     if (!mPerfHudElement) return;
-    const bool show = app().settings.show_perf_overlay && app().telemetry.game_running;
+
+    const int32_t flags = app().settings.overlay_flags & 0x0F;
+    // 叠加层总开关关掉、游戏没在跑、或 4 个显示项全部取消勾选时,连空框都不留。
+    const bool show =
+        app().settings.show_perf_overlay && app().telemetry.game_running && flags != 0;
     mPerfHudElement->SetClass("visible", show);
     if (!show) return;
+
     const auto& t = app().telemetry;
-    char buf[320];
-    std::snprintf(buf, sizeof(buf),
-                  "Win: %dx%d | 3D: %dx (%dx%d)<br/>"
-                  "FPS: %.1f | Frame: %.1fms (Max %.1fms)<br/>"
-                  "GPU: %.1fms | Mem: %dMB",
-                  t.win_width,
-                  t.win_height,
-                  t.scale_3d,
-                  t.render_width_3d,
-                  t.render_height_3d,
-                  t.fps,
-                  t.frame_ms,
-                  t.max_frame_ms,
-                  t.submit_ms,
-                  t.mem_mb);
-    mPerfHudElement->SetInnerRML(buf);
+    std::string hud;
+
+    if ((flags & 0x01) != 0) {
+        hud += std::format("Win: {}x{} | 3D: {}x ({}x{})",
+                           t.win_width, t.win_height,
+                           t.scale_3d, t.render_width_3d, t.render_height_3d);
+    }
+    if ((flags & 0x02) != 0) {
+        if (!hud.empty()) hud += "<br/>";
+        hud += std::format("FPS: {:.1f} | Frame: {:.1f}ms (Max {:.1f}ms)",
+                           t.fps, t.frame_ms, t.max_frame_ms);
+    }
+    if ((flags & 0x04) != 0) {
+        if (!hud.empty()) hud += "<br/>";
+        hud += std::format("GPU: {:.1f}ms | Mem: {}MB", t.submit_ms, t.mem_mb);
+    }
+    if ((flags & 0x08) != 0 && t.wan_active != 0) {
+        const Rml::String link =
+            wan_link_label(bounded_string(t.wan_link, sizeof(t.wan_link)).c_str());
+        const std::string delay =
+            t.wan_rtt_ms >= 0 ? std::format("{}ms", t.wan_rtt_ms) : std::string("--ms");
+        if (!hud.empty()) hud += "<br/>";
+        hud += std::format("{}: {} | {} | {}{}", i18n::pick("联机", "連線", "Online", "通信"),
+                           link, delay,
+                           i18n::pick("质量 ", "品質 ", "Quality ", "品質 "),
+                           wan_quality_label(t.wan_rtt_ms));
+    }
+
+    if (hud.empty()) {
+        // 例如只勾选了联机行但当前未联机:宁可不显示,也不留一个空框遮挡画面。
+        mPerfHudElement->SetClass("visible", false);
+        return;
+    }
+    mPerfHudElement->SetInnerRML(hud);
 }
 
 void Overlay::check_toasts() {
@@ -144,6 +237,11 @@ void Overlay::check_toasts() {
     while (!queue.empty()) {
         Toast toast = std::move(queue.front());
         queue.pop_front();
+        // 联机聊天走独立的小浮窗,不参与系统 Toast 的互相顶替。
+        if (toast.type == "chat") {
+            handle_chat_toast(toast);
+            continue;
+        }
         if (mMenuNotificationElement) {
             remove_element(mMenuNotificationElement);
             mMenuNotificationShownAt.reset();
@@ -158,6 +256,45 @@ void Overlay::check_toasts() {
         Rml::Element* prog = elem->QuerySelector("progress");
         elem->SetAttribute("open", true);
         mDisplayedToasts.push_back({elem, prog, clock::now(), toast.duration, false, {}});
+    }
+}
+
+void Overlay::handle_chat_toast(const Toast& toast) {
+    Rml::Element* stack = mChatStackElement;
+    if (stack == nullptr) stack = mDocument;
+    if (stack == nullptr) return;
+
+    // 超过上限时先移除最旧的一条(连同它的淡出计时一起丢掉)。
+    while (mDisplayedChats.size() >= kMaxChatBubbles) {
+        remove_element(mDisplayedChats.front().element);
+        mDisplayedChats.erase(mDisplayedChats.begin());
+    }
+
+    auto* elem = create_chat_bubble(stack, toast);
+    elem->SetAttribute("open", true);
+    const auto duration = toast.duration.count() > 0 ? toast.duration : kChatFallbackDuration;
+    mDisplayedChats.push_back({elem, clock::now(), duration, false, {}});
+}
+
+void Overlay::update_chats() {
+    const auto now = clock::now();
+    for (auto it = mDisplayedChats.begin(); it != mDisplayedChats.end();) {
+        auto& chat = *it;
+        if (!chat.hiding && now - chat.shownAt >= chat.duration) {
+            if (chat.element != nullptr) chat.element->RemoveAttribute("open");
+            chat.hiding = true;
+            chat.hideStartedAt = now;
+            if (!host::animations_enabled()) {
+                remove_element(chat.element);
+                it = mDisplayedChats.erase(it);
+                continue;
+            }
+        } else if (chat.hiding && now - chat.hideStartedAt >= kChatFadeMs) {
+            remove_element(chat.element);
+            it = mDisplayedChats.erase(it);
+            continue;
+        }
+        ++it;
     }
 }
 

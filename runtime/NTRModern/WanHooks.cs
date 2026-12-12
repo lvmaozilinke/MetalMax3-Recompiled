@@ -10,6 +10,12 @@ namespace NTRModern;
 /// </summary>
 public static class WanHooks
 {
+    /// <summary>
+    /// 单人模式金手指位掩码。只有对应位被置位时,重编译的 ARM9 代码才会走
+    /// 「金手指补丁」分支;联机模式下宿主保持 0,保证补丁零生效。
+    /// </summary>
+    public static ulong ActiveCheatFlags;
+
     /// <summary>4MB 主存(NDS Main RAM)托管数组,供宿主固定(pin)后交给 dswan。</summary>
     public static byte[] MainRam => MainMemory.Data;
 

@@ -25,15 +25,28 @@ private:
         clock::time_point hideStartedAt{};
     };
 
+    // 联机聊天小浮窗:与系统 Toast 完全独立,最多同时保留 kMaxChatBubbles 条。
+    struct DisplayedChat {
+        Rml::Element* element = nullptr;
+        clock::time_point shownAt{};
+        clock::duration duration{};
+        bool hiding = false;
+        clock::time_point hideStartedAt{};
+    };
+
     void check_toasts();
     void check_menu_notification();
     void update_menu_notification();
     void update_toasts();
+    void handle_chat_toast(const Toast& toast);
+    void update_chats();
     void update_perf_hud();
 
     std::vector<DisplayedToast> mDisplayedToasts;
+    std::vector<DisplayedChat> mDisplayedChats;
     Rml::Element* mMenuNotificationElement = nullptr;
     Rml::Element* mPerfHudElement = nullptr;
+    Rml::Element* mChatStackElement = nullptr;
     std::optional<clock::time_point> mMenuNotificationShownAt;
     std::optional<clock::time_point> mMenuNotificationHideAt;
 };
