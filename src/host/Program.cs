@@ -94,6 +94,7 @@ internal static unsafe class Program
     private static bool _prevF3Key;
     private static bool _prevF4Key;
     private static bool _windowFocused = true;
+    private static bool _prevFfKey;
     private static bool _fastForwarding;
 
     private static readonly ConcurrentQueue<(Mm3Action Action, int Arg, string? Path)> s_actionQueue = new();
@@ -2120,6 +2121,7 @@ internal static unsafe class Program
         if (!_emulationStarted || menuOpen)
         {
             _fastForwarding = false;
+            _prevFfKey = false;
             Video.SetSpeedMultiplier(1.0f);
             Keypad.Pressed = Buttons.None;
             return;
@@ -2206,7 +2208,11 @@ internal static unsafe class Program
             }
         }
 
-        _fastForwarding = ffActive;
+        if (ffActive && !_prevFfKey)
+        {
+            _fastForwarding = !_fastForwarding;
+        }
+        _prevFfKey = ffActive;
         Video.SetSpeedMultiplier(_fastForwarding ? _settings.GetFastForwardMultiplier() : 1.0f);
         Keypad.Pressed = state;
     }
