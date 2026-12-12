@@ -109,6 +109,47 @@ internal static partial class GeometryEngine
         _useShininessTable = false;
     }
 
+    /// <summary>
+    /// 把本文件中持有的灯光、顶点颜色、纹理坐标与位置状态拷贝进帧首快照(供 GX 命令流录制使用)。
+    /// </summary>
+    private static void CapturePolygonStartState(GxStartState state)
+    {
+        Array.Copy(Diffuse, state.Diffuse, Diffuse.Length);
+        Array.Copy(Ambient, state.Ambient, Ambient.Length);
+        Array.Copy(Specular, state.Specular, Specular.Length);
+        Array.Copy(Emission, state.Emission, Emission.Length);
+        for (int light = 0; light < 4; light++)
+        {
+            for (int channel = 0; channel < 3; channel++)
+            {
+                state.LightDirection[(light * 3) + channel] = LightDirection[light, channel];
+                state.LightColor[(light * 3) + channel] = LightColor[light, channel];
+            }
+        }
+
+        Array.Copy(SpecRecip, state.SpecRecip, SpecRecip.Length);
+        state.UseShininessTable = _useShininessTable;
+        if (_color is { } color)
+        {
+            (state.HasColor, state.ColorR, state.ColorG, state.ColorB) = (true, color.Red, color.Green, color.Blue);
+        }
+
+        if (_rawTexCoord is { } rawTexCoord)
+        {
+            (state.HasRawTexCoord, state.RawTexS, state.RawTexT) = (true, rawTexCoord.S, rawTexCoord.T);
+        }
+
+        if (_texCoord is { } texCoord)
+        {
+            (state.HasTexCoord, state.TexS, state.TexT) = (true, texCoord.S, texCoord.T);
+        }
+
+        if (_position is { } position)
+        {
+            (state.HasPosition, state.PosX, state.PosY, state.PosZ) = (true, position.X, position.Y, position.Z);
+        }
+    }
+
     private static void SetColor(int parameter) => SetColorChannels(parameter & 0x1F, (parameter >> 5) & 0x1F, (parameter >> 10) & 0x1F);
 
     private static void SetColorChannels(int r, int g, int b)
@@ -812,6 +853,18 @@ internal static partial class GeometryEngine
         (RenderingMarginVertices, RenderingMarginPolygons) = (MarginVertices.ToArray(), MarginPolygons.ToArray());
         // F9 性能录制:记录本次 Swap 的几何量(仅字段写入,零分配)。
         GeometryDebug.RecordSwap(RenderingPolygons.Count, RenderingVertices.Count, RenderingMarginPolygons.Count);
+        // 方案 A 第 1 部分:把本帧录制的 GX 命令流与帧首状态打包成快照,透传给 VideoFrame.RenderingInput。
+        if (GxRecordingEnabled && _gxRecordStartState is { } startState && _gxRecordEntries.Count > 0)
+        {
+            RenderingGxScene = new GxSceneSnapshot(startState, _gxRecordEntries.ToArray(), _gxRecordEntries.Count, _listSwapParameters, GeometryDebug.HideFarBackground);
+        }
+        else
+        {
+            RenderingGxScene = null;
+        }
+
+        _gxRecordEntries.Clear();
+        _gxRecordStartState = null;
         VertexRAM.Clear();
         PolygonRAM.Clear();
         MarginVertices.Clear();

@@ -16,7 +16,10 @@
 #include <SDL3/SDL_timer.h>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <format>
+#include <functional>
+#include <iterator>
 
 namespace ui {
 namespace {
@@ -24,6 +27,7 @@ namespace {
 // 「按键设置」/「调试」页签在设置窗口内的页签序号(0 起)。
 constexpr int kControlsTabIndex = 4;
 constexpr int kDebugTabIndex = 5;
+constexpr int kCheatsTabIndex = 7;
 
 // 抓键超时与手柄轴触发阈值(与独立 ControlsWindow 完全一致)。
 constexpr Uint64 kCaptureTimeoutMs = 8000;
@@ -211,6 +215,290 @@ void bool_row(Pane& left, Pane& right, Rml::String key, Ref getRef, Rml::String 
     row.listen(Rml::EventId::Mouseover, onFocus);
 }
 
+// 叠加层显示项:直接读写 overlay_flags 的单个 bit,改完立即生效。
+void overlay_flag_row(Pane& left, Pane& right, Rml::String key, int32_t bit, Rml::String help) {
+    auto& row = left.add_child<BoolButton>(BoolButton::Props{
+        .key = std::move(key),
+        .getValue = [bit] { return (cfg().overlay_flags & bit) != 0; },
+        .setValue = [bit](bool v) {
+            if (v) {
+                cfg().overlay_flags |= bit;
+            } else {
+                cfg().overlay_flags &= ~bit;
+            }
+            cfg().overlay_flags &= 0x0F;
+            commit();
+        },
+        .isModified = [] { return false; },
+    });
+    auto onFocus = [&right, help](Rml::Event&) { show_help(right, help); };
+    row.listen(Rml::EventId::Focus, onFocus);
+    row.listen(Rml::EventId::Mouseover, onFocus);
+}
+
+// ---- 金手指(共 42 项,bit0..bit41 开关 + bit42..bit49 多档倍率) ----
+// bit0..bit31 存放在 Mm3UiSettings::cheat_flags,bit32..bit49 存放在 cheat_flags_hi 的低 18 位:
+//   hi bit0..bit8  <=> 全局 bit32..bit40(既有布尔开关)
+//   hi bit9        <=> 全局 bit41(按住 B 键行走立刻遇敌)
+//   hi bit10..bit12<=> 全局 bit42..bit44(战斗结算经验倍率,0..7)
+//   hi bit13..bit15<=> 全局 bit45..bit47(战斗结算金钱倍率,0..5)
+//   hi bit16..bit17<=> 全局 bit48..bit49(移动速度倍率,0..3)
+constexpr uint32_t kCheatFlagHiMask = 0x3FFFFu;
+
+// 多档倍率位字段(全部复用既有 cheat_flags / cheat_flags_hi,不新增结构体字段)。
+constexpr int kCheatExpShift = 10;
+constexpr uint32_t kCheatExpMask = 0x7u;
+constexpr int kCheatMoneyShift = 13;
+constexpr uint32_t kCheatMoneyMask = 0x7u;
+constexpr int kCheatMoveShift = 16;
+constexpr uint32_t kCheatMoveMask = 0x3u;
+
+bool cheats_disabled() { return app().telemetry.wan_active != 0; }
+
+bool cheat_bit(int bit) {
+    if (bit < 32) {
+        return (cfg().cheat_flags & (uint32_t{1} << bit)) != 0;
+    }
+    return (cfg().cheat_flags_hi & (uint32_t{1} << (bit - 32))) != 0;
+}
+
+// 写单个 bit 后立即通知宿主;高 32 位始终保持只有 bit32..bit49 有效。
+void set_cheat_bit(int bit, bool on) {
+    if (bit < 32) {
+        const uint32_t mask = uint32_t{1} << bit;
+        cfg().cheat_flags = on ? (cfg().cheat_flags | mask) : (cfg().cheat_flags & ~mask);
+    } else {
+        const uint32_t mask = uint32_t{1} << (bit - 32);
+        cfg().cheat_flags_hi =
+            on ? (cfg().cheat_flags_hi | mask) : (cfg().cheat_flags_hi & ~mask);
+        cfg().cheat_flags_hi &= kCheatFlagHiMask;
+    }
+    app().emit(MM3_ACT_SETTINGS_CHANGED);
+}
+
+// 读取一个多档位字段(已带范围裁剪)。
+uint32_t cheat_field_get(int shift, uint32_t mask) {
+    return (cfg().cheat_flags_hi >> shift) & mask;
+}
+
+// 写入一个多档位字段:只替换该字段所在的位,其余位保持不变。
+void cheat_field_set(int shift, uint32_t mask, uint32_t value) {
+    const uint32_t bits = mask << shift;
+    cfg().cheat_flags_hi = (cfg().cheat_flags_hi & ~bits) | ((value & mask) << shift);
+    cfg().cheat_flags_hi &= kCheatFlagHiMask;
+}
+
+// 战斗结算经验倍率:0=关闭(1x), 1=2x, 2=4x, 3=8x, 4=16x, 5=32x, 6=64x, 7=128x。
+int cheat_exp_rate() {
+    const uint32_t v = cheat_field_get(kCheatExpShift, kCheatExpMask);
+    return v > 7 ? 0 : int(v);
+}
+
+void set_cheat_exp_rate(int v) {
+    if (v < 0) v = 0;
+    if (v > 7) v = 7;
+    cheat_field_set(kCheatExpShift, kCheatExpMask, uint32_t(v));
+}
+
+// 战斗结算金钱倍率:0=关闭(1x), 1=2x, 2=3x, 3=5x, 4=10x, 5=100x。
+// 兼容读取旧的 cheat_flags bit8「战斗金钱获得 100 倍」开关。
+int cheat_money_rate() {
+    const uint32_t v = cheat_field_get(kCheatMoneyShift, kCheatMoneyMask);
+    if (v == 0 && (cfg().cheat_flags & (uint32_t{1} << 8)) != 0) {
+        return 5;  // 旧开关 => 100x
+    }
+    return v > 5 ? 0 : int(v);
+}
+
+void set_cheat_money_rate(int v) {
+    if (v < 0) v = 0;
+    if (v > 5) v = 5;
+    cheat_field_set(kCheatMoneyShift, kCheatMoneyMask, uint32_t(v));
+    cfg().cheat_flags &= ~(uint32_t{1} << 8);  // 迁移到多档位后清掉旧 100 倍开关
+}
+
+// 移动速度倍率:0=关闭(1x), 1=1.5x, 2=2x, 3=2.5x。
+// 兼容读取旧的 cheat_flags bit10「移动速度 2 倍」开关。
+int cheat_move_rate() {
+    const uint32_t v = cheat_field_get(kCheatMoveShift, kCheatMoveMask);
+    if (v == 0 && (cfg().cheat_flags & (uint32_t{1} << 10)) != 0) {
+        return 2;  // 旧开关 => 2x
+    }
+    return v > 3 ? 0 : int(v);
+}
+
+void set_cheat_move_rate(int v) {
+    if (v < 0) v = 0;
+    if (v > 3) v = 3;
+    cheat_field_set(kCheatMoveShift, kCheatMoveMask, uint32_t(v));
+    cfg().cheat_flags &= ~(uint32_t{1} << 10);  // 迁移到多档位后清掉旧 2 倍开关
+}
+
+// 金手指条目:label 为左侧开关标题,help 为右侧详细中文说明(含快捷键提示)。
+struct CheatEntry {
+    int bit;
+    const char* label;
+    const char* help;
+};
+
+// 分类 1:战斗辅助(bit 0..9;bit8 已迁移为「战斗结算金钱倍率」多档位,不再作为布尔开关)。
+const CheatEntry kCheatCombat[] = {
+    {0, "战斗中 HP/SP 不减", "战斗中我方全员 HP 与 SP 都不会减少，可放心连续使用高消耗特技。"},
+    {1, "战斗中全员无异常状态", "战斗中我方全员免疫中毒、麻痹、睡眠等一切异常状态。"},
+    {2, "常会心一击", "我方物理攻击恒定触发会心一击，伤害按会心倍率结算。"},
+    {3, "特技无限 / 战车弹药不减", "特技消耗不再扣减，战车炮弹与弹药数量保持满值。"},
+    {4, "无限制使用特殊炮弹（发射选第1武器）",
+     "特殊炮弹不受携带数量限制；发射时请在武器栏选择第 1 个武器槽。"},
+    {5, "乘坐战车也可用人的武器", "乘车状态下仍可选择并使用角色的人类武器进行攻击。"},
+    {6, "敌人 HP 为 1", "所有敌人进入战斗时 HP 按 1 结算，一击即可击破。"},
+    {7, "敌人道具必掉（战车装备必3星）", "敌人必定掉落携带道具，且战车装备掉落必为 3 星品质。"},
+    {9, "闪光敌人必出", "野外随机遇敌时必定出现闪光（稀有）敌人。"},
+};
+
+// 分类 2:探索与遇敌(bit 11..18、41;bit10 已迁移为「移动速度倍率」多档位)。
+const CheatEntry kCheatExplore[] = {
+    {11, "无视障碍物（按住 R 键穿墙）", "按住 R 键移动即可穿过墙壁、岩石等地形障碍。"},
+    {12, "迷彩盾 / 驱敌常开", "迷彩盾效果常驻，无需使用驱敌道具即可持续生效。"},
+    {13, "完全不遇敌", "野外移动完全不触发随机遇敌。"},
+    {14, "必定遇敌", "野外每一步都会触发随机遇敌。"},
+    {15, "低遇敌（判定间隔 64 步）", "遇敌判定间隔放宽到 64 步，长途移动几乎不会被打断。"},
+    {16, "转送装置至除错地图（按住 R+B）", "同时按住 R 与 B 触发转送装置，直接进入除错（Debug）地图。"},
+    {17, "再挑战通缉犯", "已击败的通缉犯可以重复再战，方便刷取掉落与赏金。"},
+    {18, "通缉 BOSS 全开 / 逃走中（可能影响剧情）",
+     "通缉 BOSS 全部解锁并标记为逃走中；可能影响剧情推进，请谨慎开启。"},
+    {41, "按住 B 键行走立刻遇敌",
+     "开启后平时行走不遇敌，按住 B 键移动即可立刻触发遇敌，适合定向刷怪。"},
+};
+
+// 分类 3:战车与改造(bit 19..26)。
+const CheatEntry kCheatTank[] = {
+    {19, "战车装甲以外重量为 0", "战车除装甲外所有部件重量归零，机动性与载重大幅提升。"},
+    {20, "全战车可载 18 个道具", "所有战车的道具携带上限提升到 18 个。"},
+    {21, "全战车双重引擎", "所有战车自动支持双重引擎，可同时安装两台引擎。"},
+    {22, "战车超重也可改造", "战车超出载重上限时仍可进入改造界面。"},
+    {23, "守备力 / 特殊弹仓 0~127 自由改", "改造时守备力与特殊弹仓容量可在 0~127 之间任意设定。"},
+    {24, "解除人 / 车全装备限制", "解除角色与战车的全部装备（武器 / 防具 / 饰品）限制。"},
+    {25, "制造无需素材 / 改造无需稀有金属", "制造战车部件不再消耗素材，改造不再消耗稀有金属。"},
+    {26, "改造可改到最大（满级后循环重来）", "改造等级可直接拉到上限，满级后继续改造会循环重新计算。"},
+};
+
+// 分类 4:商店、道具与角色(bit 27..40)。
+const CheatEntry kCheatShop[] = {
+    {27, "金钱与印章最大", "金钱与印章数量直接拉满到上限。"},
+    {28, "道具使用后不减", "消耗类道具使用后数量不会减少。"},
+    {29, "仓库道具全 3 星", "仓库中的所有道具品质变为 3 星。"},
+    {30, "店内购入车用品必 3 星", "在商店购买战车用品时必定获得 3 星品质。"},
+    {31, "贩卖机必中奖", "自动贩卖机抽奖必定中奖。"},
+    {32, "可购入非卖车用品", "商店中可以买到原本属于非卖的车辆用品。"},
+    {33, "店内商品无款式限制", "商店不再限制可选款式，任意款式都可以购买。"},
+    {34, "商店卖全物品（START+↑人/←车/→弹）",
+     "商店出售全部物品；进入商店后按住 START，再按 ↑（人物）/ ←（战车）/ →（炮弹）切换分类。"},
+    {35, "特斯拉铁桶 120%", "特斯拉铁桶效果提升到 120%。"},
+    {36, "全员经验值 99999999", "我方全员经验值直接设为 99999999。"},
+    {37, "全员能力 9999", "我方全员各项能力值设为 9999。"},
+    {38, "背包全物品 x95", "背包内全部物品数量变为 95。"},
+    {39, "背包全装备 x95", "背包内全部装备数量变为 95。"},
+    {40, "背包全道具 x95（含特殊/任务道具）",
+     "背包内全部道具（含特殊道具与任务道具）数量变为 95。"},
+};
+
+// 金手指单项:左侧 BoolButton(标题即中文金手指名),右栏显示该项详细说明。
+void cheat_row(Pane& left, Pane& right, const CheatEntry& entry) {
+    const int bit = entry.bit;
+    const Rml::String help = Rml::String(entry.label) + " — " + entry.help;
+    auto& row = left.add_child<BoolButton>(BoolButton::Props{
+        .key = entry.label,
+        .getValue = [bit] { return cheat_bit(bit); },
+        .setValue = [bit](bool v) { set_cheat_bit(bit, v); },
+        .isDisabled = [] { return cheats_disabled(); },
+        .isModified = [] { return false; },
+    });
+    auto onFocus = [&right, help](Rml::Event&) { show_help(right, help); };
+    row.listen(Rml::EventId::Focus, onFocus);
+    row.listen(Rml::EventId::Mouseover, onFocus);
+}
+
+// 按分类批量添加:先加分类标题,再按表内顺序(严格 bit 升序)添加布尔开关。
+template <std::size_t N>
+void add_cheat_section(
+    Pane& left, Pane& right, const Rml::String& title, const CheatEntry (&entries)[N]) {
+    left.add_section(title);
+    for (const auto& entry : entries) {
+        cheat_row(left, right, entry);
+    }
+}
+
+// 多档倍率的档位文字(顺序即写入 cheat_flags_hi 位字段的数值 0..N-1)。
+const char* const kCheatExpRateLabels[] = {
+    "关闭 (1×)", "2×", "4×", "8×", "16×", "32×", "64×", "128×"};
+const char* const kCheatMoneyRateLabels[] = {"关闭 (1×)", "2×", "3×", "5×", "10×", "100×"};
+const char* const kCheatMoveRateLabels[] = {"关闭 (1×)", "1.5×", "2×", "2.5×"};
+
+// 金手指多档位控件:左侧一行为「标题 + 当前档位」,右侧列出全部档位按钮与说明。
+// 与 render_scale_3d 的写法一致,并额外加上联机禁用保护。
+void cheat_select_row(Pane& left, Pane& right, const Rml::String& title,
+                      const char* const* labels, std::size_t count,
+                      std::function<int()> getValue, std::function<void(int)> setValue,
+                      const Rml::String& help) {
+    auto& btn = left.add_select_button({
+        .key = title,
+        .getValue = [getValue, labels, count] {
+            const int idx = getValue();
+            return Rml::String((idx >= 0 && std::size_t(idx) < count) ? labels[idx] : labels[0]);
+        },
+        .isDisabled = [] { return cheats_disabled(); },
+        .isModified = [] { return false; },
+    });
+    left.register_control(
+        btn, right, [help, labels, count, getValue, setValue](Pane& pane) {
+            for (std::size_t i = 0; i < count; ++i) {
+                const int idx = int(i);
+                auto& opt = pane.add_button({
+                    .text = Rml::String(labels[i]),
+                    .isSelected = [getValue, idx] { return getValue() == idx; },
+                    .isDisabled = [] { return cheats_disabled(); },
+                });
+                opt.on_pressed([setValue, idx] {
+                    if (cheats_disabled()) {
+                        return;  // 联机模式下不响应
+                    }
+                    play_sound(kSoundClick);
+                    setValue(idx);
+                    commit();
+                });
+            }
+            pane.add_text(help);
+        });
+}
+
+// 「金手指」右栏说明:联机中额外显示「已自动禁用」的提示。
+Rml::String cheats_help_text() {
+    if (cheats_disabled()) {
+        return i18n::pick(
+            "当前处于联机模式，金手指已自动禁用。断开联机后即可重新开关。",
+            "目前處於連線模式，金手指已自動停用。斷開連線後即可重新開關。",
+            "You are online, so every cheat is disabled automatically. Disconnect to edit them again.",
+            "オンライン中のため全てのチートが自動的に無効です。切断すると再び操作できます。");
+    }
+    return i18n::pick(
+        "单人金手指:共 42 项功能（含经验 / 金钱 / 移速多档倍率），按「战斗辅助 / 探索与遇敌 / 战车与改造 / "
+        "商店、道具与角色」四类分组。"
+        "每项切换后立即写入 cheat_flags（低 32 位）与 cheat_flags_hi（bit32..bit49）并通知宿主生效。"
+        "联机模式会自动禁用这里的所有开关。",
+        "單人金手指:共 42 項功能（含經驗 / 金錢 / 移速多檔倍率），依「戰鬥輔助 / 探索與遇敵 / 戰車與改造 / "
+        "商店、道具與角色」四類分組。"
+        "每項切換後立即寫入 cheat_flags（低 32 位）與 cheat_flags_hi（bit32..bit49）並通知宿主生效。"
+        "連線模式會自動停用這裡的所有開關。",
+        "Single-player cheats: 42 features (including multi-step EXP / money / movement-speed multipliers), "
+        "grouped into Combat, Exploration & Encounters, Tanks & Upgrades, and Shops/Items/Party. "
+        "Each change is written to cheat_flags (bits 0-31) and cheat_flags_hi (bits 32-49) and applied immediately. "
+        "Everything here is disabled while online.",
+        "シングルのチートです。全42項目（経験値 / 所持金 / 移動速度の多段倍率を含む）を"
+        "「戦闘補助 / 探索・エンカウント / 戦車・改造 / ショップ・アイテム・仲間」の4分類で表示します。"
+        "切り替えると即座に cheat_flags（下位32ビット）と cheat_flags_hi（bit32〜49）へ"
+        "書き込まれます。オンライン中はすべて無効になります。");
+}
+
 }  // namespace
 
 SettingsWindow::SettingsWindow() {
@@ -269,6 +557,12 @@ void SettingsWindow::update() {
     }
     if (activeTab != kDebugTabIndex) {
         mDebugText = nullptr;
+    }
+    if (activeTab == kCheatsTabIndex && app().telemetry.wan_active != mCheatWanState) {
+        // 联机/单人状态在页签打开期间发生变化:重建该页签,刷新禁用状态与右侧
+        // 「当前处于联机模式，金手指已自动禁用」提示。
+        mCheatWanState = app().telemetry.wan_active;
+        refresh_active_tab();
     }
 
     // 「调试」页签:定时刷新实时遥测文本(FPS / 帧耗时 / PC / DISPCNT / 多边形 / VRAM ...)。
@@ -347,6 +641,9 @@ void SettingsWindow::build_tabs() {
             [this](Rml::Element* c) { build_debug_tab(c); });
     add_tab(i18n::pick("通用 · 语言", "通用 · 語言", "General · Language", "一般・言語"),
             [this](Rml::Element* c) { build_general_tab(c); });
+    // 「金手指」固定追加在最后,不打乱前面页签的序号(调试/按键 页签按下标判定)。
+    add_tab(i18n::pick("金手指", "金手指", "Cheats", "チート"),
+            [this](Rml::Element* c) { build_cheats_tab(c); });
 }
 
 void SettingsWindow::build_display_tab(Rml::Element* content) {
@@ -595,6 +892,30 @@ void SettingsWindow::build_quality_tab(Rml::Element* content) {
                    "【ゲーム再起動で反映】外部の高画質3D戦闘背景パックを data/hd_battle から読み込み、戦闘背景を横に広げて"
                    "左右の黒帯を減らします。オフの場合はオリジナルの戦闘画面をそのまま維持します。"));
 
+    // 120 FPS 实验性模式:即时生效,不进入 needsRestart 判定。
+    bool_row(left, right,
+        i18n::pick("120 FPS 模式（实验性）", "120 FPS 模式（實驗性）",
+                   "120 FPS Mode (Experimental)", "120 FPS モード（実験的）"),
+        [](auto& s) -> int32_t& { return s.fps_120_experimental; },
+        i18n::pick("通过 GX 命令流矩阵插值把 3D 画面提升到 120 FPS：每帧只混合 GX 矩阵命令的参数并重新重放，"
+                   "顶点与多边形拓扑始终来自同一帧，因此不会出现旧版逐顶点插值的重影/闪烁；"
+                   "游戏逻辑、动画与音频仍按原版 60Hz 速度运行，不会加速。即时生效，无需重启。"
+                   "建议在 120Hz 及以上的高刷新率显示器上使用；如遇画面异常，随时关闭本开关即可恢复 60 FPS。",
+                   "透過 GX 命令流矩陣插值將 3D 畫面提升到 120 FPS：每幀只混合 GX 矩陣命令的參數並重新重放，"
+                   "頂點與多邊形拓撲始終來自同一幀，因此不會出現舊版逐頂點插值的殘影/閃爍；"
+                   "遊戲邏輯、動畫與音訊仍依原版 60Hz 速度執行，不會加速。即時生效，無需重啟。"
+                   "建議在 120Hz 以上的高更新率螢幕上使用；若遇到畫面異常，隨時關閉本開關即可恢復 60 FPS。",
+                   "Raises 3D output to 120 FPS by interpolating the GX command stream: every display frame blends only the "
+                   "matrix-command parameters and replays the stream, so vertices and polygon topology always come from one "
+                   "frame (no ghosting/flicker as with per-vertex blending). Game logic, animation and audio still run at the "
+                   "original 60 Hz speed. Applies immediately with no restart; 120 Hz or faster displays recommended. "
+                   "If you see artifacts, turn it off to return to 60 FPS.",
+                   "GX コマンドストリームの行列補間により 3D 映像を 120 FPS に引き上げます。表示フレームごとに行列コマンドの"
+                   "パラメータだけを混合してストリームを再実行するため、頂点とポリゴンのトポロジは常に同一フレーム由来で、"
+                   "旧来の頂点補間のようなゴースト/ちらつきは発生しません。ゲームロジック・アニメーション・オーディオは"
+                   "従来どおり 60Hz の速度のままで、加速はしません。即時反映され再起動は不要です。"
+                   "120Hz 以上の高リフレッシュレート表示での使用を推奨します。異常が出た場合はオフにすれば 60 FPS に戻ります。"));
+
     // Battle Camera Zoom (16:9 side black-bar mitigation)
     {
         auto help = Rml::String(i18n::pick(
@@ -632,6 +953,45 @@ void SettingsWindow::build_quality_tab(Rml::Element* content) {
                    "Shows live FPS, frame time (ms), spike peak, and ARM9 PC in the top-left corner, and logs >40ms spikes to perf_spikes.log. "
                    "The Overlay button in the F1 menu bar toggles this instantly too.",
                    "左上にFPS・フレーム時間・スパイク最大値・ARM9 PCを表示します。F1メニューバーの「オーバーレイ」ボタンでも切替できます。"));
+
+    // 叠加层显示项(overlay_flags 的低 4 位):可以只留自己关心的行,避免遮住画面。
+    left.add_section(i18n::pick("叠加层显示项", "疊加層顯示項目", "Overlay Rows", "オーバーレイ項目"));
+
+    overlay_flag_row(left, right,
+        i18n::pick("叠加层：窗口与 3D 分辨率", "疊加層：視窗與 3D 解析度",
+                   "Overlay: Window & 3D Resolution", "オーバーレイ: 解像度・3D"),
+        0x01,
+        i18n::pick("在叠加层显示窗口尺寸与 3D 内部分辨率(例如 1024x768 / 4x)。关掉后这一行不再占用屏幕空间。",
+                   "在疊加層顯示視窗尺寸與 3D 內部解析度(例如 1024x768 / 4x)。關掉後這一行不再佔用螢幕空間。",
+                   "Show the window size and internal 3D resolution (e.g. 1024x768 / 4x) in the overlay.",
+                   "オーバーレイにウィンドウサイズと 3D 内部解像度(例: 1024x768 / 4x)を表示します。"));
+
+    overlay_flag_row(left, right,
+        i18n::pick("叠加层：FPS 与帧时间", "疊加層：FPS 與幀時間",
+                   "Overlay: FPS & Frame Time", "オーバーレイ: FPS・フレーム時間"),
+        0x02,
+        i18n::pick("在叠加层显示实时 FPS、当前帧耗时与最近峰值卡顿耗时。排查卡顿时建议保留。",
+                   "在疊加層顯示即時 FPS、目前幀耗時與最近峰值卡頓耗時。排查卡頓時建議保留。",
+                   "Show live FPS, current frame time and the recent peak frame time.",
+                   "オーバーレイに FPS・現在のフレーム時間・直近のピーク値を表示します。"));
+
+    overlay_flag_row(left, right,
+        i18n::pick("叠加层：GPU 与内存占用", "疊加層：GPU 與記憶體用量",
+                   "Overlay: GPU & Memory", "オーバーレイ: GPU・メモリ"),
+        0x04,
+        i18n::pick("在叠加层显示 GPU 等待/提交耗时与进程内存占用(MB),用于判断瓶颈在 CPU 还是 GPU。",
+                   "在疊加層顯示 GPU 等待／提交耗時與行程記憶體用量(MB),用於判斷瓶頸在 CPU 還是 GPU。",
+                   "Show GPU submit/wait time and process memory usage (MB).",
+                   "オーバーレイに GPU の待ち時間とメモリ使用量(MB)を表示します。"));
+
+    overlay_flag_row(left, right,
+        i18n::pick("叠加层：联机延迟与质量", "疊加層：連線延遲與品質",
+                   "Overlay: Online Latency & Quality", "オーバーレイ: 通信遅延・品質"),
+        0x08,
+        i18n::pick("联机时在叠加层显示连接类型(LAN 直连 / P2P 直连 / 中继 RELAY / 探测中)、实测延迟与连接质量评级;单人游戏时该行自动隐藏。",
+                   "連線時在疊加層顯示連線類型(LAN 直連 / P2P 直連 / 中繼 RELAY / 探測中)、實測延遲與連線品質評級;單人遊戲時該行自動隱藏。",
+                   "While online, show the link type (LAN / P2P / RELAY / probing), measured latency and a quality rating. Hidden in single player.",
+                   "通信中はリンク種別(LAN / P2P / RELAY / 検出中)、遅延、品質評価を表示します。シングル時は自動的に隠れます。"));
 
     show_help(right, i18n::pick(
         "画质与性能设置。注意：渲染分辨率与战斗场景高清材质包修改后需要重启游戏才会生效"
@@ -1120,6 +1480,97 @@ void SettingsWindow::build_general_tab(Rml::Element* content) {
                                 "設定多語言、介面縮放與啟動行為。",
                                 "Configure language, UI scaling, and startup preferences.",
                                 "言語・UIスケール・起動動作を設定します。"));
+}
+
+void SettingsWindow::build_cheats_tab(Rml::Element* content) {
+    auto& left = add_child<Pane>(content, Pane::Type::Controlled);
+    auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
+
+    // 顶部说明:所有开关都只在单人游戏里生效,联机时整体禁用。
+    left.add_text(i18n::pick(
+        "仅在单人游戏中生效；进入联机模式后金手指会自动关闭并禁用，避免破坏联机平衡。"
+        "42 项功能按「战斗辅助 / 探索与遇敌 / 战车与改造 / 商店、道具与角色」四类分组，"
+        "其中经验 / 金钱 / 移动速度为多档倍率选择，切换后立即写入 cheat_flags 与 cheat_flags_hi 并通知宿主生效。",
+        "僅在單人遊戲中生效；進入連線模式後金手指會自動關閉並停用，避免破壞連線平衡。"
+        "42 項功能依「戰鬥輔助 / 探索與遇敵 / 戰車與改造 / 商店、道具與角色」四類分組，"
+        "其中經驗 / 金錢 / 移動速度為多檔倍率選擇，切換後立即寫入 cheat_flags 與 cheat_flags_hi 並通知宿主生效。",
+        "Single-player only. All cheats are turned off and disabled while playing online. "
+        "The 42 features are grouped into Combat, Exploration & Encounters, Tanks & Upgrades, and "
+        "Shops/Items/Party; EXP, money and movement speed are multi-step multipliers, and every change is "
+        "written to cheat_flags / cheat_flags_hi and applied immediately.",
+        "シングルプレイ専用です。オンライン中はすべて自動的にオフ・無効化されます。"
+        "42項目は4分類で表示され、経験値・所持金・移動速度は多段倍率で選択できます。"
+        "切り替えると即座に cheat_flags / cheat_flags_hi へ書き込まれます。"));
+
+    // 实时状态行:联机中显示「金手指已自动禁用」,单人时显示可用。
+    left.add_select_button({
+        .key = i18n::pick("金手指状态", "金手指狀態", "Cheat Status", "チート状態"),
+        .getValue = [] {
+            if (cheats_disabled()) {
+                return Rml::String(i18n::pick("当前处于联机模式，金手指已自动禁用",
+                                              "目前處於連線模式，金手指已自動停用",
+                                              "Online: cheats are disabled automatically",
+                                              "オンライン中のためチートは自動的に無効です"));
+            }
+            return Rml::String(i18n::pick("单人模式 · 金手指可用（42 项功能）",
+                                          "單人模式 · 金手指可用（42 項功能）",
+                                          "Single player: cheats available (42 features)",
+                                          "シングル: チート利用可（42項目）"));
+        },
+        .submit = false,
+    });
+
+    // 四大分类:严格按 bit 升序排列,便于和 cheat_flags / cheat_flags_hi 的位定义一一对应。
+    // 其中「经验 / 金钱 / 移动速度」三项为多档倍率选择控件,紧随所属分类之后。
+    add_cheat_section(left, right,
+                      i18n::pick("① 战斗辅助（bit 0 - 9）", "① 戰鬥輔助（bit 0 - 9）",
+                                 "1) Combat (bits 0-9)", "① 戦闘補助（bit 0-9）"),
+                      kCheatCombat);
+
+    // 战斗辅助下的两个多档倍率(复用 cheat_flags_hi bit10..bit12 / bit13..bit15)。
+    cheat_select_row(
+        left, right, "战斗结算经验倍率", kCheatExpRateLabels,
+        std::size(kCheatExpRateLabels), cheat_exp_rate, set_cheat_exp_rate,
+        "战斗结算获得的经验值按所选倍率放大（最高 128×），即时生效，无需重启游戏。");
+    cheat_select_row(
+        left, right, "战斗结算金钱倍率", kCheatMoneyRateLabels,
+        std::size(kCheatMoneyRateLabels), cheat_money_rate, set_cheat_money_rate,
+        "战斗结算获得的金钱按所选倍率放大（最高 100×），即时生效，无需重启游戏。");
+
+    add_cheat_section(left, right,
+                      i18n::pick("② 探索与遇敌（bit 11 - 18、41）", "② 探索與遇敵（bit 11 - 18、41）",
+                                 "2) Exploration & Encounters (bits 11-18, 41)",
+                                 "② 探索・エンカウント（bit 11-18・41）"),
+                      kCheatExplore);
+
+    // 探索与遇敌下的多档移动速度(复用 cheat_flags_hi bit16..bit17)。
+    cheat_select_row(
+        left, right, "移动速度倍率", kCheatMoveRateLabels, std::size(kCheatMoveRateLabels),
+        cheat_move_rate, set_cheat_move_rate,
+        "大世界步行与战车行驶速度按所选倍率提升（最高 2.5×），即时生效；高速移动时请留意狭窄地形。");
+    add_cheat_section(left, right,
+                      i18n::pick("③ 战车与改造（bit 19 - 26）", "③ 戰車與改造（bit 19 - 26）",
+                                 "3) Tanks & Upgrades (bits 19-26)", "③ 戦車・改造（bit 19-26）"),
+                      kCheatTank);
+    add_cheat_section(left, right,
+                      i18n::pick("④ 商店、道具与角色（bit 27 - 40）",
+                                 "④ 商店、道具與角色（bit 27 - 40）",
+                                 "4) Shops, Items & Party (bits 27-40)",
+                                 "④ ショップ・アイテム・仲間（bit 27-40）"),
+                      kCheatShop);
+
+    // 快捷操作:一键全关(低 32 位与高 32 位同时清零,含多档倍率位字段),方便临时恢复原版体验。
+    auto& resetBtn = left.add_button(i18n::pick("全部关闭", "全部關閉", "Turn All Off", "すべてオフ"));
+    resetBtn.on_pressed([] {
+        play_sound(kSoundClick);
+        cfg().cheat_flags = 0;
+        cfg().cheat_flags_hi = 0;
+        app().emit(MM3_ACT_SETTINGS_CHANGED);
+        // 各开关在下一帧由 update() 自动回读最新位掩码,多档倍率也会回显「关闭 (1×)」。
+    });
+
+    mCheatWanState = app().telemetry.wan_active;
+    show_help(right, cheats_help_text());
 }
 
 }  // namespace ui

@@ -124,6 +124,27 @@ internal static unsafe class Sdl3Native
     [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
     public static extern float SDL_GetWindowDisplayScale(nint window);
 
+    /// <summary>SDL3 的 <c>SDL_DisplayMode</c>(仅用于读取刷新率,字段布局必须与 SDL3.2 头文件一致)。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SDL_DisplayMode
+    {
+        public uint DisplayID;
+        public uint Format;
+        public int W;
+        public int H;
+        public float PixelDensity;
+        public float RefreshRate;
+        public int RefreshRateNumerator;
+        public int RefreshRateDenominator;
+        public nint Internal;
+    }
+
+    [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint SDL_GetDisplayForWindow(nint window);
+
+    [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint SDL_GetCurrentDisplayMode(uint displayID);
+
     [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool SDL_SetWindowFullscreen(nint window, [MarshalAs(UnmanagedType.U1)] bool fullscreen);

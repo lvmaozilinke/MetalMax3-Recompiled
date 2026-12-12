@@ -45,6 +45,43 @@ internal static unsafe class Program
         return Volatile.Read(ref s_inBattle) && !Volatile.Read(ref s_suppressBattleHud);
     }
 
+    /// <summary>
+    /// 调试用脚本式按键序列(MM3_AUTOPRESS),仅用于无人守测试。
+    /// 格式:<c>起始帧:周期帧:按键1,按键2*重复次数,...</c>,
+    /// 例如 <c>1500:40:start,wait,down,wait,a,a,right*4,up*2</c>。
+    /// </summary>
+    private static Buttons[]? s_autopressSequence;
+    private static bool[]? s_autopressHolds;
+    private static long s_autopressStartFrame = 1060;
+    private static int s_autopressPeriodFrames = 40;
+    private static bool s_autopressScriptLoaded;
+
+    /// <summary>无人守调试:每 N 帧连续截图(<c>MM3_CAPTURE_EVERY</c>)。</summary>
+    private static int s_captureEvery;
+    private static long s_nextCaptureEveryFrame = 1;
+    private static string? s_captureEveryDir;
+    /// <summary>无人守调试:在指定帧采集 α=0/0.25/0.5/0.75/1 的一组插值画面(<c>MM3_GX_PROBE</c>)。</summary>
+    private static string? s_gxProbeDir;
+    private static long s_gxProbeFrame = -1;
+    private static bool s_gxProbeDone;
+    /// <summary>调试:从指定帧开始自动寻找“真正有运动”的场景再采集 α 序列(<c>MM3_GX_PROBE_MOTION</c>)。</summary>
+    private static string? s_gxMotionProbeDir;
+    private static long s_gxMotionProbeStart = -1;
+    private static bool s_gxMotionProbeDone;
+    /// <summary>探针触发阈值:对齐区间内真正变化的矩阵参数条目数(默认 12)。</summary>
+    private static int s_gxMotionMinParams = 12;
+    private static bool s_debugCaptureLoaded;
+
+    /// <summary>调试:按现实呈现顺序连续保存已呈现帧(<c>MM3_GX_DUMP_PRESENTS="dir,start,count"</c>)。</summary>
+    private static string? s_presentDumpDir;
+    private static long s_presentDumpStart;
+    private static long s_presentDumpStartFrame = -1;
+    private static int s_presentDumpCount;
+    private static bool s_presentDumpMotionTrigger;
+    private static bool s_presentDumpStarted;
+    private static int s_presentDumpSaved;
+    private static bool s_presentDumpLoaded;
+
     private static long s_prevFrameTs;
     private static double s_lastFrameMs;
     private static double s_maxFrameMs;
@@ -98,6 +135,12 @@ internal static unsafe class Program
     private static bool _prevFfKey;
     private static bool _fastForwarding;
 
+    /// <summary>实验性 120FPS 模式的上一状态:仅在真正切换的那一刻打一行日志,避免每帧刷屏。</summary>
+    private static bool s_lastHighRefreshEnabled;
+
+    /// <summary>调试:<c>MM3_GX_STATS=1</c> 时每 2 秒输出一行 120FPS 插值与呈现性能。</summary>
+    private static bool s_gxStatsEnabled;
+
     // 广域网联机(dswan)参数与一次性启动标记。
     private static string s_wanServerUrl = WanMultiplayer.DefaultServerUrl;
     private static ushort s_wanUdpPort = WanMultiplayer.DefaultUdpPort;
@@ -105,6 +148,9 @@ internal static unsafe class Program
     private static bool s_wanStartAttempted;
 
     private static readonly ConcurrentQueue<(Mm3Action Action, int Arg, string? Path)> s_actionQueue = new();
+
+    /// <summary>UI 线程每帧从 <see cref="WanMultiplayer.DrainChatMessages"/> 取出的聊天消息临时缓冲(复用,避免每帧分配)。</summary>
+    private static readonly List<(string Sender, string Text)> s_chatMessages = new(16);
 
     private static int CountNonZero(ReadOnlySpan<byte> span)
     {
@@ -116,8 +162,31 @@ internal static unsafe class Program
         return nz;
     }
 
+    /// <summary>
+    /// 进程入口:最开头初始化后台文件日志(<c>log/mm3_*.log</c>),再用 try/catch/finally 包裹主流程 ——
+    /// 主线程任何未捕获异常都会以 <c>Fatal</c> 同步落盘,退出时一定关闭日志系统。
+    /// </summary>
     [STAThread]
     private static int Main(string[] args)
+    {
+        GameLogger.Init(args);
+        try
+        {
+            return RunMain(args);
+        }
+        catch (Exception ex)
+        {
+            GameLogger.Fatal("MAIN", "主线程未捕获异常", ex);
+            throw;
+        }
+        finally
+        {
+            GameLogger.Shutdown();
+        }
+    }
+
+    /// <summary>原 <c>Main</c> 主体(逻辑零变化),仅拆出来便于统一的日志 / 异常外壳包裹。</summary>
+    private static int RunMain(string[] args)
     {
         int seconds = 0;
         bool hasSeconds = false;
@@ -128,6 +197,8 @@ internal static unsafe class Program
         string? romOverride = null;
         bool wanHostRequested = false;
         string? wanJoinCode = null;
+        bool wanServerOverride = false;
+        bool wanUdpOverride = false;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -160,10 +231,12 @@ internal static unsafe class Program
             else if (args[i] == "--wan-server" && i + 1 < args.Length)
             {
                 s_wanServerUrl = args[++i];
+                wanServerOverride = true;
             }
             else if (args[i] == "--wan-udp-port" && i + 1 < args.Length && ushort.TryParse(args[i + 1], out ushort wanPort))
             {
                 s_wanUdpPort = wanPort;
+                wanUdpOverride = true;
                 i++;
             }
             else if (args[i] == "--wan-host")
@@ -190,6 +263,21 @@ internal static unsafe class Program
         Directory.CreateDirectory(_dataFolder);
         _settingsPath = Path.Combine(_dataFolder, "settings.ini");
         _settings = HostSettings.Load(_settingsPath);
+        // 广域网服务器 / UDP 端口:命令行显式传入时同步覆盖 _settings(本次运行生效),
+        // 否则反过来以 mm3.ini 里持久化的配置为准,保证 UI 面板与实际连接参数始终一致。
+        if (wanServerOverride)
+        {
+            _settings.WanServerUrl = string.IsNullOrWhiteSpace(s_wanServerUrl) ? WanMultiplayer.DefaultServerUrl : s_wanServerUrl.Trim();
+        }
+
+        s_wanServerUrl = string.IsNullOrWhiteSpace(_settings.WanServerUrl) ? WanMultiplayer.DefaultServerUrl : _settings.WanServerUrl.Trim();
+        if (wanUdpOverride)
+        {
+            _settings.WanUdpPort = s_wanUdpPort;
+        }
+
+        _settings.WanUdpPort = Math.Clamp(_settings.WanUdpPort, 1, 65535);
+        s_wanUdpPort = (ushort)_settings.WanUdpPort;
         // 画质 / 性能设置以环境变量默认值的形式注入:必须早于任何读取环境变量的初始化
         // （BattleBackdropPack.Init / FrameRenderer 创建 / NTRModern 静态初始化）。
         // 仅当外部未显式设置对应变量时才注入,从而保留 .bat 里环境变量的覆盖能力。
@@ -209,8 +297,18 @@ internal static unsafe class Program
 
         InstallCleanPatches();
 
+        // 方案 A 回放校验:MM3_GX_VERIFY=1 为调试开关(默认关闭),
+        // 开启后每帧把 GX 命令流重放一遍与真实几何引擎产物逐字段比对。必须在
+        // FrameRenderer 创建之前生效,否则录制开关晚一帧。
+        if (ReadEnvFlag("MM3_GX_VERIFY"))
+        {
+            FrameRenderer.GxReplayVerifyEnabled = true;
+        }
+
         bool romReady = EnsureRomStored(romOverride);
         _romReady = romReady;
+        // 配置 / ROM 状态落日志:玩家环境复现的第一手资料(先于任何可能失败的初始化)。
+        GameLogger.WriteSettingsSnapshot(_settings, _settingsPath, _activeRomPath);
         if (headless && !romReady)
         {
             Console.Error.WriteLine("No .nds ROM found. Place your Metal Max 3 ROM in the 'rom' or 'data' folder, or pass --rom <path>.");
@@ -219,7 +317,11 @@ internal static unsafe class Program
 
         if (headless)
         {
-            if (!string.IsNullOrEmpty(captureDir))
+            // 回放校验与截图都需要渲染器(无窗口模式下只跑 Render/TakeScreenshot)。
+            if (!string.IsNullOrEmpty(captureDir) || FrameRenderer.GxReplayVerifyEnabled
+                || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_GX_PROBE"))
+                || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_GX_PROBE_MOTION"))
+                || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_CAPTURE_EVERY")))
             {
                 _renderer = new FrameRenderer();
             }
@@ -272,11 +374,13 @@ internal static unsafe class Program
         // 顶点屏幕坐标必须与 3D 内部缓冲同倍率,否则会双重放大或出现移动“果冻抖动”。
         GeometryDebug.RenderScale3D = _renderer?.Scale3D ?? irScale;
 
-        // 路线 1 Phase 3:3D 帧间插值(默认关闭 = 100% 原版基线)。
-        FrameRenderer.InterpolationEnabled = ReadEnvFlag("MM3_INTERP");
+        // 路线 1 Phase 3:3D 帧间插值 + 实验性 120FPS 模式(默认关闭 = 100% 原版基线)。
+        // 开关来源:设置界面的 video.fps_120_experimental(默认 false)或环境变量 MM3_INTERP=1。
+        // 统一走 ApplyHighRefreshSettings(),保证插值开关与高刷新呈现模式永远同步。
+        ApplyHighRefreshSettings();
         if (FrameRenderer.InterpolationEnabled)
         {
-            Console.Error.WriteLine("[INTERP] MM3_INTERP=1:3D 帧间插值已开启(60/120Hz 平滑渲染)");
+            Console.Error.WriteLine("[INTERP] 3D 帧间插值已开启(实验性 120FPS:插值 + 高刷呈现 + 120Hz 软限帧)");
         }
 
         // A2:解除几何引擎硬件周期限制(默认关闭 = 原版基线)。大世界多边形多时消除掌机慢动作。
@@ -298,6 +402,8 @@ internal static unsafe class Program
         {
             // 在模拟线程 VBlank 边界驱动 WAN 联机收发与 FIFO 注入，避免从 SDL 主线程跨线程改写 Interrupts.IF / MainRam 导致竞态丢中断或卡死。
             WanMultiplayer.Poll();
+            // 金手指每帧即时生效:联机激活时 IsActive=true,Cheats.ApplyFrame 内部直接 return(联机零执行)。
+            Cheats.ApplyFrame((CheatFlags)_settings.CheatFlags, WanMultiplayer.IsActive);
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
@@ -361,20 +467,9 @@ internal static unsafe class Program
                 Console.Error.WriteLine($"[PERF_SPIKE] {msg}");
                 try { File.AppendAllText(PerfLogPath, msg + Environment.NewLine); } catch { }
             }
-            if (autoNewGame && n >= 1060)
+            if (autoNewGame)
             {
-                long phase = (n - 1060) % 40;
-                if (phase == 0)
-                {
-                    long step = (n - 1060) / 40;
-                    Buttons btn = (n < 1480 && step % 4 == 2) ? Buttons.Start : Buttons.A;
-                    Keypad.Pressed = btn;
-                    Console.Error.WriteLine($"AUTOPRESS frame={n} down={btn}");
-                }
-                else if (phase == 5)
-                {
-                    Keypad.Pressed = Buttons.None;
-                }
+                ApplyAutoPressScript(n);
             }
             s_lastDispA = frame.Lines[0];
             s_lastDispB = frame.Lines[engineBWordOffset];
@@ -436,6 +531,8 @@ internal static unsafe class Program
                 Console.Error.WriteLine("GAME ERROR: " + msg);
                 errorSignal.Set();
             });
+            GameLogger.Info("EMU", $"StartEmulation: result={(ok ? "ok" : "failed")} model={model} " +
+                                   $"rom={_activeRomPath ?? "(stored)"} headless={(headless ? 1 : 0)} args-driven");
             if (ok)
             {
                 _emulationStarted = true;
@@ -468,10 +565,13 @@ internal static unsafe class Program
 
         if (headless)
         {
+            InitDebugCapture(captureDir);
             long targetMs = seconds * 1000L;
             while (sw.ElapsedMilliseconds < targetMs && !errorSignal.IsSet)
             {
                 errorSignal.Wait(40);
+                // 无窗口模式下也要消费双端断开事件:房主离开时仍要自动 Shutdown,只是不弹 Toast。
+                DrainWanEvents();
                 long curFrame = Interlocked.Read(ref s_frames);
 
                 if (!string.IsNullOrEmpty(captureDir) &&
@@ -486,11 +586,35 @@ internal static unsafe class Program
                     }
                 }
 
+                // 调试:每 N 帧连续截图 / 指定帧插值探针(仅环境变量驱动,默认关闭)。
+                if (s_captureEvery > 0 && curFrame >= s_nextCaptureEveryFrame && s_captureEveryDir is not null)
+                {
+                    CaptureAndSaveFrame(s_captureEveryDir, curFrame);
+                    while (curFrame >= s_nextCaptureEveryFrame)
+                    {
+                        s_nextCaptureEveryFrame += s_captureEvery;
+                    }
+                }
+
+                if (!s_gxProbeDone && s_gxProbeDir is not null && curFrame >= s_gxProbeFrame)
+                {
+                    RunGxProbe(curFrame);
+                }
+
+                if (!s_gxMotionProbeDone && s_gxMotionProbeDir is not null && curFrame >= s_gxMotionProbeStart)
+                {
+                    RunGxMotionProbe(curFrame);
+                }
+
                 if (sw.ElapsedMilliseconds >= nextTickMs)
                 {
                     Console.Error.WriteLine(
                         $"TICK t={sw.ElapsedMilliseconds / 1000}s frames={curFrame} " +
                         $"arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7PC=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
+                    if (FrameRenderer.GxReplayVerifyEnabled)
+                    {
+                        Console.Error.WriteLine("[GXVERIFY] " + FrameRenderer.GxDiagnosticsReport());
+                    }
                     nextTickMs += 2000;
                 }
             }
@@ -502,15 +626,35 @@ internal static unsafe class Program
         }
         else
         {
+            InitPresentDump();
+            s_gxStatsEnabled = ReadEnvFlag("MM3_GX_STATS");
             long targetMs = hasSeconds ? seconds * 1000L : long.MaxValue;
             long lastFpsTimeMs = sw.ElapsedMilliseconds;
             long lastFpsFrames = 0;
             float measuredFps = 0.0f;
 
+            // 实验性 120FPS:120Hz 软限帧节拍。presentFrames 统计真实提交给交换链的帧数,
+            // 叠加层用它的 500ms 窗口均值报告玩家真正看到的帧率(插值模式下 60 -> 120)。
+            long nextPresentDeadline = Stopwatch.GetTimestamp();
+            long presentFrames = 0;
+            long lastPresentFrames = 0;
+            float measuredPresentFps = 0.0f;
+            // 目标呈现频率:显示器 < 120Hz 时取显示器刷新率(避免 60Hz 屏上以 120Hz 推送导致抽帧)、否则 120Hz。
+            int targetPresentHz = ResolveTargetPresentHz();
+            long frameTicks = (long)(Stopwatch.Frequency / targetPresentHz);
+            if (FrameRenderer.InterpolationEnabled)
+            {
+                Console.Error.WriteLine($"[INTERP] 目标呈现 {targetPresentHz}Hz (vsync锁定={(_renderer?.PresentIsVsyncLocked ?? true)})");
+            }
+
             while (_running && !errorSignal.IsSet && sw.ElapsedMilliseconds < targetMs)
             {
                 PumpSdlEvents();
                 ProcessActionQueue(StartEmulation);
+                // 聊天消息只能由 UI 线程派发到 RmlUi:dswan 回调线程只入队,这里每帧安全取出。
+                DrainWanChat();
+                // 双端断开事件同样只在这里(UI 线程)消费:房主离开 -> 自动断线 + Toast,客机离开/加入 -> Toast。
+                DrainWanEvents();
                 PollSdlInputs();
                 // 模拟器运行期间由模拟线程(Video.FrameFinished)单线程驱动 Poll；仅在未启动或暂停时由 UI 线程维持大厅心跳与打洞。
                 if (!_emulationStarted || _paused)
@@ -521,16 +665,79 @@ internal static unsafe class Program
                 long nowMs = sw.ElapsedMilliseconds;
                 if (nowMs - lastFpsTimeMs >= 500)
                 {
+                    long windowMs = nowMs - lastFpsTimeMs;
                     long cur = Interlocked.Read(ref s_frames);
-                    measuredFps = (float)((cur - lastFpsFrames) * 1000.0 / (nowMs - lastFpsTimeMs));
+                    measuredFps = (float)((cur - lastFpsFrames) * 1000.0 / windowMs);
+                    // 真实呈现帧率 = 同一统计窗口内 Present 的调用次数(插值模式下应稳定在 ~120)。
+                    measuredPresentFps = windowMs > 0
+                        ? (float)((presentFrames - lastPresentFrames) * 1000.0 / windowMs)
+                        : 0.0f;
                     lastFpsFrames = cur;
+                    lastPresentFrames = presentFrames;
                     lastFpsTimeMs = nowMs;
+                    if (s_gxStatsEnabled || FrameRenderer.InterpolationEnabled)
+                    {
+                        Console.Error.WriteLine($"[GXSTATS] simFps={measuredFps:F1} presentFps={measuredPresentFps:F1} " +
+                                                $"alpha={(_renderer?.LastInterpolatedAlpha ?? -1f):F2} " +
+                                                $"changedParams={_renderer?.GxDebugChangedMatrixParams ?? -1} " +
+                                                $"gc={GC.CollectionCount(0)} {FrameRenderer.GxPerfReport()}");
+                    }
+
+                    if (FrameRenderer.GxReplayVerifyEnabled && nowMs % 5000 < 600)
+                    {
+                        Console.Error.WriteLine("[GXVERIFY] " + FrameRenderer.GxDiagnosticsReport());
+                    }
                 }
 
-                var telemetry = BuildTelemetry(measuredFps);
+                var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
                 UiBridge.mm3_ui_update(&telemetry);
                 Sdl3Native.SDL_GetWindowSizeInPixels(_sdlWindow, out _width, out _height);
                 _renderer?.Present(_width, _height);
+                presentFrames++;
+                DumpPresentedFrame(presentFrames);
+
+                // 120Hz 精准软限帧:仅在插值(120FPS)模式生效,且「无限制快进」时完全跳过
+                // (否则快进会被硬卡在 120 帧/秒)。关闭时把节拍对齐到当前时刻,走原版 Fifo VSync、零额外等待。
+                // 仅在“插值模式 + 非 vsync 锁定呈现模式”时才自己馝高刷新节拍;
+                // Fifo(vsync)时由 vsync 控速,再加软限帧会变成两重等待、直接掉帧。
+                bool softPace = FrameRenderer.InterpolationEnabled
+                                && _renderer is { PresentIsVsyncLocked: false }
+                                && !(_fastForwarding && _settings.FastForwardSpeed == 2);
+                if (softPace)
+                {
+                    nextPresentDeadline += frameTicks;
+                    long nowTs = Stopwatch.GetTimestamp();
+                    if (nowTs > nextPresentDeadline + frameTicks * 2)
+                    {
+                        // 拖拽窗口 / 暂停恢复后已经落后太多:直接对齐当前时刻,不追帧,避免瞬间背靠背连发。
+                        nextPresentDeadline = nowTs;
+                    }
+                    else
+                    {
+                        while (true)
+                        {
+                            long remainTicks = nextPresentDeadline - Stopwatch.GetTimestamp();
+                            if (remainTicks <= 0)
+                            {
+                                break;
+                            }
+
+                            // 剩余 > 1.5ms 时让出 CPU(Thread.Sleep(1)),最后阶段用自旋保证节拍精度。
+                            if (remainTicks * 1000.0 / Stopwatch.Frequency > 1.5)
+                            {
+                                Thread.Sleep(1);
+                            }
+                            else
+                            {
+                                Thread.SpinWait(64);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    nextPresentDeadline = Stopwatch.GetTimestamp();
+                }
             }
         }
 
@@ -539,6 +746,11 @@ internal static unsafe class Program
             $"brightA=0x{s_lastBrightA & 0xFFFF:X4} brightB=0x{s_lastBrightB & 0xFFFF:X4} " +
             $"vramNZ={s_lastVramNz} palNZ={s_lastPalNz} oamNZ={s_lastOamNz} " +
             $"arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7PC=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
+
+        if (FrameRenderer.GxReplayVerifyEnabled)
+        {
+            Console.Error.WriteLine("[GXVERIFY] " + FrameRenderer.GxDiagnosticsReport());
+        }
 
         if (!errorSignal.IsSet && _emulationStarted)
         {
@@ -620,8 +832,8 @@ internal static unsafe class Program
     private static void TryStartWan(bool isHost, string? joinCode)
     {
         bool ok = WanMultiplayer.Start(
-            s_wanServerUrl,
-            s_wanUdpPort,
+            string.IsNullOrWhiteSpace(_settings.WanServerUrl) ? WanMultiplayer.DefaultServerUrl : _settings.WanServerUrl.Trim(),
+            (ushort)Math.Clamp(_settings.WanUdpPort, 1, 65535),
             isHost,
             joinCode,
             s_wanForceRelay,
@@ -649,6 +861,25 @@ internal static unsafe class Program
         {
             UiBridge.mm3_ui_show_toast("info", "WAN 联机", detail, 5000);
         }
+
+        NotifyWanCheatAutoDisabled();
+    }
+
+    /// <summary>
+    /// 联机成功后提示金手指已被强制停用:Cheats.ApplyFrame 每帧收到 <c>WanMultiplayer.IsActive=true</c>
+    /// 会直接 return,因此这里只做一次可见提示(用户位掩码本身不清空,断开联机后自动恢复)。
+    /// </summary>
+    private static void NotifyWanCheatAutoDisabled()
+    {
+        if (_settings.CheatFlags == 0)
+        {
+            return;
+        }
+
+        if (_sdlWindow != 0)
+        {
+            UiBridge.mm3_ui_show_toast("warning", "金手指", "联机模式下金手指已自动停用", 5500);
+        }
     }
 
     private static bool EnsureRomStored(string? romOverride)
@@ -673,6 +904,7 @@ internal static unsafe class Program
 
     private static void CleanupAll()
     {
+        GameLogger.Info("HOST", $"CleanupAll: frames={Interlocked.Read(ref s_frames)}, emuStarted={_emulationStarted}, wanActive={WanMultiplayer.IsActive}");
         WanMultiplayer.Shutdown();
         Sound.SamplesReady -= OnSamplesReady;
         _audioOut?.Dispose();
@@ -1247,6 +1479,458 @@ internal static unsafe class Program
     }
 
     // ---------------------------------------------------------------- Headless Capture
+    /// <summary>
+    /// 计算高刷新模式的目标呈现频率:优先读当前显示器的刷新率,
+    /// ≥ 120Hz 时取 120(120 FPS 模式),低于 120Hz 时用它本身(避免抽帧),读不到时回退 60。
+    /// </summary>
+    private static int ResolveTargetPresentHz()
+    {
+        float hz = 0.0f;
+        if (_sdlWindow != 0)
+        {
+            try
+            {
+                uint display = Sdl3Native.SDL_GetDisplayForWindow(_sdlWindow);
+                nint modePtr = Sdl3Native.SDL_GetCurrentDisplayMode(display);
+                if (modePtr != 0)
+                {
+                    var mode = Marshal.PtrToStructure<Sdl3Native.SDL_DisplayMode>(modePtr);
+                    hz = mode.RefreshRate;
+                    if (hz <= 0.0f && mode.RefreshRateDenominator > 0)
+                    {
+                        hz = (float)mode.RefreshRateNumerator / mode.RefreshRateDenominator;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                hz = 0.0f;
+            }
+        }
+
+        if (hz <= 0.0f)
+        {
+            hz = 60.0f;
+        }
+
+        if (hz >= 120.0f)
+        {
+            return 120;
+        }
+
+        return hz >= 50.0f ? (int)MathF.Round(hz) : 60;
+    }
+
+    /// <summary>
+    /// 无人守测试用的按键序列引擎。未设置 <c>MM3_AUTOPRESS</c> 时回退到原来的
+    /// <c>--auto-newgame</c> 固定序列(A/Start 交替),保证旧测试脚本行为不变。
+    /// </summary>
+    /// <summary>解析 <c>MM3_GX_DUMP_PRESENTS</c>:<c>目录,起始呈现帧序号,帧数</c>。</summary>
+    private static void InitPresentDump()
+    {
+        if (s_presentDumpLoaded)
+        {
+            return;
+        }
+
+        s_presentDumpLoaded = true;
+        string? spec = Environment.GetEnvironmentVariable("MM3_GX_DUMP_PRESENTS");
+        if (string.IsNullOrWhiteSpace(spec))
+        {
+            return;
+        }
+
+        string[] pieces = spec.Split(',');
+        if (pieces.Length >= 3 && int.TryParse(pieces[2], out int count))
+        {
+            s_presentDumpDir = pieces[0];
+            s_presentDumpCount = Math.Clamp(count, 1, 4000);
+            // 第二个参数:"f<frame>" 表示按模拟帧号触发(推荐,与渲染快慢无关),否则按呈现帧序号。
+            if (pieces[1].StartsWith('m'))
+            {
+                // "m": 等待真正有运动的场景(矩阵参数变化 ≥ 阈值)再开始连续截图。
+                s_presentDumpMotionTrigger = true;
+            }
+            else if (pieces[1].StartsWith('f') && long.TryParse(pieces[1][1..], out long startFrame))
+            {
+                s_presentDumpStartFrame = startFrame;
+            }
+            else if (long.TryParse(pieces[1], out long start))
+            {
+                s_presentDumpStart = start;
+            }
+
+            Directory.CreateDirectory(s_presentDumpDir);
+            Console.Error.WriteLine($"[PRESENTDUMP] dir={s_presentDumpDir} startPresent={s_presentDumpStart} startFrame={s_presentDumpStartFrame} count={s_presentDumpCount}");
+        }
+    }
+
+    /// <summary>把当前已呈现帧保存成 PNG(调试用:引入额外 GPU 同步,仅测试脚本使用)。</summary>
+    private static void DumpPresentedFrame(long presentIndex)
+    {
+        if (s_presentDumpDir is null || s_presentDumpSaved >= s_presentDumpCount || _renderer is null)
+        {
+            return;
+        }
+
+        if (s_presentDumpMotionTrigger && !s_presentDumpStarted)
+        {
+            if (_renderer.GxDebugChangedMatrixParams < s_gxMotionMinParams)
+            {
+                return;
+            }
+
+            s_presentDumpStarted = true;
+            Console.Error.WriteLine($"[PRESENTDUMP] motion trigger at frame={Interlocked.Read(ref s_frames)} changedParams={_renderer.GxDebugChangedMatrixParams}");
+        }
+
+        // 触发条件:按模拟帧号(f前缀)或按呈现帧序号。
+        if (s_presentDumpStartFrame >= 0)
+        {
+            if (Interlocked.Read(ref s_frames) < s_presentDumpStartFrame)
+            {
+                return;
+            }
+        }
+        else if (presentIndex < s_presentDumpStart)
+        {
+            return;
+        }
+
+        Console.Error.WriteLine($"[PRESENT] idx={s_presentDumpSaved} frame={Interlocked.Read(ref s_frames)} " +
+                                $"blended={FrameRenderer.GxDebugLastBlended} alpha={FrameRenderer.GxDebugLastAlpha:0.00} " +
+                                $"replayPolys={FrameRenderer.GxDebugLastPolygonCount} " + _renderer.DescribeGxState());
+        var shot = _renderer.TakeScreenshot();
+        if (shot is null)
+        {
+            return;
+        }
+
+        string path = Path.Combine(s_presentDumpDir, $"present_{s_presentDumpSaved:D4}.png");
+        WritePngRgba(path, shot.Width, shot.Height, shot.Pixels);
+        s_presentDumpSaved++;
+        if (s_presentDumpSaved >= s_presentDumpCount)
+        {
+            Console.Error.WriteLine($"[PRESENTDUMP] done {s_presentDumpSaved} frames");
+        }
+    }
+
+    private static void ApplyAutoPressScript(long frame)
+    {
+        if (!s_autopressScriptLoaded)
+        {
+            s_autopressScriptLoaded = true;
+            ParseAutoPressScript(Environment.GetEnvironmentVariable("MM3_AUTOPRESS"));
+        }
+
+        if (s_autopressSequence is null)
+        {
+            // 兼容旧行为:1060 帧后每 40 帧按一次 A,1480 帧前每 4 步插一次 Start。
+            if (frame >= 1060)
+            {
+                long phase = (frame - 1060) % 40;
+                if (phase == 0)
+                {
+                    long step = (frame - 1060) / 40;
+                    Buttons btn = (frame < 1480 && step % 4 == 2) ? Buttons.Start : Buttons.A;
+                    Keypad.Pressed = btn;
+                    Console.Error.WriteLine($"AUTOPRESS frame={frame} down={btn}");
+                }
+                else if (phase == 5)
+                {
+                    Keypad.Pressed = Buttons.None;
+                }
+            }
+
+            return;
+        }
+
+        if (frame < s_autopressStartFrame)
+        {
+            return;
+        }
+
+        int slot = (int)(((frame - s_autopressStartFrame) / s_autopressPeriodFrames) % s_autopressSequence.Length);
+        Buttons token = s_autopressSequence[slot];
+        bool hold = s_autopressHolds?[slot] ?? false;
+        long phaseInToken = (frame - s_autopressStartFrame) % s_autopressPeriodFrames;
+        // 普通 token:前 6 帧按下(模拟真实按键事件),之后抬起;
+        // <c>+</c> 前缀的长按 token:整个周期保持按下(用来走路 / 转向)。
+        Keypad.Pressed = hold || phaseInToken < 6 ? token : Buttons.None;
+        if (phaseInToken == 0)
+        {
+            Console.Error.WriteLine($"AUTOPRESS frame={frame} token={token}{(hold ? "(hold)" : "")}");
+        }
+    }
+
+    /// <summary>解析 <c>MM3_AUTOPRESS</c> 脚本;格式不合法时安静地回退到兼容序列。</summary>
+    private static void ParseAutoPressScript(string? spec)
+    {
+        if (string.IsNullOrWhiteSpace(spec))
+        {
+            return;
+        }
+
+        try
+        {
+            string[] sections = spec.Split(':');
+            int tokenStart = 0;
+            if (sections.Length >= 3)
+            {
+                if (long.TryParse(sections[0], out long startFrame) && startFrame >= 0)
+                {
+                    s_autopressStartFrame = startFrame;
+                }
+
+                if (int.TryParse(sections[1], out int period) && period > 0)
+                {
+                    s_autopressPeriodFrames = period;
+                }
+
+                tokenStart = 2;
+            }
+
+            var tokens = new List<Buttons>();
+            var holds = new List<bool>();
+            for (int i = tokenStart; i < sections.Length; i++)
+            {
+                string[] pieces = sections[i].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (string rawPiece in pieces)
+                {
+                    string piece = rawPiece.Trim();
+                    bool hold = piece.StartsWith('+');
+                    if (hold)
+                    {
+                        piece = piece[1..];
+                    }
+
+                    int repeat = 1;
+                    int star = piece.IndexOf('*');
+                    if (star > 0 && int.TryParse(piece[(star + 1)..], out int count) && count > 0)
+                    {
+                        repeat = Math.Min(count, 600);
+                        piece = piece[..star];
+                    }
+
+                    Buttons button = piece.Trim().ToLowerInvariant() switch
+                    {
+                        "a" => Buttons.A,
+                        "b" => Buttons.B,
+                        "start" => Buttons.Start,
+                        "select" => Buttons.Select,
+                        "up" => Buttons.Up,
+                        "down" => Buttons.Down,
+                        "left" => Buttons.Left,
+                        "right" => Buttons.Right,
+                        "l" => Buttons.L,
+                        "r" => Buttons.R,
+                        "x" => Buttons.X,
+                        "y" => Buttons.Y,
+                        "wait" or "none" or "" => Buttons.None,
+                        _ => (Buttons)ushort.MaxValue,
+                    };
+                    if ((ushort)button == ushort.MaxValue)
+                    {
+                        Console.Error.WriteLine($"[AUTOPRESS] 未知按键 token '{piece}',已忽略脚本。");
+                        return;
+                    }
+
+                    for (int r = 0; r < repeat; r++)
+                    {
+                        tokens.Add(button);
+                        holds.Add(hold);
+                    }
+                }
+            }
+
+            if (tokens.Count == 0)
+            {
+                return;
+            }
+
+            s_autopressSequence = tokens.ToArray();
+            s_autopressHolds = holds.ToArray();
+            Console.Error.WriteLine($"[AUTOPRESS] script start={s_autopressStartFrame} period={s_autopressPeriodFrames} tokens={s_autopressSequence.Length}");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[AUTOPRESS] 脚本解析失败:{ex.Message}");
+        }
+    }
+
+    /// <summary>读取无人守调试相关环境变量(建议只在测试脚本里使用)。</summary>
+    private static void InitDebugCapture(string? captureDir)
+    {
+        if (s_debugCaptureLoaded)
+        {
+            return;
+        }
+
+        s_debugCaptureLoaded = true;
+        s_captureEveryDir = captureDir;
+        string? every = Environment.GetEnvironmentVariable("MM3_CAPTURE_EVERY");
+        if (int.TryParse(every, out int everyFrames) && everyFrames > 0)
+        {
+            s_captureEvery = everyFrames;
+        }
+
+        string? motionProbe = Environment.GetEnvironmentVariable("MM3_GX_PROBE_MOTION");
+        if (!string.IsNullOrWhiteSpace(motionProbe))
+        {
+            string[] pieces = motionProbe.Split(',');
+            if (pieces.Length >= 2 && long.TryParse(pieces[1], out long motionFrame))
+            {
+                s_gxMotionProbeDir = pieces[0];
+                s_gxMotionProbeStart = motionFrame;
+                if (int.TryParse(Environment.GetEnvironmentVariable("MM3_GX_MOTION_MIN_PARAMS"), out int minParams) && minParams > 0)
+                {
+                    s_gxMotionMinParams = minParams;
+                }
+
+                Console.Error.WriteLine($"[GXPROBE] motion dir={s_gxMotionProbeDir} start={s_gxMotionProbeStart} minParams={s_gxMotionMinParams}");
+            }
+        }
+
+        string? probe = Environment.GetEnvironmentVariable("MM3_GX_PROBE");
+        if (!string.IsNullOrWhiteSpace(probe))
+        {
+            string[] pieces = probe.Split(',');
+            if (pieces.Length >= 2 && long.TryParse(pieces[1], out long probeFrame))
+            {
+                s_gxProbeDir = pieces[0];
+                s_gxProbeFrame = probeFrame;
+                Console.Error.WriteLine($"[GXPROBE] dir={s_gxProbeDir} frame={s_gxProbeFrame}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 自动寻找“真正有运动”的帧:每帧暂停后分别按 α=0 / 0.5 重放,比较顶点指纹;
+    /// 不同说明该帧的矩阵确实在动,这时才采集完整的 α 序列图。
+    /// </summary>
+    private static void RunGxMotionProbe(long frame)
+    {
+        if (_renderer is null || s_gxMotionProbeDir is null)
+        {
+            s_gxMotionProbeDone = true;
+            return;
+        }
+
+        if (!FrameRenderer.InterpolationEnabled)
+        {
+            // 探针必须在插值模式下运行。
+            s_gxMotionProbeDone = true;
+            Console.Error.WriteLine("[GXPROBE] motion probe 需要 MM3_INTERP=1");
+            return;
+        }
+
+        // 先用廉价的“参数变化计数”判断这对场景是否在“真正运动”;
+        // 阈值默认 12(>10 说明相机 / 多个物体同时在动,而不是静止过场里一个参数在跳),可用 MM3_GX_MOTION_MIN_PARAMS 覆盖。
+        // 不动就立即返回,不暂停、不渲染,不会拖慢模拟。
+        if (_renderer.GxDebugChangedMatrixParams < s_gxMotionMinParams)
+        {
+            return;
+        }
+
+        _paused = true;
+        ulong hash0;
+        ulong hash5;
+        try
+        {
+            Thread.Sleep(120);
+            FrameRenderer.GxDebugForcedAlpha = 0f;
+            _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+            hash0 = FrameRenderer.GxDebugLastVertexHash;
+            FrameRenderer.GxDebugForcedAlpha = 0.5f;
+            _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+            hash5 = FrameRenderer.GxDebugLastVertexHash;
+        }
+        finally
+        {
+            FrameRenderer.GxDebugForcedAlpha = float.NaN;
+            _paused = false;
+        }
+
+        if (hash0 == hash5)
+        {
+            return;
+        }
+
+        s_gxMotionProbeDone = true;
+        Console.Error.WriteLine($"[GXPROBE] motion found at frame={frame} h0=0x{hash0:X16} h5=0x{hash5:X16}");
+        _paused = true;
+        try
+        {
+            Directory.CreateDirectory(s_gxMotionProbeDir);
+            foreach (float alpha in new[] { 0f, 0.25f, 0.5f, 0.75f, 1f })
+            {
+                FrameRenderer.GxDebugForcedAlpha = alpha;
+                _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+                var shot = _renderer.TakeScreenshot();
+                if (shot is null)
+                {
+                    continue;
+                }
+
+                string path = Path.Combine(s_gxMotionProbeDir, $"motion_{frame:D5}_a{alpha:0.00}.png");
+                WritePngRgba(path, shot.Width, shot.Height, shot.Pixels);
+                Console.Error.WriteLine($"GXPROBE {Path.GetFileName(path)} blended={FrameRenderer.GxDebugLastBlended} " +
+                                        $"alpha={FrameRenderer.GxDebugLastAlpha:0.00} polys={FrameRenderer.GxDebugLastPolygonCount} " +
+                                        $"vhash=0x{FrameRenderer.GxDebugLastVertexHash:X16} " + _renderer.DescribeGxState());
+            }
+        }
+        finally
+        {
+            FrameRenderer.GxDebugForcedAlpha = float.NaN;
+            _paused = false;
+        }
+    }
+
+    /// <summary>
+    /// 方案 A 插值探针:在同一时刻把同一对 prev/curr 场景分别按
+    /// α = 0 / 0.25 / 0.5 / 0.75 / 1 混合重放并截图,离线用像素差异判断插值是否连续、
+    /// 是否出现旧顶点插值那种残影/闪烁。
+    /// </summary>
+    private static void RunGxProbe(long frame)
+    {
+        s_gxProbeDone = true;
+        if (_renderer is null || s_gxProbeDir is null)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(s_gxProbeDir);
+        float[] alphas = [0f, 0.25f, 0.5f, 0.75f, 1f];
+        _paused = true;
+        try
+        {
+            // 等模拟线程在下一帧末尾停住,保证 5 张探针图看的是同一对 prev/curr 场景。
+            Thread.Sleep(120);
+            foreach (float alpha in alphas)
+            {
+                FrameRenderer.GxDebugForcedAlpha = alpha;
+                _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+                var shot = _renderer.TakeScreenshot();
+                if (shot is null)
+                {
+                    continue;
+                }
+
+                string path = Path.Combine(s_gxProbeDir, $"probe_{frame:D5}_a{alpha:0.00}.png");
+                WritePngRgba(path, shot.Width, shot.Height, shot.Pixels);
+                Console.Error.WriteLine($"GXPROBE {Path.GetFileName(path)} blended={FrameRenderer.GxDebugLastBlended} " +
+                                        $"alpha={FrameRenderer.GxDebugLastAlpha:0.00} polys={FrameRenderer.GxDebugLastPolygonCount} entries={FrameRenderer.GxDebugLastEntryCount} " +
+                                        $"vhash=0x{FrameRenderer.GxDebugLastVertexHash:X16} disp3d=0x{FrameRenderer.GxDebugLastDisp3dCnt:X4} " +
+                                        _renderer.DescribeGxState());
+            }
+        }
+        finally
+        {
+            FrameRenderer.GxDebugForcedAlpha = float.NaN;
+            _paused = false;
+        }
+    }
+
     private static void CaptureAndSaveFrame(string captureDir, long frameNumber, bool isFinal = false)
     {
         if (_renderer is null) return;
@@ -1331,14 +2015,18 @@ internal static unsafe class Program
         return c ^ 0xFFFFFFFFu;
     }
 
-    private static UiBridge.Mm3DebugTelemetry BuildTelemetry(float measuredFps)
+    private static UiBridge.Mm3DebugTelemetry BuildTelemetry(float measuredFps, float measuredPresentFps = 0.0f)
     {
         int scale3D = _renderer?.Scale3D ?? 1;
         long memMb = Environment.WorkingSet / (1024L * 1024L);
         // 真实可见帧率 = min(模拟器 VBlank FPS, 实际 GPU Present FPS)，避免 GPU 卡顿时仍误报 60 FPS。
         float presentMs = FrameRenderer.LastPresentMs;
         float waitGpuMs = FrameRenderer.LastWaitGpuMs;
-        float displayFps = presentMs > 1.0f ? MathF.Min(measuredFps, 1000.0f / presentMs) : measuredFps;
+        // 实验性 120FPS:插值模式下 Present 次数(measuredPresentFps)才是玩家真正看到的帧率,
+        // 因此叠加层显示它(≈120);CpuSpeedPct 仍按模拟 VBlank 帧率计算,保证游戏原速 100% 不被翻倍。
+        float displayFps = FrameRenderer.InterpolationEnabled && measuredPresentFps > 0.5f
+            ? measuredPresentFps
+            : (presentMs > 1.0f ? MathF.Min(measuredFps, 1000.0f / presentMs) : measuredFps);
         float displayFrameMs = MathF.Max((float)s_lastFrameMs, presentMs);
         var telemetry = new UiBridge.Mm3DebugTelemetry
         {
@@ -1813,8 +2501,31 @@ internal static unsafe class Program
     private static ViewOptions GetViewOptions() =>
         new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit);
 
+    /// <summary>
+    /// 实验性 120FPS 模式的统一落地点:把「设置开关 / <c>MM3_INTERP</c> 环境变量」同步到
+    /// 3D 帧间插值与高刷新呈现模式上,并只在状态真正变化时打一行日志。
+    /// <para>
+    /// 启动初始化与 <see cref="ApplyWindowSettings"/> 都会调用它,因此设置界面里切换开关可以<b>即时热生效</b>
+    /// (交换链重建由渲染器内部下一次呈现安全完成)。
+    /// </para>
+    /// </summary>
+    private static void ApplyHighRefreshSettings()
+    {
+        bool enable120 = _settings.Fps120Experimental || ReadEnvFlag("MM3_INTERP");
+        FrameRenderer.InterpolationEnabled = enable120;
+        _renderer?.SetHighRefreshMode(enable120);
+        if (enable120 != s_lastHighRefreshEnabled)
+        {
+            s_lastHighRefreshEnabled = enable120;
+            GameLogger.Info("VIDEO", $"120FPS(实验性)={(enable120 ? "ON" : "OFF")} presentMode={_renderer?.ActivePresentMode ?? "-"}");
+        }
+    }
+
     private static void ApplyWindowSettings(bool forceResize = false)
     {
+        // 设置界面切换「实验性 120FPS」后即时热生效:窗口设置每次重新应用时同步一次高刷状态。
+        ApplyHighRefreshSettings();
+
         if (_sdlWindow == 0) return;
 
         if (_settings.Fullscreen != _isFullscreen)
@@ -2037,6 +2748,13 @@ internal static unsafe class Program
                     UiBridge.mm3_ui_get_settings(&native);
                     _settings.FromNative(in native);
                     _settings.Save(_settingsPath);
+                    // 新增配置项同步:UI 可能改了服务器地址 / UDP 端口 / 昵称 / 叠加层 / 金手指位掩码,
+                    // 这里把联机参数同步成设置值,下次建房 / 加入即生效。
+                    s_wanServerUrl = string.IsNullOrWhiteSpace(_settings.WanServerUrl)
+                        ? WanMultiplayer.DefaultServerUrl
+                        : _settings.WanServerUrl.Trim();
+                    _settings.WanUdpPort = Math.Clamp(_settings.WanUdpPort, 1, 65535);
+                    s_wanUdpPort = (ushort)_settings.WanUdpPort;
                     ApplyEncounterRateOpt(_settings.EncounterRateOpt);
                     ApplyWindowSettings(forceResize: oldScale != _settings.Scale || oldLayout != _settings.Layout || oldMargin != _settings.MarginWidth);
                     _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
@@ -2168,13 +2886,16 @@ internal static unsafe class Program
                 case Mm3Action.WanHost:
                 {
                     bool ok = WanMultiplayer.Start(
-                        s_wanServerUrl, s_wanUdpPort, true, null, s_wanForceRelay,
+                        string.IsNullOrWhiteSpace(_settings.WanServerUrl) ? WanMultiplayer.DefaultServerUrl : _settings.WanServerUrl.Trim(),
+                        (ushort)Math.Clamp(_settings.WanUdpPort, 1, 65535),
+                        true, null, s_wanForceRelay,
                         out string? code, out string? err);
                     if (ok)
                     {
                         string roomCode = string.IsNullOrEmpty(code) ? WanMultiplayer.RoomCode : code!;
                         CopyToClipboard(roomCode);
                         UiBridge.mm3_ui_show_toast("info", "WAN 联机", $"房间已开启，房间码 {roomCode}（已复制）", 5000);
+                        NotifyWanCheatAutoDisabled();
                     }
                     else
                     {
@@ -2192,11 +2913,14 @@ internal static unsafe class Program
                     }
 
                     bool ok = WanMultiplayer.Start(
-                        s_wanServerUrl, s_wanUdpPort, false, joinCode, s_wanForceRelay,
+                        string.IsNullOrWhiteSpace(_settings.WanServerUrl) ? WanMultiplayer.DefaultServerUrl : _settings.WanServerUrl.Trim(),
+                        (ushort)Math.Clamp(_settings.WanUdpPort, 1, 65535),
+                        false, joinCode, s_wanForceRelay,
                         out _, out string? err);
                     if (ok)
                     {
                         UiBridge.mm3_ui_show_toast("info", "WAN 联机", $"已加入房间 {joinCode}", 5000);
+                        NotifyWanCheatAutoDisabled();
                     }
                     else
                     {
@@ -2229,11 +2953,101 @@ internal static unsafe class Program
                         2 => "http://127.0.0.1:8787",
                         _ => WanMultiplayer.DefaultServerUrl,
                     };
+                    // 旧快捷切换动作兼容:同步进设置并落盘,UI 设置面板下次打开显示的就是新地址。
+                    _settings.WanServerUrl = s_wanServerUrl;
+                    _settings.Save(_settingsPath);
                     UiBridge.mm3_ui_show_toast("info", "WAN 服务器", s_wanServerUrl, 3000);
                     break;
                 case Mm3Action.WanToggleRelay:
                     s_wanForceRelay = !s_wanForceRelay;
                     UiBridge.mm3_ui_show_toast("info", "WAN 中继", s_wanForceRelay ? "强制中继: 开启" : "强制中继: 关闭", 3000);
+                    break;
+                case Mm3Action.WanSendChat:
+                {
+                    // 聊天正文由 UI 通过 path 传入(UTF-8),昵称取宿主设置。
+                    string chatText = (item.Path ?? "").Trim();
+                    if (chatText.Length == 0)
+                    {
+                        break;
+                    }
+
+                    string nickname = string.IsNullOrWhiteSpace(_settings.WanNickname)
+                        ? WanMultiplayer.DefaultNickname
+                        : _settings.WanNickname.Trim();
+                    if (WanMultiplayer.SendChat(nickname, chatText, out string? chatError))
+                    {
+                        // 本地也回显一条,方便确认消息已经发出。
+                        UiBridge.mm3_ui_show_toast("chat", $"我 ({nickname})", chatText, 5500);
+                    }
+                    else
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "聊天", string.IsNullOrWhiteSpace(chatError) ? "发送失败。" : chatError!, 4000);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// UI 线程每帧把 dswan 网络线程排队的聊天消息派发到聊天小浮窗。
+    /// <para>RmlUi 不是线程安全的,因此这里(而不是 <see cref="WanMultiplayer"/> 的聊天回调)才调用 UI 接口。</para>
+    /// </summary>
+    private static void DrainWanChat()
+    {
+        if (_sdlWindow == 0)
+        {
+            return;
+        }
+
+        int count = WanMultiplayer.DrainChatMessages(s_chatMessages);
+        for (int i = 0; i < count; i++)
+        {
+            var (sender, text) = s_chatMessages[i];
+            UiBridge.mm3_ui_show_toast("chat", sender, text, 5500);
+        }
+    }
+
+    /// <summary>
+    /// UI 线程每帧消费 dswan 的双端断开事件(事件回调 / 心跳兜底入队,这里才碰 RmlUi)。
+    /// <list type="bullet">
+    /// <item><see cref="WanMultiplayer.EvHostLeft"/>:房主已关闭房间 —— 先自动 <see cref="WanMultiplayer.Shutdown"/>,
+    /// 再弹 warning Toast「房主已关闭房间，联机已断开」。</item>
+    /// <item><see cref="WanMultiplayer.EvGuestLeft"/>:客机已离开 —— 弹 info Toast「客机已离开房间」,
+    /// 联机状态面板读数来自每帧遥测(<c>GetTelemetry</c> 的 live peer 数),下一帧即反映对端数变化。</item>
+    /// <item><see cref="WanMultiplayer.EvGuestJoined"/>:客机已加入 —— 弹 info Toast「客机已加入房间」。</item>
+    /// </list>
+    /// </summary>
+    private static void DrainWanEvents()
+    {
+        while (WanMultiplayer.TryDequeueEvent(out int eventType, out _))
+        {
+            switch (eventType)
+            {
+                case WanMultiplayer.EvHostLeft:
+                    // 客机侧:房主已销毁房间,客机必须立刻退出联机会话,否则 FIFO 会一直往已死的链路里灌。
+                    WanMultiplayer.Shutdown();
+                    Console.Error.WriteLine("[WAN] 房主已关闭房间,客机自动断开联机。");
+                    if (_sdlWindow != 0)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "WAN 联机", "房主已关闭房间，联机已断开", 6000);
+                    }
+                    break;
+
+                case WanMultiplayer.EvGuestLeft:
+                    Console.Error.WriteLine("[WAN] 客机已离开房间。");
+                    if (_sdlWindow != 0)
+                    {
+                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", "客机已离开房间", 4000);
+                    }
+                    break;
+
+                case WanMultiplayer.EvGuestJoined:
+                    Console.Error.WriteLine("[WAN] 客机已加入房间。");
+                    if (_sdlWindow != 0)
+                    {
+                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", "客机已加入房间", 4000);
+                    }
                     break;
             }
         }
@@ -2445,6 +3259,12 @@ internal static unsafe class Program
         }
         _prevFfKey = ffActive;
         Video.SetSpeedMultiplier(_fastForwarding ? _settings.GetFastForwardMultiplier() : 1.0f);
+        if (s_autopressSequence is not null)
+        {
+            // 无人守测试:MM3_AUTOPRESS 脚本接管按键,不要被真实键盘的“全松开”覆盖。
+            return;
+        }
+
         Keypad.Pressed = state;
     }
 

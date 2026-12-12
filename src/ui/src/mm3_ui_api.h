@@ -37,6 +37,7 @@ enum Mm3Action : int32_t {
     MM3_ACT_WAN_COPY_CODE = 21,     // 复制当前房间码到剪贴板
     MM3_ACT_WAN_SET_SERVER = 22,    // arg: 0=ffzsws.top:8787, 1=192.168.1.77:8787, 2=127.0.0.1:8787
     MM3_ACT_WAN_TOGGLE_RELAY = 23,  // 切换强制中继模式
+    MM3_ACT_WAN_SEND_CHAT = 24,     // arg=0, path=UTF-8 聊天文本(昵称由宿主补上)
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -86,6 +87,18 @@ struct Mm3UiSettings {
     int32_t render_scale_3d;   // 1=1x(原版 256x192), 2=2x(512x384), 4=4x(1024x768), 6=6x(1536x1152), 默认 4
     int32_t cpu_budget_mode;   // 兼容旧 INI 的保留字段(宿主恒按满速 2.0x 注入), 默认 0
     int32_t hd_battle_bg;      // 0/1: 战斗 3D 高清背景材质包开关, 默认 0
+    // 追加字段(第二批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
+    int32_t overlay_flags;     // 位掩码(默认 0x0F): bit0=分辨率/3D, bit1=FPS/帧时间, bit2=GPU/内存, bit3=联机状态/延迟/质量
+    uint32_t cheat_flags;      // 单人金手指位掩码低 32 位(bit0..bit31, 默认 0)
+    int32_t wan_udp_port;      // 联机 UDP 端口(默认 8788, 1..65535)
+    char wan_server_url[128];  // 可配置联机服务器 URL(默认 "http://ffzsws.top:8787")
+    char wan_nickname[32];     // 联机玩家昵称(默认 "猎人")
+    // 金手指高 32 位:bit0..bit8 <=> 全局 bit32..bit40(布尔开关);bit9 <=> 全局 bit41(按住 B 键行走立刻遇敌);
+    // bit10..bit12 <=> 全局 bit42..bit44(战斗结算经验倍率 0..7);bit13..bit15 <=> 全局 bit45..bit47(战斗结算金钱倍率 0..5);
+    // bit16..bit17 <=> 全局 bit48..bit49(移动速度倍率 0..3)。默认 0,有效位仅低 18 位(0x3FFFF)。
+    uint32_t cheat_flags_hi;
+    // 追加字段(第三批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
+    int32_t fps_120_experimental; // 0/1: 实验性 120FPS 模式(3D 帧间插值 + 高刷呈现), 默认 0
 };
 
 struct Mm3DebugTelemetry {

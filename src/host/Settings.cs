@@ -1,3 +1,4 @@
+using System.Text;
 using NDSRenderer;
 using NTRModern;
 
@@ -71,7 +72,40 @@ internal sealed unsafe class HostSettings
     public int CpuBudgetMode { get; set; } = 0;
     /// <summary>战斗 3D 高清背景材质包开关(默认关闭)。</summary>
     public bool HdBattleBg { get; set; } = false;
+    /// <summary>
+    /// 实验性 120FPS 模式(默认关闭):开启 3D 帧间插值 + 高刷新呈现模式(Mailbox/Immediate),
+    /// 并由宿主主循环的 120Hz 软限帧 Pacer 控速。持久化在 <c>[video]</c> 段的 <c>fps_120_experimental</c>。
+    /// </summary>
+    public bool Fps120Experimental { get; set; } = false;
+    /// <summary>性能叠加层位掩码(默认 0x0F:全部显示)。位序与 <c>mm3_ui_api.h</c> 的 <c>overlay_flags</c> 一致。</summary>
+    public int OverlayFlags { get; set; } = 0x0F;
+    /// <summary>
+    /// 金手指 64 位位掩码(默认全关,仅 bit0..bit49 有效)。持久化到 <c>cheats.flags</c>(十进制 ulong,
+    /// 兼容旧版 uint 值),但联机激活时宿主绝不执行任何一条。
+    /// </summary>
+    public ulong CheatFlags { get; set; } = 0UL;
+
+    /// <summary>
+    /// 金手指有效位掩码:bit0..bit49(共 50 项),与 <c>settings_window.cpp</c> / <c>mm3_ui_api.h</c> 严格一致。
+    /// bit41 = 按住 B 键行走立刻遇敌;bit42..44 = 经验倍率;bit45..47 = 金钱倍率;bit48..49 = 移动速度倍率。
+    /// </summary>
+    public const ulong CheatFlagsMask = 0x3FFFF_FFFFFFFFUL;
+
+    /// <summary>金手指高 32 位有效掩码(bit32..bit49 共 18 位)。</summary>
+    public const uint CheatFlagsHiMask = 0x3FFFFu;
+    /// <summary>广域网中继服务器地址(默认 <see cref="WanMultiplayer.DefaultServerUrl"/>)。</summary>
+    public string WanServerUrl { get; set; } = WanMultiplayer.DefaultServerUrl;
+    /// <summary>广域网 UDP 端口(默认 <see cref="WanMultiplayer.DefaultUdpPort"/>)。</summary>
+    public int WanUdpPort { get; set; } = WanMultiplayer.DefaultUdpPort;
+    /// <summary>联机昵称(默认「猎人」)。</summary>
+    public string WanNickname { get; set; } = WanMultiplayer.DefaultNickname;
     public string? CustomRomPath { get; set; }
+
+    /// <summary><c>wan_server_url</c> 固定缓冲容量(必须与 ABI 的 <c>char[128]</c> 一致)。</summary>
+    public const int WanServerUrlCapacity = 128;
+
+    /// <summary><c>wan_nickname</c> 固定缓冲容量(必须与 ABI 的 <c>char[32]</c> 一致)。</summary>
+    public const int WanNicknameCapacity = 32;
 
     public int[] KeyScancodes { get; } = CreateDefaultScancodes();
     public int[] PadBindings { get; } = new int[UiBridge.ControlCount];
@@ -140,12 +174,21 @@ internal sealed unsafe class HostSettings
             RenderScale3D = RenderScale3D,
             CpuBudgetMode = CpuBudgetMode,
             HdBattleBg = HdBattleBg ? 1 : 0,
+            Fps120Experimental = Fps120Experimental ? 1 : 0,
+            OverlayFlags = OverlayFlags & 0x0F,
+            CheatFlags = (uint)(CheatFlags & 0xFFFFFFFFUL),
+            CheatFlagsHi = (uint)((CheatFlags >> 32) & CheatFlagsHiMask),
+            WanUdpPort = Math.Clamp(WanUdpPort, 1, 65535),
         };
         for (int i = 0; i < UiBridge.ControlCount; i++)
         {
             n.KeyBindings[i] = KeyScancodes[i];
             n.PadBindings[i] = PadBindings[i];
         }
+
+        // fixed byte[] 只能在可寻址变量上隐式取指针(n 为局部变量,编译器自动固定),写入保证末尾补 0。
+        WriteFixedUtf8(n.WanServerUrl, WanServerUrlCapacity, WanServerUrl, WanMultiplayer.DefaultServerUrl);
+        WriteFixedUtf8(n.WanNickname, WanNicknameCapacity, WanNickname, WanMultiplayer.DefaultNickname);
         return n;
     }
 
@@ -175,6 +218,41 @@ internal sealed unsafe class HostSettings
         RenderScale3D = TryNormalizeRenderScale3D(n.RenderScale3D, out int renderScale) ? renderScale : 4;
         CpuBudgetMode = Math.Clamp(n.CpuBudgetMode, 0, 2);
         HdBattleBg = n.HdBattleBg != 0;
+        Fps120Experimental = n.Fps120Experimental != 0;
+
+        // 追加字段:旧版 mm3_ui.dll 不认识 overlay_flags / cheat_flags / wan_* 时会把整块留成 0,
+        // 这时保持宿主已保存的配置,避免把服务器地址 / 端口 / 昵称 / 叠加层位掩码清空。
+        var wan = n;
+        string incomingUrl = ReadFixedUtf8(wan.WanServerUrl, WanServerUrlCapacity);
+        string incomingNick = ReadFixedUtf8(wan.WanNickname, WanNicknameCapacity);
+        bool legacyWanBlock = wan.OverlayFlags == 0
+                              && wan.CheatFlags == 0u
+                              && wan.CheatFlagsHi == 0u
+                              && wan.WanUdpPort == 0
+                              && incomingUrl.Length == 0
+                              && incomingNick.Length == 0;
+        if (!legacyWanBlock)
+        {
+            OverlayFlags = wan.OverlayFlags & 0x0F;
+            // 低 32 位来自 cheat_flags,高 18 位来自 cheat_flags_hi,合成 50 位 ulong 位掩码。
+            CheatFlags = ((ulong)wan.CheatFlags) | (((ulong)(wan.CheatFlagsHi & CheatFlagsHiMask)) << 32);
+            CheatFlags &= CheatFlagsMask;
+            if (wan.WanUdpPort is >= 1 and <= 65535)
+            {
+                WanUdpPort = wan.WanUdpPort;
+            }
+
+            if (incomingUrl.Length > 0)
+            {
+                WanServerUrl = incomingUrl;
+            }
+
+            if (incomingNick.Length > 0)
+            {
+                WanNickname = incomingNick;
+            }
+        }
+
         for (int i = 0; i < UiBridge.ControlCount; i++)
         {
             KeyScancodes[i] = n.KeyBindings[i];
@@ -182,7 +260,74 @@ internal sealed unsafe class HostSettings
         }
     }
 
-    /// <summary>3D 内部渲染倍率是否合法：只接受 1 / 2 / 3 / 4。</summary>
+    /// <summary>把文本写入定长 <c>fixed byte[]</c>(UTF-8),保证 NUL 结尾且不截断多字节字符。</summary>
+    private static void WriteFixedUtf8(byte* dest, int capacity, string? value, string fallback)
+    {
+        if (dest is null || capacity <= 0)
+        {
+            return;
+        }
+
+        string text = string.IsNullOrWhiteSpace(value) ? fallback : value!.Trim();
+        byte[] utf8 = Encoding.UTF8.GetBytes(text);
+        int written = Math.Min(utf8.Length, capacity - 1);
+        if (written < utf8.Length)
+        {
+            // 截断点落在多字节字符中间时回退到字符边界,避免写出非法 UTF-8。
+            while (written > 0 && (utf8[written] & 0xC0) == 0x80)
+            {
+                written--;
+            }
+        }
+
+        for (int i = 0; i < written; i++)
+        {
+            dest[i] = utf8[i];
+        }
+
+        dest[written] = 0;
+    }
+
+    /// <summary>从定长 <c>fixed byte[]</c> 读取 UTF-8 文本(遇 NUL 或容量上限即停)。</summary>
+    private static string ReadFixedUtf8(byte* src, int capacity)
+    {
+        if (src is null || capacity <= 0)
+        {
+            return "";
+        }
+
+        int len = 0;
+        while (len < capacity && src[len] != 0)
+        {
+            len++;
+        }
+
+        return len == 0 ? "" : Encoding.UTF8.GetString(new ReadOnlySpan<byte>(src, len));
+    }
+
+    /// <summary>
+    /// 解析 <c>cheats.flags</c>:优先十进制 ulong(兼容旧版 uint 值),也接受 <c>0x</c> 十六进制写法。
+    /// </summary>
+    private static bool TryParseCheatFlags(string text, out ulong value)
+    {
+        value = 0UL;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        string raw = text.Trim();
+        if (raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            return ulong.TryParse(raw[2..], System.Globalization.NumberStyles.HexNumber,
+                                  System.Globalization.CultureInfo.InvariantCulture, out value);
+        }
+
+        return ulong.TryParse(raw, System.Globalization.NumberStyles.Integer,
+                              System.Globalization.CultureInfo.InvariantCulture, out value);
+    }
+
+    /// <summary>3D 内部渲染倍率是否合法：只接受 1 / 2 / 3 / 4（与 mm3_ui_api.h 的 render_scale_3d 一致）。</summary>
     public static bool IsValidRenderScale3D(int scale) => scale is 1 or 2 or 3 or 4;
 
     /// <summary>
@@ -365,6 +510,28 @@ internal sealed unsafe class HostSettings
                 case "video.hd_battle_bg":
                     if (bool.TryParse(val, out bool hdbg)) s.HdBattleBg = hdbg;
                     break;
+                case "video.fps_120_experimental":
+                    // 实验性 120FPS 模式:缺键 / 非布尔值时保持默认 false(100% 原版基线)。
+                    if (bool.TryParse(val, out bool fps120)) s.Fps120Experimental = fps120;
+                    break;
+                case "video.overlay_flags":
+                    // 叠加层位掩码:只保留低 4 位(与 mm3_ui_api.h 的 overlay_flags 约定一致)。
+                    if (int.TryParse(val, out int oflags)) s.OverlayFlags = oflags & 0x0F;
+                    break;
+                case "cheats.flags":
+                    // 金手指 64 位位掩码:按 ulong 读写,兼容旧版仅 uint 的十进制值(也接受 0x 前缀)。
+                    if (TryParseCheatFlags(val, out ulong cflags)) s.CheatFlags = cflags & CheatFlagsMask;
+                    break;
+                case "wan.server_url":
+                    if (!string.IsNullOrWhiteSpace(val)) s.WanServerUrl = val.Trim();
+                    break;
+                case "wan.udp_port":
+                    // 非法 / 越界端口保持默认 8788,保证旧 ini 或缺键时行为不变。
+                    if (int.TryParse(val, out int wport) && wport is >= 1 and <= 65535) s.WanUdpPort = wport;
+                    break;
+                case "wan.nickname":
+                    if (!string.IsNullOrWhiteSpace(val)) s.WanNickname = val.Trim();
+                    break;
                 case "emulation.ff_speed":
                     s.FastForwardSpeed = val switch
                     {
@@ -428,6 +595,12 @@ internal sealed unsafe class HostSettings
             $"video.render_scale_3d = {RenderScale3D}",
             $"performance.cpu_budget_mode = {CpuBudgetMode}",
             $"video.hd_battle_bg = {(HdBattleBg ? "true" : "false")}",
+            $"video.fps_120_experimental = {(Fps120Experimental ? "true" : "false")}",
+            $"video.overlay_flags = {OverlayFlags & 0x0F}",
+            $"cheats.flags = {CheatFlags & CheatFlagsMask}",
+            $"wan.server_url = {WanServerUrl}",
+            $"wan.udp_port = {Math.Clamp(WanUdpPort, 1, 65535)}",
+            $"wan.nickname = {WanNickname}",
             $"emulation.ff_speed = {FastForwardSpeed switch { 1 => "4x", 2 => "max", _ => "2x" }}",
             $"emulation.pause_unfocused = {(PauseUnfocused ? "true" : "false")}",
             $"audio.volume = {Volume}",
