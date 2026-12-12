@@ -150,6 +150,31 @@ internal static class Firmware
         (_status, _busyUntil, _isPoweredDown, IsModified) = (0, 0, false, false);
     }
 
+    /// <summary>
+    /// 覆写固件镜像中的 6 字节 MAC 地址(wifi 校准区 0x36),并重算校准区 CRC16(0x2A),
+    /// 随后让 Wifi 重新读取校准设置。广域网联机用它把本地 MAC 同步成 dswan 分配的身份。
+    /// </summary>
+    internal static void SetMacAddress(ReadOnlySpan<byte> mac6)
+    {
+        if (mac6.Length < 6)
+        {
+            return;
+        }
+
+        mac6[..6].CopyTo(Image.AsSpan(0x36, 6));
+
+        var header = Image.AsSpan(0, WifiCalibrationEnd);
+        int length = BinaryPrimitives.ReadUInt16LittleEndian(header[WifiCalibrationStart..]);
+        if (length > 0 && WifiCalibrationStart + length <= WifiCalibrationEnd)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(
+                header[WifiCalibrationChecksum..],
+                CRC16.Compute(0, header.Slice(WifiCalibrationStart, length)));
+        }
+
+        Wifi.LoadFirmwareSettings(Image.AsSpan(0, WifiCalibrationEnd));
+    }
+
     public static byte Transfer(byte value)
     {
         if (_instruction is not { } instruction)
@@ -304,7 +329,10 @@ internal static class Firmware
         header[0x2E] = 0x00;
         header[0x2F] = (byte)(Hardware.Model == Model.DSLite ? 5 : 15);
         ReadOnlySpan<byte> unused = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00];
-        ReadOnlySpan<byte> macAddress = Hardware.Model == Model.DSLite ? [0x00, 0x16, 0x56, 0x11, 0x22, 0x33] : [0x00, 0x09, 0xBF, 0x11, 0x22, 0x33];
+        Span<byte> macAddress = Hardware.Model == Model.DSLite
+            ? stackalloc byte[] { 0x00, 0x16, 0x56, 0x00, 0x00, 0x00 }
+            : stackalloc byte[] { 0x00, 0x09, 0xBF, 0x00, 0x00, 0x00 };
+        Random.Shared.NextBytes(macAddress[3..]);
         unused.CopyTo(header[0x30..]);
         macAddress.CopyTo(header[0x36..]);
         BinaryPrimitives.WriteUInt16LittleEndian(header[0x3C..], 0x3FFE);

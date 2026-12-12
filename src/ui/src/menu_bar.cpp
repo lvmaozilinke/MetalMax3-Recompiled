@@ -6,6 +6,7 @@
 #include "settings_window.hpp"
 #include "ui.hpp"
 #include "ui_i18n.hpp"
+#include "wan_window.hpp"
 #include "window.hpp"
 
 #include <RmlUi/Core.h>
@@ -138,6 +139,12 @@ void MenuBar::rebuild_tabs() {
     mTabBar->add_tab(i18n::pick("设置", "設定", "Settings", "設定"), [] {
         play_sound(kSoundWindowOpen);
         pop_to_or_push<SettingsWindow>([](auto& w) { w.rebuild_for_language(); });
+    });
+
+    // 广域网联机:独立的满屏窗口,复用同一份文档栈(再次点击会回到已有实例)。
+    mTabBar->add_tab(i18n::pick("联机", "連線", "Online", "オンライン"), [] {
+        play_sound(kSoundWindowOpen);
+        pop_to_or_push<WanWindow>([](auto&) {});
     });
 
     // 叠加层一键开关:文案随当前状态切换,点击后立即生效并刷新菜单栏文案。
