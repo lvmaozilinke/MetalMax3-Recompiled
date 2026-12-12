@@ -86,6 +86,7 @@ internal static unsafe class Program
     private static string _settingsPath = "";
     private static string _dataFolder = "";
     private static string? _activeRomPath;
+    private static bool _romReady;
     private static bool _isFullscreen;
     private static bool _hasAppliedFirstScale;
     private static nint _activeGamepad;
@@ -96,6 +97,12 @@ internal static unsafe class Program
     private static bool _windowFocused = true;
     private static bool _prevFfKey;
     private static bool _fastForwarding;
+
+    // 广域网联机(dswan)参数与一次性启动标记。
+    private static string s_wanServerUrl = WanMultiplayer.DefaultServerUrl;
+    private static ushort s_wanUdpPort = WanMultiplayer.DefaultUdpPort;
+    private static bool s_wanForceRelay;
+    private static bool s_wanStartAttempted;
 
     private static readonly ConcurrentQueue<(Mm3Action Action, int Arg, string? Path)> s_actionQueue = new();
 
@@ -119,6 +126,8 @@ internal static unsafe class Program
         bool autoStart = false;
         string? captureDir = null;
         string? romOverride = null;
+        bool wanHostRequested = false;
+        string? wanJoinCode = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -147,6 +156,27 @@ internal static unsafe class Program
             else if (args[i] == "--autostart")
             {
                 autoStart = true;
+            }
+            else if (args[i] == "--wan-server" && i + 1 < args.Length)
+            {
+                s_wanServerUrl = args[++i];
+            }
+            else if (args[i] == "--wan-udp-port" && i + 1 < args.Length && ushort.TryParse(args[i + 1], out ushort wanPort))
+            {
+                s_wanUdpPort = wanPort;
+                i++;
+            }
+            else if (args[i] == "--wan-host")
+            {
+                wanHostRequested = true;
+            }
+            else if (args[i] == "--wan-join" && i + 1 < args.Length)
+            {
+                wanJoinCode = args[++i];
+            }
+            else if (args[i] == "--wan-force-relay")
+            {
+                s_wanForceRelay = true;
             }
         }
 
@@ -180,6 +210,7 @@ internal static unsafe class Program
         InstallCleanPatches();
 
         bool romReady = EnsureRomStored(romOverride);
+        _romReady = romReady;
         if (headless && !romReady)
         {
             Console.Error.WriteLine("No .nds ROM found. Place your Metal Max 3 ROM in the 'rom' or 'data' folder, or pass --rom <path>.");
@@ -265,6 +296,8 @@ internal static unsafe class Program
         int prevVramNz = -10000, prevPalNz = -10000;
         Video.FrameFinished += frame =>
         {
+            // 在模拟线程 VBlank 边界驱动 WAN 联机收发与 FIFO 注入，避免从 SDL 主线程跨线程改写 Interrupts.IF / MainRam 导致竞态丢中断或卡死。
+            WanMultiplayer.Poll();
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
@@ -406,6 +439,11 @@ internal static unsafe class Program
             if (ok)
             {
                 _emulationStarted = true;
+                if (!s_wanStartAttempted && (wanHostRequested || wanJoinCode is not null))
+                {
+                    s_wanStartAttempted = true;
+                    TryStartWan(wanHostRequested, wanJoinCode);
+                }
             }
             return ok;
         }
@@ -474,6 +512,11 @@ internal static unsafe class Program
                 PumpSdlEvents();
                 ProcessActionQueue(StartEmulation);
                 PollSdlInputs();
+                // 模拟器运行期间由模拟线程(Video.FrameFinished)单线程驱动 Poll；仅在未启动或暂停时由 UI 线程维持大厅心跳与打洞。
+                if (!_emulationStarted || _paused)
+                {
+                    WanMultiplayer.Poll();
+                }
 
                 long nowMs = sw.ElapsedMilliseconds;
                 if (nowMs - lastFpsTimeMs >= 500)
@@ -506,25 +549,131 @@ internal static unsafe class Program
         return errorSignal.IsSet ? 1 : 0;
     }
 
+    /// <summary>把 UTF-8 文本写入定长 <c>fixed byte[]</c> 缓冲,并保证末尾有 <c>\0</c>。</summary>
+    private static void WriteFixedUtf8(byte* dest, int capacity, string? value)
+    {
+        if (dest is null || capacity <= 0)
+        {
+            return;
+        }
+
+        int written = 0;
+        if (!string.IsNullOrEmpty(value))
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(value);
+            written = Math.Min(utf8.Length, capacity - 1);
+            for (int i = 0; i < written; i++)
+            {
+                dest[i] = utf8[i];
+            }
+        }
+
+        dest[written] = 0;
+    }
+
+    /// <summary>从 UI 传入的字符串里提取 6 位房间码(忽略空格/分隔符,统一大写)。</summary>
+    private static string ExtractRoomCode(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return "";
+        }
+
+        var sb = new StringBuilder(8);
+        foreach (char c in raw.Trim())
+        {
+            if (sb.Length == 6)
+            {
+                break;
+            }
+
+            if (char.IsLetterOrDigit(c))
+            {
+                sb.Append(char.ToUpperInvariant(c));
+            }
+        }
+
+        return sb.Length == 6 ? sb.ToString() : "";
+    }
+
+    /// <summary>复制文本到系统剪贴板(失败只记日志,不影响联机状态)。</summary>
+    private static void CopyToClipboard(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        try
+        {
+            Sdl3Native.SDL_SetClipboardText(text);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("[WAN] 复制房间码失败: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 按 CLI 参数启动广域网联机(dswan)。失败只打日志 + 弹 warning Toast,不影响本地单机运行。
+    /// </summary>
+    private static void TryStartWan(bool isHost, string? joinCode)
+    {
+        bool ok = WanMultiplayer.Start(
+            s_wanServerUrl,
+            s_wanUdpPort,
+            isHost,
+            joinCode,
+            s_wanForceRelay,
+            out string? roomCode,
+            out string? error);
+
+        if (!ok)
+        {
+            string message = string.IsNullOrWhiteSpace(error) ? "WAN 联机启动失败。" : error!;
+            Console.Error.WriteLine($"[WAN] 启动失败: {message}");
+            if (_sdlWindow != 0)
+            {
+                UiBridge.mm3_ui_show_toast("warning", "WAN 联机", message, 5000);
+            }
+            return;
+        }
+
+        string detail = isHost
+            ? $"房间已开启,房间码: {roomCode}"
+            : $"已加入房间: {(string.IsNullOrWhiteSpace(joinCode) ? WanMultiplayer.RoomCode : joinCode)}";
+        Console.Error.WriteLine(
+            $"[WAN] {detail} (server={s_wanServerUrl}, udp={s_wanUdpPort}, relay={(s_wanForceRelay ? 1 : 0)}) " +
+            WanMultiplayer.GetStatusSummary());
+        if (_sdlWindow != 0)
+        {
+            UiBridge.mm3_ui_show_toast("info", "WAN 联机", detail, 5000);
+        }
+    }
+
     private static bool EnsureRomStored(string? romOverride)
     {
         if (Game.IsROMValid(GameId))
         {
             _activeRomPath ??= FindRomPath(romOverride, _dataFolder);
+            _romReady = true;
             return true;
         }
         string? romPath = FindRomPath(romOverride, _dataFolder);
-        if (romPath is null) return false;
+        if (romPath is null) { _romReady = false; return false; }
         if (Game.SelectROM(romPath, GameId) == ROMValidationError.Good)
         {
             _activeRomPath = romPath;
+            _romReady = true;
             return true;
         }
+        _romReady = false;
         return false;
     }
 
     private static void CleanupAll()
     {
+        WanMultiplayer.Shutdown();
         Sound.SamplesReady -= OnSamplesReady;
         _audioOut?.Dispose();
         _renderer?.Dispose();
@@ -1213,7 +1362,7 @@ internal static unsafe class Program
             FrameCount = (ulong)Interlocked.Read(ref s_frames),
             Paused = _paused ? 1 : 0,
             GameRunning = _emulationStarted ? 1 : 0,
-            RomReady = Game.IsROMValid(GameId) ? 1 : 0,
+            RomReady = _romReady ? 1 : 0,
             FastForwarding = _fastForwarding ? 1 : 0,
             WinWidth = _width,
             WinHeight = _height,
@@ -1226,11 +1375,22 @@ internal static unsafe class Program
 
         string lbl = !string.IsNullOrEmpty(_activeRomPath)
             ? Path.GetFileName(_activeRomPath)
-            : (Game.IsROMValid(GameId) ? "mm3.nds (stored)" : "");
+            : (_romReady ? "mm3.nds (stored)" : "");
         byte[] utf8 = Encoding.UTF8.GetBytes(lbl);
         int copyLen = Math.Min(utf8.Length, 259);
         for (int i = 0; i < copyLen; i++) telemetry.RomLabel[i] = utf8[i];
         telemetry.RomLabel[copyLen] = 0;
+
+        // WAN 联机状态(结构化,供 UI 的联机面板读取)。
+        WanMultiplayer.GetTelemetry(out int wanActive, out int wanPeers, out int wanRttMs, out string wanCode, out string wanLink);
+        telemetry.WanActive = wanActive;
+        telemetry.WanForceRelay = s_wanForceRelay ? 1 : 0;
+        telemetry.WanPeerCount = wanPeers;
+        telemetry.WanRttMs = wanRttMs;
+        WriteFixedUtf8(telemetry.WanCode, 16, wanCode);
+        WriteFixedUtf8(telemetry.WanLink, 24, wanLink);
+        WriteFixedUtf8(telemetry.WanServer, 128, s_wanServerUrl);
+
         return telemetry;
     }
 
@@ -1936,6 +2096,7 @@ internal static unsafe class Program
                         var err = Game.SelectROM(item.Path, GameId);
                         if (err == ROMValidationError.Good)
                         {
+                            _romReady = true;
                             _activeRomPath = item.Path;
                             _settings.CustomRomPath = item.Path;
                             _settings.Save(_settingsPath);
@@ -2003,6 +2164,76 @@ internal static unsafe class Program
                 }
                 case Mm3Action.Quit:
                     _running = false;
+                    break;
+                case Mm3Action.WanHost:
+                {
+                    bool ok = WanMultiplayer.Start(
+                        s_wanServerUrl, s_wanUdpPort, true, null, s_wanForceRelay,
+                        out string? code, out string? err);
+                    if (ok)
+                    {
+                        string roomCode = string.IsNullOrEmpty(code) ? WanMultiplayer.RoomCode : code!;
+                        CopyToClipboard(roomCode);
+                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", $"房间已开启，房间码 {roomCode}（已复制）", 5000);
+                    }
+                    else
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "WAN 联机", string.IsNullOrWhiteSpace(err) ? "建房失败。" : err!, 5000);
+                    }
+                    break;
+                }
+                case Mm3Action.WanJoin:
+                {
+                    string joinCode = ExtractRoomCode(item.Path);
+                    if (joinCode.Length != 6)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "WAN 联机", "房间码无效（需要 6 位字母/数字）。", 4000);
+                        break;
+                    }
+
+                    bool ok = WanMultiplayer.Start(
+                        s_wanServerUrl, s_wanUdpPort, false, joinCode, s_wanForceRelay,
+                        out _, out string? err);
+                    if (ok)
+                    {
+                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", $"已加入房间 {joinCode}", 5000);
+                    }
+                    else
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "WAN 联机", string.IsNullOrWhiteSpace(err) ? "加入房间失败。" : err!, 5000);
+                    }
+                    break;
+                }
+                case Mm3Action.WanLeave:
+                    WanMultiplayer.Shutdown();
+                    UiBridge.mm3_ui_show_toast("info", "WAN 联机", "已断开联机", 3000);
+                    break;
+                case Mm3Action.WanCopyCode:
+                {
+                    string roomCode = WanMultiplayer.RoomCode;
+                    if (WanMultiplayer.IsActive && !string.IsNullOrEmpty(roomCode))
+                    {
+                        CopyToClipboard(roomCode);
+                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", $"已复制房间码: {roomCode}", 3000);
+                    }
+                    else
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "WAN 联机", "当前没有可复制的房间码。", 3000);
+                    }
+                    break;
+                }
+                case Mm3Action.WanSetServer:
+                    s_wanServerUrl = item.Arg switch
+                    {
+                        1 => "http://192.168.1.77:8787",
+                        2 => "http://127.0.0.1:8787",
+                        _ => WanMultiplayer.DefaultServerUrl,
+                    };
+                    UiBridge.mm3_ui_show_toast("info", "WAN 服务器", s_wanServerUrl, 3000);
+                    break;
+                case Mm3Action.WanToggleRelay:
+                    s_wanForceRelay = !s_wanForceRelay;
+                    UiBridge.mm3_ui_show_toast("info", "WAN 中继", s_wanForceRelay ? "强制中继: 开启" : "强制中继: 关闭", 3000);
                     break;
             }
         }

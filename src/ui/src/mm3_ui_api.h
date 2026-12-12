@@ -31,6 +31,12 @@ enum Mm3Action : int32_t {
     MM3_ACT_TOGGLE_SWAP = 15,
     MM3_ACT_CYCLE_FILTER = 16,
     MM3_ACT_RESTART_APP = 17,   // 设置窗口关闭时确认「立即重启」:保存设置/存档后重启进程
+    MM3_ACT_WAN_HOST = 18,          // arg: force_relay(0/1), path: nullptr
+    MM3_ACT_WAN_JOIN = 19,          // arg: force_relay(0/1), path: 6位房间码(若为空则由宿主提示)
+    MM3_ACT_WAN_LEAVE = 20,         // 离开/关闭当前房间
+    MM3_ACT_WAN_COPY_CODE = 21,     // 复制当前房间码到剪贴板
+    MM3_ACT_WAN_SET_SERVER = 22,    // arg: 0=ffzsws.top:8787, 1=192.168.1.77:8787, 2=127.0.0.1:8787
+    MM3_ACT_WAN_TOGGLE_RELAY = 23,  // 切换强制中继模式
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -114,6 +120,13 @@ struct Mm3DebugTelemetry {
     int32_t scale_3d;
     float submit_ms;
     int32_t mem_mb;
+    int32_t wan_active;       // 0=未连接, 1=房主, 2=客机
+    int32_t wan_force_relay;  // 0=自动打洞+中继兜底, 1=强制中继
+    int32_t wan_peer_count;   // 已连对端数 (0..7)
+    int32_t wan_rtt_ms;       // -1=无, >=0 为毫秒
+    char    wan_code[16];     // 6位房间码或空串
+    char    wan_link[24];     // "NONE" / "PROBING" / "LAN_DIRECT" / "P2P_DIRECT" / "RELAY"
+    char    wan_server[128];  // 当前服务器 URL
 };
 
 typedef void (*Mm3ActionCallback)(int32_t action, int32_t arg, const char* path);

@@ -26,6 +26,12 @@ internal enum Mm3Action : int
     CycleFilter = 16,
     /// <summary>设置窗口关闭时用户确认“立即重启”：保存设置 / 存档后重启本进程。</summary>
     RestartApp = 17,
+    WanHost = 18,
+    WanJoin = 19,
+    WanLeave = 20,
+    WanCopyCode = 21,
+    WanSetServer = 22,
+    WanToggleRelay = 23,
 }
 
 internal static unsafe class UiBridge
@@ -100,6 +106,15 @@ internal static unsafe class UiBridge
         public int Scale3D;
         public float SubmitMs;
         public int MemMb;
+
+        // WAN 联机状态:顺序与字节数必须与 src/ui/src/mm3_ui_api.h 的 Mm3DebugTelemetry 末尾字段完全一致。
+        public int WanActive;          // 0=off, 1=host, 2=guest
+        public int WanForceRelay;      // 0/1
+        public int WanPeerCount;       // 0..7
+        public int WanRttMs;           // -1 or >=0
+        public fixed byte WanCode[16];
+        public fixed byte WanLink[24];
+        public fixed byte WanServer[128];
     }
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]

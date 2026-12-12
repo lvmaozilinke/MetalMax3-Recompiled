@@ -93,6 +93,10 @@ internal static unsafe class Sdl3Native
     public static extern nint SDL_CreateWindow([MarshalAs(UnmanagedType.LPUTF8Str)] string title, int w, int h, ulong flags);
 
     [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool SDL_SetClipboardText([MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+
+    [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
     public static extern void SDL_DestroyWindow(nint window);
 
     [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
