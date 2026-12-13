@@ -148,6 +148,13 @@ public sealed class VideoFrame
         return Copies.AsSpan(copy * KilobyteSize, KilobyteSize);
     }
 
+    /// <summary>Raw copy buffer, for callers that want to resolve an offset once and then index directly.</summary>
+    internal byte[] CopyBuffer => Copies;
+
+    /// <summary>Byte offset inside <see cref="CopyBuffer"/> where <paramref name="line"/>'s copy of a kilobyte starts.</summary>
+    internal int CopyOffsetFor(int line, int kilobyte) =>
+        Layouts[(LayoutOfLine[line] * VideoMemoryKilobytes) + kilobyte] * KilobyteSize;
+
     private static Span<byte> VideoMemory(int kilobyte) => kilobyte switch
     {
         >= OAMKilobyte => ARM9.Memory.OAM.AsSpan((kilobyte - OAMKilobyte) * KilobyteSize, KilobyteSize),
