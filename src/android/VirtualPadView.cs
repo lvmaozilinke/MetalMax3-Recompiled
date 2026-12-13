@@ -136,6 +136,21 @@ internal sealed class VirtualPadView : View
         public bool ShowShoulders => ShowStick || ShowFace;
     }
 
+    /// <summary>
+    /// 诊断:把计算出来的按键中心点吐成一行文本，便于外部脚本精确点击（盲操作/自动化测试用）。
+    /// </summary>
+    public string DescribeGeometry()
+    {
+        var g = Geometry();
+        float u = g.Unit;
+        return $"pad view={Width}x{Height} unit={u:F0} " +
+               $"stick=({g.StickCx:F0},{g.StickCy:F0}) r={g.StickR:F0} " +
+               $"face=({g.FaceCx:F0},{g.FaceCy:F0}) " +
+               $"A=({g.FaceCx + (u * 1.05f):F0},{g.FaceCy:F0}) " +
+               $"B=({g.FaceCx:F0},{g.FaceCy + (u * 1.05f):F0}) " +
+               $"select=({g.SelectX - (u * 0.7f):F0},{g.SelectY:F0}) " +
+               $"start=({g.SelectX + (u * 0.7f):F0},{g.SelectY:F0})";
+    }
     private PadGeometry Geometry()
     {
         float unit = UnitDp * _density * _scale;

@@ -682,6 +682,23 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             {
                 AndroidHost.InjectFakeWanWords(wanfake);
             }
+            if (intent?.GetBooleanExtra("fiforeport", false) == true)
+            {
+                AndroidLog.Info($"fifo: recording={AndroidHost.FifoTapRecording} " +
+                                $"up={NTRModern.FifoWireTap.UpstreamWords} down={NTRModern.FifoWireTap.DownstreamWords}");
+            }
+
+            if (intent?.GetBooleanExtra("exportsaves", false) == true && context is not null)
+            {
+                var (ok, message) = AndroidHost.ExportSaves(context);
+                AndroidLog.Info($"diag: export saves ok={ok} {message}");
+            }
+
+            if (intent?.GetBooleanExtra("padinfo", false) == true)
+            {
+                AndroidLog.Info("pad: " + (AndroidHost.VirtualPad?.DescribeGeometry() ?? "no pad"));
+            }
+
             // Same entry point the 联机 panel "加入" button calls: room code or explicit host address.
             string? wanJoin = intent?.GetStringExtra("wanjoin");
             if (!string.IsNullOrEmpty(wanJoin))
