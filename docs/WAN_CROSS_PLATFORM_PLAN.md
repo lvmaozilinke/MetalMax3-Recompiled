@@ -160,3 +160,66 @@ PC 上运行的纯 C# peer，收到 0xC02400xx 范围的 word 原样回显，用
     --ez wanstop true        停止会话
     --ez wanreport true      打印 active/state/room/rtt/sent/received
     --ei wanfake N           走真实拦截器路径注入 N 个合成 word（验证出站接线）
+## 11. M1 抓包方案（可执行清单）+ 分析器（2026-12-14）
+
+### 11.1 为什么需要它
+
+传输层已经能把 word 可靠按序送到对端（Android ↔ Windows 实测 RTT 8~24ms），但 DS 无线握手/帧同步的
+**语义**未知：不知道哪些 word 该转发、哪些该由本端固件合成、时序怎么对齐。没有这一步，游戏里点"联机"
+两边不会真的对上局。
+
+### 11.2 抓什么（按顺序，每段 15~20 秒）
+
+| # | 状态 | 目的 |
+| --- | --- | --- |
+| A | 游戏待机（正常游玩，不在联机界面） | 基线：只有 ARM7→ARM9 的周期信标 |
+| B | 停在**无线联机/对战菜单**、未选择任何项 | 看进入无线模式时 ARM9 是否开始发命令 |
+| C | 选择"创建/等待房间" | 抓握手发起序列（最关键） |
+| D | 另一台设备选择"加入"（若可两台） | 抓握手回应与后续帧同步 |
+| E | 进入对战后 10 秒 | 抓帧同步/输入交换的稳定期流量 |
+
+每段抓之前先 `--ez exportlogs true` 把日志清一清，抓完立刻导出，文件名标注 A/B/C/D/E。
+
+### 11.3 怎么抓（release 即可，无需 root）
+
+```
+adb shell am broadcast -a io.github.mm3recomp.diag --es fifotap start
+# ……在游戏里进入对应状态，停 15~20 秒……
+adb shell am broadcast -a io.github.mm3recomp.diag --es fifotap stop
+adb shell am broadcast -a io.github.mm3recomp.diag --ez exportlogs true
+adb pull /sdcard/Android/data/io.github.mm3recomp.android/files/export/logs/mm3_fifotap.csv A_idle.csv
+```
+
+### 11.4 怎么分析（`tools/fifotap`）
+
+```
+dotnet run --project tools/fifotap -c Release -- A_idle.csv
+dotnet run --project tools/fifotap -c Release -- C_host.csv --json C_host.json
+```
+
+报告包含：方向分布 / 唯一 word 与高频字 / 到达间隔直方图 / 同字连续突发 / 高频字周期性 / 首尾样本。
+
+### 11.5 判读要点
+
+- **方向分布**：只有 ARM7→ARM9 = 还没真正发起对战（或抓错状态）；出现 ARM9→ARM7 才说明游戏在下命令。
+- **唯一 word 数**：待机态只有 4 个；握手期应该出现新的字（命令字 + 参数），数量会明显上升。
+- **间隔直方图**：固定节拍（如 ~16.7ms / ~33ms）= 帧同步；随机 = 事件驱动。
+- **周期性**：`every ~40ms` 这种就是节拍源，对齐帧号时要用它。
+- **突发**：连续同字通常是轮询/状态刷新，不是有效数据。
+
+### 11.6 基线样本（已用分析器确认）
+
+待机 12.26 秒、1137 个 word：
+
+- 方向：**100% ARM7→ARM9**（单机时 ARM9 一个字节都不发）；
+- 唯一字：**4 个**，`0xC0240006/0xC0240046/0xC0240086/0xC02400C6`（低字节 = 0x06 + k·0x40，k=0..3 轮转）；
+- 节拍：中位间隔 8ms，每个字约 **40ms** 复现一次（≈25Hz 的四相位轮询）；
+- 突发：无连续同字（run≥3 为 0），是干净的四相位循环。
+
+→ 抓 C（创建房间）时如果看到**新字出现 + ARM9→ARM7 方向**，就说明拿到了握手；与这份基线一比即可定位。
+
+### 11.7 拿到数据之后
+
+1. 用分析器定位握手序列与新字；
+2. 在 `UdpWirelessLink` 之上加一层"协议适配"：把该转发的字原样送出去，该合成的（本端固件应答）本地生成；
+3. 用模拟帧号（VBlank）做时间轴，对握手期做一次性对齐，之后按节拍推进。
