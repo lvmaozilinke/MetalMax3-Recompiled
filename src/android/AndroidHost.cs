@@ -1073,6 +1073,48 @@ internal static unsafe class AndroidHost
     /// Diagnostics: start/stop a cross-platform wireless session. `host` listens, `guest` dials.
     /// Example: `--ez wanhost true --ei wanport 7777 --es wanroom ABC123`.
     /// </summary>
+    /// <summary>把文本放进系统剪贴板（房号一键复制）。</summary>
+    public static bool CopyToClipboard(string text)
+    {
+        try
+        {
+            if (_context is null || string.IsNullOrEmpty(text))
+            {
+                return false;
+            }
+
+            var manager = (global::Android.Content.ClipboardManager?)_context.GetSystemService(global::Android.Content.Context.ClipboardService);
+            var clip = global::Android.Content.ClipData.NewPlainText(new Java.Lang.String("MM3"), new Java.Lang.String(text));
+            if (manager is not null) { manager.PrimaryClip = clip; }
+            return true;
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("clipboard: copy failed", e);
+            return false;
+        }
+    }
+
+    /// <summary>读系统剪贴板（供将来"从剪贴板加入"使用）。</summary>
+    public static string ReadClipboard()
+    {
+        try
+        {
+            if (_context is null)
+            {
+                return "";
+            }
+
+            var manager = (global::Android.Content.ClipboardManager?)_context.GetSystemService(global::Android.Content.Context.ClipboardService);
+            return manager?.HasText == true ? manager.TextFormatted?.ToString() ?? "" : "";
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("clipboard: read failed", e);
+            return "";
+        }
+    }
+
     private static void EnsureFileSubscription()
     {
         if (s_fileSubscribed)
@@ -1243,7 +1285,14 @@ internal static unsafe class AndroidHost
         string input = (code ?? "").Trim();
         if (input.Length == 0)
         {
-            return (false, "请输入房间号或对方地址");
+            // 面板的"从剪贴板加入"在安卓上没有原生剪贴板桥，会传空串进来——这里直接读系统剪贴板。
+            input = ReadClipboard().Trim();
+            AndroidLog.Info($"wan: join with empty code, clipboard=[{input}]");
+        }
+
+        if (input.Length == 0)
+        {
+            return (false, "请输入房间号或对方地址（剪贴板也是空的）");
         }
 
         // Explicit address wins: "1.2.3.4", "1.2.3.4:7777", or "[::1]:7777".

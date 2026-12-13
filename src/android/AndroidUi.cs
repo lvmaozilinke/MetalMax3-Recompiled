@@ -386,10 +386,20 @@ internal static unsafe class AndroidUi
                     break;
                 }
                 case Mm3Action.WanCopyCode:
-                    ShowToast("联机", string.IsNullOrEmpty(NTRModern.Wireless.WirelessSession.RoomCode)
-                        ? "当前没有房间号"
-                        : $"房间号 {NTRModern.Wireless.WirelessSession.RoomCode}");
+                {
+                    string code = NTRModern.Wireless.WirelessSession.RoomCode;
+                    if (string.IsNullOrEmpty(code))
+                    {
+                        ShowToast("联机", "当前没有房间号");
+                    }
+                    else
+                    {
+                        bool copied = AndroidHost.CopyToClipboard(code);
+                        ShowToast("联机", copied ? $"已复制房号 {code}" : $"房号 {code}（复制失败）");
+                    }
+
                     break;
+                }
 
                 default:
                     break;

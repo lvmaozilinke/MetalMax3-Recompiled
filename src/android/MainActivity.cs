@@ -698,6 +698,23 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             {
                 AndroidHost.InjectFakeWanWords(wanfake);
             }
+            if (intent?.GetBooleanExtra("wanjoinclip", false) == true)
+            {
+                var (ok, message) = AndroidHost.JoinWirelessRoom("");
+                AndroidLog.Info($"wan: join-from-clipboard ok={ok} message={message}");
+            }
+
+            string? clipCopy = intent?.GetStringExtra("clipcopy");
+            if (!string.IsNullOrEmpty(clipCopy))
+            {
+                AndroidLog.Info($"clipboard: copy ok={AndroidHost.CopyToClipboard(clipCopy)}");
+            }
+
+            if (intent?.GetBooleanExtra("clipread", false) == true)
+            {
+                AndroidLog.Info($"clipboard: read [{AndroidHost.ReadClipboard()}]");
+            }
+
             if (intent?.GetBooleanExtra("wanimport", false) == true)
             {
                 var (ok, message) = AndroidHost.ImportReceivedSave();

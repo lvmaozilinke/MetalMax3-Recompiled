@@ -533,3 +533,32 @@ PC → 平板：FILE sent bytes=30000  → 平板 received file bytes=30000 fnv=
 ```
 
 即：**跨设备搬存档这条路已经闭环**——发送、接收、校验、导入、自动备份、恢复，全部真机验证过。
+## 20. 安卓剪贴板桥：房号一键复制 / 从剪贴板加入（2026-12-14 真机验证）
+
+### 20.1 问题
+
+原生层 `sdl_compat_android.cpp` 的 `SDL_GetClipboardText()` 是个空桩（注释写着 "No clipboard bridge on Android"），
+所以联机面板的「从剪贴板加入」在安卓上永远拿不到内容；「复制房号」也只是弹个 Toast。
+
+### 20.2 实现
+
+- `AndroidHost.CopyToClipboard / ReadClipboard`：走 `ClipboardManager.PrimaryClip`
+  （注意 .NET Android 的绑定里 setPrimaryClip 是属性 setter，`SetText`/`SetPrimaryClip` 方法都不存在）；
+- `Mm3Action.WanCopyCode` 真正把房号写进系统剪贴板，Toast 变为「已复制房号 XXXXXX」；
+- **加入时房号为空则回退读系统剪贴板**：面板的「从剪贴板加入」在安卓上会传空串，于是自然走这条回退路径，
+  并且复用同一套解析（IP:端口 直连 / 6 位房号广播发现）。
+
+### 20.3 真机验证
+
+```
+--es clipcopy "ROOM-778899" → clipboard: copy ok=True
+--ez clipread true          → clipboard: read [ROOM-778899]        （往返一致）
+
+--es clipcopy "192.168.1.6:7891" → --ez wanjoinclip true
+  clipboard: read [192.168.1.6:7891]
+  wan: join with empty code, clipboard=[192.168.1.6:7891]
+  wan: joining address=192.168.1.6:7891 room='' (explicit address)
+  peer: connected after 6386ms                                      （真的连上了）
+```
+
+即：**"复制房号发给朋友 → 对方粘贴加入"这条最日常的流程，现在两端都能用了。**
