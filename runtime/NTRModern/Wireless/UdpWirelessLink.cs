@@ -78,6 +78,8 @@ public sealed class UdpWirelessLink : IWirelessLink
     private string _roomCode = "";
     private bool _isHost;
     private long _lastRtt;
+    private long _resends;
+    private long _duplicates;
     private long _lastHelloMs;
     private long _startedMs;
 
@@ -86,6 +88,37 @@ public sealed class UdpWirelessLink : IWirelessLink
     public bool Connected => _connected;
 
     /// <summary>True when the peer sits on a private/LAN address (192.168/10/172.16-31) rather than across the internet.</summary>
+    /// <summary>诊断:接收端期望的下一个序号（卡住时说明缺了这个包）。</summary>
+    public uint ExpectedFromPeer => _expectedSeq;
+
+    /// <summary>诊断:重传包数 / 收到的重复包数。</summary>
+    public long Resends => Interlocked.Read(ref _resends);
+
+    public long Duplicates => Interlocked.Read(ref _duplicates);
+
+    /// <summary>诊断:发送端还没被确认的包数量。</summary>
+    public int UnackedCount
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _unacked.Count;
+            }
+        }
+    }
+
+    /// <summary>诊断:接收端已缓存但还不能交付的乱序包数量。</summary>
+    public int PendingCount
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _pending.Count;
+            }
+        }
+    }
     public bool IsPeerPrivate
     {
         get
@@ -409,6 +442,7 @@ public sealed class UdpWirelessLink : IWirelessLink
             }
 
             SendData(entry.Key, entry.Value.Words);
+            Interlocked.Increment(ref _resends);
             _unacked[entry.Key] = (entry.Value.Words, now);
         }
     }
@@ -622,8 +656,19 @@ public sealed class UdpWirelessLink : IWirelessLink
         }
     }
 
+    /// <summary>
+    /// 诊断:按百分比丢弃「发出的」数据包（0-90），用来验证重传/按序在弱网下是否仍然成立。
+    /// 握手包同样会被丢——这正是真实弱网的表现。
+    /// </summary>
+    public static int SimulatedLossPercent { get; set; }
+
     private void Send(byte[] packet)
     {
+        if (SimulatedLossPercent > 0 && Random.Shared.Next(100) < SimulatedLossPercent)
+        {
+            return;
+        }
+
         IPEndPoint? peer = _peer;
         if (peer is null || _socket is null)
         {

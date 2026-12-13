@@ -35,6 +35,11 @@ internal static class Program
         string room = args.Length > (isHost ? 2 : 3) ? args[isHost ? 2 : 3] : "MM3";
         int burst = Option(args, "--burst", 0);
         int seconds = Option(args, "--seconds", burst > 0 ? 20 : 0);
+        int loss = Option(args, "--loss", 0);   // 模拟丢包百分比，用来验证重传
+        if (loss > 0)
+        {
+            UdpWirelessLink.SimulatedLossPercent = loss;
+        }
 
         using var link = new UdpWirelessLink();
         var stats = new Stats();
@@ -90,7 +95,7 @@ internal static class Program
         }
 
         Console.WriteLine($"{(isHost ? "host" : "guest")} on {hostIp}:{port} room='{room}' " +
-                          $"burst={(burst > 0 ? burst.ToString() : "none")} timeout={seconds}s");
+                          $"burst={(burst > 0 ? burst.ToString() : "none")} loss={loss}% timeout={seconds}s");
 
         var clock = Stopwatch.StartNew();
         var waitConnect = Stopwatch.StartNew();
@@ -140,9 +145,10 @@ internal static class Program
             Thread.Sleep(100);
             long now = clock.ElapsedTicks;
 
-            bool delivered = burst > 0 && stats.InOrder >= burst;
+            // 只在超时后退出:先收齐的一侧如果提前退出，会把还在等重传的对端直接掐断
+            // （之前 15% 丢包测试的"丢 87%"就是这么来的，是测量假象而不是链路问题）。
             bool timedOut = seconds > 0 && clock.Elapsed.TotalSeconds >= seconds;
-            if (delivered || timedOut)
+            if (timedOut)
             {
                 break;
             }
@@ -151,6 +157,7 @@ internal static class Program
             {
                 lastReport = now;
                 Console.WriteLine($"t={clock.Elapsed.TotalSeconds:F0}s connected={link.Connected} " +
+                                  $"expect={link.ExpectedFromPeer} unacked={link.UnackedCount} pending={link.PendingCount} resends={link.Resends} " +
                                   $"sent={stats.Sent} delivered={stats.InOrder} outOfOrder={stats.OutOfOrder} " +
                                   $"rtt={stats.RttSummary()}");
             }
