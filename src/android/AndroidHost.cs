@@ -736,6 +736,17 @@ internal static unsafe class AndroidHost
     /// 诊断:把一帧合成 WM 命令从 ARM9 侧塞进 IPC FIFO，用来验证"IPC 钩子 → WM 解码器"整条链路。
     /// 只写 FIFO，不碰游戏逻辑（配合 --ez wanwm 使用）。
     /// </summary>
+    /// <summary>诊断:扫主存找疑似 WMStatus。</summary>
+    public static void DumpWmStatusCandidates()
+    {
+        byte[] ram = NTRModern.WanHooks.MainRam;
+        var (count, report) = WmStatusScan.Scan(ram);
+        AndroidLog.Info($"wm: status scan hits={count} {report}");
+        AndroidLog.Info("wm: peek " + WmStatusScan.Peek(ram, 0x021135C0u, 16));
+        AndroidLog.Info("wm: peek " + WmStatusScan.Peek(ram, 0x021136C0u, 16));
+        AndroidLog.Info("wm: peek " + WmStatusScan.Peek(ram, 0x0227AF20u, 8));
+    }
+
     public static void InjectSyntheticWmFrame()
     {
         var frame = NTRModern.Wireless.Mm3WirelessProtocol.Encode(

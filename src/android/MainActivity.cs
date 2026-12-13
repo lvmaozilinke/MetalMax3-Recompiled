@@ -686,6 +686,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidHost.SetAudio(v, m);
             }
 
+            if (intent?.GetBooleanExtra("wmdump", false) == true)
+            {
+                AndroidHost.DumpWmStatusCandidates();
+            }
+
             if (intent?.GetBooleanExtra("wminject", false) == true)
             {
                 AndroidHost.InjectSyntheticWmFrame();
