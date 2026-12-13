@@ -111,46 +111,104 @@ static const uint BankOffsets[9] = { 0x00000, 0x20000, 0x40000, 0x60000, 0x80000
 static const uint BankSizes[9] = { 0x20000, 0x20000, 0x20000, 0x20000, 0x10000, 0x4000, 0x4000, 0x8000, 0x4000 };
 static const uint MSTMasks[9] = { 3, 3, 7, 7, 7, 7, 7, 3, 3 };
 
-uint LineWord(uint line, uint word)
+// Adreno 6xx rejects the fully optimized (-O1) variants: everything gets inlined and the shader exceeds the
+// driver's register budget ("No spillable register?"). -O0 accepts them but disables inlining entirely, and the
+// VRAM access chain (VRAMWord -> 9x BankStart -> BankWord -> VideoMemoryWord -> LineWord) then costs ~200 real
+// function calls per pixel. So the build selects a per-shader inlining level: the rasterizer can take the whole
+// chain (level 3), DrawFrame only the cheap leaves (level 1).
+#ifndef MM3_INLINE_LEVEL
+#define MM3_INLINE_LEVEL 0
+#endif
+#if MM3_INLINE_LEVEL >= 1
+#define MM3_INL_TINY [ForceInline]
+#else
+#define MM3_INL_TINY
+#endif
+#if MM3_INLINE_LEVEL >= 2
+#define MM3_INL_MID [ForceInline]
+#else
+#define MM3_INL_MID
+#endif
+#if MM3_INLINE_LEVEL >= 3
+#define MM3_INL_BIG [ForceInline]
+#else
+#define MM3_INL_BIG
+#endif
+MM3_INL_TINY uint LineWord(uint line, uint word)
 {
     return frame[line * WordsPerLine + word];
 }
 
-uint Register(uint line, uint engine, uint offset)
+MM3_INL_TINY uint Register(uint line, uint engine, uint offset)
 {
     return (LineWord(line, engine * EngineWords + (offset >> 2)) >> ((offset & 2) * 8)) & 0xFFFF;
 }
 
-uint Register32(uint line, uint engine, uint offset)
+MM3_INL_TINY uint Register32(uint line, uint engine, uint offset)
 {
     return LineWord(line, engine * EngineWords + (offset >> 2));
 }
 
-int ReferencePoint(uint line, uint engine, uint index)
+MM3_INL_TINY int ReferencePoint(uint line, uint engine, uint index)
 {
     return int(LineWord(line, engine * EngineWords + ReferencePointsWord + index));
 }
 
-uint VRAMCNT(uint line, uint bank)
+// VRAMCNT is a per-line snapshot that BankStart() reads nine times per VRAMWord() call, and VRAMWord() runs several
+// times per pixel. Each of those reads was an independent uncoalesced fetch from the big frame buffer, which profiling
+// showed to be ~95% of DrawFrame's GPU time (stubbing VRAMWord took present from 9 fps to 110 fps). Cache the nine
+// bytes in registers once per invocation instead, keyed by line: callers that ask for a different line (the engine
+// join line at Lines-1) transparently fall back to the direct read.
+static uint g_vramCntLine = 0xFFFFFFFFu;
+static uint g_vramCnt[9];
+static uint g_vramLayout;
+static uint g_vramCopiesBase;
+
+MM3_INL_TINY void PrepareVram(uint line)
 {
+    if (line == g_vramCntLine)
+    {
+        return;
+    }
+
+    uint base = VRAMCNTWord;
+    [unroll]
+    for (uint i = 0; i < 9; i++)
+    {
+        g_vramCnt[i] = (LineWord(line, base + i / 4) >> ((i & 3) * 8)) & 0xFF;
+    }
+
+    g_vramLayout = frame[LayoutOfLineStart + line];
+    g_vramCopiesBase = frame[CopiesStartWord];
+    g_vramCntLine = line;
+}
+
+MM3_INL_TINY uint VRAMCNT(uint line, uint bank)
+{
+    if (line == g_vramCntLine)
+    {
+        return g_vramCnt[bank];
+    }
+
     return (LineWord(line, VRAMCNTWord + bank / 4) >> ((bank & 3) * 8)) & 0xFF;
 }
 
-uint VideoMemoryWord(uint line, uint kilobyte, uint word)
+MM3_INL_MID uint VideoMemoryWord(uint line, uint kilobyte, uint word)
 {
-    uint layout = frame[LayoutOfLineStart + line];
+    uint layout = line == g_vramCntLine ? g_vramLayout : frame[LayoutOfLineStart + line];
     uint entry = LayoutsStart + layout * (VideoMemoryKilobytes / 2) + kilobyte / 2;
     uint copy = (frame[entry] >> ((kilobyte & 1) * 16)) & 0xFFFF;
-    return frame[frame[CopiesStartWord] + copy * WordsPerKilobyte + word];
+    uint copiesBase = line == g_vramCntLine ? g_vramCopiesBase : frame[CopiesStartWord];
+    return frame[copiesBase + copy * WordsPerKilobyte + word];
 }
 
-uint BankWord(uint line, uint bank, uint offset)
+MM3_INL_MID uint BankWord(uint line, uint bank, uint offset)
 {
     uint address = BankOffsets[bank] + offset;
     return VideoMemoryWord(line, address >> 10, (address & 0x3FF) >> 2);
 }
 
-uint BankStart(uint line, uint bank, uint area)
+MM3_INL_BIG uint BankStart(uint line, uint bank, uint area)
 {
     uint control = VRAMCNT(line, bank);
     if ((control & 0x80) == 0)
@@ -204,8 +262,11 @@ uint BankStart(uint line, uint bank, uint area)
     }
 }
 
-uint VRAMWord(uint line, uint area, uint address)
+MM3_INL_BIG uint VRAMWord(uint line, uint area, uint address)
 {
+#ifdef MM3_DEBUG_NO_VRAM
+    return 0;
+#endif
     address &= AreaMasks[area];
     uint value = 0;
     for (uint bank = 0; bank < Banks; bank++)
@@ -220,22 +281,22 @@ uint VRAMWord(uint line, uint area, uint address)
     return value;
 }
 
-uint VRAM8(uint line, uint area, uint address)
+MM3_INL_BIG uint VRAM8(uint line, uint area, uint address)
 {
     return (VRAMWord(line, area, address) >> ((address & 3) * 8)) & 0xFF;
 }
 
-uint VRAM16(uint line, uint area, uint address)
+MM3_INL_BIG uint VRAM16(uint line, uint area, uint address)
 {
     return (VRAMWord(line, area, address) >> ((address & 2) * 8)) & 0xFFFF;
 }
 
-int SignExtend(uint value, uint bits)
+MM3_INL_TINY int SignExtend(uint value, uint bits)
 {
     return int(value << (32 - bits)) >> (32 - bits);
 }
 
-int Modulo(int value, uint divisor)
+MM3_INL_TINY int Modulo(int value, uint divisor)
 {
     return int(uint(value % int(divisor) + int(divisor)) % divisor);
 }

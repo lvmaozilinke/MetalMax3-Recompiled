@@ -993,6 +993,8 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
     bool isStacked = parameters.sizing == SizingEven || isScrolled;
     y = isScrolled ? (id.y + parameters.scroll) / parameters.scale : y;
     uint line = y % Lines;
+    // Resolve the per-line VRAM bank configuration once per pixel (see PrepareVram in Common.slang).
+    PrepareVram(line);
     bool isTop = isStacked ? y < Lines : parameters.sizing == SizingTopOnly;
     bool isEngineAOnTop = (LineWord(line, POWCNT1Word) & DisplaySwap) != 0;
     uint engine = isEngineAOnTop == isTop ? EngineA : EngineB;
