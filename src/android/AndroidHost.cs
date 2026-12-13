@@ -1127,6 +1127,14 @@ internal static unsafe class AndroidHost
     }
 
     /// <summary>Joins a room by code: LAN broadcast discovery, no IP entry needed.</summary>
+    /// <summary>
+    /// Joins a room. Two input forms are accepted in the same field, so no extra UI is needed:
+    /// <list type="bullet">
+    /// <item><c>123456</c> - a 6-character room code: LAN broadcast + subnet sweep discovery.</item>
+    /// <item><c>192.168.1.6:7777</c> or <c>100.101.102.103</c> - an explicit host address, which is what you use over
+    /// an overlay network (Tailscale/ZeroTier), where broadcast discovery cannot work.</item>
+    /// </list>
+    /// </summary>
     public static (bool Ok, string Message) JoinWirelessRoom(string code)
     {
         if (NTRModern.Wireless.WirelessSession.Active)
@@ -1134,20 +1142,42 @@ internal static unsafe class AndroidHost
             return (false, "已经在房间里");
         }
 
-        if (string.IsNullOrWhiteSpace(code))
+        string input = (code ?? "").Trim();
+        if (input.Length == 0)
         {
-            return (false, "请输入房间号");
+            return (false, "请输入房间号或对方地址");
         }
 
-        bool ok = NTRModern.Wireless.WirelessSession.Start("auto", WirelessPort, code.Trim(), isHost: false, out string? error);
+        // Explicit address wins: "1.2.3.4", "1.2.3.4:7777", or "[::1]:7777".
+        string address = input;
+        int port = WirelessPort;
+        int colon = input.LastIndexOf(':');
+        if (colon > 0 && input.IndexOf(':') == colon)
+        {
+            address = input[..colon];
+            if (int.TryParse(input[(colon + 1)..], out int parsedPort) && parsedPort > 0 && parsedPort < 65536)
+            {
+                port = parsedPort;
+            }
+        }
+
+        bool looksLikeAddress = System.Net.IPAddress.TryParse(address.Trim('[', ']'), out _);
+        string room = looksLikeAddress ? "" : input;
+        string connectTo = looksLikeAddress ? address.Trim('[', ']') : "auto";
+
+        bool ok = NTRModern.Wireless.WirelessSession.Start(connectTo, port, room, isHost: false, out string? error);
         if (!ok)
         {
             return (false, error ?? "加入失败");
         }
 
-        AndroidLog.Info($"wan: joining room code={code} via LAN broadcast");
-        return (true, $"正在加入 {code}…");
+        AndroidLog.Info($"wan: joining address={connectTo}:{port} room='{room}' " +
+                        $"({(looksLikeAddress ? "explicit address" : "LAN discovery")})");
+        return (true, looksLikeAddress
+            ? $"正在连接 {connectTo}:{port}…"
+            : $"正在加入 {room}（同一局域网）…");
     }
+
 
     private const int WirelessPort = 7777;
     public static void StopWireless()

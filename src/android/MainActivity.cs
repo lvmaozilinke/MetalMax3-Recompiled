@@ -682,6 +682,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             {
                 AndroidHost.InjectFakeWanWords(wanfake);
             }
+            // Same entry point the 联机 panel "加入" button calls: room code or explicit host address.
+            string? wanJoin = intent?.GetStringExtra("wanjoin");
+            if (!string.IsNullOrEmpty(wanJoin))
+            {
+                var (ok, message) = AndroidHost.JoinWirelessRoom(wanJoin);
+                AndroidLog.Info($"wan: join ok={ok} message={message}");
+            }
             // Same entry point the settings sheet's「联机抓包」row calls (one-tap M1 capture).
             if (intent?.GetBooleanExtra("wanfifotap", false) == true)
             {
