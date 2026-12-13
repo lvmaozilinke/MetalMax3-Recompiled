@@ -682,6 +682,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             {
                 AndroidHost.InjectFakeWanWords(wanfake);
             }
+            if (intent?.GetBooleanExtra("wansave", false) == true)
+            {
+                var (ok, message) = AndroidHost.SendSaveToPeer();
+                AndroidLog.Info($"wan: send save ok={ok} {message}");
+            }
+
             string? wanChat = intent?.GetStringExtra("wanchat");
             if (!string.IsNullOrEmpty(wanChat))
             {

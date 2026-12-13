@@ -80,6 +80,14 @@ public static class WirelessSession
         link.WordReceived += word =>
         {
             Interlocked.Increment(ref s_received);
+
+            // 文件帧优先:命中则不注入 FIFO（共享存档等控制数据）。
+            if (s_fileReceiver.Feed(word) is { } file)
+            {
+                FileReceived?.Invoke(file);
+                return;
+            }
+
             Protocol.OnRemoteWord(word, WanHooks.InjectArm7ToArm9Fifo);
         };
 
@@ -128,6 +136,23 @@ public static class WirelessSession
         }
     }
 
+    private static readonly WirelessFileTransfer s_fileReceiver = new();
+
+    /// <summary>收到对端发来的文件（目前用于共享存档）。参数是完整字节。</summary>
+    public static event Action<byte[]>? FileReceived;
+
+    /// <summary>把一段字节通过可靠 word 流发给对端。</summary>
+    public static bool SendFile(byte[] data)
+    {
+        UdpWirelessLink? link = s_link;
+        if (link is null || !link.Connected || data.Length == 0)
+        {
+            return false;
+        }
+
+        WirelessFileTransfer.Send(data, link.SendWord);
+        return true;
+    }
     public static void Stop()
     {
         WanHooks.Arm9FifoSendInterceptor = null;

@@ -468,3 +468,46 @@ PC → 平板：  平板输出  wan: chat received text=PC-HELLO-123
 
 这是"跨平台 PVP"目标里**第一个用户可见、可实际使用的功能**：两台设备（Android 与 Windows）
 通过房间码或地址直连后可以互发消息，延迟 6~24ms。传输层、发现、面板、HUD、聊天已经连成一条完整可用链路。
+## 19. 共享存档：可靠 word 流上的分帧文件传输（2026-12-14 真机验证）
+
+### 19.1 帧格式（`WirelessFileTransfer`）
+
+```
+MAGIC(f11e0001) | 字节长度 | FNV-1a 校验和 | data[ceil(len/4) words] | END(0d0e0f00)
+```
+
+全部是 32-bit word，**复用既有的按序可靠通道**（序号 + 累积确认 + 重传 + 乱序缓冲），
+因此不需要为文件传输单独做重传；校验和用于发现组帧/截断错误。
+
+冲突风险可控：真游戏的 FIFO 上行 word 会与 MAGIC 混淆，但已确认 MM3 的 ARM9 从不发送 FIFO 数据（§17），
+且文件传输只在玩家主动触发时发生。
+
+### 19.2 接线
+
+- `WirelessSession.SendFile(byte[])` / `FileReceived` 事件；接收侧在 `WordReceived` 里**优先**做文件组帧，
+  命中就不注入 FIFO；
+- 安卓：`SendSaveToPeer()` 读本机 `mm3.sav` 发送；收到对端文件时**落盘为新文件**
+  `logs/received_MMdd-HHmmss.sav`，**绝不覆盖本机存档**；
+- `tools/wanpeer` 收到文件会打印字节数 + 校验和并写到临时目录。
+
+### 19.3 真机验证（平板 → PC）
+
+```
+平板: wan: send save bytes=65536 ok=True
+PC  : FILE received bytes=65536 fnv=0x86103955 -> %TEMP%\wanpeer_received_051220.bin
+```
+
+完整性核对：
+
+```
+received sha256 = E1A56AE83320E5B2AF4E39211B31A793EE403961C68F68A44A43D2B2F3BB3910
+local    sha256 = E1A56AE83320E5B2AF4E39211B31A793EE403961C68F68A44A43D2B2F3BB3910
+MATCH: True    (65536 字节)
+```
+
+即 64KB 存档跨平台传输**字节完全一致**。
+
+### 19.4 尚未做的
+
+- 反向（PC 发回平板）未接：`wanpeer` 还没有 `--send-file`；链路与组帧是双向的，补上即可；
+- 收到的存档目前落在 logs 目录，还没有"一键导入为当前存档"的 UI（刻意不做自动覆盖）。

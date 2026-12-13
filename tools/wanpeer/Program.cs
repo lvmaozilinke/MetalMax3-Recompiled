@@ -42,6 +42,7 @@ internal static class Program
             UdpWirelessLink.SimulatedLossPercent = loss;
         }
 
+        var fileReceiver = new WirelessFileTransfer();
         using var link = new UdpWirelessLink();
         var stats = new Stats();
         var pendingStamps = new Dictionary<ushort, long>();
@@ -54,6 +55,15 @@ internal static class Program
         link.WordReceived += word =>
         {
             stats.Received++;
+            if (fileReceiver.Feed(word) is { } file)
+            {
+                string outPath = Path.Combine(Path.GetTempPath(), $"wanpeer_received_{DateTime.Now:HHmmss}.bin");
+                File.WriteAllBytes(outPath, file);
+                Console.WriteLine($"FILE received bytes={file.Length} " +
+                                  $"fnv=0x{WirelessFileTransfer.Fnv1a(file, 0, file.Length):X8} -> {outPath}");
+                return;
+            }
+
 
             if (word >= 0xC024_0000u && word <= 0xC024_00FFu)
             {

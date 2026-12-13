@@ -1073,12 +1073,59 @@ internal static unsafe class AndroidHost
     /// Diagnostics: start/stop a cross-platform wireless session. `host` listens, `guest` dials.
     /// Example: `--ez wanhost true --ei wanport 7777 --es wanroom ABC123`.
     /// </summary>
+    private static bool s_fileSubscribed;
+
     public static void StartWireless(bool isHost, string hostAddress, int port, string roomCode)
     {
+        if (!s_fileSubscribed)
+        {
+            s_fileSubscribed = true;
+            NTRModern.Wireless.WirelessSession.FileReceived += OnPeerFileReceived;
+        }
+
         bool ok = NTRModern.Wireless.WirelessSession.Start(hostAddress, port, roomCode, isHost, out string? error);
         AndroidLog.Info($"wan: start host={isHost} addr={hostAddress}:{port} room={roomCode} ok={ok} err={error}");
     }
 
+    /// <summary>把本机存档发给对端（共享存档）。对端只会落盘成新文件，不会覆盖自己的存档。</summary>
+    public static (bool Ok, string Message) SendSaveToPeer()
+    {
+        try
+        {
+            string save = Path.Combine(AndroidPaths.SavesDir, "mm3.sav");
+            if (!File.Exists(save))
+            {
+                return (false, "本机还没有存档文件");
+            }
+
+            byte[] data = File.ReadAllBytes(save);
+            bool ok = NTRModern.Wireless.WirelessSession.SendFile(data);
+            AndroidLog.Info($"wan: send save bytes={data.Length} ok={ok}");
+            return (ok, ok ? $"已发送存档（{data.Length} 字节）" : "未连接，无法发送");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("wan: send save failed", e);
+            return (false, "发送失败");
+        }
+    }
+
+    /// <summary>收到对端存档:落盘为带时间戳的新文件，绝不覆盖本机存档。</summary>
+    private static void OnPeerFileReceived(byte[] data)
+    {
+        try
+        {
+            string name = $"received_{DateTime.Now:MMdd-HHmmss}.sav";
+            string path = Path.Combine(AndroidPaths.LogDir, name);
+            File.WriteAllBytes(path, data);
+            AndroidLog.Info($"wan: received file bytes={data.Length} -> {path} " +
+                            $"(fnv=0x{NTRModern.Wireless.WirelessFileTransfer.Fnv1a(data, 0, data.Length):X8})");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("wan: saving received file failed", e);
+        }
+    }
     /// <summary>Diagnostics/UI: send a chat line over the current session.</summary>
     public static (bool Ok, string Message) SendWirelessChat(string text)
     {
