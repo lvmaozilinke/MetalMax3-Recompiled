@@ -771,3 +771,51 @@ ip=%s&port=%u&lip=%s&lport=%u          ← 信令请求参数格式
 REA 的分析后端当前不可用（Ghidra 的 `JAVA_HOME` 指向坏掉的 `M:\AndroidStudio\jbr`，Hopper 不支持 Windows，
 IDA/Kuna 未配置），所以本轮没做反汇编；如果将来需要，把 `JAVA_HOME` 指到
 `C:\Program Files\Microsoft\jdk-21.0.12.101-hotspot` 即可让 Ghidra 后端恢复。
+
+## 26. 让 Ghidra 后端恢复 + 反编译 `wm_bridge_on_cmd`（第 50 轮）
+
+### 26.1 环境修复
+
+REA 的 Ghidra 后端之前不可用，原因是 `JAVA_HOME` 指向坏掉的 `M:\AndroidStudio\jbr`
+（`could not open .../lib/jvm.cfg`）。把它指到安卓构建在用的 Microsoft JDK 即可：
+
+```powershell
+$env:JAVA_HOME='C:\Program Files\Microsoft\jdk-21.0.12.101-hotspot'
+rea analyze src\host\native\dswan.dll --provider ghidra --json > work\dswan_analysis.json
+# → 339 个函数 / 226 个字符串 / image_base=0x29a930000（PE x86_64）
+```
+
+### 26.2 反编译结果（已存 `work\wm_bridge_on_cmd.c`，48 KB）
+
+`wm_bridge_on_cmd` 的关键结构（可直接用于 C# 复刻）：
+
+```c
+uVar14 = (uint)param_2;
+if ((param_1 == NULL) || ((uVar14 & 0xff000000) != 0x02000000)) return 0;   // FIFO 字的高字节是服务号
+// 读 2 字节头部 → api
+if (hook) hook(ctx, word, &local_248, 2);
+uVar8 = CONCAT11(hi, lo) & 0x7FFF;          // api = 低 15 位；bit15 是附加标志
+bStack_38f = hi & 0x7F;                     // 高字节低 7 位（状态/序号）
+// 再读 4 个 32 位参数 p0..p3
+for (...) { hook(ctx, (word - base) + 4 + i, &local_248, 4); local_368[i] = ...; }
+wm_log(..., "WM_CMD api=0x%02X p0=%08X p1=%08X p2=%08X p3=%08X (st=%u)", api, p0, ...);
+if (api != 0x0F) { ... 分发 ... }
+```
+
+分发是**位掩码 + 区间**而不是逐个 `==`：可见 `if (0x10 < api)`、`if (api < 0x26)`、`if (0x13 < api)`、
+掩码 `0x3FA21`，以及特例 `api == 0x18 / 0x1E / 0x26`；`api == 0x0F` 走另一条路径。
+（把 48 KB 的完整分支翻译成表需要时间，暂不硬啃。）
+
+### 26.3 为什么不再硬啃反汇编
+
+DLL 自带 `WM_CMD / MP_TX / MP_RX / MP_STAT` 日志（§25），只要游戏进入无线流程，
+**每条命令的 api 号与 4 个参数会直接打印出来**——这比从 48 KB 伪代码里反推掩码语义快得多，
+也更不容易错。所以下一步优先"拿一份真实日志"，反汇编信息作为交叉验证。
+
+### 26.4 复现命令
+
+```powershell
+$env:JAVA_HOME='C:\Program Files\Microsoft\jdk-21.0.12.101-hotspot'
+rea function src\host\native\dswan.dll wm_bridge_on_cmd --provider ghidra --json `
+    --filter-output 'normalized_result.identity,normalized_result.pseudocode' > work\wm_on_cmd.json
+```
