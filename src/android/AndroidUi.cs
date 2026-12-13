@@ -199,6 +199,24 @@ internal static unsafe class AndroidUi
                 ? NTRModern.Wireless.WirelessSession.RoundTripMs
                 : -1,
         };
+
+        // 房号写进 fixed byte[16] 遥测字段，面板才能显示房间号（fixed buffer 只能在 unsafe 里逐字节写）。
+        string room = NTRModern.Wireless.WirelessSession.RoomCode;
+        if (room.Length > 0)
+        {
+            unsafe
+            {
+                byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(room);
+                int copy = Math.Min(utf8.Length, 15);
+                for (int i = 0; i < copy; i++)
+                {
+                    telemetry.WanCode[i] = utf8[i];
+                }
+
+                telemetry.WanCode[copy] = 0;
+            }
+        }
+
         UiBridge.mm3_ui_update(&telemetry);
     }
 

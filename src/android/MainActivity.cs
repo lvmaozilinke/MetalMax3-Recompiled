@@ -670,6 +670,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             {
                 AndroidHost.InjectFakeWanWords(wanfake);
             }
+            // Exercises the exact function the UI's 创建房间 button calls (same code path, no blind tapping).
+            if (intent?.GetBooleanExtra("wancreateroom", false) == true)
+            {
+                var (ok, message) = AndroidHost.CreateWirelessRoom();
+                AndroidLog.Info($"wan: create room ok={ok} message={message}");
+            }
             if (intent?.GetBooleanExtra("wanstop", false) == true)
             {
                 AndroidHost.StopWireless();
