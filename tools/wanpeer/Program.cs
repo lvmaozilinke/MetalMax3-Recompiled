@@ -37,6 +37,7 @@ internal static class Program
         int seconds = Option(args, "--seconds", burst > 0 ? 20 : 0);
         int loss = Option(args, "--loss", 0);   // 模拟丢包百分比，用来验证重传
         string chat = StringOption(args, "--chat") ?? "";
+        int rate = Option(args, "--rate", 0);   // >0: 持续按该速率发送（长时间压测）
         string sendFile = StringOption(args, "--send-file") ?? "";
         if (loss > 0)
         {
@@ -191,6 +192,24 @@ internal static class Program
                 break;
             }
 
+            // 持续发送模式：按目标速率补齐（用于长时间高丢包压测）。
+            if (rate > 0 && link.Connected)
+            {
+                long want = (long)(clock.Elapsed.TotalSeconds * rate);
+                while (stats.Sent < want)
+                {
+                    ushort seq = (ushort)(stats.Sent & 0xFFFF);
+                    link.SendWord(SeqTag | seq);
+                    if (stats.Sent % 32 == 0)
+                    {
+                        pendingStamps[seq] = Stopwatch.GetTimestamp();
+                        link.SendWord(StampTag | seq);
+                    }
+
+                    stats.Sent++;
+                }
+            }
+
             if (now - lastReport >= Stopwatch.Frequency * 2)
             {
                 lastReport = now;
@@ -200,6 +219,15 @@ internal static class Program
                                   $"rtt={stats.RttSummary()}");
             }
         }
+        // 收尾排空:到点时仍在路上的重传包需要时间落地，否则会把"在途"误判成"丢失"。
+        Console.WriteLine();
+        Console.WriteLine("draining in-flight retransmissions (3s)…");
+        long drainUntil = clock.ElapsedMilliseconds + 3000;
+        while (clock.ElapsedMilliseconds < drainUntil)
+        {
+            Thread.Sleep(100);
+        }
+
 
         Console.WriteLine();
         Console.WriteLine(stats.Summary(link, (int)clock.Elapsed.TotalSeconds));
