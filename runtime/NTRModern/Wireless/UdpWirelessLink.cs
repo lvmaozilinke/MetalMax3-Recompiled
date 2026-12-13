@@ -56,6 +56,7 @@ public sealed class UdpWirelessLink : IWirelessLink
 
     private readonly object _lock = new();
     private readonly ConcurrentQueue<uint> _outbox = new();
+    private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly SortedDictionary<uint, uint[]> _pending = new();   // 收到但乱序的包
     private readonly Dictionary<uint, (uint[] Words, long SentAt)> _unacked = new();
 
@@ -171,7 +172,21 @@ public sealed class UdpWirelessLink : IWirelessLink
         }
     }
 
-    public void SendWord(uint word) => _outbox.Enqueue(word);
+    public void SendWord(uint word)
+    {
+        _outbox.Enqueue(word);
+        if (_wake.CurrentCount == 0)
+        {
+            try
+            {
+                _wake.Release();
+            }
+            catch
+            {
+                // 已满则忽略:发送线程马上会自己醒来。
+            }
+        }
+    }
 
     // ------------------------------------------------------------------ loops
 
@@ -324,7 +339,8 @@ public sealed class UdpWirelessLink : IWirelessLink
         var batch = new List<uint>(MaxPayloadWords);
         while (_running)
         {
-            Thread.Sleep(SendBatchMs);
+            // 有数据时被 SendWord 立刻唤醒；否则最多等 5ms（用于重传/心跳）。
+            _wake.Wait(SendBatchMs);
 
             // 握手重试
             if (!_connected)
@@ -346,23 +362,31 @@ public sealed class UdpWirelessLink : IWirelessLink
                 }
             }
 
-            batch.Clear();
-            while (batch.Count < MaxPayloadWords && _outbox.TryDequeue(out uint word))
+            // 一次唤醒要把队列排空:每个包最多 MaxPayloadWords 个 word，还有剩余就接着发。
+            int packets = 0;
+            do
             {
-                batch.Add(word);
-            }
-
-            lock (_lock)
-            {
-                if (batch.Count > 0 && _connected)
+                batch.Clear();
+                while (batch.Count < MaxPayloadWords && _outbox.TryDequeue(out uint word))
                 {
-                    uint seq = _nextSeq++;
-                    SendData(seq, batch);
-                    _unacked[seq] = ([.. batch], Environment.TickCount64);
+                    batch.Add(word);
                 }
 
-                ResendExpired();
+                lock (_lock)
+                {
+                    if (batch.Count > 0 && _connected)
+                    {
+                        uint seq = _nextSeq++;
+                        SendData(seq, batch);
+                        _unacked[seq] = ([.. batch], Environment.TickCount64);
+                    }
+
+                    ResendExpired();
+                }
+
+                packets++;
             }
+            while (batch.Count == MaxPayloadWords || (!_outbox.IsEmpty && packets < 64));
 
             if (batch.Count == 0 && _connected && Environment.TickCount64 % 1000 < SendBatchMs)
             {

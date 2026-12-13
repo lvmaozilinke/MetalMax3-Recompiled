@@ -1,44 +1,85 @@
+using System.Diagnostics;
 using NTRModern.Wireless;
 
 namespace WanPeer;
 
 /// <summary>
-/// 跨平台联机传输层的"对端测试器":在 PC 上跑一个纯 C# peer,和安卓端建立真实局域网会话。
+/// 跨平台联机传输层的"对端测试器 / 质量压测工具"。
 /// <para>
-/// 用途：验证 ANDROID ↔ WINDOWS 的真实网络通路（不是回环自测）。它会把收到的每个 word 原样回显，
-/// 这样安卓端 `--ei wanfake N` 注入的合成 word 应该能来回一趟，`--ez wanreport` 里
-/// sent/received 双向都能对上。
+/// 用途一（联调）：PC 上跑一个纯 C# peer，和安卓端建立真实会话，收到 0xC02400xx 的 word 原样回显。
+/// 用途二（压测）：<c>--burst N</c> 在连上后一次性灌 N 个带序号的合成 word，等收齐后统计
+/// 丢包/乱序/RTT 分位/抖动——这才是 DS 无线的真实形态（每帧几百个 word 的突发，而不是均匀小流量）。
 /// </para>
-/// 用法：wanpeer host 7777 ROOM / wanpeer guest 192.168.1.8 7777 ROOM
+/// 用法：
+///   wanpeer host  &lt;port&gt; &lt;room&gt; [--burst N] [--seconds S]
+///   wanpeer guest &lt;hostIp&gt; &lt;port&gt; &lt;room&gt; [--burst N] [--seconds S]
+/// 退出码 0 = 无乱序且丢包在容差内。
 /// </summary>
 internal static class Program
 {
+    private const uint SeqTag = 0x4D4D_0000;   // 合成序号包
+    private const uint StampTag = 0x5A5A_0000; // 时间戳包（对端原样回显）
+
     private static int Main(string[] args)
     {
         if (args.Length < 2)
         {
-            Console.WriteLine("usage: wanpeer host <port> <room> | wanpeer guest <hostIp> <port> <room>");
+            Console.WriteLine("usage: wanpeer host <port> <room> [--burst N] [--seconds S]");
+            Console.WriteLine("       wanpeer guest <hostIp> <port> <room> [--burst N] [--seconds S]");
             return 1;
         }
 
         bool isHost = args[0].Equals("host", StringComparison.OrdinalIgnoreCase);
-        string hostIp = isHost ? "0.0.0.0" : (args.Length > 1 ? args[1] : "127.0.0.1");
+        string hostIp = isHost ? "0.0.0.0" : args[1];
         int port = int.Parse(isHost ? args[1] : args[2]);
         string room = args.Length > (isHost ? 2 : 3) ? args[isHost ? 2 : 3] : "MM3";
+        int burst = Option(args, "--burst", 0);
+        int seconds = Option(args, "--seconds", burst > 0 ? 20 : 0);
 
         using var link = new UdpWirelessLink();
-        long received = 0;
-        long echoed = 0;
+        var stats = new Stats();
+        var pendingStamps = new Dictionary<ushort, long>();
+
         link.WordReceived += word =>
         {
-            received++;
-            Console.WriteLine($"rx 0x{word:X8} (total {received})");
+            stats.Received++;
 
-            // 回显：安卓端注入 0xC02400xx 后应当收到同样的字。
-            if (word >= 0xC0240000u && word <= 0xC02400FFu)
+            if (word >= 0xC024_0000u && word <= 0xC024_00FFu)
             {
-                link.SendWord(word);
-                echoed++;
+                link.SendWord(word);   // 手动联调：原样回显
+                stats.Echoed++;
+                return;
+            }
+
+            if ((word & 0xFFFF_0000u) == SeqTag)
+            {
+                ushort seq = (ushort)(word & 0xFFFF);
+                if (seq == stats.ExpectedSeq)
+                {
+                    stats.ExpectedSeq++;
+                    stats.InOrder++;
+                }
+                else
+                {
+                    stats.OutOfOrder++;
+                    stats.ExpectedSeq = (ushort)(seq + 1);
+                }
+
+                stats.LastSeq = seq;
+                return;
+            }
+
+            if ((word & 0xFFFF_0000u) == StampTag)
+            {
+                ushort stampSeq = (ushort)(word & 0xFFFF);
+                if (pendingStamps.Remove(stampSeq, out long sentAt))
+                {
+                    stats.AddRtt(Stopwatch.GetTimestamp() - sentAt);
+                }
+                else
+                {
+                    link.SendWord(word);   // 对端发来的时间戳：原样回去
+                }
             }
         };
 
@@ -48,17 +89,136 @@ internal static class Program
             return 2;
         }
 
-        Console.WriteLine($"{(isHost ? "host" : "guest")} on {hostIp}:{port} room={room} - Ctrl+C to quit");
-        var last = Environment.TickCount64;
+        Console.WriteLine($"{(isHost ? "host" : "guest")} on {hostIp}:{port} room='{room}' " +
+                          $"burst={(burst > 0 ? burst.ToString() : "none")} timeout={seconds}s");
+
+        var clock = Stopwatch.StartNew();
+        var waitConnect = Stopwatch.StartNew();
+        while (!link.Connected && waitConnect.Elapsed.TotalSeconds < 15)
+        {
+            Thread.Sleep(20);
+        }
+
+        if (!link.Connected)
+        {
+            Console.WriteLine("handshake timeout");
+            return 4;
+        }
+
+        Console.WriteLine($"connected after {waitConnect.ElapsedMilliseconds}ms");
+
+        if (burst > 0)
+        {
+            var sendClock = Stopwatch.StartNew();
+            for (int i = 0; i < burst; i++)
+            {
+                ushort seq = (ushort)i;
+                link.SendWord(SeqTag | seq);
+                if (i % 32 == 0)
+                {
+                    pendingStamps[seq] = Stopwatch.GetTimestamp();
+                    link.SendWord(StampTag | seq);
+                }
+
+                stats.Sent++;
+
+                // 让发送线程有机会把包发出去，但不要按时间节流（Sleep(0) 只让出时间片）。
+                if ((i & 0x3F) == 0)
+                {
+                    Thread.Sleep(0);
+                }
+            }
+
+            sendClock.Stop();
+            Console.WriteLine($"burst sent: {burst} words in {sendClock.ElapsedMilliseconds}ms " +
+                              $"({burst * 1000.0 / Math.Max(1, sendClock.ElapsedMilliseconds):F0} words/s enqueue)");
+        }
+
+        long lastReport = 0;
         while (true)
         {
-            Thread.Sleep(500);
-            long now = Environment.TickCount64;
-            if (now - last >= 3000)
+            Thread.Sleep(100);
+            long now = clock.ElapsedTicks;
+
+            bool delivered = burst > 0 && stats.InOrder >= burst;
+            bool timedOut = seconds > 0 && clock.Elapsed.TotalSeconds >= seconds;
+            if (delivered || timedOut)
             {
-                last = now;
-                Console.WriteLine($"state={link.Connected} rtt={link.RoundTripMs}ms received={received} echoed={echoed}");
+                break;
             }
+
+            if (now - lastReport >= Stopwatch.Frequency * 2)
+            {
+                lastReport = now;
+                Console.WriteLine($"t={clock.Elapsed.TotalSeconds:F0}s connected={link.Connected} " +
+                                  $"sent={stats.Sent} delivered={stats.InOrder} outOfOrder={stats.OutOfOrder} " +
+                                  $"rtt={stats.RttSummary()}");
+            }
+        }
+
+        Console.WriteLine();
+        Console.WriteLine(stats.Summary(link, (int)clock.Elapsed.TotalSeconds));
+        long lost = Math.Max(0, stats.Sent - stats.InOrder);
+        bool ok = stats.OutOfOrder == 0 && lost <= Math.Max(2, stats.Sent / 100);
+        Console.WriteLine(ok ? "RESULT: PASS" : "RESULT: FAIL");
+        return ok ? 0 : 3;
+    }
+
+    private static int Option(string[] args, string name, int fallback)
+    {
+        int index = Array.IndexOf(args, name);
+        return index >= 0 && index + 1 < args.Length && int.TryParse(args[index + 1], out int value)
+            ? value
+            : fallback;
+    }
+
+    private sealed class Stats
+    {
+        private readonly List<double> _rtts = [];
+
+        public long Sent;
+        public long Received;
+        public long InOrder;
+        public long OutOfOrder;
+        public long Echoed;
+        public ushort ExpectedSeq;
+        public ushort LastSeq;
+
+        public double JitterMs
+        {
+            get
+            {
+                if (_rtts.Count < 2)
+                {
+                    return 0;
+                }
+
+                double mean = _rtts.Average();
+                return Math.Sqrt(_rtts.Sum(v => (v - mean) * (v - mean)) / _rtts.Count);
+            }
+        }
+
+        public void AddRtt(long ticks) => _rtts.Add(ticks * 1000.0 / Stopwatch.Frequency);
+
+        public string RttSummary()
+        {
+            if (_rtts.Count == 0)
+            {
+                return "--";
+            }
+
+            var sorted = _rtts.OrderBy(v => v).ToList();
+            return $"{sorted[0]:F1}/{sorted[sorted.Count / 2]:F1}/" +
+                   $"{sorted[Math.Min(sorted.Count - 1, (int)(sorted.Count * 0.95))]:F1}/{sorted[^1]:F1}";
+        }
+
+        public string Summary(UdpWirelessLink link, int seconds)
+        {
+            long lost = Math.Max(0, Sent - InOrder);
+            return $"summary: {seconds}s connected={link.Connected} sent={Sent} delivered={InOrder} " +
+                   $"lost={lost} ({(Sent > 0 ? lost * 100.0 / Sent : 0):F2}%) outOfOrder={OutOfOrder} " +
+                   $"rawRecv={Received} echoed={Echoed} rtt(min/p50/p95/max)={RttSummary()}ms " +
+                   $"jitter={JitterMs:F1}ms";
         }
     }
 }
