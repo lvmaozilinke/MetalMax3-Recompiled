@@ -65,3 +65,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\soak-wan.ps1 -Minutes 
 
 > 注意：脚本必须存成 **UTF-8 with BOM**（PS 5.1 会把无 BOM 的中文注释读成乱码），
 > 且不能用 `$pid`（PowerShell 只读自动变量）。
+
+
+## capture-wan.ps1 —— 一键抓 dswan 的协议级日志
+
+```powershell
+# 房主（另开一个窗口跑 -Join <房间码> 当客机）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture-wan.ps1 -Seconds 180 -AsHost
+
+# 客机
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture-wan.ps1 -Seconds 120 -Join ABC123
+```
+
+脚本会：起本地 ds-wan 服务器（Node，8899/8898）→ 起桌面版（headless）→ 抽取
+`WM_CMD / MP_TX / MP_RX / MP_STAT / [WAN]` 行到 `work\wan-trace-<时间>.log` → 打印 WM api 号直方图。
+
+**用途**：`dswan.dll` 自带协议级日志（见 `docs/WAN_CROSS_PLATFORM_PLAN.md` §25），
+只要游戏进入无线流程，它就会逐条打印 WM 命令的 api 号与四个参数、以及每个 MP 端口的收发帧。
+这份轨迹就是 Android 端用 C# 复刻 WM 桥接的对照数据。
+
+> 踩坑记录：`-Host` 不能作参数名（PowerShell 只读自动变量 `$Host`），所以用 `-AsHost`；
+> `$args` 同理不能占用。脚本必须存成 **UTF-8 with BOM**。
