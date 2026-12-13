@@ -44,6 +44,8 @@ public sealed class UdpWirelessLink : IWirelessLink
     private const int HeaderBytes = 20;
     private const int MaxPayloadWords = 128;
     private const int SendBatchMs = 4;
+    private const int KeepAliveMs = 1000;
+    private const int DeadPeerMs = 5000;
     private const int ResendMs = 120;
     private const int HelloRetryMs = 200;
     private const int HelloTimeoutMs = 10000;
@@ -80,6 +82,11 @@ public sealed class UdpWirelessLink : IWirelessLink
     private bool _isHost;
     private long _lastRtt;
     private long _resends;
+    private long _lastRecvMs;
+    private bool _everConnected;
+    private long _helloSent;
+    private long _packetsSent;
+    private long _lastPingMs;
     private long _duplicates;
     private long _lastHelloMs;
     private long _startedMs;
@@ -120,6 +127,11 @@ public sealed class UdpWirelessLink : IWirelessLink
             }
         }
     }
+    /// <summary>诊断:已发出的 HELLO 次数 / 全部发送包数。</summary>
+    public long HelloSent => Interlocked.Read(ref _helloSent);
+
+    public long PacketsSent => Interlocked.Read(ref _packetsSent);
+
     public bool IsPeerPrivate
     {
         get
@@ -295,6 +307,8 @@ public sealed class UdpWirelessLink : IWirelessLink
             return;
         }
 
+        Interlocked.Exchange(ref _lastRecvMs, Environment.TickCount64);
+
         byte flags = buffer[5];
         int words = BitConverter.ToUInt16(buffer, 6);
         uint session = BitConverter.ToUInt32(buffer, 8);
@@ -327,6 +341,7 @@ public sealed class UdpWirelessLink : IWirelessLink
                 _peer = from;
                 _session = session;
                 _connected = true;
+                _everConnected = true;
                 SendControl(FlagHelloAck, seq: 0);
                 return;
             }
@@ -337,6 +352,7 @@ public sealed class UdpWirelessLink : IWirelessLink
                 {
                     _peer = from;
                     _connected = true;
+                    _everConnected = true;
                 }
 
                 return;
@@ -433,7 +449,7 @@ public sealed class UdpWirelessLink : IWirelessLink
                     }
                 }
 
-                if (!_isHost && now - _startedMs > HelloTimeoutMs)
+                if (!_isHost && !_everConnected && now - _startedMs > HelloTimeoutMs)
                 {
                     _running = false;
                     return;
@@ -466,12 +482,32 @@ public sealed class UdpWirelessLink : IWirelessLink
             }
             while (batch.Count == MaxPayloadWords || (!_outbox.IsEmpty && packets < 64));
 
-            if (batch.Count == 0 && _connected && Environment.TickCount64 % 1000 < SendBatchMs)
+            long nowMs = Environment.TickCount64;
+
+            // 保活:每秒一个 ping，对端回 pong，_lastRecvMs 由此刷新。
+            if (_connected && nowMs - _lastPingMs >= KeepAliveMs)
             {
+                _lastPingMs = nowMs;
                 lock (_lock)
                 {
                     SendControl(FlagPing, (uint)Environment.TickCount64);
                 }
+            }
+
+            // 断线看门狗:一段时间收不到任何包就退回"连接中"，并重置序号（对端可能换了进程/会话）。
+            if (_connected && _lastRecvMs != 0 && nowMs - _lastRecvMs > DeadPeerMs)
+            {
+                lock (_lock)
+                {
+                    _connected = false;
+                    _expectedSeq = 1;
+                    _nextSeq = 1;
+                    _peerAck = 0;
+                    _unacked.Clear();
+                    _pending.Clear();
+                }
+
+                Console.Error.WriteLine($"wan: peer silent for {nowMs - _lastRecvMs}ms, back to connecting");
             }
         }
     }
@@ -511,6 +547,8 @@ public sealed class UdpWirelessLink : IWirelessLink
         BitConverter.GetBytes(_session).CopyTo(packet, 8);
         BitConverter.GetBytes(0u).CopyTo(packet, 12);
         BitConverter.GetBytes(0u).CopyTo(packet, 16);
+        Interlocked.Increment(ref _helloSent);
+
         code.CopyTo(packet, HeaderBytes);
 
         // 广播（多数桌面能收到）+ 每张网卡的子网广播地址（安卓常常只认这个）。
@@ -722,6 +760,7 @@ public sealed class UdpWirelessLink : IWirelessLink
 
         try
         {
+            Interlocked.Increment(ref _packetsSent);
             _socket.Send(packet, packet.Length, peer);
         }
         catch

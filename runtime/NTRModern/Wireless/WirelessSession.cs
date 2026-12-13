@@ -113,6 +113,11 @@ public static class WirelessSession
     }
 
     /// <summary>Called once per emulated frame so a protocol can drive its own pacing.</summary>
+    /// <summary>诊断透出:已发送包数 / HELLO 次数。</summary>
+    public static long DebugPacketsSent => s_link?.PacketsSent ?? 0;
+
+    public static long DebugHelloSent => s_link?.HelloSent ?? 0;
+
     /// <summary>收到对端聊天文本。</summary>
     public static event Action<string>? ChatReceived;
 
