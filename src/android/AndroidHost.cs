@@ -939,6 +939,25 @@ internal static unsafe class AndroidHost
         }
     }
 
+    /// <summary>Diagnostics: dump the CPU compositor's per-line BG state (to explain painted=0).</summary>
+    public static void DumpCpu2D()
+    {
+        VideoFrame? frame = _lastFrame;
+        if (frame is null)
+        {
+            AndroidLog.Warn("cpu2d: no frame captured yet");
+            return;
+        }
+
+        for (int engine = 0; engine < 2; engine++)
+        {
+            foreach (int line in new[] { 40, 96, 150 })
+            {
+                AndroidLog.Info("cpu2d-dump: " + NTRModern.CpuScanline.DumpLine(frame, engine, line));
+            }
+        }
+    }
+
     /// <summary>Diagnostics: times the CPU scanline 2D compositor on the latest emulated frame.</summary>
     public static void BenchmarkCpu2D(int iterations)
     {

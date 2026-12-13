@@ -381,6 +381,42 @@ public static class CpuScanline
 
     public static int LastChecksum { get; private set; }
 
+    /// <summary>Diagnostics: dumps the per-line BG state and the first tile-map entry of each enabled BG.</summary>
+    public static string DumpLine(VideoFrame frame, int engine, int line)
+    {
+        uint dispcnt = Register32(frame, line, engine, DispCnt);
+        PrepareLine(frame, line);
+        PrepareBackgrounds(frame, line, engine, dispcnt);
+        var text = new System.Text.StringBuilder();
+        text.Append($"eng{engine} line{line} dispcnt=0x{dispcnt:X8}");
+        for (int bg = 0; bg < 4; bg++)
+        {
+            ref BgLine info = ref s_bgLine[bg];
+            if (!info.Enabled)
+            {
+                continue;
+            }
+
+            int scrollX = info.ScrollX;
+            int scrollY = info.ScrollY;
+            int mapX = scrollX;
+            int mapY = (line + scrollY) & 0x1FF;
+            int tx = mapX >> 3;
+            int ty = mapY >> 3;
+            int blockX = tx / info.TilesWide;
+            int blockY = ty / info.TilesHigh;
+            int localX = tx - blockX * info.TilesWide;
+            int localY = ty - blockY * info.TilesHigh;
+            uint entryAddr = info.ScreenBase +
+                             (uint)(blockY * 0x800 + blockX * 0x1000 + localY * info.TilesWide * 2 + localX * 2);
+            uint entry = Vram16(frame, line, AreaEngineABG + (uint)engine, entryAddr);
+            text.Append($" | bg{bg} pri={info.Priority} char=0x{info.CharacterBase:X} screen=0x{info.ScreenBase:X} " +
+                        $"scroll={scrollX},{scrollY} entry@0x{entryAddr:X}=0x{entry:X4}");
+        }
+
+        return text.ToString();
+    }
+
     /// <summary>Diagnostics: how many (enabled BG x pixel) slots were evaluated in the last compose call.</summary>
     public static int LastEnabledBgs { get; private set; }
 
