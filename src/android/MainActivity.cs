@@ -641,6 +641,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             }
 
             // `--ei cpubench 20`: time the CPU scanline 2D compositor on the latest frame (architecture probe).
+            if (intent?.HasExtra("freeze") == true)
+            {
+                AndroidHost.SetFrozen(intent.GetBooleanExtra("freeze", false));
+            }
+
             if (intent?.GetBooleanExtra("cpudump", false) == true)
             {
                 AndroidHost.DumpCpu2D();

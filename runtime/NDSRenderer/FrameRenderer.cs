@@ -85,6 +85,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// </summary>
     public static int DebugSkipMask;
 
+    /// <summary>
+    /// Diagnostics: re-run the shader passes even when no new frame was uploaded. Combined with a frozen emulator this
+    /// makes GPU timing comparable between shader variants, which cross-scene measurements are not (the same build
+    /// measured 66ms and 140ms in different scenes).
+    /// </summary>
+    public static bool DebugForceRender;
+
     /// <summary>Diagnostics: the offscreen composite size the last frame rendered into, and the scale it used.</summary>
     public static string LastRenderTarget = "(none)";
 
@@ -894,7 +901,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         bool outputChanged = EnsureOutput(shaderViewW * scale, shaderViewH * scale);
         LastRenderTarget = $"{_outputWidth}x{_outputHeight}@x{scale}(cap{_maxRenderScale},scale3D={Scale3D})";
 
-        if (uploaded || outputChanged)
+        if (uploaded || outputChanged || DebugForceRender)
         {
             uint scale3D = (uint)Scale3D;
             RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale), Scale3D = scale3D }, outputChanged);

@@ -704,10 +704,30 @@ internal static unsafe class AndroidHost
     private static long _lastPerfPresents;
     private static volatile float _lastFps;
 
+    private static volatile bool _frozen;
+
+    /// <summary>
+    /// Diagnostics: park emulation while keeping the presenter alive, and force the shader passes to re-run on every
+    /// present. That yields a frozen, repeatable GPU benchmark scene - cross-scene numbers are not comparable (the
+    /// same build measured 66 ms and 140 ms in different scenes).
+    /// </summary>
+    public static void SetFrozen(bool frozen)
+    {
+        _frozen = frozen;
+        NDSRenderer.FrameRenderer.DebugForceRender = frozen;
+        AndroidLog.Info($"diag: freeze={frozen}");
+    }
+
     private static void OnFrameFinished(VideoFrame frame)
     {
         // Kept for the CPU-scanline 2D experiment (needs the same per-line register/VRAM snapshot the shader reads).
         _lastFrame = frame;
+
+        // Frozen benchmark scene: hold emulation while the presenter keeps timing the shader passes.
+        while (_frozen && _running)
+        {
+            Thread.Sleep(4);
+        }
 
         // Android can destroy the surface at any time. Park the emulation thread here instead of blocking the
         // UI thread on a renderer that is being torn down (same idea as the desktop pause path).
