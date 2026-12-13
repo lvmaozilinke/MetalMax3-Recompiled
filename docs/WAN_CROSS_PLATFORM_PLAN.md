@@ -677,3 +677,46 @@ FUN_020FCAA6 FUN_020FCC2A FUN_020FCFFE
 
 结论：**"跨平台 PVP"不是不可行，而是"需要把 dswan 的 WM 桥接在 C# 里重写一遍"**——
 这是一块有明确规格（上面的结构体偏移与流程）但工作量客观存在的工程。
+
+## 24. 桌面版 dswan 栈在本机跑通了（第 48 轮，真机验证）
+
+上一轮更正的直接验证：把 `dswan.dll` 放进 `src\host\native\`，用仓库自带的 Node 服务器，两个桌面实例真的能建/加房间。
+
+### 24.1 步骤
+
+```powershell
+# 1) 复制原生库（源仓库 → 本仓库，桌面项目会自动拷到 bin）
+Copy-Item C:\Games\MM3\MM3-StaticRecomp\src\host\native\dswan.dll src\host\native\ -Force
+
+# 2) 本机起信令/中继服务器（零依赖 Node）
+$env:HTTP_PORT='8899'; $env:UDP_PORT='8898'; $env:HOST='127.0.0.1'
+node src/index.js          # → "[ds-wan-net] HTTP signaling on :8899 / UDP echo/relay on :8898"
+
+# 3) 两个 headless 实例
+mm3.exe --wan-host  --wan-server http://127.0.0.1:8899 --wan-udp-port 8898 --rom dist\data\mm3.nds --seconds 120
+mm3.exe --wan-join BSPLG4 --wan-server http://127.0.0.1:8899 --wan-udp-port 8898 --rom dist\data\mm3.nds --seconds 100
+```
+
+### 24.2 实测输出
+
+```
+房主: [WAN] started role=host  server=http://127.0.0.1:8899 udp=8898 code=BSPLG4 mac=00:09:BF:91:52:52 state=2
+      [WAN] 房间已开启,房间码: BSPLG4 … peer0=NONE rtt=-1ms
+客机: [WAN] started role=guest server=http://127.0.0.1:8899 udp=8898 code=BSPLG4 mac=00:09:BF:50:03:56 state=2
+      [WAN] 已加入房间: BSPLG4 … peer0=PROBING rtt=-1ms
+服务器: health → ok rooms=0 peers=0 relay_packets=0 udp_port=8898
+```
+
+**房间码建立、MAC 分配、会话状态(state=2)、信令往返都通了**；P2P 卡在 `PROBING`（同机两实例，
+猜测是候选地址/端口复用问题），没有继续深挖。
+
+### 24.3 意义
+
+1. 我此前"桌面联机在本机都跑不起来"的说法**是错的**——它能跑，只是需要 `dswan.dll` 与服务器；
+2. 这条链路是**获取真实 Service-10 流量**的最现实途径：只要让游戏进入无线菜单，dswan 就会仿真 ARM7 的 WM 应答；
+3. 安卓端要复刻的正是 `dswan` 的这一层（Service-10 拦截 + WM 状态机 + MP 端口 + MAC 同步）。
+
+### 24.4 待办
+
+- 让 P2P 从 PROBING 变成连通（换两台机器、或给两实例不同的本地端口 / 关掉同机候选冲突）；
+- 连通后配合游戏联机菜单，抓 `WanHooks` 的 FIFO 双向流量，作为 C# 版 WM 桥接的对照实现。
