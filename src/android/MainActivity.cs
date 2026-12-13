@@ -640,6 +640,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: 3D render scale -> {scale3d}x");
             }
 
+            // `--ei cpubench 20`: time the CPU scanline 2D compositor on the latest frame (architecture probe).
+            int cpuBench = intent?.GetIntExtra("cpubench", 0) ?? 0;
+            if (cpuBench > 0)
+            {
+                AndroidHost.BenchmarkCpu2DPaused(cpuBench);
+            }
+
             // `--es fifotap start|stop`: record the IPC FIFO word stream (the only seam a cross-platform PVP
             // transport can reuse). The capture lands in the log directory, so "导出日志" copies it out.
             string? fifoTap = intent?.GetStringExtra("fifotap");

@@ -883,3 +883,28 @@ Brighten/Darken/IsShownBackground/IsInsideWindow …）也加入 tiny 内联档�
 1. **CPU 扫描线 2D 合成**：BG/OBJ 在 CPU 用同一份行数据合成（毫秒级），GPU 只做 3D + 一次合成；
 2. **把 DrawFrame 拆成两个更小的 kernel**（2D 合成 / 最终混合），小到能让 Adreno 接受 -O2——
    现在的障碍是全量 -O2 触发寄存器上限，拆小后有机会通过，从而拿回编译器优化。
+#### 16.4.5 CPU 2D 合成原型与 AOT 结论（2026-12-14）
+
+**AOT 结论（负）**：Release 一直是 RunAOTCompilation=false，一度怀疑整机跑在 Mono 解释器里。
+开启 AOT 后（APK 68.4→96.5 MB）实测：CPU 2D 合成 42.0ms → **41.4ms**、模拟器帧率**完全不变**。
+说明托管代码本来就是编译执行的，AOT 不是瓶颈。已回退（保留注释说明测量结果，避免以后重复试）。
+
+**CPU 2D 合成原型**（untime/NTRModern/CpuScanline.cs + 调试命令 --ei cpubench N）：
+把着色器的取址链（LineWord/Register/VRAMCNT/BankStart/VideoMemoryWord/VRAM16）原样移植到 C#，
+再用它做文本 BG 的取像素与优先级合成，读的是 VideoFrame.OnLine() 提供的逐行 VRAM 快照（与着色器同源）。
+
+实测（Xiaomi Pad 5，暂停模拟后测，排除并发写缓存行的干扰）：
+
+| 版本 | 每帧（双引擎 256×192×2）耗时 |
+| --- | --- |
+| 朴素移植（每次 VRAM 读都走 9-bank switch） | **91 ms** |
+| + 逐行 bank 目录缓存（每行只解析一次） | **42 ms** |
+
+对照：GPU 侧同一件事 67ms。也就是说**朴素 CPU 实现在同一量级，还没体现出优势**——
+CPU 版必须再做三件事才有竞争力（这也是下一阶段的清单）：
+1. 逐行 hoist：BGxCNT/charBase/screenBase/scroll 每行算一次，不要每像素重算；
+2. OnLine() 的 span 按行缓存（目前每像素 3 次调用，每次都要 index→span）；
+3. 调色板按行预取成局部数组（现在每个像素都要查一次）。
+
+另外原型目前 painted=0（文本图块表寻址公式尚未对齐着色器的 512×512 回绕/块步进规则），
+正确性要留到对拍阶段修；它现在的用途只是**量速度**。

@@ -697,12 +697,18 @@ internal static unsafe class AndroidHost
     private static long _presentCount;
     private static volatile bool _screenshotPending;
     private static long _lastPerfMs;
+
+    /// <summary>Latest emulated frame, kept so the CPU-2D experiment can read the same snapshot the shader reads.</summary>
+    private static VideoFrame? _lastFrame;
     private static long _lastPerfSubmits;
     private static long _lastPerfPresents;
     private static volatile float _lastFps;
 
     private static void OnFrameFinished(VideoFrame frame)
     {
+        // Kept for the CPU-scanline 2D experiment (needs the same per-line register/VRAM snapshot the shader reads).
+        _lastFrame = frame;
+
         // Android can destroy the surface at any time. Park the emulation thread here instead of blocking the
         // UI thread on a renderer that is being torn down (same idea as the desktop pause path).
         if (_paused)
@@ -930,6 +936,50 @@ internal static unsafe class AndroidHost
         else
         {
             TouchScreen.Release();
+        }
+    }
+
+    /// <summary>Diagnostics: times the CPU scanline 2D compositor on the latest emulated frame.</summary>
+    public static void BenchmarkCpu2D(int iterations)
+    {
+        VideoFrame? frame = _lastFrame;
+        if (frame is null)
+        {
+            AndroidLog.Warn("cpu2d: no frame captured yet");
+            return;
+        }
+
+        double ms = NTRModern.CpuScanline.Benchmark(frame, iterations);
+        AndroidLog.Info($"cpu2d: {iterations} iters -> {ms:F2} ms per composed frame, " +
+                        $"bgSlots={NTRModern.CpuScanline.LastEnabledBgs} painted={NTRModern.CpuScanline.LastPainted} checksum={NTRModern.CpuScanline.LastChecksum}");
+    }
+
+    /// <summary>
+    /// Same probe but with emulation parked first: the emulation thread keeps writing the very arrays the compositor
+    /// reads, so a running benchmark measures cache-line contention rather than real cost.
+    /// </summary>
+    public static void BenchmarkCpu2DPaused(int iterations)
+    {
+        VideoFrame? frame = _lastFrame;
+        if (frame is null)
+        {
+            AndroidLog.Warn("cpu2d: no frame captured yet");
+            return;
+        }
+
+        bool wasPaused = _paused;
+        _paused = true;
+        Thread.Sleep(150);   // let the emulation thread reach its park point
+
+        try
+        {
+            double ms = NTRModern.CpuScanline.Benchmark(frame, iterations);
+            AndroidLog.Info($"cpu2d(paused): {iterations} iters -> {ms:F2} ms per composed frame, " +
+                            $"bgSlots={NTRModern.CpuScanline.LastEnabledBgs} painted={NTRModern.CpuScanline.LastPainted} checksum={NTRModern.CpuScanline.LastChecksum}");
+        }
+        finally
+        {
+            _paused = wasPaused;
         }
     }
 
