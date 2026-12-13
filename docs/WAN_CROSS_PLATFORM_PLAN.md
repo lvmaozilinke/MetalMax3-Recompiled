@@ -621,3 +621,59 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\soak-wan.ps1 -Minutes 
 ### 22.3 结论
 
 跨平台对等功能在真实 WiFi 上**可以长时间稳定运行并自愈**：断线→自动重连→继续收发，内存不涨。
+## 23. **重要更正（2026-12-14，第 47 轮）**：dswan 与服务器都存在，且游戏确实用 FIFO
+
+前几轮我基于"搜索 MM3-StaticRecomp2 仓库"得出过两条结论，**都是错的**：
+
+| 我说过 | 事实 |
+| --- | --- |
+| "`dswan` 在本机完全不存在（无源码无二进制）" | ❌ 它在**源仓库** `C:\Games\MM3\MM3-StaticRecomp` 里：`dist\dswan.dll`、`src\host\native\dswan.dll`（183,682 字节，共 5 处副本）。只有 Windows x64 版，没有 `.so`。 |
+| "MM3 的 ARM9 从不收发 FIFO 数据，所以 FIFO 桥接无法驱动联机" | ❌ 见下：游戏用的是 **NitroSDK 的 WM 库**，它通过 IPC FIFO **服务 10** 传递命令缓冲区地址；那些函数在重编译时被列进了 **`patches.ignored`**，所以我在生成的代码里搜不到 `0x04000188`。 |
+
+### 23.1 被忽略的函数（直接证据）
+
+生成的代码里带 `is in patches.ignored and nothing replaced it` 的函数共 **39 个**，其中一片连续地址很可疑：
+
+```
+FUN_020FA894 FUN_020FB190 FUN_020FB264 FUN_020FB298 FUN_020FB4F8 FUN_020FB528
+FUN_020FB634 FUN_020FB7C8 FUN_020FB8BC FUN_020FB9D0 FUN_020FC346 FUN_020FC8BE
+FUN_020FCAA6 FUN_020FCC2A FUN_020FCFFE
+```
+
+这正是 NitroSDK 的库区（`0x020Fxxxx`）——WM 无线库就在其中，被排除后自然看不到 FIFO 访问代码。
+
+### 23.2 协议语义其实已有完整文档
+
+`docs/联机功能实现方案.md`（101 行）就是原 dswan 方案的完整设计，关键事实：
+
+- ARM9 通过 IPC FIFO **Service 10** 传 **WM 命令缓冲区地址**（0x100 字节），ARM7 回传回调缓冲区地址；
+  其余服务（音频/触摸/RTC/存档）照常转发给 ARM7；
+- **NitroSDK 5.x `WMStatus` 偏移**：`state@0x000`、`mp_maxSendSize@0x03C`、`mp_maxRecvSize@0x03E`、
+  `child_ready_bitmap@0x0C6`、`maxEntry@0x0F8`、`children@0x182`、`aid@0x188`、`maxSend@0x192`；
+- 异步回调队列（`WM_SetMPDataToPortEx` 必须先返回再回调）；按端口维护 `mp_tx_seq/mp_rx_seq`（写 `seq<<1`），
+  满足 MM3 `DataSharing`（Port 13）的帧同步校验；
+- **MAC 身份**：游戏无线单例 `0x0227AE74`、MAC 缓存 `0x0227AF30`、初始化在 `FUN_020DDBD4`（调 `OS_GetMacAddress`）；
+  2 人玩家表广播 `0x64 0x00 / 0x64 0x01 / 0x37 0x37`，客机比对 MAC 决定 `player_num`；
+  需要同步三处：固件 Wi-Fi 校准区 `0x36..0x3B`（含 `0x2A` CRC16）、主存 `0x02FFFCF4`、主存 `0x0227AF30`；
+- 传输层沿用"LAN 直连 / P2P 打洞 / 中继兜底"，聊天走 `WM_CHAN_CHAT = 3`。
+
+### 23.3 服务器源码也在
+
+`C:\Games\MM3\重装机兵3重编译版联机服务器\ds-wan-server\`（以及 `重装机兵3静态重编译\联机服务器部署包\ds-wan-server.zip`）：
+`http-signaling.js` / `udp-relay.js` / `index.js` / `room-store.js` / `rate-limit.js` —— **纯 Node.js，全部可读可改**。
+
+所以我上一轮"不做自建中继（要公网服务器）"的判断也不再适用：中继源码就在手边，可以本地起、也可以放到自己的服务器。
+
+### 23.4 这對 PVP 意味着什么（修正后的路线）
+
+1. **桌面端本来就能跑联机**（有 dswan.dll + 服务器），我应当先把它跑起来验证；
+2. **安卓缺的是 `dswan` 的 ARM64 版本**（无 `.so`、无源码），所以要在 C# 里重写它做的事：
+   - Service-10 FIFO 拦截 + WM 状态机仿真 + 回调队列；
+   - MP 端口可靠通道（`seq<<1`、Port 13 DataSharing）；
+   - MAC 三处同步；
+3. **我的传输层可以直接替换 dswan 的传输部分**（已证明 6ms RTT / 25% 丢包不丢不乱），
+   协议适配层 `IWirelessProtocol` 就是给它留的插槽；
+4. 服务器可直接复用现成的 Node 源码，不必自研。
+
+结论：**"跨平台 PVP"不是不可行，而是"需要把 dswan 的 WM 桥接在 C# 里重写一遍"**——
+这是一块有明确规格（上面的结构体偏移与流程）但工作量客观存在的工程。
