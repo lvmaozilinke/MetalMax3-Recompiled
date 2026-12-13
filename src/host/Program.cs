@@ -177,12 +177,149 @@ internal static unsafe class Program
         catch (Exception ex)
         {
             GameLogger.Fatal("MAIN", "主线程未捕获异常", ex);
-            throw;
+            // 交互式运行(玩家双击)时,失败不能只留一行日志就静默退出:
+            // 先落盘,再弹一个带错误摘要与日志路径的对话框,最后以退出码 1 结束。
+            // 无人守 / 自动化运行(--seconds、MM3_NO_DIALOG=1、非 Windows)不弹框,同样以退出码 1 结束:
+            // 这里不能再 throw —— 未处理异常会拉起 Windows 错误报告(WerFault),把自动化进程挂住。
+            if (!NativeDialog.IsEnabled)
+            {
+                GameLogger.Info("MAIN", "已跳过交互式错误提示框(无人守模式 / MM3_NO_DIALOG=1),以退出码 1 结束");
+                return 1;
+            }
+
+            ShowFatalDialog(ex);
+            return 1;
         }
         finally
         {
             GameLogger.Shutdown();
         }
+    }
+
+    /// <summary>启动阶段失败的归类,只用来挑选 <see cref="ShowFatalDialog"/> 的文案。</summary>
+    private enum StartupStage
+    {
+        /// <summary>不是启动阶段,而是运行中崩溃。</summary>
+        None,
+
+        /// <summary>SDL 初始化 / 创建窗口失败。</summary>
+        Window,
+
+        /// <summary>Vulkan 实例 / 设备 / 交换链 / 描述符池 / 渲染管线初始化失败。</summary>
+        Graphics,
+    }
+
+    private static StartupStage s_startupStage;
+
+    /// <summary>启动失败的补充细节(例如 <c>SDL_GetError()</c> 的文本),没有则为 <c>null</c>。</summary>
+    private static string? s_startupDetail;
+
+    /// <summary>
+    /// 致命错误的模态提示框:把“双击没反应”变成玩家看得懂、能反馈的界面。
+    /// <para>
+    /// 启动阶段按 <see cref="s_startupStage"/> 给出针对性建议(显卡驱动 / Vulkan / SDL 运行库),
+    /// 运行中崩溃则给出通用提示;两种情况都附带日志文件绝对路径,方便直接回报。
+    /// </para>
+    /// </summary>
+    private static void ShowFatalDialog(Exception? ex)
+    {
+        string? logPath = GameLogger.LogFilePath;
+        if (string.IsNullOrWhiteSpace(logPath))
+        {
+            logPath = null;
+        }
+        else
+        {
+            // 先确保日志已经落盘:玩家点“确定”之后可能直接截图/附文件给开发者。
+            GameLogger.Flush(2000);
+        }
+
+        string message = DescribeException(ex);
+        (string caption, string body) = BuildFatalDialogText(s_startupStage, message, logPath);
+        NativeDialog.ShowError(caption, body);
+    }
+
+    /// <summary>
+    /// 组装致命错误对话框的标题与正文(纯字符串,不触碰 UI,便于单独核对文案)。
+    /// 启动阶段给出针对性建议(显卡驱动 / Vulkan / SDL 运行库),运行中崩溃给通用提示;
+    /// 两者都附带日志文件绝对路径,方便玩家直接回报。
+    /// </summary>
+    private static (string Caption, string Body) BuildFatalDialogText(StartupStage stage, string message, string? logPath)
+    {
+        // SDL 的失败信息里带 "Vulkan" 时,说明根子仍在图形接口上,而不是窗口/桌面会话。
+        bool vulkanRelated = stage == StartupStage.Graphics
+            || message.Contains("Vulkan", StringComparison.OrdinalIgnoreCase);
+
+        var body = new StringBuilder();
+        string caption;
+        switch (stage)
+        {
+            case StartupStage.Graphics:
+                caption = "Metal Max 3 - 图形初始化失败";
+                body.Append("游戏无法启动:Vulkan 图形渲染器初始化失败。\n\n");
+                body.Append($"错误信息:\n{message}\n\n");
+                body.Append("常见原因与处理:\n");
+                body.Append("1. 显卡驱动过旧或安装不完整 —— 请到 NVIDIA / AMD / Intel 官网更新到最新驱动;\n");
+                body.Append("2. 当前环境没有可用的 Vulkan 设备 —— 远程桌面、云电脑、部分虚拟机与精简系统常见;\n");
+                body.Append("3. 系统缺少 Vulkan 运行库(vulkan-1.dll)。\n");
+                break;
+            case StartupStage.Window:
+                caption = "Metal Max 3 - 窗口初始化失败";
+                body.Append("游戏无法创建窗口。\n\n");
+                body.Append($"错误信息:\n{message}\n\n");
+                body.Append(vulkanRelated
+                    ? "该错误与 Vulkan 图形接口有关:请更新显卡驱动,并确认当前环境(远程桌面 / 云电脑 / 虚拟机)提供 Vulkan 支持。\n"
+                    : "可能原因:显卡驱动异常、远程桌面会话限制,或系统缺少 SDL3 运行库。\n");
+                break;
+            default:
+                caption = "Metal Max 3 - 运行出错";
+                body.Append("游戏遇到未处理的错误,即将退出。\n\n");
+                body.Append($"错误信息:\n{message}\n");
+                break;
+        }
+
+        body.Append(logPath is null
+            ? "\n日志系统未能初始化,无法提供日志文件。"
+            : $"\n日志文件:\n{logPath}\n\n如果问题反复出现,请把上面这个日志文件发给开发者。");
+
+        return (caption, body.ToString());
+    }
+
+    /// <summary>
+    /// 把异常链压成简短摘要(类型 + 消息),避免 MessageBox 被完整堆栈撑爆。
+    /// 总长度限制在 900 字符内,超出部分以省略号截断。
+    /// </summary>
+    private static string DescribeException(Exception? ex)
+    {
+        var text = new StringBuilder();
+        for (Exception? e = ex; e is not null; e = e.InnerException)
+        {
+            string part = $"{e.GetType().Name}: {e.Message}";
+            if (part.Length > 400)
+            {
+                part = part[..400] + "…";
+            }
+
+            if (text.Length > 0)
+            {
+                text.Append("\n→ ");
+            }
+
+            text.Append(part);
+            if (text.Length > 700)
+            {
+                break;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(s_startupDetail))
+        {
+            // 只有补充细节、没有异常时不要多出一个孤零零的箭头。
+            text.Append(text.Length > 0 ? "\n→ " : "").Append(s_startupDetail);
+        }
+
+        string result = text.Length == 0 ? "（没有可用的异常信息）" : text.ToString();
+        return result.Length > 900 ? result[..900] + "…" : result;
     }
 
     /// <summary>原 <c>Main</c> 主体(逻辑零变化),仅拆出来便于统一的日志 / 异常外壳包裹。</summary>
@@ -317,6 +454,9 @@ internal static unsafe class Program
 
         if (headless)
         {
+            // 无人守模式:任何失败都必须静默返回非 0 退出码,不能弹模态框把自动化卡死。
+            NativeDialog.IsEnabled = false;
+
             // 回放校验与截图都需要渲染器(无窗口模式下只跑 Render/TakeScreenshot)。
             if (!string.IsNullOrEmpty(captureDir) || FrameRenderer.GxReplayVerifyEnabled
                 || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_GX_PROBE"))
@@ -330,11 +470,28 @@ internal static unsafe class Program
         {
             if (!InitSdlWindow())
             {
+                s_startupStage = StartupStage.Window;
+                s_startupDetail = Sdl3Native.GetErrorString();
+                GameLogger.Fatal("RENDER", $"SDL 窗口初始化失败: {s_startupDetail}");
+                ShowFatalDialog(null);
                 return 1;
             }
 
-            string[] vkExts = GetSdlVulkanExtensions();
-            _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks());
+            try
+            {
+                string[] vkExts = GetSdlVulkanExtensions();
+                _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks());
+            }
+            catch (Exception ex)
+            {
+                // Vulkan 实例 / 物理设备 / 交换链 / 描述符池 / 管线初始化失败,几乎都是显卡驱动或
+                // Vulkan 环境问题(远程桌面、虚拟机缺 Vulkan 设备,老驱动不支持所需特性等)。
+                // 标记启动阶段后交给 Main 的统一错误框,给出可操作的建议而不是只写一行日志。
+                s_startupStage = StartupStage.Graphics;
+                GameLogger.Error("RENDER", "Vulkan 渲染器初始化失败", ex);
+                throw;
+            }
+
             BattleBackdropPack.Init(); // A2:在首帧前读取 MM3_HD_BATTLE_BG
 
             var nativeSettings = _settings.ToNative();
