@@ -286,3 +286,27 @@ audio: volume=30 muted=True            ← 恢复后重新套用当前音量/静
   随后日志出现 `Renderer ready`，即 surface 重建成功、功能正常。暂记为**框架噪声**，未追。
 
 注：进程重启级别的内存不适用"泄漏"概念（每次新进程），所以这里只测进程内的反复前后台。
+
+## 9. 需要你配合的一件事：抓一份真实 WM 轨迹（三步）
+
+我现在缺的不是代码，是**一份真实的 WM 命令轨迹**。拿到它，C# 版的 WM 桥接就能照着写。
+
+1. **开房主**（在本机 PowerShell 里执行，窗口留着别关）：
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture-wan.ps1 -Seconds 240 -AsHost
+   ```
+   它会打印本地服务器状态、启动桌面版，并把协议行写到 `C:\Games\MM3\work\wan-trace-<时间>.log`。
+
+2. **在游戏的联机菜单里操作**：进「通信 / 联机」相关菜单，创建/搜索房间，停留 15~30 秒。
+   —— 只要 WM 层动起来，`dswan` 就会逐条打印 `WM_CMD api=0x.. p0=.. p1=.. p2=.. p3=..`。
+
+3. **结束**：等脚本自己跑完（或 Ctrl+C），把它最后打印的这两行发我：
+   ```
+   trace  : C:\Games\MM3\work\wan-trace-XXXXXXXX-XXXXXX.log
+   WM api : 0x12 × 34 / 0x14 × 12 / …
+   ```
+   如果没有 `WM api` 输出（显示"(无)"），说明游戏还没进无线流程，重跑第 2 步即可。
+
+> 为什么要这么做：这些日志是 `dswan.dll` 自带的（§25 已确认格式串），
+> 它记录的命令序列就是 ARM9 与 ARM7 WM 层的真实对话。有了它，我才能把
+> "api 号 → 语义" 的映射补全，而不是靠猜。
