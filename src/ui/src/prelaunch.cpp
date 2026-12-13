@@ -1,8 +1,6 @@
 #include "prelaunch.hpp"
 
 #include "app.hpp"
-#include "controls_window.hpp"
-#include "debug_window.hpp"
 #include "host.hpp"
 #include "menu_bar.hpp"
 #include "settings_window.hpp"
@@ -108,20 +106,6 @@ void Prelaunch::build_menu_buttons() {
         pop_to_or_push<SettingsWindow>([](auto& w) { w.rebuild_for_language(); });
     });
 
-    mControlsButton = std::make_unique<Button>(mMenuList, "");
-    apply_delay(mControlsButton->root(), "delay-3");
-    mControlsButton->on_pressed([] {
-        play_sound(kSoundWindowOpen);
-        pop_to_or_push<ControlsWindow>([](auto&) {});
-    });
-
-    mDebugButton = std::make_unique<Button>(mMenuList, "");
-    apply_delay(mDebugButton->root(), "delay-4");
-    mDebugButton->on_pressed([] {
-        play_sound(kSoundWindowOpen);
-        pop_to_or_push<DebugWindow>([](auto&) {});
-    });
-
     mSelectRomButton = std::make_unique<Button>(mMenuList, "");
     apply_delay(mSelectRomButton->root(), "delay-5");
     mSelectRomButton->on_pressed([] {
@@ -150,8 +134,6 @@ void Prelaunch::rebuild_text() {
         mPlayButton->set_text(playLbl);
     }
     if (mSettingsButton) mSettingsButton->set_text(i18n::pick("系统设置", "系統設定", "Settings", "システム設定"));
-    if (mControlsButton) mControlsButton->set_text(i18n::pick("按键设置", "按鍵設定", "Controls", "操作設定"));
-    if (mDebugButton) mDebugButton->set_text(i18n::pick("调试工具", "除錯工具", "Debug Tools", "デバッグツール"));
     if (mSelectRomButton) mSelectRomButton->set_text(i18n::pick("选择 ROM...", "選擇 ROM...", "Select ROM...", "ROMを選択..."));
     if (mQuitButton) mQuitButton->set_text(i18n::pick("退出", "結束", "Quit", "終了"));
     mLastLang = app().settings.language;

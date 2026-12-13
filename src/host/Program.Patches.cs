@@ -16,6 +16,10 @@ internal static unsafe partial class Program
     private static bool s_inBattle;
     private static bool s_suppressBattleHud;
 
+    /// <summary>战斗场景开场函数 <c>FUN_02095720</c> 的代码范围(0x02095720..0x02097110,长度 0x19F0)。</summary>
+    private const uint BattleSceneStart = 0x02095720u;
+    private const uint BattleSceneEnd = 0x02097110u;
+
     private static bool IsInBattle() => Volatile.Read(ref s_inBattle) && !Volatile.Read(ref s_suppressBattleHud);
 
     /// <summary>Public-to-assembly view of <see cref="IsInBattle"/> for the Android host (same assembly on desktop).</summary>
@@ -296,7 +300,6 @@ internal static unsafe partial class Program
         // 3D point-in-shape collision test (halfword jump table at 0x02030D64..0x0203105C)
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_02030D38 = ctx =>
         {
-            if (Volatile.Read(ref s_inBattle)) Volatile.Write(ref s_inBattle, false);
             uint shape = ctx.R0;
             uint pos = ctx.R1;
             uint heightPtr = ctx.R2;
@@ -388,16 +391,8 @@ internal static unsafe partial class Program
             }
         };
 
-        // Overworld/town camera perspective setup (FUN_020272A4): clears battle flag when returning to field
-        var origFieldCamPersp = RecompiledFuncs.ARM9.Funcs.Original.FUN_020272A4;
-        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020272A4 = ctx =>
-        {
-            if (!LibRecomp.ARM9.Recomp.IsUnwinding)
-            {
-                Volatile.Write(ref s_inBattle, false);
-            }
-            origFieldCamPersp(ctx);
-        };
+        // ★ 已删除 FUN_020272A4(大世界/城镇相机透视)上的"清位"hook:
+        // 战斗背景的相机在战斗中也会走这条路径,同样会在战斗期间把战斗标记清掉。
 
         // Camera perspective setup (FUN_02027280): battle detection + optional 16:9 battle zoom
         var origCameraPersp = RecompiledFuncs.ARM9.Funcs.Original.FUN_02027280;
@@ -405,13 +400,19 @@ internal static unsafe partial class Program
         {
             if (!LibRecomp.ARM9.Recomp.IsUnwinding)
             {
-                if (ctx.R14 == 0x020958C1u)
+                // ★ 战斗镜头置位:战斗场景主函数 FUN_02095720 内部会调用本相机透视函数
+                // (已知的战斗镜头调用点返回地址 0x020958C1,位于 FUN_02095720 体内)。
+                // 这里同时保留"返回地址落在战斗场景函数区间内"的判定,覆盖换镜头/切目标/演出等其它调用点。
+                uint caller = ctx.R14 & ~1u;
+                bool fromBattleScene = ctx.R14 == 0x020958C1u ||
+                                       (caller >= BattleSceneStart && caller < BattleSceneEnd);
+                if (fromBattleScene)
                 {
                     Volatile.Write(ref s_inBattle, true);
 #if !ANDROID
                     // Camera-distance tweak is a desktop settings feature (HostSettings); Android has no
                     // equivalent yet, so the vanilla values are used there.
-                    if (_settings.MarginWidth > 0 && _settings.BattleCameraZoom > 0)
+                    if (ctx.R14 == 0x020958C1u && _settings.MarginWidth > 0 && _settings.BattleCameraZoom > 0)
                     {
                         double zoom = _settings.GetBattleCameraZoom();
                         double sinVal = (int)ctx.R1 / 4096.0;
@@ -440,5 +441,51 @@ internal static unsafe partial class Program
             try { origDropShelfUi(ctx); }
             finally { Volatile.Write(ref s_suppressBattleHud, false); }
         };
+
+        // 战斗状态机调度器 (FUN_02092A80): 进入战斗时置位锁存(无超时)。
+        var origBattleMachine = RecompiledFuncs.ARM9.Funcs.Original.FUN_02092A80;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02092A80 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding && !Volatile.Read(ref s_inBattle))
+            {
+                Volatile.Write(ref s_inBattle, true);
+                Console.Error.WriteLine("[BATTLE] enter via FUN_02092A80");
+            }
+            origBattleMachine(ctx);
+        };
+
+        // 战斗开场/场景建立 (FUN_02095720): 仅在入口置位,绝不在返回时清位。
+        var origBattleScene = RecompiledFuncs.ARM9.Funcs.Original.FUN_02095720;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02095720 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding && !Volatile.Read(ref s_inBattle))
+            {
+                Volatile.Write(ref s_inBattle, true);
+                Console.Error.WriteLine("[BATTLE] enter via FUN_02095720");
+            }
+            origBattleScene(ctx);
+        };
+
+        // 战斗退场清理 (FUN_020955B4, 由 FUN_02092A80 退场态调用): 战斗彻底结束时立刻清位,无需推摇杆。
+        var origBattleCleanup = RecompiledFuncs.ARM9.Funcs.Original.FUN_020955B4;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020955B4 = ctx =>
+        {
+            origBattleCleanup(ctx);
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding && Volatile.Read(ref s_inBattle))
+            {
+                Volatile.Write(ref s_inBattle, false);
+                Console.Error.WriteLine("[BATTLE] exit via FUN_020955B4");
+            }
+        };
+
+#if !ANDROID
+        // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。默认开启;
+        // MM3_DISABLE_FAST_PATCHES=1 可整体回退到原版重编译函数做 A/B 对比。
+        // Android 侧暂不编译 NativeFastPatches.cs(见 src/android/mm3.android.csproj),保持与合并前行为一致。
+        NativeFastPatches.Install();
+
+        // 功能3:遇敌率优化开关(默认关闭)。具体 ARM9 遇敌曲线补丁见 ApplyEncounterRateOpt 注释。
+        ApplyEncounterRateOpt(_settings.EncounterRateOpt);
+#endif
     }
 }

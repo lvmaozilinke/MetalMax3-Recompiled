@@ -25,6 +25,17 @@ public static class Sound
     private const int OutputRate = 32768;
     private const int BufferedSamples = 512;
 
+    /// <summary>
+    /// 音频侧“每模拟秒的周期数” = <see cref="SystemClock.CyclesPerSecond"/> × <c>BudgetScale</c>。
+    /// <para>
+    /// 放大预算后,一个真实秒里推进的模拟周期变成 <c>scale</c> 倍。音频必须把这多出来的周期全部“吃掉”,
+    /// 否则采样会产出 <c>scale</c> 倍密度、音高与节奏都会随 <c>scale</c> 飙升。做法是把“每个采样对应的周期数”
+    /// 同样乘 <c>scale</c>:产出速率 = <c>scale×CPS / (scale×CPS / OutputRate) = OutputRate</c> 采样/真实秒,
+    /// 与 <see cref="OutputRate"/> 原生速率逐一对应——<b>音高、节奏、缓冲区深度都不变</b>。
+    /// </para>
+    /// </summary>
+    private static readonly long SoundCyclesPerSecond = SystemClock.ScaledCyclesPerSecond;
+
     private static readonly Channel[] Channels = [.. Enumerable.Range(0, 16).Select(index => new Channel(index))];
     private static readonly short[] Buffer = new short[2 * BufferedSamples];
     private static readonly uint[] CaptureAddress = new uint[2];
@@ -149,9 +160,9 @@ public static class Sound
 
     private static long Now => SystemClock.CyclesOf(Processor.ARM7);
 
-    private static long CatchUpCycles => BufferedSamples * SystemClock.CyclesPerSecond / OutputRate;
+    private static long CatchUpCycles => BufferedSamples * SoundCyclesPerSecond / OutputRate;
 
-    private static long NextSampleAt => _secondStartedAt + ((_samplesThisSecond + 1) * SystemClock.CyclesPerSecond / OutputRate);
+    private static long NextSampleAt => _secondStartedAt + ((_samplesThisSecond + 1) * SoundCyclesPerSecond / OutputRate);
 
     private static void CatchUp(long dueAt)
     {
@@ -178,7 +189,7 @@ public static class Sound
 
             if (++_samplesThisSecond == OutputRate)
             {
-                (_secondStartedAt, _samplesThisSecond) = (_secondStartedAt + SystemClock.CyclesPerSecond, 0);
+                (_secondStartedAt, _samplesThisSecond) = (_secondStartedAt + SoundCyclesPerSecond, 0);
             }
         }
 
@@ -228,7 +239,17 @@ public static class Sound
         private const uint Writable = 0x7F7F837F;
         private const uint Busy = 1u << 31;
         private const uint Hold = 1 << 15;
-        private const long CyclesPerTick = 2 * SystemClock.BusCycle;
+        /// <summary>
+        /// 通道虚拟定时器“每 tick 的模拟周期数” = 原版 <c>2 × BusCycle</c> × <c>BudgetScale</c>。
+        /// <para>
+        /// 这是音高的根:通道前进速率 = 模拟周期/该值。放大预算后模拟周期变密 <c>scale</c> 倍,这里同步乘
+        /// <c>scale</c>,于是“每真实秒推进的 tick 数”= <c>scale×CPS / (4×scale)</c> 与原版完全相同,
+        /// 采样播放速率、循环点、ADPCM 步进位全部按原速走 → 音高 100% 不变。
+        /// 它是 <c>static readonly</c>（不是 <c>const</c>）:每次 <see cref="AdvanceTo"/> 只是多一次静态字段读取,
+        /// 相比每采样 16 个通道的混音开销可以忽略,且绝不触碰逐指令热路径。
+        /// </para>
+        /// </summary>
+        private static readonly long CyclesPerTick = SystemClock.ScaleCycles(2 * SystemClock.BusCycle);
         private const int Loop = 1;
         private const int OneShot = 2;
         private const int PCM8 = 0;

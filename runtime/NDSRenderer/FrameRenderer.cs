@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using NTRModern;
 using Silk.NET.Vulkan;
@@ -15,7 +16,7 @@ public sealed record Screenshot(int Width, int Height, byte[] Pixels);
 /// of them. Please note that <see cref="Submit"/> has to be called from <see cref="Video.FrameFinished"/>, and
 /// everything else from one thread of your choice.
 /// </summary>
-public sealed unsafe class FrameRenderer : IDisposable
+public sealed unsafe partial class FrameRenderer : IDisposable
 {
     public const int Width = 256;
     public const int Height = 2 * Video.VisibleLines;
@@ -65,7 +66,9 @@ public sealed unsafe class FrameRenderer : IDisposable
     private const uint LeftWindow = 1;
     private const uint RightWindow = 2;
     private const int RenderingWindows = 3;
-    private const int RenderingSize = RenderingWindows * RenderingLayers * Width * Video.VisibleLines * sizeof(uint);
+    private static int RenderingSize(int scale3D) => RenderingWindows * RenderingLayers * (Width * scale3D) * (Video.VisibleLines * scale3D) * sizeof(uint);
+
+    private int RenderingSizeBytes => RenderingSize(Scale3D);
 
     private const uint DisplaySwap = 1 << 15;
 
@@ -89,6 +92,25 @@ public sealed unsafe class FrameRenderer : IDisposable
 
     private static readonly byte[] ObjectHeights = [8, 16, 32, 64, 8, 8, 16, 32, 16, 32, 32, 64];
 
+    /// <summary>
+    /// 主描述符集(set 0)的全部绑定。这份表是**唯一来源**:布局和描述符池容量都由它推导,
+    /// 避免再次出现“布局里加了 binding、池子里忘了加个数”的不一致。
+    /// <para>
+    /// 1.7.0 曾经踩过这个坑:binding 3(16:9 战斗高清 3D 贴图表)加进布局后,
+    /// <see cref="CreateDescriptorPool"/> 仍只申请 2 个 storage buffer,而布局实际需要 3 个。
+    /// NVIDIA 驱动对池容量偏宽松,所以开发机毫无异常;Intel / AMD / Mesa 等严格实现的驱动
+    /// 会在启动时由 vkAllocateDescriptorSets 返回 VK_ERROR_OUT_OF_POOL_MEMORY,
+    /// 表现为双击 mm3.exe 直接闪退、主线程未捕获异常。
+    /// </para>
+    /// </summary>
+    private static readonly DescriptorSetLayoutBinding[] MainSetBindings =
+    [
+        new() { Binding = 0, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        new() { Binding = 1, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        new() { Binding = 2, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        new() { Binding = 3, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+    ];
+
     private readonly VulkanDevice _vulkan;
     private readonly Swapchain? _swapchain;
     private readonly Semaphore _acquired;
@@ -102,9 +124,9 @@ public sealed unsafe class FrameRenderer : IDisposable
     private readonly Pipeline _fillMargins;
     private readonly DescriptorPool _marginDescriptorPool;
     private readonly DescriptorSet _marginDescriptorSet;
-    private readonly Buffer _renderingBuffer;
-    private readonly DeviceMemory _renderingMemory;
-    private readonly DescriptorPool _descriptorPool;
+    private Buffer _renderingBuffer;
+    private DeviceMemory _renderingMemory;
+    private DescriptorPool _descriptorPool;
     private readonly DescriptorSet _descriptorSet;
     private readonly CommandPool _commandPool;
     private readonly CommandBuffer _commandBuffer;
@@ -142,6 +164,25 @@ public sealed unsafe class FrameRenderer : IDisposable
 
     private volatile bool _hasSubmittedFrame;
     private bool _hasNewFrame;
+
+    // ---- 路线 1 Phase 3:3D 帧间插值状态 ----
+    /// <summary>alpha 步进门限:60/120Hz 显示器需要在这两个游戏帧之间呈现新的插值帧。</summary>
+    private const float AlphaStep = 0.015f;
+
+    /// <summary>实帧的主多边形数(混合帧合理性检查用)。</summary>
+    private int _mainPolygonCount;
+
+    /// <summary>实帧的边距多边形数。</summary>
+    private int _marginPolygonCount;
+
+    /// <summary>上一帧实际渲染用的混合系数(-1 = 本帧未混合 / 真帧)。供调试与性能面板读取。</summary>
+    public float LastInterpolatedAlpha => _lastRenderedAlpha;
+
+    private float _lastRenderedAlpha = -1f;
+    /// <summary>3D 多边形区(主 + 边距,连续)在 <see cref="_frame"/> 中的字节偏移。</summary>
+    private int _polygonsOffset;
+    /// <summary>3D 多边形区(主 + 边距,连续)的字节长度。</summary>
+    private int _polygonBytes;
     private ScreenSizing _submittedSizing;
     private ViewMargins _submittedMargins;
     private float _submittedScroll;
@@ -213,13 +254,91 @@ public sealed unsafe class FrameRenderer : IDisposable
         _marginDescriptorPool = CreateMarginDescriptorPool();
         _marginDescriptorSet = AllocateDescriptorSet(_marginDescriptorPool, _marginDescriptorSetLayout);
         _descriptorPool = CreateDescriptorPool();
-        _descriptorSet = AllocateDescriptorSet();
+        _descriptorSet = AllocateMainDescriptorSet();
         _commandPool = CreateCommandPool();
         _commandBuffer = AllocateCommandBuffer();
         _fence = CreateFence();
-        _renderingBuffer = CreateBuffer(RenderingSize, BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
+        _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
         BindStorageBuffer(2, _renderingBuffer);
         CreateBuffers(SmallestFrameSize);
+        CreateHdTextureBuffer(HdTextureHeaderWords * sizeof(uint));
+        BindStorageBuffer(3, _hdTexturesBuffer);
+        // 方案 A:读取 MM3_GX_VERIFY 等调试开关,并同步“是否需要录制 GX 命令流”。
+        EnsureGxConfiguration();
+        ApplyGxRecordingSetting();
+    }
+
+    /// <summary>
+    /// 路线 1 Phase 3:3D 帧间插值总开关。默认 <c>false</c>,此时 <see cref="Submit"/> / <see cref="Present"/> /
+    /// <see cref="Render"/> 完全走原版路径,没有任何额外开销(逐帧只多一次静态 bool 判断)。
+    /// 开启后由方案 A(GX 命令流矩阵插值,<see cref="GxInterpolator"/> + <see cref="GxReplayer"/>) 在相邻两个 3D 场景之间做矩阵混合,让 30/60fps 的大世界场景
+    /// 在 60/120Hz 显示器上仍然平滑。宿主通过环境变量 <c>MM3_INTERP=1</c> 设置。
+    /// </summary>
+    public static bool InterpolationEnabled { get; set; } = false;
+
+    /// <summary>
+    /// 3D 内部渲染倍率(1 / 2 / 4 / 6)。1 表示与原版 256x192 完全一致的基线行为。
+    /// 改动会重建 3D 常驻缓冲(1x 约 3.9 MiB,2x 约 15.8 MiB,4x 约 63 MiB,6x 约 141 MiB),因此只在启动时设置一次。
+    /// </summary>
+    public int Scale3D { get; private set; } = 1;
+
+    /// <summary>
+    /// 实验性高刷新模式:当前交换链实际使用的呈现模式名(例如 <c>MailboxKhr</c> / <c>ImmediateKhr</c> / <c>FifoKhr</c>)。
+    /// 没有窗口时返回 <c>"None"</c>。
+    /// </summary>
+    public string ActivePresentMode => _swapchain?.ActivePresentMode.ToString() ?? "None";
+
+    /// <summary>
+    /// 当前呈现模式是否被垂直同步锁定(无窗口或 Fifo)。
+    /// 宿主据此决定是否需要自己的高刷新软限帧(避免 vsync + 软限帧叠加导致掉帧)。
+    /// </summary>
+    public bool PresentIsVsyncLocked => _swapchain is null || _swapchain.IsVsyncLocked;
+
+    /// <summary>设置 3D 内部渲染倍率。支持 1 / 2 / 3 / 4(更高值钳到 4)。</summary>
+    public void SetScale3D(int scale)
+    {
+        scale = Math.Clamp(scale, 1, 4);
+        if (scale == Scale3D)
+        {
+            return;
+        }
+
+        if (_renderingBuffer.Handle != 0)
+        {
+            // 重建前必须等 GPU 空闲,否则正在使用旧缓冲的那一帧会读到野指针。
+            _vulkan.Api.DeviceWaitIdle(_vulkan.Device);
+            _vulkan.Api.DestroyBuffer(_vulkan.Device, _renderingBuffer, null);
+            _vulkan.Api.FreeMemory(_vulkan.Device, _renderingMemory, null);
+            _renderingBuffer = default;
+            _renderingMemory = default;
+        }
+
+        Scale3D = scale;
+        _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
+        BindStorageBuffer(2, _renderingBuffer);
+    }
+
+    /// <summary>
+    /// 实验性 120FPS 高刷新呈现模式开关,支持运行中实时切换,默认关闭(关闭 = 100% 原版 FifoKhr 60Hz 基线)。
+    /// <para>
+    /// 开启时同步打开 <see cref="InterpolationEnabled"/> 让 30fps 的 3D 场景在两次游戏帧之间产生插值帧,
+    /// 并请求交换链改用 Mailbox/Immediate 呈现模式(不锁 60Hz);关闭时恢复 FifoKhr 并清掉插值 alpha,
+    /// 迫使下一帧重新按原版路径输出。
+    /// </para>
+    /// </summary>
+    public void SetHighRefreshMode(bool enabled)
+    {
+        InterpolationEnabled = enabled;
+        ApplyGxRecordingSetting();
+        if (_swapchain is not null)
+        {
+            _swapchain.SetHighRefreshMode(enabled);
+        }
+
+        if (!enabled)
+        {
+            _lastRenderedAlpha = -1f;
+        }
     }
 
     /// <summary>
@@ -236,8 +355,9 @@ public sealed unsafe class FrameRenderer : IDisposable
         lock (_submittedLock)
         {
             var rendering = frame.Rendering;
-            var polygons = YSorting.Sort(rendering.Polygons, rendering.Vertices, rendering.SwapParameters);
-            List<SortedPolygon> marginPolygons = margins.Width == 0 ? [] : YSorting.Sort(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters);
+            LastFrameHasFarBackground = ContainsFarBackground(rendering.Polygons);
+            var polygons = SortPolygons(rendering.Polygons, rendering.Vertices, rendering.SwapParameters);
+            List<SortedPolygon> marginPolygons = margins.Width == 0 ? [] : SortPolygons(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters);
             int copiesOffset = LayoutsOffset + (frame.LayoutCount * LayoutSize);
             int polygonsOffset = copiesOffset + (frame.CopyCount * VideoFrame.KilobyteSize);
             int marginPolygonsOffset = polygonsOffset + (polygons.Count * PolygonWords * sizeof(uint));
@@ -293,8 +413,31 @@ public sealed unsafe class FrameRenderer : IDisposable
             _frameSize = size;
             _hasSubmittedFrame = true;
             _hasNewFrame = true;
+
+            // 路线 1 Phase 3:记下 3D 多边形区(主 + 边距,两者在 _frame 里连续)的位置,
+            // 帧间插值只需要就地重写这一段并单独上传。关闭插值时只有几行赋值,不影响基线。
+            _polygonsOffset = polygonsOffset;
+            _polygonBytes = (polygons.Count + marginPolygons.Count) * PolygonWords * sizeof(uint);
+            _mainPolygonCount = polygons.Count;
+            _marginPolygonCount = marginPolygons.Count;
+
+            // 方案 A:GX 命令流矩阵插值(FFCCEOT-Recomp 同款)。录制 / 快照 / 校验全部在这里挂进去,
+            // 关闭时只有两次静态 bool 判断,基线行为零变化。
+            OnGxSubmit(rendering);
         }
     }
+
+    /// <summary>
+    /// F9 性能录制:<see cref="Present"/> 中 <c>WaitForGPU()</c> 的实测耗时(毫秒)。
+    /// 该值大 = CPU 在等 GPU 空闲(典型的 GPU/驱动/垂直同步瓶颈);该值小 = 瓶颈在上游。
+    /// </summary>
+    public static float LastWaitGpuMs;
+
+    /// <summary>
+    /// F9 性能录制:上一次 <see cref="Present"/> 从开始到 <c>Present(index)</c> 返回的总耗时(毫秒),
+    /// 包含等待 GPU、采集交换链图像、录制命令、提交与呈现。
+    /// </summary>
+    public static float LastPresentMs;
 
     /// <summary>
     /// Shows the latest frame in the window, centered and as big as it fits, with black around it. Keep in mind that
@@ -312,7 +455,9 @@ public sealed unsafe class FrameRenderer : IDisposable
             return;
         }
 
+        long perfStart = Stopwatch.GetTimestamp();
         WaitForGPU();
+        long perfWaitEnd = Stopwatch.GetTimestamp();
         if (!_swapchain.TryAcquire((uint)width, (uint)height, _acquired, out uint index))
         {
             return;
@@ -338,6 +483,12 @@ public sealed unsafe class FrameRenderer : IDisposable
         EndRecording();
         SubmitCommands(_acquired, _swapchain.RenderedAt(index));
         _swapchain.Present(index);
+
+        // F9 性能录制:两次只读时间戳转换,开销可忽略(单精度毫秒,float 写入天然原子)。
+        long perfEnd = Stopwatch.GetTimestamp();
+        double perfFreq = Stopwatch.Frequency;
+        LastWaitGpuMs = (float)((perfWaitEnd - perfStart) * 1000.0 / perfFreq);
+        LastPresentMs = (float)((perfEnd - perfStart) * 1000.0 / perfFreq);
     }
 
     /// <summary>Draws the latest frame the same way <see cref="Present"/> would for a window of that size, but doesn't show it.</summary>
@@ -565,6 +716,70 @@ public sealed unsafe class FrameRenderer : IDisposable
         }
     }
 
+    /// <summary>
+    /// A2:排序 + 包围盒。3D 内部渲染倍率 &gt; 1 时顶点屏幕坐标已是高分辨率行号(最大 192*8=1536),
+    /// 而 <see cref="SortedPolygon.SortKey"/> 是 <c>(Bottom &lt;&lt; 8) | Top</c>,只装得下 8 位的 Top,
+    /// 会溢出并污染 Bottom 字段;另外 <c>YSorting.From</c> 用 192 作 top 初值哨兵,高分辨率下会把 top
+    /// 错误钳制到 192。因此 scale3D &gt; 1 时在这里按顶点重算包围盒并用 16 位字段排序;
+    /// scale3D == 1 时完全走 <see cref="YSorting.Sort"/>,与原版逐位一致。
+    /// </summary>
+    private List<SortedPolygon> SortPolygons(IReadOnlyList<GeometryEngine.Polygon> input, IReadOnlyList<GeometryEngine.Vertex> vertices, uint? swapParameters)
+    {
+        if (Scale3D <= 1)
+        {
+            return YSorting.Sort(input, vertices, swapParameters);
+        }
+
+        // YSorting.ManualSort 是 private const,这里按同值展开(1u << 0)。
+        const uint manualSort = 1u;
+
+        var polygons = input
+            .Select(polygon => FixBounds(SortedPolygon.From(polygon, vertices), vertices))
+            .Where(polygon => !polygon.HasZeroW)
+            .ToList();
+        var opaque = polygons.Where(polygon => !polygon.IsTranslucent).OrderBy(HighResSortKey);
+        var translucent = polygons.Where(polygon => polygon.IsTranslucent);
+        bool isManual = ((swapParameters ?? 0) & manualSort) != 0;
+        return [.. opaque, .. isManual ? translucent : translucent.OrderBy(HighResSortKey)];
+    }
+
+    /// <summary>用真实顶点重算 top/bottom 与上下顶点索引,修掉 192 哨兵在高分辨率下的钳制。</summary>
+    private static SortedPolygon FixBounds(SortedPolygon polygon, IReadOnlyList<GeometryEngine.Vertex> vertices)
+    {
+        int top = int.MaxValue;
+        int bottom = int.MinValue;
+        int topVertex = 0;
+        int bottomVertex = 0;
+        int bottomX = 0;
+        var indices = polygon.Polygon.Vertices;
+        for (int i = 0; i < indices.Length; i++)
+        {
+            var vertex = vertices[indices[i]];
+            if (vertex.ScreenY < top)
+            {
+                top = vertex.ScreenY;
+                topVertex = i;
+            }
+
+            if (vertex.ScreenY > bottom || (vertex.ScreenY == bottom && vertex.ScreenX > bottomX))
+            {
+                bottom = vertex.ScreenY;
+                bottomX = vertex.ScreenX;
+                bottomVertex = i;
+            }
+        }
+
+        if (top > bottom)
+        {
+            return polygon with { Top = 0, Bottom = 0 };
+        }
+
+        return polygon with { Top = top, Bottom = bottom, TopVertex = topVertex, BottomVertex = bottomVertex };
+    }
+
+    /// <summary>16 位 Top / 16 位 Bottom 的排序键,高分辨率下不会互相污染。</summary>
+    private static long HighResSortKey(SortedPolygon polygon) => ((long)polygon.Bottom << 16) | (uint)polygon.Top;
+
     private static void WritePolygons(List<SortedPolygon> polygons, IReadOnlyList<GeometryEngine.Vertex> vertices, Span<uint> destination)
     {
         for (int i = 0; i < polygons.Count; i++)
@@ -576,6 +791,8 @@ public sealed unsafe class FrameRenderer : IDisposable
 
             bool isShadowMask = (polygon.Attributes & (PolygonID | ShadowMode)) == ShadowMode;
             bool isShadow = (polygon.Attributes & ShadowMode) == ShadowMode && !isShadowMask;
+
+            // 包围盒与上下顶点索引已由 SortPolygons 修正好(高分辨率下不会被 192 哨兵钳制)。
             words[0] = polygon.Attributes;
             words[1] = polygon.TextureParameters;
             words[2] = polygon.PaletteBase;
@@ -587,7 +804,9 @@ public sealed unsafe class FrameRenderer : IDisposable
             {
                 var vertex = vertices[polygon.Vertices[v]];
                 var vertexWords = words.Slice(PolygonHeaderWords + (v * VertexWords), VertexWords);
-                vertexWords[0] = (ushort)vertex.ScreenX | ((uint)vertex.ScreenY << 16);
+                // 位宽:X 走有符号 16 位(着色器 SignExtend(...,16)),Y 走无符号 16 位。
+                // 8x 时边距窗口 X 范围约 -2048..4096、Y <= 192*8=1536,均在 16 位内,打包安全。
+                vertexWords[0] = (ushort)vertex.ScreenX | (((uint)vertex.ScreenY & 0xFFFF) << 16);
                 vertexWords[1] = (uint)polygon.Depths[v];
                 vertexWords[2] = (uint)polygon.NormalizedWs[v];
                 vertexWords[3] = FinalColor(vertex.Red) | (FinalColor(vertex.Green) << 10) | (FinalColor(vertex.Blue) << 20);
@@ -604,7 +823,21 @@ public sealed unsafe class FrameRenderer : IDisposable
 
     private Rect2D RenderFrame(uint targetWidth, uint targetHeight)
     {
+        // 方案 A:先按当前时刻的混合系数重放 GX 命令流并把结果写回 _frame,
+        // 这样有新帧时 TryUpload 的整帧上传就已经包含混合结果;没有新帧时新路径已在 Prepare 里补传渲染头 + 多边形区。
+        bool interpolated = PrepareInterpolatedFrame();
+        bool gxUploaded = _gxUploadedRegions;
+        _gxUploadedRegions = false;
         bool uploaded = TryUpload();
+        if (interpolated && !uploaded)
+        {
+            if (!gxUploaded)
+            {
+                UploadPolygonRegions();
+            }
+
+            uploaded = true;
+        }
 
         var shaderSizing = (IsHorizontal(_sizing) || IsCornerOverlay(_sizing)) ? ScreenSizing.Even : _sizing;
         var (shaderViewW, shaderViewH) = ViewSize(shaderSizing, _margins);
@@ -615,10 +848,88 @@ public sealed unsafe class FrameRenderer : IDisposable
 
         if (uploaded || outputChanged)
         {
-            RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale) }, outputChanged);
+            uint scale3D = (uint)Scale3D;
+            RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale), Scale3D = scale3D }, outputChanged);
         }
 
         return destination;
+    }
+
+    /// <summary>
+    /// 方案 A:按当前时刻的混合系数 α 重放混合后的 GX 命令流,并把结果写回 <see cref="_frame"/>
+    /// 的多边形区(主列表 + 边距列表动态排布)。返回 <c>true</c> 表示内容确有更新,需要重跑着色器。
+    /// <para>
+    /// 触发条件:有新帧上传,或 α 相对上次呈现变化 ≥ <see cref="AlphaStep"/>。
+    /// 重放结束后统一走 <see cref="SortPolygons"/>,因此 2x/4x 下的 <see cref="FixBounds"/> 与
+    /// <see cref="HighResSortKey"/> 都会按混合后的顶点同步刷新每个多边形的 Top / Bottom。
+    /// </para>
+    /// </summary>
+    private bool PrepareInterpolatedFrame()
+    {
+        if (!InterpolationEnabled)
+        {
+            _lastRenderedAlpha = -1f;
+            return false;
+        }
+
+        lock (_submittedLock)
+        {
+            if (!_gxActive || !_hasSubmittedFrame)
+            {
+                _lastRenderedAlpha = -1f;
+                return false;
+            }
+
+            double duration = _gxInterpolator.SceneDurationTicks;
+            if (duration < 1.0)
+            {
+                return false;
+            }
+
+            // α = 距当前场景提交时刻过去的时间 / 场景间隔:0 表示上一帧,1 表示当前帧。
+            // 调试钩子:探针模式下直接用强制值,便于在同一时刻采集一组 α 的画面。
+            float alpha = float.IsNaN(GxDebugForcedAlpha)
+                ? (float)Math.Clamp((Stopwatch.GetTimestamp() - _gxInterpolator.CurrTimestamp) / duration, 0.0, 1.0)
+                : Math.Clamp(GxDebugForcedAlpha, 0.0f, 1.0f);
+            if (!_hasNewFrame && _gxDirty && Math.Abs(alpha - _gxLastWrittenAlpha) < AlphaStep)
+            {
+                return false;
+            }
+
+            if (!PrepareGxInterpolatedFrame(alpha))
+            {
+                return false;
+            }
+
+            _lastRenderedAlpha = alpha;
+            return true;
+        }
+    }
+
+    /// <summary>把 <see cref="_frame"/> 里已就地更新的 3D 多边形段补传到帧缓冲(没有新帧时使用)。</summary>
+    private void UploadPolygonRegions()
+    {
+        int length = _polygonBytes;
+        if (length <= 0 || _polygonsOffset + length > _frameCapacity)
+        {
+            return;
+        }
+
+        _frame.AsSpan(_polygonsOffset, length).CopyTo(new Span<byte>(_staging + _polygonsOffset, length));
+        var copy = new BufferCopy((ulong)_polygonsOffset, (ulong)_polygonsOffset, (ulong)length);
+        _vulkan.Api.CmdCopyBuffer(_commandBuffer, _stagingBuffer, _frameBuffer, 1, &copy);
+
+        var barrier = new BufferMemoryBarrier
+        {
+            SType = StructureType.BufferMemoryBarrier,
+            SrcAccessMask = AccessFlags.TransferWriteBit,
+            DstAccessMask = AccessFlags.ShaderReadBit,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            Buffer = _frameBuffer,
+            Size = Vk.WholeSize,
+        };
+        _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &barrier, 0, null);
     }
 
     internal static ScreenSizing Resolve(ScreenSizing sizing, bool[] mainScreenPositions, bool isEngineAOnTop)
@@ -773,10 +1084,10 @@ public sealed unsafe class FrameRenderer : IDisposable
                 // (avX0, avY0, avX1, avY1, nmX0, nmY0, nmX1, nmY1, stX0, stY0, stX1, stY1)
                 (int avX0, int avY0, int avX1, int avY1, int nmX0, int nmY0, int nmX1, int nmY1, int stX0, int stY0, int stX1, int stY1)[] slots =
                 [
-                    (4,   20,  92,  92,   4,   2,  92,  18,  96,   2, 158,  46), // 左上1
-                    (164,  4, 252,  76, 164,  76, 252,  94,  96,  50, 158,  94), // 右上2
-                    (4,  116,  92, 188,   4,  98,  92, 114,  96,  98, 158, 142), // 左下1
-                    (164,100, 252, 172, 164, 172, 252, 190,  96, 146, 158, 190), // 右下2
+                    (4,   20,  92,  92,   4,   2,  92,  18,  96,   2, 158,  46), // 宸︿笂1
+                    (164,  4, 252,  76, 164,  76, 252,  94,  96,  50, 158,  94), // 鍙充笂2
+                    (4,  116,  92, 188,   4,  98,  92, 114,  96,  98, 158, 142), // 宸︿笅1
+                    (164,100, 252, 172, 164, 172, 252, 190,  96, 146, 158, 190), // 鍙充笅2
                 ];
 
                 void BlitCrop(int sx0, int sy0, int sx1, int sy1, int dx0, int dy0, int dx1, int dy1)
@@ -956,11 +1267,13 @@ public sealed unsafe class FrameRenderer : IDisposable
                 for (int x = 0; x < w; x++)
                 {
                     bool grid = (x % 16 == 0) || (y % 16 == 0);
-                    double vx = Math.Abs((x / (double)(w - 1)) - 0.5) * 2.0;
-                    double shade = Math.Clamp(1.0 - 0.35 * vx, 0.35, 1.0);
-                    byte r = (byte)Math.Clamp((48 - 18 * vy + (grid ? 12 : 0)) * shade, 12, 255);
-                    byte g = (byte)Math.Clamp((66 - 24 * vy + (grid ? 16 : 0)) * shade, 18, 255);
-                    byte b = (byte)Math.Clamp((44 - 16 * vy + (grid ? 10 : 0)) * shade, 12, 255);
+                    // Bug 2 残留根因(其四):这里原来还乘了一个以屏幕中心为 1.0、两侧降到 0.65 的径向
+                    // "shade" —— 背板自己就带一层左右渐暗。FillMargins 只用它填两侧的黑边,
+                    // 于是两侧无论如何都会比中心暗一档,就是那条去不掉的"暗边滤镜"。
+                    // 背板必须亮度均匀,不再对 x 做任何衰减。
+                    byte r = (byte)Math.Clamp(48 - 18 * vy + (grid ? 12 : 0), 12, 255);
+                    byte g = (byte)Math.Clamp(66 - 24 * vy + (grid ? 16 : 0), 18, 255);
+                    byte b = (byte)Math.Clamp(44 - 16 * vy + (grid ? 10 : 0), 12, 255);
                     int idx = (y * w + x) * 4;
                     pixels[idx] = r;
                     pixels[idx + 1] = g;
@@ -1178,6 +1491,7 @@ public sealed unsafe class FrameRenderer : IDisposable
 
     private void RunShader(DrawParameters parameters, bool isNewOutput)
     {
+        ApplyPendingHdTextures();
         var oldLayout = isNewOutput ? ImageLayout.Undefined : ImageLayout.TransferSrcOptimal;
         Barrier(_output, oldLayout, ImageLayout.General, AccessFlags.TransferReadBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
 
@@ -1185,11 +1499,14 @@ public sealed unsafe class FrameRenderer : IDisposable
         _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Compute, _pipelineLayout, 0, 1, &descriptorSet, 0, null);
         uint[] windows = parameters.Margin == 0 ? [ScreenWindow] : [ScreenWindow, LeftWindow, RightWindow];
 
+        // 3D 内部渲染网格:宽 256*scale3D、高 192*scale3D。
+        // Rasterize 用 numthreads(256,1,1),所以每行按 256 列切一组,共 scale3D 组 x 192*scale3D 行。
+        uint scale3D = parameters.Scale3D < 1u ? 1u : parameters.Scale3D;
         _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _rasterize);
         foreach (uint window in windows)
         {
             PushParameters(parameters with { Window = window });
-            _vulkan.Api.CmdDispatch(_commandBuffer, 1, Video.VisibleLines, 1);
+            _vulkan.Api.CmdDispatch(_commandBuffer, scale3D, (uint)Video.VisibleLines * scale3D, 1);
         }
 
         RenderingBarrier();
@@ -1198,7 +1515,7 @@ public sealed unsafe class FrameRenderer : IDisposable
         foreach (uint window in windows)
         {
             PushParameters(parameters with { Window = window });
-            _vulkan.Api.CmdDispatch(_commandBuffer, Width / FinishGroupSize, Video.VisibleLines / FinishGroupSize, 1);
+            _vulkan.Api.CmdDispatch(_commandBuffer, (uint)Width * scale3D / FinishGroupSize, (uint)Video.VisibleLines * scale3D / FinishGroupSize, 1);
         }
 
         RenderingBarrier();
@@ -1211,7 +1528,7 @@ public sealed unsafe class FrameRenderer : IDisposable
             (_outputHeight + ThreadGroupSize - 1) / ThreadGroupSize,
             1);
 
-        if (_options.InBattle && parameters.Margin > 0)
+        if (MarginBackdropEnabled && _options.InBattle && parameters.Margin > 0)
         {
             EnsureBackdropUploaded();
             Barrier(_output, ImageLayout.General, ImageLayout.General, AccessFlags.ShaderWriteBit, AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit);
@@ -1220,12 +1537,215 @@ public sealed unsafe class FrameRenderer : IDisposable
             _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _fillMargins);
             uint totalUnits = Width + (2 * parameters.Margin);
             int marginPx = totalUnits > 0 ? (int)((ulong)parameters.Margin * _outputWidth / totalUnits) : 0;
-            var mp = stackalloc int[] { marginPx, (int)_outputWidth, (int)_outputHeight, 1 };
+            var mp = stackalloc int[] { BackdropCoverAll ? (int)_outputWidth : marginPx, (int)_outputWidth, (int)_outputHeight, BackdropNoDim ? 2 : 1 };
             _vulkan.Api.CmdPushConstants(_commandBuffer, _marginPipelineLayout, ShaderStageFlags.ComputeBit, 0, 16, mp);
             _vulkan.Api.CmdDispatch(_commandBuffer, (_outputWidth + 15) / 16, (_outputHeight + 15) / 16, 1);
         }
 
         Barrier(_output, ImageLayout.General, ImageLayout.TransferSrcOptimal, AccessFlags.ShaderWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+    }
+
+    /// <summary>材质包调试:背板覆盖整个窗口的纯黑像素(而不仅是两侧边缘)。</summary>
+    public static bool BackdropCoverAll;
+    /// <summary>材质包:背板不降亮度。</summary>
+    public static bool BackdropNoDim;
+
+    /// <summary>
+    /// A2:是否保留旧的 2D 背板覆盖 + 压暗通道。A2 外部 3D 贴图模式下由宿主置 false,
+    /// 避免 2D 背板盖住拓宽后的真 3D 背景。默认 true,保持基线行为。
+    /// </summary>
+    public static bool MarginBackdropEnabled = true;
+
+    // ---- A2:外部 3D 高清贴图表(binding 3) ----
+    // 布局(uint 字数):[0]=条目数 n;随后 n 个条目各 HdTextureEntryWords 字
+    // (vramOfs, w, h, 像素基址字偏移, 保留, 保留);像素区每像素 1 字: R | G<<8 | B<<16 | A<<24。
+    private const int HdTextureEntryWords = 6;
+    private const int HdTextureHeaderWords = 1;
+
+    private Buffer _hdTexturesBuffer;
+    private DeviceMemory _hdTexturesMemory;
+    private int _hdTexturesBytes;
+    private uint[]? _pendingHdWords;
+    private bool _hdTexturesDirty;
+
+    /// <summary>A2:一条外部高清贴图。按 (vramOfs 字节地址, 原版宽, 原版高) 匹配 3D 多边形。</summary>
+    /// <param name="VramOfs">TEXIMAGE_PARAM 低 16 位 &lt;&lt; 3 的字节地址,与 battle_polys.txt 的 vramOfs 列一致。</param>
+    /// <param name="OrigWidth">原版贴图宽(匹配键)。</param>
+    /// <param name="OrigHeight">原版贴图高(匹配键)。</param>
+    /// <param name="HdWidth">外部高清贴图实际宽,可与 <paramref name="OrigWidth"/> 不同。</param>
+    /// <param name="HdHeight">外部高清贴图实际高,可与 <paramref name="OrigHeight"/> 不同。</param>
+    public readonly record struct HdTexture(uint VramOfs, int OrigWidth, int OrigHeight, int HdWidth, int HdHeight, byte[] Rgba);
+
+    /// <summary>A2:贴图表总字节上限(约 64MB,可容纳 2720x1530 RGBA8 等大图)。</summary>
+    private const int HdTexturesMaxBytes = 64 * 1024 * 1024;
+
+    /// <summary>
+    /// A2:提交外部 3D 贴图集合(下一帧渲染前上传)。传 null 或空集合表示全部回落原 VRAM 采样路径。
+    /// 尺寸或像素数据不匹配的条目会被静默丢弃;总量超过 <see cref="HdTexturesMaxBytes"/> 的条目也会被丢弃。
+    /// </summary>
+    public void SetHdTextures(IReadOnlyList<HdTexture>? textures)
+    {
+        var valid = new List<HdTexture>();
+        if (textures is not null)
+        {
+            foreach (var texture in textures)
+            {
+                if (texture.OrigWidth <= 0 || texture.OrigHeight <= 0 || texture.HdWidth <= 0 || texture.HdHeight <= 0)
+                {
+                    continue;
+                }
+
+                if (texture.Rgba is null || texture.Rgba.Length < texture.HdWidth * texture.HdHeight * 4)
+                {
+                    continue;
+                }
+
+                valid.Add(texture);
+            }
+        }
+
+        uint[] words;
+        if (valid.Count == 0)
+        {
+            words = new uint[HdTextureHeaderWords];
+        }
+        else
+        {
+            // 先按上限裁剪,避免超大贴图把显存打爆。
+            int budget = HdTexturesMaxBytes / sizeof(uint) - HdTextureHeaderWords;
+            var accepted = new List<HdTexture>(valid.Count);
+            foreach (var texture in valid)
+            {
+                int cost = (HdTextureEntryWords + (texture.HdWidth * texture.HdHeight));
+                if (cost > budget)
+                {
+                    continue;
+                }
+
+                budget -= cost;
+                accepted.Add(texture);
+            }
+
+            int pixelBase = HdTextureHeaderWords + (accepted.Count * HdTextureEntryWords);
+            int totalPixels = 0;
+            foreach (var texture in accepted)
+            {
+                totalPixels += texture.HdWidth * texture.HdHeight;
+            }
+
+            words = new uint[pixelBase + totalPixels];
+            words[0] = (uint)accepted.Count;
+            int pixelCursor = pixelBase;
+            for (int i = 0; i < accepted.Count; i++)
+            {
+                var texture = accepted[i];
+                int entry = HdTextureHeaderWords + (i * HdTextureEntryWords);
+                words[entry] = texture.VramOfs;
+                words[entry + 1] = (uint)texture.OrigWidth;
+                words[entry + 2] = (uint)texture.OrigHeight;
+                words[entry + 3] = (uint)pixelCursor;
+                words[entry + 4] = (uint)texture.HdWidth;
+                words[entry + 5] = (uint)texture.HdHeight;
+                var rgba = texture.Rgba;
+                int pixels = texture.HdWidth * texture.HdHeight;
+                for (int p = 0; p < pixels; p++)
+                {
+                    int offset = p * 4;
+                    words[pixelCursor + p] = (uint)(rgba[offset] | (rgba[offset + 1] << 8) | (rgba[offset + 2] << 16) | (rgba[offset + 3] << 24));
+                }
+
+                pixelCursor += pixels;
+            }
+        }
+
+        lock (_submittedLock)
+        {
+            _pendingHdWords = words;
+            _hdTexturesDirty = true;
+        }
+    }
+
+    private void ApplyPendingHdTextures()
+    {
+        uint[]? words;
+        lock (_submittedLock)
+        {
+            if (!_hdTexturesDirty)
+            {
+                return;
+            }
+
+            words = _pendingHdWords;
+            _hdTexturesDirty = false;
+        }
+
+        if (words is null)
+        {
+            return;
+        }
+
+        int bytes = words.Length * sizeof(uint);
+        if (_hdTexturesBuffer.Handle == 0 || bytes > _hdTexturesBytes)
+        {
+            DestroyHdTextureBuffer();
+            CreateHdTextureBuffer(Math.Max(bytes, 64));
+            BindStorageBuffer(3, _hdTexturesBuffer);
+        }
+
+        void* mapped;
+        VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _hdTexturesMemory, 0, (ulong)bytes, 0, &mapped), "vkMapMemory(hdTextures)");
+        words.AsSpan().CopyTo(new Span<uint>(mapped, words.Length));
+        _vulkan.Api.UnmapMemory(_vulkan.Device, _hdTexturesMemory);
+    }
+
+    private void CreateHdTextureBuffer(int size)
+    {
+        _hdTexturesBuffer = CreateBuffer(size, BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, out _hdTexturesMemory);
+        _hdTexturesBytes = size;
+
+        // 必须清零:否则着色器把未初始化显存当成条目数,可能越界遍历贴图表。
+        void* mapped;
+        VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _hdTexturesMemory, 0, (ulong)size, 0, &mapped), "vkMapMemory(hdTextures init)");
+        new Span<byte>(mapped, size).Clear();
+        _vulkan.Api.UnmapMemory(_vulkan.Device, _hdTexturesMemory);
+    }
+
+    private void DestroyHdTextureBuffer()
+    {
+        if (_hdTexturesBuffer.Handle != 0)
+        {
+            _vulkan.Api.DestroyBuffer(_vulkan.Device, _hdTexturesBuffer, null);
+            _hdTexturesBuffer = default;
+        }
+
+        if (_hdTexturesMemory.Handle != 0)
+        {
+            _vulkan.Api.FreeMemory(_vulkan.Device, _hdTexturesMemory, null);
+            _hdTexturesMemory = default;
+        }
+
+        _hdTexturesBytes = 0;
+    }
+
+    /// <summary>
+    /// 上一次 <see cref="Submit"/> 的多边形里是否存在远景背景(深度 &gt;= 16000000)。
+    /// 宿主用它决定何时导出 battle_polys.txt,避免在进战斗初期导出空数据。
+    /// </summary>
+    public static bool LastFrameHasFarBackground;
+
+    private const long FarBackgroundDepth = 16_000_000;
+
+    private static bool ContainsFarBackground(IReadOnlyList<GeometryEngine.Polygon> polygons)
+    {
+        foreach (var polygon in polygons)
+        {
+            if (polygon.Depths.Length > 0 && polygon.Depths[0] >= FarBackgroundDepth)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void PushParameters(DrawParameters parameters)
@@ -1442,15 +1962,17 @@ public sealed unsafe class FrameRenderer : IDisposable
 
     private DescriptorSetLayout CreateDescriptorSetLayout()
     {
-        var bindings = stackalloc DescriptorSetLayoutBinding[]
+        fixed (DescriptorSetLayoutBinding* bindings = MainSetBindings)
         {
-            new() { Binding = 0, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
-            new() { Binding = 1, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
-            new() { Binding = 2, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
-        };
-        var info = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 3, PBindings = bindings };
-        VulkanDevice.Check(_vulkan.Api.CreateDescriptorSetLayout(_vulkan.Device, in info, null, out var layout), "vkCreateDescriptorSetLayout");
-        return layout;
+            var info = new DescriptorSetLayoutCreateInfo
+            {
+                SType = StructureType.DescriptorSetLayoutCreateInfo,
+                BindingCount = (uint)MainSetBindings.Length,
+                PBindings = bindings,
+            };
+            VulkanDevice.Check(_vulkan.Api.CreateDescriptorSetLayout(_vulkan.Device, in info, null, out var layout), "vkCreateDescriptorSetLayout");
+            return layout;
+        }
     }
 
     private PipelineLayout CreatePipelineLayout()
@@ -1615,14 +2137,43 @@ public sealed unsafe class FrameRenderer : IDisposable
         }
     }
 
-    private DescriptorPool CreateDescriptorPool()
+    /// <summary>
+    /// 按 <see cref="MainSetBindings"/> 里每种描述符类型的实际个数来建池。
+    /// <paramref name="extraPerType"/> 是每种描述符的额外余量,只有驱动在首次分配报
+    /// <c>VK_ERROR_OUT_OF_POOL_MEMORY</c> 的回退路径才会用到。
+    /// </summary>
+    private DescriptorPool CreateDescriptorPool(uint extraPerType = 0)
     {
-        var sizes = stackalloc DescriptorPoolSize[]
+        DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[MainSetBindings.Length];
+        uint count = 0;
+        foreach (var binding in MainSetBindings)
         {
-            new(DescriptorType.StorageBuffer, 2),
-            new(DescriptorType.StorageImage, 1),
+            uint slot = uint.MaxValue;
+            for (uint i = 0; i < count; i++)
+            {
+                if (sizes[i].Type == binding.DescriptorType)
+                {
+                    slot = i;
+                    break;
+                }
+            }
+
+            if (slot == uint.MaxValue)
+            {
+                slot = count++;
+                sizes[slot] = new DescriptorPoolSize(binding.DescriptorType, 0);
+            }
+
+            sizes[slot] = new DescriptorPoolSize(binding.DescriptorType, sizes[slot].DescriptorCount + binding.DescriptorCount + extraPerType);
+        }
+
+        var info = new DescriptorPoolCreateInfo
+        {
+            SType = StructureType.DescriptorPoolCreateInfo,
+            MaxSets = 1,
+            PoolSizeCount = count,
+            PPoolSizes = sizes,
         };
-        var info = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 2, PPoolSizes = sizes };
         VulkanDevice.Check(_vulkan.Api.CreateDescriptorPool(_vulkan.Device, in info, null, out var pool), "vkCreateDescriptorPool");
         return pool;
     }
@@ -1667,10 +2218,41 @@ public sealed unsafe class FrameRenderer : IDisposable
 
     private DescriptorSet AllocateDescriptorSet(DescriptorPool pool, DescriptorSetLayout layout)
     {
+        var set = TryAllocateDescriptorSet(pool, layout, out var result);
+        VulkanDevice.Check(result, "vkAllocateDescriptorSets");
+        return set;
+    }
+
+    private DescriptorSet TryAllocateDescriptorSet(DescriptorPool pool, DescriptorSetLayout layout, out Result result)
+    {
         var l = layout;
         var info = new DescriptorSetAllocateInfo { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = pool, DescriptorSetCount = 1, PSetLayouts = &l };
-        VulkanDevice.Check(_vulkan.Api.AllocateDescriptorSets(_vulkan.Device, in info, out var set), "vkAllocateDescriptorSets");
+        result = _vulkan.Api.AllocateDescriptorSets(_vulkan.Device, in info, out var set);
         return set;
+    }
+
+    /// <summary>
+    /// 分配主描述符集。正常情况下一次成功;万一驱动仍认为池容量不够
+    /// (例如把布局里未使用的 binding 也算进池预算),就按每种描述符再加一档余量重建池重试一次,
+    /// 而不是让玩家在启动阶段直接收到 vkAllocateDescriptorSets 闪退。
+    /// </summary>
+    private DescriptorSet AllocateMainDescriptorSet()
+    {
+        var set = TryAllocateDescriptorSet(_descriptorPool, _descriptorSetLayout, out var result);
+        if (result == Result.Success)
+        {
+            return set;
+        }
+
+        if (result != Result.ErrorOutOfPoolMemory)
+        {
+            VulkanDevice.Check(result, "vkAllocateDescriptorSets");
+        }
+
+        _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _descriptorPool, null);
+        _descriptorPool = CreateDescriptorPool(extraPerType: 4);
+        Console.Error.WriteLine("[VULKAN] 描述符池容量不足(vkAllocateDescriptorSets: ErrorOutOfPoolMemory),已扩容重建后重试。");
+        return AllocateDescriptorSet(_descriptorPool, _descriptorSetLayout);
     }
 
     private CommandPool CreateCommandPool()
@@ -1715,5 +2297,7 @@ public sealed unsafe class FrameRenderer : IDisposable
         public uint Sizing;
         public uint Window;
         public uint Scroll;
+        /// <summary>3D 内部渲染倍率,必须与 Common.slang 的 DrawParameters 布局一致。</summary>
+        public uint Scale3D;
     }
 }

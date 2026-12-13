@@ -14,6 +14,7 @@ internal sealed unsafe class Swapchain : IDisposable
     private uint _requestedWidth;
     private uint _requestedHeight;
     private bool _hasSwapchain;
+    private bool _highRefreshMode;
 
     public Swapchain(VulkanDevice vulkan)
     {
@@ -25,6 +26,28 @@ internal sealed unsafe class Swapchain : IDisposable
     public uint Height { get; private set; }
 
     public Format Format { get; private set; }
+
+    /// <summary>当前交换链实际使用的呈现模式。默认 <see cref="PresentModeKHR.FifoKhr"/>,与原版行为一致。</summary>
+    public PresentModeKHR ActivePresentMode { get; private set; } = PresentModeKHR.FifoKhr;
+
+    /// <summary>
+    /// 当前呈现模式是否被垂直同步锁定(只能按显示器刷新率呈现)。
+    /// Fifo / FifoRelaxed 都由 vsync 控速,宿主就不应再馝 120Hz 软限帧(否则 vsync 等待 + 软限帧等待叠加会掉帧)。
+    /// </summary>
+    public bool IsVsyncLocked => ActivePresentMode is PresentModeKHR.FifoKhr or PresentModeKHR.FifoRelaxedKhr;
+
+    /// <summary>
+    /// 切换实验性高刷新呈现模式。只置脏标记,真正的交换链重建由下一次 <see cref="TryAcquire"/> 安全完成
+    /// (重建内部会 <c>vkDeviceWaitIdle</c>,不会有 in-flight 帧在用旧交换链)。
+    /// </summary>
+    public void SetHighRefreshMode(bool enabled)
+    {
+        if (_highRefreshMode != enabled)
+        {
+            _highRefreshMode = enabled;
+            _needsRecreating = true;
+        }
+    }
 
     public Image ImageAt(uint index) => _images[index];
 
@@ -160,6 +183,8 @@ internal sealed unsafe class Swapchain : IDisposable
                      $"currentTransform={capabilities.CurrentTransform} using={preTransform} " +
                      $"identitySupported={identitySupported}");
 
+        var presentMode = ChoosePresentMode();
+
         var info = new SwapchainCreateInfoKHR
         {
             SType = StructureType.SwapchainCreateInfoKhr,
@@ -173,12 +198,13 @@ internal sealed unsafe class Swapchain : IDisposable
             ImageSharingMode = SharingMode.Exclusive,
             PreTransform = preTransform,
             CompositeAlpha = CompositeAlphaFlagsKHR.OpaqueBitKhr,
-            PresentMode = PresentModeKHR.FifoKhr,
+            PresentMode = presentMode,
             Clipped = true,
             OldSwapchain = oldSwapchain,
         };
 
         VulkanDevice.Check(_vulkan.SwapchainApi!.CreateSwapchain(_vulkan.Device, in info, null, out _swapchain), "vkCreateSwapchainKHR");
+        ActivePresentMode = presentMode;
         DestroyImageResources();
         _vulkan.SwapchainApi.DestroySwapchain(_vulkan.Device, oldSwapchain, null);
 
@@ -212,6 +238,38 @@ internal sealed unsafe class Swapchain : IDisposable
         return formats.FirstOrDefault(
             format => format.Format is Format.B8G8R8A8Unorm or Format.R8G8B8A8Unorm && format.ColorSpace == ColorSpaceKHR.SpaceSrgbNonlinearKhr,
             formats[0]);
+    }
+
+    /// <summary>
+    /// 实验性高刷新模式的呈现模式选择:优先 <see cref="PresentModeKHR.MailboxKhr"/>(无撕裂且不锁 60Hz),
+    /// 其次 <see cref="PresentModeKHR.ImmediateKhr"/>,都不支持则回退 <see cref="PresentModeKHR.FifoKhr"/>。
+    /// 高刷新模式关闭时直接返回 FifoKhr,不查询驱动,保持 100% 原版基线。
+    /// </summary>
+    private PresentModeKHR ChoosePresentMode()
+    {
+        if (!_highRefreshMode)
+        {
+            return PresentModeKHR.FifoKhr;
+        }
+
+        uint modeCount = 0;
+        if (_vulkan.SurfaceApi!.GetPhysicalDeviceSurfacePresentModes(_vulkan.PhysicalDevice, _vulkan.Surface, &modeCount, null) != Result.Success || modeCount == 0)
+        {
+            return PresentModeKHR.FifoKhr;
+        }
+
+        var modes = new PresentModeKHR[modeCount];
+        fixed (PresentModeKHR* pointer = modes)
+        {
+            VulkanDevice.Check(_vulkan.SurfaceApi.GetPhysicalDeviceSurfacePresentModes(_vulkan.PhysicalDevice, _vulkan.Surface, &modeCount, pointer), "vkGetPhysicalDeviceSurfacePresentModesKHR");
+        }
+
+        if (modes.Contains(PresentModeKHR.MailboxKhr))
+        {
+            return PresentModeKHR.MailboxKhr;
+        }
+
+        return modes.Contains(PresentModeKHR.ImmediateKhr) ? PresentModeKHR.ImmediateKhr : PresentModeKHR.FifoKhr;
     }
 
     private ImageView CreateView(Image image, Format format)

@@ -231,6 +231,9 @@ bool SDL_GetWindowSizeInPixels(SDL_Window* window, int* w, int* h);
 float SDL_GetWindowDisplayScale(SDL_Window* window);
 bool SDL_GetWindowSafeArea(SDL_Window* window, SDL_Rect* rect);
 uint32_t SDL_GetMouseState(float* x, float* y);
+// Android has no clipboard bridge in this port yet: the implementation returns nullptr, which the shared UI
+// code already treats as "nothing to paste" (see WanWindow::do_join_from_clipboard).
+char* SDL_GetClipboardText();
 
 SDL_JoystickID* SDL_GetGamepads(int* count);
 SDL_Gamepad* SDL_OpenGamepad(SDL_JoystickID instance_id);

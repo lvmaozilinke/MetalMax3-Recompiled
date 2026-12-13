@@ -59,7 +59,8 @@ public sealed class VideoFrame
             GeometryEngine.RenderingMarginPolygons,
             GeometryEngine.RenderingSwapParameters,
             Engine2D.A.RegisterAt(Engine2D.DISP3DCNT),
-            RenderingEngine.ControlRegisters.ToArray());
+            RenderingEngine.ControlRegisters.ToArray(),
+            GeometryEngine.RenderingGxScene);
     }
 
     internal void CaptureLine(int line)
@@ -161,7 +162,8 @@ public sealed class VideoFrame
         IReadOnlyList<GeometryEngine.Polygon> MarginPolygons,
         uint? SwapParameters,
         ushort DISP3DCNT,
-        byte[] ControlRegisters);
+        byte[] ControlRegisters,
+        GxSceneSnapshot? GxScene = null);
 
     private readonly record struct EarlierCopy(int Kilobyte, int LinesBefore, int Copy);
 }

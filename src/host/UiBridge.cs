@@ -24,6 +24,16 @@ internal enum Mm3Action : int
     CycleLayout = 14,
     ToggleSwap = 15,
     CycleFilter = 16,
+    /// <summary>设置窗口关闭时用户确认“立即重启”：保存设置 / 存档后重启本进程。</summary>
+    RestartApp = 17,
+    WanHost = 18,
+    WanJoin = 19,
+    WanLeave = 20,
+    WanCopyCode = 21,
+    WanSetServer = 22,
+    WanToggleRelay = 23,
+    /// <summary>发送一条联机聊天消息:path 为 UTF-8 正文(昵称由宿主 <c>_settings.WanNickname</c> 补上)。</summary>
+    WanSendChat = 24,
 }
 
 internal static unsafe class UiBridge
@@ -52,9 +62,26 @@ internal static unsafe class UiBridge
         public int FieldCameraDist;
         public int BattleCameraZoom;
         public int BattleHudSplit;
+        public int EncounterRateOpt;
         public int ShowPerfOverlay;
         public fixed int KeyBindings[ControlCount];
         public fixed int PadBindings[ControlCount];
+
+        // 追加字段:必须与 src/ui/src/mm3_ui_api.h 的 Mm3UiSettings 末尾字段顺序/类型完全一致。
+        public int RenderScale3D;   // 1=1x(原版 256x192), 2=2x(512x384), 4=4x(1024x768), 6=6x(1536x1152)
+        public int CpuBudgetMode;   // 兼容旧 INI 保留字段;宿主默认恒为满速 2.0x,不再由菜单控制
+        public int HdBattleBg;      // 0/1: 战斗 3D 高清背景材质包开关
+
+        // 叠加层 / 金手指 / 广域网联机配置:必须与 src/ui/src/mm3_ui_api.h 的 Mm3UiSettings 末尾字段顺序/字节数完全一致。
+        public int OverlayFlags;             // 叠加层位掩码,默认 0x0F
+        public uint CheatFlags;              // 金手指位掩码,默认 0;联机期间宿主强制零执行
+        public int WanUdpPort;               // 广域网 UDP 端口,默认 8788
+        public fixed byte WanServerUrl[128]; // UTF-8 NUL 结尾,默认 "http://ffzsws.top:8787"
+        public fixed byte WanNickname[32];   // UTF-8 NUL 结尾,默认 "猎人"
+        public uint CheatFlagsHi;            // 金手指位掩码高 32 位(bit32..bit40),默认 0;联机期间宿主强制零执行
+
+        // 实验性 120FPS:必须与 src/ui/src/mm3_ui_api.h 末尾的 int32_t fps_120_experimental; 严格一致。
+        public int Fps120Experimental; // 0/1: 实验性 120FPS 模式(3D帧间插值+高刷呈现), 默认 0
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -83,6 +110,24 @@ internal static unsafe class UiBridge
         public int RomReady;
         public int FastForwarding;
         public fixed byte RomLabel[260];
+
+        // 追加字段:必须与 src/ui/src/mm3_ui_api.h 的 Mm3DebugTelemetry 末尾字段顺序/类型完全一致。
+        public int WinWidth;
+        public int WinHeight;
+        public int RenderWidth3D;
+        public int RenderHeight3D;
+        public int Scale3D;
+        public float SubmitMs;
+        public int MemMb;
+
+        // WAN 联机状态:顺序与字节数必须与 src/ui/src/mm3_ui_api.h 的 Mm3DebugTelemetry 末尾字段完全一致。
+        public int WanActive;          // 0=off, 1=host, 2=guest
+        public int WanForceRelay;      // 0/1
+        public int WanPeerCount;       // 0..7
+        public int WanRttMs;           // -1 or >=0
+        public fixed byte WanCode[16];
+        public fixed byte WanLink[24];
+        public fixed byte WanServer[128];
     }
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]

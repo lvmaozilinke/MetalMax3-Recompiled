@@ -17,13 +17,58 @@ internal static unsafe partial class Program
     private const string RomSha1 = "BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0";
     private const string Title = "Metal Max 3";
 
+    /// <summary>SDL3 的 F9 scancode(66)。Sdl3Native 未定义它,这里本地声明以免改动该文件。</summary>
+    private const int SdlScancodeF9 = 66;
+
     private static readonly int[] DefaultCaptureMilestones = [150, 390, 600, 860, 1000, 1150, 1400, 1650];
 
     private static long s_frames;
+    /// <summary>功能3:遇敌率优化开关(宿主侧挂载点,默认关闭)。</summary>
+    private static bool s_encounterRateOpt;
+
+
+    /// <summary>
+    /// 调试用脚本式按键序列(MM3_AUTOPRESS),仅用于无人守测试。
+    /// 格式:<c>起始帧:周期帧:按键1,按键2*重复次数,...</c>,
+    /// 例如 <c>1500:40:start,wait,down,wait,a,a,right*4,up*2</c>。
+    /// </summary>
+    private static Buttons[]? s_autopressSequence;
+    private static bool[]? s_autopressHolds;
+    private static long s_autopressStartFrame = 1060;
+    private static int s_autopressPeriodFrames = 40;
+    private static bool s_autopressScriptLoaded;
+
+    /// <summary>无人守调试:每 N 帧连续截图(<c>MM3_CAPTURE_EVERY</c>)。</summary>
+    private static int s_captureEvery;
+    private static long s_nextCaptureEveryFrame = 1;
+    private static string? s_captureEveryDir;
+    /// <summary>无人守调试:在指定帧采集 α=0/0.25/0.5/0.75/1 的一组插值画面(<c>MM3_GX_PROBE</c>)。</summary>
+    private static string? s_gxProbeDir;
+    private static long s_gxProbeFrame = -1;
+    private static bool s_gxProbeDone;
+    /// <summary>调试:从指定帧开始自动寻找“真正有运动”的场景再采集 α 序列(<c>MM3_GX_PROBE_MOTION</c>)。</summary>
+    private static string? s_gxMotionProbeDir;
+    private static long s_gxMotionProbeStart = -1;
+    private static bool s_gxMotionProbeDone;
+    /// <summary>探针触发阈值:对齐区间内真正变化的矩阵参数条目数(默认 12)。</summary>
+    private static int s_gxMotionMinParams = 12;
+    private static bool s_debugCaptureLoaded;
+
+    /// <summary>调试:按现实呈现顺序连续保存已呈现帧(<c>MM3_GX_DUMP_PRESENTS="dir,start,count"</c>)。</summary>
+    private static string? s_presentDumpDir;
+    private static long s_presentDumpStart;
+    private static long s_presentDumpStartFrame = -1;
+    private static int s_presentDumpCount;
+    private static bool s_presentDumpMotionTrigger;
+    private static bool s_presentDumpStarted;
+    private static int s_presentDumpSaved;
+    private static bool s_presentDumpLoaded;
 
     private static long s_prevFrameTs;
     private static double s_lastFrameMs;
     private static double s_maxFrameMs;
+    /// <summary>最近一帧 <c>_renderer.Submit</c> 的耗时(毫秒),供窗口标题实时显示。</summary>
+    private static double s_lastSubmitMs;
     private static int s_lastGc0 = GC.CollectionCount(0);
     private static int s_lastGc1 = GC.CollectionCount(1);
     private static int s_lastGc2 = GC.CollectionCount(2);
@@ -49,11 +94,18 @@ internal static unsafe partial class Program
     private static int _stepRequests;
     private static bool _mouseDown;
     private static FrameRenderer? _renderer;
+
+    // A2:高清 3D 贴图的加载/导出都走后台线程,这几个字段负责防重入与结果交接。
+    private static readonly object s_hdTextureLoadLock = new();
+    private static bool s_hdTextureLoadRunning;
+    private static List<FrameRenderer.HdTexture>? s_pendingHdTextures;
+    private static volatile bool s_battleTextureDumpRunning;
     private static SdlAudioOut? _audioOut;
     private static HostSettings _settings = new();
     private static string _settingsPath = "";
     private static string _dataFolder = "";
     private static string? _activeRomPath;
+    private static bool _romReady;
     private static bool _isFullscreen;
     private static bool _hasAppliedFirstScale;
     private static nint _activeGamepad;
@@ -62,9 +114,25 @@ internal static unsafe partial class Program
     private static bool _prevF3Key;
     private static bool _prevF4Key;
     private static bool _windowFocused = true;
+    private static bool _prevFfKey;
     private static bool _fastForwarding;
 
+    /// <summary>实验性 120FPS 模式的上一状态:仅在真正切换的那一刻打一行日志,避免每帧刷屏。</summary>
+    private static bool s_lastHighRefreshEnabled;
+
+    /// <summary>调试:<c>MM3_GX_STATS=1</c> 时每 2 秒输出一行 120FPS 插值与呈现性能。</summary>
+    private static bool s_gxStatsEnabled;
+
+    // 广域网联机(dswan)参数与一次性启动标记。
+    private static string s_wanServerUrl = WanMultiplayer.DefaultServerUrl;
+    private static ushort s_wanUdpPort = WanMultiplayer.DefaultUdpPort;
+    private static bool s_wanForceRelay;
+    private static bool s_wanStartAttempted;
+
     private static readonly ConcurrentQueue<(Mm3Action Action, int Arg, string? Path)> s_actionQueue = new();
+
+    /// <summary>UI 线程每帧从 <see cref="WanMultiplayer.DrainChatMessages"/> 取出的聊天消息临时缓冲(复用,避免每帧分配)。</summary>
+    private static readonly List<(string Sender, string Text)> s_chatMessages = new(16);
 
     private static int CountNonZero(ReadOnlySpan<byte> span)
     {
@@ -76,8 +144,168 @@ internal static unsafe partial class Program
         return nz;
     }
 
+    /// <summary>
+    /// 进程入口:最开头初始化后台文件日志(<c>log/mm3_*.log</c>),再用 try/catch/finally 包裹主流程 ——
+    /// 主线程任何未捕获异常都会以 <c>Fatal</c> 同步落盘,退出时一定关闭日志系统。
+    /// </summary>
     [STAThread]
     private static int Main(string[] args)
+    {
+        GameLogger.Init(args);
+        try
+        {
+            return RunMain(args);
+        }
+        catch (Exception ex)
+        {
+            GameLogger.Fatal("MAIN", "主线程未捕获异常", ex);
+            // 交互式运行(玩家双击)时,失败不能只留一行日志就静默退出:
+            // 先落盘,再弹一个带错误摘要与日志路径的对话框,最后以退出码 1 结束。
+            // 无人守 / 自动化运行(--seconds、MM3_NO_DIALOG=1、非 Windows)不弹框,同样以退出码 1 结束:
+            // 这里不能再 throw —— 未处理异常会拉起 Windows 错误报告(WerFault),把自动化进程挂住。
+            if (!NativeDialog.IsEnabled)
+            {
+                GameLogger.Info("MAIN", "已跳过交互式错误提示框(无人守模式 / MM3_NO_DIALOG=1),以退出码 1 结束");
+                return 1;
+            }
+
+            ShowFatalDialog(ex);
+            return 1;
+        }
+        finally
+        {
+            GameLogger.Shutdown();
+        }
+    }
+
+    /// <summary>启动阶段失败的归类,只用来挑选 <see cref="ShowFatalDialog"/> 的文案。</summary>
+    private enum StartupStage
+    {
+        /// <summary>不是启动阶段,而是运行中崩溃。</summary>
+        None,
+
+        /// <summary>SDL 初始化 / 创建窗口失败。</summary>
+        Window,
+
+        /// <summary>Vulkan 实例 / 设备 / 交换链 / 描述符池 / 渲染管线初始化失败。</summary>
+        Graphics,
+    }
+
+    private static StartupStage s_startupStage;
+
+    /// <summary>启动失败的补充细节(例如 <c>SDL_GetError()</c> 的文本),没有则为 <c>null</c>。</summary>
+    private static string? s_startupDetail;
+
+    /// <summary>
+    /// 致命错误的模态提示框:把“双击没反应”变成玩家看得懂、能反馈的界面。
+    /// <para>
+    /// 启动阶段按 <see cref="s_startupStage"/> 给出针对性建议(显卡驱动 / Vulkan / SDL 运行库),
+    /// 运行中崩溃则给出通用提示;两种情况都附带日志文件绝对路径,方便直接回报。
+    /// </para>
+    /// </summary>
+    private static void ShowFatalDialog(Exception? ex)
+    {
+        string? logPath = GameLogger.LogFilePath;
+        if (string.IsNullOrWhiteSpace(logPath))
+        {
+            logPath = null;
+        }
+        else
+        {
+            // 先确保日志已经落盘:玩家点“确定”之后可能直接截图/附文件给开发者。
+            GameLogger.Flush(2000);
+        }
+
+        string message = DescribeException(ex);
+        (string caption, string body) = BuildFatalDialogText(s_startupStage, message, logPath);
+        NativeDialog.ShowError(caption, body);
+    }
+
+    /// <summary>
+    /// 组装致命错误对话框的标题与正文(纯字符串,不触碰 UI,便于单独核对文案)。
+    /// 启动阶段给出针对性建议(显卡驱动 / Vulkan / SDL 运行库),运行中崩溃给通用提示;
+    /// 两者都附带日志文件绝对路径,方便玩家直接回报。
+    /// </summary>
+    private static (string Caption, string Body) BuildFatalDialogText(StartupStage stage, string message, string? logPath)
+    {
+        // SDL 的失败信息里带 "Vulkan" 时,说明根子仍在图形接口上,而不是窗口/桌面会话。
+        bool vulkanRelated = stage == StartupStage.Graphics
+            || message.Contains("Vulkan", StringComparison.OrdinalIgnoreCase);
+
+        var body = new StringBuilder();
+        string caption;
+        switch (stage)
+        {
+            case StartupStage.Graphics:
+                caption = "Metal Max 3 - 图形初始化失败";
+                body.Append("游戏无法启动:Vulkan 图形渲染器初始化失败。\n\n");
+                body.Append($"错误信息:\n{message}\n\n");
+                body.Append("常见原因与处理:\n");
+                body.Append("1. 显卡驱动过旧或安装不完整 —— 请到 NVIDIA / AMD / Intel 官网更新到最新驱动;\n");
+                body.Append("2. 当前环境没有可用的 Vulkan 设备 —— 远程桌面、云电脑、部分虚拟机与精简系统常见;\n");
+                body.Append("3. 系统缺少 Vulkan 运行库(vulkan-1.dll)。\n");
+                break;
+            case StartupStage.Window:
+                caption = "Metal Max 3 - 窗口初始化失败";
+                body.Append("游戏无法创建窗口。\n\n");
+                body.Append($"错误信息:\n{message}\n\n");
+                body.Append(vulkanRelated
+                    ? "该错误与 Vulkan 图形接口有关:请更新显卡驱动,并确认当前环境(远程桌面 / 云电脑 / 虚拟机)提供 Vulkan 支持。\n"
+                    : "可能原因:显卡驱动异常、远程桌面会话限制,或系统缺少 SDL3 运行库。\n");
+                break;
+            default:
+                caption = "Metal Max 3 - 运行出错";
+                body.Append("游戏遇到未处理的错误,即将退出。\n\n");
+                body.Append($"错误信息:\n{message}\n");
+                break;
+        }
+
+        body.Append(logPath is null
+            ? "\n日志系统未能初始化,无法提供日志文件。"
+            : $"\n日志文件:\n{logPath}\n\n如果问题反复出现,请把上面这个日志文件发给开发者。");
+
+        return (caption, body.ToString());
+    }
+
+    /// <summary>
+    /// 把异常链压成简短摘要(类型 + 消息),避免 MessageBox 被完整堆栈撑爆。
+    /// 总长度限制在 900 字符内,超出部分以省略号截断。
+    /// </summary>
+    private static string DescribeException(Exception? ex)
+    {
+        var text = new StringBuilder();
+        for (Exception? e = ex; e is not null; e = e.InnerException)
+        {
+            string part = $"{e.GetType().Name}: {e.Message}";
+            if (part.Length > 400)
+            {
+                part = part[..400] + "…";
+            }
+
+            if (text.Length > 0)
+            {
+                text.Append("\n→ ");
+            }
+
+            text.Append(part);
+            if (text.Length > 700)
+            {
+                break;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(s_startupDetail))
+        {
+            // 只有补充细节、没有异常时不要多出一个孤零零的箭头。
+            text.Append(text.Length > 0 ? "\n→ " : "").Append(s_startupDetail);
+        }
+
+        string result = text.Length == 0 ? "（没有可用的异常信息）" : text.ToString();
+        return result.Length > 900 ? result[..900] + "…" : result;
+    }
+
+    /// <summary>原 <c>Main</c> 主体(逻辑零变化),仅拆出来便于统一的日志 / 异常外壳包裹。</summary>
+    private static int RunMain(string[] args)
     {
         int seconds = 0;
         bool hasSeconds = false;
@@ -86,6 +314,10 @@ internal static unsafe partial class Program
         bool autoStart = false;
         string? captureDir = null;
         string? romOverride = null;
+        bool wanHostRequested = false;
+        string? wanJoinCode = null;
+        bool wanServerOverride = false;
+        bool wanUdpOverride = false;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -115,6 +347,29 @@ internal static unsafe partial class Program
             {
                 autoStart = true;
             }
+            else if (args[i] == "--wan-server" && i + 1 < args.Length)
+            {
+                s_wanServerUrl = args[++i];
+                wanServerOverride = true;
+            }
+            else if (args[i] == "--wan-udp-port" && i + 1 < args.Length && ushort.TryParse(args[i + 1], out ushort wanPort))
+            {
+                s_wanUdpPort = wanPort;
+                wanUdpOverride = true;
+                i++;
+            }
+            else if (args[i] == "--wan-host")
+            {
+                wanHostRequested = true;
+            }
+            else if (args[i] == "--wan-join" && i + 1 < args.Length)
+            {
+                wanJoinCode = args[++i];
+            }
+            else if (args[i] == "--wan-force-relay")
+            {
+                s_wanForceRelay = true;
+            }
         }
 
         bool headless = hasSeconds && !forceWindow;
@@ -127,6 +382,25 @@ internal static unsafe partial class Program
         Directory.CreateDirectory(_dataFolder);
         _settingsPath = Path.Combine(_dataFolder, "settings.ini");
         _settings = HostSettings.Load(_settingsPath);
+        // 广域网服务器 / UDP 端口:命令行显式传入时同步覆盖 _settings(本次运行生效),
+        // 否则反过来以 mm3.ini 里持久化的配置为准,保证 UI 面板与实际连接参数始终一致。
+        if (wanServerOverride)
+        {
+            _settings.WanServerUrl = string.IsNullOrWhiteSpace(s_wanServerUrl) ? WanMultiplayer.DefaultServerUrl : s_wanServerUrl.Trim();
+        }
+
+        s_wanServerUrl = string.IsNullOrWhiteSpace(_settings.WanServerUrl) ? WanMultiplayer.DefaultServerUrl : _settings.WanServerUrl.Trim();
+        if (wanUdpOverride)
+        {
+            _settings.WanUdpPort = s_wanUdpPort;
+        }
+
+        _settings.WanUdpPort = Math.Clamp(_settings.WanUdpPort, 1, 65535);
+        s_wanUdpPort = (ushort)_settings.WanUdpPort;
+        // 画质 / 性能设置以环境变量默认值的形式注入:必须早于任何读取环境变量的初始化
+        // （BattleBackdropPack.Init / FrameRenderer 创建 / NTRModern 静态初始化）。
+        // 仅当外部未显式设置对应变量时才注入,从而保留 .bat 里环境变量的覆盖能力。
+        InjectSettingsEnvDefaults();
         if (!string.IsNullOrWhiteSpace(romOverride))
         {
             _settings.CustomRomPath = Path.GetFullPath(romOverride);
@@ -142,7 +416,18 @@ internal static unsafe partial class Program
 
         InstallCleanPatches();
 
+        // 方案 A 回放校验:MM3_GX_VERIFY=1 为调试开关(默认关闭),
+        // 开启后每帧把 GX 命令流重放一遍与真实几何引擎产物逐字段比对。必须在
+        // FrameRenderer 创建之前生效,否则录制开关晚一帧。
+        if (ReadEnvFlag("MM3_GX_VERIFY"))
+        {
+            FrameRenderer.GxReplayVerifyEnabled = true;
+        }
+
         bool romReady = EnsureRomStored(romOverride);
+        _romReady = romReady;
+        // 配置 / ROM 状态落日志:玩家环境复现的第一手资料(先于任何可能失败的初始化)。
+        GameLogger.WriteSettingsSnapshot(_settings, _settingsPath, _activeRomPath);
         if (headless && !romReady)
         {
             Console.Error.WriteLine("No .nds ROM found. Place your Metal Max 3 ROM in the 'rom' or 'data' folder, or pass --rom <path>.");
@@ -151,7 +436,14 @@ internal static unsafe partial class Program
 
         if (headless)
         {
-            if (!string.IsNullOrEmpty(captureDir))
+            // 无人守模式:任何失败都必须静默返回非 0 退出码,不能弹模态框把自动化卡死。
+            NativeDialog.IsEnabled = false;
+
+            // 回放校验与截图都需要渲染器(无窗口模式下只跑 Render/TakeScreenshot)。
+            if (!string.IsNullOrEmpty(captureDir) || FrameRenderer.GxReplayVerifyEnabled
+                || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_GX_PROBE"))
+                || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_GX_PROBE_MOTION"))
+                || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_CAPTURE_EVERY")))
             {
                 _renderer = new FrameRenderer();
             }
@@ -160,12 +452,29 @@ internal static unsafe partial class Program
         {
             if (!InitSdlWindow())
             {
+                s_startupStage = StartupStage.Window;
+                s_startupDetail = Sdl3Native.GetErrorString();
+                GameLogger.Fatal("RENDER", $"SDL 窗口初始化失败: {s_startupDetail}");
+                ShowFatalDialog(null);
                 return 1;
             }
 
-            string[] vkExts = GetSdlVulkanExtensions();
-            _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks());
-            TryLoadBattleBackdrop();
+            try
+            {
+                string[] vkExts = GetSdlVulkanExtensions();
+                _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks());
+            }
+            catch (Exception ex)
+            {
+                // Vulkan 实例 / 物理设备 / 交换链 / 描述符池 / 管线初始化失败,几乎都是显卡驱动或
+                // Vulkan 环境问题(远程桌面、虚拟机缺 Vulkan 设备,老驱动不支持所需特性等)。
+                // 标记启动阶段后交给 Main 的统一错误框,给出可操作的建议而不是只写一行日志。
+                s_startupStage = StartupStage.Graphics;
+                GameLogger.Error("RENDER", "Vulkan 渲染器初始化失败", ex);
+                throw;
+            }
+
+            BattleBackdropPack.Init(); // A2:在首帧前读取 MM3_HD_BATTLE_BG
 
             var nativeSettings = _settings.ToNative();
             bool savedSkip = _settings.SkipLauncher;
@@ -198,12 +507,42 @@ internal static unsafe partial class Program
             Sound.SamplesReady += OnSamplesReady;
         }
 
+        // A2:3D 内部渲染倍率必须在首帧之前定下来(设置它会重建 3D 常驻缓冲)。
+        int irScale = ReadIrScale();
+        _renderer?.SetScale3D(irScale);
+        // 顶点屏幕坐标必须与 3D 内部缓冲同倍率,否则会双重放大或出现移动“果冻抖动”。
+        GeometryDebug.RenderScale3D = _renderer?.Scale3D ?? irScale;
+
+        // 路线 1 Phase 3:3D 帧间插值 + 实验性 120FPS 模式(默认关闭 = 100% 原版基线)。
+        // 开关来源:设置界面的 video.fps_120_experimental(默认 false)或环境变量 MM3_INTERP=1。
+        // 统一走 ApplyHighRefreshSettings(),保证插值开关与高刷新呈现模式永远同步。
+        ApplyHighRefreshSettings();
+        if (FrameRenderer.InterpolationEnabled)
+        {
+            Console.Error.WriteLine("[INTERP] 3D 帧间插值已开启(实验性 120FPS:插值 + 高刷呈现 + 120Hz 软限帧)");
+        }
+
+        // A2:解除几何引擎硬件周期限制(默认关闭 = 原版基线)。大世界多边形多时消除掌机慢动作。
+        GeometryDebug.UnlockGeometryCycles = ReadEnvFlag("MM3_UNLOCK_GE_CYCLES");
+        if (GeometryDebug.UnlockGeometryCycles)
+        {
+            Console.Error.WriteLine("[A2] MM3_UNLOCK_GE_CYCLES=1:几何引擎周期限制已解除");
+        }
+
+        // 零热路径开销的每帧周期预算放大(MM3_CPU_BUDGET_SCALE,默认 1.0 = 原版基线)。
+        // 解析发生在 NTRModern.SystemClock 的静态初始化(进程内只读一次),这里只汇报生效值。
+        ReportCpuBudgetScale();
+
         var margins = new FrameMargins();
         int engineBWordOffset = (VideoFrame.WordsPerLine - 4) / 2;
         uint prevDispA = uint.MaxValue, prevDispB = uint.MaxValue, prevBrightA = uint.MaxValue, prevBrightB = uint.MaxValue;
         int prevVramNz = -10000, prevPalNz = -10000;
         Video.FrameFinished += frame =>
         {
+            // 在模拟线程 VBlank 边界驱动 WAN 联机收发与 FIFO 注入，避免从 SDL 主线程跨线程改写 Interrupts.IF / MainRam 导致竞态丢中断或卡死。
+            WanMultiplayer.Poll();
+            // 金手指每帧即时生效:联机激活时 IsActive=true,Cheats.ApplyFrame 内部直接 return(联机零执行)。
+            Cheats.ApplyFrame((CheatFlags)_settings.CheatFlags, WanMultiplayer.IsActive);
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
@@ -217,12 +556,37 @@ internal static unsafe partial class Program
                 {
                     PopulateWidescreenBackgroundMargins(frame, margins);
                 }
+                // A2:战斗 3D 背景横向拓宽 + 外部高清 3D 贴图。开关关闭时下面几行都不改变基线行为。
+                bool reloadBattle3D = BattleBackdropPack.OnFrame(IsInBattle(), margins.Width, FrameRenderer.LastFrameHasFarBackground);
+                FrameRenderer.MarginBackdropEnabled = !BattleBackdropPack.Enabled;
+                NTRModern.GeometryDebug.HideFarBackground = false;
+                if (reloadBattle3D)
+                {
+                    ApplyBattle3DTextures();
+                }
+
+                // 后台解码完成的高清贴图只在帧线程上绑定,绝不在后台线程直接改渲染器状态。
+                var pendingHdTextures = Interlocked.Exchange(ref s_pendingHdTextures, null);
+                if (pendingHdTextures is not null && _renderer is not null)
+                {
+                    _renderer.SetHdTextures(pendingHdTextures);
+                }
+                if (BattleBackdropPack.TakeTextureDumpRequest())
+                {
+                    DumpBattle3DTextures(frame);
+                }
                 ScreenSizing sizing = GetEffectiveSizing();
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions());
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
             long n = Interlocked.Increment(ref s_frames);
+            // 低频 16:9 寄存器诊断:每 300 帧(约 5 秒)只打 1 行,便于定位任何残留色差。
+            if (n % 300 == 0 && _settings.MarginWidth > 0)
+            {
+                LogWidescreenDiag(frame);
+            }
             s_lastFrameMs = dtMs;
+            Volatile.Write(ref s_lastSubmitMs, submitMs);
             if (dtMs > s_maxFrameMs) s_maxFrameMs = dtMs;
 
             int gc0 = GC.CollectionCount(0), gc1 = GC.CollectionCount(1), gc2 = GC.CollectionCount(2);
@@ -230,26 +594,21 @@ internal static unsafe partial class Program
             s_lastGc0 = gc0; s_lastGc1 = gc1; s_lastGc2 = gc2;
             int ovLoaded = Interlocked.Exchange(ref s_lastOvLoadInFrame, -1);
 
+            // F9 性能录制:未录制时每帧只多一次静态 bool 读取,零分配、零磁盘 IO。
+            if (PerfRecorder.IsRecording)
+            {
+                PerfRecorder.OnFrame(n, dtMs, submitMs, dGc0, dGc1, dGc2);
+            }
+
             if (n > 120 && dtMs >= 40.0)
             {
                 string msg = $"[{DateTime.Now:HH:mm:ss.fff}] frame={n} dt={dtMs:F1}ms submit={submitMs:F1}ms gc=({dGc0},{dGc1},{dGc2}) ov={ovLoaded} battle={(IsInBattle() ? 1 : 0)} arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8}";
                 Console.Error.WriteLine($"[PERF_SPIKE] {msg}");
                 try { File.AppendAllText(PerfLogPath, msg + Environment.NewLine); } catch { }
             }
-            if (autoNewGame && n >= 1060)
+            if (autoNewGame)
             {
-                long phase = (n - 1060) % 40;
-                if (phase == 0)
-                {
-                    long step = (n - 1060) / 40;
-                    Buttons btn = (n < 1480 && step % 4 == 2) ? Buttons.Start : Buttons.A;
-                    Keypad.Pressed = btn;
-                    Console.Error.WriteLine($"AUTOPRESS frame={n} down={btn}");
-                }
-                else if (phase == 5)
-                {
-                    Keypad.Pressed = Buttons.None;
-                }
+                ApplyAutoPressScript(n);
             }
             s_lastDispA = frame.Lines[0];
             s_lastDispB = frame.Lines[engineBWordOffset];
@@ -311,9 +670,16 @@ internal static unsafe partial class Program
                 Console.Error.WriteLine("GAME ERROR: " + msg);
                 errorSignal.Set();
             });
+            GameLogger.Info("EMU", $"StartEmulation: result={(ok ? "ok" : "failed")} model={model} " +
+                                   $"rom={_activeRomPath ?? "(stored)"} headless={(headless ? 1 : 0)} args-driven");
             if (ok)
             {
                 _emulationStarted = true;
+                if (!s_wanStartAttempted && (wanHostRequested || wanJoinCode is not null))
+                {
+                    s_wanStartAttempted = true;
+                    TryStartWan(wanHostRequested, wanJoinCode);
+                }
             }
             return ok;
         }
@@ -338,10 +704,13 @@ internal static unsafe partial class Program
 
         if (headless)
         {
+            InitDebugCapture(captureDir);
             long targetMs = seconds * 1000L;
             while (sw.ElapsedMilliseconds < targetMs && !errorSignal.IsSet)
             {
                 errorSignal.Wait(40);
+                // 无窗口模式下也要消费双端断开事件:房主离开时仍要自动 Shutdown,只是不弹 Toast。
+                DrainWanEvents();
                 long curFrame = Interlocked.Read(ref s_frames);
 
                 if (!string.IsNullOrEmpty(captureDir) &&
@@ -356,11 +725,35 @@ internal static unsafe partial class Program
                     }
                 }
 
+                // 调试:每 N 帧连续截图 / 指定帧插值探针(仅环境变量驱动,默认关闭)。
+                if (s_captureEvery > 0 && curFrame >= s_nextCaptureEveryFrame && s_captureEveryDir is not null)
+                {
+                    CaptureAndSaveFrame(s_captureEveryDir, curFrame);
+                    while (curFrame >= s_nextCaptureEveryFrame)
+                    {
+                        s_nextCaptureEveryFrame += s_captureEvery;
+                    }
+                }
+
+                if (!s_gxProbeDone && s_gxProbeDir is not null && curFrame >= s_gxProbeFrame)
+                {
+                    RunGxProbe(curFrame);
+                }
+
+                if (!s_gxMotionProbeDone && s_gxMotionProbeDir is not null && curFrame >= s_gxMotionProbeStart)
+                {
+                    RunGxMotionProbe(curFrame);
+                }
+
                 if (sw.ElapsedMilliseconds >= nextTickMs)
                 {
                     Console.Error.WriteLine(
                         $"TICK t={sw.ElapsedMilliseconds / 1000}s frames={curFrame} " +
                         $"arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7PC=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
+                    if (FrameRenderer.GxReplayVerifyEnabled)
+                    {
+                        Console.Error.WriteLine("[GXVERIFY] " + FrameRenderer.GxDiagnosticsReport());
+                    }
                     nextTickMs += 2000;
                 }
             }
@@ -372,30 +765,118 @@ internal static unsafe partial class Program
         }
         else
         {
+            InitPresentDump();
+            s_gxStatsEnabled = ReadEnvFlag("MM3_GX_STATS");
             long targetMs = hasSeconds ? seconds * 1000L : long.MaxValue;
             long lastFpsTimeMs = sw.ElapsedMilliseconds;
             long lastFpsFrames = 0;
             float measuredFps = 0.0f;
 
+            // 实验性 120FPS:120Hz 软限帧节拍。presentFrames 统计真实提交给交换链的帧数,
+            // 叠加层用它的 500ms 窗口均值报告玩家真正看到的帧率(插值模式下 60 -> 120)。
+            long nextPresentDeadline = Stopwatch.GetTimestamp();
+            long presentFrames = 0;
+            long lastPresentFrames = 0;
+            float measuredPresentFps = 0.0f;
+            // 目标呈现频率:显示器 < 120Hz 时取显示器刷新率(避免 60Hz 屏上以 120Hz 推送导致抽帧)、否则 120Hz。
+            int targetPresentHz = ResolveTargetPresentHz();
+            long frameTicks = (long)(Stopwatch.Frequency / targetPresentHz);
+            if (FrameRenderer.InterpolationEnabled)
+            {
+                Console.Error.WriteLine($"[INTERP] 目标呈现 {targetPresentHz}Hz (vsync锁定={(_renderer?.PresentIsVsyncLocked ?? true)})");
+            }
+
             while (_running && !errorSignal.IsSet && sw.ElapsedMilliseconds < targetMs)
             {
                 PumpSdlEvents();
                 ProcessActionQueue(StartEmulation);
+                // 聊天消息只能由 UI 线程派发到 RmlUi:dswan 回调线程只入队,这里每帧安全取出。
+                DrainWanChat();
+                // 双端断开事件同样只在这里(UI 线程)消费:房主离开 -> 自动断线 + Toast,客机离开/加入 -> Toast。
+                DrainWanEvents();
                 PollSdlInputs();
+                // 模拟器运行期间由模拟线程(Video.FrameFinished)单线程驱动 Poll；仅在未启动或暂停时由 UI 线程维持大厅心跳与打洞。
+                if (!_emulationStarted || _paused)
+                {
+                    WanMultiplayer.Poll();
+                }
 
                 long nowMs = sw.ElapsedMilliseconds;
                 if (nowMs - lastFpsTimeMs >= 500)
                 {
+                    long windowMs = nowMs - lastFpsTimeMs;
                     long cur = Interlocked.Read(ref s_frames);
-                    measuredFps = (float)((cur - lastFpsFrames) * 1000.0 / (nowMs - lastFpsTimeMs));
+                    measuredFps = (float)((cur - lastFpsFrames) * 1000.0 / windowMs);
+                    // 真实呈现帧率 = 同一统计窗口内 Present 的调用次数(插值模式下应稳定在 ~120)。
+                    measuredPresentFps = windowMs > 0
+                        ? (float)((presentFrames - lastPresentFrames) * 1000.0 / windowMs)
+                        : 0.0f;
                     lastFpsFrames = cur;
+                    lastPresentFrames = presentFrames;
                     lastFpsTimeMs = nowMs;
+                    if (s_gxStatsEnabled || FrameRenderer.InterpolationEnabled)
+                    {
+                        Console.Error.WriteLine($"[GXSTATS] simFps={measuredFps:F1} presentFps={measuredPresentFps:F1} " +
+                                                $"alpha={(_renderer?.LastInterpolatedAlpha ?? -1f):F2} " +
+                                                $"changedParams={_renderer?.GxDebugChangedMatrixParams ?? -1} " +
+                                                $"gc={GC.CollectionCount(0)} {FrameRenderer.GxPerfReport()}");
+                    }
+
+                    if (FrameRenderer.GxReplayVerifyEnabled && nowMs % 5000 < 600)
+                    {
+                        Console.Error.WriteLine("[GXVERIFY] " + FrameRenderer.GxDiagnosticsReport());
+                    }
                 }
 
-                var telemetry = BuildTelemetry(measuredFps);
+                var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
                 UiBridge.mm3_ui_update(&telemetry);
                 Sdl3Native.SDL_GetWindowSizeInPixels(_sdlWindow, out _width, out _height);
                 _renderer?.Present(_width, _height);
+                presentFrames++;
+                DumpPresentedFrame(presentFrames);
+
+                // 120Hz 精准软限帧:仅在插值(120FPS)模式生效,且「无限制快进」时完全跳过
+                // (否则快进会被硬卡在 120 帧/秒)。关闭时把节拍对齐到当前时刻,走原版 Fifo VSync、零额外等待。
+                // 仅在“插值模式 + 非 vsync 锁定呈现模式”时才自己馝高刷新节拍;
+                // Fifo(vsync)时由 vsync 控速,再加软限帧会变成两重等待、直接掉帧。
+                bool softPace = FrameRenderer.InterpolationEnabled
+                                && _renderer is { PresentIsVsyncLocked: false }
+                                && !(_fastForwarding && _settings.FastForwardSpeed == 2);
+                if (softPace)
+                {
+                    nextPresentDeadline += frameTicks;
+                    long nowTs = Stopwatch.GetTimestamp();
+                    if (nowTs > nextPresentDeadline + frameTicks * 2)
+                    {
+                        // 拖拽窗口 / 暂停恢复后已经落后太多:直接对齐当前时刻,不追帧,避免瞬间背靠背连发。
+                        nextPresentDeadline = nowTs;
+                    }
+                    else
+                    {
+                        while (true)
+                        {
+                            long remainTicks = nextPresentDeadline - Stopwatch.GetTimestamp();
+                            if (remainTicks <= 0)
+                            {
+                                break;
+                            }
+
+                            // 剩余 > 1.5ms 时让出 CPU(Thread.Sleep(1)),最后阶段用自旋保证节拍精度。
+                            if (remainTicks * 1000.0 / Stopwatch.Frequency > 1.5)
+                            {
+                                Thread.Sleep(1);
+                            }
+                            else
+                            {
+                                Thread.SpinWait(64);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    nextPresentDeadline = Stopwatch.GetTimestamp();
+                }
             }
         }
 
@@ -404,6 +885,11 @@ internal static unsafe partial class Program
             $"brightA=0x{s_lastBrightA & 0xFFFF:X4} brightB=0x{s_lastBrightB & 0xFFFF:X4} " +
             $"vramNZ={s_lastVramNz} palNZ={s_lastPalNz} oamNZ={s_lastOamNz} " +
             $"arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7PC=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
+
+        if (FrameRenderer.GxReplayVerifyEnabled)
+        {
+            Console.Error.WriteLine("[GXVERIFY] " + FrameRenderer.GxDiagnosticsReport());
+        }
 
         if (!errorSignal.IsSet && _emulationStarted)
         {
@@ -414,25 +900,151 @@ internal static unsafe partial class Program
         return errorSignal.IsSet ? 1 : 0;
     }
 
+    /// <summary>把 UTF-8 文本写入定长 <c>fixed byte[]</c> 缓冲,并保证末尾有 <c>\0</c>。</summary>
+    private static void WriteFixedUtf8(byte* dest, int capacity, string? value)
+    {
+        if (dest is null || capacity <= 0)
+        {
+            return;
+        }
+
+        int written = 0;
+        if (!string.IsNullOrEmpty(value))
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(value);
+            written = Math.Min(utf8.Length, capacity - 1);
+            for (int i = 0; i < written; i++)
+            {
+                dest[i] = utf8[i];
+            }
+        }
+
+        dest[written] = 0;
+    }
+
+    /// <summary>从 UI 传入的字符串里提取 6 位房间码(忽略空格/分隔符,统一大写)。</summary>
+    private static string ExtractRoomCode(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return "";
+        }
+
+        var sb = new StringBuilder(8);
+        foreach (char c in raw.Trim())
+        {
+            if (sb.Length == 6)
+            {
+                break;
+            }
+
+            if (char.IsLetterOrDigit(c))
+            {
+                sb.Append(char.ToUpperInvariant(c));
+            }
+        }
+
+        return sb.Length == 6 ? sb.ToString() : "";
+    }
+
+    /// <summary>复制文本到系统剪贴板(失败只记日志,不影响联机状态)。</summary>
+    private static void CopyToClipboard(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        try
+        {
+            Sdl3Native.SDL_SetClipboardText(text);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("[WAN] 复制房间码失败: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 按 CLI 参数启动广域网联机(dswan)。失败只打日志 + 弹 warning Toast,不影响本地单机运行。
+    /// </summary>
+    private static void TryStartWan(bool isHost, string? joinCode)
+    {
+        bool ok = WanMultiplayer.Start(
+            string.IsNullOrWhiteSpace(_settings.WanServerUrl) ? WanMultiplayer.DefaultServerUrl : _settings.WanServerUrl.Trim(),
+            (ushort)Math.Clamp(_settings.WanUdpPort, 1, 65535),
+            isHost,
+            joinCode,
+            s_wanForceRelay,
+            out string? roomCode,
+            out string? error);
+
+        if (!ok)
+        {
+            string message = string.IsNullOrWhiteSpace(error) ? "WAN 联机启动失败。" : error!;
+            Console.Error.WriteLine($"[WAN] 启动失败: {message}");
+            if (_sdlWindow != 0)
+            {
+                UiBridge.mm3_ui_show_toast("warning", "WAN 联机", message, 5000);
+            }
+            return;
+        }
+
+        string detail = isHost
+            ? $"房间已开启,房间码: {roomCode}"
+            : $"已加入房间: {(string.IsNullOrWhiteSpace(joinCode) ? WanMultiplayer.RoomCode : joinCode)}";
+        Console.Error.WriteLine(
+            $"[WAN] {detail} (server={s_wanServerUrl}, udp={s_wanUdpPort}, relay={(s_wanForceRelay ? 1 : 0)}) " +
+            WanMultiplayer.GetStatusSummary());
+        if (_sdlWindow != 0)
+        {
+            UiBridge.mm3_ui_show_toast("info", "WAN 联机", detail, 5000);
+        }
+
+        NotifyWanCheatAutoDisabled();
+    }
+
+    /// <summary>
+    /// 联机成功后提示金手指已被强制停用:Cheats.ApplyFrame 每帧收到 <c>WanMultiplayer.IsActive=true</c>
+    /// 会直接 return,因此这里只做一次可见提示(用户位掩码本身不清空,断开联机后自动恢复)。
+    /// </summary>
+    private static void NotifyWanCheatAutoDisabled()
+    {
+        if (_settings.CheatFlags == 0)
+        {
+            return;
+        }
+
+        if (_sdlWindow != 0)
+        {
+            UiBridge.mm3_ui_show_toast("warning", "金手指", "联机模式下金手指已自动停用", 5500);
+        }
+    }
+
     private static bool EnsureRomStored(string? romOverride)
     {
         if (Game.IsROMValid(GameId))
         {
             _activeRomPath ??= FindRomPath(romOverride, _dataFolder);
+            _romReady = true;
             return true;
         }
         string? romPath = FindRomPath(romOverride, _dataFolder);
-        if (romPath is null) return false;
+        if (romPath is null) { _romReady = false; return false; }
         if (Game.SelectROM(romPath, GameId) == ROMValidationError.Good)
         {
             _activeRomPath = romPath;
+            _romReady = true;
             return true;
         }
+        _romReady = false;
         return false;
     }
 
     private static void CleanupAll()
     {
+        GameLogger.Info("HOST", $"CleanupAll: frames={Interlocked.Read(ref s_frames)}, emuStarted={_emulationStarted}, wanActive={WanMultiplayer.IsActive}");
+        WanMultiplayer.Shutdown();
         Sound.SamplesReady -= OnSamplesReady;
         _audioOut?.Dispose();
         _renderer?.Dispose();
@@ -445,6 +1057,41 @@ internal static unsafe partial class Program
         }
     }
 
+    /// <summary>
+    /// 功能3:遇敌率优化(低遇敌)开关的宿主侧挂载点。
+    /// <para>
+    /// 仓库检索结论:当前<b>没有</b>宿主侧的遇敌率 patch 代码。已知的低遇敌曲线只存在于
+    /// 离线 ROM 补丁链里(<c>tools/MergeRom/merge_rom.py</c> 的 <c>EXT_FUN_01F20400</c>,
+    /// 对应原始 ARM9 <c>0x0200AFE0</c> 处注入的 32 字节低遇敌例程;曲线为
+    /// <c>r &lt;= 4</c> 不变、<c>r &gt; 4</c> 时收敛到 <c>4 + (r - 4) / 8</c>)。
+    /// </para>
+    /// <para>
+    /// 因此这里先完整打通 UI 开关 → settings.ini → 宿主设置 → 本挂载点。
+    /// 后续把 <c>Settings.EncounterRateOpt</c> 接到对应的 ARM9 遇敌判定函数
+    /// (候选:重编译侧 <c>FUN_0200AFD8</c> 附近的 <c>0x0200AFE0</c> 段)时,只需在此处
+    /// 安装/卸载 patch,无需再改 UI 与持久化层。
+    /// </para>
+    /// </summary>
+    private static void ApplyEncounterRateOpt(bool enabled)
+    {
+        s_encounterRateOpt = enabled;
+        Console.Error.WriteLine($"[ENCOUNTER] EncounterRateOpt={(s_encounterRateOpt ? 1 : 0)} (ARM9 curve patch not wired yet)");
+    }
+
+    /// <summary>
+    /// 低频 16:9 诊断(每 300 帧 1 行):打印 Engine A 第 96 行的 DISPCNT / BLDCNT / BLDALPHA / BLDY /
+    /// WIN0H / WIN1H / WININ / WINOUT。两侧残留色差时可直接看窗口与混色寄存器的实际取值。
+    /// </summary>
+    private static void LogWidescreenDiag(VideoFrame frame)
+    {
+        int engineWords = (VideoFrame.WordsPerLine - 4) / 2;
+        var words = frame.Lines.AsSpan(96 * VideoFrame.WordsPerLine, engineWords);
+        static ushort Reg(ReadOnlySpan<uint> w, int offset) => (ushort)((w[offset >> 2] >> ((offset & 2) * 8)) & 0xFFFFu);
+        Console.Error.WriteLine(
+            $"[WIDESCREEN_DIAG] inBattle={(IsInBattle() ? 1 : 0)} dispcnt=0x{words[0]:X8} " +
+            $"bldcnt=0x{Reg(words, 0x50):X4} bldalpha=0x{Reg(words, 0x52):X4} bldy=0x{Reg(words, 0x54):X4} " +
+            $"win0h=0x{Reg(words, 0x40):X4} win1h=0x{Reg(words, 0x42):X4} winin=0x{Reg(words, 0x48):X4} winout=0x{Reg(words, 0x4A):X4}");
+    }
 
     private static void PopulateWidescreenBackgroundMargins(VideoFrame frame, FrameMargins margins)
     {
@@ -485,11 +1132,22 @@ internal static unsafe partial class Program
                 return (uint)((block * 0x800) + (((ty & 31) * 32 + (tx & 31)) * 2));
             }
 
-            int leftTx = (hofs >> 3) % wTiles;
-            int rightTx = ((hofs >> 3) + 31) % wTiles;
+            // Bug 2 残留根因(其三):以前这里对左右两侧都用同一个图块列(leftTx / rightTx 与 c 无关),
+            // 等于把"屏幕最左/最右那一列图块"横向复制满整个边距 —— 两侧显示的根本不是中心内容的横向延续,
+            // 而是一条重复错位的条纹,看起来就是"两侧和中心有色差"。右侧还多偏了一列(+31 应为 +32)。
+            // Supply(0,bg,-c) 的约定是:0 = 屏幕最左列所在图块列,-c = 它左边第 c 列;右侧 32+c 同理。
+            // 现在按列真实取图块,边距因此成为中心 BG 的严格横向延续(超出地图宽度时按图块地图回绕)。
+            static int WrapMod(int value, int modulus)
+            {
+                int remainder = value % modulus;
+                return remainder < 0 ? remainder + modulus : remainder;
+            }
 
+            int firstTile = hofs >> 3;
             for (int c = 0; c < cols; c++)
             {
+                int leftTx = WrapMod(firstTile - c, wTiles);
+                int rightTx = WrapMod(firstTile + 32 + c, wTiles);
                 var leftSpan = margins.Supply(0, bg, -c);
                 var rightSpan = margins.Supply(0, bg, 32 + c);
                 for (int r = 0; r < 24 && r < leftSpan.Length; r++)
@@ -503,6 +1161,458 @@ internal static unsafe partial class Program
     }
 
     // ---------------------------------------------------------------- Headless Capture
+    /// <summary>
+    /// 计算高刷新模式的目标呈现频率:优先读当前显示器的刷新率,
+    /// ≥ 120Hz 时取 120(120 FPS 模式),低于 120Hz 时用它本身(避免抽帧),读不到时回退 60。
+    /// </summary>
+    private static int ResolveTargetPresentHz()
+    {
+        float hz = 0.0f;
+        if (_sdlWindow != 0)
+        {
+            try
+            {
+                uint display = Sdl3Native.SDL_GetDisplayForWindow(_sdlWindow);
+                nint modePtr = Sdl3Native.SDL_GetCurrentDisplayMode(display);
+                if (modePtr != 0)
+                {
+                    var mode = Marshal.PtrToStructure<Sdl3Native.SDL_DisplayMode>(modePtr);
+                    hz = mode.RefreshRate;
+                    if (hz <= 0.0f && mode.RefreshRateDenominator > 0)
+                    {
+                        hz = (float)mode.RefreshRateNumerator / mode.RefreshRateDenominator;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                hz = 0.0f;
+            }
+        }
+
+        if (hz <= 0.0f)
+        {
+            hz = 60.0f;
+        }
+
+        if (hz >= 120.0f)
+        {
+            return 120;
+        }
+
+        return hz >= 50.0f ? (int)MathF.Round(hz) : 60;
+    }
+
+    /// <summary>
+    /// 无人守测试用的按键序列引擎。未设置 <c>MM3_AUTOPRESS</c> 时回退到原来的
+    /// <c>--auto-newgame</c> 固定序列(A/Start 交替),保证旧测试脚本行为不变。
+    /// </summary>
+    /// <summary>解析 <c>MM3_GX_DUMP_PRESENTS</c>:<c>目录,起始呈现帧序号,帧数</c>。</summary>
+    private static void InitPresentDump()
+    {
+        if (s_presentDumpLoaded)
+        {
+            return;
+        }
+
+        s_presentDumpLoaded = true;
+        string? spec = Environment.GetEnvironmentVariable("MM3_GX_DUMP_PRESENTS");
+        if (string.IsNullOrWhiteSpace(spec))
+        {
+            return;
+        }
+
+        string[] pieces = spec.Split(',');
+        if (pieces.Length >= 3 && int.TryParse(pieces[2], out int count))
+        {
+            s_presentDumpDir = pieces[0];
+            s_presentDumpCount = Math.Clamp(count, 1, 4000);
+            // 第二个参数:"f<frame>" 表示按模拟帧号触发(推荐,与渲染快慢无关),否则按呈现帧序号。
+            if (pieces[1].StartsWith('m'))
+            {
+                // "m": 等待真正有运动的场景(矩阵参数变化 ≥ 阈值)再开始连续截图。
+                s_presentDumpMotionTrigger = true;
+            }
+            else if (pieces[1].StartsWith('f') && long.TryParse(pieces[1][1..], out long startFrame))
+            {
+                s_presentDumpStartFrame = startFrame;
+            }
+            else if (long.TryParse(pieces[1], out long start))
+            {
+                s_presentDumpStart = start;
+            }
+
+            Directory.CreateDirectory(s_presentDumpDir);
+            Console.Error.WriteLine($"[PRESENTDUMP] dir={s_presentDumpDir} startPresent={s_presentDumpStart} startFrame={s_presentDumpStartFrame} count={s_presentDumpCount}");
+        }
+    }
+
+    /// <summary>把当前已呈现帧保存成 PNG(调试用:引入额外 GPU 同步,仅测试脚本使用)。</summary>
+    private static void DumpPresentedFrame(long presentIndex)
+    {
+        if (s_presentDumpDir is null || s_presentDumpSaved >= s_presentDumpCount || _renderer is null)
+        {
+            return;
+        }
+
+        if (s_presentDumpMotionTrigger && !s_presentDumpStarted)
+        {
+            if (_renderer.GxDebugChangedMatrixParams < s_gxMotionMinParams)
+            {
+                return;
+            }
+
+            s_presentDumpStarted = true;
+            Console.Error.WriteLine($"[PRESENTDUMP] motion trigger at frame={Interlocked.Read(ref s_frames)} changedParams={_renderer.GxDebugChangedMatrixParams}");
+        }
+
+        // 触发条件:按模拟帧号(f前缀)或按呈现帧序号。
+        if (s_presentDumpStartFrame >= 0)
+        {
+            if (Interlocked.Read(ref s_frames) < s_presentDumpStartFrame)
+            {
+                return;
+            }
+        }
+        else if (presentIndex < s_presentDumpStart)
+        {
+            return;
+        }
+
+        Console.Error.WriteLine($"[PRESENT] idx={s_presentDumpSaved} frame={Interlocked.Read(ref s_frames)} " +
+                                $"blended={FrameRenderer.GxDebugLastBlended} alpha={FrameRenderer.GxDebugLastAlpha:0.00} " +
+                                $"replayPolys={FrameRenderer.GxDebugLastPolygonCount} " + _renderer.DescribeGxState());
+        var shot = _renderer.TakeScreenshot();
+        if (shot is null)
+        {
+            return;
+        }
+
+        string path = Path.Combine(s_presentDumpDir, $"present_{s_presentDumpSaved:D4}.png");
+        WritePngRgba(path, shot.Width, shot.Height, shot.Pixels);
+        s_presentDumpSaved++;
+        if (s_presentDumpSaved >= s_presentDumpCount)
+        {
+            Console.Error.WriteLine($"[PRESENTDUMP] done {s_presentDumpSaved} frames");
+        }
+    }
+
+    private static void ApplyAutoPressScript(long frame)
+    {
+        if (!s_autopressScriptLoaded)
+        {
+            s_autopressScriptLoaded = true;
+            ParseAutoPressScript(Environment.GetEnvironmentVariable("MM3_AUTOPRESS"));
+        }
+
+        if (s_autopressSequence is null)
+        {
+            // 兼容旧行为:1060 帧后每 40 帧按一次 A,1480 帧前每 4 步插一次 Start。
+            if (frame >= 1060)
+            {
+                long phase = (frame - 1060) % 40;
+                if (phase == 0)
+                {
+                    long step = (frame - 1060) / 40;
+                    Buttons btn = (frame < 1480 && step % 4 == 2) ? Buttons.Start : Buttons.A;
+                    Keypad.Pressed = btn;
+                    Console.Error.WriteLine($"AUTOPRESS frame={frame} down={btn}");
+                }
+                else if (phase == 5)
+                {
+                    Keypad.Pressed = Buttons.None;
+                }
+            }
+
+            return;
+        }
+
+        if (frame < s_autopressStartFrame)
+        {
+            return;
+        }
+
+        int slot = (int)(((frame - s_autopressStartFrame) / s_autopressPeriodFrames) % s_autopressSequence.Length);
+        Buttons token = s_autopressSequence[slot];
+        bool hold = s_autopressHolds?[slot] ?? false;
+        long phaseInToken = (frame - s_autopressStartFrame) % s_autopressPeriodFrames;
+        // 普通 token:前 6 帧按下(模拟真实按键事件),之后抬起;
+        // <c>+</c> 前缀的长按 token:整个周期保持按下(用来走路 / 转向)。
+        Keypad.Pressed = hold || phaseInToken < 6 ? token : Buttons.None;
+        if (phaseInToken == 0)
+        {
+            Console.Error.WriteLine($"AUTOPRESS frame={frame} token={token}{(hold ? "(hold)" : "")}");
+        }
+    }
+
+    /// <summary>解析 <c>MM3_AUTOPRESS</c> 脚本;格式不合法时安静地回退到兼容序列。</summary>
+    private static void ParseAutoPressScript(string? spec)
+    {
+        if (string.IsNullOrWhiteSpace(spec))
+        {
+            return;
+        }
+
+        try
+        {
+            string[] sections = spec.Split(':');
+            int tokenStart = 0;
+            if (sections.Length >= 3)
+            {
+                if (long.TryParse(sections[0], out long startFrame) && startFrame >= 0)
+                {
+                    s_autopressStartFrame = startFrame;
+                }
+
+                if (int.TryParse(sections[1], out int period) && period > 0)
+                {
+                    s_autopressPeriodFrames = period;
+                }
+
+                tokenStart = 2;
+            }
+
+            var tokens = new List<Buttons>();
+            var holds = new List<bool>();
+            for (int i = tokenStart; i < sections.Length; i++)
+            {
+                string[] pieces = sections[i].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (string rawPiece in pieces)
+                {
+                    string piece = rawPiece.Trim();
+                    bool hold = piece.StartsWith('+');
+                    if (hold)
+                    {
+                        piece = piece[1..];
+                    }
+
+                    int repeat = 1;
+                    int star = piece.IndexOf('*');
+                    if (star > 0 && int.TryParse(piece[(star + 1)..], out int count) && count > 0)
+                    {
+                        repeat = Math.Min(count, 600);
+                        piece = piece[..star];
+                    }
+
+                    Buttons button = piece.Trim().ToLowerInvariant() switch
+                    {
+                        "a" => Buttons.A,
+                        "b" => Buttons.B,
+                        "start" => Buttons.Start,
+                        "select" => Buttons.Select,
+                        "up" => Buttons.Up,
+                        "down" => Buttons.Down,
+                        "left" => Buttons.Left,
+                        "right" => Buttons.Right,
+                        "l" => Buttons.L,
+                        "r" => Buttons.R,
+                        "x" => Buttons.X,
+                        "y" => Buttons.Y,
+                        "wait" or "none" or "" => Buttons.None,
+                        _ => (Buttons)ushort.MaxValue,
+                    };
+                    if ((ushort)button == ushort.MaxValue)
+                    {
+                        Console.Error.WriteLine($"[AUTOPRESS] 未知按键 token '{piece}',已忽略脚本。");
+                        return;
+                    }
+
+                    for (int r = 0; r < repeat; r++)
+                    {
+                        tokens.Add(button);
+                        holds.Add(hold);
+                    }
+                }
+            }
+
+            if (tokens.Count == 0)
+            {
+                return;
+            }
+
+            s_autopressSequence = tokens.ToArray();
+            s_autopressHolds = holds.ToArray();
+            Console.Error.WriteLine($"[AUTOPRESS] script start={s_autopressStartFrame} period={s_autopressPeriodFrames} tokens={s_autopressSequence.Length}");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[AUTOPRESS] 脚本解析失败:{ex.Message}");
+        }
+    }
+
+    /// <summary>读取无人守调试相关环境变量(建议只在测试脚本里使用)。</summary>
+    private static void InitDebugCapture(string? captureDir)
+    {
+        if (s_debugCaptureLoaded)
+        {
+            return;
+        }
+
+        s_debugCaptureLoaded = true;
+        s_captureEveryDir = captureDir;
+        string? every = Environment.GetEnvironmentVariable("MM3_CAPTURE_EVERY");
+        if (int.TryParse(every, out int everyFrames) && everyFrames > 0)
+        {
+            s_captureEvery = everyFrames;
+        }
+
+        string? motionProbe = Environment.GetEnvironmentVariable("MM3_GX_PROBE_MOTION");
+        if (!string.IsNullOrWhiteSpace(motionProbe))
+        {
+            string[] pieces = motionProbe.Split(',');
+            if (pieces.Length >= 2 && long.TryParse(pieces[1], out long motionFrame))
+            {
+                s_gxMotionProbeDir = pieces[0];
+                s_gxMotionProbeStart = motionFrame;
+                if (int.TryParse(Environment.GetEnvironmentVariable("MM3_GX_MOTION_MIN_PARAMS"), out int minParams) && minParams > 0)
+                {
+                    s_gxMotionMinParams = minParams;
+                }
+
+                Console.Error.WriteLine($"[GXPROBE] motion dir={s_gxMotionProbeDir} start={s_gxMotionProbeStart} minParams={s_gxMotionMinParams}");
+            }
+        }
+
+        string? probe = Environment.GetEnvironmentVariable("MM3_GX_PROBE");
+        if (!string.IsNullOrWhiteSpace(probe))
+        {
+            string[] pieces = probe.Split(',');
+            if (pieces.Length >= 2 && long.TryParse(pieces[1], out long probeFrame))
+            {
+                s_gxProbeDir = pieces[0];
+                s_gxProbeFrame = probeFrame;
+                Console.Error.WriteLine($"[GXPROBE] dir={s_gxProbeDir} frame={s_gxProbeFrame}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 自动寻找“真正有运动”的帧:每帧暂停后分别按 α=0 / 0.5 重放,比较顶点指纹;
+    /// 不同说明该帧的矩阵确实在动,这时才采集完整的 α 序列图。
+    /// </summary>
+    private static void RunGxMotionProbe(long frame)
+    {
+        if (_renderer is null || s_gxMotionProbeDir is null)
+        {
+            s_gxMotionProbeDone = true;
+            return;
+        }
+
+        if (!FrameRenderer.InterpolationEnabled)
+        {
+            // 探针必须在插值模式下运行。
+            s_gxMotionProbeDone = true;
+            Console.Error.WriteLine("[GXPROBE] motion probe 需要 MM3_INTERP=1");
+            return;
+        }
+
+        // 先用廉价的“参数变化计数”判断这对场景是否在“真正运动”;
+        // 阈值默认 12(>10 说明相机 / 多个物体同时在动,而不是静止过场里一个参数在跳),可用 MM3_GX_MOTION_MIN_PARAMS 覆盖。
+        // 不动就立即返回,不暂停、不渲染,不会拖慢模拟。
+        if (_renderer.GxDebugChangedMatrixParams < s_gxMotionMinParams)
+        {
+            return;
+        }
+
+        _paused = true;
+        ulong hash0;
+        ulong hash5;
+        try
+        {
+            Thread.Sleep(120);
+            FrameRenderer.GxDebugForcedAlpha = 0f;
+            _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+            hash0 = FrameRenderer.GxDebugLastVertexHash;
+            FrameRenderer.GxDebugForcedAlpha = 0.5f;
+            _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+            hash5 = FrameRenderer.GxDebugLastVertexHash;
+        }
+        finally
+        {
+            FrameRenderer.GxDebugForcedAlpha = float.NaN;
+            _paused = false;
+        }
+
+        if (hash0 == hash5)
+        {
+            return;
+        }
+
+        s_gxMotionProbeDone = true;
+        Console.Error.WriteLine($"[GXPROBE] motion found at frame={frame} h0=0x{hash0:X16} h5=0x{hash5:X16}");
+        _paused = true;
+        try
+        {
+            Directory.CreateDirectory(s_gxMotionProbeDir);
+            foreach (float alpha in new[] { 0f, 0.25f, 0.5f, 0.75f, 1f })
+            {
+                FrameRenderer.GxDebugForcedAlpha = alpha;
+                _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+                var shot = _renderer.TakeScreenshot();
+                if (shot is null)
+                {
+                    continue;
+                }
+
+                string path = Path.Combine(s_gxMotionProbeDir, $"motion_{frame:D5}_a{alpha:0.00}.png");
+                WritePngRgba(path, shot.Width, shot.Height, shot.Pixels);
+                Console.Error.WriteLine($"GXPROBE {Path.GetFileName(path)} blended={FrameRenderer.GxDebugLastBlended} " +
+                                        $"alpha={FrameRenderer.GxDebugLastAlpha:0.00} polys={FrameRenderer.GxDebugLastPolygonCount} " +
+                                        $"vhash=0x{FrameRenderer.GxDebugLastVertexHash:X16} " + _renderer.DescribeGxState());
+            }
+        }
+        finally
+        {
+            FrameRenderer.GxDebugForcedAlpha = float.NaN;
+            _paused = false;
+        }
+    }
+
+    /// <summary>
+    /// 方案 A 插值探针:在同一时刻把同一对 prev/curr 场景分别按
+    /// α = 0 / 0.25 / 0.5 / 0.75 / 1 混合重放并截图,离线用像素差异判断插值是否连续、
+    /// 是否出现旧顶点插值那种残影/闪烁。
+    /// </summary>
+    private static void RunGxProbe(long frame)
+    {
+        s_gxProbeDone = true;
+        if (_renderer is null || s_gxProbeDir is null)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(s_gxProbeDir);
+        float[] alphas = [0f, 0.25f, 0.5f, 0.75f, 1f];
+        _paused = true;
+        try
+        {
+            // 等模拟线程在下一帧末尾停住,保证 5 张探针图看的是同一对 prev/curr 场景。
+            Thread.Sleep(120);
+            foreach (float alpha in alphas)
+            {
+                FrameRenderer.GxDebugForcedAlpha = alpha;
+                _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+                var shot = _renderer.TakeScreenshot();
+                if (shot is null)
+                {
+                    continue;
+                }
+
+                string path = Path.Combine(s_gxProbeDir, $"probe_{frame:D5}_a{alpha:0.00}.png");
+                WritePngRgba(path, shot.Width, shot.Height, shot.Pixels);
+                Console.Error.WriteLine($"GXPROBE {Path.GetFileName(path)} blended={FrameRenderer.GxDebugLastBlended} " +
+                                        $"alpha={FrameRenderer.GxDebugLastAlpha:0.00} polys={FrameRenderer.GxDebugLastPolygonCount} entries={FrameRenderer.GxDebugLastEntryCount} " +
+                                        $"vhash=0x{FrameRenderer.GxDebugLastVertexHash:X16} disp3d=0x{FrameRenderer.GxDebugLastDisp3dCnt:X4} " +
+                                        _renderer.DescribeGxState());
+            }
+        }
+        finally
+        {
+            FrameRenderer.GxDebugForcedAlpha = float.NaN;
+            _paused = false;
+        }
+    }
+
     private static void CaptureAndSaveFrame(string captureDir, long frameNumber, bool isFinal = false)
     {
         if (_renderer is null) return;
@@ -587,14 +1697,25 @@ internal static unsafe partial class Program
         return c ^ 0xFFFFFFFFu;
     }
 
-    private static UiBridge.Mm3DebugTelemetry BuildTelemetry(float measuredFps)
+    private static UiBridge.Mm3DebugTelemetry BuildTelemetry(float measuredFps, float measuredPresentFps = 0.0f)
     {
+        int scale3D = _renderer?.Scale3D ?? 1;
+        long memMb = Environment.WorkingSet / (1024L * 1024L);
+        // 真实可见帧率 = min(模拟器 VBlank FPS, 实际 GPU Present FPS)，避免 GPU 卡顿时仍误报 60 FPS。
+        float presentMs = FrameRenderer.LastPresentMs;
+        float waitGpuMs = FrameRenderer.LastWaitGpuMs;
+        // 实验性 120FPS:插值模式下 Present 次数(measuredPresentFps)才是玩家真正看到的帧率,
+        // 因此叠加层显示它(≈120);CpuSpeedPct 仍按模拟 VBlank 帧率计算,保证游戏原速 100% 不被翻倍。
+        float displayFps = FrameRenderer.InterpolationEnabled && measuredPresentFps > 0.5f
+            ? measuredPresentFps
+            : (presentMs > 1.0f ? MathF.Min(measuredFps, 1000.0f / presentMs) : measuredFps);
+        float displayFrameMs = MathF.Max((float)s_lastFrameMs, presentMs);
         var telemetry = new UiBridge.Mm3DebugTelemetry
         {
-            Fps = measuredFps,
+            Fps = displayFps,
             CpuSpeedPct = measuredFps * (100.0f / 60.0f),
-            FrameMs = (float)s_lastFrameMs,
-            MaxFrameMs = (float)s_maxFrameMs,
+            FrameMs = displayFrameMs,
+            MaxFrameMs = MathF.Max((float)s_maxFrameMs, presentMs),
             Arm9Pc = LibRecomp.ARM9.Recomp.LastPC,
             Arm7Pc = LibRecomp.ARM7.Recomp.LastPC,
             DispA = s_lastDispA,
@@ -611,17 +1732,35 @@ internal static unsafe partial class Program
             FrameCount = (ulong)Interlocked.Read(ref s_frames),
             Paused = _paused ? 1 : 0,
             GameRunning = _emulationStarted ? 1 : 0,
-            RomReady = Game.IsROMValid(GameId) ? 1 : 0,
+            RomReady = _romReady ? 1 : 0,
             FastForwarding = _fastForwarding ? 1 : 0,
+            WinWidth = _width,
+            WinHeight = _height,
+            RenderWidth3D = 256 * scale3D,
+            RenderHeight3D = 192 * scale3D,
+            Scale3D = scale3D,
+            SubmitMs = waitGpuMs,
+            MemMb = (int)memMb,
         };
 
         string lbl = !string.IsNullOrEmpty(_activeRomPath)
             ? Path.GetFileName(_activeRomPath)
-            : (Game.IsROMValid(GameId) ? "mm3.nds (stored)" : "");
+            : (_romReady ? "mm3.nds (stored)" : "");
         byte[] utf8 = Encoding.UTF8.GetBytes(lbl);
         int copyLen = Math.Min(utf8.Length, 259);
         for (int i = 0; i < copyLen; i++) telemetry.RomLabel[i] = utf8[i];
         telemetry.RomLabel[copyLen] = 0;
+
+        // WAN 联机状态(结构化,供 UI 的联机面板读取)。
+        WanMultiplayer.GetTelemetry(out int wanActive, out int wanPeers, out int wanRttMs, out string wanCode, out string wanLink);
+        telemetry.WanActive = wanActive;
+        telemetry.WanForceRelay = s_wanForceRelay ? 1 : 0;
+        telemetry.WanPeerCount = wanPeers;
+        telemetry.WanRttMs = wanRttMs;
+        WriteFixedUtf8(telemetry.WanCode, 16, wanCode);
+        WriteFixedUtf8(telemetry.WanLink, 24, wanLink);
+        WriteFixedUtf8(telemetry.WanServer, 128, s_wanServerUrl);
+
         return telemetry;
     }
 
@@ -724,22 +1863,233 @@ internal static unsafe partial class Program
         };
     }
 
-    private static void TryLoadBattleBackdrop()
+    /// <summary>
+    /// A2:把当前战斗背景(远景 3D 多边形)用到的贴图无损导出为 PNG 到
+    /// <c>data/texturepack/battle_3d_dump/</c>。每次战斗只调用一次。
+    /// </summary>
+    private static void DumpBattle3DTextures(VideoFrame frame)
+    {
+        if (s_battleTextureDumpRunning)
+        {
+            return;
+        }
+
+        List<VramTextureDumper.DumpedTexture> textures;
+        try
+        {
+            // VRAM 解码必须留在帧线程上(直接读本帧快照),只有 PNG 编码与写盘挪到后台。
+            textures = VramTextureDumper.DecodeBackgroundTextures(frame);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[A2] 背景贴图导出失败: {ex.Message}");
+            return;
+        }
+
+        if (textures.Count == 0)
+        {
+            Console.Error.WriteLine("[A2] 背景贴图导出:未找到远景背景多边形");
+            return;
+        }
+
+        s_battleTextureDumpRunning = true;
+        Task.Run(() =>
+        {
+            try
+            {
+                string directory = Path.Combine(BattleBackdropPack.Root, "battle_3d_dump");
+                Directory.CreateDirectory(directory);
+                foreach (var texture in textures)
+                {
+                    string path = Path.Combine(directory, $"tex_{texture.VramOfs:X}_{texture.Width}x{texture.Height}.png");
+                    WritePngRgba(path, texture.Width, texture.Height, texture.Rgba);
+                    Console.Error.WriteLine($"[A2] 导出 {Path.GetFileName(path)}: fmt={texture.Format} palBase=0x{texture.PaletteBase:X}");
+                }
+
+                Console.Error.WriteLine($"[A2] 背景贴图导出完成,共 {textures.Count} 张 -> {directory}");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[A2] 背景贴图导出失败: {ex.Message}");
+            }
+            finally
+            {
+                s_battleTextureDumpRunning = false;
+            }
+        });
+    }
+
+    /// <summary>
+    /// A2:加载 battle_3d 外部贴图并交给渲染器。目录为空时生成一张测试网格贴图
+    /// (同时尝试落盘到 battle_3d/,便于下次直接使用)。仅在进出战斗/目录变化时调用。
+    /// </summary>
+    private static void ApplyBattle3DTextures()
     {
         if (_renderer is null) return;
-        string[] candidates =
-        [
-            Path.Combine(AppContext.BaseDirectory, "data", "battle_bg.png"),
-            Path.Combine(AppContext.BaseDirectory, "battle_bg.png"),
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "src", "ui", "res", "images", "prelaunch-bg.png")),
-        ];
-        foreach (string path in candidates)
+        if (!BattleBackdropPack.Enabled)
         {
-            if (File.Exists(path) && TryDecodePngRgba(path, out int w, out int h, out byte[] rgba))
+            _renderer.SetHdTextures(null);
+            return;
+        }
+
+        // 防重入:后台还在解码就跳过,等它完成后由帧循环取走结果。
+        lock (s_hdTextureLoadLock)
+        {
+            if (s_hdTextureLoadRunning)
             {
-                _renderer.SetBackdropImage(w, h, rgba);
                 return;
             }
+
+            s_hdTextureLoadRunning = true;
+        }
+
+        // 磁盘读取 + PNG 解码(单张 2048x2048 可达 ~200ms)全部挪到后台线程,
+        // 主线程不再为进战斗停顿;绑定在下一帧由 FrameFinished 完成。
+        Task.Run(() =>
+        {
+            try
+            {
+                s_pendingHdTextures = LoadBattle3DTextures();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[A2] 贴图后台加载失败: {ex.Message}");
+            }
+            finally
+            {
+                lock (s_hdTextureLoadLock)
+                {
+                    s_hdTextureLoadRunning = false;
+                }
+            }
+        });
+    }
+
+    /// <summary>纯 CPU/IO 部分:扫描目录并解码全部高清贴图。可在任意线程调用。</summary>
+    private static List<FrameRenderer.HdTexture> LoadBattle3DTextures()
+    {
+        var files = BattleBackdropPack.ScanTextureFiles();
+        var textures = new List<FrameRenderer.HdTexture>(files.Count);
+        foreach (var file in files)
+        {
+            // 文件名里的 origW x origH 是原版尺寸(匹配键);PNG 自身分辨率任意,作为 HD 尺寸。
+            if (TryDecodePngRgba(file.Path, out int hdWidth, out int hdHeight, out byte[] rgba) && hdWidth > 0 && hdHeight > 0)
+            {
+                textures.Add(new FrameRenderer.HdTexture(file.VramOfs, file.OrigWidth, file.OrigHeight, hdWidth, hdHeight, rgba));
+                Console.Error.WriteLine($"[A2] 绑定 {Path.GetFileName(file.Path)}: vramOfs=0x{file.VramOfs:X} (TEXIMAGE_PARAM 字段=0x{file.VramOfs >> 3:X}) 原版 {file.OrigWidth}x{file.OrigHeight} <- HD {hdWidth}x{hdHeight}");
+            }
+            else
+            {
+                Console.Error.WriteLine($"[A2] 跳过贴图 {Path.GetFileName(file.Path)}:PNG 解码失败");
+            }
+        }
+
+        if (textures.Count == 0)
+        {
+            // 没有任何外部贴图:生成 0x800 / 256x256 测试网格,验证 UV 方向与 16:9 接缝。
+            const int testWidth = 256;
+            const int testHeight = 256;
+            byte[] rgba = BattleBackdropPack.BuildTestTexture(testWidth, testHeight);
+            textures.Add(new FrameRenderer.HdTexture(0x800u, testWidth, testHeight, testWidth, testHeight, rgba));
+            try
+            {
+                Directory.CreateDirectory(BattleBackdropPack.Battle3DRoot);
+                string testPath = Path.Combine(BattleBackdropPack.Battle3DRoot, "tex_800_256x256.png");
+                WritePngRgba(testPath, testWidth, testHeight, rgba);
+                Console.Error.WriteLine($"[A2] 已生成测试网格贴图: {testPath}");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[A2] 测试贴图落盘失败(仅内存使用): {ex.Message}");
+            }
+        }
+
+        Console.Error.WriteLine($"[A2] 已绑定 {textures.Count} 张外部 3D 贴图");
+        return textures;
+    }
+
+    /// <summary>A2:读取布尔型环境变量,<c>1</c> 或 <c>true</c> 视为开启。</summary>
+    private static bool ReadEnvFlag(string name)
+    {
+        string? raw = Environment.GetEnvironmentVariable(name);
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        raw = raw.Trim();
+        return raw == "1" || string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 汇报每帧周期预算放大（<c>MM3_CPU_BUDGET_SCALE</c>）的生效值。
+    /// <para>
+    /// 解析只在 <c>NTRModern.SystemClock</c> 的静态初始化里做一次（进程内只读一次,任何启动顺序都无法绕过）,
+    /// 这里只是把生效值打出来,方便确认三处补偿同时在线:
+    /// <c>Video</c> 每行周期 ×scale、<c>FramePacer</c> 真实帧节拍按 scale 归一（真实帧率仍 59.83Hz）、
+    /// <c>Sound</c>/<c>Timers</c> 采样时钟与通道 tick、硬件定时器 tick 成本 ×scale（音高与节奏原速）。
+    /// 默认 <c>1.0</c> 时什么都不打印,行为与改动前逐位一致。
+    /// </para>
+    /// </summary>
+    private static void ReportCpuBudgetScale()
+    {
+        double scale = Video.CpuBudgetScale;
+        if (scale == 1.0)
+        {
+            return;
+        }
+
+        Console.Error.WriteLine(
+            $"[BUDGET] MM3_CPU_BUDGET_SCALE={scale:0.####}:每帧模拟周期 {Video.FrameCycleBudget}(原版 1120380);"
+            + $"真实帧率不变(pacer 已按 {scale:0.####}× 归一);"
+            + $"音频 {Sound.SampleRate}Hz 原速(采样时钟/通道 tick/硬件定时器 tick 均按 {scale:0.####}× 反向补偿)");
+    }
+
+    /// <summary>
+    /// A2:3D 内部渲染倍率。支持 1 / 2 / 3 / 4(旧配置里的 6×/8× 自动归一化为 4×),
+    /// 非法或未设置时回落到 1(原版基线)。
+    /// </summary>
+    private static int ReadIrScale()
+    {
+        string? raw = Environment.GetEnvironmentVariable("MM3_IR_SCALE");
+        if (int.TryParse(raw, out int scale))
+        {
+            return Math.Clamp(scale, 1, 4);
+        }
+
+        return 1;
+    }
+
+    /// <summary>
+    /// 将 settings.ini 中的画质 / 性能设置作为环境变量默认值注入。
+    /// 仅在对应环境变量尚未被外部显式设置时注入,因此 .bat 中的覆盖仍然优先。
+    /// </summary>
+    private static void InjectSettingsEnvDefaults()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_IR_SCALE")))
+        {
+            int irScale = _settings.RenderScale3D;
+            if (HostSettings.IsValidRenderScale3D(irScale))
+            {
+                Environment.SetEnvironmentVariable("MM3_IR_SCALE", irScale.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        // 性能联动:不再需要用户在菜单里配“60 帧性能模式”。只要外部没有显式覆盖,
+        // 一律按满速 2.0x 周期预算 + 解除几何引擎周期限制注入,任何渲染分辨率都默认满速 60 帧流畅大世界。
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_CPU_BUDGET_SCALE")))
+        {
+            Environment.SetEnvironmentVariable("MM3_CPU_BUDGET_SCALE", "2.0");
+        }
+
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_UNLOCK_GE_CYCLES")))
+        {
+            Environment.SetEnvironmentVariable("MM3_UNLOCK_GE_CYCLES", "1");
+        }
+
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MM3_HD_BATTLE_BG")))
+        {
+            Environment.SetEnvironmentVariable("MM3_HD_BATTLE_BG", _settings.HdBattleBg ? "1" : "0");
         }
     }
 
@@ -833,8 +2183,31 @@ internal static unsafe partial class Program
     private static ViewOptions GetViewOptions() =>
         new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit);
 
+    /// <summary>
+    /// 实验性 120FPS 模式的统一落地点:把「设置开关 / <c>MM3_INTERP</c> 环境变量」同步到
+    /// 3D 帧间插值与高刷新呈现模式上,并只在状态真正变化时打一行日志。
+    /// <para>
+    /// 启动初始化与 <see cref="ApplyWindowSettings"/> 都会调用它,因此设置界面里切换开关可以<b>即时热生效</b>
+    /// (交换链重建由渲染器内部下一次呈现安全完成)。
+    /// </para>
+    /// </summary>
+    private static void ApplyHighRefreshSettings()
+    {
+        bool enable120 = _settings.Fps120Experimental || ReadEnvFlag("MM3_INTERP");
+        FrameRenderer.InterpolationEnabled = enable120;
+        _renderer?.SetHighRefreshMode(enable120);
+        if (enable120 != s_lastHighRefreshEnabled)
+        {
+            s_lastHighRefreshEnabled = enable120;
+            GameLogger.Info("VIDEO", $"120FPS(实验性)={(enable120 ? "ON" : "OFF")} presentMode={_renderer?.ActivePresentMode ?? "-"}");
+        }
+    }
+
     private static void ApplyWindowSettings(bool forceResize = false)
     {
+        // 设置界面切换「实验性 120FPS」后即时热生效:窗口设置每次重新应用时同步一次高刷状态。
+        ApplyHighRefreshSettings();
+
         if (_sdlWindow == 0) return;
 
         if (_settings.Fullscreen != _isFullscreen)
@@ -1057,8 +2430,18 @@ internal static unsafe partial class Program
                     UiBridge.mm3_ui_get_settings(&native);
                     _settings.FromNative(in native);
                     _settings.Save(_settingsPath);
+                    // 新增配置项同步:UI 可能改了服务器地址 / UDP 端口 / 昵称 / 叠加层 / 金手指位掩码,
+                    // 这里把联机参数同步成设置值,下次建房 / 加入即生效。
+                    s_wanServerUrl = string.IsNullOrWhiteSpace(_settings.WanServerUrl)
+                        ? WanMultiplayer.DefaultServerUrl
+                        : _settings.WanServerUrl.Trim();
+                    _settings.WanUdpPort = Math.Clamp(_settings.WanUdpPort, 1, 65535);
+                    s_wanUdpPort = (ushort)_settings.WanUdpPort;
+                    ApplyEncounterRateOpt(_settings.EncounterRateOpt);
                     ApplyWindowSettings(forceResize: oldScale != _settings.Scale || oldLayout != _settings.Layout || oldMargin != _settings.MarginWidth);
                     _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
+                    // 需要重启才生效的项(渲染分辨率 / 高清材质包)不再弹 Toast:
+                    // 设置窗口关闭时由 UI 统一弹出“需要重启生效”确认框,用户确认后走 MM3_ACT_RESTART_APP。
                     break;
                 }
                 case Mm3Action.ToggleFullscreen:
@@ -1113,6 +2496,7 @@ internal static unsafe partial class Program
                         var err = Game.SelectROM(item.Path, GameId);
                         if (err == ROMValidationError.Good)
                         {
+                            _romReady = true;
                             _activeRomPath = item.Path;
                             _settings.CustomRomPath = item.Path;
                             _settings.Save(_settingsPath);
@@ -1132,8 +2516,220 @@ internal static unsafe partial class Program
                 case Mm3Action.ResetGame:
                     RestartProcess(autoStart: false);
                     break;
+                case Mm3Action.RestartApp:
+                {
+                    // 设置窗口关闭时用户点了「立即重启」:先落盘设置与电池存档,再拉起新实例并退出主循环。
+                    var native = new UiBridge.Mm3UiSettings();
+                    UiBridge.mm3_ui_get_settings(&native);
+                    _settings.FromNative(in native);
+                    _settings.Save(_settingsPath);
+                    if (_emulationStarted && Game.FlushSave())
+                    {
+                        Console.Error.WriteLine("[RESTART] 电池存档已刷新到 data/saves/mm3.sav");
+                    }
+
+                    string? exePath = Environment.ProcessPath;
+                    if (!string.IsNullOrEmpty(exePath))
+                    {
+                        try
+                        {
+                            var psi = new ProcessStartInfo(exePath)
+                            {
+                                WorkingDirectory = Environment.CurrentDirectory,
+                                UseShellExecute = false,
+                            };
+                            // 关键:本进程启动时 InjectSettingsEnvDefaults() 已把「旧」画质/性能值写进了自己的
+                            // 环境变量(MM3_IR_SCALE / MM3_HD_BATTLE_BG / MM3_CPU_BUDGET_SCALE / MM3_UNLOCK_GE_CYCLES),
+                            // 子进程默认会完整继承这些变量,导致它跳过刚保存的 settings.ini,新分辨率/材质包开关不生效。
+                            // 这里显式移除,确保新进程 100% 从 settings.ini 重新读取设置。
+                            psi.Environment.Remove("MM3_IR_SCALE");
+                            psi.Environment.Remove("MM3_HD_BATTLE_BG");
+                            psi.Environment.Remove("MM3_CPU_BUDGET_SCALE");
+                            psi.Environment.Remove("MM3_UNLOCK_GE_CYCLES");
+                            Process.Start(psi);
+                            Console.Error.WriteLine($"[RESTART] 已启动新实例: {exePath}");
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.Error.WriteLine($"[RESTART] 启动新实例失败: {ex.Message}");
+                        }
+                    }
+                    else
+                    {
+                        Console.Error.WriteLine("[RESTART] 无法获取当前进程路径,跳过重启");
+                    }
+
+                    _running = false; // 与 MM3_ACT_QUIT 完全一致:退出主循环
+                    break;
+                }
                 case Mm3Action.Quit:
                     _running = false;
+                    break;
+                case Mm3Action.WanHost:
+                {
+                    bool ok = WanMultiplayer.Start(
+                        string.IsNullOrWhiteSpace(_settings.WanServerUrl) ? WanMultiplayer.DefaultServerUrl : _settings.WanServerUrl.Trim(),
+                        (ushort)Math.Clamp(_settings.WanUdpPort, 1, 65535),
+                        true, null, s_wanForceRelay,
+                        out string? code, out string? err);
+                    if (ok)
+                    {
+                        string roomCode = string.IsNullOrEmpty(code) ? WanMultiplayer.RoomCode : code!;
+                        CopyToClipboard(roomCode);
+                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", $"房间已开启，房间码 {roomCode}（已复制）", 5000);
+                        NotifyWanCheatAutoDisabled();
+                    }
+                    else
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "WAN 联机", string.IsNullOrWhiteSpace(err) ? "建房失败。" : err!, 5000);
+                    }
+                    break;
+                }
+                case Mm3Action.WanJoin:
+                {
+                    string joinCode = ExtractRoomCode(item.Path);
+                    if (joinCode.Length != 6)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "WAN 联机", "房间码无效（需要 6 位字母/数字）。", 4000);
+                        break;
+                    }
+
+                    bool ok = WanMultiplayer.Start(
+                        string.IsNullOrWhiteSpace(_settings.WanServerUrl) ? WanMultiplayer.DefaultServerUrl : _settings.WanServerUrl.Trim(),
+                        (ushort)Math.Clamp(_settings.WanUdpPort, 1, 65535),
+                        false, joinCode, s_wanForceRelay,
+                        out _, out string? err);
+                    if (ok)
+                    {
+                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", $"已加入房间 {joinCode}", 5000);
+                        NotifyWanCheatAutoDisabled();
+                    }
+                    else
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "WAN 联机", string.IsNullOrWhiteSpace(err) ? "加入房间失败。" : err!, 5000);
+                    }
+                    break;
+                }
+                case Mm3Action.WanLeave:
+                    WanMultiplayer.Shutdown();
+                    UiBridge.mm3_ui_show_toast("info", "WAN 联机", "已断开联机", 3000);
+                    break;
+                case Mm3Action.WanCopyCode:
+                {
+                    string roomCode = WanMultiplayer.RoomCode;
+                    if (WanMultiplayer.IsActive && !string.IsNullOrEmpty(roomCode))
+                    {
+                        CopyToClipboard(roomCode);
+                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", $"已复制房间码: {roomCode}", 3000);
+                    }
+                    else
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "WAN 联机", "当前没有可复制的房间码。", 3000);
+                    }
+                    break;
+                }
+                case Mm3Action.WanSetServer:
+                    s_wanServerUrl = item.Arg switch
+                    {
+                        1 => "http://192.168.1.77:8787",
+                        2 => "http://127.0.0.1:8787",
+                        _ => WanMultiplayer.DefaultServerUrl,
+                    };
+                    // 旧快捷切换动作兼容:同步进设置并落盘,UI 设置面板下次打开显示的就是新地址。
+                    _settings.WanServerUrl = s_wanServerUrl;
+                    _settings.Save(_settingsPath);
+                    UiBridge.mm3_ui_show_toast("info", "WAN 服务器", s_wanServerUrl, 3000);
+                    break;
+                case Mm3Action.WanToggleRelay:
+                    s_wanForceRelay = !s_wanForceRelay;
+                    UiBridge.mm3_ui_show_toast("info", "WAN 中继", s_wanForceRelay ? "强制中继: 开启" : "强制中继: 关闭", 3000);
+                    break;
+                case Mm3Action.WanSendChat:
+                {
+                    // 聊天正文由 UI 通过 path 传入(UTF-8),昵称取宿主设置。
+                    string chatText = (item.Path ?? "").Trim();
+                    if (chatText.Length == 0)
+                    {
+                        break;
+                    }
+
+                    string nickname = string.IsNullOrWhiteSpace(_settings.WanNickname)
+                        ? WanMultiplayer.DefaultNickname
+                        : _settings.WanNickname.Trim();
+                    if (WanMultiplayer.SendChat(nickname, chatText, out string? chatError))
+                    {
+                        // 本地也回显一条,方便确认消息已经发出。
+                        UiBridge.mm3_ui_show_toast("chat", $"我 ({nickname})", chatText, 5500);
+                    }
+                    else
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "聊天", string.IsNullOrWhiteSpace(chatError) ? "发送失败。" : chatError!, 4000);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// UI 线程每帧把 dswan 网络线程排队的聊天消息派发到聊天小浮窗。
+    /// <para>RmlUi 不是线程安全的,因此这里(而不是 <see cref="WanMultiplayer"/> 的聊天回调)才调用 UI 接口。</para>
+    /// </summary>
+    private static void DrainWanChat()
+    {
+        if (_sdlWindow == 0)
+        {
+            return;
+        }
+
+        int count = WanMultiplayer.DrainChatMessages(s_chatMessages);
+        for (int i = 0; i < count; i++)
+        {
+            var (sender, text) = s_chatMessages[i];
+            UiBridge.mm3_ui_show_toast("chat", sender, text, 5500);
+        }
+    }
+
+    /// <summary>
+    /// UI 线程每帧消费 dswan 的双端断开事件(事件回调 / 心跳兜底入队,这里才碰 RmlUi)。
+    /// <list type="bullet">
+    /// <item><see cref="WanMultiplayer.EvHostLeft"/>:房主已关闭房间 —— 先自动 <see cref="WanMultiplayer.Shutdown"/>,
+    /// 再弹 warning Toast「房主已关闭房间，联机已断开」。</item>
+    /// <item><see cref="WanMultiplayer.EvGuestLeft"/>:客机已离开 —— 弹 info Toast「客机已离开房间」,
+    /// 联机状态面板读数来自每帧遥测(<c>GetTelemetry</c> 的 live peer 数),下一帧即反映对端数变化。</item>
+    /// <item><see cref="WanMultiplayer.EvGuestJoined"/>:客机已加入 —— 弹 info Toast「客机已加入房间」。</item>
+    /// </list>
+    /// </summary>
+    private static void DrainWanEvents()
+    {
+        while (WanMultiplayer.TryDequeueEvent(out int eventType, out _))
+        {
+            switch (eventType)
+            {
+                case WanMultiplayer.EvHostLeft:
+                    // 客机侧:房主已销毁房间,客机必须立刻退出联机会话,否则 FIFO 会一直往已死的链路里灌。
+                    WanMultiplayer.Shutdown();
+                    Console.Error.WriteLine("[WAN] 房主已关闭房间,客机自动断开联机。");
+                    if (_sdlWindow != 0)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "WAN 联机", "房主已关闭房间，联机已断开", 6000);
+                    }
+                    break;
+
+                case WanMultiplayer.EvGuestLeft:
+                    Console.Error.WriteLine("[WAN] 客机已离开房间。");
+                    if (_sdlWindow != 0)
+                    {
+                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", "客机已离开房间", 4000);
+                    }
+                    break;
+
+                case WanMultiplayer.EvGuestJoined:
+                    Console.Error.WriteLine("[WAN] 客机已加入房间。");
+                    if (_sdlWindow != 0)
+                    {
+                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", "客机已加入房间", 4000);
+                    }
                     break;
             }
         }
@@ -1159,6 +2755,19 @@ internal static unsafe partial class Program
                 else if (type == Sdl3Native.SDL_EVENT_WINDOW_FOCUS_GAINED)
                 {
                     _windowFocused = true;
+                }
+
+                // F9:一键性能录制开关。SDL_KeyboardEvent 布局:type@0, timestamp@8, windowID@16,
+                // which@20, scancode@24(int32), key@28, mod@32, raw@34, down@36, repeat@37。
+                // 只处理非 repeat 的 KEY_DOWN(长按不会反复切换),菜单打开时不抢键。
+                if (type == Sdl3Native.SDL_EVENT_KEY_DOWN && _emulationStarted && !UiBridge.mm3_ui_is_menu_open())
+                {
+                    int scancode = *(int*)(ev + 24);
+                    bool isRepeat = ev[37] != 0;
+                    if (!isRepeat && scancode == SdlScancodeF9)
+                    {
+                        PerfRecorder.Toggle();
+                    }
                 }
 
                 if (UiBridge.mm3_ui_handle_event(ev))
@@ -1239,6 +2848,7 @@ internal static unsafe partial class Program
         if (!_emulationStarted || menuOpen)
         {
             _fastForwarding = false;
+            _prevFfKey = false;
             Video.SetSpeedMultiplier(1.0f);
             Keypad.Pressed = Buttons.None;
             return;
@@ -1325,8 +2935,18 @@ internal static unsafe partial class Program
             }
         }
 
-        _fastForwarding = ffActive;
+        if (ffActive && !_prevFfKey)
+        {
+            _fastForwarding = !_fastForwarding;
+        }
+        _prevFfKey = ffActive;
         Video.SetSpeedMultiplier(_fastForwarding ? _settings.GetFastForwardMultiplier() : 1.0f);
+        if (s_autopressSequence is not null)
+        {
+            // 无人守测试:MM3_AUTOPRESS 脚本接管按键,不要被真实键盘的“全松开”覆盖。
+            return;
+        }
+
         Keypad.Pressed = state;
     }
 

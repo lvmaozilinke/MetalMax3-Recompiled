@@ -108,6 +108,15 @@ internal static partial class GeometryEngine
     private static int _mode;
     private static bool _isClipCurrent;
 
+    /// <summary>GX 命令流录制开关(方案 A 第 1 部分)。默认关闭；关闭时录制路径零开销。</summary>
+    public static volatile bool GxRecordingEnabled;
+
+    /// <summary>当前帧已录制的 GX 命令条目。</summary>
+    private static readonly List<GxEntry> _gxRecordEntries = new(8192);
+
+    /// <summary>当前帧第一条 GX 命令执行前的状态快照；未开始录制时为 null。</summary>
+    private static GxStartState? _gxRecordStartState;
+
     public static uint? PolygonAttributes { get; private set; }
 
     public static uint? TextureParameters { get; private set; }
@@ -119,6 +128,11 @@ internal static partial class GeometryEngine
     public static uint? Viewport { get; private set; }
 
     public static uint? SwapParameters { get; private set; }
+
+    /// <summary>
+    /// 最近一次完整 Swap 提交的 GX 命令流快照；录制关闭或该帧没有录制到命令时为 <c>null</c>。
+    /// </summary>
+    public static GxSceneSnapshot? RenderingGxScene { get; private set; }
 
     private static long Now => SystemClock.CyclesOf(Processor.ARM9);
 
@@ -188,6 +202,9 @@ internal static partial class GeometryEngine
         Array.Clear(Shininess);
         ResetLighting();
         (PolygonAttributes, TextureParameters, PaletteBase, OneDotDepth, Viewport, SwapParameters) = (null, null, null, OneDotDepthAtBoot, null, null);
+        _gxRecordEntries.Clear();
+        _gxRecordStartState = null;
+        RenderingGxScene = null;
         ResetPolygons();
     }
 
@@ -314,8 +331,17 @@ internal static partial class GeometryEngine
     {
         while (FIFO.Count == FIFOSize)
         {
-            SystemClock.CyclesOf(Processor.ARM9) = Math.Max(Now, _executingUntil);
-            Run(_executingUntil);
+            if (!GeometryDebug.UnlockGeometryCycles)
+            {
+                // 原版:把 ARM9 时钟推进到几何命令执行完毕,模拟真机上的几何引擎 Stall。
+                SystemClock.CyclesOf(Processor.ARM9) = Math.Max(Now, _executingUntil);
+                Run(_executingUntil);
+            }
+            else
+            {
+                // 解锁:绝不推进 ARM9 时钟,但仍必须把队列排空,否则这里会死循环。
+                Run(Math.Max(_executingUntil, Now));
+            }
         }
 
         if (FIFO.Count == 0 && PIPE.Count < PIPESize)
@@ -394,6 +420,7 @@ internal static partial class GeometryEngine
 
     private static long Execute(byte command, ReadOnlySpan<int> parameters, long at)
     {
+        RecordGxCommand(command, parameters);
         long cycles = Cycles[command] * SystemClock.BusCycle;
         if (command is >= MTX_POP and <= MTX_TRANS)
         {
@@ -463,8 +490,7 @@ internal static partial class GeometryEngine
                 break;
             case SWAP_BUFFERS:
                 cycles += SwapBuffers((uint)parameters[0], at);
-                break;
-            case VIEWPORT:
+                break;            case VIEWPORT:
                 Viewport = (uint)parameters[0];
                 break;
             case SHININESS:
@@ -486,7 +512,86 @@ internal static partial class GeometryEngine
                 throw new NotSupportedException($"The geometry engine ran command 0x{command:X2}, which isn't supported.");
         }
 
-        return cycles;
+        // A2:MM3_UNLOCK_GE_CYCLES=1 时几何命令几乎不耗周期(保留 1 个 ARM9 周期,保证
+        // _executingUntil 严格向前推进、不会产生零时长事件)。默认关闭 → 原版逐周期一致。
+        return GeometryDebug.UnlockGeometryCycles ? 1 : cycles;
+    }
+
+    /// <summary>
+    /// 按开关录制当前帧的 GX 命令流：帧首状态在第一条有效命令前捕获一次，之后逐条追加
+    /// 命令字节与参数(多参数命令展开为多条)。关闭开关时立刻清空残留，保证零开销。
+    /// </summary>
+    private static void RecordGxCommand(byte command, ReadOnlySpan<int> parameters)
+    {
+        if (!GxRecordingEnabled)
+        {
+            if (_gxRecordEntries.Count > 0)
+            {
+                _gxRecordEntries.Clear();
+                _gxRecordStartState = null;
+            }
+
+            return;
+        }
+
+        if (command == NOP)
+        {
+            return;
+        }
+
+        _gxRecordStartState ??= CaptureGxStartState();
+        if (parameters.Length == 0)
+        {
+            _gxRecordEntries.Add(new GxEntry(command, 0));
+            return;
+        }
+
+        for (int index = 0; index < parameters.Length; index++)
+        {
+            _gxRecordEntries.Add(new GxEntry(command, unchecked((uint)parameters[index])));
+        }
+    }
+
+    /// <summary>把当前全部几何引擎状态拷贝成一份帧首快照。</summary>
+    private static GxStartState CaptureGxStartState()
+    {
+        var state = new GxStartState();
+        Projection.CopyTo(state.Projection);
+        Position.CopyTo(state.Position);
+        Vector.CopyTo(state.Vector);
+        Texture.CopyTo(state.Texture);
+        ProjectionStack.CopyTo(state.ProjectionStack);
+        for (int level = 0; level < 32; level++)
+        {
+            PositionStack[level].CopyTo(state.PositionStack.AsSpan(level * 16, 16));
+            VectorStack[level].CopyTo(state.VectorStack.AsSpan(level * 16, 16));
+        }
+
+        state.PositionPointer = _positionPointer;
+        state.ProjectionPointer = _projectionPointer;
+        state.Mode = _mode;
+        // 与真实引擎一致的“矩阵是否被显式加载过”位:全零矩阵也可能是合法的已加载矩阵。
+        state.ProjectionKnown = Projection.IsKnown;
+        state.PositionKnown = Position.IsKnown;
+        state.VectorKnown = Vector.IsKnown;
+        state.TextureKnown = Texture.IsKnown;
+        state.ProjectionStackKnown = ProjectionStack.IsKnown;
+        for (int level = 0; level < 32; level++)
+        {
+            state.PositionStackKnown[level] = PositionStack[level].IsKnown;
+            state.VectorStackKnown[level] = VectorStack[level].IsKnown;
+        }
+
+        state.BattleBgWidenScale = GeometryDebug.BattleBgWidenScale;
+        state.PolygonAttributes = PolygonAttributes;
+        state.TextureParameters = TextureParameters;
+        state.PaletteBase = PaletteBase;
+        state.OneDotDepth = OneDotDepth;
+        state.Viewport = Viewport;
+        state.SwapParameters = SwapParameters;
+        Array.Copy(Shininess, state.Shininess, Shininess.Length);
+        CapturePolygonStartState(state);
+        return state;
     }
 
     private static void ForEachCurrent(Action<Matrix> action, bool includesVector)
@@ -663,6 +768,9 @@ internal static partial class GeometryEngine
             other.Values.CopyTo(Values, 0);
             IsKnown = other.IsKnown;
         }
+
+        /// <summary>把内部的 16 个定点元素拷贝到 <paramref name="destination"/>；未设置过的矩阵保持全 0。</summary>
+        public void CopyTo(Span<int> destination) => Values.AsSpan().CopyTo(destination);
 
         public void LoadIdentity() => Load([One, 0, 0, 0, 0, One, 0, 0, 0, 0, One, 0, 0, 0, 0, One]);
 

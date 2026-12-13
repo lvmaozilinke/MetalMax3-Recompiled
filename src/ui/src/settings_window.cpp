@@ -3,7 +3,7 @@
 #include "app.hpp"
 #include "bool_button.hpp"
 #include "button.hpp"
-#include "controls_window.hpp"
+#include "modal.hpp"
 #include "number_button.hpp"
 #include "pane.hpp"
 #include "slider.hpp"
@@ -11,14 +11,33 @@
 #include "ui_i18n.hpp"
 
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_timer.h>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <format>
+#include <functional>
+#include <iterator>
 
 namespace ui {
 namespace {
 
+// 「按键设置」/「调试」页签在设置窗口内的页签序号(0 起)。
+constexpr int kControlsTabIndex = 4;
+constexpr int kDebugTabIndex = 5;
+constexpr int kCheatsTabIndex = 7;
+
+// 抓键超时与手柄轴触发阈值(与独立 ControlsWindow 完全一致)。
+constexpr Uint64 kCaptureTimeoutMs = 8000;
+constexpr int kAxisCaptureThreshold = 22000;
+// 调试遥测文本的刷新间隔(毫秒)。
+constexpr Uint64 kTelemetryRefreshMs = 200;
+
 Mm3UiSettings& cfg() { return app().settings; }
+
+bool sRestartPromptOpen = false;
 
 void apply_live() {
     apply_scale();
@@ -29,10 +48,72 @@ void commit() {
     apply_live();
 }
 
+// 按键绑定提交:先把绑定回写到 settings,再通知宿主。
+void commit_bindings() {
+    app().sync_settings_from_bindings();
+    app().emit(MM3_ACT_SETTINGS_CHANGED);
+}
+
+SDL_Gamepad* first_gamepad() {
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    SDL_Gamepad* res = nullptr;
+    if (ids && count > 0) {
+        res = SDL_GetGamepadFromID(ids[0]);
+        if (!res) res = SDL_OpenGamepad(ids[0]);
+    }
+    SDL_free(ids);
+    return res;
+}
+
+SDL_GamepadType gamepad_type() {
+    SDL_Gamepad* pad = first_gamepad();
+    return pad ? SDL_GetGamepadType(pad) : SDL_GAMEPAD_TYPE_STANDARD;
+}
+
+Rml::String gamepad_name() {
+    SDL_Gamepad* pad = first_gamepad();
+    const char* n = pad ? SDL_GetGamepadName(pad) : nullptr;
+    return n ? Rml::String(n) : Rml::String(i18n::pick("未检测到手柄", "未偵測到手把", "No gamepad detected", "コントローラー未接続"));
+}
+
+Rml::String key_text(SDL_Scancode sc) {
+    std::string t = ::input::key_label(sc);
+    if (t == "Return") t = "Enter";
+    return t.empty() ? Rml::String(i18n::pick("未绑定", "未綁定", "Unbound", "未設定")) : Rml::String(t);
+}
+
+Rml::String pad_text(const ::input::PadInput& p) {
+    std::string t = ::input::pad_label(p, gamepad_type());
+    return t.empty() ? Rml::String(i18n::pick("未绑定", "未綁定", "Unbound", "未設定")) : Rml::String(t);
+}
+
+const char* control_action_name(::input::Action a) {
+    using A = ::input::Action;
+    switch (a) {
+    case A::Up: return i18n::pick("方向 上", "方向 上", "D-Pad Up", "十字キー 上");
+    case A::Down: return i18n::pick("方向 下", "方向 下", "D-Pad Down", "十字キー 下");
+    case A::Left: return i18n::pick("方向 左", "方向 左", "D-Pad Left", "十字キー 左");
+    case A::Right: return i18n::pick("方向 右", "方向 右", "D-Pad Right", "十字キー 右");
+    case A::A: return "A";
+    case A::B: return "B";
+    case A::X: return "X";
+    case A::Y: return "Y";
+    case A::L: return "L";
+    case A::R: return "R";
+    case A::Select: return "SELECT";
+    case A::Start: return "START";
+    case A::OpenMenu: return i18n::pick("打开菜单", "開啟選單", "Open Menu", "メニューを開く");
+    case A::Fullscreen: return i18n::pick("切换全屏", "切換全螢幕", "Fullscreen", "フルスクリーン");
+    case A::FastForward: return i18n::pick("快进 / 加速", "快進 / 加速", "Fast Forward", "早送り");
+    default: return "";
+    }
+}
+
 const char* layout_label(int layout) {
     switch (layout) {
     case 4: return i18n::pick("左右并排（横屏）", "左右並排（橫屏）", "Side-by-Side (Landscape)", "左右並び（横画面）");
-    case 5: return i18n::pick("画中画叠加 (角落小屏)", "畫中畫疊加 (角落小螢幕)", "Corner Overlay (PiP)", "ピクチャーインピクチャー");
+    case 5: return i18n::pick("画中画叠加 (角落叠加)", "畫中畫疊加 (角落疊加)", "Corner Overlay (PiP)", "ピクチャーインピクチャー");
     case 0: return i18n::pick("上下并排", "上下並排", "Stacked (Even)", "上下表示");
     case 1: return i18n::pick("仅上屏", "僅上螢幕", "Top Screen Only", "上画面のみ");
     case 2: return i18n::pick("仅下屏", "僅下螢幕", "Bottom Screen Only", "下画面のみ");
@@ -76,15 +157,6 @@ const char* aspect_label(int margin_width) {
     }
 }
 
-const char* field_cam_label(int mode) {
-    switch (mode) {
-    case 1: return i18n::pick("较远 (115%)", "較遠 (115%)", "Far (115%)", "遠め (115%)");
-    case 2: return i18n::pick("广角 (130%)", "廣角 (130%)", "Wide (130%)", "ワイド (130%)");
-    case 3: return i18n::pick("超广 (145%)", "超廣 (145%)", "Ultra-Wide (145%)", "超ワイド (145%)");
-    default: return i18n::pick("原版 (100%)", "原版 (100%)", "Original (100%)", "標準 (100%)");
-    }
-}
-
 const char* battle_zoom_label(int mode) {
     switch (mode) {
     case 1: return i18n::pick("轻度推近 (115%)", "輕度推近 (115%)", "Mild (115%)", "少し拡大 (115%)");
@@ -112,6 +184,16 @@ const char* ff_speed_label(int speed) {
     }
 }
 
+const char* render_scale_label(int scale) {
+    switch (scale) {
+    case 1: return i18n::pick("1× (256×192 原版)", "1× (256×192 原版)", "1× (256×192 Original)", "1× (256×192 オリジナル)");
+    case 2: return i18n::pick("2× (512×384)", "2× (512×384)", "2× (512×384)", "2× (512×384)");
+    case 3: return i18n::pick("3× (768×576)", "3× (768×576)", "3× (768×576)", "3× (768×576)");
+    case 4:
+    default: return i18n::pick("4× (1024×768 推荐)", "4× (1024×768 推薦)", "4× (1024×768 Recommended)", "4× (1024×768 推奨)");
+    }
+}
+
 void show_help(Pane& rightPane, const Rml::String& text) {
     rightPane.clear();
     rightPane.add_text(text);
@@ -133,10 +215,403 @@ void bool_row(Pane& left, Pane& right, Rml::String key, Ref getRef, Rml::String 
     row.listen(Rml::EventId::Mouseover, onFocus);
 }
 
+// 叠加层显示项:直接读写 overlay_flags 的单个 bit,改完立即生效。
+void overlay_flag_row(Pane& left, Pane& right, Rml::String key, int32_t bit, Rml::String help) {
+    auto& row = left.add_child<BoolButton>(BoolButton::Props{
+        .key = std::move(key),
+        .getValue = [bit] { return (cfg().overlay_flags & bit) != 0; },
+        .setValue = [bit](bool v) {
+            if (v) {
+                cfg().overlay_flags |= bit;
+            } else {
+                cfg().overlay_flags &= ~bit;
+            }
+            cfg().overlay_flags &= 0x0F;
+            commit();
+        },
+        .isModified = [] { return false; },
+    });
+    auto onFocus = [&right, help](Rml::Event&) { show_help(right, help); };
+    row.listen(Rml::EventId::Focus, onFocus);
+    row.listen(Rml::EventId::Mouseover, onFocus);
+}
+
+// ---- 金手指(共 42 项,bit0..bit41 开关 + bit42..bit49 多档倍率) ----
+// bit0..bit31 存放在 Mm3UiSettings::cheat_flags,bit32..bit49 存放在 cheat_flags_hi 的低 18 位:
+//   hi bit0..bit8  <=> 全局 bit32..bit40(既有布尔开关)
+//   hi bit9        <=> 全局 bit41(按住 B 键行走立刻遇敌)
+//   hi bit10..bit12<=> 全局 bit42..bit44(战斗结算经验倍率,0..7)
+//   hi bit13..bit15<=> 全局 bit45..bit47(战斗结算金钱倍率,0..5)
+//   hi bit16..bit17<=> 全局 bit48..bit49(移动速度倍率,0..3)
+constexpr uint32_t kCheatFlagHiMask = 0x3FFFFu;
+
+// 多档倍率位字段(全部复用既有 cheat_flags / cheat_flags_hi,不新增结构体字段)。
+constexpr int kCheatExpShift = 10;
+constexpr uint32_t kCheatExpMask = 0x7u;
+constexpr int kCheatMoneyShift = 13;
+constexpr uint32_t kCheatMoneyMask = 0x7u;
+constexpr int kCheatMoveShift = 16;
+constexpr uint32_t kCheatMoveMask = 0x3u;
+
+bool cheats_disabled() { return app().telemetry.wan_active != 0; }
+
+bool cheat_bit(int bit) {
+    if (bit < 32) {
+        return (cfg().cheat_flags & (uint32_t{1} << bit)) != 0;
+    }
+    return (cfg().cheat_flags_hi & (uint32_t{1} << (bit - 32))) != 0;
+}
+
+// 写单个 bit 后立即通知宿主;高 32 位始终保持只有 bit32..bit49 有效。
+void set_cheat_bit(int bit, bool on) {
+    if (bit < 32) {
+        const uint32_t mask = uint32_t{1} << bit;
+        cfg().cheat_flags = on ? (cfg().cheat_flags | mask) : (cfg().cheat_flags & ~mask);
+    } else {
+        const uint32_t mask = uint32_t{1} << (bit - 32);
+        cfg().cheat_flags_hi =
+            on ? (cfg().cheat_flags_hi | mask) : (cfg().cheat_flags_hi & ~mask);
+        cfg().cheat_flags_hi &= kCheatFlagHiMask;
+    }
+    app().emit(MM3_ACT_SETTINGS_CHANGED);
+}
+
+// 读取一个多档位字段(已带范围裁剪)。
+uint32_t cheat_field_get(int shift, uint32_t mask) {
+    return (cfg().cheat_flags_hi >> shift) & mask;
+}
+
+// 写入一个多档位字段:只替换该字段所在的位,其余位保持不变。
+void cheat_field_set(int shift, uint32_t mask, uint32_t value) {
+    const uint32_t bits = mask << shift;
+    cfg().cheat_flags_hi = (cfg().cheat_flags_hi & ~bits) | ((value & mask) << shift);
+    cfg().cheat_flags_hi &= kCheatFlagHiMask;
+}
+
+// 战斗结算经验倍率:0=关闭(1x), 1=2x, 2=4x, 3=8x, 4=16x, 5=32x, 6=64x, 7=128x。
+int cheat_exp_rate() {
+    const uint32_t v = cheat_field_get(kCheatExpShift, kCheatExpMask);
+    return v > 7 ? 0 : int(v);
+}
+
+void set_cheat_exp_rate(int v) {
+    if (v < 0) v = 0;
+    if (v > 7) v = 7;
+    cheat_field_set(kCheatExpShift, kCheatExpMask, uint32_t(v));
+}
+
+// 战斗结算金钱倍率:0=关闭(1x), 1=2x, 2=3x, 3=5x, 4=10x, 5=100x。
+// 兼容读取旧的 cheat_flags bit8「战斗金钱获得 100 倍」开关。
+int cheat_money_rate() {
+    const uint32_t v = cheat_field_get(kCheatMoneyShift, kCheatMoneyMask);
+    if (v == 0 && (cfg().cheat_flags & (uint32_t{1} << 8)) != 0) {
+        return 5;  // 旧开关 => 100x
+    }
+    return v > 5 ? 0 : int(v);
+}
+
+void set_cheat_money_rate(int v) {
+    if (v < 0) v = 0;
+    if (v > 5) v = 5;
+    cheat_field_set(kCheatMoneyShift, kCheatMoneyMask, uint32_t(v));
+    cfg().cheat_flags &= ~(uint32_t{1} << 8);  // 迁移到多档位后清掉旧 100 倍开关
+}
+
+// 移动速度倍率:0=关闭(1x), 1=1.5x, 2=2x, 3=2.5x。
+// 兼容读取旧的 cheat_flags bit10「移动速度 2 倍」开关。
+int cheat_move_rate() {
+    const uint32_t v = cheat_field_get(kCheatMoveShift, kCheatMoveMask);
+    if (v == 0 && (cfg().cheat_flags & (uint32_t{1} << 10)) != 0) {
+        return 2;  // 旧开关 => 2x
+    }
+    return v > 3 ? 0 : int(v);
+}
+
+void set_cheat_move_rate(int v) {
+    if (v < 0) v = 0;
+    if (v > 3) v = 3;
+    cheat_field_set(kCheatMoveShift, kCheatMoveMask, uint32_t(v));
+    cfg().cheat_flags &= ~(uint32_t{1} << 10);  // 迁移到多档位后清掉旧 2 倍开关
+}
+
+// 金手指条目:label 为左侧开关标题,help 为右侧详细中文说明(含快捷键提示)。
+struct CheatEntry {
+    int bit;
+    const char* label;
+    const char* help;
+};
+
+// 分类 1:战斗辅助(bit 0..9;bit8 已迁移为「战斗结算金钱倍率」多档位,不再作为布尔开关)。
+const CheatEntry kCheatCombat[] = {
+    {0, "战斗中 HP/SP 不减", "战斗中我方全员 HP 与 SP 都不会减少，可放心连续使用高消耗特技。"},
+    {1, "战斗中全员无异常状态", "战斗中我方全员免疫中毒、麻痹、睡眠等一切异常状态。"},
+    {2, "常会心一击", "我方物理攻击恒定触发会心一击，伤害按会心倍率结算。"},
+    {3, "特技无限 / 战车弹药不减", "特技消耗不再扣减，战车炮弹与弹药数量保持满值。"},
+    {4, "无限制使用特殊炮弹（发射选第1武器）",
+     "特殊炮弹不受携带数量限制；发射时请在武器栏选择第 1 个武器槽。"},
+    {5, "乘坐战车也可用人的武器", "乘车状态下仍可选择并使用角色的人类武器进行攻击。"},
+    {6, "敌人 HP 为 1", "所有敌人进入战斗时 HP 按 1 结算，一击即可击破。"},
+    {7, "敌人道具必掉（战车装备必3星）", "敌人必定掉落携带道具，且战车装备掉落必为 3 星品质。"},
+    {9, "闪光敌人必出", "野外随机遇敌时必定出现闪光（稀有）敌人。"},
+};
+
+// 分类 2:探索与遇敌(bit 11..18、41;bit10 已迁移为「移动速度倍率」多档位)。
+const CheatEntry kCheatExplore[] = {
+    {11, "无视障碍物（按住 R 键穿墙）", "按住 R 键移动即可穿过墙壁、岩石等地形障碍。"},
+    {12, "迷彩盾 / 驱敌常开", "迷彩盾效果常驻，无需使用驱敌道具即可持续生效。"},
+    {13, "完全不遇敌", "野外移动完全不触发随机遇敌。"},
+    {14, "必定遇敌", "野外每一步都会触发随机遇敌。"},
+    {15, "低遇敌（判定间隔 64 步）", "遇敌判定间隔放宽到 64 步，长途移动几乎不会被打断。"},
+    {16, "转送装置至除错地图（按住 R+B）", "同时按住 R 与 B 触发转送装置，直接进入除错（Debug）地图。"},
+    {17, "再挑战通缉犯", "已击败的通缉犯可以重复再战，方便刷取掉落与赏金。"},
+    {18, "通缉 BOSS 全开 / 逃走中（可能影响剧情）",
+     "通缉 BOSS 全部解锁并标记为逃走中；可能影响剧情推进，请谨慎开启。"},
+    {41, "按住 B 键行走立刻遇敌",
+     "开启后平时行走不遇敌，按住 B 键移动即可立刻触发遇敌，适合定向刷怪。"},
+};
+
+// 分类 3:战车与改造(bit 19..26)。
+const CheatEntry kCheatTank[] = {
+    {19, "战车装甲以外重量为 0", "战车除装甲外所有部件重量归零，机动性与载重大幅提升。"},
+    {20, "全战车可载 18 个道具", "所有战车的道具携带上限提升到 18 个。"},
+    {21, "全战车双重引擎", "所有战车自动支持双重引擎，可同时安装两台引擎。"},
+    {22, "战车超重也可改造", "战车超出载重上限时仍可进入改造界面。"},
+    {23, "守备力 / 特殊弹仓 0~127 自由改", "改造时守备力与特殊弹仓容量可在 0~127 之间任意设定。"},
+    {24, "解除人 / 车全装备限制", "解除角色与战车的全部装备（武器 / 防具 / 饰品）限制。"},
+    {25, "制造无需素材 / 改造无需稀有金属", "制造战车部件不再消耗素材，改造不再消耗稀有金属。"},
+    {26, "改造可改到最大（满级后循环重来）", "改造等级可直接拉到上限，满级后继续改造会循环重新计算。"},
+};
+
+// 分类 4:商店、道具与角色(bit 27..40)。
+const CheatEntry kCheatShop[] = {
+    {27, "金钱与印章最大", "金钱与印章数量直接拉满到上限。"},
+    {28, "道具使用后不减", "消耗类道具使用后数量不会减少。"},
+    {29, "仓库道具全 3 星", "仓库中的所有道具品质变为 3 星。"},
+    {30, "店内购入车用品必 3 星", "在商店购买战车用品时必定获得 3 星品质。"},
+    {31, "贩卖机必中奖", "自动贩卖机抽奖必定中奖。"},
+    {32, "可购入非卖车用品", "商店中可以买到原本属于非卖的车辆用品。"},
+    {33, "店内商品无款式限制", "商店不再限制可选款式，任意款式都可以购买。"},
+    {34, "商店卖全物品（START+↑人/←车/→弹）",
+     "商店出售全部物品；进入商店后按住 START，再按 ↑（人物）/ ←（战车）/ →（炮弹）切换分类。"},
+    {35, "特斯拉铁桶 120%", "特斯拉铁桶效果提升到 120%。"},
+    {36, "全员经验值 99999999", "我方全员经验值直接设为 99999999。"},
+    {37, "全员能力 9999", "我方全员各项能力值设为 9999。"},
+    {38, "背包全物品 x95", "背包内全部物品数量变为 95。"},
+    {39, "背包全装备 x95", "背包内全部装备数量变为 95。"},
+    {40, "背包全道具 x95（含特殊/任务道具）",
+     "背包内全部道具（含特殊道具与任务道具）数量变为 95。"},
+};
+
+// 金手指单项:左侧 BoolButton(标题即中文金手指名),右栏显示该项详细说明。
+void cheat_row(Pane& left, Pane& right, const CheatEntry& entry) {
+    const int bit = entry.bit;
+    const Rml::String help = Rml::String(entry.label) + " — " + entry.help;
+    auto& row = left.add_child<BoolButton>(BoolButton::Props{
+        .key = entry.label,
+        .getValue = [bit] { return cheat_bit(bit); },
+        .setValue = [bit](bool v) { set_cheat_bit(bit, v); },
+        .isDisabled = [] { return cheats_disabled(); },
+        .isModified = [] { return false; },
+    });
+    auto onFocus = [&right, help](Rml::Event&) { show_help(right, help); };
+    row.listen(Rml::EventId::Focus, onFocus);
+    row.listen(Rml::EventId::Mouseover, onFocus);
+}
+
+// 按分类批量添加:先加分类标题,再按表内顺序(严格 bit 升序)添加布尔开关。
+template <std::size_t N>
+void add_cheat_section(
+    Pane& left, Pane& right, const Rml::String& title, const CheatEntry (&entries)[N]) {
+    left.add_section(title);
+    for (const auto& entry : entries) {
+        cheat_row(left, right, entry);
+    }
+}
+
+// 多档倍率的档位文字(顺序即写入 cheat_flags_hi 位字段的数值 0..N-1)。
+const char* const kCheatExpRateLabels[] = {
+    "关闭 (1×)", "2×", "4×", "8×", "16×", "32×", "64×", "128×"};
+const char* const kCheatMoneyRateLabels[] = {"关闭 (1×)", "2×", "3×", "5×", "10×", "100×"};
+const char* const kCheatMoveRateLabels[] = {"关闭 (1×)", "1.5×", "2×", "2.5×"};
+
+// 金手指多档位控件:左侧一行为「标题 + 当前档位」,右侧列出全部档位按钮与说明。
+// 与 render_scale_3d 的写法一致,并额外加上联机禁用保护。
+void cheat_select_row(Pane& left, Pane& right, const Rml::String& title,
+                      const char* const* labels, std::size_t count,
+                      std::function<int()> getValue, std::function<void(int)> setValue,
+                      const Rml::String& help) {
+    auto& btn = left.add_select_button({
+        .key = title,
+        .getValue = [getValue, labels, count] {
+            const int idx = getValue();
+            return Rml::String((idx >= 0 && std::size_t(idx) < count) ? labels[idx] : labels[0]);
+        },
+        .isDisabled = [] { return cheats_disabled(); },
+        .isModified = [] { return false; },
+    });
+    left.register_control(
+        btn, right, [help, labels, count, getValue, setValue](Pane& pane) {
+            for (std::size_t i = 0; i < count; ++i) {
+                const int idx = int(i);
+                auto& opt = pane.add_button({
+                    .text = Rml::String(labels[i]),
+                    .isSelected = [getValue, idx] { return getValue() == idx; },
+                    .isDisabled = [] { return cheats_disabled(); },
+                });
+                opt.on_pressed([setValue, idx] {
+                    if (cheats_disabled()) {
+                        return;  // 联机模式下不响应
+                    }
+                    play_sound(kSoundClick);
+                    setValue(idx);
+                    commit();
+                });
+            }
+            pane.add_text(help);
+        });
+}
+
+// 「金手指」右栏说明:联机中额外显示「已自动禁用」的提示。
+Rml::String cheats_help_text() {
+    if (cheats_disabled()) {
+        return i18n::pick(
+            "当前处于联机模式，金手指已自动禁用。断开联机后即可重新开关。",
+            "目前處於連線模式，金手指已自動停用。斷開連線後即可重新開關。",
+            "You are online, so every cheat is disabled automatically. Disconnect to edit them again.",
+            "オンライン中のため全てのチートが自動的に無効です。切断すると再び操作できます。");
+    }
+    return i18n::pick(
+        "单人金手指:共 42 项功能（含经验 / 金钱 / 移速多档倍率），按「战斗辅助 / 探索与遇敌 / 战车与改造 / "
+        "商店、道具与角色」四类分组。"
+        "每项切换后立即写入 cheat_flags（低 32 位）与 cheat_flags_hi（bit32..bit49）并通知宿主生效。"
+        "联机模式会自动禁用这里的所有开关。",
+        "單人金手指:共 42 項功能（含經驗 / 金錢 / 移速多檔倍率），依「戰鬥輔助 / 探索與遇敵 / 戰車與改造 / "
+        "商店、道具與角色」四類分組。"
+        "每項切換後立即寫入 cheat_flags（低 32 位）與 cheat_flags_hi（bit32..bit49）並通知宿主生效。"
+        "連線模式會自動停用這裡的所有開關。",
+        "Single-player cheats: 42 features (including multi-step EXP / money / movement-speed multipliers), "
+        "grouped into Combat, Exploration & Encounters, Tanks & Upgrades, and Shops/Items/Party. "
+        "Each change is written to cheat_flags (bits 0-31) and cheat_flags_hi (bits 32-49) and applied immediately. "
+        "Everything here is disabled while online.",
+        "シングルのチートです。全42項目（経験値 / 所持金 / 移動速度の多段倍率を含む）を"
+        "「戦闘補助 / 探索・エンカウント / 戦車・改造 / ショップ・アイテム・仲間」の4分類で表示します。"
+        "切り替えると即座に cheat_flags（下位32ビット）と cheat_flags_hi（bit32〜49）へ"
+        "書き込まれます。オンライン中はすべて無効になります。");
+}
+
 }  // namespace
 
 SettingsWindow::SettingsWindow() {
+    snapshot_restart_settings();
     build_tabs();
+}
+
+void SettingsWindow::snapshot_restart_settings() {
+    mInitialRenderScale3D = cfg().render_scale_3d;
+    mInitialHdBattleBg = cfg().hd_battle_bg;
+}
+
+void SettingsWindow::show() {
+    Window::show();
+    // 每次打开设置窗口都重新记录「需重启」项初值,关闭时据此判断是否需要询问重启。
+    snapshot_restart_settings();
+}
+
+void SettingsWindow::hide(bool close) {
+    // 关闭设置窗口时自动取消抓键,避免事件捕获状态泄漏到游戏输入。
+    cancel_capture();
+    mControlsPane = nullptr;
+    mDebugText = nullptr;
+
+    const bool needsRestart = close &&
+        (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg);
+    if (needsRestart) {
+        // 先更新初值,避免同一批改动重复弹窗。
+        snapshot_restart_settings();
+    }
+
+    Window::hide(close);
+
+    if (needsRestart) {
+        show_restart_prompt();
+    }
+}
+
+void SettingsWindow::update() {
+    const int activeTab = mTabBar ? mTabBar->active_tab_index() : -1;
+
+    if (mCapture) {
+        const bool onControlsTab = activeTab == kControlsTabIndex;
+        // 离开「按键设置」页签、或抓键超时,立即取消抓键并把该行显示恢复原状。
+        if (!onControlsTab || SDL_GetTicks() >= mCapture->deadlineMs) {
+            cancel_capture();
+            if (onControlsTab) {
+                refresh_controls_pane();
+            }
+        }
+    }
+
+    // 页签切走后对应的 DOM 已被 clear_content() 释放,指针必须立刻失效,防止悬垂访问。
+    if (activeTab != kControlsTabIndex) {
+        mControlsPane = nullptr;
+    }
+    if (activeTab != kDebugTabIndex) {
+        mDebugText = nullptr;
+    }
+    if (activeTab == kCheatsTabIndex && app().telemetry.wan_active != mCheatWanState) {
+        // 联机/单人状态在页签打开期间发生变化:重建该页签,刷新禁用状态与右侧
+        // 「当前处于联机模式，金手指已自动禁用」提示。
+        mCheatWanState = app().telemetry.wan_active;
+        refresh_active_tab();
+    }
+
+    // 「调试」页签:定时刷新实时遥测文本(FPS / 帧耗时 / PC / DISPCNT / 多边形 / VRAM ...)。
+    if (mDebugText != nullptr && SDL_GetTicks() - mLastTelemetryRefreshMs >= kTelemetryRefreshMs) {
+        mLastTelemetryRefreshMs = SDL_GetTicks();
+        refresh_debug_telemetry();
+    }
+
+    Window::update();
+}
+
+void SettingsWindow::show_restart_prompt() {
+    if (sRestartPromptOpen) {
+        return;
+    }
+    sRestartPromptOpen = true;
+
+    const auto dismiss = [](Modal& modal) {
+        sRestartPromptOpen = false;
+        modal.pop();
+    };
+
+    push_document(std::make_unique<Modal>(Modal::Props{
+        .title = i18n::pick("需要重启生效", "需要重啟生效", "Restart Required", "再起動が必要です"),
+        .bodyText = i18n::pick(
+            "渲染分辨率或材质包设置已更改，\n是否立即重启游戏以应用新设置？",
+            "渲染解析度或材質包設定已變更，\n是否立即重啟遊戲以套用新設定？",
+            "The render resolution or texture pack\nsetting changed. Restart the game now\nto apply it?",
+            "描画解像度またはテクスチャパックの\n設定が変更されました。\n今すぐ再起動しますか？"),
+        .actions = {
+            ModalAction{
+                .label = i18n::pick("稍后重启", "稍後重啟", "Later", "後で再起動"),
+                .onPressed = [dismiss](Modal& modal) {
+                    play_sound(kSoundWindowClose);
+                    dismiss(modal);
+                },
+            },
+            ModalAction{
+                .label = i18n::pick("立即重启", "立即重啟", "Restart Now", "今すぐ再起動"),
+                .onPressed = [dismiss](Modal& modal) {
+                    play_sound(kSoundClick);
+                    dismiss(modal);
+                    app().emit(MM3_ACT_RESTART_APP);
+                },
+            },
+        },
+        .onDismiss = dismiss,
+        .icon = "question-mark",
+    }));
 }
 
 void SettingsWindow::rebuild_for_language() {
@@ -152,13 +627,26 @@ void SettingsWindow::rebuild_for_language() {
 }
 
 void SettingsWindow::build_tabs() {
-    add_tab(i18n::pick("画面", "畫面", "Video", "ビデオ"), [this](Rml::Element* c) { build_video_tab(c); });
-    add_tab(i18n::pick("音频", "音訊", "Audio", "オーディオ"), [this](Rml::Element* c) { build_audio_tab(c); });
-    add_tab(i18n::pick("通用 / 语言", "通用 / 語言", "General / Language", "一般・言語"),
+    add_tab(i18n::pick("显示布局", "顯示佈局", "Display Layout", "画面レイアウト"),
+            [this](Rml::Element* c) { build_display_tab(c); });
+    add_tab(i18n::pick("画质性能", "畫質效能", "Quality / Performance", "画質・性能"),
+            [this](Rml::Element* c) { build_quality_tab(c); });
+    add_tab(i18n::pick("实验性功能", "實驗性功能", "Experimental", "実験的機能"),
+            [this](Rml::Element* c) { build_experimental_tab(c); });
+    add_tab(i18n::pick("音频", "音訊", "Audio", "オーディオ"),
+            [this](Rml::Element* c) { build_audio_tab(c); });
+    add_tab(i18n::pick("按键设置", "按鍵設定", "Controls", "操作設定"),
+            [this](Rml::Element* c) { build_controls_tab(c); });
+    add_tab(i18n::pick("调试", "除錯", "Debug", "デバッグ"),
+            [this](Rml::Element* c) { build_debug_tab(c); });
+    add_tab(i18n::pick("通用 · 语言", "通用 · 語言", "General · Language", "一般・言語"),
             [this](Rml::Element* c) { build_general_tab(c); });
+    // 「金手指」固定追加在最后,不打乱前面页签的序号(调试/按键 页签按下标判定)。
+    add_tab(i18n::pick("金手指", "金手指", "Cheats", "チート"),
+            [this](Rml::Element* c) { build_cheats_tab(c); });
 }
 
-void SettingsWindow::build_video_tab(Rml::Element* content) {
+void SettingsWindow::build_display_tab(Rml::Element* content) {
     auto& left = add_child<Pane>(content, Pane::Type::Controlled);
     auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
 
@@ -193,13 +681,13 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     // PiP Corner (Corner Overlay)
     {
         auto help = Rml::String(i18n::pick(
-            "当屏幕布局为“画中画叠加”时，设置下屏（或主副切换后的小屏）叠放在主屏幕的哪个角落（参考 Egg of Time 方案）。",
-            "當螢幕佈局為「畫中畫疊加」時，設定小螢幕疊放在主螢幕的哪個角落。",
-            "Corner where the secondary screen is overlaid in Corner Overlay (PiP) mode.",
-            "ピクチャーインピクチャー時の小画面の配置位置を設定します。"));
+            "当屏幕布局为“画中画叠加”时，设置下屏（或主副切换后的另一块屏幕）叠放在主屏幕的哪个角落（参考 Egg of Time 方案）。",
+            "當螢幕佈局為「畫中畫疊加」時，設定下屏（或主副切換後的另一塊螢幕）疊放在主螢幕的哪個角落。",
+            "Corner where the bottom screen is overlaid in Corner Overlay (PiP) mode.",
+            "ピクチャーインピクチャー時の下画面の配置位置を設定します。"));
 
         auto& btn = left.add_select_button({
-            .key = i18n::pick("小屏叠加位置", "小螢幕疊加位置", "PiP Corner", "小画面位置"),
+            .key = i18n::pick("下屏叠加位置", "下屏疊加位置", "PiP Corner", "下画面位置"),
             .getValue = [] { return Rml::String(pip_corner_label(cfg().pip_corner)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
@@ -221,13 +709,13 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     // PiP Size (Corner Overlay)
     {
         auto help = Rml::String(i18n::pick(
-            "调整画中画叠加小屏的尺寸比例（12% ~ 72%）；开启外置黑边时，超出黑边宽度的较大档位会自然延伸覆盖到主屏边缘。点击小屏区域仍可直接触发下屏触摸。",
-            "調整畫中畫疊加小螢幕的尺寸比例（12% ~ 72%）；開啟外置黑邊時，超出黑邊寬度的較大檔位會自然延伸覆蓋到主螢幕邊緣。",
-            "Size ratio of the overlaid screen in Corner Overlay mode (12%–72%). Larger sizes extend from the sidebar onto the main screen edge. Clicking inside it still maps to DS touch.",
-            "小画面のサイズ倍率（12%〜72%）を設定します。大きいサイズは黒帯からメイン画面端へ重なります。"));
+            "调整画中画叠加下屏的尺寸比例（12% ~ 72%）；开启外置黑边时，超出黑边宽度的较大档位会自然延伸覆盖到主屏边缘。点击下屏区域仍可直接触发下屏触摸。",
+            "調整畫中畫疊加下屏的尺寸比例（12% ~ 72%）；開啟外置黑邊時，超出黑邊寬度的較大檔位會自然延伸覆蓋到主螢幕邊緣。",
+            "Size ratio of the overlaid bottom screen in Corner Overlay mode (12%–72%). Larger sizes extend from the sidebar onto the main screen edge. Clicking inside it still maps to DS touch.",
+            "下画面のサイズ倍率（12%〜72%）を設定します。大きいサイズは黒帯からメイン画面端へ重なります。"));
 
         auto& btn = left.add_select_button({
-            .key = i18n::pick("小屏叠加大小", "小螢幕疊加大小", "PiP Size", "小画面サイズ"),
+            .key = i18n::pick("下屏叠加大小", "下屏疊加大小", "PiP Size", "下画面サイズ"),
             .getValue = [] { return Rml::String(pip_size_label(cfg().pip_size)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
@@ -247,17 +735,17 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     }
 
     bool_row(left, right,
-        i18n::pick("小屏优先外置黑边", "小螢幕優先外置黑邊", "Place PiP in Sidebars", "小画面を黒帯へ外出し"),
+        i18n::pick("下屏优先外置黑边", "下屏優先外置黑邊", "Place PiP in Sidebars", "下画面を黒帯へ外出し"),
         [](auto& s) -> int32_t& { return s.pip_prefer_outside; },
-        i18n::pick("全屏或宽屏存在左右黑边且空间足够时，自动将画中画小屏放到外侧黑边中，避免遮挡上屏；空间不足时自动回退到角落叠加。",
-                   "全螢幕或寬螢幕存在左右黑邊且空間足夠時，自動將畫中畫小螢幕放到外側黑邊中，避免遮擋上螢幕。",
-                   "In Corner Overlay (PiP) mode, place the secondary screen in the outer black sidebars when wide enough instead of covering the main screen.",
-                   "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ小画面を自動配置し、メイン画面の重なりを防ぎます。"));
+        i18n::pick("全屏或宽屏存在左右黑边且空间足够时，自动将画中画下屏放到外侧黑边中，避免遮挡上屏；空间不足时自动回退到角落叠加。",
+                   "全螢幕或寬螢幕存在左右黑邊且空間足夠時，自動將畫中畫下屏放到外側黑邊中，避免遮擋上螢幕。",
+                   "In Corner Overlay (PiP) mode, place the bottom screen in the outer black sidebars when wide enough instead of covering the main screen.",
+                   "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ下画面を自動配置し、メイン画面の重なりを防ぎます。"));
 
     bool_row(left, right,
         i18n::pick("交换双屏位置 (F3)", "交換雙螢幕位置 (F3)", "Swap Screens (F3)", "上下画面入替 (F3)"),
         [](auto& s) -> int32_t& { return s.swap_screens; },
-        i18n::pick("对调主屏幕与副屏幕的位置（左右并排为左右对调，画中画为大小屏互换）。",
+        i18n::pick("对调主屏幕与副屏幕的位置（左右并排为左右对调，画中画为两块屏幕互换）。",
                    "對調主螢幕與副螢幕的位置。",
                    "Swap top and bottom screens across Horizontal, Stacked, Single, and PiP modes (shortcut F3).",
                    "上画面と下画面の表示位置を入れ替えます (F3)。"));
@@ -288,30 +776,6 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
             }
             pane.add_text(help);
         });
-    }
-
-    // Window Scale
-    {
-        auto help = Rml::String(i18n::pick(
-            "设置窗口缩放倍数 (1x - 6x)。全屏模式下会自动铺满适配。",
-            "設定視窗縮放倍數 (1x - 6x)。全螢幕模式下會自動填滿適配。",
-            "Sets the window integer scale multiplier (1x - 6x).",
-            "ウィンドウの表示倍率を設定します (1x - 6x)。"));
-        auto& btn = left.add_child<NumberButton>(NumberButton::Props{
-            .key = i18n::pick("窗口缩放", "視窗縮放", "Window Scale", "ウィンドウ倍率"),
-            .getValue = [] { return cfg().window_scale; },
-            .setValue = [](int v) {
-                cfg().window_scale = std::clamp(v, 1, 6);
-                commit();
-            },
-            .min = 1,
-            .max = 6,
-            .step = 1,
-            .suffix = "x",
-        });
-        auto onFocus = [&right, help](Rml::Event&) { show_help(right, help); };
-        btn.listen(Rml::EventId::Focus, onFocus);
-        btn.listen(Rml::EventId::Mouseover, onFocus);
     }
 
     bool_row(left, right,
@@ -373,15 +837,94 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
         btn.listen(Rml::EventId::Mouseover, onFocus);
     }
 
+    show_help(right, i18n::pick("调整显示布局、全屏与宽屏边距设置。",
+                                "調整顯示佈局、全螢幕與寬螢幕邊距設定。",
+                                "Configure DS screen layout, fullscreen, and margins.",
+                                "画面レイアウト・フルスクリーン・ワイド余白を設定します。"));
+}
+
+void SettingsWindow::build_quality_tab(Rml::Element* content) {
+    auto& left = add_child<Pane>(content, Pane::Type::Controlled);
+    auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
+
+    // 3D internal render scale
+    {
+        auto help = Rml::String(i18n::pick(
+            "【需重启游戏生效】渲染分辨率：1× 原版 256×192、2× 512×384、3× 768×576、4× 1024×768（推荐）。"
+            "提高倍率可让 3D 画面更清晰，但 GPU 开销同步上升。",
+            "【需重啟遊戲生效】渲染解析度：1× 原版 256×192、2× 512×384、3× 768×576、4× 1024×768（推薦）。"
+            "提高倍率可讓 3D 畫面更清晰，但 GPU 開銷同步上升。",
+            "[Requires game restart] Render resolution: 1× original 256×192, 2× 512×384, 3× 768×576, 4× 1024×768 (recommended). "
+            "Higher values sharpen the 3D image but raise GPU cost.",
+            "【ゲーム再起動で反映】描画解像度：1× オリジナル 256×192、2× 512×384、3× 768×576、4× 1024×768（推奨）。"));
+
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("渲染分辨率", "渲染解析度", "Render Resolution", "描画解像度"),
+            .getValue = [] { return Rml::String(render_scale_label(cfg().render_scale_3d)); },
+        });
+        left.register_control(btn, right, [help](Pane& pane) {
+            for (int sc : {1, 2, 3, 4}) {
+                auto& opt = pane.add_button({
+                    .text = render_scale_label(sc),
+                    .isSelected = [sc] { return cfg().render_scale_3d == sc; },
+                });
+                opt.on_pressed([sc] {
+                    play_sound(kSoundClick);
+                    cfg().render_scale_3d = sc;
+                    commit();
+                });
+            }
+            pane.add_text(help);
+        });
+    }
+
+    // HD battle backdrop package
+    bool_row(left, right,
+        i18n::pick("战斗场景高清材质包", "戰鬥場景高畫質材質包",
+                   "HD Battle Texture Pack", "戦闘シーン HD テクスチャパック"),
+        [](auto& s) -> int32_t& { return s.hd_battle_bg; },
+        i18n::pick("【需重启游戏生效】开启后战斗中加载外部高清 3D 背景材质包，并横向拓宽战斗 3D 背景，减少左右黑边。"
+                   "需要把材质包放在 data/hd_battle 目录；关闭时完全保持原版战斗画面。",
+                   "【需重啟遊戲生效】開啟後戰鬥中載入外部高畫質 3D 背景材質包，並橫向拓寬戰鬥 3D 背景，減少左右黑邊。"
+                   "需將材質包放在 data/hd_battle 目錄；關閉時完全保持原版戰鬥畫面。",
+                   "[Requires game restart] Loads the external HD 3D battle backdrop pack from data/hd_battle and widens the battle "
+                   "3D backdrop to cut the side black bars. When off, the original battle visuals are preserved bit-for-bit.",
+                   "【ゲーム再起動で反映】外部の高画質3D戦闘背景パックを data/hd_battle から読み込み、戦闘背景を横に広げて"
+                   "左右の黒帯を減らします。オフの場合はオリジナルの戦闘画面をそのまま維持します。"));
+
+    // 120 FPS 实验性模式:即时生效,不进入 needsRestart 判定。
+    bool_row(left, right,
+        i18n::pick("120 FPS 模式（实验性）", "120 FPS 模式（實驗性）",
+                   "120 FPS Mode (Experimental)", "120 FPS モード（実験的）"),
+        [](auto& s) -> int32_t& { return s.fps_120_experimental; },
+        i18n::pick("通过 GX 命令流矩阵插值把 3D 画面提升到 120 FPS：每帧只混合 GX 矩阵命令的参数并重新重放，"
+                   "顶点与多边形拓扑始终来自同一帧，因此不会出现旧版逐顶点插值的重影/闪烁；"
+                   "游戏逻辑、动画与音频仍按原版 60Hz 速度运行，不会加速。即时生效，无需重启。"
+                   "建议在 120Hz 及以上的高刷新率显示器上使用；如遇画面异常，随时关闭本开关即可恢复 60 FPS。",
+                   "透過 GX 命令流矩陣插值將 3D 畫面提升到 120 FPS：每幀只混合 GX 矩陣命令的參數並重新重放，"
+                   "頂點與多邊形拓撲始終來自同一幀，因此不會出現舊版逐頂點插值的殘影/閃爍；"
+                   "遊戲邏輯、動畫與音訊仍依原版 60Hz 速度執行，不會加速。即時生效，無需重啟。"
+                   "建議在 120Hz 以上的高更新率螢幕上使用；若遇到畫面異常，隨時關閉本開關即可恢復 60 FPS。",
+                   "Raises 3D output to 120 FPS by interpolating the GX command stream: every display frame blends only the "
+                   "matrix-command parameters and replays the stream, so vertices and polygon topology always come from one "
+                   "frame (no ghosting/flicker as with per-vertex blending). Game logic, animation and audio still run at the "
+                   "original 60 Hz speed. Applies immediately with no restart; 120 Hz or faster displays recommended. "
+                   "If you see artifacts, turn it off to return to 60 FPS.",
+                   "GX コマンドストリームの行列補間により 3D 映像を 120 FPS に引き上げます。表示フレームごとに行列コマンドの"
+                   "パラメータだけを混合してストリームを再実行するため、頂点とポリゴンのトポロジは常に同一フレーム由来で、"
+                   "旧来の頂点補間のようなゴースト/ちらつきは発生しません。ゲームロジック・アニメーション・オーディオは"
+                   "従来どおり 60Hz の速度のままで、加速はしません。即時反映され再起動は不要です。"
+                   "120Hz 以上の高リフレッシュレート表示での使用を推奨します。異常が出た場合はオフにすれば 60 FPS に戻ります。"));
+
     // Battle Camera Zoom (16:9 side black-bar mitigation)
     {
         auto help = Rml::String(i18n::pick(
-            "在 16:9 宽屏战斗中略微推近 3D 战斗镜头（115% ~ 135%），让 3D 地面与场景铺满两侧，减少战斗左右黑边。",
-            "在 16:9 寬螢幕戰鬥中略微推近 3D 戰鬥鏡頭（115% ~ 135%），讓 3D 地面與場景鋪滿兩側，減少戰鬥左右黑邊。",
-            "Slightly zooms the 3D battle camera in 16:9 widescreen (115%–135%) so the 3D arena fills the side margins.",
-            "16:9戦闘時に3Dカメラを少しズームし、左右の黒帯を減らします。"));
+            "在 16:9 宽屏战斗中略微推近 3D 战斗镜头（115% ~ 135%），让 3D 地面与场景铺满两侧，减少战斗左右黑边。立即生效。",
+            "在 16:9 寬螢幕戰鬥中略微推近 3D 戰鬥鏡頭（115% ~ 135%），讓 3D 地面與場景鋪滿兩側，減少戰鬥左右黑邊。立即生效。",
+            "Slightly zooms the 3D battle camera in 16:9 widescreen (115%–135%) so the 3D arena fills the side margins. Applies immediately.",
+            "16:9戦闘時に3Dカメラを少しズームし、左右の黒帯を減らします。即時反映されます。"));
         auto& btn = left.add_select_button({
-            .key = i18n::pick("宽屏战斗镜头缩放", "寬螢幕戰鬥鏡頭縮放", "Widescreen Battle Zoom", "ワイド戦闘ズーム"),
+            .key = i18n::pick("战斗场景相机视距", "戰鬥場景相機視距", "Battle Camera Distance", "戦闘カメラ距離"),
             .getValue = [] { return Rml::String(battle_zoom_label(cfg().battle_camera_zoom)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
@@ -401,25 +944,105 @@ void SettingsWindow::build_video_tab(Rml::Element* content) {
     }
 
     bool_row(left, right,
-        i18n::pick("战斗下屏血条右移 (实验)", "戰鬥下螢幕血條右移 (實驗)", "Battle HUD Split (Exp.)", "戦闘HUD右端分割 (実験)"),
-        [](auto& s) -> int32_t& { return s.battle_hud_split; },
-        i18n::pick("进入战斗时，将下屏中队伍角色的血条/状态栏裁剪拆分并贴靠到主屏最右侧对应精灵旁（需在“画中画叠加”布局下生效）。",
-                   "進入戰鬥時，將下螢幕中隊伍角色的血條/狀態欄裁剪拆分並貼靠到主螢幕最右側對應精靈旁。",
-                   "In battle (Corner Overlay mode), crops party status bars from the bottom screen and places them along the right edge beside the sprites.",
-                   "戦闘中、下画面のパーティステータス欄を切り出して右端のスプライト横に配置します。"));
-
-    bool_row(left, right,
         i18n::pick("性能叠加层 (FPS/卡顿监测)", "效能疊加層 (FPS/卡頓監測)", "Performance Overlay", "パフォーマンス表示"),
         [](auto& s) -> int32_t& { return s.show_perf_overlay; },
-        i18n::pick("在画面左上角显示实时 FPS、帧耗时 (ms)、峰值卡顿耗时与 ARM9 PC；同时自动将 >40ms 的卡顿帧写入 perf_spikes.log。",
-                   "在畫面左上角顯示即時 FPS、幀耗時 (ms)、峰值卡頓耗時與 ARM9 PC；同時自動將 >40ms 的卡頓幀寫入 perf_spikes.log。",
-                   "Shows live FPS, frame time (ms), spike peak, and ARM9 PC in the top-left corner, and logs >40ms spikes to perf_spikes.log.",
-                   "左上にFPS・フレーム時間・スパイク最大値・ARM9 PCを表示します。"));
+        i18n::pick("在画面左上角显示实时 FPS、帧耗时 (ms)、峰值卡顿耗时与 ARM9 PC；同时自动将 >40ms 的卡顿帧写入 perf_spikes.log。"
+                   "F1 菜单栏的「叠加层」按钮也可一键开关。",
+                   "在畫面左上角顯示即時 FPS、幀耗時 (ms)、峰值卡頓耗時與 ARM9 PC；同時自動將 >40ms 的卡頓幀寫入 perf_spikes.log。"
+                   "F1 選單列的「疊加層」按鈕也可一鍵開關。",
+                   "Shows live FPS, frame time (ms), spike peak, and ARM9 PC in the top-left corner, and logs >40ms spikes to perf_spikes.log. "
+                   "The Overlay button in the F1 menu bar toggles this instantly too.",
+                   "左上にFPS・フレーム時間・スパイク最大値・ARM9 PCを表示します。F1メニューバーの「オーバーレイ」ボタンでも切替できます。"));
 
-    show_help(right, i18n::pick("调整显示布局、全屏与宽屏边距设置。",
-                                "調整顯示佈局、全螢幕與寬螢幕邊距設定。",
-                                "Configure DS screen layout, window scale, fullscreen, and margins.",
-                                "画面レイアウト・フルスクリーン・ワイド余白を設定します。"));
+    // 叠加层显示项(overlay_flags 的低 4 位):可以只留自己关心的行,避免遮住画面。
+    left.add_section(i18n::pick("叠加层显示项", "疊加層顯示項目", "Overlay Rows", "オーバーレイ項目"));
+
+    overlay_flag_row(left, right,
+        i18n::pick("叠加层：窗口与 3D 分辨率", "疊加層：視窗與 3D 解析度",
+                   "Overlay: Window & 3D Resolution", "オーバーレイ: 解像度・3D"),
+        0x01,
+        i18n::pick("在叠加层显示窗口尺寸与 3D 内部分辨率(例如 1024x768 / 4x)。关掉后这一行不再占用屏幕空间。",
+                   "在疊加層顯示視窗尺寸與 3D 內部解析度(例如 1024x768 / 4x)。關掉後這一行不再佔用螢幕空間。",
+                   "Show the window size and internal 3D resolution (e.g. 1024x768 / 4x) in the overlay.",
+                   "オーバーレイにウィンドウサイズと 3D 内部解像度(例: 1024x768 / 4x)を表示します。"));
+
+    overlay_flag_row(left, right,
+        i18n::pick("叠加层：FPS 与帧时间", "疊加層：FPS 與幀時間",
+                   "Overlay: FPS & Frame Time", "オーバーレイ: FPS・フレーム時間"),
+        0x02,
+        i18n::pick("在叠加层显示实时 FPS、当前帧耗时与最近峰值卡顿耗时。排查卡顿时建议保留。",
+                   "在疊加層顯示即時 FPS、目前幀耗時與最近峰值卡頓耗時。排查卡頓時建議保留。",
+                   "Show live FPS, current frame time and the recent peak frame time.",
+                   "オーバーレイに FPS・現在のフレーム時間・直近のピーク値を表示します。"));
+
+    overlay_flag_row(left, right,
+        i18n::pick("叠加层：GPU 与内存占用", "疊加層：GPU 與記憶體用量",
+                   "Overlay: GPU & Memory", "オーバーレイ: GPU・メモリ"),
+        0x04,
+        i18n::pick("在叠加层显示 GPU 等待/提交耗时与进程内存占用(MB),用于判断瓶颈在 CPU 还是 GPU。",
+                   "在疊加層顯示 GPU 等待／提交耗時與行程記憶體用量(MB),用於判斷瓶頸在 CPU 還是 GPU。",
+                   "Show GPU submit/wait time and process memory usage (MB).",
+                   "オーバーレイに GPU の待ち時間とメモリ使用量(MB)を表示します。"));
+
+    overlay_flag_row(left, right,
+        i18n::pick("叠加层：联机延迟与质量", "疊加層：連線延遲與品質",
+                   "Overlay: Online Latency & Quality", "オーバーレイ: 通信遅延・品質"),
+        0x08,
+        i18n::pick("联机时在叠加层显示连接类型(LAN 直连 / P2P 直连 / 中继 RELAY / 探测中)、实测延迟与连接质量评级;单人游戏时该行自动隐藏。",
+                   "連線時在疊加層顯示連線類型(LAN 直連 / P2P 直連 / 中繼 RELAY / 探測中)、實測延遲與連線品質評級;單人遊戲時該行自動隱藏。",
+                   "While online, show the link type (LAN / P2P / RELAY / probing), measured latency and a quality rating. Hidden in single player.",
+                   "通信中はリンク種別(LAN / P2P / RELAY / 検出中)、遅延、品質評価を表示します。シングル時は自動的に隠れます。"));
+
+    show_help(right, i18n::pick(
+        "画质与性能设置。注意：渲染分辨率与战斗场景高清材质包修改后需要重启游戏才会生效"
+        "（关闭设置窗口时会询问是否立即重启）；其余选项立即生效。"
+        "大世界 60 帧性能联动已在后台全分辨率自动开启，无需手动配置。",
+        "畫質與效能設定。注意：渲染解析度與戰鬥場景高畫質材質包修改後需要重啟遊戲才會生效"
+        "（關閉設定視窗時會詢問是否立即重啟）；其餘選項立即生效。"
+        "大世界 60 幀效能聯動已在背景全解析度自動開啟，無需手動設定。",
+        "Quality and performance settings. The render resolution and HD battle texture pack take effect only after a restart "
+        "(you will be asked whether to restart now when closing this window); everything else applies immediately. "
+        "The world-map 60 fps performance linkage is now enabled automatically at every resolution.",
+        "画質と性能の設定です。描画解像度と戦闘シーン HD テクスチャパックはゲームの再起動が必要です"
+        "（このウィンドウを閉じる際に確認されます）。その他は即時反映されます。"
+        "ワールドマップ60fpsの性能連動は全解像度で自動的に有効になります。"));
+}
+
+void SettingsWindow::build_experimental_tab(Rml::Element* content) {
+    auto& left = add_child<Pane>(content, Pane::Type::Controlled);
+    auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
+
+    bool_row(left, right,
+        i18n::pick("战斗场景玩家信息布局优化", "戰鬥場景玩家資訊佈局優化",
+                   "Battle Player Info Layout Optimization", "戦闘プレイヤー情報レイアウト最適化"),
+        [](auto& s) -> int32_t& { return s.battle_hud_split; },
+        i18n::pick("进入战斗时将下屏中队伍角色的血条/状态栏裁剪拆分，并贴靠到下屏最右侧对应精灵旁，"
+                   "让战斗信息在宽屏下更紧凑（需在“画中画叠加”布局下生效）。",
+                   "進入戰鬥時將下屏中隊伍角色的血條/狀態欄裁剪拆分，並貼靠到下屏最右側對應精靈旁，"
+                   "讓戰鬥資訊在寬螢幕下更緊湊。",
+                   "In battle, crops party status bars from the bottom screen and places them along the right edge next to the sprites, "
+                   "keeping battle info compact in widescreen (Corner Overlay mode).",
+                   "戦闘中、下画面のパーティステータス欄を切り出して右端のスプライト横に配置し、"
+                   "ワイド画面でも戦闘情報をコンパクトに表示します。"));
+
+    bool_row(left, right,
+        i18n::pick("遇敌率优化", "遇敵率優化", "Encounter Rate Optimization", "エンカウント率最適化"),
+        [](auto& s) -> int32_t& { return s.encounter_rate_opt; },
+        i18n::pick("降低野外高遇敌率的极端情况（原版高段曲线收敛为 4+(r-4)/8），减少长途行走的连续战斗。默认关闭；"
+                   "宿主侧会记录并持久化到 settings.ini，ARM9 遇敌曲线补丁挂载点已预留。",
+                   "降低野外高遇敵率的極端情況（原版高段曲線收斂為 4+(r-4)/8），減少長途行走的連續戰鬥。預設關閉；"
+                   "宿主端會記錄並持久化到 settings.ini，ARM9 遇敵曲線補丁掛載點已預留。",
+                   "Reduces extreme high encounter rolls in the field (the original high range collapses to 4+(r-4)/8), "
+                   "so long walks trigger fewer back-to-back battles. Off by default; the host persists it to settings.ini "
+                   "and the ARM9 encounter-curve patch hook point is reserved.",
+                   "フィールドでの高エンカウント率を緩和します（元の高域カーブを 4+(r-4)/8 に収束）。既定はオフ。"
+                   "ホスト側で settings.ini に保存され、ARM9 エンカウント曲線パッチの取付点は確保済みです。"));
+
+    show_help(right, i18n::pick(
+        "实验性功能：可能随版本调整或移除，默认全部关闭。",
+        "實驗性功能：可能隨版本調整或移除，預設全部關閉。",
+        "Experimental features that may change or be removed. All off by default.",
+        "実験的機能です。予告なく変更・削除される場合があります。既定はすべてオフです。"));
 }
 
 void SettingsWindow::build_audio_tab(Rml::Element* content) {
@@ -463,14 +1086,6 @@ void SettingsWindow::build_audio_tab(Rml::Element* content) {
     }
 
     bool_row(left, right,
-        i18n::pick("小屏优先外置黑边", "小螢幕優先外置黑邊", "Place PiP in Sidebars", "小画面を黒帯へ外出し"),
-        [](auto& s) -> int32_t& { return s.pip_prefer_outside; },
-        i18n::pick("全屏或宽屏存在左右黑边且空间足够时，自动将画中画小屏放到外侧黑边中，避免遮挡上屏；空间不足时自动回退到角落叠加。",
-                   "全螢幕或寬螢幕存在左右黑邊且空間足夠時，自動將畫中畫小螢幕放到外側黑邊中，避免遮擋上螢幕。",
-                   "In Corner Overlay (PiP) mode, place the secondary screen in the outer black sidebars when wide enough instead of covering the main screen.",
-                   "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ小画面を自動配置し、メイン画面の重なりを防ぎます。"));
-
-    bool_row(left, right,
         i18n::pick("静音", "靜音", "Mute Audio", "ミュート"),
         [](auto& s) -> int32_t& { return s.muted; },
         i18n::pick("静音所有游戏声音输出。",
@@ -482,6 +1097,261 @@ void SettingsWindow::build_audio_tab(Rml::Element* content) {
                                 "配置音訊音量與靜音狀態。",
                                 "Configure SDL3 audio output volume and mute toggle.",
                                 "音量とミュート設定を行います。"));
+}
+
+void SettingsWindow::build_controls_tab(Rml::Element* content) {
+    cancel_capture();
+    mControlsPage = ControlsPage::Keyboard;
+
+    auto& left = add_child<Pane>(content, Pane::Type::Controlled);
+    auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
+    mControlsPane = &right;
+
+    // 左栏:键盘映射 / 手柄映射(切换右栏 15 项) / 当前手柄 / 恢复默认按键。
+    auto& keyboardBtn =
+        left.add_group_button({.text = i18n::pick("键盘映射", "鍵盤映射", "Keyboard", "キーボード")});
+    left.register_control(keyboardBtn, right, [this](Pane& pane) {
+        cancel_capture();
+        render_controls_page(pane, ControlsPage::Keyboard);
+    });
+
+    auto& gamepadBtn =
+        left.add_group_button({.text = i18n::pick("手柄映射", "手把映射", "Gamepad", "ゲームパッド")});
+    left.register_control(gamepadBtn, right, [this](Pane& pane) {
+        cancel_capture();
+        render_controls_page(pane, ControlsPage::Gamepad);
+    });
+
+    // 「当前手柄」只显示已连接手柄名称,不切换右栏(右栏必须常驻 15 项绑定列表)。
+    left.add_select_button({
+        .key = i18n::pick("当前手柄", "目前手把", "Device", "デバイス"),
+        .getValue = [] { return gamepad_name(); },
+        .submit = false,
+    });
+
+    auto& resetBtn =
+        left.add_button(i18n::pick("恢复默认按键", "恢復預設按鍵", "Reset to Defaults", "デフォルトに戻す"));
+    resetBtn.on_pressed([this] {
+        play_sound(kSoundClick);
+        app().bindingsData = ::input::Bindings::defaults();
+        commit_bindings();
+        refresh_controls_pane();
+        push_toast({"info", i18n::pick("按键重置", "按鍵重置", "Controls", "操作設定"),
+                    i18n::pick("已恢复默认键位 (WSAD / KJUI / QE / 1 2)。",
+                               "已恢復預設鍵位 (WSAD / KJUI / QE / 1 2)。",
+                               "Default bindings restored (WSAD / KJUI / QE / 1 2).",
+                               "デフォルトキー設定を復元しました。"),
+                    std::chrono::milliseconds(1800)});
+    });
+
+    // 默认直接渲染键盘 15 项,不需要再点任何按钮。
+    render_controls_page(right, ControlsPage::Keyboard);
+}
+
+void SettingsWindow::render_controls_page(Pane& pane, ControlsPage page) {
+    mControlsPage = page;
+    mControlsPane = &pane;
+    pane.clear();
+    pane.add_section(i18n::pick("NDS 手柄按键", "NDS 手把按鍵", "DS Buttons", "DSボタン"));
+
+    auto add_binding_row = [&](::input::Action act) {
+        const Rml::String lbl = control_action_name(act);
+        auto& row = pane.add_select_button({
+            .key = lbl,
+            .getValue = [this, page, act] {
+                if (mCapture && mCapture->page == page && mCapture->action == act) {
+                    return Rml::String(i18n::pick("请按键...", "請按鍵...", "Press input...", "入力待ち..."));
+                }
+                if (page == ControlsPage::Keyboard) {
+                    return key_text(app().bindingsData.key[int(act)]);
+                }
+                return pad_text(app().bindingsData.pad[int(act)]);
+            },
+        });
+        row.on_pressed([this, page, act, lbl] {
+            play_sound(kSoundClick);
+            begin_capture(page, act, lbl);
+        });
+    };
+
+    using A = ::input::Action;
+    for (A a : {A::Up, A::Down, A::Left, A::Right, A::A, A::B, A::X, A::Y, A::L, A::R, A::Select, A::Start}) {
+        add_binding_row(a);
+    }
+
+    pane.add_section(i18n::pick("系统快捷键", "系統快捷鍵", "Shortcuts", "ショートカット"));
+    for (A a : {A::OpenMenu, A::Fullscreen, A::FastForward}) {
+        add_binding_row(a);
+    }
+
+    pane.add_text(i18n::pick("点击任意条目后按下新按键 / 手柄按钮;Esc 取消,Delete 或 Backspace 清除绑定。",
+                             "點擊任意項目後按下新按鍵 / 手把按鈕;Esc 取消,Delete 或 Backspace 清除綁定。",
+                             "Click any row then press a key or gamepad button. Esc cancels; Delete clears the binding.",
+                             "項目を選んでキー／パッドボタンを押してください。Escでキャンセル、Deleteで解除。"));
+}
+
+void SettingsWindow::refresh_controls_pane() {
+    if (mControlsPane != nullptr) {
+        render_controls_page(*mControlsPane, mControlsPage);
+    }
+}
+
+void SettingsWindow::begin_capture(ControlsPage page, ::input::Action action, const Rml::String&) {
+    mCapture = CaptureState{page, action, SDL_GetTicks() + kCaptureTimeoutMs};
+    ui::set_event_capture([this](const SDL_Event& ev) { return handle_capture_event(ev); });
+}
+
+void SettingsWindow::cancel_capture() {
+    if (mCapture) {
+        mCapture.reset();
+        ui::set_event_capture({});
+    }
+}
+
+bool SettingsWindow::handle_capture_event(const SDL_Event& event) {
+    if (!mCapture) {
+        return false;
+    }
+
+    if (event.type == SDL_EVENT_KEY_DOWN) {
+        if (event.key.repeat) {
+            return true;
+        }
+        if (event.key.scancode == SDL_SCANCODE_ESCAPE) {
+            play_sound(kSoundWindowClose);
+            cancel_capture();
+            refresh_controls_pane();
+            return true;
+        }
+        if (event.key.scancode == SDL_SCANCODE_DELETE || event.key.scancode == SDL_SCANCODE_BACKSPACE) {
+            if (mCapture->page == ControlsPage::Keyboard) {
+                ::input::bind_key(app().bindingsData, mCapture->action, SDL_SCANCODE_UNKNOWN);
+            } else {
+                ::input::bind_pad(app().bindingsData, mCapture->action, {});
+            }
+            play_sound(kSoundBindingChanged);
+            commit_bindings();
+            cancel_capture();
+            return true;
+        }
+        if (mCapture->page == ControlsPage::Keyboard) {
+            ::input::bind_key(app().bindingsData, mCapture->action, event.key.scancode);
+            play_sound(kSoundBindingChanged);
+            commit_bindings();
+            cancel_capture();
+            return true;
+        }
+        return true;
+    }
+
+    if (mCapture->page == ControlsPage::Gamepad) {
+        if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+            ::input::bind_pad(app().bindingsData, mCapture->action,
+                              ::input::PadInput::button(SDL_GamepadButton(event.gbutton.button)));
+            play_sound(kSoundBindingChanged);
+            commit_bindings();
+            cancel_capture();
+            return true;
+        }
+        if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+            const int v = event.gaxis.value;
+            if (v >= kAxisCaptureThreshold || v <= -kAxisCaptureThreshold) {
+                ::input::bind_pad(app().bindingsData, mCapture->action,
+                                  ::input::PadInput::axis(SDL_GamepadAxis(event.gaxis.axis), v > 0));
+                play_sound(kSoundBindingChanged);
+                commit_bindings();
+                cancel_capture();
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void SettingsWindow::build_debug_tab(Rml::Element* content) {
+    auto& left = add_child<Pane>(content, Pane::Type::Controlled);
+    auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
+
+    // 左栏:常用调试动作按钮(直接内嵌,不再弹出独立 DebugWindow)。
+    left.add_section(i18n::pick("常用调试操作", "常用除錯操作", "Quick Actions", "操作"));
+
+    auto add_action = [&left](const Rml::String& text, Mm3Action act) {
+        auto& btn = left.add_button(text);
+        btn.on_pressed([act] {
+            play_sound(kSoundClick);
+            app().emit(act);
+        });
+    };
+
+    add_action(i18n::pick("暂停 / 继续执行", "暫停 / 繼續執行", "Pause / Resume", "一時停止 / 再開"),
+               MM3_ACT_PAUSE_GAME);
+    add_action(i18n::pick("单帧步进 (Step Frame)", "單幀步進 (Step Frame)", "Step 1 Frame", "1フレーム進める"),
+               MM3_ACT_STEP_FRAME);
+    add_action(i18n::pick("清除屏幕亮度遮罩", "清除螢幕亮度遮罩", "Clear Master Brightness", "ブライトネス遮罩解除"),
+               MM3_ACT_FORCE_BRIGHT_CLEAR);
+
+    left.add_section(i18n::pick("存档操作", "存檔操作", "Save Data", "セーブデータ"));
+    add_action(i18n::pick("立即写入当前存档到磁盘", "立即寫入目前存檔到磁碟", "Flush Save to Disk", "セーブをディスクへ書込"),
+               MM3_ACT_SAVE_BATTERY);
+    add_action(i18n::pick("导入 / 加载存档 (.sav)...", "匯入 / 載入存檔 (.sav)...", "Load / Import Save (.sav)...",
+                          "セーブデータ読込 (.sav)..."),
+               MM3_ACT_IMPORT_SAVE);
+    add_action(i18n::pick("导出 / 备份存档 (.sav)...", "匯出 / 備份存檔 (.sav)...", "Export / Backup Save (.sav)...",
+                          "セーブデータ書き出し (.sav)..."),
+               MM3_ACT_EXPORT_SAVE);
+
+    left.add_text(i18n::pick("存档类操作会弹出系统文件对话框;暂停状态下可用单帧步进配合寄存器观察。",
+                             "存檔類操作會彈出系統檔案對話方塊;暫停狀態下可用單幀步進配合暫存器觀察。",
+                             "Save actions open the system file dialog; while paused, use single-frame stepping to inspect registers.",
+                             "セーブ操作ではシステムのファイルダイアログが開きます。一時停止中は1フレーム実行でレジスタを確認できます。"));
+
+    // 右栏:实时遥测文本(在 update() 中每 200 ms 刷新一次)。
+    render_debug_telemetry(right);
+    refresh_debug_telemetry();
+}
+
+void SettingsWindow::render_debug_telemetry(Pane& pane) {
+    pane.clear();
+    pane.add_section(i18n::pick("实时遥测", "即時遙測", "Live Telemetry", "リアルタイム計測"));
+    mDebugText = pane.add_text(Rml::String());
+    pane.add_text(i18n::pick("数值每 200 毫秒自动刷新。",
+                             "數值每 200 毫秒自動重新整理。",
+                             "Values refresh automatically every 200 ms.",
+                             "数値は200ミリ秒ごとに自動更新されます。"));
+    mLastTelemetryRefreshMs = 0;
+}
+
+void SettingsWindow::refresh_debug_telemetry() {
+    if (mDebugText == nullptr) {
+        return;
+    }
+
+    const auto& t = app().telemetry;
+    const char* status = !t.game_running
+        ? i18n::pick("未启动", "未啟動", "Idle", "停止中")
+        : (t.paused ? i18n::pick("已暂停", "已暫停", "Paused", "一時停止中")
+                    : i18n::pick("运行中", "運行中", "Running", "実行中"));
+
+    // 行与行之间用 <br/>,避免依赖中文文本的自动换行。
+    std::string rml = std::format(
+        "状态 {} · FPS {:.1f} · CPU {:.1f}%<br/>"
+        "帧耗时 {:.2f} ms (峰值 {:.2f} ms)<br/>"
+        "ARM9 PC {:08X} · ARM7 PC {:08X}<br/>"
+        "DISPCNT A {:08X} · B {:08X}<br/>"
+        "MASTER_BRIGHT {:04X}/{:04X} · BLDCNT {:04X}/{:04X}<br/>"
+        "DISP3DCNT {:08X} · 多边形 {}<br/>"
+        "VRAM {} · 调色板 {} · OAM {}<br/>"
+        "3D 渲染 {}×{} (Scale3D {}×)",
+        status, t.fps, t.cpu_speed_pct,
+        t.frame_ms, t.max_frame_ms,
+        t.arm9_pc, t.arm7_pc,
+        t.disp_a, t.disp_b,
+        t.bright_a, t.bright_b, t.bld_cnt_a, t.bld_cnt_b,
+        t.disp3d_cnt, t.polygon_count,
+        t.vram_nz, t.pal_nz, t.oam_nz,
+        t.render_width_3d, t.render_height_3d, t.scale_3d);
+
+    mDebugText->SetInnerRML(rml);
 }
 
 void SettingsWindow::build_general_tab(Rml::Element* content) {
@@ -513,7 +1383,8 @@ void SettingsWindow::build_general_tab(Rml::Element* content) {
                         commit();
                         ui::rebuild_localized_documents();
                         rebuild_for_language();
-                        set_active_tab(2);
+                        // 第 7 个页签(索引 6)就是「通用 · 语言」。
+                        set_active_tab(6);
                     }
                 });
             }
@@ -590,14 +1461,6 @@ void SettingsWindow::build_general_tab(Rml::Element* content) {
     }
 
     bool_row(left, right,
-        i18n::pick("小屏优先外置黑边", "小螢幕優先外置黑邊", "Place PiP in Sidebars", "小画面を黒帯へ外出し"),
-        [](auto& s) -> int32_t& { return s.pip_prefer_outside; },
-        i18n::pick("全屏或宽屏存在左右黑边且空间足够时，自动将画中画小屏放到外侧黑边中，避免遮挡上屏；空间不足时自动回退到角落叠加。",
-                   "全螢幕或寬螢幕存在左右黑邊且空間足夠時，自動將畫中畫小螢幕放到外側黑邊中，避免遮擋上螢幕。",
-                   "In Corner Overlay (PiP) mode, place the secondary screen in the outer black sidebars when wide enough instead of covering the main screen.",
-                   "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ小画面を自動配置し、メイン画面の重なりを防ぎます。"));
-
-    bool_row(left, right,
         i18n::pick("窗口失焦时暂停", "視窗失焦時暫停", "Pause When Unfocused", "非アクティブ時に一時停止"),
         [](auto& s) -> int32_t& { return s.pause_unfocused; },
         i18n::pick("切换到其他窗口时自动暂停游戏，切回窗口后自动恢复。",
@@ -617,6 +1480,97 @@ void SettingsWindow::build_general_tab(Rml::Element* content) {
                                 "設定多語言、介面縮放與啟動行為。",
                                 "Configure language, UI scaling, and startup preferences.",
                                 "言語・UIスケール・起動動作を設定します。"));
+}
+
+void SettingsWindow::build_cheats_tab(Rml::Element* content) {
+    auto& left = add_child<Pane>(content, Pane::Type::Controlled);
+    auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
+
+    // 顶部说明:所有开关都只在单人游戏里生效,联机时整体禁用。
+    left.add_text(i18n::pick(
+        "仅在单人游戏中生效；进入联机模式后金手指会自动关闭并禁用，避免破坏联机平衡。"
+        "42 项功能按「战斗辅助 / 探索与遇敌 / 战车与改造 / 商店、道具与角色」四类分组，"
+        "其中经验 / 金钱 / 移动速度为多档倍率选择，切换后立即写入 cheat_flags 与 cheat_flags_hi 并通知宿主生效。",
+        "僅在單人遊戲中生效；進入連線模式後金手指會自動關閉並停用，避免破壞連線平衡。"
+        "42 項功能依「戰鬥輔助 / 探索與遇敵 / 戰車與改造 / 商店、道具與角色」四類分組，"
+        "其中經驗 / 金錢 / 移動速度為多檔倍率選擇，切換後立即寫入 cheat_flags 與 cheat_flags_hi 並通知宿主生效。",
+        "Single-player only. All cheats are turned off and disabled while playing online. "
+        "The 42 features are grouped into Combat, Exploration & Encounters, Tanks & Upgrades, and "
+        "Shops/Items/Party; EXP, money and movement speed are multi-step multipliers, and every change is "
+        "written to cheat_flags / cheat_flags_hi and applied immediately.",
+        "シングルプレイ専用です。オンライン中はすべて自動的にオフ・無効化されます。"
+        "42項目は4分類で表示され、経験値・所持金・移動速度は多段倍率で選択できます。"
+        "切り替えると即座に cheat_flags / cheat_flags_hi へ書き込まれます。"));
+
+    // 实时状态行:联机中显示「金手指已自动禁用」,单人时显示可用。
+    left.add_select_button({
+        .key = i18n::pick("金手指状态", "金手指狀態", "Cheat Status", "チート状態"),
+        .getValue = [] {
+            if (cheats_disabled()) {
+                return Rml::String(i18n::pick("当前处于联机模式，金手指已自动禁用",
+                                              "目前處於連線模式，金手指已自動停用",
+                                              "Online: cheats are disabled automatically",
+                                              "オンライン中のためチートは自動的に無効です"));
+            }
+            return Rml::String(i18n::pick("单人模式 · 金手指可用（42 项功能）",
+                                          "單人模式 · 金手指可用（42 項功能）",
+                                          "Single player: cheats available (42 features)",
+                                          "シングル: チート利用可（42項目）"));
+        },
+        .submit = false,
+    });
+
+    // 四大分类:严格按 bit 升序排列,便于和 cheat_flags / cheat_flags_hi 的位定义一一对应。
+    // 其中「经验 / 金钱 / 移动速度」三项为多档倍率选择控件,紧随所属分类之后。
+    add_cheat_section(left, right,
+                      i18n::pick("① 战斗辅助（bit 0 - 9）", "① 戰鬥輔助（bit 0 - 9）",
+                                 "1) Combat (bits 0-9)", "① 戦闘補助（bit 0-9）"),
+                      kCheatCombat);
+
+    // 战斗辅助下的两个多档倍率(复用 cheat_flags_hi bit10..bit12 / bit13..bit15)。
+    cheat_select_row(
+        left, right, "战斗结算经验倍率", kCheatExpRateLabels,
+        std::size(kCheatExpRateLabels), cheat_exp_rate, set_cheat_exp_rate,
+        "战斗结算获得的经验值按所选倍率放大（最高 128×），即时生效，无需重启游戏。");
+    cheat_select_row(
+        left, right, "战斗结算金钱倍率", kCheatMoneyRateLabels,
+        std::size(kCheatMoneyRateLabels), cheat_money_rate, set_cheat_money_rate,
+        "战斗结算获得的金钱按所选倍率放大（最高 100×），即时生效，无需重启游戏。");
+
+    add_cheat_section(left, right,
+                      i18n::pick("② 探索与遇敌（bit 11 - 18、41）", "② 探索與遇敵（bit 11 - 18、41）",
+                                 "2) Exploration & Encounters (bits 11-18, 41)",
+                                 "② 探索・エンカウント（bit 11-18・41）"),
+                      kCheatExplore);
+
+    // 探索与遇敌下的多档移动速度(复用 cheat_flags_hi bit16..bit17)。
+    cheat_select_row(
+        left, right, "移动速度倍率", kCheatMoveRateLabels, std::size(kCheatMoveRateLabels),
+        cheat_move_rate, set_cheat_move_rate,
+        "大世界步行与战车行驶速度按所选倍率提升（最高 2.5×），即时生效；高速移动时请留意狭窄地形。");
+    add_cheat_section(left, right,
+                      i18n::pick("③ 战车与改造（bit 19 - 26）", "③ 戰車與改造（bit 19 - 26）",
+                                 "3) Tanks & Upgrades (bits 19-26)", "③ 戦車・改造（bit 19-26）"),
+                      kCheatTank);
+    add_cheat_section(left, right,
+                      i18n::pick("④ 商店、道具与角色（bit 27 - 40）",
+                                 "④ 商店、道具與角色（bit 27 - 40）",
+                                 "4) Shops, Items & Party (bits 27-40)",
+                                 "④ ショップ・アイテム・仲間（bit 27-40）"),
+                      kCheatShop);
+
+    // 快捷操作:一键全关(低 32 位与高 32 位同时清零,含多档倍率位字段),方便临时恢复原版体验。
+    auto& resetBtn = left.add_button(i18n::pick("全部关闭", "全部關閉", "Turn All Off", "すべてオフ"));
+    resetBtn.on_pressed([] {
+        play_sound(kSoundClick);
+        cfg().cheat_flags = 0;
+        cfg().cheat_flags_hi = 0;
+        app().emit(MM3_ACT_SETTINGS_CHANGED);
+        // 各开关在下一帧由 update() 自动回读最新位掩码,多档倍率也会回显「关闭 (1×)」。
+    });
+
+    mCheatWanState = app().telemetry.wan_active;
+    show_help(right, cheats_help_text());
 }
 
 }  // namespace ui

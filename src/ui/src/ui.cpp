@@ -94,10 +94,22 @@ bool handle_event(const SDL_Event& event) noexcept {
     // Hover top edge of window during gameplay to reveal MenuBar
     if (ev.type == SDL_EVENT_MOUSE_MOTION && !uiWasVisible && app().telemetry.game_running) {
         if (ev.motion.y >= 0.0f && ev.motion.y <= 14.0f) {
-            if (auto* mb = find_document(DocumentScope::MenuBar)) {
-                mb->show();
+            if (auto* mb = dynamic_cast<MenuBar*>(find_document(DocumentScope::MenuBar))) {
+                // 标记「由鼠标触发」:鼠标移开后菜单栏自动收起,而键盘 F1 打开时不受影响。
+                mb->show_from_hover();
             } else {
-                push_document(std::make_unique<MenuBar>(), true);
+                auto& doc = push_document(std::make_unique<MenuBar>(), false);
+                static_cast<MenuBar&>(doc).show_from_hover();
+            }
+        }
+    }
+
+    // 点击菜单栏以外的空闲区域:立即收起菜单栏,并吞掉该次点击避免误触下层触摸屏
+    // (设置窗口 / 弹窗在顶层时 MenuBar 不是 top_document,不会触发)。
+    if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        if (auto* mb = dynamic_cast<MenuBar*>(find_document(DocumentScope::MenuBar))) {
+            if (mb->hide_on_outside_click(ev.button.x, ev.button.y)) {
+                return true;
             }
         }
     }

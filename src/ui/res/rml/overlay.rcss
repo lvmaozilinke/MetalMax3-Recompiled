@@ -64,6 +64,64 @@ toast-stack {
     pointer-events: none;
 }
 
+/* 联机聊天小浮窗:独立栈,固定在左下角,最多 3 条,不与右上角系统 Toast 互相顶替。 */
+chat-stack {
+    position: absolute;
+    left: 16dp;
+    bottom: 20dp;
+    right: auto;
+    top: auto;
+    width: 320dp;
+    max-width: 58%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6dp;
+    pointer-events: none;
+    z-index: 3;
+}
+
+chat-bubble {
+    display: flex;
+    flex-flow: column;
+    align-items: flex-start;
+    max-width: 100%;
+    padding: 6dp 10dp;
+    border-radius: 9dp;
+    border-width: 1dp;
+    border-color: rgba(136, 168, 112, 72%);
+    background-color: rgba(14, 20, 26, 86%);
+    color: #FFFDF4;
+    font-size: var(--font-size-xs);
+    line-height: 1.35;
+    opacity: 0;
+    transform: scale(0.94);
+    transform-origin: left bottom;
+    transition: opacity transform 0.2s cubic-in-out;
+    font-effect: shadow(1dp 1dp #0E140E);
+}
+
+chat-bubble[open] {
+    opacity: 1;
+    transform: scale(1);
+}
+
+chat-bubble chat-sender {
+    display: block;
+    color: #A8C878;
+    font-weight: bold;
+    font-size: var(--font-size-xs);
+    white-space: normal;
+    word-break: break-word;
+}
+
+chat-bubble chat-text {
+    display: block;
+    color: #FFFDF4;
+    white-space: normal;
+    word-break: break-word;
+}
+
 toast {
     position: relative;
     border-width: 1dp;
@@ -204,6 +262,13 @@ menu-notif-wrap {
         right: 16dp;
         width: 320dp;
         max-width: 86%;
+    }
+
+    chat-stack {
+        left: 12dp;
+        bottom: 14dp;
+        width: 260dp;
+        max-width: 68%;
     }
 
     toast.menu-notification {

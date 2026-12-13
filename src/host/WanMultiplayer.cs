@@ -1,0 +1,1009 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using NTRModern;
+
+namespace MetalMax3;
+
+/// <summary>
+/// 广域网联机(dswan)宿主侧封装。
+/// <para>
+/// 职责:固定 4MB 主存交给 dswan、把 ARM9 发往 ARM7 的 IPC FIFO word 交给 dswan 转发、
+/// 把远端回来的 word 注入 ARM7→ARM9 FIFO、用 dswan 分配的 MAC 覆写固件校准区,
+/// 并在主循环里驱动 <c>dswan_mm3_update</c>。
+/// </para>
+/// <para>
+/// 线程模型:dswan 的网络线程会异步回调 FIFO/日志;ARM9 发送拦截器在模拟线程上执行。
+/// 所有对 <c>on_arm9_fifo</c> / <c>update</c> / <c>destroy</c> 的访问都用
+/// <see cref="s_lock"/> 串行化,IPC 队列本身由运行时的 FifoLock 保护(FIFO 回调只碰后者,
+/// 不会与 <see cref="s_lock"/> 形成环)。
+/// </para>
+/// </summary>
+internal static unsafe class WanMultiplayer
+{
+    /// <summary>默认广域网中继服务器(NAS)。</summary>
+    public const string DefaultServerUrl = "http://ffzsws.top:8787";
+
+    /// <summary>默认广域网 UDP 端口。</summary>
+    public const ushort DefaultUdpPort = 8788;
+
+    /// <summary>默认联机昵称。</summary>
+    public const string DefaultNickname = "猎人";
+
+    /// <summary>单条聊天正文的最大字符数(超出部分截断,避免超长包影响中继)。</summary>
+    private const int ChatMaxChars = 255;
+
+    /// <summary>网络线程待派发的聊天消息上限:超过则丢弃最旧的,保证内存与延迟有界。</summary>
+    private const int ChatQueueLimit = 64;
+
+    private const string DllName = "dswan";
+    private const string ProtocolVersion = "mm3-ntrmodern-1.0";
+    private const int MainRamBytes = 0x400000;
+    private const int MaxPeerProbe = 4;
+    private const long PollIntervalMs = 5;
+
+    /// <summary>dswan 的「无链路」哨兵值(get_peer_link 返回它表示该 peer 未连接)。</summary>
+    private const int DswanLinkNone = 0;
+
+    /// <summary>房主最多容纳的客机 peer_id 上界(1..7 为客机槽位)。</summary>
+    private const byte MaxGuestPeerId = 7;
+
+    /// <summary>dswan 的会话状态哨兵:<c>dswan_mm3_get_state()</c> 返回它表示链路已进入错误/断开态。</summary>
+    private const int DswanStateError = 3;
+
+    /// <summary>双端断开事件类型:<c>WM_EV_HOST_LEFT</c> —— 房主离开房间,客机应自动断开。</summary>
+    public const int EvHostLeft = 1;
+
+    /// <summary>双端断开事件类型:<c>WM_EV_GUEST_LEFT</c> —— 客机离开房间。</summary>
+    public const int EvGuestLeft = 2;
+
+    /// <summary>双端断开事件类型:<c>WM_EV_GUEST_JOINED</c> —— 客机加入房间。</summary>
+    public const int EvGuestJoined = 3;
+
+    private static readonly object s_lock = new();
+
+    private static IntPtr s_handle;
+    private static GCHandle s_pinnedRam;
+    private static volatile bool s_active;
+    private static bool s_isHost;
+    private static string s_serverUrl = DefaultServerUrl;
+    private static ushort s_udpPort = DefaultUdpPort;
+    private static string s_roomCode = "";
+    private static string s_joinCode = "";
+    private static long s_lastPollTimestamp;
+    private static int s_loggedErrors;
+
+    /// <summary>
+    /// 聊天消息队列:dswan 网络线程入队、UI 线程(主循环)<see cref="DrainChatMessages"/> 出队,
+    /// 保证任何 RmlUi 调用都只发生在 UI 线程上。
+    /// </summary>
+    private static readonly ConcurrentQueue<(string Sender, string Text)> s_chatQueue = new();
+
+    /// <summary>
+    /// 双端断开事件队列:<c>dswan</c> 网络线程的事件回调只入队,UI 线程(主循环)通过
+    /// <see cref="TryDequeueEvent"/> 出队后再调用 Toast,保证任何 RmlUi 调用都只发生在 UI 线程上。
+    /// </summary>
+    private static readonly ConcurrentQueue<(int EventType, byte PeerId)> s_eventQueue = new();
+
+    /// <summary>心跳兜底:本次会话是否已经报告过「房主已离开」(去重,只触发一次)。</summary>
+    private static bool s_hostLeftReported;
+
+    /// <summary>心跳兜底:本次会话是否已经报告过「客机已离开」(去重,客机重新加入后复位)。</summary>
+    private static bool s_guestLeftReported;
+
+    /// <summary>心跳兜底:上一轮 Poll 观察到的房主侧在线客机数量。</summary>
+    private static int s_lastPeerCount;
+
+    /// <summary>原生事件回调是否注册成功(旧版 dswan.dll 可能没有该导出,此时只靠心跳兜底)。</summary>
+    private static bool s_eventCallbackRegistered;
+
+    public static bool IsActive => s_active;
+
+    public static string RoomCode => s_roomCode;
+
+    public static bool IsHost => s_isHost;
+
+    // ------------------------------------------------------------------ P/Invoke (Cdecl)
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_create", CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr dswan_mm3_create(
+        byte* serverUrl,
+        ushort udpPort,
+        byte* version,
+        int forceRelay,
+        byte* mainRam4mb,
+        delegate* unmanaged[Cdecl]<void*, uint, void> fifoCb,
+        delegate* unmanaged[Cdecl]<void*, byte*, void> logCb,
+        IntPtr user);
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_destroy", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void dswan_mm3_destroy(IntPtr handle);
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_get_mac", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void dswan_mm3_get_mac(IntPtr handle, byte* outMac);
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_host_start", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int dswan_mm3_host_start(IntPtr handle);
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_guest_join", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int dswan_mm3_guest_join(IntPtr handle, byte* code);
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_on_arm9_fifo", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int dswan_mm3_on_arm9_fifo(IntPtr handle, uint word);
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_update", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void dswan_mm3_update(IntPtr handle);
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_get_code", CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr dswan_mm3_get_code(IntPtr handle);
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_get_state", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int dswan_mm3_get_state(IntPtr handle);
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_get_peer_link", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int dswan_mm3_get_peer_link(IntPtr handle, byte peerId);
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_get_peer_rtt", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int dswan_mm3_get_peer_rtt(IntPtr handle, byte peerId);
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_link_name", CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr dswan_mm3_link_name(int link);
+
+    [DllImport(DllName, EntryPoint = "dswan_mm3_last_error", CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr dswan_mm3_last_error();
+
+    /// <summary>
+    /// 注册聊天回调。回调在 dswan 的网络线程上执行,实现里只做入队,
+    /// 绝不在该线程触碰 RmlUi(<see cref="UiBridge"/>),由 UI 线程 <see cref="DrainChatMessages"/> 派发。
+    /// </summary>
+    [DllImport(DllName, EntryPoint = "dswan_mm3_set_chat_cb", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void dswan_mm3_set_chat_cb(
+        IntPtr handle,
+        delegate* unmanaged[Cdecl]<void*, byte, byte*, byte*, void> cb,
+        IntPtr user);
+
+    /// <summary>发送一条聊天消息(senderName / text 均为 UTF-8 NUL 结尾;返回 &lt;0 表示失败)。</summary>
+    [DllImport(DllName, EntryPoint = "dswan_mm3_send_chat", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int dswan_mm3_send_chat(IntPtr handle, byte* senderName, byte* text);
+
+    /// <summary>
+    /// 注册双端断开事件回调。<paramref name="cb"/> 在 dswan 的网络线程上执行,
+    /// 实现里只做入队,绝不在该线程触碰 RmlUi(<see cref="UiBridge"/>)。
+    /// </summary>
+    [DllImport(DllName, EntryPoint = "dswan_mm3_set_event_cb", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void dswan_mm3_set_event_cb(
+        IntPtr handle,
+        delegate* unmanaged[Cdecl]<void*, int, byte, void> cb,
+        IntPtr user);
+
+    /// <summary>
+    /// 统一联机日志入口:日志系统已初始化时全部收敛到 <c>log/mm3_*.log</c>(分类 <c>WAN</c>),
+    /// 既不再散落根目录 <c>wan_debug.log</c>,也不再写 <c>Console.Error</c> ——
+    /// 后者会被 <see cref="GameLogger"/> 的 <c>TeeTextWriter</c> 再记一遍,造成双重输出。
+    /// 未初始化时(理论上只在极早期调用)回退到 stderr。
+    /// </summary>
+    private static void WriteLog(string message)
+    {
+        if (GameLogger.IsInitialized)
+        {
+            GameLogger.Info("WAN", message);
+            return;
+        }
+
+        Console.Error.WriteLine("[WAN] " + message);
+    }
+
+    private static string GetLastNativeError()
+    {
+        try
+        {
+            IntPtr p = dswan_mm3_last_error();
+            return p != IntPtr.Zero ? (Marshal.PtrToStringUTF8(p) ?? "") : "";
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    // ------------------------------------------------------------------ Native callbacks
+
+    /// <summary>dswan 收到远端数据时回调:把 word 注入本地 ARM7→ARM9 FIFO。</summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static void OnFifoToArm9(void* user, uint word)
+    {
+        WanHooks.InjectArm7ToArm9Fifo(word);
+    }
+
+    /// <summary>dswan 日志回调:统一走 stderr,避免污染 WinExe 的 stdout。</summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static void OnLog(void* user, byte* msg)
+    {
+        if (msg is null)
+        {
+            return;
+        }
+
+        string? text = Marshal.PtrToStringUTF8((IntPtr)msg);
+        if (!string.IsNullOrEmpty(text))
+        {
+            WriteLog(text);
+        }
+    }
+
+    /// <summary>
+    /// dswan 聊天回调(网络线程):只做 UTF-8 解码 + 入队,绝不在此线程调用任何 RmlUi / UI 接口。
+    /// </summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static void OnChat(void* user, byte peerId, byte* senderName, byte* text)
+    {
+        try
+        {
+            string body = ReadUtf8(text);
+            if (body.Length == 0)
+            {
+                return;
+            }
+
+            string sender = ReadUtf8(senderName);
+            if (sender.Length == 0)
+            {
+                sender = $"玩家{peerId + 1}";
+            }
+
+            // 有界队列:爆量时丢弃最旧的,保证内存与显示延迟可控。
+            while (s_chatQueue.Count >= ChatQueueLimit && s_chatQueue.TryDequeue(out _))
+            {
+            }
+
+            s_chatQueue.Enqueue((sender, body));
+        }
+        catch
+        {
+            // 回调线程不允许抛异常穿透到原生代码。
+        }
+    }
+
+    /// <summary>
+    /// dswan 双端断开事件回调(网络线程):只做入队,绝不在此线程调用任何 RmlUi / UI 接口。
+    /// <para>事件类型:<c>1=WM_EV_HOST_LEFT</c>、<c>2=WM_EV_GUEST_LEFT</c>、<c>3=WM_EV_GUEST_JOINED</c>。</para>
+    /// </summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static void OnEvent(void* user, int eventType, byte peerId)
+    {
+        try
+        {
+            if (eventType is < EvHostLeft or > EvGuestJoined)
+            {
+                return;
+            }
+
+            EnqueueEvent(eventType, peerId);
+        }
+        catch
+        {
+            // 回调线程不允许抛异常穿透到原生代码。
+        }
+    }
+
+    /// <summary>
+    /// 把一条事件放入 UI 线程待消费队列(有界:超过上限丢弃最旧的,避免原生回调侧堆积)。
+    /// </summary>
+    private static void EnqueueEvent(int eventType, byte peerId)
+    {
+        while (s_eventQueue.Count >= ChatQueueLimit && s_eventQueue.TryDequeue(out _))
+        {
+        }
+
+        s_eventQueue.Enqueue((eventType, peerId));
+    }
+
+    /// <summary>
+    /// UI 线程(主循环)取出一条待处理的双端断开事件;队列空时返回 false。
+    /// <para>
+    /// 消费方必须只在 UI 线程调用,且 <see cref="EvHostLeft"/> 要先执行 <see cref="Shutdown"/> 再弹 Toast。
+    /// </para>
+    /// </summary>
+    public static bool TryDequeueEvent(out int eventType, out byte peerId)
+    {
+        if (s_eventQueue.TryDequeue(out var item))
+        {
+            eventType = item.EventType;
+            peerId = item.PeerId;
+            return true;
+        }
+
+        eventType = 0;
+        peerId = 0;
+        return false;
+    }
+
+    /// <summary>ARM9 发送 IPC FIFO 的拦截器:仅当 dswan 认领(Service 10 WM)时拦截,其余服务正常转发 ARM7。</summary>
+    private static bool OnArm9FifoSend(uint word)
+    {
+        if (!s_active)
+        {
+            return false;
+        }
+
+        lock (s_lock)
+        {
+            IntPtr handle = s_handle;
+            if (handle == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            return dswan_mm3_on_arm9_fifo(handle, word) != 0;
+        }
+    }
+
+    // ------------------------------------------------------------------ Lifecycle
+
+    /// <summary>
+    /// 启动广域网联机。成功时返回 true 并给出房间码;
+    /// 失败时返回 false 并通过 <paramref name="error"/> 说明原因。
+    /// </summary>
+    public static bool Start(
+        string serverUrl,
+        ushort udpPort,
+        bool isHost,
+        string? joinCode,
+        bool forceRelay,
+        out string? roomCode,
+        out string? error)
+    {
+        roomCode = null;
+        error = null;
+
+        if (!isHost && string.IsNullOrWhiteSpace(joinCode))
+        {
+            error = "以客户端身份加入时需要提供房间码(--wan-join <CODE>)。";
+            return false;
+        }
+
+        // 已经处于联机中(重复点「建房」/ 换服务器重连)时先彻底销毁旧句柄,避免 dswan 重复建房报错。
+        if (s_active || s_handle != IntPtr.Zero)
+        {
+            Console.Error.WriteLine("[WAN] 检测到已有联机会话,先自动断开再重新创建。");
+            Shutdown();
+        }
+
+        lock (s_lock)
+        {
+            if (s_handle != IntPtr.Zero)
+            {
+                roomCode = s_roomCode;
+                error = "WAN 联机已在运行。";
+                return false;
+            }
+
+            string url = string.IsNullOrWhiteSpace(serverUrl) ? DefaultServerUrl : serverUrl.Trim();
+            if (!s_pinnedRam.IsAllocated)
+            {
+                try
+                {
+                    s_pinnedRam = GCHandle.Alloc(WanHooks.MainRam, GCHandleType.Pinned);
+                }
+                catch (Exception ex)
+                {
+                    error = "固定 4MB 主存失败: " + ex.Message;
+                    return false;
+                }
+            }
+
+            IntPtr handle = IntPtr.Zero;
+            try
+            {
+                byte* ram = (byte*)s_pinnedRam.AddrOfPinnedObject();
+                if (WanHooks.MainRam.Length != MainRamBytes)
+                {
+                    error = $"主存大小异常(0x{WanHooks.MainRam.Length:X},期望 0x{MainRamBytes:X})。";
+                    ReleasePinnedRam();
+                    return false;
+                }
+
+                WriteLog($"Start: url={url}, udp={udpPort}, isHost={isHost}, joinCode={joinCode ?? "-"}, forceRelay={forceRelay}");
+                handle = CreateHandle(url, udpPort, forceRelay, ram);
+                if (handle == IntPtr.Zero)
+                {
+                    string detail = GetLastNativeError();
+                    error = string.IsNullOrEmpty(detail)
+                        ? "dswan_mm3_create 返回了空句柄。"
+                        : $"初始化失败: {detail}";
+                    WriteLog("Start failed: " + error);
+                    ReleasePinnedRam();
+                    return false;
+                }
+
+                // 聊天回调必须在 host_start / guest_join 之前挂上,避免开场阶段的聊天被丢弃。
+                RegisterChatCallback(handle);
+                // 双端断开事件回调同样提前注册:客机加入 / 房主离开都可能紧跟在 host_start 之后。
+                RegisterEventCallback(handle);
+
+                byte[] mac = new byte[6];
+                fixed (byte* pMac = mac)
+                {
+                    dswan_mm3_get_mac(handle, pMac);
+                }
+
+                WanHooks.SetFirmwareMacAddress(mac);
+                WanHooks.Arm9FifoSendInterceptor = OnArm9FifoSend;
+
+                int rc = isHost ? dswan_mm3_host_start(handle) : JoinRoom(handle, joinCode!);
+                if (rc < 0)
+                {
+                    WanHooks.Arm9FifoSendInterceptor = null;
+                    // 销毁前先摘掉原生回调,避免网络线程在 teardown 过程中回调进托管代码。
+                    UnregisterEventCallback(handle);
+                    UnregisterChatCallback(handle);
+                    dswan_mm3_destroy(handle);
+                    ReleasePinnedRam();
+                    error = isHost
+                        ? $"dswan_mm3_host_start 失败 (rc={rc})。"
+                        : $"dswan_mm3_guest_join 失败 (rc={rc})。";
+                    return false;
+                }
+
+                s_handle = handle;
+                s_isHost = isHost;
+                s_joinCode = joinCode ?? "";
+                s_serverUrl = url;
+                s_udpPort = udpPort;
+                s_roomCode = GetCode(handle) ?? "";
+                s_lastPollTimestamp = Stopwatch.GetTimestamp();
+                s_loggedErrors = 0;
+                // 新会话:复位双端断开的事件去重标记与对端数基线,避免上一局的「已离开」状态串局。
+                s_hostLeftReported = false;
+                s_guestLeftReported = false;
+                s_lastPeerCount = 0;
+                s_active = true;
+
+                roomCode = s_roomCode;
+                WriteLog(
+                    $"Started: role={(isHost ? "host" : "guest")} code={s_roomCode} " +
+                    $"mac={FormatMac(mac)} state={dswan_mm3_get_state(handle)}");
+                Console.Error.WriteLine(
+                    $"[WAN] started role={(isHost ? "host" : "guest")} server={url} udp={udpPort} " +
+                    $"code={s_roomCode} mac={FormatMac(mac)} state={dswan_mm3_get_state(handle)}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (handle != IntPtr.Zero)
+                {
+                    WanHooks.Arm9FifoSendInterceptor = null;
+                    try
+                    {
+                        UnregisterEventCallback(handle);
+                        UnregisterChatCallback(handle);
+                        dswan_mm3_destroy(handle);
+                    }
+                    catch
+                    {
+                        // 启动阶段已经失败,清理失败不再抛出。
+                    }
+                }
+
+                ReleasePinnedRam();
+                error = "启动 WAN 联机异常: " + ex.Message;
+                return false;
+            }
+        }
+    }
+
+    /// <summary>主循环里每轮调用:驱动 dswan 的心跳 / 收发 / 重传(限频 ~200Hz)。</summary>
+    public static void Poll()
+    {
+        if (!s_active)
+        {
+            return;
+        }
+
+        long now = Stopwatch.GetTimestamp();
+        long elapsedMs = (now - s_lastPollTimestamp) * 1000L / Stopwatch.Frequency;
+        if (elapsedMs < PollIntervalMs)
+        {
+            return;
+        }
+
+        s_lastPollTimestamp = now;
+
+        lock (s_lock)
+        {
+            IntPtr handle = s_handle;
+            if (handle == IntPtr.Zero)
+            {
+                return;
+            }
+
+            try
+            {
+                dswan_mm3_update(handle);
+                CheckLinkHeartbeat(handle);
+            }
+            catch (Exception ex)
+            {
+                if (s_loggedErrors < 8)
+                {
+                    s_loggedErrors++;
+                    Console.Error.WriteLine("[WAN] update 异常: " + ex.Message);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 心跳兜底:事件回调缺失(旧版 dswan.dll)或事件丢失时,靠轮询链路状态补发同样的断开通知。
+    /// <list type="bullet">
+    /// <item>客机:任意时刻 <c>dswan_mm3_get_state()==3(DSWAN_STATE_ERROR)</c> 视为房主已关闭房间,入队
+    /// <see cref="EvHostLeft"/>(去重,仅触发一次)。</item>
+    /// <item>房主:在线客机数从 &gt;0 跌回 0 视为客机已离开,入队 <see cref="EvGuestLeft"/>(去重,客机重新加入后复位)。</item>
+    /// </list>
+    /// <para>调用方必须持有 <see cref="s_lock"/> 并保证 <paramref name="handle"/> 有效。</para>
+    /// </summary>
+    private static void CheckLinkHeartbeat(IntPtr handle)
+    {
+        if (!s_isHost)
+        {
+            // 客机:心跳断线检测(DSWAN_STATE_ERROR 表示房主侧房间已销毁 / 链路已断)。
+            if (!s_hostLeftReported && dswan_mm3_get_state(handle) == DswanStateError)
+            {
+                s_hostLeftReported = true;
+                EnqueueEvent(EvHostLeft, 0);
+                WriteLog("心跳检测:state=ERROR,判定房主已关闭房间。");
+            }
+
+            return;
+        }
+
+        // 房主:在线客机数从 >0 跌回 0 视为客机离开;重新有客机时复位去重标记,允许再次提示。
+        int peerCount = CountActiveGuests(handle);
+        if (peerCount > 0)
+        {
+            s_guestLeftReported = false;
+        }
+        else if (s_lastPeerCount > 0 && !s_guestLeftReported)
+        {
+            s_guestLeftReported = true;
+            EnqueueEvent(EvGuestLeft, 0);
+            WriteLog("心跳检测:在线客机数归零,判定客机已离开房间。");
+        }
+
+        s_lastPeerCount = peerCount;
+    }
+
+    /// <summary>统计房主侧当前在线客机数(peer_id 1..<see cref="MaxGuestPeerId"/>,link &gt; NONE)。</summary>
+    private static int CountActiveGuests(IntPtr handle)
+    {
+        int count = 0;
+        for (byte peer = 1; peer <= MaxGuestPeerId; peer++)
+        {
+            if (dswan_mm3_get_peer_link(handle, peer) > DswanLinkNone)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>关闭联机:卸载 FIFO 拦截器、销毁 dswan 句柄并解除主存固定。</summary>
+    public static void Shutdown()
+    {
+        lock (s_lock)
+        {
+            WanHooks.Arm9FifoSendInterceptor = null;
+
+            IntPtr handle = s_handle;
+            s_handle = IntPtr.Zero;
+            s_active = false;
+
+            if (handle != IntPtr.Zero)
+            {
+                // 先注销聊天 / 事件回调再销毁句柄,保证网络线程不会在销毁过程中回调进托管代码。
+                UnregisterEventCallback(handle);
+                UnregisterChatCallback(handle);
+                try
+                {
+                    dswan_mm3_destroy(handle);
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine("[WAN] destroy 异常: " + ex.Message);
+                }
+            }
+
+            s_roomCode = "";
+            s_joinCode = "";
+            // 断开后丢弃残留的未派发聊天消息,避免重连后弹出上局的旧消息。
+            while (s_chatQueue.TryDequeue(out _))
+            {
+            }
+
+            // 断开后丢弃残留的断开事件,避免重连后立刻又收到上局的事件。
+            while (s_eventQueue.TryDequeue(out _))
+            {
+            }
+
+            s_hostLeftReported = false;
+            s_guestLeftReported = false;
+            s_lastPeerCount = 0;
+
+            ReleasePinnedRam();
+        }
+    }
+
+    /// <summary>一行状态摘要(角色 / 状态码 / 房间码 / 每个 peer 的链路与 RTT)。</summary>
+    public static string GetStatusSummary()
+    {
+        lock (s_lock)
+        {
+            IntPtr handle = s_handle;
+            if (handle == IntPtr.Zero)
+            {
+                return "WAN: 未连接";
+            }
+
+            var sb = new StringBuilder(128);
+            sb.Append(s_isHost ? "WAN 房主" : "WAN 客户端")
+              .Append(" state=").Append(dswan_mm3_get_state(handle))
+              .Append(" code=").Append(GetCode(handle) ?? "-")
+              .Append(" server=").Append(s_serverUrl)
+              .Append(" udp=").Append(s_udpPort);
+
+            for (byte peer = 0; peer < MaxPeerProbe; peer++)
+            {
+                int link = dswan_mm3_get_peer_link(handle, peer);
+                if (link < 0)
+                {
+                    continue;
+                }
+
+                int rtt = dswan_mm3_get_peer_rtt(handle, peer);
+                string? linkName = LinkName(link);
+                sb.Append(" | peer").Append(peer).Append('=')
+                  .Append(linkName ?? ("link" + link))
+                  .Append(" rtt=").Append(rtt).Append("ms");
+            }
+
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>
+    /// 结构化只读状态快照(供 UI 遥测使用,不做任何字符串拼接分配之外的工作)。
+    /// <para>
+    /// 未激活:<c>active=0, peerCount=0, rttMs=-1, code="", link="NONE"</c>。
+    /// 激活时:<c>active = IsHost ? 1 : 2</c>,<c>code = RoomCode</c>。
+    /// Guest 查 peer_id=0;Host 遍历 peer_id=1..7 统计在线客机,取第一个在线客机的 link/rtt,
+    /// 无客机时返回 <c>link="WAITING", rtt=-1</c>。
+    /// </para>
+    /// </summary>
+    public static void GetTelemetry(
+        out int active,
+        out int peerCount,
+        out int rttMs,
+        out string code,
+        out string link)
+    {
+        active = 0;
+        peerCount = 0;
+        rttMs = -1;
+        code = "";
+        link = "NONE";
+
+        lock (s_lock)
+        {
+            IntPtr handle = s_handle;
+            if (handle == IntPtr.Zero || !s_active)
+            {
+                return;
+            }
+
+            active = s_isHost ? 1 : 2;
+            code = s_roomCode;
+
+            if (!s_isHost)
+            {
+                int guestLink = dswan_mm3_get_peer_link(handle, 0);
+                if (guestLink > DswanLinkNone)
+                {
+                    peerCount = 1;
+                    link = LinkName(guestLink) ?? "UNKNOWN";
+                    int guestRtt = dswan_mm3_get_peer_rtt(handle, 0);
+                    rttMs = guestRtt >= 0 ? guestRtt : 0;
+                }
+
+                return;
+            }
+
+            link = "WAITING";
+            for (byte peer = 1; peer <= MaxGuestPeerId; peer++)
+            {
+                int guestLink = dswan_mm3_get_peer_link(handle, peer);
+                if (guestLink <= DswanLinkNone)
+                {
+                    continue;
+                }
+
+                peerCount++;
+                if (peerCount == 1)
+                {
+                    link = LinkName(guestLink) ?? "UNKNOWN";
+                    int peerRtt = dswan_mm3_get_peer_rtt(handle, peer);
+                    rttMs = peerRtt >= 0 ? peerRtt : 0;
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Chat
+
+    /// <summary>挂上聊天回调(失败只记日志,不影响联机主流程)。</summary>
+    private static void RegisterChatCallback(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            dswan_mm3_set_chat_cb(handle, &OnChat, IntPtr.Zero);
+        }
+        catch (Exception ex)
+        {
+            WriteLog("注册聊天回调失败(可能 dswan 版本较旧): " + ex.Message);
+        }
+    }
+
+    /// <summary>注销聊天回调(必须在 <c>dswan_mm3_destroy</c> 之前调用)。</summary>
+    private static void UnregisterChatCallback(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            dswan_mm3_set_chat_cb(
+                handle,
+                (delegate* unmanaged[Cdecl]<void*, byte, byte*, byte*, void>)null,
+                IntPtr.Zero);
+        }
+        catch (Exception ex)
+        {
+            WriteLog("注销聊天回调失败: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 挂上双端断开事件回调。旧版 dswan.dll 没有该导出时会抛 <see cref="EntryPointNotFoundException"/>,
+    /// 这里吞掉并记日志,断开检测自动退化为 <see cref="CheckLinkHeartbeat"/> 的心跳兜底。
+    /// </summary>
+    private static void RegisterEventCallback(IntPtr handle)
+    {
+        s_eventCallbackRegistered = false;
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            dswan_mm3_set_event_cb(handle, &OnEvent, IntPtr.Zero);
+            s_eventCallbackRegistered = true;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            WriteLog("dswan 未提供 dswan_mm3_set_event_cb,断开检测改用心跳兜底。");
+        }
+        catch (Exception ex)
+        {
+            WriteLog("注册双端断开事件回调失败: " + ex.Message);
+        }
+    }
+
+    /// <summary>注销双端断开事件回调(必须在 <c>dswan_mm3_destroy</c> 之前调用)。</summary>
+    private static void UnregisterEventCallback(IntPtr handle)
+    {
+        bool registered = s_eventCallbackRegistered;
+        s_eventCallbackRegistered = false;
+        if (handle == IntPtr.Zero || !registered)
+        {
+            return;
+        }
+
+        try
+        {
+            dswan_mm3_set_event_cb(
+                handle,
+                (delegate* unmanaged[Cdecl]<void*, int, byte, void>)null,
+                IntPtr.Zero);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // 旧版 DLL 没有该导出,注销自然也不需要。
+        }
+        catch (Exception ex)
+        {
+            WriteLog("注销双端断开事件回调失败: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 发送一条聊天消息。昵称为空时回退 <see cref="DefaultNickname"/>;正文为空/超长会被拒绝或截断。
+    /// </summary>
+    /// <returns>成功返回 true;失败返回 false 并通过 <paramref name="error"/> 给出原因。</returns>
+    public static bool SendChat(string nickname, string text, out string? error)
+    {
+        error = null;
+
+        string body = (text ?? string.Empty).Trim();
+        if (body.Length == 0)
+        {
+            error = "聊天内容为空。";
+            return false;
+        }
+
+        if (body.Length > ChatMaxChars)
+        {
+            body = body[..ChatMaxChars];
+        }
+
+        string sender = string.IsNullOrWhiteSpace(nickname) ? DefaultNickname : nickname.Trim();
+        if (sender.Length > 24)
+        {
+            sender = sender[..24];
+        }
+
+        lock (s_lock)
+        {
+            IntPtr handle = s_handle;
+            if (handle == IntPtr.Zero || !s_active)
+            {
+                error = "当前未联机。";
+                return false;
+            }
+
+            IntPtr namePtr = Marshal.StringToCoTaskMemUTF8(sender);
+            IntPtr textPtr = Marshal.StringToCoTaskMemUTF8(body);
+            try
+            {
+                int rc = dswan_mm3_send_chat(handle, (byte*)namePtr, (byte*)textPtr);
+                if (rc < 0)
+                {
+                    string detail = GetLastNativeError();
+                    error = string.IsNullOrEmpty(detail)
+                        ? $"发送聊天失败 (rc={rc})。"
+                        : $"发送聊天失败: {detail} (rc={rc})";
+                    WriteLog(error);
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "发送聊天异常: " + ex.Message;
+                return false;
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(namePtr);
+                Marshal.FreeCoTaskMem(textPtr);
+            }
+        }
+    }
+
+    /// <summary>
+    /// UI 线程每帧调用:把网络线程排队的聊天消息取出(最多 <paramref name="maxCount"/> 条)写入
+    /// <paramref name="messages"/>(调用前会先清空),返回实际条数。
+    /// </summary>
+    public static int DrainChatMessages(List<(string Sender, string Text)> messages, int maxCount = 8)
+    {
+        messages.Clear();
+        if (maxCount <= 0)
+        {
+            return 0;
+        }
+
+        int count = 0;
+        while (count < maxCount && s_chatQueue.TryDequeue(out var msg))
+        {
+            messages.Add(msg);
+            count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>把原生 UTF-8 指针转成托管字符串(空指针 / 空串统一返回空串)。</summary>
+    private static string ReadUtf8(byte* ptr)
+    {
+        if (ptr is null)
+        {
+            return "";
+        }
+
+        try
+        {
+            return Marshal.PtrToStringUTF8((IntPtr)ptr) ?? "";
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    // ------------------------------------------------------------------ Helpers
+
+    private static IntPtr CreateHandle(string serverUrl, ushort udpPort, bool forceRelay, byte* mainRam)
+    {
+        IntPtr urlPtr = Marshal.StringToCoTaskMemUTF8(serverUrl);
+        IntPtr versionPtr = Marshal.StringToCoTaskMemUTF8(ProtocolVersion);
+        try
+        {
+            return dswan_mm3_create(
+                (byte*)urlPtr,
+                udpPort,
+                (byte*)versionPtr,
+                forceRelay ? 1 : 0,
+                mainRam,
+                &OnFifoToArm9,
+                &OnLog,
+                IntPtr.Zero);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(urlPtr);
+            Marshal.FreeCoTaskMem(versionPtr);
+        }
+    }
+
+    private static int JoinRoom(IntPtr handle, string joinCode)
+    {
+        IntPtr codePtr = Marshal.StringToCoTaskMemUTF8(joinCode.Trim());
+        try
+        {
+            return dswan_mm3_guest_join(handle, (byte*)codePtr);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(codePtr);
+        }
+    }
+
+    private static string? GetCode(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        IntPtr ptr = dswan_mm3_get_code(handle);
+        return ptr == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(ptr);
+    }
+
+    private static string? LinkName(int link)
+    {
+        IntPtr ptr = dswan_mm3_link_name(link);
+        return ptr == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(ptr);
+    }
+
+    private static void ReleasePinnedRam()
+    {
+        if (s_pinnedRam.IsAllocated)
+        {
+            s_pinnedRam.Free();
+        }
+
+        s_pinnedRam = default;
+    }
+
+    private static string FormatMac(ReadOnlySpan<byte> mac) =>
+        $"{mac[0]:X2}:{mac[1]:X2}:{mac[2]:X2}:{mac[3]:X2}:{mac[4]:X2}:{mac[5]:X2}";
+}

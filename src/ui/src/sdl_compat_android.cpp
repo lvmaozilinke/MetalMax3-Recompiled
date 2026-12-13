@@ -340,6 +340,12 @@ void SDL_free(void* mem) {
     std::free(mem);
 }
 
+char* SDL_GetClipboardText() {
+    // No clipboard bridge on Android in this port (the WAN window's "join from clipboard" therefore finds nothing).
+    // Returning nullptr is the documented SDL "no text" result and keeps the shared call site a no-op.
+    return nullptr;
+}
+
 // ------------------------------------------------------------------------------------------------- system interface
 SystemInterface_SDL::SystemInterface_SDL(SDL_Window* window_) : window(window_) {}
 
