@@ -175,8 +175,33 @@ internal static unsafe class AndroidUi
         Key(scancode, false);
     }
 
+    private static bool s_chatSubscribed;
+
+    /// <summary>Subtle one-time subscription so incoming peer chat shows up as a toast.</summary>
+    private static void EnsureChatSubscription()
+    {
+        if (s_chatSubscribed)
+        {
+            return;
+        }
+
+        s_chatSubscribed = true;
+        NTRModern.Wireless.WirelessSession.ChatReceived += text =>
+        {
+            try
+            {
+                AndroidLog.Info($"wan: chat received text={text}");
+                ShowToast("联机消息", text);
+            }
+            catch
+            {
+                // A failed toast must never take the render thread down.
+            }
+        };
+    }
     public static void Update(float fps, long frames, bool running)
     {
+        EnsureChatSubscription();
         if (!Ready)
         {
             return;
@@ -347,6 +372,19 @@ internal static unsafe class AndroidUi
                     ShowToast("联机", "已离开房间");
                     break;
 
+                case Mm3Action.WanSendChat:
+                {
+                    string chat = path is null
+                        ? ""
+                        : System.Runtime.InteropServices.Marshal.PtrToStringUTF8((IntPtr)path) ?? "";
+                    bool ok = NTRModern.Wireless.WirelessSession.SendChat(chat);
+                    if (!ok)
+                    {
+                        ShowToast("联机", "未连接，无法发送");
+                    }
+
+                    break;
+                }
                 case Mm3Action.WanCopyCode:
                     ShowToast("联机", string.IsNullOrEmpty(NTRModern.Wireless.WirelessSession.RoomCode)
                         ? "当前没有房间号"

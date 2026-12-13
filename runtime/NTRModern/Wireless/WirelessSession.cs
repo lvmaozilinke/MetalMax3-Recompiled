@@ -75,6 +75,8 @@ public static class WirelessSession
         }
 
         var link = new UdpWirelessLink();
+        link.ChatReceived += text => ChatReceived?.Invoke(text);
+
         link.WordReceived += word =>
         {
             Interlocked.Increment(ref s_received);
@@ -103,6 +105,21 @@ public static class WirelessSession
     }
 
     /// <summary>Called once per emulated frame so a protocol can drive its own pacing.</summary>
+    /// <summary>收到对端聊天文本。</summary>
+    public static event Action<string>? ChatReceived;
+
+    /// <summary>发送一条聊天文本（先看有没有会话）。</summary>
+    public static bool SendChat(string text)
+    {
+        UdpWirelessLink? link = s_link;
+        if (link is null || !link.Connected || string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        link.SendChat(text);
+        return true;
+    }
     public static void OnFrame()
     {
         if (s_link is not null)

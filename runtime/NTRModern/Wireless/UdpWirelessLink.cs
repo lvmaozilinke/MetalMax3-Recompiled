@@ -53,6 +53,7 @@ public sealed class UdpWirelessLink : IWirelessLink
     private const byte FlagData = 4;
     private const byte FlagPing = 8;
     private const byte FlagPong = 16;
+    private const byte FlagChat = 32;   // 控制通道:UTF-8 聊天文本（payload 是字节，长度放 words 字段）
 
     private readonly object _lock = new();
     private readonly ConcurrentQueue<uint> _outbox = new();
@@ -143,6 +144,38 @@ public sealed class UdpWirelessLink : IWirelessLink
     public int RoundTripMs => (int)Interlocked.Read(ref _lastRtt);
 
     public event Action<uint>? WordReceived;
+
+    /// <summary>收到对端聊天文本（UTF-8）。</summary>
+    public event Action<string>? ChatReceived;
+
+    /// <summary>发送一条聊天文本（≤200 字节 UTF-8）。</summary>
+    public void SendChat(string text)
+    {
+        lock (_lock)
+        {
+            if (!_connected || _peer is null || _socket is null || string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            byte[] payload = System.Text.Encoding.UTF8.GetBytes(text);
+            if (payload.Length > 200)
+            {
+                Array.Resize(ref payload, 200);
+            }
+
+            byte[] packet = new byte[HeaderBytes + payload.Length];
+            BitConverter.GetBytes(Magic).CopyTo(packet, 0);
+            packet[4] = Version;
+            packet[5] = FlagChat;
+            BitConverter.GetBytes((ushort)payload.Length).CopyTo(packet, 6);
+            BitConverter.GetBytes(_session).CopyTo(packet, 8);
+            BitConverter.GetBytes(0u).CopyTo(packet, 12);
+            BitConverter.GetBytes(_expectedSeq - 1).CopyTo(packet, 16);
+            payload.CopyTo(packet, HeaderBytes);
+            Send(packet);
+        }
+    }
 
     public bool Start(string hostAddress, int port, string roomCode, bool isHost, out string? error)
     {
@@ -268,7 +301,8 @@ public sealed class UdpWirelessLink : IWirelessLink
         uint seq = BitConverter.ToUInt32(buffer, 12);
         uint ack = BitConverter.ToUInt32(buffer, 16);
         // HELLO 的 words 字段承载房间码字节数，其余包才是 word 数（4 字节/word）。
-        int requiredBytes = (flags & FlagHello) != 0 ? HeaderBytes + words : HeaderBytes + (words * 4);
+        bool isBytePayload = (flags & (FlagHello | FlagChat)) != 0;
+        int requiredBytes = isBytePayload ? HeaderBytes + words : HeaderBytes + (words * 4);
         if (words > MaxPayloadWords || length < requiredBytes)
         {
             return;
@@ -310,6 +344,17 @@ public sealed class UdpWirelessLink : IWirelessLink
 
             if ($"{from.Address}:{from.Port}" != $"{_peer?.Address}:{_peer?.Port}")
             {
+                return;
+            }
+
+            if ((flags & FlagChat) != 0)
+            {
+                if (words > 0 && length >= HeaderBytes + words)
+                {
+                    string text = System.Text.Encoding.UTF8.GetString(buffer, HeaderBytes, words);
+                    ChatReceived?.Invoke(text);
+                }
+
                 return;
             }
 

@@ -1079,6 +1079,13 @@ internal static unsafe class AndroidHost
         AndroidLog.Info($"wan: start host={isHost} addr={hostAddress}:{port} room={roomCode} ok={ok} err={error}");
     }
 
+    /// <summary>Diagnostics/UI: send a chat line over the current session.</summary>
+    public static (bool Ok, string Message) SendWirelessChat(string text)
+    {
+        bool ok = NTRModern.Wireless.WirelessSession.SendChat(text);
+        AndroidLog.Info($"wan: chat send ok={ok} text={text}");
+        return (ok, ok ? "已发送" : "未连接，无法发送");
+    }
     private static bool s_fifoTapRecording;
 
     /// <summary>

@@ -682,6 +682,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             {
                 AndroidHost.InjectFakeWanWords(wanfake);
             }
+            string? wanChat = intent?.GetStringExtra("wanchat");
+            if (!string.IsNullOrEmpty(wanChat))
+            {
+                var (ok, message) = AndroidHost.SendWirelessChat(wanChat);
+                AndroidLog.Info($"wan: chat ok={ok} {message}");
+            }
+
             if (intent?.GetBooleanExtra("fiforeport", false) == true)
             {
                 AndroidLog.Info($"fifo: recording={AndroidHost.FifoTapRecording} " +

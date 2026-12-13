@@ -36,6 +36,7 @@ internal static class Program
         int burst = Option(args, "--burst", 0);
         int seconds = Option(args, "--seconds", burst > 0 ? 20 : 0);
         int loss = Option(args, "--loss", 0);   // 模拟丢包百分比，用来验证重传
+        string chat = StringOption(args, "--chat") ?? "";
         if (loss > 0)
         {
             UdpWirelessLink.SimulatedLossPercent = loss;
@@ -44,6 +45,11 @@ internal static class Program
         using var link = new UdpWirelessLink();
         var stats = new Stats();
         var pendingStamps = new Dictionary<ushort, long>();
+
+        link.ChatReceived += text =>
+        {
+            Console.WriteLine($"CHAT: {text}");
+        };
 
         link.WordReceived += word =>
         {
@@ -112,6 +118,12 @@ internal static class Program
 
         Console.WriteLine($"connected after {waitConnect.ElapsedMilliseconds}ms");
 
+        if (chat.Length > 0)
+        {
+            link.SendChat(chat);
+            Console.WriteLine($"CHAT sent: {chat}");
+        }
+
         if (burst > 0)
         {
             var sendClock = Stopwatch.StartNew();
@@ -169,6 +181,12 @@ internal static class Program
         bool ok = stats.OutOfOrder == 0 && lost <= Math.Max(2, stats.Sent / 100);
         Console.WriteLine(ok ? "RESULT: PASS" : "RESULT: FAIL");
         return ok ? 0 : 3;
+    }
+
+    private static string? StringOption(string[] args, string name)
+    {
+        int index = Array.IndexOf(args, name);
+        return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
     }
 
     private static int Option(string[] args, string name, int fallback)

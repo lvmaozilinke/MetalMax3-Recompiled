@@ -443,3 +443,28 @@ ov3 ram=0x022802E0 size=0x27E0
   （共享存档、聊天、观战数据、协同标记等），这些是真实可交付的；
 - 若要继续追求"游戏内对战"，需要换游戏或换机制（例如改用支持无线对战的 DS 游戏来验证同一套传输层），
   那已超出 MM3 这个目标本身。
+## 18. B 方案落地第一步：跨平台聊天（2026-12-14 真机验证）
+
+在"MM3 没有游戏内无线"（§17）确认之后，PVP 方向改为**模拟器层对等功能**。第一个可用功能是聊天。
+
+### 18.1 实现
+
+- `UdpWirelessLink` 增加控制通道 `FlagChat = 32`：payload 为 UTF-8 字节，长度放 `words` 字段
+  （与 HELLO 的房间码同一约定）；`SendChat(text)`（上限 200 字节）；
+- `WirelessSession.SendChat` + `ChatReceived` 事件；
+- 安卓侧：`Mm3Action.WanSendChat`（联机面板的发送按钮）→ `SendChat`；收到对端消息 → Toast + 日志；
+- `tools/wanpeer --chat "文本"`：连上后发一条，用于测试。
+
+### 18.2 真机验证（Android ↔ Windows）
+
+```
+平板 → PC：  peer 输出  CHAT: hello-from-tablet
+PC → 平板：  平板输出  wan: chat received text=PC-HELLO-123
+```
+
+双向文本字节完全一致（中文消息也 OK，PC 控制台上的乱码只是重定向日志的 GBK 代码页显示问题）。
+
+### 18.3 意义
+
+这是"跨平台 PVP"目标里**第一个用户可见、可实际使用的功能**：两台设备（Android 与 Windows）
+通过房间码或地址直连后可以互发消息，延迟 6~24ms。传输层、发现、面板、HUD、聊天已经连成一条完整可用链路。
