@@ -711,6 +711,27 @@ internal static unsafe class AndroidHost
     /// present. That yields a frozen, repeatable GPU benchmark scene - cross-scene numbers are not comparable (the
     /// same build measured 66 ms and 140 ms in different scenes).
     /// </summary>
+    /// <summary>
+    /// 把本轮调试期间可能打开的开关全部复位（渲染阶段关断 / 渲染调试位 / 强制重绘 / 模拟丢包 / FIFO 录制）。
+    /// 方便在"调过参之后"一键回到出厂状态，避免把调试状态当成 bug。
+    /// </summary>
+    public static void ResetDebugSwitches()
+    {
+        NDSRenderer.FrameRenderer.DebugSkipMask = 0;
+        NDSRenderer.FrameRenderer.DebugFlags = 0;
+        NDSRenderer.FrameRenderer.DebugForceRender = false;
+        NTRModern.Wireless.UdpWirelessLink.SimulatedLossPercent = 0;
+        _frozen = false;
+
+        if (NTRModern.FifoWireTap.IsRecording)
+        {
+            NTRModern.FifoWireTap.Stop();
+        }
+
+        s_fifoTapRecording = false;
+        AndroidLog.Info("diag: debug switches reset (skip=0 flags=0 forceRender=false loss=0 freeze=false tap=stopped)");
+    }
+
     public static void SetFrozen(bool frozen)
     {
         _frozen = frozen;

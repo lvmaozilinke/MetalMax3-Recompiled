@@ -677,6 +677,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: render debugFlags={debugFlags}");
             }
 
+            if (intent?.GetBooleanExtra("resetdebug", false) == true)
+            {
+                AndroidHost.ResetDebugSwitches();
+            }
+
             if (intent?.HasExtra("freeze") == true)
             {
                 AndroidHost.SetFrozen(intent.GetBooleanExtra("freeze", false));

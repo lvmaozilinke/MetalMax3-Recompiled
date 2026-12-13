@@ -69,6 +69,7 @@ adb -s <serial> shell monkey -p io.github.mm3recomp.android -c android.intent.ca
 --es wanjoin "<房号或IP:端口>"  --ez wanhost true  --ez wanstop true  --ez wanreport true
 --es wanchat "文本"    --ez wansave true    --ez wanimport true
 --es clipcopy "文本"   --ez clipread true   --ez padinfo true
+--ez resetdebug true   一键复位全部调试开关（skip/flags/forceRender/loss/freeze/fifo 录制）
 ```
 
 ## 6. 工具（`tools/`）
@@ -177,3 +178,24 @@ adb -s <serial> shell monkey -p io.github.mm3recomp.android -c android.intent.ca
 
 至此稳定性维度已量化完整：构建/传输正确性（丢包到 80%）/持续高丢包/真实 WiFi 端到端/
 无游戏运行/6 分钟与 15 分钟长压测。
+
+### 2026-12-14 第 41 轮（代码卫生回归）
+
+逐项确认「出厂状态」是干净的：
+
+| 开关 | 默认值 | 检查 |
+| --- | --- | --- |
+| `FrameRenderer.DebugSkipMask` | 0 | ✅ 静态字段无初值 = 0 |
+| `FrameRenderer.DebugFlags` | 0 | ✅ |
+| `FrameRenderer.DebugForceRender` | false | ✅ |
+| `UdpWirelessLink.SimulatedLossPercent` | 0 | ✅ 自动属性默认 |
+| `FifoWireTap.IsRecording` | false | ✅ private set，只由显式命令开启 |
+| `RenderScale` / `RenderScale3D` | 1 / 1 | ✅ |
+| 无线会话 | 不自动启动 | ✅ 三个 `WirelessSession.Start` 全在显式入口里 |
+| 工具项目是否进 APK | 否 | ✅ 两个 app csproj 都不引用 `tools/` |
+| 工作区 | 干净 | ✅ `git status` 无输出 |
+| TODO/FIXME/HACK | 无 | ✅ |
+
+另外新增 **`--ez resetdebug true`**：一键复位 `skip / debugFlags / forceRender / 模拟丢包 / freeze / FIFO 录制`，
+避免"调过参之后把调试状态当成 bug"。真机验证：先开 `skip=15 + debugFlags=1 + freeze + fifo录制`，
+复位后日志确认 `DebugSkipMask=0`、`debug switches reset (skip=0 flags=0 forceRender=false loss=0 freeze=false tap=stopped)`。
