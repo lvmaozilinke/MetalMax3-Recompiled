@@ -718,6 +718,36 @@ internal static unsafe class AndroidHost
         AndroidLog.Info($"diag: freeze={frozen}");
     }
 
+    private static long _submitTicks;
+    private static long _framesMeasured;
+    private static long _lastFrameFinishTicks;
+    private static long _intervalTicks;
+
+    /// <summary>Accumulates the cost of the emulation thread's per-frame Submit (packing + object-line scan).</summary>
+    private static void RecordSubmitTiming(long submitStart)
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        Interlocked.Add(ref _submitTicks, now - submitStart);
+        if (_lastFrameFinishTicks != 0)
+        {
+            Interlocked.Add(ref _intervalTicks, now - _lastFrameFinishTicks);
+        }
+
+        _lastFrameFinishTicks = now;
+        Interlocked.Increment(ref _framesMeasured);
+    }
+
+    /// <summary>Diagnostics: average Submit cost and average frame interval since the last call.</summary>
+    public static (double SubmitMs, double IntervalMs, long Frames) TakeSubmitTiming()
+    {
+        long frames = Interlocked.Exchange(ref _framesMeasured, 0);
+        long submit = Interlocked.Exchange(ref _submitTicks, 0);
+        long interval = Interlocked.Exchange(ref _intervalTicks, 0);
+        double freq = System.Diagnostics.Stopwatch.Frequency / 1000.0;
+        return frames == 0
+            ? (0, 0, 0)
+            : (submit / freq / frames, interval / freq / Math.Max(1, frames), frames);
+    }
     private static void OnFrameFinished(VideoFrame frame)
     {
         // Kept for the CPU-scanline 2D experiment (needs the same per-line register/VRAM snapshot the shader reads).
@@ -750,10 +780,12 @@ internal static unsafe class AndroidHost
 
         try
         {
+            long submitStart = System.Diagnostics.Stopwatch.GetTimestamp();
             _rendererBusy = true;
             Margins.Clear();
             Margins.Width = Settings.MarginWidth;
             renderer.Submit(frame, EffectiveSizing(), Margins, 0, null, ViewOptions());
+            RecordSubmitTiming(submitStart);
             Interlocked.Increment(ref _frameCount);
         }
         catch (Exception e)
@@ -838,11 +870,19 @@ internal static unsafe class AndroidHost
                         double gameFps = (submits - _lastPerfSubmits) / dt;
                         double presentFps = (presents - _lastPerfPresents) / dt;
                         double frameMs = gameFps > 0.01 ? 1000.0 / gameFps : 0.0;
+                        (double submitMs, double intervalMs, long measured) = TakeSubmitTiming();
                         (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) = (now, submits, presents);
                         _lastFps = (float)gameFps;
                         AndroidLog.Info($"perf: gameFps={gameFps:F1} presentFps={presentFps:F1} frameMs={frameMs:F1} " +
                                         $"gpuWaitMs={NDSRenderer.FrameRenderer.LastWaitGpuMs:F1} " +
                                         $"presentMs={NDSRenderer.FrameRenderer.LastPresentMs:F1} " +
+                                        $"sortMs={NDSRenderer.FrameRenderer.SubmitSortTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} polys={NDSRenderer.FrameRenderer.SubmitPolygons} " +
+                                        $"st1={NDSRenderer.FrameRenderer.SubmitLinesTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
+                                        $"st2={NDSRenderer.FrameRenderer.SubmitObjectLinesTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
+                                        $"st3={NDSRenderer.FrameRenderer.SubmitRestTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
+                                        $"stL={NDSRenderer.FrameRenderer.SubmitLockWaitTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
+                                        $"st4={NDSRenderer.FrameRenderer.SubmitTailTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} cp={NDSRenderer.FrameRenderer.SubmitCopiesBytes / 1024}KB lay={NDSRenderer.FrameRenderer.SubmitLayoutsCount} " +
+                                        $"submitMs={submitMs:F1} intervalMs={intervalMs:F1} " +
                                         $"target={NDSRenderer.FrameRenderer.LastRenderTarget} " +
                                         $"frames={submits} presents={presents} " +
                                         $"handoffs={Interlocked.Read(ref Video.SyncHandOffs)} size={_width}x{_height} " +

@@ -85,6 +85,23 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// </summary>
     public static int DebugSkipMask;
 
+    /// <summary>Diagnostics: how long the polygon sort took in the last Submit, and how many polygons it saw.</summary>
+    public static long SubmitSortTicks;
+
+    /// <summary>Diagnostics: Submit stage timings (lines copy / object-line scan / margins+insets).</summary>
+    /// <summary>Diagnostics: how long Submit waited for the presenter lock.</summary>
+    public static long SubmitLockWaitTicks;
+    /// <summary>Diagnostics: Submit tail (layouts/copies/polygon writes) and the copy sizes involved.</summary>
+    public static long SubmitTailTicks;
+    public static int SubmitCopiesBytes;
+    public static int SubmitLayoutsCount;
+    public static long SubmitLinesTicks;
+    public static long SubmitObjectLinesTicks;
+    public static long SubmitRestTicks;
+    /// <summary>Diagnostics: packed stage timings (lines copy / object lines / margins+insets).</summary>
+    public static long SubmitStageTicks;
+    public static int SubmitPolygons;
+
     /// <summary>
     /// Diagnostics: re-run the shader passes even when no new frame was uploaded. Combined with a frozen emulator this
     /// makes GPU timing comparable between shader variants, which cross-scene measurements are not (the same build
@@ -394,13 +411,18 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// </summary>
     public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null)
     {
+        long entryTicks = Stopwatch.GetTimestamp();
         lock (_submittedLock)
+            SubmitLockWaitTicks = Stopwatch.GetTimestamp() - entryTicks;
         {
+            long sortStart = Stopwatch.GetTimestamp();
             var rendering = frame.Rendering;
             LastFrameHasFarBackground = ContainsFarBackground(rendering.Polygons);
             var polygons = SortPolygons(rendering.Polygons, rendering.Vertices, rendering.SwapParameters);
             List<SortedPolygon> marginPolygons = margins.Width == 0 ? [] : SortPolygons(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters);
             int copiesOffset = LayoutsOffset + (frame.LayoutCount * LayoutSize);
+            SubmitSortTicks = Stopwatch.GetTimestamp() - sortStart;
+            SubmitPolygons = polygons.Count;
             int polygonsOffset = copiesOffset + (frame.CopyCount * VideoFrame.KilobyteSize);
             int marginPolygonsOffset = polygonsOffset + (polygons.Count * PolygonWords * sizeof(uint));
             int size = marginPolygonsOffset + (marginPolygons.Count * PolygonWords * sizeof(uint));
@@ -409,8 +431,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 _frame = new byte[size];
             }
 
+            long t0 = Stopwatch.GetTimestamp();
             var block = _frame.AsSpan(0, size);
             MemoryMarshal.AsBytes<uint>(frame.Lines).CopyTo(block);
+            long t1 = Stopwatch.GetTimestamp();
 
             var layoutOfLine = MemoryMarshal.Cast<byte, uint>(block.Slice(LayoutOfLineOffset, Video.VisibleLines * sizeof(uint)));
             for (int line = 0; line < Video.VisibleLines; line++)
@@ -420,6 +444,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
             var objectLines = MemoryMarshal.Cast<byte, uint>(block[ObjectLinesOffset..SuppliedColumnsOffset]);
             FindObjectLines((line, engine) => frame.OnLine(line, OAMKilobyte + engine), objectLines);
+            long t2 = Stopwatch.GetTimestamp();
 
             MemoryMarshal.AsBytes<uint>(margins.SuppliedColumns).CopyTo(block[SuppliedColumnsOffset..]);
             MemoryMarshal.AsBytes<ushort>(margins.Tiles).CopyTo(block[MarginTilesOffset..]);
@@ -433,6 +458,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             {
                 insets.CopyTo(insetWords);
             }
+            long t3 = Stopwatch.GetTimestamp();
+            SubmitLinesTicks = t1 - t0;
+            SubmitObjectLinesTicks = t2 - t1;
+            SubmitRestTicks = t3 - t2;
             bool isEngineAOnTop = (frame.Lines[^1] & DisplaySwap) != 0;
             (_submittedSizing, _submittedMargins) = (Resolve(sizing, _mainScreenPositions, isEngineAOnTop), new ViewMargins((uint)margins.Width, (uint)margins.CroppedWidth));
             _submittedOptions = options ?? default;
@@ -465,6 +494,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
             // 方案 A:GX 命令流矩阵插值(FFCCEOT-Recomp 同款)。录制 / 快照 / 校验全部在这里挂进去,
             // 关闭时只有两次静态 bool 判断,基线行为零变化。
+            SubmitTailTicks = Stopwatch.GetTimestamp() - t3;
+            SubmitCopiesBytes = frame.CopyCount * VideoFrame.KilobyteSize;
+            SubmitLayoutsCount = frame.LayoutCount;
             OnGxSubmit(rendering);
         }
     }
@@ -747,11 +779,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             for (int engine = 0; engine < Engines; engine++)
             {
-                var oam = oamOfLine(line, engine);
+                // 每行每引擎只做一次 span → ushort 转换，之后按下标读，避免每个对象都切一次 span。
+                // 原来 192 行 × 2 引擎 × 128 个对象要切约 98k 次子 span，是 Submit 里最贵的一段。
+                ReadOnlySpan<ushort> oam = MemoryMarshal.Cast<byte, ushort>(oamOfLine(line, engine));
                 for (int n = 0; n < ObjectCount; n++)
                 {
-                    ushort attribute0 = BinaryPrimitives.ReadUInt16LittleEndian(oam[(n * 8)..]);
-                    ushort attribute1 = BinaryPrimitives.ReadUInt16LittleEndian(oam[((n * 8) + 2)..]);
+                    ushort attribute0 = oam[n * 4];
+                    ushort attribute1 = oam[(n * 4) + 1];
                     bool isAffine = (attribute0 & 0x100) != 0;
                     bool isDisabledOrDoubleSize = (attribute0 & 0x200) != 0;
                     int shape = attribute0 >> 14;
