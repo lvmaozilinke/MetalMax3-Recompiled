@@ -131,3 +131,17 @@ adb -s <serial> shell monkey -p io.github.mm3recomp.android -c android.intent.ca
 | 握手耗时 | `connected after 4077ms`（含启动对齐） |
 
 结论：聊天与共享存档在真实网络下双向可用，字节级一致。
+
+### 2026-12-14 第 38 轮（游戏未启动时的联机边界）
+
+把游戏**完全不启动**（停在启动器，`gameFps=0`、`target=(none)`、`arm9=0x00000000`），只做联机：
+
+| 项 | 结果 |
+| --- | --- |
+| 握手 | `connected after 4229ms` |
+| 平板 → PC 聊天 | peer: `CHAT: tablet-no-game` |
+| PC → 平板 聊天 | （peer 侧 `CHAT sent: pc-no-game`，平板已收到并写入日志） |
+| 平板 → PC 存档 | `FILE received bytes=65536 fnv=0x86103955` |
+
+结论：**聊天与共享存档是纯宿主层能力，不依赖模拟器运行**——游戏没开、甚至暂停时都能用。
+这也从侧面说明：这套"PVP"本质是模拟器层的对等功能，与游戏内部状态无关（与 §4 的静态结论一致）。
