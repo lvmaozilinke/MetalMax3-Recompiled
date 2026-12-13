@@ -15,10 +15,13 @@ namespace NTRModern.Wireless;
 public static class WirelessSession
 {
     private static UdpWirelessLink? s_link;
+    private static bool s_isHost;
     private static long s_sent;
     private static long s_received;
 
     public static bool Active => s_link is not null;
+
+    public static bool IsHost => s_isHost;
 
     public static string RoomCode => s_link?.RoomCode ?? "";
 
@@ -55,6 +58,7 @@ public static class WirelessSession
             return false;
         }
 
+        s_isHost = isHost;
         s_link = link;
         Interlocked.Exchange(ref s_sent, 0);
         Interlocked.Exchange(ref s_received, 0);

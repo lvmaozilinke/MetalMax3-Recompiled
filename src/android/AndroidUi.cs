@@ -192,6 +192,12 @@ internal static unsafe class AndroidUi
             Paused = AndroidHost.IsPaused ? 1 : 0,
             GameRunning = running ? 1 : 0,
             RomReady = AndroidHost.HasStoredRom ? 1 : 0,
+            WanActive = NTRModern.Wireless.WirelessSession.Active
+                ? (NTRModern.Wireless.WirelessSession.IsHost ? 1 : 2)
+                : 0,
+            WanRttMs = NTRModern.Wireless.WirelessSession.Connected
+                ? NTRModern.Wireless.WirelessSession.RoundTripMs
+                : -1,
         };
         UiBridge.mm3_ui_update(&telemetry);
     }
@@ -284,7 +290,37 @@ internal static unsafe class AndroidUi
                 case Mm3Action.ExportSave:
                     AndroidLog.Info($"UI action {(Mm3Action)action} arg={arg}");
                     break;
+                // 联机动作:RmlUi 面板的「创建房间 / 加入 / 离开 / 复制房号」。
+                case Mm3Action.WanHost:
+                {
+                    var (ok, message) = AndroidHost.CreateWirelessRoom();
+                    ShowToast(ok ? "联机" : "联机失败", message);
+                    break;
+                }
+
+                case Mm3Action.WanJoin:
+                {
+                    string code = path is null
+                        ? ""
+                        : System.Runtime.InteropServices.Marshal.PtrToStringUTF8((IntPtr)path) ?? "";
+                    var (ok, message) = AndroidHost.JoinWirelessRoom(code);
+                    ShowToast(ok ? "联机" : "联机失败", message);
+                    break;
+                }
+
+                case Mm3Action.WanLeave:
+                    AndroidHost.StopWireless();
+                    ShowToast("联机", "已离开房间");
+                    break;
+
+                case Mm3Action.WanCopyCode:
+                    ShowToast("联机", string.IsNullOrEmpty(NTRModern.Wireless.WirelessSession.RoomCode)
+                        ? "当前没有房间号"
+                        : $"房间号 {NTRModern.Wireless.WirelessSession.RoomCode}");
+                    break;
+
                 default:
+                    break;
                     break;
             }
         }

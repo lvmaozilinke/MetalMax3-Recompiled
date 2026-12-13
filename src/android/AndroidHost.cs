@@ -1036,6 +1036,49 @@ internal static unsafe class AndroidHost
         AndroidLog.Info($"wan: start host={isHost} addr={hostAddress}:{port} room={roomCode} ok={ok} err={error}");
     }
 
+    /// <summary>Creates a room: listens on the LAN and shows the generated 6-character code.</summary>
+    public static (bool Ok, string Message) CreateWirelessRoom()
+    {
+        if (NTRModern.Wireless.WirelessSession.Active)
+        {
+            return (false, "已经在房间里");
+        }
+
+        string code = Random.Shared.Next(0, 1_000_000).ToString("D6");
+        bool ok = NTRModern.Wireless.WirelessSession.Start("0.0.0.0", WirelessPort, code, isHost: true, out string? error);
+        if (!ok)
+        {
+            return (false, error ?? "创建失败");
+        }
+
+        AndroidLog.Info($"wan: room created code={code} port={WirelessPort}");
+        return (true, $"房间号 {code}（同一局域网）");
+    }
+
+    /// <summary>Joins a room by code: LAN broadcast discovery, no IP entry needed.</summary>
+    public static (bool Ok, string Message) JoinWirelessRoom(string code)
+    {
+        if (NTRModern.Wireless.WirelessSession.Active)
+        {
+            return (false, "已经在房间里");
+        }
+
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return (false, "请输入房间号");
+        }
+
+        bool ok = NTRModern.Wireless.WirelessSession.Start("auto", WirelessPort, code.Trim(), isHost: false, out string? error);
+        if (!ok)
+        {
+            return (false, error ?? "加入失败");
+        }
+
+        AndroidLog.Info($"wan: joining room code={code} via LAN broadcast");
+        return (true, $"正在加入 {code}…");
+    }
+
+    private const int WirelessPort = 7777;
     public static void StopWireless()
     {
         NTRModern.Wireless.WirelessSession.Stop();

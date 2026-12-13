@@ -66,6 +66,10 @@ public sealed class UdpWirelessLink : IWirelessLink
     private volatile bool _running;
     private volatile bool _connected;
 
+    private IPEndPoint[]? _broadcasts;
+    private IPEndPoint[]? _sweeps;
+    private int _helloAttempts;
+
     private uint _session;
     private uint _nextSeq;
     private uint _expectedSeq;
@@ -102,13 +106,25 @@ public sealed class UdpWirelessLink : IWirelessLink
 
             if (!isHost)
             {
-                if (!IPAddress.TryParse(hostAddress, out IPAddress? address))
+                if (string.IsNullOrEmpty(hostAddress) || hostAddress.Equals("auto", StringComparison.OrdinalIgnoreCase) ||
+                    hostAddress.Equals("broadcast", StringComparison.OrdinalIgnoreCase))
                 {
-                    error = $"invalid host address '{hostAddress}'";
-                    return false;
+                    // 房间码广播发现:不需要知道房主 IP，HELLO 发到子网广播地址，房主的 HELLO_ACK 带回它的地址。
+                    _socket.EnableBroadcast = true;
+                    _peer = new IPEndPoint(IPAddress.Broadcast, port);
+                    _broadcasts = BroadcastTargets(port);
+                    _sweeps = SweepTargets(port);
                 }
+                else
+                {
+                    if (!IPAddress.TryParse(hostAddress, out IPAddress? address))
+                    {
+                        error = $"invalid host address '{hostAddress}'";
+                        return false;
+                    }
 
-                _peer = new IPEndPoint(address, port);
+                    _peer = new IPEndPoint(address, port);
+                }
             }
 
             _session = (uint)Random.Shared.Next(1, int.MaxValue);
@@ -181,7 +197,9 @@ public sealed class UdpWirelessLink : IWirelessLink
         uint session = BitConverter.ToUInt32(buffer, 8);
         uint seq = BitConverter.ToUInt32(buffer, 12);
         uint ack = BitConverter.ToUInt32(buffer, 16);
-        if (words > MaxPayloadWords || length < HeaderBytes + (words * 4))
+        // HELLO 的 words 字段承载房间码字节数，其余包才是 word 数（4 字节/word）。
+        int requiredBytes = (flags & FlagHello) != 0 ? HeaderBytes + words : HeaderBytes + (words * 4);
+        if (words > MaxPayloadWords || length < requiredBytes)
         {
             return;
         }
@@ -191,6 +209,13 @@ public sealed class UdpWirelessLink : IWirelessLink
             if ((flags & FlagHello) != 0)
             {
                 if (!_isHost)
+                {
+                    return;
+                }
+
+                // 房间码必须匹配,否则不同房间的广播会互相串线。
+                string offered = ReadRoomCode(buffer, length, words);
+                if (offered.Length > 0 && _roomCode.Length > 0 && offered != _roomCode)
                 {
                     return;
                 }
@@ -288,7 +313,7 @@ public sealed class UdpWirelessLink : IWirelessLink
                     _lastHelloMs = now;
                     lock (_lock)
                     {
-                        SendControl(FlagHello, 0);
+                        SendHelloWithRoom();
                     }
                 }
 
@@ -344,6 +369,59 @@ public sealed class UdpWirelessLink : IWirelessLink
 
     // ------------------------------------------------------------------ senders
 
+    /// <summary>HELLO with the room code appended, so a guest can discover the host by code alone (LAN broadcast).</summary>
+    private void SendHelloWithRoom()
+    {
+        byte[] code = System.Text.Encoding.UTF8.GetBytes(_roomCode);
+        if (code.Length > 16)
+        {
+            Array.Resize(ref code, 16);
+        }
+
+        byte[] packet = new byte[HeaderBytes + code.Length];
+        BitConverter.GetBytes(Magic).CopyTo(packet, 0);
+        packet[4] = Version;
+        packet[5] = FlagHello;
+        BitConverter.GetBytes((ushort)code.Length).CopyTo(packet, 6);
+        BitConverter.GetBytes(_session).CopyTo(packet, 8);
+        BitConverter.GetBytes(0u).CopyTo(packet, 12);
+        BitConverter.GetBytes(0u).CopyTo(packet, 16);
+        code.CopyTo(packet, HeaderBytes);
+
+        // 广播（多数桌面能收到）+ 每张网卡的子网广播地址（安卓常常只认这个）。
+        if (_broadcasts is { Length: > 0 } broadcasts)
+        {
+            foreach (IPEndPoint target in broadcasts)
+            {
+                SendTo(packet, target);
+            }
+        }
+        else
+        {
+            Send(packet);
+        }
+
+        // 广播被 AP 丢弃时（很常见），隔一次尝试就做一遍子网扫描：254 个单播包，代价可接受。
+        _helloAttempts++;
+        if (_sweeps is { Length: > 0 } sweeps && (_helloAttempts & 1) == 0)
+        {
+            foreach (IPEndPoint target in sweeps)
+            {
+                SendTo(packet, target);
+            }
+        }
+    }
+
+    private static string ReadRoomCode(byte[] buffer, int length, int codeBytes)
+    {
+        if (codeBytes <= 0 || length < HeaderBytes + codeBytes)
+        {
+            return "";
+        }
+
+        return System.Text.Encoding.UTF8.GetString(buffer, HeaderBytes, codeBytes);
+    }
+
     private void SendControl(byte flags, uint seq)
     {
         byte[] packet = new byte[HeaderBytes];
@@ -391,6 +469,111 @@ public sealed class UdpWirelessLink : IWirelessLink
         }
 
         Send(packet);
+    }
+
+    /// <summary>Subnet broadcast endpoints for every up IPv4 interface (plus the global broadcast).</summary>
+    private static IPEndPoint[] BroadcastTargets(int port)
+    {
+        var targets = new List<IPEndPoint> { new(IPAddress.Broadcast, port) };
+        try
+        {
+            foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up)
+                {
+                    continue;
+                }
+
+                foreach (var info in nic.GetIPProperties().UnicastAddresses)
+                {
+                    if (info.Address.AddressFamily != AddressFamily.InterNetwork || info.IPv4Mask is null)
+                    {
+                        continue;
+                    }
+
+                    byte[] address = info.Address.GetAddressBytes();
+                    byte[] mask = info.IPv4Mask.GetAddressBytes();
+                    var broadcast = new byte[4];
+                    for (int i = 0; i < 4; i++)
+                    {
+                        broadcast[i] = (byte)(address[i] | ~mask[i]);
+                    }
+
+                    var endpoint = new IPEndPoint(new IPAddress(broadcast), port);
+                    if (!targets.Contains(endpoint))
+                    {
+                        targets.Add(endpoint);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // 网卡枚举失败就只保留全局广播。
+        }
+
+        return [.. targets];
+    }
+
+
+    /// <summary>每张网卡所在 /24 的所有主机地址（跳过自己），用于广播不通时的主动扫描。</summary>
+    private static IPEndPoint[] SweepTargets(int port)
+    {
+        var targets = new List<IPEndPoint>();
+        try
+        {
+            foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up)
+                {
+                    continue;
+                }
+
+                foreach (var info in nic.GetIPProperties().UnicastAddresses)
+                {
+                    if (info.Address.AddressFamily != AddressFamily.InterNetwork || info.IPv4Mask is null)
+                    {
+                        continue;
+                    }
+
+                    byte[] address = info.Address.GetAddressBytes();
+                    byte[] mask = info.IPv4Mask.GetAddressBytes();
+
+                    // 只处理 /24 及更小的网段:面太大了没意义。
+                    if (mask[0] != 255 || mask[1] != 255 || mask[2] != 255)
+                    {
+                        continue;
+                    }
+
+                    for (int host = 1; host < 255; host++)
+                    {
+                        if (host == address[3])
+                        {
+                            continue;
+                        }
+
+                        targets.Add(new IPEndPoint(new IPAddress([address[0], address[1], address[2], (byte)host]), port));
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // 枚举失败就退化为只发广播。
+        }
+
+        return [.. targets];
+    }
+    private void SendTo(byte[] packet, IPEndPoint target)
+    {
+        try
+        {
+            _socket?.Send(packet, packet.Length, target);
+        }
+        catch
+        {
+            // 单个目标失败不影响其它目标。
+        }
     }
 
     private void Send(byte[] packet)
