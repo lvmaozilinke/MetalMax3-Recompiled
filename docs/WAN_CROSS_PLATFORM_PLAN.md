@@ -720,3 +720,54 @@ mm3.exe --wan-join BSPLG4 --wan-server http://127.0.0.1:8899 --wan-udp-port 8898
 
 - 让 P2P 从 PROBING 变成连通（换两台机器、或给两实例不同的本地端口 / 关掉同机候选冲突）；
 - 连通后配合游戏联机菜单，抓 `WanHooks` 的 FIFO 双向流量，作为 C# 版 WM 桥接的对照实现。
+
+## 25. dswan.dll 自带协议级日志（第 49 轮，静态取证）
+
+对 `src\host\native\dswan.dll`（183,682 字节，PE x86_64，SHA256 `2f5f401c…00e5f3`）做字符串取证，收获很大：
+
+### 25.1 符号名基本没剥
+
+```
+wm_bridge_create / wm_bridge_on_cmd / wm_bridge_update / wm_bridge_get_mac
+wm_bridge_send_chat / wm_bridge_set_chat_cb / wm_bridge_set_event_cb
+wm_reliable.c : wm_rel_create / wm_rel_send / wm_rel_on_rx / wm_rel_tick / wm_rel_reset_peer
+wm_datasharing.c : wm_ds_create / wm_ds_start / wm_ds_step / wm_ds_on_rx / wm_ds_get_lookahead
+wm_delay_enqueue / wm_peer_connected / wm_fill_bss / wm_flush_rx / wm_update_status / wm_log
+dswan_transport.c / dswan_signaling.c / dswan_http.c / dswan_dll.c
+```
+
+### 25.2 协议级日志格式串（这是关键）
+
+```
+WM_CMD api=0x%02X p0=%08X p1=%08X p2=%08X p3=%08X (st=%u)
+UNHANDLED WM_CMD api=0x%02X …
+MP_TX chg#%d (seq=%u) port=%u para=0x%04X len=%u d=%02X%02X…
+MP_RX chg#%d (seq=%u) port=%u aid=%u len=%u d=%02X…  [wi=%u si=%u ri=%u st=%u]
+MP_TX FAIL#%d port=%u para=0x%04X len=%u
+MP_RX  len=%u > half=%u (mp_recv_size=%u)
+MP_STAT tx13=%u(+%u) rx13=%u(+%u) rxQ=%d
+echo_discover sendto failed / timeout (server=%s, port=%u)
+ip=%s&port=%u&lip=%s&lport=%u          ← 信令请求参数格式
+```
+
+**即：只要游戏进入无线流程，桌面版的 stderr 就会逐条打印 WM 命令（api 号 + 4 个参数）、
+每个 MP 端口的收发帧（seq/port/para/len/前 8 字节）以及 Port 13 的计数。**
+
+### 25.3 这改变了 M1 的取证方式
+
+- 之前以为要逆 dswan 才能拿到协议；
+- 现在只需 **跑桌面版 + 进游戏联机菜单**，控制台就会输出完整协议轨迹；
+- 因此 `docs/WAN_CROSS_PLATFORM_PLAN.md` §11 的 M1 抓包方案要改口径：
+  **优先用桌面版 dswan 的日志取证（信息量最大、含 api 号与参数），FIFO 抓包作为补充**。
+
+### 25.4 本轮没能连通的观察
+
+两个桌面实例（同机、各自 UDP 57152/57176）都能建房/加房、状态 state=2，但 peer 一直
+`PROBING`（房主侧甚至 NONE），`--wan-force-relay` 也一样，服务器 `relay_packets=0`。
+推断：**P2P 建连由游戏的 WM 状态机驱动**，游戏没进联机菜单时 dswan 不会真正开始探测。
+
+### 25.5 环境限制
+
+REA 的分析后端当前不可用（Ghidra 的 `JAVA_HOME` 指向坏掉的 `M:\AndroidStudio\jbr`，Hopper 不支持 Windows，
+IDA/Kuna 未配置），所以本轮没做反汇编；如果将来需要，把 `JAVA_HOME` 指到
+`C:\Program Files\Microsoft\jdk-21.0.12.101-hotspot` 即可让 Ghidra 后端恢复。
