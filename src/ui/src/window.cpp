@@ -16,7 +16,18 @@ namespace {
 
 float base_body_padding(Rml::Context* context) noexcept {
     const float dpRatio = context->GetDensityIndependentPixelRatio();
-    const float heightDp = static_cast<float>(context->GetDimensions().y) / dpRatio;
+    const auto dimensions = context->GetDimensions();  // Vector2<int> in RmlUi 6.3
+    const float heightDp = static_cast<float>(dimensions.y) / dpRatio;
+    const float widthDp = static_cast<float>(dimensions.x) / dpRatio;
+#if defined(MM3_UI_ANDROID)
+    // Tablet / phone landscape: the composited viewport is a fixed ~1280x782dp and every dp of padding costs layout
+    // area twice. The 64dp desktop framing left the settings window only 1152x654dp of usable space (and the window
+    // then had to be sized below the padding box), so use a tight 12dp frame here instead. window.rcss sizes the
+    // frame to exactly fill this padded area.
+    if (widthDp >= 1000.0f && heightDp <= 820.0f) {
+        return 12.0f * dpRatio;
+    }
+#endif
     if (heightDp <= 640.0f) {
         return 16.0f * dpRatio;
     }

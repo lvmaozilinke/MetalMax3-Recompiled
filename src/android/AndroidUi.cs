@@ -73,8 +73,9 @@ internal static unsafe class AndroidUi
     public static bool Key(int scancode, bool down) => Ready && UiBridgeAndroid.mm3_ui_android_key(scancode, down);
 
     /// <summary>
-    /// Opens the in-game menu bar. The F1 hotkey path inside ui::handle_event only fires when no document is
-    /// visible, and the always-present Overlay counts as visible, so the explicit API is used instead.
+    /// Toggles the in-game menu bar (the desktop F1 behaviour). The old version only ever opened it: the F1 hotkey path
+    /// inside ui::handle_event requires "no document visible", and the always-present Overlay counts as visible, so a
+    /// second press could never close the menu again on a device without a keyboard.
     /// </summary>
     public static void ToggleMenu()
     {
@@ -83,27 +84,95 @@ internal static unsafe class AndroidUi
             return;
         }
 
-        UiBridge.mm3_ui_open_menu_bar();
-        AndroidLog.Info($"UI: menu bar requested, open={UiBridge.mm3_ui_is_menu_open()}");
+        bool open = UiBridgeAndroid.mm3_ui_android_toggle_menu();
+        AndroidLog.Info($"UI: menu bar toggled, open={open}");
     }
 
-    /// <summary>Sends the F1 hotkey, used for the UI's own hotkey handling (e.g. closing the menu).</summary>
-    public static void SendHotkey(int scancode)
+    /// <summary>
+    /// Back gesture / button: closes the document that covers the game. Returns true when something was closed.
+    /// Escape does not close documents, so this calls the native close path instead.
+    /// </summary>
+    public static bool Back()
     {
-        Key(scancode, true);
-        Key(scancode, false);
+        if (!Ready)
+        {
+            return false;
+        }
+
+        bool closed = UiBridgeAndroid.mm3_ui_android_back();
+        AndroidLog.Info($"UI: back -> closed={closed}, ui_open={IsUiOpen}");
+        return closed;
     }
 
     public static bool IsMenuOpen => Ready && UiBridge.mm3_ui_is_menu_open();
 
+    /// <summary>Shows/hides the RmlUi performance HUD. Android has no hotkey, so the host drives it.</summary>
+    public static void SetPerfOverlay(bool on)
+    {
+        if (!Ready)
+        {
+            return;
+        }
+
+        UiBridgeAndroid.mm3_ui_android_set_perf_overlay(on ? 1 : 0);
+        AndroidLog.Info($"UI: perf overlay {(on ? "on" : "off")}");
+    }
+
+    /// <summary>Dumps the RmlUi element tree (absolute dp offsets/sizes) to logcat for layout debugging.</summary>
+    public static void DumpLayout()
+    {
+        if (!Ready)
+        {
+            return;
+        }
+
+        UiBridgeAndroid.mm3_ui_android_dump_layout();
+    }
+
+    /// <summary>
+    /// Temporary layout diagnostics: while true, the overlay poller dumps the element tree every few seconds so a
+    /// squeezed layout can be measured from logcat (this host has no screen-capture/vision path).
+    /// </summary>
+    public static bool PeriodicLayoutDump { get; set; }
+
+    private static long s_lastLayoutDumpMs;
+    private static volatile bool s_dumpRequested;
+
+    /// <summary>Requests a one-shot layout dump; it runs on the presenter thread on the next tick (thread-safe).</summary>
+    public static void RequestLayoutDump() => s_dumpRequested = true;
+
+    /// <summary>
+    /// Throttled layout dump. MUST run on the thread that owns the RmlUi context (the presenter thread, via
+    /// <see cref="Update"/>): walking the element tree from another thread races with layout and crashed with
+    /// SIGSEGV in `mm3-present` when it was driven from the Activity's poller timer.
+    /// </summary>
+    public static void TickLayoutDump()
+    {
+        if (!Ready)
+        {
+            return;
+        }
+
+        bool requested = s_dumpRequested;
+        s_dumpRequested = false;
+        long now = System.Environment.TickCount64;
+        if (!requested && (!PeriodicLayoutDump || now - s_lastLayoutDumpMs < 3000))
+        {
+            return;
+        }
+
+        s_lastLayoutDumpMs = now;
+        DumpLayout();
+    }
+
     /// <summary>True when a real UI document covers the game; the host hides its own overlay controls then.</summary>
     public static bool IsUiOpen => Ready && UiBridgeAndroid.mm3_ui_android_is_ui_open();
 
-    /// <summary>Closes the top UI document (Escape), used by the Android back button.</summary>
-    public static void CloseTopDocument()
+    /// <summary>Sends the F1 hotkey, used for the UI's own hotkey handling.</summary>
+    public static void SendHotkey(int scancode)
     {
-        const int ScancodeEscape = 41;
-        SendHotkey(ScancodeEscape);
+        Key(scancode, true);
+        Key(scancode, false);
     }
 
     public static void Update(float fps, long frames, bool running)
@@ -151,6 +220,9 @@ internal static unsafe class AndroidUi
         settings.FastForwardSpeed = 0;
         settings.PauseUnfocused = 0;
         settings.BattleHudSplit = current.BattleHudSplit ? 1 : 0;
+        // Android has no keyboard, so the player can never press the desktop FPS hotkey: show the HUD by default.
+        settings.ShowPerfOverlay = 1;
+        settings.OverlayFlags = 0x0F;
         return settings;
     }
 

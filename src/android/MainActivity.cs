@@ -128,6 +128,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             {
                 _overlaysHidden = uiOpen;
                 AndroidLog.Info($"UI open={uiOpen}: native overlays {(uiOpen ? "hidden" : "shown")}");
+                if (uiOpen)
+                {
+                    // One layout dump per open (queued: the element tree may only be walked from the presenter thread).
+                    // This is the only way to inspect the layout here - the native toolbar is hidden while the UI is up.
+                    AndroidUi.RequestLayoutDump();
+                }
             }
 
             RunOnUiThread(() =>
@@ -235,6 +241,21 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         AddAction("导出存档到 Download/mm3save", ExportSave);
         AddAction("导出日志到 Download/mm3save", ExportLogs);
         AddAction("截图（渲染器帧）到 Download/mm3save", () => AndroidHost.RequestScreenshot());
+        AddAction("导入 ROM…", PickRom);
+        // Queued, not immediate: the element tree may only be walked from the presenter thread.
+        AddAction("导出 UI 布局到日志（排查排版用）", () => AndroidUi.RequestLayoutDump());
+
+        // Android has no keyboard, so the desktop FPS hotkey cannot be pressed: the HUD needs this toggle.
+        bool perfOverlay = true;
+        var perfButton = AddRow("");
+        void SyncPerf() => perfButton.Text = $"帧率叠加层：{(perfOverlay ? "开" : "关")}";
+        SyncPerf();
+        perfButton.Click += (_, _) =>
+        {
+            perfOverlay = !perfOverlay;
+            AndroidUi.SetPerfOverlay(perfOverlay);
+            SyncPerf();
+        };
 
         var dialog = new AlertDialog.Builder(this)
             .SetTitle("设置")
@@ -311,60 +332,17 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
     private LinearLayout BuildToolbar()
     {
-        var bar = new LinearLayout(this) { Orientation = Orientation.Vertical };
-
-        var row1 = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        var import = MakeButton("导入 ROM");
-        import.Click += (_, _) => PickRom();
-        row1.AddView(import);
-
-        var start = MakeButton("开始");
-        start.Click += (_, _) => StartGame();
-        row1.AddView(start);
-
-        var layout = MakeButton("布局");
-        layout.Click += (_, _) =>
-        {
-            AndroidHost.CycleLayout();
-            RefreshStatus();
-        };
-        row1.AddView(layout);
-        bar.AddView(row1);
-
-        var row2 = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        var exportSave = MakeButton("导出存档");
-        exportSave.Click += (_, _) => ExportSave();
-        row2.AddView(exportSave);
-
-        var exportLog = MakeButton("导出日志");
-        exportLog.Click += (_, _) => ExportLogs();
-        row2.AddView(exportLog);
-
-        var screenshot = MakeButton("截图");
-        screenshot.Click += (_, _) =>
-        {
-            AndroidHost.RequestScreenshot();
-            Toast.MakeText(this, "已排队截图 → Download/mm3save/mm3_frame.png", ToastLength.Short)?.Show();
-        };
-        row2.AddView(screenshot);
-
-        var quality = MakeButton("画质");
-        quality.Click += (_, _) =>
-        {
-            AndroidHost.CycleRenderScale();
-            RefreshStatus();
-        };
-        row2.AddView(quality);
+        // Only two native controls on purpose: everything else lives inside the RmlUi UI (or, as a stopgap, inside
+        // the native settings sheet). Fewer overlays also means fewer touches stolen from the game surface.
+        var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
 
         var settings = MakeButton("设置");
         settings.Click += (_, _) => ShowSettings();
-        row2.AddView(settings);
+        bar.AddView(settings);
 
         var menu = MakeButton("菜单");
         menu.Click += (_, _) => AndroidUi.ToggleMenu();
-        row2.AddView(menu);
-
-        bar.AddView(row2);
+        bar.AddView(menu);
 
         return bar;
     }
@@ -522,10 +500,18 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     {
         if (e is not null)
         {
-            // Back closes the top RmlUi document first (Escape), so the player is never trapped behind the UI.
+            // Back closes whatever RmlUi document covers the game, so the player is never trapped behind the UI.
+            // (Synthesizing Escape never worked: documents do not handle it - the native close path does the work.)
             if (e.KeyCode == Keycode.Back && e.Action == KeyEventActions.Down && AndroidUi.IsUiOpen)
             {
-                AndroidUi.CloseTopDocument();
+                bool closed = AndroidUi.Back();
+                if (!closed)
+                {
+                    // Still covered by something the back path will not dismiss (e.g. the launcher): swallow the key
+                    // instead of letting Android exit the app by surprise.
+                    AndroidLog.Info("UI: back ignored, UI still open");
+                }
+
                 return true;
             }
 

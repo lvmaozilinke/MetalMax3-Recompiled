@@ -11,6 +11,12 @@
 
 #include <cstddef>
 #include <cstring>
+#include <memory>
+
+#if defined(MM3_UI_ANDROID)
+#include <android/log.h>
+#include <RmlUi/Core/ElementText.h>
+#endif
 
 namespace {
 
@@ -195,5 +201,98 @@ MM3_UI_API bool mm3_ui_android_is_ui_open() {
         if (top != overlay && top->visible()) return true;
     }
     return false;
+}
+
+// Android has no keyboard, so "menu" is a native button. Toggle the in-game menu bar exactly like the F1 hotkey does:
+// the synthesized-Escape/Key path could not close it (Escape is only handled by the key-binding capture).
+MM3_UI_API bool mm3_ui_android_toggle_menu() {
+    if (!sUiReady) return false;
+    if (auto* menu = dynamic_cast<ui::MenuBar*>(ui::find_document(ui::DocumentScope::MenuBar))) {
+        menu->toggle();
+        return menu->visible();
+    }
+    if (!ui::app().telemetry.game_running) return false;
+    auto& doc = ui::push_document(std::make_unique<ui::MenuBar>(), true);
+    return doc.visible();
+}
+
+// Back gesture: close whatever actually covers the game. `ui::handle_event` does not close documents on Escape, so the
+// old "synthesize Escape" path silently did nothing and left the player trapped inside the settings window.
+MM3_UI_API bool mm3_ui_android_back() {
+    if (!sUiReady) return false;
+    auto* overlay = ui::find_document(ui::DocumentScope::Overlay);
+    if (auto* top = ui::top_document()) {
+        if (top != overlay && top->visible() &&
+            top->scope() != ui::DocumentScope::MenuBar &&
+            top->scope() != ui::DocumentScope::Prelaunch) {
+            top->hide(true);
+            return true;
+        }
+    }
+    if (auto* menu = ui::find_document(ui::DocumentScope::MenuBar)) {
+        if (menu->visible()) {
+            menu->hide(true);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Performance HUD toggle (settings.show_perf_overlay). Android has no hotkey for it.
+MM3_UI_API void mm3_ui_android_set_perf_overlay(int32_t on) {
+    if (!sUiReady) return;
+    ui::app().settings.show_perf_overlay = on != 0 ? 1 : 0;
+}
+
+namespace {
+
+void dump_element(Rml::Element* element, int depth) {
+    if (element == nullptr || depth > 12) return;
+    const Rml::Vector2f offset = element->GetAbsoluteOffset(Rml::BoxArea::Border);
+    const Rml::Vector2f size = element->GetBox().GetSize(Rml::BoxArea::Border);
+    const Rml::String& tag = element->GetTagName();
+    const Rml::String& id = element->GetId();
+    __android_log_print(ANDROID_LOG_INFO, "mm3ui", "%*s<%s%s%s> off=%.0f,%.0f size=%.0fx%.0f", depth * 2, "",
+        tag.c_str(), id.empty() ? "" : " #", id.c_str(), offset.x, offset.y, size.x, size.y);
+    // Text content lets the layout be verified from logcat alone (no screenshot/vision path on this host).
+    if (tag == "#text") {
+        if (auto* text = dynamic_cast<Rml::ElementText*>(element)) {
+            Rml::String value = text->GetText();
+            for (char& c : value) {
+                if (c == '\n' || c == '\r') c = ' ';
+            }
+            if (value.size() > 80) value = value.substr(0, 80) + "...";
+            __android_log_print(ANDROID_LOG_INFO, "mm3ui", "%*s  text=\"%s\"", depth * 2, "", value.c_str());
+        }
+    }
+    for (int i = 0; i < element->GetNumChildren(); ++i) {
+        dump_element(element->GetChild(i), depth + 1);
+    }
+}
+
+void dump_document(const char* label, ui::Document* document) {
+    if (document == nullptr) {
+        __android_log_print(ANDROID_LOG_INFO, "mm3ui", "layout: %s = (none)", label);
+        return;
+    }
+    __android_log_print(ANDROID_LOG_INFO, "mm3ui", "layout: %s visible=%d scope=%d", label,
+        document->visible() ? 1 : 0, int(document->scope()));
+    dump_element(document->raw(), 1);
+}
+
+}  // namespace
+
+// Layout diagnostics: element tree with absolute dp offsets/sizes, so the layout can be inspected without a screenshot.
+MM3_UI_API void mm3_ui_android_dump_layout() {
+    if (!sUiReady) {
+        __android_log_print(ANDROID_LOG_INFO, "mm3ui", "layout: UI not ready");
+        return;
+    }
+    __android_log_print(ANDROID_LOG_INFO, "mm3ui", "layout: --- begin (ui_open=%d) ---",
+        mm3_ui_android_is_ui_open() ? 1 : 0);
+    dump_document("menu_bar", ui::find_document(ui::DocumentScope::MenuBar));
+    dump_document("top", ui::top_document());
+    dump_document("overlay", ui::find_document(ui::DocumentScope::Overlay));
+    __android_log_print(ANDROID_LOG_INFO, "mm3ui", "layout: --- end ---");
 }
 #endif

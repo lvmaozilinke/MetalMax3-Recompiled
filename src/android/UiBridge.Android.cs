@@ -40,4 +40,25 @@ internal static class UiBridgeAndroid
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool mm3_ui_android_is_ui_open();
+
+    /// <summary>Toggles the in-game menu bar (the desktop F1 behaviour). Returns true when the menu is now visible.</summary>
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool mm3_ui_android_toggle_menu();
+
+    /// <summary>
+    /// Closes whatever document currently covers the game (settings window, modal, menu bar). Returns true when
+    /// something was closed. Synthesizing Escape does NOT work: the documents never listen for it.
+    /// </summary>
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool mm3_ui_android_back();
+
+    /// <summary>Shows/hides the RmlUi performance HUD (FPS + frame time).</summary>
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_android_set_perf_overlay(int on);
+
+    /// <summary>Dumps the element tree with absolute offsets/sizes (dp) to logcat for layout debugging.</summary>
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_android_dump_layout();
 }

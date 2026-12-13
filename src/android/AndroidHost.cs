@@ -682,6 +682,7 @@ internal static unsafe class AndroidHost
     private static volatile bool _screenshotPending;
     private static long _lastPerfMs;
     private static long _lastPerfSubmits;
+    private static long _lastPerfPresents;
     private static volatile float _lastFps;
 
     private static void OnFrameFinished(VideoFrame frame)
@@ -782,20 +783,40 @@ internal static unsafe class AndroidHost
                     _screenshotPending = false;
                     SaveRendererScreenshot(renderer);
                 }
-                if (++_presentCount % 120 == 0)
+                // Telemetry once per second (time based, not present based: a stalled loop must still report).
+                // gameFps is the emulated frame rate (what the player feels); presentFps is the swapchain rate.
+                if (++_presentCount % 15 == 0)
                 {
-                    long submits = Interlocked.Read(ref _frameCount);
                     long now = System.Environment.TickCount64;
-                    double fps = _lastPerfMs == 0 ? 0 : (submits - _lastPerfSubmits) * 1000.0 / (now - _lastPerfMs);
-                    (_lastPerfMs, _lastPerfSubmits) = (now, submits);
-                    _lastFps = (float)fps;
-                    AndroidLog.Info($"perf: fps={fps:F1} submits={submits} presents={_presentCount} " +
-                                    $"handoffs={Interlocked.Read(ref Video.SyncHandOffs)} size={_width}x{_height} " +
-                                    $"arm9=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
+                    if (_lastPerfMs != 0 && now - _lastPerfMs >= 1000)
+                    {
+                        long submits = Interlocked.Read(ref _frameCount);
+                        long presents = _presentCount;
+                        double dt = (now - _lastPerfMs) / 1000.0;
+                        double gameFps = (submits - _lastPerfSubmits) / dt;
+                        double presentFps = (presents - _lastPerfPresents) / dt;
+                        double frameMs = gameFps > 0.01 ? 1000.0 / gameFps : 0.0;
+                        (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) = (now, submits, presents);
+                        _lastFps = (float)gameFps;
+                        AndroidLog.Info($"perf: gameFps={gameFps:F1} presentFps={presentFps:F1} frameMs={frameMs:F1} " +
+                                        $"gpuWaitMs={NDSRenderer.FrameRenderer.LastWaitGpuMs:F1} " +
+                                        $"presentMs={NDSRenderer.FrameRenderer.LastPresentMs:F1} " +
+                                        $"frames={submits} presents={presents} " +
+                                        $"handoffs={Interlocked.Read(ref Video.SyncHandOffs)} size={_width}x{_height} " +
+                                        $"arm9=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
+                    }
+                    else if (_lastPerfMs == 0)
+                    {
+                        (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) =
+                            (now, Interlocked.Read(ref _frameCount), _presentCount);
+                    }
                 }
 
                 // RmlUi updates every presented frame (it drives animations and input repeat).
                 AndroidUi.Update(_lastFps, Interlocked.Read(ref _frameCount), _gameStarted);
+                // Layout diagnostics run on this (the presenter) thread: they walk the RmlUi element tree, which must
+                // not be touched from other threads. No-op unless explicitly enabled.
+                AndroidUi.TickLayoutDump();
             }
             catch (Exception e)
             {
