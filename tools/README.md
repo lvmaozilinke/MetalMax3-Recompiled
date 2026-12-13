@@ -1,0 +1,67 @@
+# tools/ —— 联机与逆向辅助工具
+
+> 本 README 只覆盖**联机与逆向辅助**这几个工具（`wanpeer` / `fifotap` / `callgraph` / `soak-wan.ps1`）。
+> `tools/` 下还有 ROM 处理与反编译相关的既有工具（`RomPrep` / `NDSRecomp` / `desmume` / `ghidra` /
+> `analysis` / `reports` / `MergeRom`），不在本文范围内。
+
+这些工具都是独立的 .NET 10 控制台项目（`dotnet run --project <目录> -c Release -- <参数>`），
+不参与 APK 构建。它们的作用是**在没有第二台设备、甚至不碰游戏的情况下**验证链路与协议。
+
+## wanpeer —— PC 端对端测试器
+
+```powershell
+# 当房主（等待安卓/另一台 PC 连进来）
+dotnet run --project tools/wanpeer -c Release -- host 7777 ROOM
+
+# 当客机
+dotnet run --project tools/wanpeer -c Release -- guest 192.168.1.6 7777 ROOM
+
+# 突发压测：连上后一次性灌 2000 个带序号 word，统计丢包/乱序/RTT 分位/抖动
+dotnet run --project tools/wanpeer -c Release -- host 7777 ROOM --burst 2000
+
+# 弱网：丢弃 25% 的发出包（验证重传仍按序送齐）
+dotnet run --project tools/wanpeer -c Release -- host 7777 ROOM --burst 2000 --loss 25
+
+# 聊天 / 发文件（对方是安卓时就对应 app 里的聊天与共享存档）
+dotnet run --project tools/wanpeer -c Release -- host 7777 ROOM --chat "hello"
+dotnet run --project tools/wanpeer -c Release -- host 7777 ROOM --send-file C:\path\mm3.sav
+```
+
+收到的文件会写到 `%TEMP%\wanpeer_received_*.bin` 并打印字节数与 FNV 校验和。
+
+## fifotap —— 无线 FIFO 抓包分析 / 回放
+
+```powershell
+# 分析安卓 --es fifotap 导出的 CSV：方向分布、唯一 word、间隔直方图、突发、周期性
+dotnet run --project tools/fifotap -c Release -- C:\path\mm3_fifotap.csv
+dotnet run --project tools/fifotap -c Release -- C:\path\mm3_fifotap.csv --json out.json
+
+# 把抓包按原始节拍通过真实 UDP 链路回放给 wanpeer，校验顺序与数量
+dotnet run --project tools/fifotap -c Release -- replay C:\path\mm3_fifotap.csv 192.168.1.6 7777 ROOM --direction 2
+```
+
+## callgraph —— 重编译代码静态调用图
+
+```powershell
+# 谁调用了这个函数（向上追溯到入口）
+dotnet run --project tools/callgraph -c Release -- up FUN_02006050 4
+
+# 它调用了谁
+dotnet run --project tools/callgraph -c Release -- down FUN_02008478 3
+
+# 调用者最少的顶层函数（找菜单/状态机入口）
+dotnet run --project tools/callgraph -c Release -- roots 0
+```
+
+解析 `build/recompiled/ARM9/funcs_*.cs`，按"函数定义 → 内部的 `FUN_xxx(ctx)` 调用"建边。
+
+## soak-wan.ps1 —— 稳定性压测
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\soak-wan.ps1 -Minutes 6
+```
+
+循环"发聊天 + 发存档 + 每 3 轮杀掉对端再重启"，逐轮记录 `packets/hello/state/rtt` 与进程 `VmRSS`。
+
+> 注意：脚本必须存成 **UTF-8 with BOM**（PS 5.1 会把无 BOM 的中文注释读成乱码），
+> 且不能用 `$pid`（PowerShell 只读自动变量）。

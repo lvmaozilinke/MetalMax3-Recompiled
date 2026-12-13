@@ -1,0 +1,88 @@
+# 安卓移植 / 联机：现状与结论（一页版）
+
+> 最后更新：2026-12-14（第 34 轮）。
+> 详细过程见 `docs/ANDROID_PORT_PLAN.md` 与 `docs/WAN_CROSS_PLATFORM_PLAN.md`。
+
+## 1. 三句话总结
+
+1. **高分辨率已实现**：3D 内部可切 1x/2x/4x（4x = 真 1024×768），设置里「3D 分辨率」或「画质预设→清晰」。
+2. **120fps 在本机不可达**，有三条独立实测原因（渲染太重 + 模拟器本身 ~25fps + 二者锁同步互相拖累）。
+3. **MM3 没有游戏内无线联机**：它的 ARM9 代码从不收发 IPC FIFO 数据（编译覆盖率 100%，已核对 ROM 覆盖层表）。
+   原来的 `dswan` 联机实际上是**模拟器自建的对等功能**（房号 + 聊天 + 对等 word 通道），
+   我按这个理解重做了一套纯 C# 的跨平台实现，并把它做成真正可用的功能。
+
+## 2. 能用的功能（全部真机验证：Android ↔ Windows）
+
+| 功能 | 怎么用 | 验证 |
+| --- | --- | --- |
+| 房间配对 | 联机面板「创建房间」得到 6 位房号；对方「加入」 | 同局域网广播 + /24 扫描自动发现，实测连上 |
+| 跨网络直连 | 输入 `100.x.y.z` 或 `192.168.1.6:7777`（Tailscale/ZeroTier 场景） | 实测 `已连接 rtt=4ms` |
+| 房号复制/粘贴 | 面板「复制房号」；「加入」留空会自动读系统剪贴板 | 复制→读回一致；粘地址直接连上 |
+| 游戏内 HUD | 浮层第 4 行：链路类型 + RTT + 质量 | `LAN_DIRECT/已连接` |
+| 聊天 | 面板发送按钮；收到显示 Toast | 双向字节一致（含中文） |
+| 共享存档 | 设置「共享存档」发送；「导入收到的存档」导入（自动 .bak 备份） | 64KB 存档 SHA256 完全一致 |
+| 断线自愈 | 无需操作 | 杀掉对端→5s 内转"连接中"→对端重启后 212ms 自动连回 |
+| 长时间稳定 | — | 6 分钟 / 4 次重连 / RSS 238→231MB（无增长） |
+
+传输层指标：局域网 RTT **4~28ms**、抖动 0.1ms；**25% 丢包下 2000/2000 个 word 仍按序不丢**。
+
+## 3. 为什么 120fps 不可达（实测，非推测）
+
+| 瓶颈 | 实测 | 目标所需 |
+| --- | --- | --- |
+| DrawFrame（2D 合成 + 叠加） | 79–90ms @256×384（VRAM 取址占 55%） | ~8ms |
+| 模拟器自身（GPU 空转时） | 35–43ms/帧 ≈ 25fps | ~8ms |
+| 两者叠加 | 呈现慢时模拟被锁同步拖到同帧率 | — |
+
+补充：Adreno 640 **只接受 `-O0`**（`-O1/-O2` 含 `[noinline]` 全部被驱动拒绝），
+而 `-O0` 等于关闭全部优化；把 `VRAMWord()` 短路后仍有 48ms（≈20fps），说明没有单点杠杆。
+现有现实上限：1x ≈ 12–20fps，4x/1024×768 ≈ 8–12fps。
+
+## 4. 为什么 MM3 做不了游戏内对战（静态证据）
+
+- ROM 头里的 ARM9 覆盖层表只有 4 个（`ov0..ov3`），全部在重编译范围内；加主段与 ITCM 即 **100% 覆盖**；
+- 在全部重编译代码里检索 IPC 寄存器：`IPCFIFOCNT(0x04000184)` 有（只做初始化），
+  **`IPCFIFOSEND(0x04000188)` 与 `IPCFIFORECV(0x04100000)` 一次都没有**；
+- 抓包也印证：待机 12 秒只有 ARM7→ARM9 的周期信标（4 个 word、25Hz），ARM9 一个字节都不发。
+
+结论：游戏侧没有可桥接的无线流量。要给 MM3 做游戏内对战，只能去桥接**固件无线管理层（WM）的射频帧**，
+那是另一个量级的工程，且前提是 MM3 真的存在对战模式。
+
+## 5. 常用命令
+
+```powershell
+# 构建（改了 src/ui 或 .rcss 时去掉 -SkipNative）
+.\android\build-android.ps1 -SkipRecompile -SkipNative -EmbedRom -EmbedFirmware -EmbedSave -Configuration Release
+
+# 安装 + 启动
+adb -s <serial> install -r dist\android\mm3-android-arm64-v8a-release.apk
+adb -s <serial> shell monkey -p io.github.mm3recomp.android -c android.intent.category.LAUNCHER 1
+```
+
+调试广播（release 可用）：
+
+```
+--ei skip N            渲染阶段关断        --ez dump true       UI 布局转储
+--ei scale / scale3d   2D/3D 倍率          --ez freeze true     冻结场景（GPU 基准）
+--es fifotap start|stop  无线 FIFO 取证     --ez exportlogs true 导出日志/取证
+--ei cpubench N        CPU 2D 合成基准     --ez cpudump true    取址诊断
+--es wanjoin "<房号或IP:端口>"  --ez wanhost true  --ez wanstop true  --ez wanreport true
+--es wanchat "文本"    --ez wansave true    --ez wanimport true
+--es clipcopy "文本"   --ez clipread true   --ez padinfo true
+```
+
+## 6. 工具（`tools/`）
+
+| 工具 | 用途 |
+| --- | --- |
+| `wanpeer` | PC 端对端测试器：回显、突发压测（`--burst N --loss P`）、收/发文件、聊天 |
+| `fifotap` | FIFO 抓包分析（方向/唯一字/间隔/周期性）+ `replay` 真实节拍回放 |
+| `callgraph` | 重编译代码静态调用图（up/down/roots），12488 函数 / 32519 边 |
+| `soak-wan.ps1` | 稳定性压测（聊天+文件+定期断线重连，记录 RSS 漂移） |
+
+## 7. 如果还想继续推进
+
+- **换游戏验证传输层**：这套传输层与工具链与游戏无关，换一款**确实有无线对战**的 DS 游戏，只需写新的协议适配层（`IWirelessProtocol`）；
+- **给 MM3 加更多对等功能**：观战数据、协同标记、共享图鉴进度等，链路与协议层都已就绪；
+- **性能**：唯一还能动的是把 2D 引擎整体搬到 CPU（已有 12.4ms 原型：`runtime/NTRModern/CpuScanline.cs`），
+  但需要数轮改造且中间版本画面会不完整，需要有人在旁边看屏幕验收。
