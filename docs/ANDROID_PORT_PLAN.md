@@ -658,6 +658,12 @@ Android 侧的 `perf` 日志暴露了主要瓶颈不在 GPU：
 - ✅ **真机已跑通**：2026-12-13 在 Xiaomi Pad 5（Adreno 640，无 `shaderInt64`）上，`-O0` 变体让
   `Rasterize_NoInt64` / `DrawFrame_NoInt64` 连同 `FinishRendering` / `FillMargins` 四个 compute pipeline
   全部创建成功，合并桌面主线后连续运行稳定 46~55 fps（日志见 `pipeline ok: Rasterize_NoInt64`）。
+- ⛔ **`-O0` 是硬性约束，不是保守选择**：2026-12-13 用 `-O1` 重新编译两个 NoInt64 变体（SPIR-V 体积
+  88KB→312KB / 76KB→500KB，说明 slangc 已把插值路径大量内联）后，Adreno 640 对
+  `Rasterize_NoInt64` 与 `DrawFrame_NoInt64` **双双返回 `VK_ERROR_UNKNOWN`**，日志为
+  `pipeline FAILED: Rasterize_NoInt64: vkCreateComputePipelines failed ... ErrorUnknown`，
+  渲染器随即抛 "The GPU driver rejected 2 compute pipeline(s)"。结论：这两个变体必须保持 `-O0`，
+  想再提速只能从"减少内核规模/拆分内核"入手，不能靠提高优化等级。
 
 #### 16.4.1 两个必须警惕的坑（2026-12 合并桌面主线时踩到）
 
