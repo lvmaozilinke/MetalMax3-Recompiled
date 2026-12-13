@@ -117,3 +117,17 @@ adb -s <serial> shell monkey -p io.github.mm3recomp.android -c android.intent.ca
 
 结论：在高丢包持续灌流下，**顺序性与有界性都成立**——重传队列不膨胀、延迟不攀升、几乎不丢。
 （第一次跑出 "lost 5.76% FAIL" 是"到点立刻结算"把在途重传算成丢失，加 3 秒排空后归零。）
+
+### 2026-12-14 第 37 轮（真实 WiFi 端到端回归）
+
+不是回环，是**平板 ↔ PC 走真实 WiFi**，一次跑完四项：
+
+| 项 | 结果 |
+| --- | --- |
+| 平板 → PC 聊天 | peer: `CHAT: from-tablet-reg37` |
+| PC → 平板 聊天 | 平板: `wan: chat received text=from-pc-reg37` |
+| 平板 → PC 存档（65536 字节） | peer: `FILE received bytes=65536 fnv=0x86103955` |
+| 存档完整性 | 接收端 SHA256 == 平板导出存档（`E1A56AE8…3910`），**完全一致** |
+| 握手耗时 | `connected after 4077ms`（含启动对齐） |
+
+结论：聊天与共享存档在真实网络下双向可用，字节级一致。
