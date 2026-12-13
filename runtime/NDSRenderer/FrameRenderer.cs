@@ -102,6 +102,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private uint _maxRenderScale = MaxScale;
 
+    /// <summary>-1 = nothing queued; otherwise the 3D scale the render thread should switch to.</summary>
+    private int _pendingScale3D = -1;
+
     private static readonly byte[] ObjectHeights = [8, 16, 32, 64, 8, 8, 16, 32, 16, 32, 32, 64];
 
     /// <summary>
@@ -310,7 +313,26 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     public void SetScale3D(int scale)
     {
         scale = Math.Clamp(scale, 1, 4);
-        if (scale == Scale3D)
+        lock (_submittedLock)
+        {
+            _pendingScale3D = scale;
+        }
+    }
+
+    /// <summary>
+    /// Applies a queued <see cref="SetScale3D"/> on the render thread. Recreating the 3D buffer from a UI thread while
+    /// the presenter is recording a frame dereferenced a freed storage buffer (SIGSEGV in mm3-present at 0x0).
+    /// </summary>
+    private void ApplyPendingScale3D()
+    {
+        int scale;
+        lock (_submittedLock)
+        {
+            scale = _pendingScale3D;
+            _pendingScale3D = -1;
+        }
+
+        if (scale < 1 || scale == Scale3D)
         {
             return;
         }
@@ -328,6 +350,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         Scale3D = scale;
         _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
         BindStorageBuffer(2, _renderingBuffer);
+        Log($"3D render scale -> {scale}x ({RenderingSizeBytes / (1024 * 1024)} MB)");
     }
 
     /// <summary>
@@ -469,6 +492,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         long perfStart = Stopwatch.GetTimestamp();
         WaitForGPU();
+        // Scale changes queue on the caller's thread and are applied here, on the thread that owns the command buffer.
+        ApplyPendingScale3D();
         long perfWaitEnd = Stopwatch.GetTimestamp();
         if (!_swapchain.TryAcquire((uint)width, (uint)height, _acquired, out uint index))
         {

@@ -45,6 +45,13 @@ internal sealed class AndroidSettings
     /// </summary>
     public int RenderScale { get; set; } = 1;
 
+    /// <summary>
+    /// 3D internal render scale (1..4): the compute rasterizer draws the 3D layer at 256*scale x 192*scale, which is
+    /// what "4x / 1024x768 game resolution" means. Separate from <see cref="RenderScale"/> (the 2D composite
+    /// supersampling factor) because they cost very different amounts and only this one affects 3D sharpness.
+    /// </summary>
+    public int RenderScale3D { get; set; } = 1;
+
     public int Volume { get; set; } = 100;
 
     public bool Muted { get; set; }
@@ -110,6 +117,7 @@ internal sealed class AndroidSettings
                     case "volume": Volume = Int(value, Volume); break;
                     case "muted": Muted = Bool(value, Muted); break;
                     case "render_scale": RenderScale = Int(value, RenderScale); break;
+                    case "render_scale_3d": RenderScale3D = Int(value, RenderScale3D); break;
                     case "pad_scale": PadScalePercent = Int(value, PadScalePercent); break;
                     case "pad_alpha": PadAlphaPercent = Int(value, PadAlphaPercent); break;
                     case "pad_anchor": PadAnchor = Int(value, PadAnchor); break;
@@ -140,6 +148,7 @@ internal sealed class AndroidSettings
                 $"volume={Volume}",
                 $"muted={(Muted ? 1 : 0)}",
                 $"render_scale={RenderScale}",
+                $"render_scale_3d={RenderScale3D}",
                 $"pad_scale={PadScalePercent}",
                 $"pad_alpha={PadAlphaPercent}",
                 $"pad_anchor={PadAnchor}",

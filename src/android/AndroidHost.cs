@@ -563,6 +563,7 @@ internal static unsafe class AndroidHost
             var renderer = new FrameRenderer(AndroidVulkan.InstanceExtensions, createSurface, new UiBridge.VulkanRenderHooks(),
                 AndroidVulkan.NativeContext);
             renderer.MaxRenderScale = (uint)Settings.RenderScale;
+            renderer.SetScale3D(Math.Clamp(Settings.RenderScale3D, 1, 4));
             renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
 
             if (_initCancelled)
@@ -939,6 +940,9 @@ internal static unsafe class AndroidHost
             if (_renderer is not null)
             {
                 _renderer.MaxRenderScale = (uint)Settings.RenderScale;
+                // Android never used to call this, so the 3D layer was always rasterised at DS-native 256x192 no
+                // matter what "内部画质" said. Wire it to its own setting so "4x / 1024x768" is actually reachable.
+                _renderer.SetScale3D(Math.Clamp(Settings.RenderScale3D, 1, 4));
                 _renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
             }
         }

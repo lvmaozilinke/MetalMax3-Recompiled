@@ -223,6 +223,20 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
         AddSetting("交换上下屏", () => AndroidHost.Settings.SwapScreens ? "开" : "关", AndroidHost.ToggleSwapScreens);
         AddSetting("内部画质", () => $"{AndroidHost.Settings.RenderScale}x（越高越清晰越慢）", AndroidHost.CycleRenderScale);
+
+        AddSetting("3D 分辨率", () => AndroidHost.Settings.RenderScale3D switch
+        {
+            1 => "1x (256x192)",
+            2 => "2x (512x384)",
+            3 => "3x (768x576)",
+            _ => "4x (1024x768)",
+        }, () =>
+        {
+            AndroidHost.Settings.RenderScale3D = AndroidHost.Settings.RenderScale3D >= 4
+                ? 1
+                : AndroidHost.Settings.RenderScale3D + 1;
+            AndroidHost.SaveAndApplySettings();
+        });
         AddSetting("缩放滤镜", () => AndroidHost.Settings.Filter switch
         {
             0 => "自动",
@@ -616,6 +630,15 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidHost.Settings.RenderScale = scale;
                 AndroidHost.SaveAndApplySettings();
                 AndroidLog.Info($"diag: render scale -> {scale}x");
+            }
+
+            // `--ei scale3d 4` sets the *3D* internal scale (256*N x 192*N) independently of the 2D composite.
+            int scale3d = intent?.GetIntExtra("scale3d", 0) ?? 0;
+            if (scale3d > 0)
+            {
+                AndroidHost.Settings.RenderScale3D = scale3d;
+                AndroidHost.SaveAndApplySettings();
+                AndroidLog.Info($"diag: 3D render scale -> {scale3d}x");
             }
 
             // `--es fifotap start|stop`: record the IPC FIFO word stream (the only seam a cross-platform PVP
