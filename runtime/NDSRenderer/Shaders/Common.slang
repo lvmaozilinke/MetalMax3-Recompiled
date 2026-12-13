@@ -54,6 +54,9 @@ struct DrawParameters
     uint scroll;
     // 3D 内部渲染倍率:1 / 2 / 4。0 视作 1,避免未初始化的 push constant 造成除零。
     uint scale3D;
+    // 运行期诊断开关(默认 0):bit0 = 让 VRAMWord 直接返回 0。配合冻结场景可在不重建的前提下
+    // 精确归因"VRAM 取址链占 DrawFrame 多少"。
+    uint debugFlags;
 };
 
 [[vk::push_constant]]
@@ -277,6 +280,10 @@ MM3_INL_BIG uint VRAMWord(uint line, uint area, uint address)
 #ifdef MM3_DEBUG_NO_VRAM
     return 0;
 #endif
+    if ((parameters.debugFlags & 1u) != 0)
+    {
+        return 0;   // 运行期诊断:关掉所有 VRAM 读（冻结场景 A/B 用）。
+    }
     address &= AreaMasks[area];
     uint value = 0;
     for (uint bank = 0; bank < Banks; bank++)

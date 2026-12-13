@@ -1812,8 +1812,12 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         return false;
     }
 
+    /// <summary>运行期诊断位(bit0 = 关掉 VRAM 读)。每次提交 push constant 时写入。</summary>
+    public static uint DebugFlags;
+
     private void PushParameters(DrawParameters parameters)
     {
+        parameters.DebugFlags = DebugFlags;
         _vulkan.Api.CmdPushConstants(_commandBuffer, _pipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(DrawParameters), &parameters);
     }
 
@@ -2363,5 +2367,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         public uint Scroll;
         /// <summary>3D 内部渲染倍率,必须与 Common.slang 的 DrawParameters 布局一致。</summary>
         public uint Scale3D;
+
+        /// <summary>运行期诊断位(bit0 = 关掉 VRAM 读),必须与 Common.slang 的字段顺序一致。</summary>
+        public uint DebugFlags;
     }
 }

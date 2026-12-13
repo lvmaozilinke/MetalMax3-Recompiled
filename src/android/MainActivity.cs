@@ -641,6 +641,14 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             }
 
             // `--ei cpubench 20`: time the CPU scanline 2D compositor on the latest frame (architecture probe).
+            // `--ei debugflags N`: runtime render diagnostics (bit0 = disable VRAM reads) for frozen-scene A/B.
+            int debugFlags = intent?.GetIntExtra("debugflags", -1) ?? -1;
+            if (debugFlags >= 0)
+            {
+                NDSRenderer.FrameRenderer.DebugFlags = (uint)debugFlags;
+                AndroidLog.Info($"diag: render debugFlags={debugFlags}");
+            }
+
             if (intent?.HasExtra("freeze") == true)
             {
                 AndroidHost.SetFrozen(intent.GetBooleanExtra("freeze", false));
