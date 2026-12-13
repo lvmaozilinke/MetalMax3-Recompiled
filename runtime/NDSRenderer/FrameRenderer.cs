@@ -69,6 +69,25 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private static readonly byte[] ObjectHeights = [8, 16, 32, 64, 8, 8, 16, 32, 16, 32, 32, 64];
 
+    /// <summary>
+    /// 主描述符集(set 0)的全部绑定。这份表是**唯一来源**:布局和描述符池容量都由它推导,
+    /// 避免再次出现“布局里加了 binding、池子里忘了加个数”的不一致。
+    /// <para>
+    /// 1.7.0 曾经踩过这个坑:binding 3(16:9 战斗高清 3D 贴图表)加进布局后,
+    /// <see cref="CreateDescriptorPool"/> 仍只申请 2 个 storage buffer,而布局实际需要 3 个。
+    /// NVIDIA 驱动对池容量偏宽松,所以开发机毫无异常;Intel / AMD / Mesa 等严格实现的驱动
+    /// 会在启动时由 vkAllocateDescriptorSets 返回 VK_ERROR_OUT_OF_POOL_MEMORY,
+    /// 表现为双击 mm3.exe 直接闪退、主线程未捕获异常。
+    /// </para>
+    /// </summary>
+    private static readonly DescriptorSetLayoutBinding[] MainSetBindings =
+    [
+        new() { Binding = 0, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        new() { Binding = 1, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        new() { Binding = 2, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        new() { Binding = 3, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+    ];
+
     private readonly VulkanDevice _vulkan;
     private readonly Swapchain? _swapchain;
     private readonly Semaphore _acquired;
@@ -84,7 +103,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly DescriptorSet _marginDescriptorSet;
     private Buffer _renderingBuffer;
     private DeviceMemory _renderingMemory;
-    private readonly DescriptorPool _descriptorPool;
+    private DescriptorPool _descriptorPool;
     private readonly DescriptorSet _descriptorSet;
     private readonly CommandPool _commandPool;
     private readonly CommandBuffer _commandBuffer;
@@ -186,7 +205,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _marginDescriptorPool = CreateMarginDescriptorPool();
         _marginDescriptorSet = AllocateDescriptorSet(_marginDescriptorPool, _marginDescriptorSetLayout);
         _descriptorPool = CreateDescriptorPool();
-        _descriptorSet = AllocateDescriptorSet();
+        _descriptorSet = AllocateMainDescriptorSet();
         _commandPool = CreateCommandPool();
         _commandBuffer = AllocateCommandBuffer();
         _fence = CreateFence();
@@ -1888,16 +1907,17 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private DescriptorSetLayout CreateDescriptorSetLayout()
     {
-        var bindings = stackalloc DescriptorSetLayoutBinding[]
+        fixed (DescriptorSetLayoutBinding* bindings = MainSetBindings)
         {
-            new() { Binding = 0, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
-            new() { Binding = 1, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
-            new() { Binding = 2, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
-            new() { Binding = 3, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
-        };
-        var info = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 4, PBindings = bindings };
-        VulkanDevice.Check(_vulkan.Api.CreateDescriptorSetLayout(_vulkan.Device, in info, null, out var layout), "vkCreateDescriptorSetLayout");
-        return layout;
+            var info = new DescriptorSetLayoutCreateInfo
+            {
+                SType = StructureType.DescriptorSetLayoutCreateInfo,
+                BindingCount = (uint)MainSetBindings.Length,
+                PBindings = bindings,
+            };
+            VulkanDevice.Check(_vulkan.Api.CreateDescriptorSetLayout(_vulkan.Device, in info, null, out var layout), "vkCreateDescriptorSetLayout");
+            return layout;
+        }
     }
 
     private PipelineLayout CreatePipelineLayout()
@@ -1953,14 +1973,43 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
     }
 
-    private DescriptorPool CreateDescriptorPool()
+    /// <summary>
+    /// 按 <see cref="MainSetBindings"/> 里每种描述符类型的实际个数来建池。
+    /// <paramref name="extraPerType"/> 是每种描述符的额外余量,只有驱动在首次分配报
+    /// <c>VK_ERROR_OUT_OF_POOL_MEMORY</c> 的回退路径才会用到。
+    /// </summary>
+    private DescriptorPool CreateDescriptorPool(uint extraPerType = 0)
     {
-        var sizes = stackalloc DescriptorPoolSize[]
+        DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[MainSetBindings.Length];
+        uint count = 0;
+        foreach (var binding in MainSetBindings)
         {
-            new(DescriptorType.StorageBuffer, 2),
-            new(DescriptorType.StorageImage, 1),
+            uint slot = uint.MaxValue;
+            for (uint i = 0; i < count; i++)
+            {
+                if (sizes[i].Type == binding.DescriptorType)
+                {
+                    slot = i;
+                    break;
+                }
+            }
+
+            if (slot == uint.MaxValue)
+            {
+                slot = count++;
+                sizes[slot] = new DescriptorPoolSize(binding.DescriptorType, 0);
+            }
+
+            sizes[slot] = new DescriptorPoolSize(binding.DescriptorType, sizes[slot].DescriptorCount + binding.DescriptorCount + extraPerType);
+        }
+
+        var info = new DescriptorPoolCreateInfo
+        {
+            SType = StructureType.DescriptorPoolCreateInfo,
+            MaxSets = 1,
+            PoolSizeCount = count,
+            PPoolSizes = sizes,
         };
-        var info = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 2, PPoolSizes = sizes };
         VulkanDevice.Check(_vulkan.Api.CreateDescriptorPool(_vulkan.Device, in info, null, out var pool), "vkCreateDescriptorPool");
         return pool;
     }
@@ -2005,10 +2054,41 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private DescriptorSet AllocateDescriptorSet(DescriptorPool pool, DescriptorSetLayout layout)
     {
+        var set = TryAllocateDescriptorSet(pool, layout, out var result);
+        VulkanDevice.Check(result, "vkAllocateDescriptorSets");
+        return set;
+    }
+
+    private DescriptorSet TryAllocateDescriptorSet(DescriptorPool pool, DescriptorSetLayout layout, out Result result)
+    {
         var l = layout;
         var info = new DescriptorSetAllocateInfo { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = pool, DescriptorSetCount = 1, PSetLayouts = &l };
-        VulkanDevice.Check(_vulkan.Api.AllocateDescriptorSets(_vulkan.Device, in info, out var set), "vkAllocateDescriptorSets");
+        result = _vulkan.Api.AllocateDescriptorSets(_vulkan.Device, in info, out var set);
         return set;
+    }
+
+    /// <summary>
+    /// 分配主描述符集。正常情况下一次成功;万一驱动仍认为池容量不够
+    /// (例如把布局里未使用的 binding 也算进池预算),就按每种描述符再加一档余量重建池重试一次,
+    /// 而不是让玩家在启动阶段直接收到 vkAllocateDescriptorSets 闪退。
+    /// </summary>
+    private DescriptorSet AllocateMainDescriptorSet()
+    {
+        var set = TryAllocateDescriptorSet(_descriptorPool, _descriptorSetLayout, out var result);
+        if (result == Result.Success)
+        {
+            return set;
+        }
+
+        if (result != Result.ErrorOutOfPoolMemory)
+        {
+            VulkanDevice.Check(result, "vkAllocateDescriptorSets");
+        }
+
+        _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _descriptorPool, null);
+        _descriptorPool = CreateDescriptorPool(extraPerType: 4);
+        Console.Error.WriteLine("[VULKAN] 描述符池容量不足(vkAllocateDescriptorSets: ErrorOutOfPoolMemory),已扩容重建后重试。");
+        return AllocateDescriptorSet(_descriptorPool, _descriptorSetLayout);
     }
 
     private CommandPool CreateCommandPool()
