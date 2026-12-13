@@ -199,3 +199,15 @@ adb -s <serial> shell monkey -p io.github.mm3recomp.android -c android.intent.ca
 另外新增 **`--ez resetdebug true`**：一键复位 `skip / debugFlags / forceRender / 模拟丢包 / freeze / FIFO 录制`，
 避免"调过参之后把调试状态当成 bug"。真机验证：先开 `skip=15 + debugFlags=1 + freeze + fifo录制`，
 复位后日志确认 `DebugSkipMask=0`、`debug switches reset (skip=0 flags=0 forceRender=false loss=0 freeze=false tap=stopped)`。
+
+### 2026-12-14 第 42 轮（设置持久化回归）
+
+改设置 → 杀进程 → 重启（**不重新设置**）→ 看是否恢复：
+
+| 步骤 | perf 日志里的 target | 结论 |
+| --- | --- | --- |
+| 设 `scale=2 / scale3d=4` | `512x768@x2(cap2,scale3D=4)` | 立即生效 |
+| 杀进程 + 重启 | `512x768@x2(cap2,scale3D=4)` | ✅ **持久化生效** |
+| 改回 `scale=1 / scale3d=1` + 重启 | `256x384@x1(cap1,scale3D=1)` | ✅ 修改同样持久化 |
+
+说明 `android.ini` 的读写（`AndroidSettings.Save/Load`）在进程重启后正确恢复，且设备已回到默认 1x/1x 状态。
