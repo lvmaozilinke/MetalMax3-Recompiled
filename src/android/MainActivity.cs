@@ -677,6 +677,15 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: render debugFlags={debugFlags}");
             }
 
+            if (intent?.HasExtra("volume") == true || intent?.HasExtra("mute") == true)
+            {
+                int v = intent.GetIntExtra("volume", AndroidHost.Settings.Volume);
+                bool m = intent.HasExtra("mute")
+                    ? intent.GetBooleanExtra("mute", false)
+                    : AndroidHost.Settings.Muted;
+                AndroidHost.SetAudio(v, m);
+            }
+
             if (intent?.GetBooleanExtra("resetdebug", false) == true)
             {
                 AndroidHost.ResetDebugSwitches();

@@ -36,6 +36,7 @@ internal sealed class AndroidAudioOut : IDisposable
     public void SetVolume(int volume, bool muted)
     {
         _volume = Math.Clamp(volume, 0, 100);
+        AndroidLog.Info($"audio: volume={_volume} muted={muted}");
         _muted = muted;
     }
 
@@ -121,6 +122,7 @@ internal sealed class AndroidAudioOut : IDisposable
     public void Pause()
     {
         if (_track is null) return;
+        AndroidLog.Info("audio: pause (background)");
         _running = false;
         try { _track.Pause(); } catch (Java.Lang.IllegalStateException) { }
     }
@@ -128,6 +130,7 @@ internal sealed class AndroidAudioOut : IDisposable
     public void Resume()
     {
         if (_track is null) return;
+        AndroidLog.Info("audio: resume (foreground)");
         try
         {
             _track.Play();

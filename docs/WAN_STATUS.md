@@ -232,3 +232,23 @@ adb -s <serial> shell monkey -p io.github.mm3recomp.android -c android.intent.ca
 `anchor=LeftOnly stickShown=True faceShown=False`——玩家的持久化设置就是"只显示左半（十字键）"，
 所以面键 A/B/X/Y 本来就不该命中。之前 `DescribeGeometry` 会把隐藏键的坐标也打印出来，容易误判；
 已修成同时输出可见性标志。
+
+### 2026-12-14 第 44 轮（音频路径回归）
+
+给 `AndroidAudioOut` 的 `SetVolume` / `Pause` / `Resume` 加了日志，新增调试入口
+`--ei volume N` / `--ez mute true|false`（`AndroidHost.SetAudio`）。
+
+真机验证日志序列：
+
+```
+audio: volume=100 muted=False          ← 创建时套用默认值
+audio: volume=30  muted=False          ← 调音量:立即生效
+audio: settings volume=30 muted=False  ← 同时落盘
+audio: volume=30  muted=True           ← 静音:立即生效
+audio: settings volume=30 muted=True
+audio: pause (background)              ← 按 HOME 切后台
+audio: resume (foreground)             ← 回到前台
+audio: volume=30 muted=True            ← 恢复后重新套用当前音量/静音
+```
+
+结论：音量/静音即时生效并持久化；切后台暂停、回前台恢复且重套用状态。测试后已把音量/静音复位为默认（100/未静音）。

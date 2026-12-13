@@ -732,6 +732,15 @@ internal static unsafe class AndroidHost
         AndroidLog.Info("diag: debug switches reset (skip=0 flags=0 forceRender=false loss=0 freeze=false tap=stopped)");
     }
 
+    /// <summary>诊断/UI:调整音量与静音（立即应用到音频输出）。</summary>
+    public static void SetAudio(int volume, bool muted)
+    {
+        Settings.Volume = Math.Clamp(volume, 0, 100);
+        Settings.Muted = muted;
+        _audio?.SetVolume(Settings.Volume, Settings.Muted);
+        AndroidLog.Info($"audio: settings volume={Settings.Volume} muted={Settings.Muted}");
+    }
+
     public static void SetFrozen(bool frozen)
     {
         _frozen = frozen;
