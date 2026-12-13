@@ -1026,6 +1026,12 @@ internal static unsafe class AndroidHost
         }
     }
 
+    /// <summary>Diagnostics: run the cross-platform wireless transport self-test on loopback (host + guest pair).</summary>
+    public static void RunWirelessSelfTest()
+    {
+        var result = NTRModern.Wireless.WirelessLinkSelfTest.Run();
+        AndroidLog.Info($"wantest: ok={result.Ok} {result.Summary}");
+    }
     public static void ApplyDisplayOptions()
     {
         try

@@ -11,6 +11,11 @@
   <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
   <uses-feature android:name="android.hardware.gamepad" android:required="false" />
 
+  <!-- Cross-platform PVP transport (pure C# UDP, see runtime/NTRModern/Wireless). Without this the socket
+       constructor throws SocketException: Permission denied and takes the process down. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
   <!-- No storage permissions: the ROM is imported through the Storage Access Framework
        and copied into app-private storage (no MANAGE_EXTERNAL_STORAGE, no READ_EXTERNAL_STORAGE). -->
 </manifest>

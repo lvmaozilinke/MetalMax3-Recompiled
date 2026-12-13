@@ -96,3 +96,29 @@ PVP 需要两端稳定跑满 60fps 才能谈同步，所以**性能仍是前置�
    下一步 M1 需要在此状态下再抓一份样本对比；
 3. 4 个 word 的固定轮转可以直接用来校验"注入通路是否按序、按拍"——即使不逆出完整协议，
    也能先验证传输层的时序正确性。
+## 8. M2 进度：纯 C# 传输层已实现并自测通过（2026-12-14）
+
+untime/NTRModern/Wireless/：
+- IWirelessLink：与模拟器的唯一接缝（SendWord / WordReceived / 房间码 / RTT / 连接状态）；
+- UdpWirelessLink：UDP 实现，包含
+  - 房间码握手（HELLO / HELLO_ACK，guest 每 200ms 重试，10s 超时）；
+  - 数据包序号 + **累积确认** + 120ms 超时重传 + 乱序缓冲（按序交付）；
+  - word 合并发包（4ms 一批，最多 128 word/包）；PING/PONG 测 RTT；
+- WirelessLinkSelfTest：在回环上起 host+guest 一对，双向各灌 N 个 word，校验握手、按序、不丢。
+
+**真机自测（Xiaomi Pad 5，Android）**：
+`
+adb shell am broadcast -a io.github.mm3recomp.diag --ez wantest true
+→ wantest: ok=True link ok: 200+200 words, rtt=0ms
+`
+
+顺带修掉两个会让进程直接挂掉的问题：
+1. AndroidManifest.xml 缺 INTERNET 权限 → SocketException: Permission denied 直接崩；
+2. WirelessLinkSelfTest 的 FreePort() 在 try 之外，异常会一路抛进广播接收器。
+
+## 9. 下一步（M3）
+
+1. 把 link 接到 WanHooks 的 FIFO 接缝上（Arm9FifoSendInterceptor → SendWord；WordReceived →
+   IPC.InjectArm7ToArm9Fifo），默认关闭，设置里开关；
+2. 联机面板动作接到 link（房号输入/创建房间/加入），替换现在的空壳；
+3. 协议语义仍需要 M1 的真实握手抓包才能对齐（当前传输层只是"把 word 可靠送到对端"）。
