@@ -86,3 +86,20 @@ adb -s <serial> shell monkey -p io.github.mm3recomp.android -c android.intent.ca
 - **给 MM3 加更多对等功能**：观战数据、协同标记、共享图鉴进度等，链路与协议层都已就绪；
 - **性能**：唯一还能动的是把 2D 引擎整体搬到 CPU（已有 12.4ms 原型：`runtime/NTRModern/CpuScanline.cs`），
   但需要数轮改造且中间版本画面会不完整，需要有人在旁边看屏幕验收。
+
+
+## 8. 回归记录
+
+### 2026-12-14 第 35 轮（全量回归，全部通过）
+
+| 项 | 结果 |
+| --- | --- |
+| 桌面构建 `src/host/mm3.csproj` | ✅ 成功 |
+| 安卓构建 `src/android/mm3.android.csproj` | ✅ 成功 |
+| 工具构建 `wanpeer` / `fifotap` / `callgraph` | ✅ 成功 |
+| 弱网压测（15% 丢包，双向各 1500 word） | ✅ 1500/1500 送达、0 乱序、`RESULT: PASS`（RTT 120~137ms，重传导致） |
+| 安卓 4 个 Vulkan pipeline | ✅ 全部 ok |
+| 安卓传输自测 `wantest` | ✅ `ok=True link ok: 200+200 words, rtt=36ms` |
+| 渲染回归（1x） | ✅ `gpu≈84ms / submit≈6.4ms / present≈11 / game≈25fps`，与历史基线一致 |
+
+结论：本轮无功能退化。
