@@ -7,4 +7,7 @@
     <AssemblyName>fifotap</AssemblyName>
     <RootNamespace>FifoTap</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\runtime\NTRModern\NTRModern.csproj" />
+  </ItemGroup>
 </Project>

@@ -1,18 +1,16 @@
+using System.Diagnostics;
 using System.Globalization;
-using System.Text;
+using NTRModern.Wireless;
 
 namespace FifoTap;
 
 /// <summary>
-/// MM3 无线 IPC FIFO 抓包分析器。
+/// MM3 无线 IPC FIFO 抓包分析器 + 回放器。
 /// <para>
-/// 输入是安卓端 <c>--es fifotap start</c> 录出来的 CSV（<c>t_ms,direction,word_hex</c>，方向 1=ARM9→ARM7、
-/// 2=ARM7→ARM9）。输出一份结构化报告：方向分布、唯一 word、高频字、到达间隔直方图、突发分组、周期性，
-/// 以及"看起来像握手/心跳/帧同步"的候选序列。
-/// </para>
-/// <para>
-/// 有了它，M1 抓回真实联机流量后不需要人工盯几千行 CSV：先看方向分布判断有没有双向交互，
-/// 再看唯一 word 数判断协议面宽度，再看间隔直方图判断有没有固定节拍（无线帧同步的特征）。
+/// 分析：输入安卓端 --es fifotap 录出的 CSV（t_ms,direction,word_hex），输出方向分布、唯一 word、
+/// 到达间隔直方图、突发、周期性等结构化报告。
+/// 回放：把抓包里的 word 按原顺序通过真实的 UdpWirelessLink 发给对端（tools/wanpeer），
+/// 校验对端收到的顺序与数量——用真实流量形态验证传输层，而不是只有合成序号包。
 /// </para>
 /// </summary>
 internal static class Program
@@ -24,50 +22,37 @@ internal static class Program
         if (args.Length == 0)
         {
             Console.WriteLine("usage: fifotap <capture.csv> [--json out.json]");
+            Console.WriteLine("       fifotap replay <capture.csv> <hostIp> <port> <room> [--direction 1|2]");
             return 1;
         }
 
+        if (args[0].Equals("replay", StringComparison.OrdinalIgnoreCase))
+        {
+            return Replay(args);
+        }
+
+        return Analyze(args);
+    }
+
+    // ------------------------------------------------------------------ analyze
+
+    private static int Analyze(string[] args)
+    {
         string path = args[0];
-        if (!File.Exists(path))
-        {
-            Console.WriteLine($"no such file: {path}");
-            return 2;
-        }
-
-        var entries = new List<Entry>();
-        foreach (string line in File.ReadLines(path))
-        {
-            if (line.Length == 0 || line[0] == '#')
-            {
-                continue;
-            }
-
-            string[] parts = line.Split(',');
-            if (parts.Length < 3 ||
-                !long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long t) ||
-                !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int dir) ||
-                !uint.TryParse(parts[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint word))
-            {
-                continue;
-            }
-
-            entries.Add(new Entry(t, dir, word));
-        }
-
+        List<Entry> entries = Load(path, out int skipped);
         if (entries.Count == 0)
         {
-            Console.WriteLine("no entries parsed");
+            Console.WriteLine($"no entries parsed (skipped {skipped})");
             return 3;
         }
 
-        var report = new StringBuilder();
+        var report = new System.Text.StringBuilder();
         report.AppendLine($"# capture: {Path.GetFileName(path)}");
-        report.AppendLine($"entries      : {entries.Count}");
+        report.AppendLine($"entries      : {entries.Count} (skipped {skipped})");
         long span = entries[^1].T - entries[0].T;
         report.AppendLine($"time span    : {span} ms ({(span > 0 ? entries.Count / (span / 1000.0) : 0):F1} words/s)");
         report.AppendLine();
 
-        // 方向分布：单向 = 只有固件在自言自语；双向才可能是真正的对战握手。
         var byDirection = entries.GroupBy(e => e.Direction).OrderBy(g => g.Key).ToList();
         report.AppendLine("## direction");
         foreach (var group in byDirection)
@@ -77,7 +62,6 @@ internal static class Program
 
         report.AppendLine();
 
-        // 唯一字与高频字：协议面宽度。
         var wordCounts = entries.GroupBy(e => e.Word).OrderByDescending(g => g.Count()).ToList();
         report.AppendLine($"## words ({wordCounts.Count} unique)");
         foreach (var group in wordCounts.Take(16))
@@ -92,7 +76,6 @@ internal static class Program
 
         report.AppendLine();
 
-        // 到达间隔直方图：固定节拍 = 无线帧/心跳；随机 = 事件驱动。
         var gaps = new List<long>();
         for (int i = 1; i < entries.Count; i++)
         {
@@ -129,7 +112,6 @@ internal static class Program
             report.AppendLine();
         }
 
-        // 连续重复同一 word 的"突发"：固件轮询/状态刷新的典型形态。
         report.AppendLine("## bursts (runs of the same word)");
         int runs = 0;
         int longest = 0;
@@ -158,7 +140,6 @@ internal static class Program
         report.AppendLine($"  total runs>=3: {runs}, longest: {longest}");
         report.AppendLine();
 
-        // 周期检测：对高频 word 求相邻出现间隔的众数，判断是否固定节拍。
         report.AppendLine("## periodicity (top words)");
         foreach (var group in wordCounts.Take(6))
         {
@@ -180,17 +161,8 @@ internal static class Program
         }
 
         report.AppendLine();
-
-        // 首尾样本：人工核对协议头用。
         report.AppendLine("## first 12 entries");
         foreach (var entry in entries.Take(12))
-        {
-            report.AppendLine($"  t={entry.T,6} dir={entry.Direction} 0x{entry.Word:X8}");
-        }
-
-        report.AppendLine();
-        report.AppendLine("## last 6 entries");
-        foreach (var entry in entries.Skip(Math.Max(0, entries.Count - 6)))
         {
             report.AppendLine($"  t={entry.T,6} dir={entry.Direction} 0x{entry.Word:X8}");
         }
@@ -200,7 +172,7 @@ internal static class Program
         int jsonIndex = Array.IndexOf(args, "--json");
         if (jsonIndex > 0 && jsonIndex + 1 < args.Length)
         {
-            var json = new StringBuilder();
+            var json = new System.Text.StringBuilder();
             json.Append("{\"entries\":[");
             for (int i = 0; i < entries.Count; i++)
             {
@@ -218,6 +190,140 @@ internal static class Program
         }
 
         return 0;
+    }
+
+    // ------------------------------------------------------------------ replay
+
+    /// <summary>
+    /// 把抓包里的 word 按原顺序通过真实 UDP 链路发给对端，校验对端收到的顺序与数量。
+    /// 对端用 tools/wanpeer（它会把 0xC02400xx 原样回显），所以回显流也能顺便验证反向链路。
+    /// </summary>
+    private static int Replay(string[] args)
+    {
+        if (args.Length < 5)
+        {
+            Console.WriteLine("usage: fifotap replay <capture.csv> <hostIp> <port> <room> [--direction 1|2]");
+            return 1;
+        }
+
+        string path = args[1];
+        string hostIp = args[2];
+        int port = int.Parse(args[3]);
+        string room = args[4];
+        int direction = 2;
+        int directionIndex = Array.IndexOf(args, "--direction");
+        if (directionIndex > 0 && directionIndex + 1 < args.Length)
+        {
+            direction = int.Parse(args[directionIndex + 1]);
+        }
+
+        List<Entry> all = Load(path, out _);
+        List<uint> stream = [.. all.Where(e => e.Direction == direction).Select(e => e.Word)];
+        if (stream.Count == 0)
+        {
+            Console.WriteLine($"capture has no direction={direction} words");
+            return 3;
+        }
+
+        using var link = new UdpWirelessLink();
+        var received = new List<uint>();
+        link.WordReceived += word =>
+        {
+            lock (received)
+            {
+                received.Add(word);
+            }
+        };
+
+        if (!link.Start(hostIp, port, room, isHost: false, out string? error))
+        {
+            Console.WriteLine($"link start failed: {error}");
+            return 2;
+        }
+
+        var connectClock = Stopwatch.StartNew();
+        while (!link.Connected && connectClock.Elapsed.TotalSeconds < 10)
+        {
+            Thread.Sleep(20);
+        }
+
+        if (!link.Connected)
+        {
+            Console.WriteLine("handshake timeout (is tools/wanpeer running?)");
+            return 4;
+        }
+
+        Console.WriteLine($"replaying {stream.Count} words (direction={direction}) to {hostIp}:{port}…");
+
+        // 按抓包里的相对时间回放，保持真实节拍；超过 2 秒的相对间隔压到 50ms，避免拖太久。
+        var sendClock = Stopwatch.StartNew();
+        long previousT = all.First(e => e.Direction == direction).T;
+        foreach (Entry entry in all.Where(e => e.Direction == direction))
+        {
+            long target = Math.Min(entry.T - previousT, 2000);
+            long wait = target - sendClock.ElapsedMilliseconds;
+            if (wait > 0)
+            {
+                Thread.Sleep((int)Math.Min(wait, 50));
+            }
+
+            link.SendWord(entry.Word);
+        }
+
+        // 给回显与重传留时间。
+        Thread.Sleep(1500);
+
+        int matched = 0;
+        lock (received)
+        {
+            // 对端只回显 0xC02400xx，所以只比对这部分。
+            var expected = stream.Where(w => w >= 0xC024_0000u && w <= 0xC024_00FFu).ToList();
+            for (int i = 0; i < Math.Min(expected.Count, received.Count); i++)
+            {
+                if (expected[i] == received[i])
+                {
+                    matched++;
+                }
+            }
+
+            Console.WriteLine($"sent={stream.Count} echoed={received.Count} matched={matched}/" +
+                              $"{expected.Count} rtt={link.RoundTripMs}ms");
+            bool ok = matched == expected.Count && expected.Count > 0;
+            Console.WriteLine(ok ? "RESULT: PASS" : "RESULT: FAIL");
+            return ok ? 0 : 5;
+        }
+    }
+
+    private static List<Entry> Load(string path, out int skipped)
+    {
+        var entries = new List<Entry>();
+        skipped = 0;
+        if (!File.Exists(path))
+        {
+            return entries;
+        }
+
+        foreach (string line in File.ReadLines(path))
+        {
+            if (line.Length == 0 || line[0] == '#')
+            {
+                continue;
+            }
+
+            string[] parts = line.Split(',');
+            if (parts.Length < 3 ||
+                !long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long t) ||
+                !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int dir) ||
+                !uint.TryParse(parts[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint word))
+            {
+                skipped++;
+                continue;
+            }
+
+            entries.Add(new Entry(t, dir, word));
+        }
+
+        return entries;
     }
 
     private static long Median(List<long> values)

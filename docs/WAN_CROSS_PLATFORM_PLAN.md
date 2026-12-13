@@ -308,3 +308,27 @@ void OnFrame(long frameIndex);                             // 每模拟帧一次
 
 教训：**测量工具的退出条件会伪造出严重的"丢包"结论**，凡是"丢包率异常高"的结论，
 先确认对端是否还活着。
+## 15. 抓包回放：用真实流量形态验证链路（2026-12-14）
+
+`tools/fifotap` 新增子命令：
+
+```
+fifotap replay <capture.csv> <hostIp> <port> <room> [--direction 1|2]
+```
+
+它把抓包里的 word **按原始相对节拍**（单个间隔上限压到 50ms，避免长停顿）通过真实的
+`UdpWirelessLink` 发给对端（`tools/wanpeer`），再比对对端回显的顺序与数量。
+
+真机抓包回放结果（待机样本，1137 个 word，方向 ARM7→ARM9）：
+
+```
+replaying 1137 words (direction=2) to 127.0.0.1:7851…
+sent=1137 echoed=1137 matched=1137/1137 rtt=0ms
+RESULT: PASS
+```
+
+意义：以后到手真实联机抓包时，可以**直接回放握手序列**观察协议层行为，而不是等玩家手动复现；
+同时它也是传输层的一份"真实流量形态"回归（不是只有合成序号包）。
+
+注意：`--direction 1` 回放的是 ARM9→ARM7（游戏发出的命令），在没有进入联机界面的抓包里该方向为空，
+脚本会明确提示 `capture has no direction=1 words`。
