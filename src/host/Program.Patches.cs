@@ -478,13 +478,13 @@ internal static unsafe partial class Program
             }
         };
 
-#if !ANDROID
-        // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。默认开启;
-        // MM3_DISABLE_FAST_PATCHES=1 可整体回退到原版重编译函数做 A/B 对比。
-        // Android 侧暂不编译 NativeFastPatches.cs(见 src/android/mm3.android.csproj),保持与合并前行为一致。
+        // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。桌面与 Android 共用同一实现;
+        // MM3_DISABLE_FAST_PATCHES=1 可一键回退到原版重编译函数做 A/B 对比。
         NativeFastPatches.Install();
 
-        // 功能3:遇敌率优化开关(默认关闭)。具体 ARM9 遇敌曲线补丁见 ApplyEncounterRateOpt 注释。
+#if !ANDROID
+        // 功能3:遇敌率优化开关(默认关闭)。具体 ARM9 遇敌曲线补丁见 ApplyEncounterRateOpt 注释;
+        // 该开关依赖桌面 HostSettings(Settings.cs),Android 侧尚未接入。
         ApplyEncounterRateOpt(_settings.EncounterRateOpt);
 #endif
     }
