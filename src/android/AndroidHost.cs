@@ -753,6 +753,9 @@ internal static unsafe class AndroidHost
         // Kept for the CPU-scanline 2D experiment (needs the same per-line register/VRAM snapshot the shader reads).
         _lastFrame = frame;
 
+        // Drive the wireless protocol adapter per-frame tick (no-op unless a session is active).
+        NTRModern.Wireless.WirelessSession.OnFrame();
+
         // Frozen benchmark scene: hold emulation while the presenter keeps timing the shader passes.
         while (_frozen && _running)
         {
@@ -1100,7 +1103,7 @@ internal static unsafe class AndroidHost
         string? result = NTRModern.FifoWireTap.Stop();
         s_fifoTapRecording = false;
         AndroidLog.Info($"wan: fifo capture stopped {result}");
-        return (true, $"已停止（{result}）。日志已随「导出日志」一起导出");
+        return (true, $"已停止（{result}；上行 {NTRModern.FifoWireTap.UpstreamWords} / 下行 {NTRModern.FifoWireTap.DownstreamWords}）。日志已随「导出日志」一起导出");
     }
 
     public static bool FifoTapRecording => s_fifoTapRecording;

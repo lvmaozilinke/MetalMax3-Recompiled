@@ -248,13 +248,17 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             _ => "自定义",
         };
 
-        AddSetting("联机抓包（M1）", () => AndroidHost.FifoTapRecording ? "录制中…点此停止" : "点此开始录制 IPC 流量",
+        AddSetting("联机抓包（M1）", () => AndroidHost.FifoTapRecording
+                ? $"录制中 ↑{NTRModern.FifoWireTap.UpstreamWords} ↓{NTRModern.FifoWireTap.DownstreamWords}"
+                    + (NTRModern.FifoWireTap.UpstreamWords == 0 ? "（还没进联机菜单）" : "（已抓到上行！）")
+                : "点此开始录制 IPC 流量",
             () =>
             {
                 var (ok, message) = AndroidHost.ToggleFifoTap();
                 Toast.MakeText(this, message, ToastLength.Long)?.Show();
                 AndroidLog.Info($"ui: fifo tap toggle ok={ok} {message}");
             });
+
 
         AddSetting("画质预设", () =>
         {

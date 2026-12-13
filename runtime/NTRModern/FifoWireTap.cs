@@ -21,9 +21,17 @@ public static class FifoWireTap
     private static StringBuilder s_pending = new(4096);
     private static long s_startTicks;
     private static int s_lines;
+    private static int s_upstream;   // ARM9→ARM7（游戏下的命令：只有进到联机界面才会有）
+    private static int s_downstream; // ARM7→ARM9（固件上报：待机时就有）
     private static long s_lastFlushMs;
 
     public static bool IsRecording { get; private set; }
+
+    /// <summary>Words the game (ARM9) sent to the wireless firmware. Stays 0 until the game enters its link menu.</summary>
+    public static int UpstreamWords => s_upstream;
+
+    /// <summary>Words the wireless firmware reported to the game (idle keep-alive traffic).</summary>
+    public static int DownstreamWords => s_downstream;
 
     /// <summary>Begins recording every FIFO word to <paramref name="path"/> (CSV: t_ms,direction,word).</summary>
     public static bool Start(string path)
@@ -47,6 +55,8 @@ public static class FifoWireTap
                 s_writer.WriteLine("# mm3 FIFO wire tap: t_ms,direction(1=ARM9->ARM7 2=ARM7->ARM9),word_hex");
                 s_pending.Clear();
                 s_lines = 0;
+                s_upstream = 0;
+                s_downstream = 0;
                 s_startTicks = Environment.TickCount64;
                 s_lastFlushMs = s_startTicks;
                 IsRecording = true;
@@ -117,6 +127,15 @@ public static class FifoWireTap
                 .Append(',')
                 .Append(word.ToString("X8"))
                 .Append('\n');
+            if (self == Processor.ARM9)
+            {
+                s_upstream++;
+            }
+            else
+            {
+                s_downstream++;
+            }
+
             s_lines++;
 
             if (s_pending.Length >= 32768 || now - s_lastFlushMs >= 250)

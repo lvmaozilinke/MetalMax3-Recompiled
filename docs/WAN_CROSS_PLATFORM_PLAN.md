@@ -223,3 +223,32 @@ dotnet run --project tools/fifotap -c Release -- C_host.csv --json C_host.json
 1. 用分析器定位握手序列与新字；
 2. 在 `UdpWirelessLink` 之上加一层"协议适配"：把该转发的字原样送出去，该合成的（本端固件应答）本地生成；
 3. 用模拟帧号（VBlank）做时间轴，对握手期做一次性对齐，之后按节拍推进。
+## 12. 协议适配层与抓包实时反馈（2026-12-14）
+
+### 12.1 协议适配层（`runtime/NTRModern/Wireless/IWirelessProtocol.cs`）
+
+传输层只负责"可靠按序送 word"，语义由适配层决定：
+
+```csharp
+bool OnLocalWord(uint word, Action<uint> sendToPeer);      // true = 消费（本地 ARM7 看不到）
+bool OnRemoteWord(uint word, Action<uint> injectIntoArm7Fifo); // true = 注入 ARM7→ARM9
+void OnFrame(long frameIndex);                             // 每模拟帧一次，供协议做节拍/超时
+```
+
+默认实现 `PassThroughProtocol` = 全部转发 + 全部注入（"传输已验证、语义未验证"阶段的合理缺省）。
+`WirelessSession.Protocol` 可在运行期替换；M1 抓包逆出语义后只需新增一个实现，不必动传输层。
+
+### 12.2 抓包实时反馈（解决"不知道该在哪个菜单"的问题）
+
+`FifoWireTap` 现在按方向计数（`UpstreamWords` = ARM9→ARM7，`DownstreamWords` = ARM7→ARM9），
+设置表里的「联机抓包（M1）」行实时显示：
+
+```
+录制中 ↑0 ↓754（还没进联机菜单）
+录制中 ↑37 ↓812（已抓到上行！）
+```
+
+判读规则：**待机时上行恒为 0**（实测 0 / 754），一旦游戏真正进入无线联机流程，上行计数就会跳起来——
+这既能让玩家自己确认"进对菜单了"，也直接告诉我们抓包有效。
+
+停止时的提示也带上方向明细：`已停止（captured 754 words；上行 0 / 下行 754）`。

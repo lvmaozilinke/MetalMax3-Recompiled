@@ -15,6 +15,13 @@ namespace NTRModern.Wireless;
 public static class WirelessSession
 {
     private static UdpWirelessLink? s_link;
+
+    /// <summary>
+    /// 无线协议适配层。默认直通；抓包逆出语义后替换成实现真实握手/帧同步的版本即可。
+    /// </summary>
+    public static IWirelessProtocol Protocol { get; set; } = new PassThroughProtocol();
+
+    private static long s_frameIndex;
     private static bool s_isHost;
     private static long s_sent;
     private static long s_received;
@@ -49,7 +56,7 @@ public static class WirelessSession
         link.WordReceived += word =>
         {
             Interlocked.Increment(ref s_received);
-            WanHooks.InjectArm7ToArm9Fifo(word);
+            Protocol.OnRemoteWord(word, WanHooks.InjectArm7ToArm9Fifo);
         };
 
         if (!link.Start(hostAddress, port, roomCode, isHost, out error))
@@ -66,12 +73,20 @@ public static class WirelessSession
         // 拦截 ARM9→ARM7 的 word:转给对端,并消费掉(本地 ARM7 不应在没有对手时自行应答)。
         WanHooks.Arm9FifoSendInterceptor = word =>
         {
-            link.SendWord(word);
             Interlocked.Increment(ref s_sent);
-            return true;
+            return Protocol.OnLocalWord(word, link.SendWord);
         };
 
         return true;
+    }
+
+    /// <summary>Called once per emulated frame so a protocol can drive its own pacing.</summary>
+    public static void OnFrame()
+    {
+        if (s_link is not null)
+        {
+            Protocol.OnFrame(++s_frameIndex);
+        }
     }
 
     public static void Stop()
