@@ -344,3 +344,37 @@ wantest: wm frame ok=True wm frame ok: 3 frames
 
 待机时 ARM7→ARM9 的下行信标（首字 `0xC02400xx`）**不是 WM 帧**（服务号不符，被正确忽略、不产生日志），
 所以"固件自言自语"与 WM 命令流是两回事——与 §17 的观察一致。
+
+## 11. `WMStatus` 结构体视图落地（第 54 轮，真机自检通过）
+
+WM 桥接绕不开的一块：按文档实测的 NitroSDK 5.x 偏移封装 `WMStatus`（见 `WmStatusView.cs`）：
+
+| 字段 | 偏移 | 类型 |
+| --- | --- | --- |
+| `state` | +0x000 | u32 |
+| `mp_maxSendSize` | +0x03C | u16 |
+| `mp_maxRecvSize` | +0x03E | u16 |
+| `child_ready_bitmap` | +0x0C6 | u16 |
+| `maxEntry` | +0x0F8 | u8 |
+| `children` | +0x182 | — |
+| `aid` | +0x188 | u16 |
+| `maxSend` | +0x192 | u16 |
+
+- 只读访问器 + `WriteState/WriteAid/WriteChildReadyBitmap`；
+- `Describe()` 输出可读摘要；**未知 state 值原样打印 `state#N`，不猜名字**
+  （六个状态名只写在注释里，数值等真实轨迹确认）；
+- 自检：按偏移写入 8 个字段再读回，并检查偏移两两不重叠。
+
+真机输出：
+
+```
+wantest: ok=True link ok: 200+200 words, rtt=56ms
+wantest: wm frame ok=True wm frame ok: 3 frames
+wantest: wm status ok=True wm status ok: state#5 mpSend=240 mpRecv=480 ready=0x0003 maxEntry=4 aid=4660 maxSend=256
+```
+
+### 11.1 刻意没做的事
+
+没有凭猜测去实现 `state` 的语义映射，也没有写"根据 api 号改状态"的逻辑——
+那些必须由真实 `WM_CMD` 轨迹来定；现在把**数据面**（帧编解码 + 结构体读写）做扎实，
+等轨迹到手只需填语义表。
