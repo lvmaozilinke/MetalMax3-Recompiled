@@ -177,7 +177,7 @@ static const uint Kind3D = 5;
 static const uint BitmapWidths[4] = { 128, 256, 512, 512 };
 static const uint BitmapHeights[4] = { 128, 256, 256, 512 };
 
-uint AffineBackgroundPixel(uint line, uint engine, uint bg, uint kind, int2 pixel)
+MM3_NOINL uint AffineBackgroundPixel(uint line, uint engine, uint bg, uint kind, int2 pixel)
 {
     uint control = Register(line, engine, BG0CNT + bg * 2);
     uint area = EngineABG + engine;
@@ -269,7 +269,7 @@ uint BackgroundKind(uint line, uint engine, uint bg)
     }
 }
 
-uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x)
+MM3_NOINL uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x)
 {
     int2 pixel = int2(x, int(line));
     if ((Register(line, engine, BG0CNT + bg * 2) & 0x40) != 0)
@@ -325,7 +325,7 @@ static const uint ModeSemiTransparent = 1;
 static const uint ModeWindow = 2;
 static const uint ModeBitmap = 3;
 
-uint ObjectTexel(uint line, uint engine, uint attribute0, uint attribute2, uint width, uint2 texel)
+MM3_NOINL uint ObjectTexel(uint line, uint engine, uint attribute0, uint attribute2, uint width, uint2 texel)
 {
     uint dispcnt = Register32(line, engine, DISPCNT);
     uint area = EngineAOBJ + engine;
@@ -388,7 +388,7 @@ ObjectPixel ObjectPixelAt(uint line, uint engine, int x)
     return ObjectPixelAt(line, engine, x, int(line), false, false);
 }
 
-ObjectPixel ObjectPixelAt(uint line, uint engine, int x, int objectLine, bool startsOnScreen, bool continues)
+MM3_NOINL ObjectPixel ObjectPixelAt(uint line, uint engine, int x, int objectLine, bool startsOnScreen, bool continues)
 {
     ObjectPixel result = NoObject();
     uint bestRank = 0xFFFFFFFF;
@@ -552,7 +552,7 @@ bool IsInsideWindow(uint line, uint engine, uint window, int x)
     return x >= x1 && x < x2;
 }
 
-uint WindowControl(uint line, uint engine, int x, bool isInObjectWindow)
+MM3_NOINL uint WindowControl(uint line, uint engine, int x, bool isInObjectWindow)
 {
     uint dispcnt = Register32(line, engine, DISPCNT);
     if ((dispcnt & 0xE000) == 0)
@@ -660,7 +660,7 @@ bool IsShownBackground(uint line, uint engine, uint bg, uint dispcnt, uint windo
     return (dispcnt & (0x100u << bg)) != 0 && (window & (1u << bg)) != 0 && BackgroundKind(line, engine, bg) != KindNone;
 }
 
-LayerPixel CoverPixel(uint engine, uint layers, float2 position)
+MM3_NOINL LayerPixel CoverPixel(uint engine, uint layers, float2 position)
 {
     float scale = (256.0 + 2.0 * float(parameters.margin)) / 256.0;
     float2 center = float2(128.0, float(Lines) / 2.0);
@@ -688,7 +688,7 @@ LayerPixel CoverPixel(uint engine, uint layers, float2 position)
     return TwoDPixel(PaletteColor(line, engine, 0), LayerBackdrop);
 }
 
-uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
+MM3_NOINL uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
 {
     uint covered = frame[CoveredLayersStart + engine];
     uint dispcnt = Register32(line, engine, DISPCNT) & ~((hiddenLayers | covered) << 8);
@@ -821,7 +821,7 @@ uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBel
 static const uint3 Black = uint3(0, 0, 0);
 static const uint3 White = uint3(63, 63, 63);
 
-uint3 VRAMDisplayColor(uint line, uint dispcnt, int x)
+MM3_NOINL uint3 VRAMDisplayColor(uint line, uint dispcnt, int x)
 {
     uint bank = (dispcnt >> 18) & 3;
     uint control = VRAMCNT(line, bank);
@@ -845,7 +845,7 @@ uint3 ApplyMasterBrightness(uint3 color, uint masterBright)
     }
 }
 
-uint3 ScreenColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
+MM3_NOINL uint3 ScreenColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
 {
     uint powcnt1 = LineWord(line, POWCNT1Word);
     if ((powcnt1 & BothLCDsEnable) == 0)
@@ -883,7 +883,7 @@ uint3 ScreenColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelow
 
 static const uint InsetObjects = 1u << 4;
 
-uint3 Under3D(uint line, uint engine, int x, uint3 color, int2 pixel3D)
+MM3_NOINL uint3 Under3D(uint line, uint engine, int x, uint3 color, int2 pixel3D)
 {
     if ((Register32(line, engine, DISPCNT) & 0x100) == 0 || BackgroundKind(line, engine, 0) != Kind3D)
     {
@@ -896,7 +896,7 @@ uint3 Under3D(uint line, uint engine, int x, uint3 color, int2 pixel3D)
     return (rendered >> 24) == 0 ? color : eva == 32 ? over : ((over * eva) + (color * (32 - eva)) + 16) >> 5;
 }
 
-bool TryInsetColor(uint line, uint engine, int x, uint layers, out uint3 color, int2 pixel3D)
+MM3_NOINL bool TryInsetColor(uint line, uint engine, int x, uint layers, out uint3 color, int2 pixel3D)
 {
     color = Black;
     uint dispcnt = Register32(line, engine, DISPCNT);
@@ -947,7 +947,7 @@ bool TryInsetColor(uint line, uint engine, int x, uint layers, out uint3 color, 
     return false;
 }
 
-uint3 InsetsOver(uint3 color, float2 view, uint line, uint baseEngine, int x, int2 pixel3D)
+MM3_NOINL uint3 InsetsOver(uint3 color, float2 view, uint line, uint baseEngine, int x, int2 pixel3D)
 {
     uint count = frame[InsetCountWord];
     for (uint index = 0; index < count; index++)

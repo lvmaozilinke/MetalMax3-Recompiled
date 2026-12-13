@@ -111,6 +111,12 @@ static const uint BankOffsets[9] = { 0x00000, 0x20000, 0x40000, 0x60000, 0x80000
 static const uint BankSizes[9] = { 0x20000, 0x20000, 0x20000, 0x20000, 0x10000, 0x4000, 0x4000, 0x8000, 0x4000 };
 static const uint MSTMasks[9] = { 3, 3, 7, 7, 7, 7, 7, 3, 3 };
 
+#if defined(MM3_OPT_WITH_NOINLINE)
+#define MM3_NOINL [noinline]
+#else
+#define MM3_NOINL
+#endif
+
 // Adreno 6xx rejects the fully optimized (-O1) variants: everything gets inlined and the shader exceeds the
 // driver's register budget ("No spillable register?"). -O0 accepts them but disables inlining entirely, and the
 // VRAM access chain (VRAMWord -> 9x BankStart -> BankWord -> VideoMemoryWord -> LineWord) then costs ~200 real
@@ -195,6 +201,10 @@ MM3_INL_TINY uint VRAMCNT(uint line, uint bank)
 
 MM3_INL_MID uint VideoMemoryWord(uint line, uint kilobyte, uint word)
 {
+#ifdef MM3_DEBUG_NO_VRAM_READ
+    // 仅测时:保留 BankStart/9-bank 循环的全部 ALU,只去掉最后那次 frame 随机读。
+    return 0u;
+#endif
     uint layout = line == g_vramCntLine ? g_vramLayout : frame[LayoutOfLineStart + line];
     uint entry = LayoutsStart + layout * (VideoMemoryKilobytes / 2) + kilobyte / 2;
     uint copy = (frame[entry] >> ((kilobyte & 1) * 16)) & 0xFFFF;
