@@ -949,8 +949,12 @@ internal static unsafe class AndroidHost
             return;
         }
 
+        uint[] buffer = new uint[256 * 192];
         for (int engine = 0; engine < 2; engine++)
         {
+            int painted = NTRModern.CpuScanline.Compose(frame, engine, buffer);
+            AndroidLog.Info($"cpu2d-dump: engine {engine} painted={painted} " +
+                            $"bgSlots={NTRModern.CpuScanline.LastEnabledBgs}");
             foreach (int line in new[] { 40, 96, 150 })
             {
                 AndroidLog.Info("cpu2d-dump: " + NTRModern.CpuScanline.DumpLine(frame, engine, line));

@@ -25,7 +25,7 @@ public static class CpuScanline
     private const int WordsPerLine = 70;
     private const int EngineWords = 33;
     private const int VramCntWord = 66;
-    private const uint PalettesKilobyte = 64;
+    private const uint PalettesKilobyte = 656;   // 与 Common.slang 的 PalettesKilobyte 一致（VRAM 656KB 之后是调色板）
     private const int KilobyteSize = 0x400;
 
     private const uint DispCnt = 0x00;
@@ -44,7 +44,7 @@ public static class CpuScanline
     private static readonly uint[] BankOffsets = [0x00000, 0x20000, 0x40000, 0x60000, 0x80000, 0x90000, 0x94000, 0x98000, 0xA0000];
     private static readonly uint[] BankSizes = [0x20000, 0x20000, 0x20000, 0x20000, 0x10000, 0x4000, 0x4000, 0x8000, 0x4000];
     private static readonly uint[] MstMasks = [3, 3, 7, 7, 7, 7, 7, 3, 3];
-    private static readonly uint[] AreaMasks = [0x1FFFF, 0x1FFFF, 0x1FFFF, 0x1FFFF, 0x7FFF, 0x7FFF, 0x7FFF, 0x7FFF, 0x1FFFF, 0x1FFFF, 0xFFFF, 0xFFFF];
+    private static readonly uint[] AreaMasks = [0x7FFFF, 0x1FFFF, 0x3FFFF, 0x1FFFF, 0x7FFF, 0x7FFF, 0x1FFF, 0x1FFF, 0x7FFFF, 0x1FFFF];
 
     // ---- 取址链（逐行对齐着色器语义） -------------------------------------------------------------
 
@@ -64,26 +64,28 @@ public static class CpuScanline
         (LineWord(frame, line, VramCntWord + (bank / 4)) >> ((bank & 3) * 8)) & 0xFF;
 
     // 1 项直接映射缓存:同一行里连续的图块/调色板访问几乎都落在同一个 1KB 副本内。
-    private static byte[] s_copyBuffer = [];
-    private static int s_copyKey = -1;
-    private static int s_copyBase;
+    // 4 路直接映射缓存:图块表、tile 数据、调色板、OAM 分属不同的 1KB 副本，1 路缓存会被它们互相挤爆
+    // （调色板按行预取反而变慢就是这个原因）。按 kilobyte & 3 分槽后各自都能命中。
+    private static readonly byte[][] s_copyBuffers = [[], [], [], []];
+    private static readonly int[] s_copyKeys = [-1, -1, -1, -1];
+    private static readonly int[] s_copyBases = new int[4];
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint VideoMemoryWord(VideoFrame frame, int line, uint kilobyte, uint word)
     {
+        int slot = (int)kilobyte & 3;
         int key = (line << 12) | (int)kilobyte;
-        if (key != s_copyKey)
+        if (key != s_copyKeys[slot])
         {
-            s_copyKey = key;
-            s_copyBase = frame.CopyOffsetFor(line, (int)kilobyte);
-            s_copyBuffer = frame.CopyBuffer;
+            s_copyKeys[slot] = key;
+            s_copyBases[slot] = frame.CopyOffsetFor(line, (int)kilobyte);
+            s_copyBuffers[slot] = frame.CopyBuffer;
         }
 
-        int off = s_copyBase + (int)(word * 4);
-        byte[] buffer = s_copyBuffer;
+        int off = s_copyBases[slot] + (int)(word * 4);
+        byte[] buffer = s_copyBuffers[slot];
         return (uint)(buffer[off] | (buffer[off + 1] << 8) | (buffer[off + 2] << 16) | (buffer[off + 3] << 24));
     }
-
     private static uint BankStart(VideoFrame frame, int line, int bank, uint area)
     {
         uint control = VramCnt(frame, line, bank);
@@ -220,6 +222,18 @@ public static class CpuScanline
 
     private static readonly BgLine[] s_bgLine = new BgLine[4];
 
+    // 调色板按行预取（每行 256 条 = 128 次字读取，替代每像素一次查表）
+    private static readonly uint[] s_palette = new uint[256];
+
+    private static void PreparePalette(VideoFrame frame, int line, int engine)
+    {
+        for (int i = 0; i < 256; i++)
+        {
+            s_palette[i] = (VideoMemoryWord(frame, line, PalettesKilobyte + (uint)engine, (uint)(i >> 1)) >>
+                            ((i & 1) * 16)) & 0x7FFF;
+        }
+    }
+
     private static void PrepareBackgrounds(VideoFrame frame, int line, int engine, uint dispcnt)
     {
         for (int bg = 0; bg < 4; bg++)
@@ -251,53 +265,109 @@ public static class CpuScanline
         }
     }
 
-    private static uint TextPixel(VideoFrame frame, int line, int engine, ref BgLine info, int px, int py)
+    // ---- 按图块跨度渲染（每 8 像素只取一次图块表条目 + 一行 tile 数据） ------------------------------
+    //
+    // 这是把 CPU 合成压到个位数毫秒的关键：逐像素取址时每像素要做 2~3 次 VRAM 访问（每次还要走 9-bank 目录），
+    // 而图块跨度渲染里同一个 tile 的 8 个像素共享一次条目 + 一行像素数据，VRAM 访问量直接降到 1/8。
+
+    private static readonly uint[] s_layerColor = new uint[4 * 256];
+    private static readonly byte[] s_layerPriority = new byte[4 * 256];
+
+    private static void PaintBackgroundLine(VideoFrame frame, int line, int engine, int bg, ref BgLine info)
     {
-        int mapX = (px + info.ScrollX) & 0x1FF;
-        int mapY = (py + info.ScrollY) & 0x1FF;
-
-        int tx = mapX >> 3;
-        int ty = mapY >> 3;
-        int blockX = tx / info.TilesWide;
-        int blockY = ty / info.TilesHigh;
-        int localX = tx - blockX * info.TilesWide;
-        int localY = ty - blockY * info.TilesHigh;
-        uint entryAddr = info.ScreenBase +
-                         (uint)(blockY * 0x800 + blockX * 0x1000 + localY * info.TilesWide * 2 + localX * 2);
-        uint entry = Vram16(frame, line, AreaEngineABG + (uint)engine, entryAddr);
-        if (entry == 0xFFFFu)
-        {
-            return 0;
-        }
-
-        uint tileIndex = entry & 0x3FF;
-        bool flipX = (entry & 0x400) != 0;
-        bool flipY = (entry & 0x800) != 0;
-        uint paletteBank = entry >> 12;
-
-        int fx = mapX & 7;
+        int layerBase = bg * 256;
+        uint area = AreaEngineABG + (uint)engine;
+        int mapY = (line + info.ScrollY) & 0x1FF;
+        int tileY = mapY >> 3;
         int fy = mapY & 7;
-        if (flipX) fx = 7 - fx;
-        if (flipY) fy = 7 - fy;
+        byte priority = (byte)(info.Priority + 1);
 
-        if (info.Palette256)
+        int screenX = -(info.ScrollX & 7);
+        while (screenX < 256)
         {
-            uint tileAddr = info.CharacterBase + tileIndex * 64 + (uint)(fy * 8 + fx);
-            uint index = (VramWordCached(frame, line, AreaEngineABG + (uint)engine, tileAddr & ~3u) >>
-                          (int)((tileAddr & 3) * 8)) & 0xFF;
-            return index == 0 ? 0u : PaletteColor(frame, line, engine, index) | 0x8000;
-        }
-        else
-        {
-            uint tileAddr = info.CharacterBase + tileIndex * 32 + (uint)(fy * 4 + (fx >> 1));
-            uint packed = (VramWordCached(frame, line, AreaEngineABG + (uint)engine, tileAddr & ~3u) >>
-                           (int)((tileAddr & 3) * 8)) & 0xFF;
-            uint index = (fx & 1) == 0 ? packed & 0xF : packed >> 4;
-            return index == 0 ? 0u : PaletteColor(frame, line, engine, paletteBank * 16 + index) | 0x8000;
+            int mapX = (screenX + info.ScrollX) & 0x1FF;
+            int tileX = mapX >> 3;
+            int fx0 = mapX & 7;
+            int count = Math.Min(8 - fx0, 256 - Math.Max(screenX, 0));
+            if (count <= 0)
+            {
+                break;
+            }
+
+            int blockX = tileX / info.TilesWide;
+            int blockY = tileY / info.TilesHigh;
+            int localX = tileX - blockX * info.TilesWide;
+            int localY = tileY - blockY * info.TilesHigh;
+            uint entryAddr = info.ScreenBase +
+                             (uint)(blockY * 0x800 + blockX * 0x1000 + localY * info.TilesWide * 2 + localX * 2);
+            uint entry = Vram16(frame, line, area, entryAddr);
+
+            uint tileIndex = entry & 0x3FF;
+            bool flipX = (entry & 0x400) != 0;
+            bool flipY = (entry & 0x800) != 0;
+            uint paletteBank = entry >> 12;
+            int row = flipY ? 7 - fy : fy;
+
+            uint pixels;      // 16 色:4 字节覆盖 8 像素;256 色:用两个 32 位字
+            uint pixelsHigh = 0;
+
+            if (info.Palette256)
+            {
+                uint addr = info.CharacterBase + tileIndex * 64 + (uint)(row * 8);
+                pixels = VramWordCached(frame, line, area, addr);
+                pixelsHigh = VramWordCached(frame, line, area, addr + 4);
+            }
+            else
+            {
+                uint addr = info.CharacterBase + tileIndex * 32 + (uint)(row * 4);
+                pixels = VramWordCached(frame, line, area, addr);
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                int px = screenX + i;
+                if (px < 0)
+                {
+                    continue;
+                }
+
+                int fx = fx0 + i;
+                if (flipX)
+                {
+                    fx = 7 - fx;
+                }
+
+                uint color;
+                if (info.Palette256)
+                {
+                    uint index = fx < 4
+                        ? (pixels >> (fx * 8)) & 0xFF
+                        : (pixelsHigh >> ((fx - 4) * 8)) & 0xFF;
+                    color = index == 0 ? 0u : s_palette[index];
+                }
+                else
+                {
+                    uint packed = (pixels >> (((fx >> 1) & 3) * 8)) & 0xFF;
+                    uint index = (fx & 1) == 0 ? packed & 0xF : packed >> 4;
+                    color = index == 0 ? 0u : s_palette[(paletteBank * 16 + index) & 0xFF];
+                }
+
+                if (color == 0)
+                {
+                    continue;
+                }
+
+                int slot = layerBase + px;
+                if (s_layerPriority[slot] == 0 || priority < s_layerPriority[slot])
+                {
+                    s_layerPriority[slot] = priority;
+                    s_layerColor[slot] = color;
+                }
+            }
+
+            screenX += count;
         }
     }
-
-    // ---- 合成（只做 4 个 BG 的优先级叠加，OBJ/窗口/混合待后续阶段） --------------------------------
 
     /// <summary>Composes one engine's 256x192 picture into <paramref name="destination"/> (0xRRGGBB, DS 6-bit domain).</summary>
     public static int Compose(VideoFrame frame, int engine, Span<uint> destination)
@@ -311,6 +381,22 @@ public static class CpuScanline
             uint dispcnt = Register32(frame, y, engine, DispCnt);
             PrepareLine(frame, y);
             PrepareBackgrounds(frame, y, engine, dispcnt);
+            PreparePalette(frame, y, engine);
+
+            Array.Clear(s_layerPriority, 0, s_layerPriority.Length);
+
+            int rowBase = y * 256;
+            for (int bg = 0; bg < 4; bg++)
+            {
+                ref BgLine info = ref s_bgLine[bg];
+                if (!info.Enabled)
+                {
+                    continue;
+                }
+
+                LastEnabledBgs++;
+                PaintBackgroundLine(frame, y, engine, bg, ref info);
+            }
 
             for (int x = 0; x < 256; x++)
             {
@@ -318,30 +404,22 @@ public static class CpuScanline
                 int bestPriority = 5;
                 for (int bg = 0; bg < 4; bg++)
                 {
-                    ref BgLine info = ref s_bgLine[bg];
-                    if (!info.Enabled)
+                    int slot = (bg * 256) + x;
+                    byte priority = s_layerPriority[slot];
+                    if (priority == 0)
                     {
                         continue;
                     }
 
-                    LastEnabledBgs++;
-                    if (info.Priority >= bestPriority)
+                    if (priority - 1 < bestPriority)
                     {
-                        continue;
+                        bestPriority = priority - 1;
+                        best = s_layerColor[slot];
                     }
-
-                    uint color = TextPixel(frame, y, engine, ref info, x, y);
-                    if (color == 0)
-                    {
-                        continue;
-                    }
-
-                    best = color & 0x7FFF;
-                    bestPriority = info.Priority;
                 }
 
                 uint rgb = ToRgb(best);
-                destination[y * 256 + x] = rgb;
+                destination[rowBase + x] = rgb;
                 if (rgb != 0)
                 {
                     painted++;
@@ -354,7 +432,6 @@ public static class CpuScanline
     }
 
     /// <summary>DS 15-bit BGR555 → 0xRRGGBB (6-bit per channel, same domain the shader blends in).</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static uint ToRgb(uint color15) =>
         (uint)((((color15 & 0x1F) << 1) << 16) | ((((color15 >> 5) & 0x1F) << 1) << 8) | (((color15 >> 10) & 0x1F) << 1));
 
@@ -412,6 +489,21 @@ public static class CpuScanline
             uint entry = Vram16(frame, line, AreaEngineABG + (uint)engine, entryAddr);
             text.Append($" | bg{bg} pri={info.Priority} char=0x{info.CharacterBase:X} screen=0x{info.ScreenBase:X} " +
                         $"scroll={scrollX},{scrollY} entry@0x{entryAddr:X}=0x{entry:X4}");
+
+            // 再往下追一层:图块数据本身能否读到、第一个像素的索引是多少。
+            uint tileIndex = entry & 0x3FF;
+            bool flipYTile = (entry & 0x800) != 0;
+            int fyLine = (line + info.ScrollY) & 7;
+            int row = flipYTile ? 7 - fyLine : fyLine;
+            uint tileAddr = info.Palette256
+                ? info.CharacterBase + tileIndex * 64 + (uint)(row * 8)
+                : info.CharacterBase + tileIndex * 32 + (uint)(row * 4);
+            uint tileWord = VramWordCached(frame, line, AreaEngineABG + (uint)engine, tileAddr);
+            uint firstIndex = info.Palette256
+                ? tileWord & 0xFF
+                : (tileWord & 0xF);
+            uint paletteEntry = firstIndex == 0 ? 0u : PaletteColor(frame, line, engine, firstIndex);
+            text.Append($" tile@0x{tileAddr:X}=0x{tileWord:X8} idx0={firstIndex} pal=0x{paletteEntry:X4}");
         }
 
         return text.ToString();
