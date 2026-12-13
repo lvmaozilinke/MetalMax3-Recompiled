@@ -742,8 +742,9 @@ internal static unsafe class AndroidHost
         byte[] ram = NTRModern.WanHooks.MainRam;
         var (count, report) = WmStatusScan.Scan(ram);
         AndroidLog.Info($"wm: status scan hits={count} {report}");
-        AndroidLog.Info("wm: peek " + WmStatusScan.Peek(ram, 0x021135C0u, 16));
-        AndroidLog.Info("wm: peek " + WmStatusScan.Peek(ram, 0x021136C0u, 16));
+        AndroidLog.Info("wm: peek " + WmStatusScan.Peek(ram, 0x0227AE74u, 16));
+        var (nearCount, nearReport) = WmStatusScan.ScanRange(ram, 0x0227AE40u, 0x400);
+        AndroidLog.Info($"wm: singleton window hits={nearCount} {nearReport}");
         AndroidLog.Info("wm: peek " + WmStatusScan.Peek(ram, 0x0227AF20u, 8));
     }
 

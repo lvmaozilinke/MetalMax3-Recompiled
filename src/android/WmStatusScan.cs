@@ -23,6 +23,45 @@ internal static class WmStatusScan
     private const int MainRamBase = 0x02000000;
     private const int Stride = 4;
 
+    /// <summary>在指定地址窗口里找疑似 WMStatus（用于无线单例附近，比全主存扫描干净得多）。</summary>
+    public static (int Count, string Report) ScanRange(byte[] mainRam, uint start, int length, int limit = 8)
+    {
+        int offset = unchecked((int)(start - MainRamBase));
+        if (mainRam is null || offset < 0 || offset + length > mainRam.Length)
+        {
+            return (0, $"0x{start:X8}+0x{length:X}: out of range");
+        }
+
+        var hits = new List<string>();
+        int count = 0;
+
+        for (int local = 0; local + WmStatusView.MinimumLength <= length; local += Stride)
+        {
+            var window = new ReadOnlySpan<byte>(mainRam, offset + local, WmStatusView.MinimumLength);
+            uint state = BinaryPrimitives.ReadUInt32LittleEndian(window[WmStatusView.StateOffset..]);
+            if (state > 8)
+            {
+                continue;
+            }
+
+            ushort mpSend = BinaryPrimitives.ReadUInt16LittleEndian(window[WmStatusView.MpMaxSendSizeOffset..]);
+            ushort mpRecv = BinaryPrimitives.ReadUInt16LittleEndian(window[WmStatusView.MpMaxRecvSizeOffset..]);
+            byte maxEntry = window[WmStatusView.MaxEntryOffset];
+            ushort aid = BinaryPrimitives.ReadUInt16LittleEndian(window[WmStatusView.AidOffset..]);
+            if (mpSend is < 0x20 or > 0x800 || mpRecv is < 0x20 or > 0x800 || maxEntry is < 2 or > 16 || aid > 16)
+            {
+                continue;
+            }
+
+            count++;
+            if (hits.Count < limit)
+            {
+                hits.Add($"0x{start + local:X8} state={state} mpSend={mpSend} mpRecv={mpRecv} maxEntry={maxEntry} aid={aid}");
+            }
+        }
+
+        return (count, count == 0 ? "none in window" : string.Join(" | ", hits));
+    }
     /// <summary>把一段主存按 32 位字打成十六进制，便于人工比对结构体。</summary>
     public static string Peek(byte[] mainRam, uint address, int words = 16)
     {
