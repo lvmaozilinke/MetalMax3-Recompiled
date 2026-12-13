@@ -655,7 +655,43 @@ Android 侧的 `perf` 日志暴露了主要瓶颈不在 GPU：
 - 默认路径仍是原生 `int64_t`；`-DMM3_NO_INT64=1` 编出**纯 32 位分段算术**版本（按位移位拆分，数学上与 64 位结果**逐位一致**，无浮点）。
 - 编译产物 `Rasterize_NoInt64.spv` 已入库并随程序集内嵌；`SPIR-V` 能力位实测为 `[Shader]`（无 `Int64`），原始版本为 `[Int64, Shader]`。
 - 运行时按 `VkPhysicalDeviceFeatures::shaderInt64` 选择变体；不再把该能力作为选卡硬条件（有则优先）。
-- ⚠️ **该变体尚未在"缺少 int64 但寄存器够用"的 GPU 上实测**（唯一的 int64-less 测试机 Adreno 640 因寄存器问题拒绝了全部大内核）。
+- ✅ **真机已跑通**：2026-12-13 在 Xiaomi Pad 5（Adreno 640，无 `shaderInt64`）上，`-O0` 变体让
+  `Rasterize_NoInt64` / `DrawFrame_NoInt64` 连同 `FinishRendering` / `FillMargins` 四个 compute pipeline
+  全部创建成功，合并桌面主线后连续运行稳定 46~55 fps（日志见 `pipeline ok: Rasterize_NoInt64`）。
+
+#### 16.4.1 两个必须警惕的坑（2026-12 合并桌面主线时踩到）
+
+**坑 1：`.spv` 已入库 + `CompileShaders` 只在产物缺失时才调 slangc → 改了 `.slang` 不会自动重编。**
+
+`runtime/NDSRenderer/NDSRenderer.csproj` 的 `CompileShaders` 用的是
+`Condition="!Exists('$(SPIRVDirectory)%(Identity).spv')"`，仓库里又有预编译好的 `.spv`，
+所以**着色器源码可以长期处于"根本编不过"的状态而不被发现**。本次合并就遇到了：`Rasterize.slang`
+的 `#else`（默认 int64 路径）定义的是 `Mul3ShiftU`，而插值调用点用的是 `Mul3Shift22`/`Mul3Shift13`，
+只有加 `-DMM3_NO_INT64` 才编得过 —— 桌面/安卓的默认变体其实一直是拿旧 `.spv` 撑着。
+
+约定：
+- 两个分支（`#ifdef MM3_NO_INT64` / `#else`）必须提供**同名 helper**，调用点不要分支。当前统一为
+  `MulShiftS` / `Mul3Shift22` / `Mul3Shift13` / `MulDiv`。
+- 改完 `.slang` 后**必须手动重编受影响的最少 4 个变体**并一起提交（源码 + `.spv` 同仓）：
+  ```powershell
+  $sh = 'runtime\NDSRenderer\Shaders'; $slangc = 'C:\Games\MM3\work\slang\bin\slangc.exe'
+  & $slangc "$sh\Rasterize.slang" -target spirv -entry Rasterize -o "$sh\Rasterize.spv"
+  & $slangc "$sh\Rasterize.slang" -target spirv -entry Rasterize -DMM3_NO_INT64=1 -O0 -o "$sh\Rasterize_NoInt64.spv"
+  & $slangc "$sh\Frame.slang"     -target spirv -entry DrawFrame -o "$sh\DrawFrame.spv"
+  & $slangc "$sh\Frame.slang"     -target spirv -entry DrawFrame -DMM3_NO_INT64=1 -O0 -o "$sh\DrawFrame_NoInt64.spv"
+  ```
+  （`Shaders/` 有低权限写限制时先输出到 `C:\Games\MM3\work\shadertmp\` 再拷回。）
+- 校验：SPIR-V 入口名必须是 `main`（`FrameRenderer.CreatePipeline` 里 `PName = "main"`）；
+  `_NoInt64` 变体的能力位不得出现 `Int64`，默认 `Rasterize` 变体则应当出现 `Int64`。
+
+**坑 2：桌面主线给 `src/ui` 新增 SDL 调用时，安卓桩会编译失败。**
+
+安卓的 UI 层靠 `src/ui/android_sdl_stub/SDL3/*.h` 这套桩编译真实 UI 源码（见 §16.5），桩是**按需手工维护**的。
+本次主线新增了 `#include <SDL3/SDL_mouse.h>` 与 `SDL_GetClipboardText()`，安卓侧缺桩直接
+`fatal error: 'SDL3/SDL_mouse.h' file not found`。已补：`SDL3/SDL_mouse.h`（转发头）、
+`SDL.h` 里声明 `SDL_GetClipboardText`、`sdl_compat_android.cpp` 返回 `nullptr`（安卓暂无剪贴板桥，
+联机面板“从剪贴板加入”为空操作）。
+合并桌面主线后请先跑一次 `android\build-android.ps1`（不要 `-SkipNative`），否则会漏掉这类缺口。
 
 ### 16.5 RmlUi 原生 UI 已在 Android 上跑起来（Phase 4 收尾）
 
