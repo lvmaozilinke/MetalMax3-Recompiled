@@ -111,6 +111,19 @@ internal static class IPC
             FifoWireTap.OnWord(self, value);
         }
 
+        // 联机协议取证:装了 WM 解码器时，把 FIFO 字同时喂给它解析（只读，不影响原有转发）。
+        if (NTRModern.Wireless.WirelessSession.CurrentProtocol is NTRModern.Wireless.Mm3WirelessProtocol wmProbe)
+        {
+            if (self == Processor.ARM9)
+            {
+                wmProbe.OnLocalWord(value, static _ => { });
+            }
+            else
+            {
+                wmProbe.OnRemoteWord(value, static _ => { });
+            }
+        }
+
         lock (FifoLock)
         {
             var end = Ends[(int)self];

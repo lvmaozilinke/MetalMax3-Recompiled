@@ -158,6 +158,11 @@ public static class WirelessSession
         WirelessFileTransfer.Send(data, link.SendWord);
         return true;
     }
+    /// <summary>当前协议适配层（null = 还没开会话）。诊断/取证用。</summary>
+    public static IWirelessProtocol CurrentProtocol => Protocol;
+
+    /// <summary>装一个协议适配层（不动传输层）。用于把 WM 解码器接到 FIFO 取证路径上。</summary>
+    public static void InstallProtocol(IWirelessProtocol protocol) => Protocol = protocol;
     public static void Stop()
     {
         WanHooks.Arm9FifoSendInterceptor = null;

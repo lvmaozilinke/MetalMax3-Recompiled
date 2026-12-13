@@ -686,6 +686,17 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidHost.SetAudio(v, m);
             }
 
+            if (intent?.GetBooleanExtra("wminject", false) == true)
+            {
+                AndroidHost.InjectSyntheticWmFrame();
+            }
+
+            if (intent?.GetBooleanExtra("wanwm", false) == true)
+            {
+                NTRModern.Wireless.WirelessSession.InstallProtocol(new NTRModern.Wireless.Mm3WirelessProtocol());
+                AndroidLog.Info("wan: WM decoder installed (FIFO words will be parsed as WM commands)");
+            }
+
             if (intent?.GetBooleanExtra("resetdebug", false) == true)
             {
                 AndroidHost.ResetDebugSwitches();

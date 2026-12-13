@@ -732,6 +732,22 @@ internal static unsafe class AndroidHost
         AndroidLog.Info("diag: debug switches reset (skip=0 flags=0 forceRender=false loss=0 freeze=false tap=stopped)");
     }
 
+    /// <summary>
+    /// 诊断:把一帧合成 WM 命令从 ARM9 侧塞进 IPC FIFO，用来验证"IPC 钩子 → WM 解码器"整条链路。
+    /// 只写 FIFO，不碰游戏逻辑（配合 --ez wanwm 使用）。
+    /// </summary>
+    public static void InjectSyntheticWmFrame()
+    {
+        var frame = NTRModern.Wireless.Mm3WirelessProtocol.Encode(
+            0x12, 0x11223344, 0x55667788, 0x99AABBCC, 0xDDEEFF00, 0x03);
+
+        foreach (uint word in frame)
+        {
+            NTRModern.WanHooks.SendFromArm9(word);
+        }
+
+        AndroidLog.Info($"wan: injected synthetic WM frame ({frame.Length} words) into ARM9 FIFO");
+    }
     /// <summary>诊断/UI:调整音量与静音（立即应用到音频输出）。</summary>
     public static void SetAudio(int volume, bool muted)
     {

@@ -27,8 +27,13 @@ public sealed class Mm3WirelessProtocol : IWirelessProtocol
     /// <summary>一帧固定 5 个 word。</summary>
     public const int WordsPerFrame = 5;
 
-    private readonly uint[] _frame = new uint[WordsPerFrame];
-    private int _filled;
+    // 上下行各一份组帧缓冲:两个方向的字流互不干扰（共用会导致帧边界错位）。
+    private readonly uint[] _localFrame = new uint[WordsPerFrame];
+    private readonly uint[] _remoteFrame = new uint[WordsPerFrame];
+    private int _localFilled;
+    private int _remoteFilled;
+
+    private long _logged;
 
     /// <summary>解析出一条完整命令时触发（api、四个参数、状态位）。</summary>
     public event Action<byte, uint, uint, uint, uint, byte>? CommandParsed;
@@ -61,51 +66,64 @@ public sealed class Mm3WirelessProtocol : IWirelessProtocol
     /// </summary>
     public bool OnLocalWord(uint word, Action<uint> sendToPeer)
     {
-        if (_filled == 0 && !IsServiceWord(word))
+        if (_localFilled == 0 && !IsServiceWord(word))
         {
             WordsIgnored++;
             return false;
         }
 
-        _frame[_filled++] = word;
+        _localFrame[_localFilled++] = word;
         sendToPeer(word);
 
-        if (_filled < WordsPerFrame)
+        if (_localFilled < WordsPerFrame)
         {
             return true;
         }
 
-        _filled = 0;
+        _localFilled = 0;
         FramesParsed++;
-        uint header = _frame[0];
-        CommandParsed?.Invoke(ParseApi(header), _frame[1], _frame[2], _frame[3], _frame[4], ParseState(header));
+        uint header = _localFrame[0];
+        byte api = ParseApi(header);
+        byte state = ParseState(header);
+        CommandParsed?.Invoke(api, _localFrame[1], _localFrame[2], _localFrame[3], _localFrame[4], state);
+        Log(api, _localFrame, state, "up");
         return true;
     }
-
-    /// <summary>对端送来的 word：是 WM 帧就注入 ARM7→ARM9 FIFO（返回 true）。</summary>
     public bool OnRemoteWord(uint word, Action<uint> injectIntoArm7Fifo)
     {
-        if (_filled == 0 && !IsServiceWord(word))
+        if (_remoteFilled == 0 && !IsServiceWord(word))
         {
             WordsIgnored++;
             return false;
         }
 
-        _frame[_filled++] = word;
+        _remoteFrame[_remoteFilled++] = word;
         injectIntoArm7Fifo(word);
 
-        if (_filled < WordsPerFrame)
+        if (_remoteFilled < WordsPerFrame)
         {
             return true;
         }
 
-        _filled = 0;
+        _remoteFilled = 0;
         FramesParsed++;
-        uint header = _frame[0];
-        CommandParsed?.Invoke(ParseApi(header), _frame[1], _frame[2], _frame[3], _frame[4], ParseState(header));
+        uint header = _remoteFrame[0];
+        byte api = ParseApi(header);
+        byte state = ParseState(header);
+        CommandParsed?.Invoke(api, _remoteFrame[1], _remoteFrame[2], _remoteFrame[3], _remoteFrame[4], state);
+        Log(api, _remoteFrame, state, "down");
         return true;
     }
 
+    private void Log(byte api, uint[] frame, byte state, string direction)
+    {
+        if (Interlocked.Increment(ref _logged) <= 200)
+        {
+            Console.Error.WriteLine(
+                $"wm: {direction} api=0x{api:X2} p0=0x{frame[1]:X8} p1=0x{frame[2]:X8} " +
+                $"p2=0x{frame[3]:X8} p3=0x{frame[4]:X8} st={state}");
+        }
+    }
     /// <summary>每模拟帧一次（目前协议层不需要节拍，留空）。</summary>
     public void OnFrame(long frameIndex)
     {

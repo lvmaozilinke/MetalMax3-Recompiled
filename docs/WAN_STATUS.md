@@ -310,3 +310,37 @@ audio: volume=30 muted=True            ← 恢复后重新套用当前音量/静
 > 为什么要这么做：这些日志是 `dswan.dll` 自带的（§25 已确认格式串），
 > 它记录的命令序列就是 ARM9 与 ARM7 WM 层的真实对话。有了它，我才能把
 > "api 号 → 语义" 的映射补全，而不是靠猜。
+
+## 10. Service-10 拦截已接到 C# 侧（第 53 轮，真机验证）
+
+### 10.1 接线
+
+- `WirelessSession.InstallProtocol(protocol)` + `CurrentProtocol`：不动传输层，单独换协议适配层；
+- `IPC.Send` 的 FIFO 写路径里新增：装了 `Mm3WirelessProtocol` 就把每个 word 喂给它解析
+  （**只读**，不影响原有 ARM9↔ARM7 转发）；
+- `--ez wanwm true` 装载解码器；`--ez wminject true` 从 ARM9 侧塞一帧合成命令（验证链路）。
+
+### 10.2 修掉一个真 bug：上下行共用组帧缓冲
+
+第一次注入时解析出 `p0=0x02030032`（其实是帧头）——原因是上下行共用一个 `_frame[5]` 与 `_filled`，
+一个方向残留半个帧会把另一个方向整体错位。改成**每方向独立缓冲**后：
+
+```
+wm: up api=0x12 p0=0x11223344 p1=0x55667788 p2=0x99AABBCC p3=0xDDEEFF00 st=3
+```
+
+与注入值逐位一致。
+
+### 10.3 真机输出
+
+```
+wan: WM decoder installed (FIFO words will be parsed as WM commands)
+wm: up api=0x12 p0=0x11223344 p1=0x55667788 p2=0x99AABBCC p3=0xDDEEFF00 st=3
+wantest: ok=True link ok: 200+200 words, rtt=32ms
+wantest: wm frame ok=True wm frame ok: 3 frames
+```
+
+### 10.4 顺带确认的事实
+
+待机时 ARM7→ARM9 的下行信标（首字 `0xC02400xx`）**不是 WM 帧**（服务号不符，被正确忽略、不产生日志），
+所以"固件自言自语"与 WM 命令流是两回事——与 §17 的观察一致。
