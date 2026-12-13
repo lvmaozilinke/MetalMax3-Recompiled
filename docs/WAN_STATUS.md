@@ -211,3 +211,24 @@ adb -s <serial> shell monkey -p io.github.mm3recomp.android -c android.intent.ca
 | 改回 `scale=1 / scale3d=1` + 重启 | `256x384@x1(cap1,scale3D=1)` | ✅ 修改同样持久化 |
 
 说明 `android.ini` 的读写（`AndroidSettings.Save/Load`）在进程重启后正确恢复，且设备已回到默认 1x/1x 状态。
+
+### 2026-12-14 第 43 轮（输入路由回归）
+
+**代码语义**（读源码确认）：`VirtualPadView.OnTouchEvent` 只在命中自己控件时 `return true`，否则 `return false` 透传；
+`AndroidHost.HandleGameTouch` 先问 RmlUi（`AndroidUi.Pointer`），再把落点映射成触屏，且**只映射下半屏**
+（`py is >= 192 and < 384`）。即优先级：RmlUi → 虚拟手柄 → 触屏。
+
+**经验验证**（新增 `input:` 日志）：
+
+| 操作 | 日志 | 判定 |
+| --- | --- | --- |
+| 点 Select(1170,1447) | `input: pad button Select down` | ✅ 手柄消费 |
+| 点 Start(1390,1447) | `input: pad button Start down` | ✅ 手柄消费 |
+| 点下半屏中心(1280,1100) | `input: stylus (128,78)` | ✅ 映射为触屏 |
+| 点上半屏中心(1280,400) | 无 | ✅ 正确忽略（只有下半屏是触摸屏） |
+| 点 A(2396,1235) | `UI pointer … handled=False` 后无手柄日志 | ⚠️ 见下 |
+
+**A/B 键"点了没反应"不是 bug**：诊断 dump 现在会打印 `anchor/stickShown/faceShown`，实测
+`anchor=LeftOnly stickShown=True faceShown=False`——玩家的持久化设置就是"只显示左半（十字键）"，
+所以面键 A/B/X/Y 本来就不该命中。之前 `DescribeGeometry` 会把隐藏键的坐标也打印出来，容易误判；
+已修成同时输出可见性标志。

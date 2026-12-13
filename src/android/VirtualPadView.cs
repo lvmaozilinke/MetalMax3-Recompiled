@@ -143,7 +143,7 @@ internal sealed class VirtualPadView : View
     {
         var g = Geometry();
         float u = g.Unit;
-        return $"pad view={Width}x{Height} unit={u:F0} " +
+        return $"pad view={Width}x{Height} unit={u:F0} anchor={_anchor} stickShown={g.ShowStick} faceShown={g.ShowFace} " +
                $"stick=({g.StickCx:F0},{g.StickCy:F0}) r={g.StickR:F0} " +
                $"face=({g.FaceCx:F0},{g.FaceCy:F0}) " +
                $"A=({g.FaceCx + (u * 1.05f):F0},{g.FaceCy:F0}) " +
@@ -255,6 +255,7 @@ internal sealed class VirtualPadView : View
 
                     _pointerButtons[pointerId] = button;
                     RebuildPressed();
+                    AndroidLog.Info($"input: pad button {button} down");
                 }
                 AndroidGamepad.LastInputWasPhysical = false;
                 Invalidate();

@@ -1016,6 +1016,7 @@ internal static unsafe class AndroidHost
         if (renderer.TryFindPixel(x, y, _width, _height, out int px, out int py) && py is >= 192 and < 384)
         {
             TouchScreen.Touch(px, py - 192);
+            AndroidLog.Info($"input: stylus ({px},{py - 192})");
         }
         else
         {
