@@ -237,33 +237,32 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 : AndroidHost.Settings.RenderScale3D + 1;
             AndroidHost.SaveAndApplySettings();
         });
-        AddSetting("缩放滤镜", () => AndroidHost.Settings.Filter switch
-        {
-            0 => "自动",
-            1 => "像素(最近邻)",
-            _ => "平滑(线性)",
-        }, AndroidHost.CycleFilter);
-        AddSetting("PiP 角落", () => AndroidHost.Settings.PipCorner switch
-        {
-            0 => "左上",
-            1 => "右上",
-            2 => "左下",
-            _ => "右下",
-        }, AndroidHost.CyclePipCorner);
-        AddSetting("PiP 尺寸", () => $"{AndroidHost.Settings.PipPercent}%", AndroidHost.CyclePipSize);
-        AddSetting("PiP 优先放外侧黑边", () => AndroidHost.Settings.PipPreferOutside ? "开" : "关", AndroidHost.TogglePipOutside);
-        AddSetting("两侧边距(宽屏背景)", () => $"{AndroidHost.Settings.MarginWidth}", AndroidHost.CycleMargin);
-        AddSetting("音量", () => $"{AndroidHost.Settings.Volume}%", AndroidHost.CycleVolume);
-        AddSetting("静音", () => AndroidHost.Settings.Muted ? "开" : "关", AndroidHost.ToggleMute);
 
-        AddAction("导出存档到 Download/mm3save", ExportSave);
-        AddAction("导出日志到 Download/mm3save", ExportLogs);
-        AddAction("截图（渲染器帧）到 Download/mm3save", () => AndroidHost.RequestScreenshot());
-        AddAction("导入 ROM…", PickRom);
-        // Queued, not immediate: the element tree may only be walked from the presenter thread.
-        AddAction("导出 UI 布局到日志（排查排版用）", () => AndroidUi.RequestLayoutDump());
+        // One-tap presets: the two scales are independent, and measured cost is ~67ms for the 2D composite at 1x
+        // plus ~35ms extra for 3D at 4x, so "sharp 3D" is affordable while "2D supersampling" is not.
+        static string PresetName(int composite, int scale3d) => (composite, scale3d) switch
+        {
+            (1, 1) => "流畅",
+            (1, 2) => "平衡",
+            (1, 4) => "清晰",
+            _ => "自定义",
+        };
 
-        // ---- on-screen pad tuning -----------------------------------------------------------------------
+        AddSetting("画质预设", () =>
+        {
+            var s = AndroidHost.Settings;
+            return $"{PresetName(s.RenderScale, s.RenderScale3D)}（2D {s.RenderScale}x · 3D {s.RenderScale3D}x）";
+        }, () =>
+        {
+            var s = AndroidHost.Settings;
+            (s.RenderScale, s.RenderScale3D) = (s.RenderScale, s.RenderScale3D) switch
+            {
+                (1, 1) => (1, 2),
+                (1, 2) => (1, 4),
+                _ => (1, 1),
+            };
+            AndroidHost.SaveAndApplySettings();
+        });
         AddSetting("虚拟键盘大小", () => $"{AndroidHost.Settings.PadScalePercent}%", () =>
         {
             AndroidHost.Settings.PadScalePercent =
