@@ -122,3 +122,41 @@ adb shell am broadcast -a io.github.mm3recomp.diag --ez wantest true
    IPC.InjectArm7ToArm9Fifo），默认关闭，设置里开关；
 2. 联机面板动作接到 link（房号输入/创建房间/加入），替换现在的空壳；
 3. 协议语义仍需要 M1 的真实握手抓包才能对齐（当前传输层只是"把 word 可靠送到对端"）。
+## 10. M2+ 完成：Android ↔ Windows 真实通路打通（2026-12-14 真机验证）
+
+### 10.1 FIFO 接线（runtime/NTRModern/Wireless/WirelessSession.cs）
+
+- ARM9→ARM7 的 word 被 WanHooks.Arm9FifoSendInterceptor 拦截：转发给对端，并 return true 消费掉
+  （本地 ARM7 因此看不到，避免"没有对手时本端固件自行应答"）；
+- 对端送来的 word 通过 WanHooks.InjectArm7ToArm9Fifo() 注入 ARM7→ARM9 FIFO；
+- 会话单例，Start/Stop 可反复；计数器 WordsSent/WordsReceived 用于验证。
+
+### 10.2 对端测试器（tools/wanpeer）
+
+PC 上运行的纯 C# peer，收到 0xC02400xx 范围的 word 原样回显，用来验证"安卓注入 → PC → 回安卓"整条往返。
+
+### 10.3 真机验证结果
+
+| 步骤 | 结果 |
+| --- | --- |
+| 平板（guest）连 PC（host，192.168.1.6:7777，room=MM3TEST） | state=已连接 rtt=24ms |
+| 平板注入 5 个合成 word | injected 5 synthetic words, consumed=5 |
+| PC 侧 | rx 0xC0240000 … 0xC0240004、received=9 echoed=9 |
+| 平板侧 | sent=9 received=9、rtt=12ms |
+
+即：ARM9 FIFO → 拦截 → UDP → 对端 → 回传 → 注入 ARM7 FIFO 这条完整链路在 Android 与 Windows 之间跑通了。
+传输层不再只是回环自测，而是真实的跨平台会话。
+
+### 10.4 仍然缺的那一块
+
+传输层通了 ≠ 能开一局。DS 无线握手/帧同步的语义还没对齐：哪些 word 该转发、哪些该由本端固件合成、
+时序如何按模拟帧号对齐。这需要 M1 的真实联机抓包（--es fifotap start，需在游戏的无线联机界面停留十几秒）。
+在此之前，WirelessSession 默认关闭，不影响正常游戏。
+
+### 10.5 调试命令补充
+
+    --ez wanhost true  --ei wanport 7777 --es wanroom ABC123                          创建（监听）
+    --ez wanguest true --es waniP 192.168.1.6 --ei wanport 7777 --es wanroom ABC123   加入
+    --ez wanstop true        停止会话
+    --ez wanreport true      打印 active/state/room/rtt/sent/received
+    --ei wanfake N           走真实拦截器路径注入 N 个合成 word（验证出站接线）

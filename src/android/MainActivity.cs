@@ -654,6 +654,31 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidHost.SetFrozen(intent.GetBooleanExtra("freeze", false));
             }
 
+            // Live session control: `--ez wanhost true --ei wanport 7777 --es wanroom ABC123` (or --ez wanguest true
+            // --es waniP 192.168.1.8 ...), `--ez wanstop true`, `--ez wanreport true`.
+            if (intent?.GetBooleanExtra("wanhost", false) == true || intent?.GetBooleanExtra("wanguest", false) == true)
+            {
+                bool isHost = intent.GetBooleanExtra("wanhost", false);
+                int port = intent.GetIntExtra("wanport", 7777);
+                string room = intent.GetStringExtra("wanroom") ?? "MM3";
+                string hostIp = intent.GetStringExtra("waniP") ?? "127.0.0.1";
+                AndroidHost.StartWireless(isHost, hostIp, port, room);
+            }
+
+            int wanfake = intent?.GetIntExtra("wanfake", 0) ?? 0;
+            if (wanfake > 0)
+            {
+                AndroidHost.InjectFakeWanWords(wanfake);
+            }
+            if (intent?.GetBooleanExtra("wanstop", false) == true)
+            {
+                AndroidHost.StopWireless();
+            }
+
+            if (intent?.GetBooleanExtra("wanreport", false) == true)
+            {
+                AndroidHost.ReportWireless();
+            }
             if (intent?.GetBooleanExtra("wantest", false) == true)
             {
                 AndroidHost.RunWirelessSelfTest();

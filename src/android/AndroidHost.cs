@@ -1026,6 +1026,54 @@ internal static unsafe class AndroidHost
         }
     }
 
+    /// <summary>
+    /// Diagnostics: start/stop a cross-platform wireless session. `host` listens, `guest` dials.
+    /// Example: `--ez wanhost true --ei wanport 7777 --es wanroom ABC123`.
+    /// </summary>
+    public static void StartWireless(bool isHost, string hostAddress, int port, string roomCode)
+    {
+        bool ok = NTRModern.Wireless.WirelessSession.Start(hostAddress, port, roomCode, isHost, out string? error);
+        AndroidLog.Info($"wan: start host={isHost} addr={hostAddress}:{port} room={roomCode} ok={ok} err={error}");
+    }
+
+    public static void StopWireless()
+    {
+        NTRModern.Wireless.WirelessSession.Stop();
+        AndroidLog.Info("wan: stopped");
+    }
+
+    /// <summary>
+    /// Diagnostics: push synthetic words through the same interceptor the emulator uses, so the outbound half of the
+    /// FIFO wiring can be verified without the game being in wireless mode (single player emits no ARM9 words at all).
+    /// </summary>
+    public static void InjectFakeWanWords(int count)
+    {
+        Func<uint, bool>? interceptor = NTRModern.WanHooks.Arm9FifoSendInterceptor;
+        if (interceptor is null)
+        {
+            AndroidLog.Warn("wan: no interceptor installed (session not started)");
+            return;
+        }
+
+        int consumed = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (interceptor(0xC024_0000u | (uint)i))
+            {
+                consumed++;
+            }
+        }
+
+        AndroidLog.Info($"wan: injected {count} synthetic words, consumed={consumed}");
+    }
+    /// <summary>Diagnostics: log the live session counters (words forwarded both ways).</summary>
+    public static void ReportWireless()
+    {
+        var session = NTRModern.Wireless.WirelessSession.Active;
+        AndroidLog.Info($"wan: active={session} state={NTRModern.Wireless.WirelessSession.State} " +
+                        $"room={NTRModern.Wireless.WirelessSession.RoomCode} rtt={NTRModern.Wireless.WirelessSession.RoundTripMs}ms " +
+                        $"sent={NTRModern.Wireless.WirelessSession.WordsSent} received={NTRModern.Wireless.WirelessSession.WordsReceived}");
+    }
     /// <summary>Diagnostics: run the cross-platform wireless transport self-test on loopback (host + guest pair).</summary>
     public static void RunWirelessSelfTest()
     {
