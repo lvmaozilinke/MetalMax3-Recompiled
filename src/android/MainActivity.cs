@@ -248,6 +248,22 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             _ => "自定义",
         };
 
+        AddSetting("共享存档", () => "点此把本机存档发给对端",
+            () =>
+            {
+                var (ok, message) = AndroidHost.SendSaveToPeer();
+                Toast.MakeText(this, message, ToastLength.Long)?.Show();
+                AndroidLog.Info($"ui: send save ok={ok} {message}");
+            });
+
+        AddSetting("导入收到的存档", () => "把最近收到的存档设为当前存档（原存档自动备份）",
+            () =>
+            {
+                var (ok, message) = AndroidHost.ImportReceivedSave();
+                Toast.MakeText(this, message, ToastLength.Long)?.Show();
+                AndroidLog.Info($"ui: import save ok={ok} {message}");
+            });
+
         AddSetting("联机抓包（M1）", () => AndroidHost.FifoTapRecording
                 ? $"录制中 ↑{NTRModern.FifoWireTap.UpstreamWords} ↓{NTRModern.FifoWireTap.DownstreamWords}"
                     + (NTRModern.FifoWireTap.UpstreamWords == 0 ? "（还没进联机菜单）" : "（已抓到上行！）")
@@ -682,6 +698,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             {
                 AndroidHost.InjectFakeWanWords(wanfake);
             }
+            if (intent?.GetBooleanExtra("wanimport", false) == true)
+            {
+                var (ok, message) = AndroidHost.ImportReceivedSave();
+                AndroidLog.Info($"wan: import save ok={ok} {message}");
+            }
+
             if (intent?.GetBooleanExtra("wansave", false) == true)
             {
                 var (ok, message) = AndroidHost.SendSaveToPeer();

@@ -37,6 +37,7 @@ internal static class Program
         int seconds = Option(args, "--seconds", burst > 0 ? 20 : 0);
         int loss = Option(args, "--loss", 0);   // 模拟丢包百分比，用来验证重传
         string chat = StringOption(args, "--chat") ?? "";
+        string sendFile = StringOption(args, "--send-file") ?? "";
         if (loss > 0)
         {
             UdpWirelessLink.SimulatedLossPercent = loss;
@@ -132,6 +133,21 @@ internal static class Program
         {
             link.SendChat(chat);
             Console.WriteLine($"CHAT sent: {chat}");
+        }
+
+        if (sendFile.Length > 0)
+        {
+            if (File.Exists(sendFile))
+            {
+                byte[] bytes = File.ReadAllBytes(sendFile);
+                WirelessFileTransfer.Send(bytes, link.SendWord);
+                Console.WriteLine($"FILE sent bytes={bytes.Length} " +
+                                  $"fnv=0x{WirelessFileTransfer.Fnv1a(bytes, 0, bytes.Length):X8}");
+            }
+            else
+            {
+                Console.WriteLine($"send-file not found: {sendFile}");
+            }
         }
 
         if (burst > 0)

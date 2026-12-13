@@ -1073,10 +1073,21 @@ internal static unsafe class AndroidHost
     /// Diagnostics: start/stop a cross-platform wireless session. `host` listens, `guest` dials.
     /// Example: `--ez wanhost true --ei wanport 7777 --es wanroom ABC123`.
     /// </summary>
+    private static void EnsureFileSubscription()
+    {
+        if (s_fileSubscribed)
+        {
+            return;
+        }
+
+        s_fileSubscribed = true;
+        NTRModern.Wireless.WirelessSession.FileReceived += OnPeerFileReceived;
+    }
     private static bool s_fileSubscribed;
 
     public static void StartWireless(bool isHost, string hostAddress, int port, string roomCode)
     {
+        EnsureFileSubscription();
         if (!s_fileSubscribed)
         {
             s_fileSubscribed = true;
@@ -1110,6 +1121,38 @@ internal static unsafe class AndroidHost
         }
     }
 
+    /// <summary>
+    /// 把收到的存档导入为当前存档。导入前先把现有存档备份成 .bak，任何一步失败都保持原位。
+    /// </summary>
+    public static (bool Ok, string Message) ImportReceivedSave()
+    {
+        try
+        {
+            string? newest = Directory.EnumerateFiles(AndroidPaths.LogDir, "received_*.sav")
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .FirstOrDefault();
+            if (newest is null)
+            {
+                return (false, "还没有收到过存档");
+            }
+
+            string save = Path.Combine(AndroidPaths.SavesDir, "mm3.sav");
+            if (File.Exists(save))
+            {
+                File.Copy(save, save + ".bak", overwrite: true);
+            }
+
+            File.Copy(newest, save, overwrite: true);
+            long size = new FileInfo(save).Length;
+            AndroidLog.Info($"wan: imported received save {Path.GetFileName(newest)} -> mm3.sav ({size} bytes)");
+            return (true, $"已导入 {Path.GetFileName(newest)}（{size} 字节），重启游戏生效；原存档已备份为 .bak");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("wan: import received save failed", e);
+            return (false, "导入失败");
+        }
+    }
     /// <summary>收到对端存档:落盘为带时间戳的新文件，绝不覆盖本机存档。</summary>
     private static void OnPeerFileReceived(byte[] data)
     {
@@ -1191,6 +1234,7 @@ internal static unsafe class AndroidHost
     /// </summary>
     public static (bool Ok, string Message) JoinWirelessRoom(string code)
     {
+        EnsureFileSubscription();
         if (NTRModern.Wireless.WirelessSession.Active)
         {
             return (false, "已经在房间里");
