@@ -582,11 +582,11 @@ src/android/
 
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
-| **真机运行** | ❌ **未验证** | 本机无 arm64 设备；`adb devices` 为空 |
+| **真机运行** | ✅ **已验证** | 2026-12-10 OnePlus PJZ110（Adreno 750）；2026-12-13 Xiaomi Pad 5（Adreno 640）连续运行 80 分钟无崩溃，见 §16.3 / §16.7 |
 | **模拟器运行** | ❌ **未验证** | 本机 x86_64 AVD 需要 hypervisor 驱动（AEHD/WHPX），未安装，`emulator` 直接报 "x86_64 emulation currently requires hardware acceleration" |
-| **`shaderInt64` 降级着色器** | ✅ **已实现** | 见 §16.4：双 SPIR-V 变体 + 能力探测，能力位已核验。⚠️ 尚未在"无 int64 且寄存器够用"的 GPU 上实测 |
-| **Adreno 640 类 GPU** | ❌ **跑不了** | 驱动寄存器上限拒绝 `Rasterize`/`DrawFrame`（§16.3 设备 B），与 int64 无关。需重构大计算内核才能支持 |
-| **RmlUi Android 后端** | ❌ **未实现** | `src/ui` 的 C++ 仍只在桌面编译（SDL 耦合 11 个文件、99 个 SDL 符号）。Android 侧用原生 View 工具栏替代菜单；`libmm3_ui.so` 目前只是 Phase 1 的探针库（RmlUi+FreeType 已链通），尚未包含 `mm3_ui_api` 的真实实现 |
+| **`shaderInt64` 降级着色器** | ✅ **已实现并实测** | 见 §16.4：双 SPIR-V 变体 + 能力探测；Adreno 640 上四个 pipeline 全部创建成功 |
+| **Adreno 640 类 GPU** | ✅ **已跑通** | 用 `-O0` 的 `_NoInt64` 变体绕过寄存器上限（§16.4.1 / §16.3 设备 B） |
+| **RmlUi Android 后端** | ✅ **已实现** | 通过 `src/ui/android_sdl_stub` 的 SDL3 桩编译真实 UI 源码（§16.5），产物 `libmm3_ui.so` 含完整 `mm3_ui_api` |
 | **音频真机听感** | ❌ 未验证 | 未在设备上评估延迟/欠载 |
 | **`Program.cs` 进一步拆分** | ⚠️ 部分 | 只拆出了补丁部分；`BuildTelemetry`/`GetEffectiveSizing`/`GetViewOptions` 在 Android 侧重写为等价小函数（~40 行），避免大改桌面 |
 | **固件文件名大小写 bug** | ⚠️ 未修（仅规避） | 桌面 `Program.cs` 探测 `mm3.ds.firmware` 与 `Game.cs` 写出的 `mm3.DS.firmware` 不一致；Android 侧内部已统一用 `mm3.DS.firmware`，桌面保持原样以免改变其行为 |
@@ -765,3 +765,33 @@ adb shell run-as io.github.mm3recomp.android cat files/logs/mm3.log > mm3.log
 #    - 若报 "... 64-bit shader integers" → 该机型需要 §7.2 的降级着色器（当前未实现）
 #    - 出现 "Game started." → 游戏线程已跑起来
 ```
+
+### 16.7 2026-12-13 合并桌面主线后的状态（续做起点）
+
+桌面 `main` 的 10 个提交（120FPS GX 命令流插值、dswan 联机、战斗状态检测重构、严格 Vulkan
+驱动修复、启动错误中文弹窗、ARM9 热路径原生化等）已合入 `feature/android-arm64`，
+合并提交与冲突解决细节见 `git log`（合并点 `2b7b387`）。
+
+**已经确认可用（真机 Xiaomi Pad 5 / Adreno 640 / 701964a5，Release APK）**
+
+| 项 | 证据 |
+| --- | --- |
+| 四个 compute pipeline | `pipeline ok: Rasterize_NoInt64 / FinishRendering / DrawFrame_NoInt64 / FillMargins` |
+| 方向与预变换 | `swapchain: extent=2560x1564 currentTransform=Rotate90BitKhr using=IdentityBitKhr` |
+| RmlUi 启动界面 | `UI: RmlUi layer initialised`，触摸 `UI pointer handled=True`，点开始 `Game started.` |
+| CPU 同步调优 | `sync lead: 4 line(s)`（合并未回退安卓默认值） |
+| ARM9 热路径补丁 | `[FASTPATCH] installed: FUN_01FF9A60 (VRAM-safe memcpy)`（本次新开，桌面/安卓共用） |
+| 稳定性 | 连续运行 80 分钟无异常、无 Vulkan 报错；启动阶段 48~52fps |
+
+**已知缺口（续做清单，按性价比排序）**
+
+1. **战斗状态锁存未做实景确认**：主线的 `FUN_02092A80`/`FUN_02095720`/`FUN_020955B4`/`FUN_02027280`
+   钩子已移植进共享的 `Program.Patches.cs`，AndroidHost 也会调用；但它决定的下屏拆分（`ViewOptions`
+   的 `battle` + `battle_hud_split`）**必须真进一次战斗**才能目视确认。判定方式：进/出战斗时
+   `adb logcat | findstr BATTLE` 应出现 `[BATTLE] enter via ...` / `[BATTLE] exit via ...`。
+2. **联机（dswan）在安卓不可用**：宿主侧 `WanMultiplayer.cs` 是桌面专属，未加入 `mm3.android.csproj`；
+   因此 UI 里的联机面板在安卓只是空壳，剪贴板粘贴（`SDL_GetClipboardText`）目前返回 `nullptr`。
+   要做的话需要把 `WanMultiplayer` 平台化并补 `SDL_GetClipboardText` 的 JNI 桥。
+3. **遇敌率优化开关**（`ApplyEncounterRateOpt`）仍是桌面专属桩，且桌面侧本身也只是"记录未接线"。
+4. 长时运行会掉帧（80 分钟后同场景 ~25fps，重装冷启动恢复 ~49fps），属设备降频，非代码回退；
+   如要长时间挂机可考虑加"降帧限速"。

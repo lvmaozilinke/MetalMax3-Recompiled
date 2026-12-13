@@ -300,6 +300,9 @@ $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
 4. **第二屏/HDMI 输出**未实现。
 5. Android 侧暂不支持桌面端的「战斗镜头缩放」微调（`Program.Patches.cs` 中已用 `#if !ANDROID` 隔离）。
 6. **`SyncLeadLines = 4`** 是 Android 默认值（桌面为 1）。它放宽了两个被模拟 CPU 的同步粒度以换取帧率（每帧握手 ~6100 → ~1760 次）。若遇到时序相关的怪异行为，可把它调回 1 复现桌面级时序。
+7. **ARM9 热路径原生化（`NativeFastPatches`）已在安卓启用**（2026-12-13 起与桌面共用同一实现），启动日志会出现 `[FASTPATCH] installed: FUN_01FF9A60`。想 A/B 对比可设环境变量 `MM3_DISABLE_FAST_PATCHES=1` 回退。
+8. **联机（dswan）与剪贴板粘贴在安卓不可用**：宿主侧 `WanMultiplayer.cs` 未加入安卓工程，`SDL_GetClipboardText()` 在安卓返回 `nullptr`，所以联机面板的房号粘贴是空操作。
+9. **战斗状态相关表现（下屏拆分等）** 依赖主线移植过来的战斗锁存，属于"代码已就位、尚未目视确认"，进/出战斗时可用 `adb logcat | findstr BATTLE` 观察。
 
 ---
 
