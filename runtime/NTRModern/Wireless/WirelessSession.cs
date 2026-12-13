@@ -40,6 +40,28 @@ public static class WirelessSession
 
     public static long WordsReceived => Interlocked.Read(ref s_received);
 
+    /// <summary>
+    /// 链路类型标签，供 HUD 显示。局域网/私网地址记 LAN_DIRECT，公网或组网工具地址记 P2P_DIRECT，
+    /// 未连接记 PROBING（与 overlay.cpp 的 wan_link_label 约定一致）。
+    /// </summary>
+    public static string LinkKind
+    {
+        get
+        {
+            UdpWirelessLink? link = s_link;
+            if (link is null)
+            {
+                return "NONE";
+            }
+
+            if (!link.Connected)
+            {
+                return "PROBING";
+            }
+
+            return link.IsPeerPrivate ? "LAN_DIRECT" : "P2P_DIRECT";
+        }
+    }
     public static string State =>
         s_link is null ? "停止" : (s_link.Connected ? "已连接" : "连接中");
 

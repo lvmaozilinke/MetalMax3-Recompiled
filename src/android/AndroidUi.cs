@@ -200,6 +200,22 @@ internal static unsafe class AndroidUi
                 : -1,
         };
 
+        // 链路类型写进 wan_link（fixed byte[24]），HUD 的联机行据此显示 LAN直连/P2P直连/中继/探测中。
+        string linkKind = NTRModern.Wireless.WirelessSession.LinkKind;
+        if (linkKind.Length > 0)
+        {
+            unsafe
+            {
+                byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(linkKind);
+                int copy = Math.Min(utf8.Length, 23);
+                for (int i = 0; i < copy; i++)
+                {
+                    telemetry.WanLink[i] = utf8[i];
+                }
+
+                telemetry.WanLink[copy] = 0;
+            }
+        }
         // 房号写进 fixed byte[16] 遥测字段，面板才能显示房间号（fixed buffer 只能在 unsafe 里逐字节写）。
         string room = NTRModern.Wireless.WirelessSession.RoomCode;
         if (room.Length > 0)

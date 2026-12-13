@@ -84,6 +84,28 @@ public sealed class UdpWirelessLink : IWirelessLink
 
     public bool Connected => _connected;
 
+    /// <summary>True when the peer sits on a private/LAN address (192.168/10/172.16-31) rather than across the internet.</summary>
+    public bool IsPeerPrivate
+    {
+        get
+        {
+            IPEndPoint? peer = _peer;
+            if (peer is null)
+            {
+                return false;
+            }
+
+            byte[] bytes = peer.Address.GetAddressBytes();
+            if (bytes.Length != 4)
+            {
+                return false;
+            }
+
+            return bytes[0] == 10
+                || (bytes[0] == 192 && bytes[1] == 168)
+                || (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31);
+        }
+    }
     public int RoundTripMs => (int)Interlocked.Read(ref _lastRtt);
 
     public event Action<uint>? WordReceived;

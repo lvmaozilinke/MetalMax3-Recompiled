@@ -1214,7 +1214,8 @@ internal static unsafe class AndroidHost
     public static void ReportWireless()
     {
         var session = NTRModern.Wireless.WirelessSession.Active;
-        AndroidLog.Info($"wan: active={session} state={NTRModern.Wireless.WirelessSession.State} " +
+        AndroidLog.Info($"wan: link={NTRModern.Wireless.WirelessSession.LinkKind} " +
+                        $"active={session} state={NTRModern.Wireless.WirelessSession.State} " +
                         $"room={NTRModern.Wireless.WirelessSession.RoomCode} rtt={NTRModern.Wireless.WirelessSession.RoundTripMs}ms " +
                         $"sent={NTRModern.Wireless.WirelessSession.WordsSent} received={NTRModern.Wireless.WirelessSession.WordsReceived}");
     }
