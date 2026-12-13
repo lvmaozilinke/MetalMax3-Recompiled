@@ -5,10 +5,24 @@ using NTRModern;
 
 namespace MetalMax3.Android;
 
+/// <summary>Which side(s) of the screen the on-screen pad occupies.</summary>
+internal enum PadAnchor
+{
+    Both = 0,
+    LeftOnly = 1,
+    RightOnly = 2,
+    Hidden = 3,
+}
+
 /// <summary>
 /// Semi-transparent on-screen controls (plan §8.4): a floating d-pad stick on the left, A/B/X/Y on the right,
 /// plus L/R/SELECT/START. Sizes are in dp so they feel the same across densities, and the whole overlay is
 /// hidden once a physical gamepad/keyboard is used.
+/// <para>
+/// Geometry is configurable (scale / opacity / which side / vertical position) because the fixed layout was
+/// uncomfortable on a 11" tablet: one layout function feeds both drawing and hit-testing, so a resized pad always
+/// stays tappable.
+/// </para>
 /// </summary>
 internal sealed class VirtualPadView : View
 {
@@ -17,15 +31,9 @@ internal sealed class VirtualPadView : View
 
     private readonly float _density;
     private readonly Paint _fill = new(PaintFlags.AntiAlias) { Color = Color.Argb(90, 255, 255, 255) };
-    private readonly Paint _stroke = new(PaintFlags.AntiAlias)
-    {
-        Color = Color.Argb(150, 255, 255, 255),
-        StrokeWidth = 3f,
-    };
+    private readonly Paint _stroke = new(PaintFlags.AntiAlias) { StrokeWidth = 3f };
     private readonly Paint _text = new(PaintFlags.AntiAlias)
     {
-        Color = Color.Argb(220, 255, 255, 255),
-        TextSize = 34f,
         TextAlign = Paint.Align.Center,
     };
 
@@ -36,19 +44,120 @@ internal sealed class VirtualPadView : View
     private bool _stickActive;
     private int _stickPointer = -1;
 
+    private float _scale = 1f;
+    private float _alpha = 1f;
+    private float _verticalBias = 1f;   // 1 = bottom of the screen (default), 0 = top
+    private PadAnchor _anchor = PadAnchor.Both;
+
     public VirtualPadView(Context context) : base(context)
     {
         _density = Resources?.DisplayMetrics?.Density ?? 1f;
-        _text.TextSize = 14f * _density;
         SetWillNotDraw(false);
         Focusable = false;
         Clickable = true;
+        ApplyPaints();
     }
 
     /// <summary>Buttons currently held on the overlay.</summary>
     public Buttons HeldButtons { get; private set; } = Buttons.None;
 
     public void SetVisible(bool visible) => Visibility = visible ? ViewStates.Visible : ViewStates.Invisible;
+
+    /// <summary>0.6x … 1.8x multiplier applied to every control.</summary>
+    public float PadScale => _scale;
+
+    /// <summary>0.2 … 1.0 opacity of the pad artwork.</summary>
+    public float PadAlpha => _alpha;
+
+    public PadAnchor Anchor => _anchor;
+
+    /// <summary>1 = bottom edge, 0 = top edge.</summary>
+    public float VerticalBias => _verticalBias;
+
+    /// <summary>Applies the user's pad preferences (percent values come straight from the settings file).</summary>
+    public void ApplyPreferences(int scalePercent, int alphaPercent, int anchor, int verticalPercent)
+    {
+        _scale = Math.Clamp(scalePercent, 60, 180) / 100f;
+        _alpha = Math.Clamp(alphaPercent, 20, 100) / 100f;
+        _anchor = (PadAnchor)Math.Clamp(anchor, 0, 3);
+        _verticalBias = Math.Clamp(verticalPercent, 0, 100) / 100f;
+        ApplyPaints();
+        Visibility = _anchor == PadAnchor.Hidden ? ViewStates.Gone : ViewStates.Visible;
+        Invalidate();
+    }
+
+    private void ApplyPaints()
+    {
+        int fillAlpha = (int)Math.Round(90 * _alpha);
+        int strokeAlpha = (int)Math.Round(150 * _alpha);
+        int textAlpha = (int)Math.Round(230 * _alpha);
+        _fill.Color = Color.Argb(fillAlpha, 255, 255, 255);
+        _stroke.Color = Color.Argb(strokeAlpha, 255, 255, 255);
+        _text.Color = Color.Argb(textAlpha, 240, 246, 235);
+        // Glyphs shrink with the pad instead of staying at a fixed dp size.
+        _text.TextSize = 14f * _density * Math.Max(0.75f, _scale);
+    }
+
+    /// <summary>All control positions for the current size/settings. Shared by drawing and hit-testing.</summary>
+    private readonly struct PadGeometry
+    {
+        public PadGeometry(float width, float height, float unit, float stickR, float stickCx, float stickCy,
+            float faceCx, float faceCy, float shoulderY, float selectX, float selectY, bool showStick, bool showFace)
+        {
+            Width = width;
+            Height = height;
+            Unit = unit;
+            StickR = stickR;
+            StickCx = stickCx;
+            StickCy = stickCy;
+            FaceCx = faceCx;
+            FaceCy = faceCy;
+            ShoulderY = shoulderY;
+            SelectX = selectX;
+            SelectY = selectY;
+            ShowStick = showStick;
+            ShowFace = showFace;
+        }
+
+        public float Width { get; }
+        public float Height { get; }
+        public float Unit { get; }
+        public float StickR { get; }
+        public float StickCx { get; }
+        public float StickCy { get; }
+        public float FaceCx { get; }
+        public float FaceCy { get; }
+        public float ShoulderY { get; }
+        public float SelectX { get; }
+        public float SelectY { get; }
+        public bool ShowStick { get; }
+        public bool ShowFace { get; }
+
+        public bool ShowShoulders => ShowStick || ShowFace;
+    }
+
+    private PadGeometry Geometry()
+    {
+        float unit = UnitDp * _density * _scale;
+        float stickR = StickRadiusDp * _density * _scale;
+
+        // Vertical placement: the pad sits at the bottom by default and moves up as the bias approaches 0.
+        float span = Height * 0.20f;
+        float shift = (1f - _verticalBias) * span;
+
+        float stickCx = stickR + unit * 0.4f;
+        float stickCy = Height - stickR - unit * 0.4f - shift;
+        float faceCx = Width - unit * 2.1f;
+        float faceCy = Height - unit * 2.1f - shift;
+        float shoulderY = unit * 0.9f + shift * 0.35f;
+        float selectX = Width * 0.5f;
+        float selectY = Height - unit * 0.75f - shift;
+
+        bool showStick = _anchor is PadAnchor.Both or PadAnchor.LeftOnly;
+        bool showFace = _anchor is PadAnchor.Both or PadAnchor.RightOnly;
+        return new PadGeometry(Width, Height, unit, stickR, stickCx, stickCy, faceCx, faceCy, shoulderY,
+            selectX, selectY, showStick, showFace);
+    }
 
     protected override void OnDraw(Canvas canvas)
     {
@@ -58,29 +167,31 @@ internal sealed class VirtualPadView : View
             return;
         }
 
-        float unit = UnitDp * _density;
-        float stickR = StickRadiusDp * _density;
-        float leftCx = stickR + unit * 0.4f;
-        float leftCy = Height - stickR - unit * 0.4f;
+        var g = Geometry();
+        float unit = g.Unit;
 
-        // D-pad stick.
-        canvas.DrawCircle(leftCx, leftCy, stickR, _fill);
-        canvas.DrawCircle(leftCx, leftCy, stickR, _stroke);
-        canvas.DrawCircle(leftCx + _stickX, leftCy + _stickY, stickR * 0.42f, _stroke);
+        if (g.ShowStick)
+        {
+            // D-pad stick.
+            canvas.DrawCircle(g.StickCx, g.StickCy, g.StickR, _fill);
+            canvas.DrawCircle(g.StickCx, g.StickCy, g.StickR, _stroke);
+            canvas.DrawCircle(g.StickCx + _stickX, g.StickCy + _stickY, g.StickR * 0.42f, _stroke);
+        }
 
-        // Face buttons.
-        float faceCx = Width - unit * 2.1f;
-        float faceCy = Height - unit * 2.1f;
-        DrawButton(canvas, faceCx, faceCy - unit * 1.05f, unit * 0.52f, "X");
-        DrawButton(canvas, faceCx, faceCy + unit * 1.05f, unit * 0.52f, "B");
-        DrawButton(canvas, faceCx - unit * 1.05f, faceCy, unit * 0.52f, "Y");
-        DrawButton(canvas, faceCx + unit * 1.05f, faceCy, unit * 0.52f, "A");
+        if (g.ShowFace)
+        {
+            // Face buttons.
+            DrawButton(canvas, g.FaceCx, g.FaceCy - unit * 1.05f, unit * 0.52f, "X");
+            DrawButton(canvas, g.FaceCx, g.FaceCy + unit * 1.05f, unit * 0.52f, "B");
+            DrawButton(canvas, g.FaceCx - unit * 1.05f, g.FaceCy, unit * 0.52f, "Y");
+            DrawButton(canvas, g.FaceCx + unit * 1.05f, g.FaceCy, unit * 0.52f, "A");
+        }
 
-        // Shoulders and menu.
-        DrawButton(canvas, unit * 0.9f, unit * 0.9f, unit * 0.45f, "L");
-        DrawButton(canvas, Width - unit * 0.9f, unit * 0.9f, unit * 0.45f, "R");
-        DrawButton(canvas, Width * 0.5f - unit * 0.7f, Height - unit * 0.75f, unit * 0.38f, "SEL");
-        DrawButton(canvas, Width * 0.5f + unit * 0.7f, Height - unit * 0.75f, unit * 0.38f, "STA");
+        // Shoulders and menu stay available on both layouts.
+        DrawButton(canvas, unit * 0.9f, g.ShoulderY, unit * 0.45f, "L");
+        DrawButton(canvas, Width - unit * 0.9f, g.ShoulderY, unit * 0.45f, "R");
+        DrawButton(canvas, g.SelectX - unit * 0.7f, g.SelectY, unit * 0.38f, "SEL");
+        DrawButton(canvas, g.SelectX + unit * 0.7f, g.SelectY, unit * 0.38f, "STA");
     }
 
     private void DrawButton(Canvas canvas, float cx, float cy, float r, string label)
@@ -99,12 +210,8 @@ internal sealed class VirtualPadView : View
 
         int index = e.ActionIndex;
         int pointerId = e.GetPointerId(index);
-        float unit = UnitDp * _density;
-        float stickR = StickRadiusDp * _density;
-        float leftCx = stickR + unit * 0.4f;
-        float leftCy = Height - stickR - unit * 0.4f;
-        float faceCx = Width - unit * 2.1f;
-        float faceCy = Height - unit * 2.1f;
+        var g = Geometry();
+        float unit = g.Unit;
 
         switch (e.ActionMasked)
         {
@@ -113,16 +220,17 @@ internal sealed class VirtualPadView : View
             {
                 float x = e.GetX(index);
                 float y = e.GetY(index);
-                if (MathF.Sqrt((x - leftCx) * (x - leftCx) + (y - leftCy) * (y - leftCy)) <= stickR * 1.25f)
+                if (g.ShowStick &&
+                    MathF.Sqrt((x - g.StickCx) * (x - g.StickCx) + (y - g.StickCy) * (y - g.StickCy)) <= g.StickR * 1.25f)
                 {
                     _stickPointer = pointerId;
                     _pointerOrigins[pointerId] = new PointF(x, y);
                     _stickActive = true;
-                    UpdateStick(x - leftCx, y - leftCy);
+                    UpdateStick(x - g.StickCx, y - g.StickCy);
                 }
                 else
                 {
-                    var button = HitButton(x, y, faceCx, faceCy, unit);
+                    var button = HitButton(x, y, g);
                     if (button == Buttons.None)
                     {
                         // Not one of our controls: pass the gesture through so the game surface underneath (which
@@ -149,7 +257,7 @@ internal sealed class VirtualPadView : View
                     int id = e.GetPointerId(i);
                     if (id == _stickPointer)
                     {
-                        UpdateStick(e.GetX(i) - leftCx, e.GetY(i) - leftCy);
+                        UpdateStick(e.GetX(i) - g.StickCx, e.GetY(i) - g.StickCy);
                     }
                 }
                 Invalidate();
@@ -179,7 +287,7 @@ internal sealed class VirtualPadView : View
 
     private void UpdateStick(float dx, float dy)
     {
-        float limit = StickRadiusDp * _density * 0.55f;
+        float limit = StickRadiusDp * _density * _scale * 0.55f;
         float len = MathF.Sqrt(dx * dx + dy * dy);
         if (len > limit && len > 0.001f)
         {
@@ -204,16 +312,21 @@ internal sealed class VirtualPadView : View
 
     private Buttons _stickButtons = Buttons.None;
 
-    private Buttons HitButton(float x, float y, float faceCx, float faceCy, float unit)
+    private Buttons HitButton(float x, float y, PadGeometry g)
     {
-        if (Near(x, y, faceCx + unit * 1.05f, faceCy, unit * 0.52f)) return Buttons.A;
-        if (Near(x, y, faceCx, faceCy + unit * 1.05f, unit * 0.52f)) return Buttons.B;
-        if (Near(x, y, faceCx - unit * 1.05f, faceCy, unit * 0.52f)) return Buttons.Y;
-        if (Near(x, y, faceCx, faceCy - unit * 1.05f, unit * 0.52f)) return Buttons.X;
-        if (Near(x, y, unit * 0.9f, unit * 0.9f, unit * 0.45f)) return Buttons.L;
-        if (Near(x, y, Width - unit * 0.9f, unit * 0.9f, unit * 0.45f)) return Buttons.R;
-        if (Near(x, y, Width * 0.5f - unit * 0.7f, Height - unit * 0.75f, unit * 0.38f)) return Buttons.Select;
-        if (Near(x, y, Width * 0.5f + unit * 0.7f, Height - unit * 0.75f, unit * 0.38f)) return Buttons.Start;
+        float unit = g.Unit;
+        if (g.ShowFace)
+        {
+            if (Near(x, y, g.FaceCx + unit * 1.05f, g.FaceCy, unit * 0.52f)) return Buttons.A;
+            if (Near(x, y, g.FaceCx, g.FaceCy + unit * 1.05f, unit * 0.52f)) return Buttons.B;
+            if (Near(x, y, g.FaceCx - unit * 1.05f, g.FaceCy, unit * 0.52f)) return Buttons.Y;
+            if (Near(x, y, g.FaceCx, g.FaceCy - unit * 1.05f, unit * 0.52f)) return Buttons.X;
+        }
+
+        if (Near(x, y, unit * 0.9f, g.ShoulderY, unit * 0.45f)) return Buttons.L;
+        if (Near(x, y, Width - unit * 0.9f, g.ShoulderY, unit * 0.45f)) return Buttons.R;
+        if (Near(x, y, g.SelectX - unit * 0.7f, g.SelectY, unit * 0.38f)) return Buttons.Select;
+        if (Near(x, y, g.SelectX + unit * 0.7f, g.SelectY, unit * 0.38f)) return Buttons.Start;
         return Buttons.None;
     }
 

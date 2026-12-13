@@ -112,12 +112,27 @@ internal static unsafe class AndroidHost
     /// <summary>Persists + re-applies host settings after the native UI changed them.</summary>
     public static void SaveAndApplySettings() => SaveAndApply();
 
-    /// <summary>Called once from <c>MainActivity.OnCreate</c>.</summary>
+    private static bool s_initialized;
+
+    /// <summary>
+    /// Called from <c>MainActivity.OnCreate</c>. Must be idempotent: Android recreates the Activity without killing the
+    /// process (task switch, display-size change, theme change), and a second <c>Game.Register</c> throws
+    /// "A game with the id mm3 is already registered" on the UI thread, which leaves the app running but with a dead
+    /// UI (observed when the display size changed, and the likely cause of "after quitting and relaunching the menu
+    /// bar buttons do nothing").
+    /// </summary>
     public static void Initialize(Context context)
     {
         _context = context;
         AndroidPaths.Initialize(context);
         AndroidLog.Initialize();
+        if (s_initialized)
+        {
+            AndroidLog.Info("Android host init: already initialised, reusing the process-wide state");
+            return;
+        }
+
+        s_initialized = true;
         AndroidLog.Info($"Android host init: data={AndroidPaths.DataDir}");
 
         Settings.Load(Path.Combine(AndroidPaths.DataDir, "android.ini"));
@@ -801,6 +816,7 @@ internal static unsafe class AndroidHost
                         AndroidLog.Info($"perf: gameFps={gameFps:F1} presentFps={presentFps:F1} frameMs={frameMs:F1} " +
                                         $"gpuWaitMs={NDSRenderer.FrameRenderer.LastWaitGpuMs:F1} " +
                                         $"presentMs={NDSRenderer.FrameRenderer.LastPresentMs:F1} " +
+                                        $"target={NDSRenderer.FrameRenderer.LastRenderTarget} " +
                                         $"frames={submits} presents={presents} " +
                                         $"handoffs={Interlocked.Read(ref Video.SyncHandOffs)} size={_width}x{_height} " +
                                         $"arm9=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");

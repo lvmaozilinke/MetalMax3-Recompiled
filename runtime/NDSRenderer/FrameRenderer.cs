@@ -77,6 +77,18 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private const uint MaxScale = 16;
 
     /// <summary>
+    /// Diagnostics only: bitmask that disables individual present phases so a host can attribute GPU time without a
+    /// profiler. 1 = skip RenderFrame (shader passes), 2 = skip the blit into the swapchain image,
+    /// 4 = skip the RmlUi/UI hooks, 8 = skip the swapchain clear, 16 = skip the frame upload,
+    /// 32 = skip the Rasterize dispatch, 64 = skip the FinishRendering dispatch, 128 = skip the DrawFrame dispatch.
+    /// 0 (the default) is normal operation.
+    /// </summary>
+    public static int DebugSkipMask;
+
+    /// <summary>Diagnostics: the offscreen composite size the last frame rendered into, and the scale it used.</summary>
+    public static string LastRenderTarget = "(none)";
+
+    /// <summary>
     /// Upper bound for the internal supersampling scale. The renderer rasterizes into an offscreen image at
     /// <c>viewSize * scale</c> and then blits it to the window; on desktop a large window can push that to 16x
     /// (3072x2304 and beyond), which is wasteful for 256x192 DS content and far too heavy for a phone GPU.
@@ -465,17 +477,27 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         var target = _swapchain.ImageAt(index);
         BeginRecording();
-        ClearTarget(target);
-        if (_hasSubmittedFrame)
+        if ((DebugSkipMask & 8) == 0)
         {
-            Blit(target, RenderFrame(_swapchain.Width, _swapchain.Height));
+            ClearTarget(target);
+        }
+
+        Rect2D destination = default;
+        if (_hasSubmittedFrame && (DebugSkipMask & 1) == 0)
+        {
+            destination = RenderFrame(_swapchain.Width, _swapchain.Height);
+        }
+
+        if (_hasSubmittedFrame && (DebugSkipMask & 2) == 0)
+        {
+            Blit(target, destination);
         }
 
         if (_hooks is null)
         {
             Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.PresentSrcKhr, AccessFlags.TransferWriteBit, 0, PipelineStageFlags.TransferBit, PipelineStageFlags.BottomOfPipeBit);
         }
-        else
+        else if ((DebugSkipMask & 4) == 0)
         {
             DrawHooks(_hooks, target, index);
         }
@@ -828,7 +850,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         bool interpolated = PrepareInterpolatedFrame();
         bool gxUploaded = _gxUploadedRegions;
         _gxUploadedRegions = false;
-        bool uploaded = TryUpload();
+        bool uploaded = (DebugSkipMask & 16) == 0 && TryUpload();
         if (interpolated && !uploaded)
         {
             if (!gxUploaded)
@@ -845,6 +867,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         var destination = Fit(targetWidth, targetHeight, presentViewW, presentViewH);
         uint scale = Math.Clamp(destination.Extent.Height / presentViewH, 1, _maxRenderScale);
         bool outputChanged = EnsureOutput(shaderViewW * scale, shaderViewH * scale);
+        LastRenderTarget = $"{_outputWidth}x{_outputHeight}@x{scale}(cap{_maxRenderScale},scale3D={Scale3D})";
 
         if (uploaded || outputChanged)
         {
@@ -1505,8 +1528,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _rasterize);
         foreach (uint window in windows)
         {
-            PushParameters(parameters with { Window = window });
-            _vulkan.Api.CmdDispatch(_commandBuffer, scale3D, (uint)Video.VisibleLines * scale3D, 1);
+        PushParameters(parameters with { Window = window });
+            if ((DebugSkipMask & 32) == 0)
+            {
+                _vulkan.Api.CmdDispatch(_commandBuffer, scale3D, (uint)Video.VisibleLines * scale3D, 1);
+            }
         }
 
         RenderingBarrier();
@@ -1515,18 +1541,24 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         foreach (uint window in windows)
         {
             PushParameters(parameters with { Window = window });
-            _vulkan.Api.CmdDispatch(_commandBuffer, (uint)Width * scale3D / FinishGroupSize, (uint)Video.VisibleLines * scale3D / FinishGroupSize, 1);
+            if ((DebugSkipMask & 64) == 0)
+            {
+                _vulkan.Api.CmdDispatch(_commandBuffer, (uint)Width * scale3D / FinishGroupSize, (uint)Video.VisibleLines * scale3D / FinishGroupSize, 1);
+            }
         }
 
         RenderingBarrier();
 
         PushParameters(parameters);
         _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _drawFrame);
-        _vulkan.Api.CmdDispatch(
-            _commandBuffer,
-            (_outputWidth + ThreadGroupSize - 1) / ThreadGroupSize,
-            (_outputHeight + ThreadGroupSize - 1) / ThreadGroupSize,
-            1);
+        if ((DebugSkipMask & 128) == 0)
+        {
+            _vulkan.Api.CmdDispatch(
+                _commandBuffer,
+                (_outputWidth + ThreadGroupSize - 1) / ThreadGroupSize,
+                (_outputHeight + ThreadGroupSize - 1) / ThreadGroupSize,
+                1);
+        }
 
         if (MarginBackdropEnabled && _options.InBattle && parameters.Margin > 0)
         {

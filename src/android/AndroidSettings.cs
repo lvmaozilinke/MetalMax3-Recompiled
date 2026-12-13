@@ -49,6 +49,21 @@ internal sealed class AndroidSettings
 
     public bool Muted { get; set; }
 
+    // ---- on-screen pad (虚拟键盘) ------------------------------------------------------------------------------
+    // Percentages rather than float so they round-trip through the ini cleanly.
+
+    /// <summary>Control size as a percentage of the default (60..180).</summary>
+    public int PadScalePercent { get; set; } = 100;
+
+    /// <summary>Opacity percentage of the pad artwork (20..100).</summary>
+    public int PadAlphaPercent { get; set; } = 100;
+
+    /// <summary>0 = both sides, 1 = stick only, 2 = buttons only, 3 = hidden.</summary>
+    public int PadAnchor { get; set; }
+
+    /// <summary>Vertical position: 100 = bottom edge (default), 0 = top edge.</summary>
+    public int PadVerticalPercent { get; set; } = 100;
+
     public int PipPercent => PipSize switch
     {
         0 => 25,
@@ -95,6 +110,10 @@ internal sealed class AndroidSettings
                     case "volume": Volume = Int(value, Volume); break;
                     case "muted": Muted = Bool(value, Muted); break;
                     case "render_scale": RenderScale = Int(value, RenderScale); break;
+                    case "pad_scale": PadScalePercent = Int(value, PadScalePercent); break;
+                    case "pad_alpha": PadAlphaPercent = Int(value, PadAlphaPercent); break;
+                    case "pad_anchor": PadAnchor = Int(value, PadAnchor); break;
+                    case "pad_vertical": PadVerticalPercent = Int(value, PadVerticalPercent); break;
                 }
             }
         }
@@ -121,6 +140,10 @@ internal sealed class AndroidSettings
                 $"volume={Volume}",
                 $"muted={(Muted ? 1 : 0)}",
                 $"render_scale={RenderScale}",
+                $"pad_scale={PadScalePercent}",
+                $"pad_alpha={PadAlphaPercent}",
+                $"pad_anchor={PadAnchor}",
+                $"pad_vertical={PadVerticalPercent}",
             ]);
         }
         catch (IOException)

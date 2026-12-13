@@ -36,6 +36,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private LinearLayout? _bar;
     private System.Threading.Timer? _overlayPoller;
     private bool _overlaysHidden;
+    private DiagReceiver? _diagReceiver;
     private LinearLayout? _startOverlay;
     private FrameLayout? _progress;
 
@@ -43,6 +44,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     {
         base.OnCreate(savedInstanceState);
         Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
+        ApplyDebugExtras(Intent);
+        RegisterDiagReceiver();
 
         AndroidHost.Initialize(this);
 
@@ -53,6 +56,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
         _pad = new VirtualPadView(this);
+        ApplyPadPreferences();
         AndroidHost.VirtualPad = _pad;
         root.AddView(_pad, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
@@ -245,6 +249,40 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         // Queued, not immediate: the element tree may only be walked from the presenter thread.
         AddAction("导出 UI 布局到日志（排查排版用）", () => AndroidUi.RequestLayoutDump());
 
+        // ---- on-screen pad tuning -----------------------------------------------------------------------
+        AddSetting("虚拟键盘大小", () => $"{AndroidHost.Settings.PadScalePercent}%", () =>
+        {
+            AndroidHost.Settings.PadScalePercent =
+                NextStep([60, 80, 100, 120, 140, 160, 180], AndroidHost.Settings.PadScalePercent);
+            SavePad();
+        });
+
+        AddSetting("虚拟键盘透明度", () => $"{AndroidHost.Settings.PadAlphaPercent}%", () =>
+        {
+            AndroidHost.Settings.PadAlphaPercent =
+                NextStep([30, 50, 70, 85, 100], AndroidHost.Settings.PadAlphaPercent);
+            SavePad();
+        });
+
+        AddSetting("虚拟键盘位置", () => AndroidHost.Settings.PadAnchor switch
+        {
+            0 => "两侧",
+            1 => "仅左侧摇杆",
+            2 => "仅右侧按键",
+            _ => "隐藏",
+        }, () =>
+        {
+            AndroidHost.Settings.PadAnchor = (AndroidHost.Settings.PadAnchor + 1) % 4;
+            SavePad();
+        });
+
+        AddSetting("虚拟键盘高度", () => $"距底 {100 - AndroidHost.Settings.PadVerticalPercent}%", () =>
+        {
+            AndroidHost.Settings.PadVerticalPercent =
+                NextStep([100, 80, 60, 40, 20, 0], AndroidHost.Settings.PadVerticalPercent);
+            SavePad();
+        });
+
         // Android has no keyboard, so the desktop FPS hotkey cannot be pressed: the HUD needs this toggle.
         bool perfOverlay = true;
         var perfButton = AddRow("");
@@ -328,6 +366,26 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             Name = "mm3-bundle",
         };
         thread.Start();
+    }
+
+    /// <summary>Next value in a fixed ladder (used by the pad-setting rows so every tap is a visible step).</summary>
+    private static int NextStep(int[] steps, int current)
+    {
+        int index = Array.IndexOf(steps, current);
+        return steps[(index + 1) % steps.Length];
+    }
+
+    /// <summary>Persists pad preferences and re-applies them immediately.</summary>
+    private void SavePad()
+    {
+        AndroidHost.SaveAndApplySettings();
+        ApplyPadPreferences();
+    }
+
+    private void ApplyPadPreferences()
+    {
+        var s = AndroidHost.Settings;
+        _pad?.ApplyPreferences(s.PadScalePercent, s.PadAlphaPercent, s.PadAnchor, s.PadVerticalPercent);
     }
 
     private LinearLayout BuildToolbar()
@@ -489,12 +547,74 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     {
         _overlayPoller?.Dispose();
         _overlayPoller = null;
+        if (_diagReceiver is not null)
+        {
+            try { UnregisterReceiver(_diagReceiver); } catch { /* already gone */ }
+            _diagReceiver = null;
+        }
+
         AndroidHost.VirtualPad = null;
         AndroidHost.Shutdown();
         base.OnDestroy();
     }
 
     // --------------------------------------------------------------- input
+
+    /// <summary>
+    /// Diagnostics: <c>adb shell am start ... --ei skip 4</c> disables present phases (see
+    /// <see cref="NDSRenderer.FrameRenderer.DebugSkipMask"/>) so GPU time can be attributed from the perf log without a
+    /// profiler or a rebuild. Also usable while the app is already running (OnNewIntent).
+    /// </summary>
+    private static void ApplyDebugExtras(Intent? intent)
+    {
+        int skip = intent?.GetIntExtra("skip", 0) ?? 0;
+        NDSRenderer.FrameRenderer.DebugSkipMask = skip;
+        if (skip != 0)
+        {
+            AndroidLog.Info($"diag: DebugSkipMask={skip}");
+        }
+    }
+
+    /// <summary>
+    /// Diagnostics channel that reliably reaches a *running* app: <c>adb shell am broadcast -a io.github.mm3recomp.diag
+    /// --ei skip 4</c>. <c>am start</c> with an extra is NOT enough - the platform resumes the existing single-instance
+    /// Activity without calling OnNewIntent, so the mask silently never changed.
+    /// </summary>
+    private void RegisterDiagReceiver()
+    {
+        _diagReceiver = new DiagReceiver();
+        var filter = new IntentFilter("io.github.mm3recomp.diag");
+        if (Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu)
+        {
+            RegisterReceiver(_diagReceiver, filter, ReceiverFlags.Exported);
+        }
+        else
+        {
+            RegisterReceiver(_diagReceiver, filter);
+        }
+    }
+
+    private sealed class DiagReceiver : BroadcastReceiver
+    {
+        public override void OnReceive(Context? context, Intent? intent)
+        {
+            int skip = intent?.GetIntExtra("skip", 0) ?? 0;
+            NDSRenderer.FrameRenderer.DebugSkipMask = skip;
+            AndroidLog.Info($"diag: DebugSkipMask={skip}");
+            if (intent?.GetBooleanExtra("dump", false) == true)
+            {
+                // Queued onto the presenter thread; safe to call from the broadcast thread.
+                AndroidUi.RequestLayoutDump();
+                AndroidLog.Info("diag: layout dump requested");
+            }
+        }
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        ApplyDebugExtras(intent);
+    }
 
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
