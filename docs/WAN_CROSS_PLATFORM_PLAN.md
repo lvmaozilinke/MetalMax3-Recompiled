@@ -1,0 +1,98 @@
+# 跨平台 PVP（Windows ↔ Android）方案与现状
+
+> 结论先行：**现有联机实现不具备跨平台/通用性**，不能简单"打开安卓开关"。下面是对齐过的证据、可复用的接缝、
+> 以及重做方案与里程碑。当前已完成第 0 步（协议取证钩子）。
+
+## 1. 现状核查（2026-12-14，真机 + 仓库核对）
+
+| 检查项 | 结果 |
+| --- | --- |
+| `runtime/NTRModern/WanHooks.cs` | ✅ 平台中立，已在安卓工程编译（4MB 主存、ARM9→ARM7 FIFO 拦截、ARM7→ARM9 注入、固件 MAC 改写） |
+| `src/host/WanMultiplayer.cs` | ⚠️ 桌面专属，且全部逻辑是对原生库 `dswan` 的 16 个 P/Invoke |
+| `dswan` 原生库 | ❌ 仓库内无源码、无二进制；`dist/`、`C:\Games\MM3\` 下均搜不到 → **连桌面版联机在本机都无法运行** |
+| 安卓工程是否编译 `WanMultiplayer.cs` | ❌ 否（`mm3.android.csproj` 只包含 `Program.Patches.cs` / `NativeFastPatches.cs` / `UiBridge.cs`） |
+| 安卓 RmlUi 联机面板 | ⚠️ 界面存在，但 `AndroidUi.OnAction` **没有任何 WAN 分支**，按钮只产生日志 |
+| 安卓房号粘贴 | ❌ `SDL_GetClipboardText()` 返回 nullptr（无剪贴板桥） |
+| 联机时的金手指抑制 | ✅ `WanHooks.ActiveCheatFlags` 平台中立，可直接复用 |
+
+即：联机能力 = "UI 面板 + 一套只存在于桌面、且依赖一个仓库外原生库的宿主封装"。
+
+## 2. 可复用的接缝：IPC FIFO word 流
+
+`dswan` 与模拟器之间其实只有四个接触点（`WanHooks` 已抽象好）：
+
+1. 4MB NDS 主存裸指针；
+2. **ARM9 → ARM7 IPC FIFO word（出站）** —— `IPC.Send()` + `Arm9FifoSendInterceptor`；
+3. **ARM7 → ARM9 IPC FIFO word（入站）** —— `IPC.InjectArm7ToArm9Fifo()`；
+4. 固件 MAC 覆写（本机身份）。
+
+也就是说：**跨平台传输层要做的，就是把这串 32-bit word 可靠、按时间顺序地送到对端并注入回去**。
+这部分完全可以用纯 C# 实现，桌面与安卓共用一份代码（`dswan` 的 ABI 换成进程内接口）。
+
+## 3. 重做方案（分层）
+
+```
+ 游戏(ARM9) ──IPC FIFO word──►  IWirelessLink  ──►  Transport(UDP)  ──►  对端
+      ▲                              │
+      └────── 注入 ARM7→ARM9 ◄───────┘
+```
+
+- **L0 取证**（已完成）：`FifoWireTap` 记录双向 word + 时间戳（CSV）。用来逆出 MM3 无线握手/帧同步格式。
+- **L1 会话层**（纯 C#）：`IWirelessLink` 暴露 `Send(word)` / `WordReceived` / `RoomCode` / `Peers` / `State`，
+  与现在的 `dswan_mm3_*` 一一对应，但不再是 P/Invoke。
+- **L2 传输**：
+  - 局域网：UDP 广播发现 + 直连，序号/ACK/重传，抖动缓冲；
+  - 广域网：现有中继（`ffzsws.top`）做房间码与打洞，失败回落中继转发。
+- **L3 时间轴**：NDS 无线对时序敏感，不能直接用真实时间。以**模拟帧号 + VBlank** 为时间轴，
+  对端输入在 `N` 帧抖动窗口内到达即视为准时；Android 侧帧率不稳（当前 12fps）时，用帧号而非墙上时间对齐，
+  才能与桌面端同构。
+- **L4 平台抽象**：房号输入（安卓需要剪贴板桥或扫码）、联机面板动作接到 `IWirelessLink`、
+  MAC 身份、金手指抑制（已有）。
+
+## 4. 里程碑
+
+| 里程碑 | 内容 | 验证方式 |
+| --- | --- | --- |
+| M0（完成） | FIFO 取证钩子，安卓/桌面可用 | `am broadcast --es fifotap start` → `captured N words` |
+| M1 | 抓一次真实联机尝试（进游戏联机菜单 host/join），导出 CSV，逆出握手/心跳/帧同步 | CSV 里能看到周期性帧包与握手序列 |
+| M2 | 纯 C# `IWirelessLink` + 局域网 UDP 传输，两实例本机互通 | 两进程互连，游戏内出现对方角色 |
+| M3 | 安卓端接入（编译 `WanMultiplayer` 的替代实现 + 面板动作 + 房号输入） | 平板 ↔ PC 局域网 PVP |
+| M4 | 广域网（中继/打洞）+ 延迟补偿 | 跨网络 PVP，RTT 可见 |
+
+## 5. 与性能工作的关系
+
+安卓当前 **1x 只有 ~12.5fps、2x ~1.8fps、4x 预计 <1fps**（详见 §6）。
+PVP 需要两端稳定跑满 60fps 才能谈同步，所以**性能仍是前置条件**：M2/M3 应在渲染改造（CPU 2D 合成 / bank 目录）
+之后再落地，否则同步窗口会被单帧 ~80ms 的渲染时间撑爆。
+
+## 6. 实测记录（Xiaomi Pad 5 / Adreno 640 / 2560x1564，2026-12-14）
+
+| 内部画质 | 合成目标 | gpuWait | presentFps |
+| --- | --- | --- | --- |
+| 1x | 256x384 | 69–70ms | 12.5–13.1 |
+| 2x | 512x768 | 278ms | 1.8 |
+| 4x | 1024x1536 | ~1.1s（按像素线性外推） | <1 |
+
+补充：`scale3D` 始终为 1，即当前 2x/4x 只做**合成放大**，3D 内部光栅仍是 256x192。
+要真正做到"4x + 1024x768 游戏分辨率"，还需要把 `Scale3D` 提到 4（Rasterize 线程数 ×16），
+这是当前架构下 2 个数量级的差距。
+
+## 7. 首份实测流量（M0 产出，2026-12-14 真机）
+
+抓取方式（安卓，无需 root）：`am broadcast --a io.github.mm3recomp.diag --es fifotap start` →
+游戏运行 12s → `--es fifotap stop` → `--ez exportlogs true` → `adb pull` 导出目录。
+
+样本（1137 个 word / 12.26s）：
+
+| 指标 | 值 |
+| --- | --- |
+| 方向 | 100% ARM7→ARM9（单机待机时 ARM9 完全不发） |
+| 唯一 word | 仅 4 个：`C0240006` / `C0240046` / `C0240086` / `C02400C6`（低字节 0x06 + k·0x40，k=0..3 轮转） |
+| 速率 | ≈92.7 word/s（稳定节拍，疑似无线固件的周期性状态通告） |
+
+结论：
+1. 待机态协议面极窄——这解释了为什么 dswan 只需接管 FIFO 就能"冒充对端"；
+2. 真正的联机握手/帧同步必须让游戏进入**无线联机界面**才会出现（ARM9 开始发命令），
+   下一步 M1 需要在此状态下再抓一份样本对比；
+3. 4 个 word 的固定轮转可以直接用来校验"注入通路是否按序、按拍"——即使不逆出完整协议，
+   也能先验证传输层的时序正确性。

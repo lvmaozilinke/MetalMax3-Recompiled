@@ -607,6 +607,42 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidUi.RequestLayoutDump();
                 AndroidLog.Info("diag: layout dump requested");
             }
+
+            // `--ei scale 4` sets the internal render scale (1/2/4/6) so performance can be compared at each
+            // resolution without driving the settings sheet by hand.
+            int scale = intent?.GetIntExtra("scale", 0) ?? 0;
+            if (scale > 0)
+            {
+                AndroidHost.Settings.RenderScale = scale;
+                AndroidHost.SaveAndApplySettings();
+                AndroidLog.Info($"diag: render scale -> {scale}x");
+            }
+
+            // `--es fifotap start|stop`: record the IPC FIFO word stream (the only seam a cross-platform PVP
+            // transport can reuse). The capture lands in the log directory, so "导出日志" copies it out.
+            string? fifoTap = intent?.GetStringExtra("fifotap");
+            if (!string.IsNullOrEmpty(fifoTap))
+            {
+                if (fifoTap == "start")
+                {
+                    string path = System.IO.Path.Combine(AndroidPaths.LogDir, "mm3_fifotap.csv");
+                    bool ok = NTRModern.FifoWireTap.Start(path);
+                    AndroidLog.Info($"diag: fifo tap start ok={ok} path={path}");
+                }
+                else if (fifoTap == "stop")
+                {
+                    string? result = NTRModern.FifoWireTap.Stop();
+                    AndroidLog.Info($"diag: fifo tap stop {result}");
+                }
+            }
+
+            // `--ez exportlogs true`: copy the log/capture directory to Download/mm3save so `adb pull` can read it
+            // (release builds are not debuggable, so run-as is unavailable).
+            if (intent?.GetBooleanExtra("exportlogs", false) == true && context is not null)
+            {
+                var (ok, message) = AndroidHost.ExportLogs(context);
+                AndroidLog.Info($"diag: export logs ok={ok} {message}");
+            }
         }
     }
 

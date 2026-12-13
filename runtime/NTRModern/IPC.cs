@@ -105,6 +105,12 @@ internal static class IPC
             return;
         }
 
+        // 联机协议取证:GIFO 流量录制(默认关闭;关闭时只多一次静态 bool 判断)。
+        if (FifoWireTap.IsRecording)
+        {
+            FifoWireTap.OnWord(self, value);
+        }
+
         lock (FifoLock)
         {
             var end = Ends[(int)self];
