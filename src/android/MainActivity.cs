@@ -248,6 +248,14 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             _ => "自定义",
         };
 
+        AddSetting("联机抓包（M1）", () => AndroidHost.FifoTapRecording ? "录制中…点此停止" : "点此开始录制 IPC 流量",
+            () =>
+            {
+                var (ok, message) = AndroidHost.ToggleFifoTap();
+                Toast.MakeText(this, message, ToastLength.Long)?.Show();
+                AndroidLog.Info($"ui: fifo tap toggle ok={ok} {message}");
+            });
+
         AddSetting("画质预设", () =>
         {
             var s = AndroidHost.Settings;
@@ -669,6 +677,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             if (wanfake > 0)
             {
                 AndroidHost.InjectFakeWanWords(wanfake);
+            }
+            // Same entry point the settings sheet's「联机抓包」row calls (one-tap M1 capture).
+            if (intent?.GetBooleanExtra("wanfifotap", false) == true)
+            {
+                var (ok, message) = AndroidHost.ToggleFifoTap();
+                AndroidLog.Info($"wan: fifo tap toggle ok={ok} message={message}");
             }
             // Exercises the exact function the UI's 创建房间 button calls (same code path, no blind tapping).
             if (intent?.GetBooleanExtra("wancreateroom", false) == true)

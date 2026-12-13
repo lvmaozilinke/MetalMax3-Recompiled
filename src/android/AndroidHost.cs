@@ -1036,6 +1036,34 @@ internal static unsafe class AndroidHost
         AndroidLog.Info($"wan: start host={isHost} addr={hostAddress}:{port} room={roomCode} ok={ok} err={error}");
     }
 
+    private static bool s_fifoTapRecording;
+
+    /// <summary>
+    /// One-tap capture for the wireless protocol investigation: start recording the IPC FIFO stream, ask the player
+    /// to enter the game's link menu, then stop and export. Avoids needing adb for M1.
+    /// </summary>
+    public static (bool Ok, string Message) ToggleFifoTap()
+    {
+        if (!s_fifoTapRecording)
+        {
+            string path = Path.Combine(AndroidPaths.LogDir, "mm3_fifotap.csv");
+            if (!NTRModern.FifoWireTap.Start(path))
+            {
+                return (false, "无法开始录制");
+            }
+
+            s_fifoTapRecording = true;
+            AndroidLog.Info($"wan: fifo capture started -> {path}");
+            return (true, "录制中：请进入游戏的联机/通信菜单停 15 秒，再点一次结束");
+        }
+
+        string? result = NTRModern.FifoWireTap.Stop();
+        s_fifoTapRecording = false;
+        AndroidLog.Info($"wan: fifo capture stopped {result}");
+        return (true, $"已停止（{result}）。日志已随「导出日志」一起导出");
+    }
+
+    public static bool FifoTapRecording => s_fifoTapRecording;
     /// <summary>Creates a room: listens on the LAN and shows the generated 6-character code.</summary>
     public static (bool Ok, string Message) CreateWirelessRoom()
     {
