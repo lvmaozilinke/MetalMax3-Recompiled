@@ -412,7 +412,14 @@ internal static class SystemClock
     /// 交接自旋预算（次）。命中时完全不进内核：<see cref="SemaphoreSlim.Wait(int)"/> 传 0 是无系统调用的快速路径，
     /// 只有自旋耗尽才真阻塞。可用环境变量 <c>MM3_HANDOFF_SPIN</c> 覆盖（0 = 退回纯阻塞行为）。
     /// </summary>
-    private static readonly int HandoffSpin = ReadHandoffSpin();
+    private static int s_handoffSpin = ReadHandoffSpin();
+
+    /// <summary>交接自旋预算（运行时可变，诊断用 <c>--ei handoffspin N</c>）。0 = 纯阻塞。</summary>
+    public static int HandoffSpin
+    {
+        get => Volatile.Read(ref s_handoffSpin);
+        set => Volatile.Write(ref s_handoffSpin, Math.Clamp(value, 0, 100000));
+    }
 
     private static int ReadHandoffSpin()
     {
@@ -422,7 +429,8 @@ internal static class SystemClock
             return value;
         }
 
-        return 4000;
+        // 默认取小值:忙等会把核从渲染线程手里抢走（实测 4000 次时 GPU 等待从 89ms 涨到 158ms）。
+        return 300;
     }
 
     public sealed class HostThread

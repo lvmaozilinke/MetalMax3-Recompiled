@@ -696,6 +696,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidHost.InjectSyntheticWmFrame();
             }
 
+            if (intent?.HasExtra("handoffspin") == true)
+            {
+                NTRModern.HostTuning.HandoffSpin = intent.GetIntExtra("handoffspin", 300);
+                AndroidLog.Info($"diag: handoff spin -> {NTRModern.HostTuning.HandoffSpin}");
+            }
+
             if (intent?.HasExtra("emubench") == true)
             {
                 AndroidHost.StartEmulationBenchmark(intent.GetIntExtra("emubench", 5));
