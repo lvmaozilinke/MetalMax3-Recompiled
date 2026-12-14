@@ -100,14 +100,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture-wan.ps1 -Secon
 
 脚本结束会打印 `trace:` 路径与 `WM api:` 直方图。
 
-### 4.2 安卓端（更接近最终目标环境）
+### 4.2 安卓端（一条命令，更接近最终目标环境）
 
 ```powershell
-adb shell am broadcast -a io.github.mm3recomp.diag --ez wanwm true    # 装 WM 解码器
-adb shell am broadcast -a io.github.mm3recomp.diag --ez wanfifotap true  # 同时录 FIFO
-# 然后进联机菜单；结束后 --ez wanfifotap true 停止，--ez exportlogs true 导出
-adb logcat | Select-String 'wm: (up|down) api='
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\wm-probe.ps1 -Seconds 90
+# 运行期间在平板上进「通信/联机」菜单、创建/搜索房间，停 15~30 秒
 ```
+
+它会自动装解码器、录 FIFO、拉日志，最终打印 api 直方图与"六个待确认项"的 `[有]/[缺]` 判定。
 
 解码器已把每个完整命令打成 `wm: up api=0x.. p0=.. p3=.. st=..`（真机已验证逐位正确）。
 

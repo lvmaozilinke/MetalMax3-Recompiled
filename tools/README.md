@@ -86,3 +86,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture-wan.ps1 -Secon
 
 > 踩坑记录：`-Host` 不能作参数名（PowerShell 只读自动变量 `$Host`），所以用 `-AsHost`；
 > `$args` 同理不能占用。脚本必须存成 **UTF-8 with BOM**。
+## wm-probe.ps1 —— 安卓端一条命令取证
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\wm-probe.ps1 -Seconds 90
+```
+
+依次：清 logcat → 装 WM 解码器 → 录 FIFO → **等待期间请进游戏「通信/联机」菜单并创建/搜索房间**
+→ 停止录制 → 拉日志 → 输出 api 直方图与"六个待确认项"的 `[有]/[缺]` 判定。
+
+结束会打印 `trace:` 路径；若全部 `[缺]` 且显示"WM 命令: 无"，说明游戏还没进无线流程，重跑即可。
+（判定 WMStatus 只认**单例窗口**命中，不看全主存命中——后者大多是常量表巧合。）
