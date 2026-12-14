@@ -155,6 +155,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         new() { Binding = 2, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
         new() { Binding = 3, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
         new() { Binding = 4, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        new() { Binding = 5, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
     ];
 
     private readonly VulkanDevice _vulkan;
@@ -2024,6 +2025,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _frameCapacity = frameCapacity;
         BindStorageBuffer(0, _frameBuffer);
         CreateBgPlaneBuffer();
+        CreateDiagBuffer();
         // 新建/重建帧缓冲后必须让 SkipUnchanged3D 重新认为"这一帧是新的":
         // rendering 缓冲和这里的 _lastFrameHash 都可能来自上一块缓冲,
         // 若内容哈希恰好相同就会跳过 3D,而新缓冲里的 rendering 还是空的 —— 表现为 3D 背景整块不见。
@@ -2052,6 +2054,69 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         BindStorageBuffer(4, _bgPlaneBuffer);
         _hasBgPlaneBuffer = true;
         _bgPlaneDirty = false;
+    }
+
+    // ---- 诊断:着色器侧"BG 快速路径 vs 原路径"不一致记录区（绑定点 5） ----
+    private const int DiagWords = 256;
+
+    private Buffer _diagBuffer;
+    private DeviceMemory _diagMemory;
+    private uint* _diagMapped;
+    private bool _hasDiagBuffer;
+
+    private void CreateDiagBuffer()
+    {
+        _diagBuffer = CreateBuffer(DiagWords * sizeof(uint), BufferUsageFlags.StorageBufferBit,
+                                   MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, out _diagMemory);
+        void* mapped;
+        VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _diagMemory, 0, DiagWords * sizeof(uint), 0, &mapped), "vkMapMemory(diag)");
+        _diagMapped = (uint*)mapped;
+        for (int i = 0; i < DiagWords; i++)
+        {
+            _diagMapped[i] = 0;
+        }
+
+        BindStorageBuffer(5, _diagBuffer);
+        _hasDiagBuffer = true;
+    }
+
+    private void DestroyDiagBuffer()
+    {
+        if (!_hasDiagBuffer)
+        {
+            return;
+        }
+
+        _vulkan.Api.UnmapMemory(_vulkan.Device, _diagMemory);
+        _diagMapped = null;
+        _vulkan.Api.DestroyBuffer(_vulkan.Device, _diagBuffer, null);
+        _vulkan.Api.FreeMemory(_vulkan.Device, _diagMemory, null);
+        _hasDiagBuffer = false;
+    }
+
+    /// <summary>读诊断记录区的一个字（host-coherent，直接读映射内存）。index 0 = 记录条数。</summary>
+    public uint ReadDiagWord(int index)
+    {
+        if (!_hasDiagBuffer || _diagMapped is null || index < 0 || index >= DiagWords)
+        {
+            return 0;
+        }
+
+        return _diagMapped[index];
+    }
+
+    /// <summary>清空诊断记录（下一次不一致从 #0 重新记）。</summary>
+    public void ClearDiag()
+    {
+        if (!_hasDiagBuffer || _diagMapped is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < DiagWords; i++)
+        {
+            _diagMapped[i] = 0;
+        }
     }
 
     private void DestroyBgPlaneBuffer()
@@ -2125,6 +2190,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private void DestroyBuffers()
     {
         DestroyBgPlaneBuffer();
+        DestroyDiagBuffer();
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _stagingBuffer, null);
         _vulkan.Api.FreeMemory(_vulkan.Device, _stagingMemory, null);
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _frameBuffer, null);

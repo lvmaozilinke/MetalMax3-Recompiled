@@ -709,6 +709,21 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: skip unchanged 3D -> {NDSRenderer.FrameRenderer.SkipUnchanged3D}");
             }
 
+            // `--ez bgdiag true`:开着 BG 快速路径 + 着色器自证诊断（不一致时记录并返回原路径结果）。
+            if (intent?.HasExtra("bgdiag") == true)
+            {
+                bool on = intent.GetBooleanExtra("bgdiag", true);
+                AndroidHost.ClearBgDiag();
+                NDSRenderer.FrameRenderer.DebugFlags = on
+                    ? NDSRenderer.FrameRenderer.DebugFlags | 128u
+                    : NDSRenderer.FrameRenderer.DebugFlags & ~128u;
+                AndroidLog.Info($"diag: bg self-check -> {on} (debugFlags=0x{NDSRenderer.FrameRenderer.DebugFlags:X})");
+            }
+
+            if (intent?.GetBooleanExtra("bgdump", false) == true)
+            {
+                AndroidHost.DumpBgDiag();
+            }
             // `--ez cpudump true`:把已发布的 BG 平面与逐像素精确版逐点比对（排查画面缺失层）。
             if (intent?.GetBooleanExtra("cpudump", false) == true)
             {

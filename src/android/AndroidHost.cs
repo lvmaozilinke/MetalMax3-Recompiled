@@ -1257,6 +1257,32 @@ internal static unsafe class AndroidHost
         }
     }
 
+    /// <summary>诊断:读回着色器记录的"BG 快速路径 vs 原路径"不一致样本（`--ez bgdump true`）。</summary>
+    public static void DumpBgDiag()
+    {
+        var renderer = _renderer;
+        if (renderer is null)
+        {
+            AndroidLog.Warn("bgdiag: 还没有渲染器");
+            return;
+        }
+
+        int count = (int)renderer.ReadDiagWord(0);
+        var text = new System.Text.StringBuilder($"bgdiag: count={count}");
+        for (int i = 0; i < Math.Min(count, 8); i++)
+        {
+            int b = 1 + (i * 8);
+            text.Append($"\n  #{i} w={renderer.ReadDiagWord(b)} line={renderer.ReadDiagWord(b + 1)} " +
+                        $"e={renderer.ReadDiagWord(b + 2)} bg={renderer.ReadDiagWord(b + 3)} x={renderer.ReadDiagWord(b + 4)} " +
+                        $"fast=0x{renderer.ReadDiagWord(b + 5):X4} slow=0x{renderer.ReadDiagWord(b + 6):X4} " +
+                        $"kind={renderer.ReadDiagWord(b + 7)}");
+        }
+
+        AndroidLog.Info(text.ToString());
+    }
+
+    /// <summary>清空诊断记录。</summary>
+    public static void ClearBgDiag() => _renderer?.ClearDiag();
     /// <summary>
     /// 诊断:把已发布的 BG 平面与逐像素精确版逐点对比（纯 CPU 自比对）。
     /// `am broadcast -a io.github.mm3recomp.diag --ez cpudump true` 触发。

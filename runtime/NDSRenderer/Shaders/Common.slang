@@ -98,6 +98,14 @@ RWStructuredBuffer<uint> rendering;
 [[vk::binding(4, 0)]]
 StructuredBuffer<uint> bgPlanes;
 
+// 诊断记录区(debugFlags bit7 = 128):BG 快速路径与原始 VRAM 路径不一致时追加一条记录。
+// [0] = 已记录条数(InterlockedAdd)，随后每条 8 个字：window, line, engine, bg, x, fast, slow, kind。
+[[vk::binding(5, 0)]]
+RWStructuredBuffer<uint> diagRecords;
+
+static const uint DiagRecordWords = 8;
+static const uint DiagMaxRecords = 24;
+
 static const uint BgPlaneInvalid = 0xFF000000u;
 
 static const uint NotMapped = 0xFFFFFFFF;

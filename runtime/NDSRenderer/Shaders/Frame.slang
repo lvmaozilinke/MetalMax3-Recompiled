@@ -271,20 +271,65 @@ uint BackgroundKind(uint line, uint engine, uint bg)
 
 MM3_NOINL uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x)
 {
-    // 混合 2D 方案(debugFlags bit3):BG 层已由宿主 CPU 合成好，这里只取一次图像样本。
-    // 只接管"文字 BG + 屏幕内 + 未开马赛克"的情形；仿射 / 位图 / 边距列 / 马赛克都回落到下面的原路径。
-    if ((parameters.debugFlags & 8u) != 0 && kind == KindText && x >= 0 && x < 256 && line < 192u &&
-        (Register(line, engine, BG0CNT + bg * 2) & 0x40) == 0)
+    // 混合 2D 方案（debugFlags bit3）暂时停用：着一轮的自证诊断（bit7）证明"快速路径 == 原路径"
+    // 只在 CPU 真的画出内容的那几层成立，而 MM3 主场景里引擎 A 的 BG1/2/3 在 CPU 侧全是透明
+    // （每帧 576 行/层回落），实际替换量接近于零；同时用户侧反复报告开它之后缺下屏/缺按钮，
+    // 而"逐像素相等"又解释不了画面差异 —— 在把差异来源查清之前不再启用。
+    // 诊断设施（bgPlanes / diagRecords / 自证记录）保留，等 §14.4 的结论出来再接。
+    if ((parameters.debugFlags & 8u) == 0)
     {
-        // 平面布局与 CpuScanline.ComposeBgPlanes 一致：下标 = (engine*192 + 行) * 1024 + bg*256 + x。
-        // 用 StructuredBuffer 而不是 storage image：同一个 warp 的相邻片元读相邻字，天然合并访问。
-        uint packed = bgPlanes[((engine * 192u + line) * 1024u) + (bg * 256u) + uint(x)];
-        uint alpha = packed >> 24;
-        if (alpha != 0xFFu)
-        {
-            return alpha == 0 ? Transparent : (packed & 0x7FFFu);
-        }
+        return BackgroundPixelSlow(line, engine, bg, kind, x);
     }
+
+    uint slow = BackgroundPixelSlow(line, engine, bg, kind, x);
+
+    // 混合 2D 方案(debugFlags bit3):BG 层已由宿主 CPU 合成好，这里只取一次平面样本。
+    // 只接管"文字 BG + 屏幕内 + 未开马赛克"的情形；仿射 / 位图 / 边距列 / 马赛克都回落到原路径。
+    if ((parameters.debugFlags & 8u) == 0 || kind != KindText || x < 0 || x >= 256 || line >= 192u ||
+        (Register(line, engine, BG0CNT + bg * 2) & 0x40) != 0)
+    {
+        return slow;
+    }
+
+    // 平面布局与 CpuScanline.ComposeBgPlanes 一致：下标 = (engine*192 + 行) * 1024 + bg*256 + x。
+    // 用 StructuredBuffer 而不是 storage image：同一个 warp 的相邻片元读相邻字，天然合并访问。
+    uint packed = bgPlanes[((engine * 192u + line) * 1024u) + (bg * 256u) + uint(x)];
+    uint alpha = packed >> 24;
+    if (alpha == 0xFFu)
+    {
+        return slow;
+    }
+
+    uint fast = alpha == 0 ? Transparent : (packed & 0x7FFFu);
+
+    // 自证诊断(debugFlags bit7 = 128):快速路径与原路径不一致时记一条 (参数 + 两个结果)，
+    // 并且**返回原路径的结果**，保证开着诊断时画面一定是对的。
+    // 这样一次运行就能看出错误调用点的参数规律（哪个 window / engine / line / bg / x）。
+    if ((parameters.debugFlags & 128u) != 0 && fast != slow)
+    {
+        uint slot;
+        InterlockedAdd(diagRecords[0], 1u, slot);
+        if (slot < DiagMaxRecords)
+        {
+            uint base = 1u + slot * DiagRecordWords;
+            diagRecords[base + 0] = parameters.window;
+            diagRecords[base + 1] = line;
+            diagRecords[base + 2] = engine;
+            diagRecords[base + 3] = bg;
+            diagRecords[base + 4] = uint(x);
+            diagRecords[base + 5] = fast;
+            diagRecords[base + 6] = slow;
+            diagRecords[base + 7] = kind;
+        }
+
+        return slow;
+    }
+
+    return fast;
+}
+
+MM3_NOINL uint BackgroundPixelSlow(uint line, uint engine, uint bg, uint kind, int x)
+{
 
     int2 pixel = int2(x, int(line));
     if ((Register(line, engine, BG0CNT + bg * 2) & 0x40) != 0)
