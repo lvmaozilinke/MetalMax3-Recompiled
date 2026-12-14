@@ -134,6 +134,35 @@ public static class Memory
         return FetchCycles(target, 1, isThumb && (target & 2) == 0) + FetchCycles(target + (isThumb ? 2u : 4u), 1, isThumb);
     }
 
+    /// <summary>
+    /// 快速时间模型：跳过指令缓存/CP15 的精确模拟，只按区域查表计费。
+    /// <para>
+    /// 这是为"高帧率"准备的可选模式：精确的缓存模拟对 RPG 玩法没有影响，却占掉每指令的显著开销。
+    /// 关掉它（=false）可以回到逐指令精确计时，用于对照。
+    /// </para>
+    /// </summary>
+    public static bool FastTiming = true;
+
+    /// <summary>快速取指计费：只有 ITCM 与区域表两种情况。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal static long FetchCyclesFast(uint address, int opcodes, bool isThumb)
+    {
+        if (address < CP15.ITCMWriteEnd)
+        {
+            return TCMCycles * opcodes;
+        }
+
+        long cycles = (isThumb ? ThumbFetchCycles : ARMFetchCycles)[address >> 24];
+        return opcodes * (cycles != 0 ? cycles : 1);
+    }
+
+    /// <summary>快速连续访问折扣：只查区域表，不查 CP15 的 TCM/缓存状态。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal static long SequentialSavingFast(uint address, bool isWrite) => SequentialSavings[address >> 24];
+
+    /// <summary>快速读访问计费：只查区域表。</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal static long ReadWordCyclesFast(uint address) => WordCycles[(address & ~3u) >> 24];
     internal static long FetchCycles(uint address, int opcodes, bool isThumb)
     {
         if (address >= CP15.ITCMWriteEnd && CP15.IsCodeCachable(address))

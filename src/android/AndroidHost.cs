@@ -736,6 +736,69 @@ internal static unsafe class AndroidHost
     /// 诊断:把一帧合成 WM 命令从 ARM9 侧塞进 IPC FIFO，用来验证"IPC 钩子 → WM 解码器"整条链路。
     /// 只写 FIFO，不碰游戏逻辑（配合 --ez wanwm 使用）。
     /// </summary>
+    /// <summary>解除模拟线程的核绑定（A/B 对照用）。</summary>
+    public static string ClearCpuAffinity()
+    {
+        string report = CpuAffinity.Clear();
+        AndroidLog.Info(report);
+        return report;
+    }
+
+    private static long _benchStartTicks;
+    private static long _benchStartCycles;
+    private static int _benchSeconds;
+
+    /// <summary>
+    /// 模拟吞吐基准：关掉渲染，测量"每真实秒模拟了多少 ARM9 周期"。
+    /// <para>
+    /// 这个指标直接反映模拟器核心的速度，不受帧 pacing、场景复杂度、渲染负载影响，
+    /// 是做性能优化时唯一可靠的对照组（fps 在本机会因降频抖动 2 倍以上）。
+    /// </para>
+    /// </summary>
+    public static void StartEmulationBenchmark(int seconds)
+    {
+        if (seconds <= 0)
+        {
+            return;
+        }
+
+        NDSRenderer.FrameRenderer.DebugSkipMask |= 15;   // 关掉 2D 扫描/Blit/hooks/clear
+        _benchSeconds = seconds;
+        _benchStartCycles = NTRModern.ARM9.Scheduler.Cycles;
+        _benchStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        AndroidLog.Info($"emubench: start ({seconds}s, rendering skipped)");
+    }
+
+    /// <summary>在帧回调里检查是否到点；到点打印吞吐并结束。</summary>
+    private static void PollEmulationBenchmark()
+    {
+        if (_benchSeconds <= 0)
+        {
+            return;
+        }
+
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        double elapsed = (now - _benchStartTicks) / (double)System.Diagnostics.Stopwatch.Frequency;
+        if (elapsed < _benchSeconds)
+        {
+            return;
+        }
+
+        long cycles = NTRModern.ARM9.Scheduler.Cycles - _benchStartCycles;
+        double perSecond = cycles / elapsed;
+        double realTime = perSecond / 67027964.0;   // DS 的 67.03MHz
+
+        AndroidLog.Info($"emubench: {cycles} cycles in {elapsed:F2}s = {perSecond / 1e6:F1}M cycles/s " +
+                        $"({realTime:F2}x real-time)");
+        _benchSeconds = 0;
+    }
+    /// <summary>把模拟线程钉到大核（由 MainActivity 在游戏启动后调用，可重复调用）。</summary>
+    public static string ApplyCpuAffinity()
+    {
+        string report = CpuAffinity.Apply();
+        AndroidLog.Info(report);
+        return report;
+    }
     /// <summary>诊断:扫主存找疑似 WMStatus。</summary>
     public static void DumpWmStatusCandidates()
     {
@@ -810,6 +873,8 @@ internal static unsafe class AndroidHost
     {
         // Kept for the CPU-scanline 2D experiment (needs the same per-line register/VRAM snapshot the shader reads).
         _lastFrame = frame;
+
+        PollEmulationBenchmark();
 
         // Drive the wireless protocol adapter per-frame tick (no-op unless a session is active).
         NTRModern.Wireless.WirelessSession.OnFrame();

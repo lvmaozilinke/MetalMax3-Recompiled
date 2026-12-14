@@ -696,6 +696,32 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidHost.InjectSyntheticWmFrame();
             }
 
+            if (intent?.HasExtra("emubench") == true)
+            {
+                AndroidHost.StartEmulationBenchmark(intent.GetIntExtra("emubench", 5));
+            }
+
+            if (intent?.HasExtra("cpupin") == true && intent.GetBooleanExtra("cpupin", true) == false)
+            {
+                AndroidHost.ClearCpuAffinity();
+            }
+            else if (intent?.GetBooleanExtra("cpupin", false) == true)
+            {
+                AndroidHost.ApplyCpuAffinity();
+            }
+
+
+            {
+                AndroidHost.ApplyCpuAffinity();
+            }
+
+            if (intent?.HasExtra("synclead") == true)
+            {
+                long lead = intent.GetIntExtra("synclead", (int)NTRModern.Video.SyncLeadLines);
+                NTRModern.Video.SyncLeadLines = Math.Clamp(lead, 1, 4096);
+                AndroidLog.Info($"diag: sync lead -> {NTRModern.Video.SyncLeadLines} line(s)");
+            }
+
             if (intent?.GetBooleanExtra("wanwm", false) == true)
             {
                 NTRModern.Wireless.WirelessSession.InstallProtocol(new NTRModern.Wireless.Mm3WirelessProtocol());

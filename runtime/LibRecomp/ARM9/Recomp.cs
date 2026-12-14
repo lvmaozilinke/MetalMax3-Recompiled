@@ -94,7 +94,8 @@ public static class Recomp
     public static void SWI(RecompContext ctx, int function) => BIOS.Call(CPU.ARM9, ctx, function);
 
     /// <summary>Last guest block address observed (for lightweight hang diagnostics).</summary>
-    public static volatile uint LastPC;
+    // 只用于卡死诊断；不能是 volatile —— 那是每个基本块一次 store-release 屏障，实测是热路径成本。
+        public static uint LastPC;
 
     public static void NoteEntry(uint address) { }
     public static void NoteBlock(RecompContext ctx, uint address) => LastPC = address;
