@@ -709,6 +709,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: skip unchanged 3D -> {NDSRenderer.FrameRenderer.SkipUnchanged3D}");
             }
 
+            // `--ez skipframe true`:整帧去重（输入与绘制参数都没变时连 DrawFrame 也跳过）。
+            if (intent?.HasExtra("skipframe") == true)
+            {
+                NDSRenderer.FrameRenderer.SkipUnchangedFrame = intent.GetBooleanExtra("skipframe", false);
+                AndroidLog.Info($"diag: skip unchanged frame -> {NDSRenderer.FrameRenderer.SkipUnchangedFrame}");
+            }
             // `--ez bgdiag true`:开着 BG 快速路径 + 着色器自证诊断（不一致时记录并返回原路径结果）。
             if (intent?.HasExtra("bgdiag") == true)
             {

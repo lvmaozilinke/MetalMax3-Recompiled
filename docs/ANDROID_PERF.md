@@ -1036,3 +1036,29 @@ if ((parameters.debugFlags & 8u) == 0) return BackgroundPixelSlow(...);
   看三个分区统计有没有垮掉，再谈代码。
 - 混合方案仍然**不值得开**（`576 行/层回落` → 实际替换量≈0，且开 bit3 会**多算一遍**原路径，
   纯粹更慢）。它现在的价值只是"自证诊断的载体"。
+### 14.10 第 39 轮：整帧去重（`SkipUnchangedFrame`，默认关，尚未实测）
+
+思路与 `SkipUnchanged3D` 一致、但范围更大：**输入（整帧哈希）与绘制参数（`DrawParameters` 逐字段相等）
+都没变时，连 `DrawFrame` 也一起跳过** —— `output` 图像里还是上一次合成的结果，
+后面照常 blit 到 swapchain。同输入同参数 ⇒ 同输出。
+
+实现要点（`FrameRenderer.RunShader()` 开头）：
+
+```csharp
+bool skip3D = SkipUnchanged3D && _frameUnchanged;
+bool skipEverything = skip3D && SkipUnchangedFrame && _outputValid && _lastDrawParameters.Equals(parameters);
+if (skipEverything)
+{
+    Barrier(_output, General, TransferSrcOptimal, ShaderWrite, TransferRead, Compute, Transfer);
+    return;                       // 不派发 Rasterize / Finish / DrawFrame
+}
+_lastDrawParameters = parameters;
+```
+
+`_outputValid` 在输出图像重建时复位（`CreateOutput`/`DestroyOutput`），
+避免"新图像 + 哈希恰好相同"导致空图。开关：`--ez skipframe true`。
+
+**状态：实现了、编译通过、装在设备上，但还没测到数** ——
+这一轮测的时候游戏没进（`logcat` 里连 `perf:` 都没有），所以没有 `presentFps/gpuWait`。
+下一轮第一件事：进游戏后按 `skipframe=false / true` 交替采样，看在静止场景
+（菜单、暂停、静止地图）能不能把 `gpuWait` 打到 0；动起来的场景预期无变化（哈希每帧都变）。
