@@ -286,6 +286,82 @@ MM3_INL_BIG uint VRAMWord(uint line, uint area, uint address)
     }
     address &= AreaMasks[area];
     uint value = 0;
+#if MM3_FLAT_VRAM
+    // 手工展平:把 BankStart 的分支直接写在循环里，代价是每次 VRAMWord 少 9 次函数调用。
+    // Adreno 只能吃 -O0，函数调用是主要开销；展开后只有 1 次调用（VRAMWord 自己）。
+    uint layout = line == g_vramCntLine ? g_vramLayout : frame[LayoutOfLineStart + line];
+    uint copiesBase = line == g_vramCntLine ? g_vramCopiesBase : frame[CopiesStartWord];
+    [unroll]
+    for (uint bank = 0; bank < Banks; bank++)
+    {
+        uint control = line == g_vramCntLine ? g_vramCnt[bank]
+                                             : (LineWord(line, VRAMCNTWord + bank / 4) >> ((bank & 3) * 8)) & 0xFF;
+        if ((control & 0x80) == 0)
+        {
+            continue;
+        }
+
+        uint mst = control & MSTMasks[bank];
+        uint offset = (control >> 3) & 3;
+        uint smallBankOffset = 0x4000 * (offset & 1) + 0x10000 * (offset >> 1);
+        bool isSmallBank = bank == BankF || bank == BankG;
+        uint start = NotMapped;
+        switch (area)
+        {
+            case EngineABG:
+                if (mst == 1 && bank <= BankD) start = 0x20000 * offset;
+                else if (mst == 1 && bank == BankE) start = 0;
+                else if (mst == 1 && isSmallBank) start = smallBankOffset;
+                break;
+            case EngineABG + 1:
+                if (mst == 4 && bank == BankC) start = 0;
+                else if (mst == 1 && bank == BankH) start = 0;
+                else if (mst == 1 && bank == BankI) start = 0x8000;
+                break;
+            case EngineAOBJ:
+                if (mst == 2 && (bank == BankA || bank == BankB)) start = 0x20000 * (offset & 1);
+                else if (mst == 2 && bank == BankE) start = 0;
+                else if (mst == 2 && isSmallBank) start = smallBankOffset;
+                break;
+            case EngineAOBJ + 1:
+                if (mst == 4 && bank == BankD) start = 0;
+                else if (mst == 2 && bank == BankI) start = 0;
+                break;
+            case EngineABGExtendedPalette:
+                if (mst == 4 && bank == BankE) start = 0;
+                else if (mst == 4 && isSmallBank) start = 0x4000 * (offset & 1);
+                break;
+            case EngineABGExtendedPalette + 1:
+                if (mst == 2 && bank == BankH) start = 0;
+                break;
+            case EngineAOBJExtendedPalette:
+                if (mst == 5 && isSmallBank) start = 0;
+                break;
+            case EngineAOBJExtendedPalette + 1:
+                if (mst == 3 && bank == BankI) start = 0;
+                break;
+            case Texture:
+                if (mst == 3 && bank <= BankD) start = 0x20000 * offset;
+                break;
+            case TexturePalette:
+                if (mst == 3 && bank == BankE) start = 0;
+                else if (mst == 3 && isSmallBank) start = 0x4000 * ((offset & 1) + (offset >> 1) * 4);
+                break;
+            default:
+                break;
+        }
+
+        if (start != NotMapped && address - start < BankSizes[bank])
+        {
+            // BankWord/VideoMemoryWord 已在档 2 被内联，这里直接写展开形式，避免再回落到调用。
+            uint vramAddress = BankOffsets[bank] + ((address - start) & ~3u);
+            uint kilobyte = vramAddress >> 10;
+            uint entry = LayoutsStart + layout * (VideoMemoryKilobytes / 2) + kilobyte / 2;
+            uint copy = (frame[entry] >> ((kilobyte & 1) * 16)) & 0xFFFF;
+            value |= frame[copiesBase + copy * WordsPerKilobyte + ((vramAddress & 0x3FF) >> 2)];
+        }
+    }
+#else
     for (uint bank = 0; bank < Banks; bank++)
     {
         uint start = BankStart(line, bank, area);
@@ -294,6 +370,7 @@ MM3_INL_BIG uint VRAMWord(uint line, uint area, uint address)
             value |= BankWord(line, bank, (address - start) & ~3u);
         }
     }
+#endif
 
     return value;
 }

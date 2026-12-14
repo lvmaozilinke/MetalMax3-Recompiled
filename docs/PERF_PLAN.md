@@ -200,3 +200,35 @@ while (未到帧预算) {
    换错了 ROM 后 `build.ps1` 仍会打印 "Recompiled C# sources already exist"，但 App 会拒绝导入。
    症状：`perf: gameFps=0.0 arm9=0x00000000 target=(none)` 一直不起游戏。
    恢复：把 `BAC7455B…` 的 ROM 拷回 `dist\data\mm3.nds`，再用 `-SkipRecompile -EmbedRom` 重建。
+
+## 2.9 手工展平 `BankStart`：没有额外收益（负结果，第 72 轮）
+
+把 `BankStart` 的 11 路分支直接写进 `VRAMWord` 的循环（源码里 `#if MM3_FLAT_VRAM`，默认关），
+编译成 85,240 字节并在真机测试（skip=14 只开 2D 扫描）：
+
+| 版本 | gpuWait | gameFps |
+| --- | --- | --- |
+| 档 2（不展平） | 69.3 ~ 72.8ms | 20.2 ~ 21.5 |
+| 档 2 + 展平 | 69.6 ~ 79.3ms | 20.8 ~ 26.8 |
+
+**没有差别**——说明在档 2 下（`VRAMCNT`/`LineWord`/`VideoMemoryWord`/`BankWord` 都已内联），
+`BankStart` 那 9 次调用的开销已经不是瓶颈；剩下的 ~70ms 是**存储读写本身**。
+
+### 2.9.1 下一步：减少 VRAM 访问的"次数"，而不是每次都变便宜
+
+观察 `Frame.slang` 的 BG 取数（第 143 行起）：
+
+```c
+entry = VRAM16(line, area, screenBase + ...(((y >> 3) & 31) * 32 + ((x >> 3) & 31)) * 2);
+```
+
+**每个像素都读一次所属 8×8 图块的 map entry**，而同一个图块里的 8×8 = 64 个像素读的是**同一个值**。
+着色器已经是 `[numthreads(8, 8, 1)]`，一个工作组正好覆盖一个图块 —— 因此可以把 map entry
+放进 `groupshared`，每个工作组只读一次，理论上前者能减 64 倍的重复读。
+
+同类冗余还有：
+- 4bpp 图块里 8 个相邻像素共用同一个 word（每像素各读一次）；
+- 调色板颜色对同一 tile 内的像素重复率也很高。
+
+这是接下来最值得做的一项：**用 groupshared 做"每工作组/每图块一次"的 VRAM 缓存**，
+预期能把剩下那 70ms 再砍一半以上。验证方式不变：`--ei skip 14` 只看 `gpuWaitMs`。
