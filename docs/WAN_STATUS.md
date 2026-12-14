@@ -510,3 +510,56 @@ wm: singleton window hits=0 none in window
   拿到命令就能定位，不必先把布局猜全；
 - 现在已知的这块布局对"MAC 同步"直接有用：`+0xBC` 就是游戏自己缓存的 MAC，
   `WanHooks.SetFirmwareMacAddress` 需要同时写这里（文档 `docs/联机功能实现方案.md` §2.3 已提到 `0x0227AF30`）。
+
+## 15. MAC 同步路径：静态验证到指令级（第 60 轮）
+
+### 15.1 找到复制点
+
+`FUN_020D5D20`（无线单例构造函数）末尾：
+
+```c
+// build/recompiled/ARM9/funcs_117.cs:6595
+r0 = this + 0xBC;        // 单例里的 MAC 成员
+FUN_02004AEC(r0);        // ↓
+```
+
+而 `FUN_02004AEC`（`funcs_6.cs:682`）就是：
+
+```c
+r1 = r0;                 // src
+r0 = 0x02FFFCF4;         // dst = OS_GetMacAddress 的缓存区
+r3 = 0x01FF9A60;         // memcpy（就是日志里那个 VRAM-safe memcpy）
+r2 = 6;                  // 6 字节
+bx r3;
+```
+
+即 **`memcpy(0x02FFFCF4, this+0xBC, 6)`**。
+
+### 15.2 完整数据通路（已全部静态确认）
+
+```
+固件镜像 Wi-Fi 校准区 0x36..0x3B（含 0x2A CRC16）
+        │  Firmware.SetMacAddress
+        ▼
+单例 +0xBC  ==  0x0227AF30      ← 游戏自己缓存的一份（真机读到 00 09 BF 4C …）
+        │  FUN_02004AEC（构造时）
+        ▼
+0x02FFFCF4                      ← OS_GetMacAddress 的缓存
+        │  游戏在 2 人玩家表广播（0x64 0x00 / 0x64 0x01 / 0x37 0x37）时比对
+        ▼
+player_num = 1 或 2
+```
+
+### 15.3 现有实现已覆盖三处（无缺口）
+
+`runtime/NTRModern/WanHooks.cs:44`：
+
+```csharp
+Firmware.SetMacAddress(mac6);                              // 固件（含校准区与 CRC）
+mac6[..6].CopyTo(MainMemory.Data.AsSpan(0x3FFCF4, 6));     // 0x02FFFCF4
+mac6[..6].CopyTo(MainMemory.Data.AsSpan(0x27AF30, 6));     // 0x0227AF30 (= 单例 +0xBC)
+```
+
+三处齐全，且顺序正确（构造时会把 +0xBC 推给 0x02FFFCF4，两边同时写才不会不一致）。
+
+**结论：MAC 身分同步这块，安卓侧不需要再改**，等真实命令流到就能直接用。
