@@ -276,7 +276,9 @@ MM3_NOINL uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x
     if ((parameters.debugFlags & 8u) != 0 && kind == KindText && x >= 0 && x < 256 && line < 192u &&
         (Register(line, engine, BG0CNT + bg * 2) & 0x40) == 0)
     {
-        uint packed = bgPlanes[int2(int(bg * 256u + uint(x)), int(engine * 192u + line))];
+        // 平面布局与 CpuScanline.ComposeBgPlanes 一致：下标 = (engine*192 + 行) * 1024 + bg*256 + x。
+        // 用 StructuredBuffer 而不是 storage image：同一个 warp 的相邻片元读相邻字，天然合并访问。
+        uint packed = bgPlanes[((engine * 192u + line) * 1024u) + (bg * 256u) + uint(x)];
         uint alpha = packed >> 24;
         if (alpha != 0xFFu)
         {

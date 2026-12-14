@@ -740,3 +740,54 @@ MM3 主场景的实际配置是 **`DISPCNT bit3 = 1` → 引擎 A 的 BG0 是 3D
 
 **所以下一个大目标从"BG"换成"3D 的 Rasterize + FinishRendering"**，量法照旧：
 `--ei skip 158`（只留 `RenderFrame`+`Rasterize`+`FinishRendering`）在当前场景直接读 `gpuWaitMs`。
+
+## 12. 第 30 轮：混合方案真正生效（gpuWait 砍掉 40~47%），瓶颈明确变成 3D
+
+### 12.1 最关键的一个 bug：`BgPlaneInvalid` 的语义用错了位置
+
+平面里 `0xFF000000` 的含义是"**这一层**这一帧没有 CPU 数据，请回落 VRAM 路径"，是**按层**的。
+但之前的实现是整行先铺 `BgPlaneInvalid` 再画像素 —— 于是文字层里**大量本来透明的像素**
+也被当成"没有 CPU 数据"，逐像素回落到整条 VRAM 取址链，快速路径几乎白做
+（实测只省 12~15ms，让人误以为"图像/buffer 读取本身很贵"）。
+
+正确做法：
+
+```csharp
+destination.Slice(rowBase, BgPlaneWidth).Clear();          // 0 = 该层该像素透明（有效结果）
+for (bg in 0..3)
+    if (该层没开 || BackgroundKind != KindText)
+        destination.Slice(rowBase + bg * 256, 256).Fill(BgPlaneInvalid);   // 整层标"无 CPU 数据"
+```
+
+改完之后同一场景的效果（同轮交替，各 3 次）：
+
+| 场景 | flags=0（GPU 2D） | flags=8（混合） | 降幅 |
+| --- | --- | --- | --- |
+| 2D 地图（`polys=1`） | 73~77ms | **41~46ms** | **≈40%** |
+| 3D 内容多（`polys≈220`） | 149~155ms | **76~85ms** | **≈47%** |
+
+同时 `cpu2d(thread)` 掉到 **15.4ms/帧**（之前 34~48ms —— 之前的数字里含大量
+"被模拟线程抢核"的等待），`gameFps` 从 22 涨到 **38.7~40.0**。
+
+### 12.2 平面容器：storage image → StorageBuffer
+
+把 BG 平面从 `R32_UINT` 存储图像 + `imageLoad` 换成 `StructuredBuffer<uint>` +
+`bgPlanes[(engine*192+行)*1024 + bg*256 + x]`。理由：同一个 warp 的相邻片元读相邻字，
+buffer 读是天然合并访问。**注意：单独换容器收益很小（≈几 ms），真正的收益来自 §12.1 的语义修正。**
+
+### 12.3 剩下的钱花在哪（混合开启后的同轮归因）
+
+| 项 | 关闭方式 | 省下的 `gpuWait` |
+| --- | --- | --- |
+| **3D `Rasterize`** | `debugflags 24`（8+16） | 87~102 → **35~44ms**，即 **≈50ms** |
+| OBJ | `debugflags 10`（8+2） | ≈15ms |
+| BG | `debugflags 12`（8+4） | ≈10ms（混合已吃掉大部分） |
+| 残值（窗口/混合/Cover） | — | ≈25~35ms |
+
+**结论：现在的第一瓶颈是 3D 的 `Rasterize`（≈50ms），第二是 2D 残值（≈30ms）。**
+另外两个新诊断位已加好：`debugflags 16` = `Rasterize` 直接返回、`debugflags 32` =
+`FinishRendering` 直接返回（在 `Rasterize.slang` 两个入口的开头，push constant 决定、全组一致，
+不会造成屏障分歧）。实测在本机场景里 `FinishRendering` 基本是 0，`Rasterize` 才是大头。
+
+> 注意 `presentFps` 仍是 12.6：`gameFps` 已经 40，说明**模拟不再是瓶颈，是 GPU 端还在花 60~90ms**。
+> 下一步必须把 `Rasterize` 打下来，画面帧率才会真的上去。

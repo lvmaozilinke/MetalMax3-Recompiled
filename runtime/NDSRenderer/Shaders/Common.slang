@@ -96,8 +96,7 @@ RWStructuredBuffer<uint> rendering;
 // 动机:实测 BG 取址链占 2D 合成约 2/3(≈67ms/140ms)，而 OBJ 只有 ≈17ms，
 // 所以只把 BG 搬到 CPU、把 OBJ/窗口/混合/3D 留给 GPU，分层逻辑完全不动。
 [[vk::binding(4, 0)]]
-[[vk::image_format("r32ui")]]
-RWTexture2D<uint> bgPlanes;
+StructuredBuffer<uint> bgPlanes;
 
 static const uint BgPlaneInvalid = 0xFF000000u;
 

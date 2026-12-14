@@ -1054,6 +1054,13 @@ bool IsCovered(uint polygon, int y)
 [numthreads(256, 1, 1)]
 void Rasterize(uint3 id : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
 {
+    // 运行期诊断(debugFlags bit4 = 16):整条 3D 光栅化直接返回，用来量它在帧时间里占多少。
+    // 这个分支由 push constant 决定，全组一致，不会造成屏障分歧。
+    if ((parameters.debugFlags & 16u) != 0)
+    {
+        return;
+    }
+
     // x / y 是 3D 内部渲染网格坐标(窗口内);nx / ny 是原版 256x192 网格坐标。
     int scale = int(Scale3D());
     uint tid = gtid.x;
@@ -1501,6 +1508,12 @@ uint Fog(uint color, uint depth)
 [numthreads(8, 8, 1)]
 void FinishRendering(uint3 id : SV_DispatchThreadID)
 {
+    // 运行期诊断(debugFlags bit5 = 32):整条 3D 后处理直接返回。
+    if ((parameters.debugFlags & 32u) != 0)
+    {
+        return;
+    }
+
     if (id.x >= Width3D() || id.y >= Lines3D())
     {
         return;

@@ -688,8 +688,11 @@ public static class CpuScanline
             for (int y = 0; y < 192; y++)
             {
                 int rowBase = engineBase + y * BgPlaneWidth;
-                // 先按"无结果"铺满，只有真正画出来的文字 BG 才会转成有效值。
-                destination.Slice(rowBase, BgPlaneWidth).Fill(BgPlaneInvalid);
+                // 语义:0 = 该层这一像素透明（有效结果），BgPlaneInvalid = 该层这一帧没有 CPU 数据。
+                // 所以整行先铺"透明"，再把"非文字 BG"的 256 个槽位标成 Invalid，让着色器回落。
+                // （早先整行铺 Invalid 是错的:文字层里大量透明像素会被误判成"无 CPU 数据"，
+                //   于是每像素又回落到整条 VRAM 取址链，快速路径几乎白做。）
+                destination.Slice(rowBase, BgPlaneWidth).Clear();
 
                 uint dispcnt = Register32(frame, y, engine, DispCnt);
                 LastDispControl[engine] = dispcnt & 0xFF;
@@ -700,6 +703,13 @@ public static class CpuScanline
                 }
 
                 s_extendedPalette = (dispcnt & (1u << 30)) != 0;
+                for (int bg = 0; bg < 4; bg++)
+                {
+                    if ((dispcnt & (0x100u << bg)) == 0 || BackgroundKind(dispcnt, engine, bg) != KindText)
+                    {
+                        destination.Slice(rowBase + (bg * 256), 256).Fill(BgPlaneInvalid);
+                    }
+                }
                 // 9-bank 目录按行解析一次（与着色器的 PrepareVram 同构），之后每次取址只做数组查表。
                 PrepareLine(frame, y);
                 // 主调色板 256 条按行预取一次（每行 128 次字读取），供 16 色与 256 色基础路径复用；
