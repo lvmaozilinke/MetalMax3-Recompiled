@@ -1,0 +1,100 @@
+# 安卓端性能优化记录
+
+> 专用文档：只记安卓端的性能问题、测量方法、已做的优化与负结果。
+> 起点：2026-12-14。设备：小米平板 5（SD860 / Adreno 640 / Android 13 / 2560×1564），WiFi adb。
+
+## 0. 一句话现状
+
+**1x 下从 9~12fps 提到 21~30fps**（模拟吞吐 1.8×、2D 合成 GPU 时间约 2×）。
+当前瓶颈已明确：**2D 合成 70ms + 模拟 ~40ms**，其中 2D 合成卡在"每像素不同的随机 VRAM 读"。
+
+## 1. 测量方法（先立规矩，否则会被噪声骗）
+
+### 1.1 三个指标，各管一段
+
+| 指标 | 命令 | 含义 | 用途 |
+| --- | --- | --- | --- |
+| 模拟吞吐 | `--ei emubench N` | 每真实秒模拟多少 ARM9 周期 | 只衡量模拟核心，不受渲染/场景影响 |
+| 2D 合成 GPU | `--ei skip 14` + 读 `gpuWaitMs` | 只开 2D 扫描时的 GPU 等待 | 单独衡量合成着色器 |
+| 实际帧率 | `--ei skip 0` 读 `gameFps/presentFps` | 端到端 | 最终验收 |
+
+`--ei skip` 位含义：`1`=2D扫描、`2`=Blit、`4`=hooks、`8`=clear、`16`=上传。
+
+### 1.2 纪律（都是踩过的坑换来的）
+
+1. **别用 fps 做 A/B**：同配置下 fps 在 11~31 之间乱跳。要用 `emubench` 的 cycles/s 或 `gpuWaitMs`。
+2. **别用单次采样**：至少 3~5 次取中位数；A/B 用交替（ABAB）抵消漂移。
+3. **改 `.spv` 必须清缓存重建**：`NDSRenderer.csproj` 的增量检查只看 `*.slang` 与 csproj，替换 `.spv` 不触发重新内嵌；
+   `-SkipRecompile` 还会复用旧 DLL。症状：换回正确 `.spv` 仍报 `pipeline FAILED … No spillable register?`。
+   正确做法：删 `runtime/NDSRenderer/{obj,bin}` 与 `src/android/{obj,bin}`，再完整 `build-android.ps1`（不带 `-SkipRecompile`）。
+4. **完整重建会覆盖 `dist\data\mm3.nds`**：`build.ps1` 用 `rom\` 里的 ROM（当前是 1.5.4 改版，SHA1=`1A43B9DA…`），
+   而编译好的代码对应 `SHA1=BAC7455B…`。换错后 App 拒绝导入，症状是 `gameFps=0.0 / arm9=0x00000000 / target=(none)`。
+   恢复：把 `BAC7455B…` 的 ROM（源仓库 `MM3-StaticRecomp\dist\data\mm3.nds`）拷回 `dist\data\mm3.nds`，
+   再用 `-SkipRecompile -EmbedRom` 重打 APK（约 20 秒）。
+5. **`IPC.Send` 在 FIFO 未使能时提前返回**：任何"FIFO 取证没反应"先确认游戏已启动。
+
+## 2. 已做的优化（含数据）
+
+### 2.1 双 CPU 交接：忙等替代信号量（+1.8×）
+
+`SystemClock.HostThread.WaitForTurn()`：先自旋检查 `SemaphoreSlim.Wait(0)`（无系统调用），耗尽才真阻塞。
+信号量仍是唯一真值来源，两条路径都不丢许可。
+
+| | 模拟吞吐 |
+| --- | --- |
+| 改前 | 14.7M cycles/s（11.4~17.4） |
+| 改后 | **26.2M cycles/s**（15.1~40.2） |
+
+**坑**：首版用 `SpinWait.SpinOnce()` 自旋 4000 次 → 掉到 0.6~0.9M（慢 18 倍），因为它十几次后会升级成
+`Thread.Sleep(1)`。必须用 `Thread.SpinWait(30)` 纯忙等。自旋预算可用 `--ei handoffspin N` 调（默认 300）。
+
+### 2.2 DrawFrame 内联档 1 → 2（2D 合成约 2×）
+
+Adreno 640 拒绝 `-O1/-O2`，只能 `-O0`；此时"内联档"决定真实函数调用数。用 slangc 手工编三档替换 `.spv`：
+
+| 档 | 大小 | 只开 2D 扫描的 gpuWait | gameFps |
+| --- | --- | --- | --- |
+| 1（原状） | 82,264 | 119.7~159.1ms | 12.6~16.3 |
+| **2（采用）** | **84,360** | **69.3~72.8ms** | **20.2~21.5** |
+| 3 | 179,948 | 驱动拒绝（`No spillable register?`） | — |
+
+编译命令（必须输出到 `C:\Games\MM3\work\` 再拷回，`Shaders/` 有写限制）：
+
+```powershell
+$slang='C:\Games\MM3\work\slang\bin\slangc.exe'
+& $slang runtime\NDSRenderer\Shaders\Frame.slang -target spirv -entry DrawFrame `
+    -o C:\Games\MM3\work\DF_l2.spv -DMM3_NO_INT64=1 -DMM3_INLINE_LEVEL=2 -O0
+```
+
+## 3. 负结果（别再试）
+
+| 尝试 | 结果 |
+| --- | --- |
+| 跳过每指令的指令缓存模拟（`FastTiming`） | 无差别（48~56ms vs 45~53ms） |
+| 把模拟线程绑到 4 个大核 | **更慢**（19.7M/10.2M vs 未绑 33.8M/35.9M）——13 个线程挤 4 核反而抢核 |
+| 提高 `SyncLeadLines`（4→256） | 交接率不变（42.5K~45.9K/s）——`Limit` 被 `EarliestEvent()` 截断，这个旋钮几乎不生效 |
+| 内联档 3 | 驱动拒绝 |
+| 手工展平 `BankStart` 进 `VRAMWord` | 无差别（69.6~79.3 vs 69.3~72.8）——档 2 下调用已不是瓶颈 |
+| 用 `groupshared` 缓存图块 map entry | **预期收益低**：同 warp 内 8 个线程读同一地址会被硬件广播合并，几乎免费；且有栅栏在发散分支里挂死的风险 |
+
+## 4. 当前瓶颈的定量分解（1x，真机）
+
+```
+总帧时间 ≈ 模拟 ~40ms + 2D 合成 ~70ms（部分重叠）
+```
+
+- **模拟**：26.2M cycles/s ≈ 0.39× DS 实时；每帧 1.12M 周期需 43ms。要 60fps 需 ~3× 提速。
+  根因是**双线程 + 每扫描行信号量交接**（~43K 次/秒）。参考实现（ndsrecomp）是单线程协作式交错、64 周期切片，
+  切换是函数返回而不是线程切换 → 方向是改单线程调度。
+- **2D 合成**：70ms。着色器每像素对每层 BG 做 2~3 次 `VRAMWord`（每次内部 9 路 bank 循环）。
+  剩余开销是**每像素地址不同的随机读**（图块数据 + 调色板），不是调用次数。
+
+## 5. 下一步（按优先级）
+
+1. **tile-row 批处理**：让一个线程处理一个图块行（8 像素），一次读 word 服务 8 个像素，
+   把 BG 的 `VRAMWord` 调用降到 1/8。比 groupshared 安全（无栅栏、不会因分支发散挂死），
+   但要改 `DrawFrame`/`BgPixel` 的坐标推导（`id.x` 从"像素"变"图块行"），并处理 `scale` 与边距。
+2. **Blit 24ms**：全屏 2560×1564 缩放，检查采样设置与是否多趟。
+3. **模拟侧单线程调度**（最大收益但风险最高）：按参考实现改成协作式交错 + halt 快进。
+
+每项都按 §1.1 的指标单独验证；涉及画面正确性的改动需要人眼确认（我无法目视校验像素）。
