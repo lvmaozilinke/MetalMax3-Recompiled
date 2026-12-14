@@ -365,3 +365,32 @@ cpu2d(paused): 20 iters -> 18.60 ms per composed frame,
 2. 先在 `skip` 体系里加一个位（比如 `32`）表示"2D 交给 CPU"，用 `skip=0` 对照总帧率；
 3. 逐步扩到全部层（图块 → 位图 → 精灵 → 边距），每层都能独立回退；
 4. 验收：`gpuWaitMs` 应大幅下降、`presentFps` 上升；画面必须人眼确认。
+
+### 7.3 接入规格（本轮确认，下一轮照此接线）
+
+签名与用法（`CpuScanline.cs:373`）：
+
+```csharp
+public static int Compose(VideoFrame frame, int engine, Span<uint> destination)
+// destination = uint[256 * 192]，按引擎（A/B）各一张，返回值是实际绘制的像素数
+```
+
+现有唯一调用点在诊断路径（`AndroidHost.cs:1140-1143`），每帧新建缓冲：
+
+```csharp
+uint[] buffer = new uint[256 * 192];
+int painted = CpuScanline.Compose(frame, engine, buffer);   // engine = 0(A) / 1(B)
+```
+
+**接线要做的最小改动**
+
+1. 在 `AndroidHost` 里持有两张**常驻**缓冲（`_cpu2d[2]`，避免每帧分配）；
+2. 在 `OnFrameFinished`（拿到 `VideoFrame` 之后、`renderer.Submit` 之前）按 `DebugSkipMask` 的新位
+   （建议 `32`）决定是否调用 `Compose`，把结果放进 `ViewOptions`/`Submit` 的入参；
+3. `FrameRenderer.Submit` 里把这张 256×192 的表当作"2D 层输入"，用一次纹理上传来替代着色器里的 2D 分支
+   （3D 层与混合保持原样）；
+4. 开关：`--ei skip 32` 表示"2D 交给 CPU"，便于与现状 A/B；
+5. 验收：`gpuWaitMs` 应从 ~70ms 掉到 ~10–20ms 量级，`presentFps` 上升；**画面需人眼确认**。
+
+**注意**：`Compose` 目前只覆盖 BG/OBJ，边距（margin/pip）与 2D 混合的最终排序若仍由着色器负责，
+需要先确认两边的合成顺序一致，否则会出现层级错乱。
