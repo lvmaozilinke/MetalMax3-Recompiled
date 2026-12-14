@@ -109,3 +109,45 @@ while (未到帧预算) {
 
 > 设备状态提醒：本轮末尾测得吞吐从 33.8M 掉到 12–20M cycles/s，说明机器已经热降频，
 > 任何对比都要等它凉下来（或重启）再做，否则结论会被噪声带偏。
+
+
+## 2.5 渲染侧的实测拆解（第 72 轮补测，1x）
+
+用 `--ez skip` 位逐档关断（每档 8 秒，读 `gpuWaitMs`）：
+
+| skip | 2D 扫描 | Blit | hooks | game | gpuWait | 解读 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 15 | 关 | 关 | 关 | 12.6fps | **0.0ms** | 渲染确实全关 |
+| 11 | 关 | 关 | **开** | 14.9fps | **0.0ms** | **hooks 免费** |
+| 13 | 关 | **开** | 关 | 21.2fps | **24.2ms** | **Blit ≈ 24ms** |
+| 14 | **开** | 关 | 关 | 14.9fps | **119.7ms** | **2D 扫描 ≈ 120ms** |
+| 0 | 开 | 开 | 开 | 16.3fps | 171.8ms | 合计 ≈ 145ms |
+
+另外两项排除：
+- `presentCallMs`（`vkQueuePresentKHR` 本身）只有 **0.3~1.0ms** —— 不是合成器不收；
+- 着色器各阶段 `st1..st4` 合计只有 ~5ms —— 不是 GPU 计算量，而是**指令膨胀**。
+
+### 真正的病根（原开发者注释已写明）
+
+`Shaders/Common.slang` 第 123–127 行：
+
+> Adreno 6xx rejects the fully optimized (-O1) variants … **-O0 accepts them but disables inlining entirely,
+> and the VRAM access chain (VRAMWord → 9x BankStart → BankWord → VideoMemoryWord → LineWord) then costs
+> ~200 real function calls per pixel.** So the build selects a per-shader inlining level: the rasterizer can
+> take the whole chain (level 3), **DrawFrame only the cheap leaves (level 1)**.
+
+即：GPU 侧慢的不是算法复杂度，而是**每个像素 ~200 次未内联的函数调用**（Adreno 只接受 `-O0`）。
+256×384 ≈ 98K 像素 × 200 次 ≈ 2000 万次调用/帧 —— 120ms 完全对得上。
+
+### 因此渲染优化的正确做法
+
+不是"少算几个像素"，而是**把调用链压平，让内联档 1 也能便宜**：
+
+1. 每行预计算 9 个 bank 的 `start/size` 到小数组（`PrepareVram` 里已有 `g_vramCnt`，扩成一张表即可），
+   让 `VRAMWord` 里只剩比较 + 一次 `BankWord`，去掉 `BankStart` 的映射运算；
+2. 进一步做"每行 area→bank 列表 + 计数"，通常只有 1 个 bank 命中，循环可直接退出；
+3. 目标是让 `VRAMWord` 成为 2 层调用，即使 `-O0` 也可接受。
+
+预期：这一项如果能把 120ms 压到 10~20ms，配合模拟侧的单线程改造，1x 下才有机会冲高帧率。
+
+> 补充：`--ei emubench` 与这组 `skip` 拆解都保留在代码里，作为后续对照基准。

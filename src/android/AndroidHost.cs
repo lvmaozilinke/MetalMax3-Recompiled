@@ -1001,6 +1001,7 @@ internal static unsafe class AndroidHost
                         _lastFps = (float)gameFps;
                         AndroidLog.Info($"perf: gameFps={gameFps:F1} presentFps={presentFps:F1} frameMs={frameMs:F1} " +
                                         $"gpuWaitMs={NDSRenderer.FrameRenderer.LastWaitGpuMs:F1} " +
+                        $"presentCallMs={NDSRenderer.FrameRenderer.LastPresentCallMs:F1} " +
                                         $"presentMs={NDSRenderer.FrameRenderer.LastPresentMs:F1} " +
                                         $"sortMs={NDSRenderer.FrameRenderer.SubmitSortTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} polys={NDSRenderer.FrameRenderer.SubmitPolygons} " +
                                         $"st1={NDSRenderer.FrameRenderer.SubmitLinesTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +

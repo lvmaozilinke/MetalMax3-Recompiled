@@ -507,6 +507,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// </summary>
     public static float LastWaitGpuMs;
 
+    /// <summary>vkQueuePresentKHR 本身的耗时（区分"合成器不收"与"GPU 未完成"）。</summary>
+    public static float LastPresentCallMs;
+
     /// <summary>
     /// F9 性能录制:上一次 <see cref="Present"/> 从开始到 <c>Present(index)</c> 返回的总耗时(毫秒),
     /// 包含等待 GPU、采集交换链图像、录制命令、提交与呈现。
@@ -568,7 +571,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         EndRecording();
         SubmitCommands(_acquired, _swapchain.RenderedAt(index));
+        long presentCallStart = Stopwatch.GetTimestamp();
         _swapchain.Present(index);
+        LastPresentCallMs = (float)((Stopwatch.GetTimestamp() - presentCallStart) * 1000.0 / Stopwatch.Frequency);
 
         // F9 性能录制:两次只读时间戳转换,开销可忽略(单精度毫秒,float 写入天然原子)。
         long perfEnd = Stopwatch.GetTimestamp();
