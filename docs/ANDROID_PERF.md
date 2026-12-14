@@ -791,3 +791,32 @@ buffer 读是天然合并访问。**注意：单独换容器收益很小（≈�
 
 > 注意 `presentFps` 仍是 12.6：`gameFps` 已经 40，说明**模拟不再是瓶颈，是 GPU 端还在花 60~90ms**。
 > 下一步必须把 `Rasterize` 打下来，画面帧率才会真的上去。
+
+### 12.4 往 3D 里再切一刀：宽屏和两侧 Margin 窗口
+
+又加了一个诊断位：`debugflags 64`（bit6）= **两侧 Margin 窗口的 `Rasterize` 直接返回，只留主窗口**
+（`parameters.window != ScreenWindow` 时 return；`window` 在 push constant 里，全组一致，
+不会造成屏障分歧）。
+
+同轮实测（混合开启，`--ez cpu2d true`）：
+
+| flags | `gpuWaitMs` |
+| --- | --- |
+| 8（混合，三窗口全跑） | 33 / 34 / 42 / 41 / 42 |
+| 72（8+64，只跑主窗口） | 0.2 / 0.1 / 43 / 57 / 55 |
+
+读数噪声很大（切换瞬间会有 0.1~0.5 的"没有等待"和 43~57 的"追帧"两种状态），
+但方向是清楚的：**宽屏的两侧 Margin 窗口吃掉 3D 里相当大一块**。
+原因也很直观：`Rasterize` 是 `[numthreads(256,1,1)]`，**一个 256 线程组正好覆盖一整条扫描线**，
+而两侧窗口各自只有 `margin3D`（约 40 列）是可见的 —— 组内既有有效也有无效 lane，
+于是**整组都不能早退**（`activePixel` 只能屏蔽，`GroupMemoryBarrierWithGroupSync` 还在），
+结果为了一共 25% 的列多付了两遍接近全屏的固定开销。
+
+**下一轮的正确解法（按代价排序）**：
+
+1. **把 `Rasterize` 的工作组改小**（例如 `numthreads(64,1,1)`，C# 侧 x 方向 dispatch 改成
+   `Width3D/64*scale3D`，`wgXStart = gid.x * 64`）。这样 Margin 窗口里**完全落在 margin 外的组
+   可以整组早退**，两侧窗口的成本会随"可见列比例"线性下降。注意 `Rasterize` 里 Stage B 是按
+   `tid` 对应像素的，改成 64 线程要给每个线程安排 4 个像素（这一步是整个改动的难点）；
+2. 或者给两侧 Margin 窗口单独编一个窄工作组版本的入口（多一个 pipeline，改动更局部）；
+3. 短期可验证的上界就是 `debugflags 64`：它代表"两侧窗口完全免费"时能拿到的帧时间。

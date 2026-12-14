@@ -1061,6 +1061,14 @@ void Rasterize(uint3 id : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, ui
         return;
     }
 
+    // 运行期诊断(debugFlags bit6 = 64):宽屏的两侧 Margin 窗口直接返回，只留主窗口。
+    // 用来量"为了两侧扩展区多跑的两遍全屏光栅化"到底值多少帧时间。
+    // window 是 push constant，全组一致，不会造成屏障分歧。
+    if ((parameters.debugFlags & 64u) != 0 && parameters.window != ScreenWindow)
+    {
+        return;
+    }
+
     // x / y 是 3D 内部渲染网格坐标(窗口内);nx / ny 是原版 256x192 网格坐标。
     int scale = int(Scale3D());
     uint tid = gtid.x;
