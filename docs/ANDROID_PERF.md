@@ -415,3 +415,32 @@ int painted = CpuScanline.Compose(frame, engine, buffer);   // engine = 0(A) / 1
 - 加一个 `FrameRenderer.UseCpuComposition` 静态布尔（由 `--ez cpu2d true` 设置），与 `DebugSkipMask` 正交；
 - 组合语义清晰：`skip=128`（关掉 GPU 的 2D 合成）+ `cpu2d=true` ＝ **2D 完全由 CPU 负责**；
 - 这样 A/B 时不会把"关断阶段"和"换实现"混为一谈，也不会误读 `gpuWaitMs`。
+
+### 7.5 in-situ 实测：CPU 合成在真实并行下仍是 17.5~19.5ms（第 18 轮）
+
+在 `OnFrameFinished` 里加了一个**仅测时**的探针（开关 `--ez cpu2d true` 才跑，不接渲染路径）：
+每帧对两个引擎各跑一次 `CpuScanline.Compose`，统计耗时。此时**模拟、GPU 合成、呈现都在正常跑**：
+
+```
+cpu2d: 17.52 ms/frame (26 frames, both engines)
+cpu2d: 19.50 ms/frame (19 frames, both engines)
+cpu2d: 32.31 ms/frame (16 frames, both engines)   ← 偶发高值
+```
+
+| 实现 | 2D 合成耗时（真实并行条件） |
+| --- | --- |
+| GPU 着色器（现状） | **66.1 ~ 70.3ms**（同轮 `gpuWaitMs`） |
+| **CPU 扫描线（含两引擎）** | **17.5 ~ 19.5ms**（偶发 32ms） |
+
+结论：**CPU 路径在真实并行条件下依然是 GPU 的 3.5 倍以上**。按此推算，把 2D 交给 CPU 后
+呈现帧时间应从 ~78ms 降到 ~78-70+18 ≈ 26ms，即 `presentFps` 13 → **约 35–38**。
+
+> 注意：探针开着时 `gameFps` 会掉一点（21.6/19.2 vs 25），因为它现在只是**纯额外开销**
+> （GPU 仍在做同样的 2D 合成）。这符合预期，不代表 CPU 方案更慢。
+
+### 7.6 下一步（接线主体，风险点已明确）
+
+1. `UseCpuComposition` 为真时，把 `_cpu2d` 里的两张表经 `Submit` 交给渲染器；
+2. 渲染器侧用**一次纹理上传**替代着色器里的 2D 分支（3D 与混合保持不变）；
+3. A/B：`skip=128 + cpu2d=true` vs `skip=128`（后者 2D 完全不画）；
+4. **画面必须人眼确认**：`Compose` 只覆盖 BG/OBJ，若边距与最终层级排序仍由着色器负责，可能出现层级错乱。

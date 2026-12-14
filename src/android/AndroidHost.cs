@@ -869,6 +869,10 @@ internal static unsafe class AndroidHost
             ? (0, 0, 0)
             : (submit / freq / frames, interval / freq / Math.Max(1, frames), frames);
     }
+    private static readonly uint[] _cpu2d = new uint[256 * 192 * 2];
+    private static long _cpu2dTicks;
+    private static int _cpu2dFrames;
+    private static long _cpu2dLastLog;
     private static void OnFrameFinished(VideoFrame frame)
     {
         // Kept for the CPU-scanline 2D experiment (needs the same per-line register/VRAM snapshot the shader reads).
@@ -898,6 +902,28 @@ internal static unsafe class AndroidHost
             _parked = false;
         }
 
+        // §7.3 第 2 步（仅测时）:开关打开时在模拟线程上跑一次 CPU 合成，量它和模拟并行时的真实成本。
+        // 不接渲染路径（画面仍由 GPU 出），只统计耗时。
+        if (NDSRenderer.FrameRenderer.UseCpuComposition)
+        {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (int engine = 0; engine < 2; engine++)
+            {
+                NTRModern.CpuScanline.Compose(frame, engine, _cpu2d.AsSpan(engine * 256 * 192, 256 * 192));
+            }
+
+            _cpu2dTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+            _cpu2dFrames++;
+            long now = System.Environment.TickCount64;
+            if (now - _cpu2dLastLog >= 1000 && _cpu2dFrames > 0)
+            {
+                double ms = _cpu2dTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _cpu2dFrames;
+                AndroidLog.Info($"cpu2d: {ms:F2} ms/frame ({_cpu2dFrames} frames, both engines)");
+                _cpu2dTicks = 0;
+                _cpu2dFrames = 0;
+                _cpu2dLastLog = now;
+            }
+        }
         var renderer = _renderer;
         if (renderer is null || !_surfaceReady)
         {
