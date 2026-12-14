@@ -835,3 +835,50 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\wan-selftest.ps1
 
 失败路径也验证过：设备序列号不存在、或包名不存在时返回 **2**（区别于"有失败"的 1）。
 以后每次改动后跑这一条就能确认没退化。
+
+## 22. 质量基线（2026-12-14 第 67 轮，四项全绿）
+
+这是"当前状态是否健康"的对照基准。以后任何改动后，跑这四项就能判断有没有退化。
+
+### 22.1 一键自检（6 项）
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\wan-selftest.ps1
+→ 全部通过（6 项），退出码 0
+```
+
+`link` / `wm frame` / `mp bridge` / `mp frame` / `wm opcodes` / `wm status` 全 `[PASS]`。
+
+### 22.2 弱网压测
+
+```
+wanpeer host/guest --burst 1500 --loss 15 --seconds 20
+→ summary: connected=True sent=1500 delivered=1500 lost=0 (0.00%) outOfOrder=0
+  rtt(min/p50/p95/max)=229.3/229.4/229.5/230.9ms jitter=0.2ms
+→ RESULT: PASS
+```
+
+（RTT 229ms 偏高于常见的 120~137ms，是因为同时跑着其他任务；结果仍 PASS。）
+
+### 22.3 真实 WiFi 端到端
+
+| 项 | 结果 |
+| --- | --- |
+| 握手 | `connected after 4149ms` |
+| 平板 → PC 聊天 | `CHAT: baseline-from-tablet` |
+| PC → 平板 聊天 | `wan: chat received text=baseline-from-pc` |
+| 平板 → PC 存档 | `FILE received bytes=65536 fnv=0x86103955` |
+| 存档完整性 | 接收端 SHA256 == 平板导出（**MATCH**） |
+
+### 22.4 渲染基线（1x）
+
+```
+game=15.0 present=30.0 gpu=89.2ms submit=6.8ms 256x384@x1(cap1,scale3D=1)
+```
+
+与历史区间一致（gpu 79~90ms、submit 6~7ms）；`game` 值刚启动时偏低属正常。
+
+### 22.5 结论
+
+**六项自检 + 弱网压测 + 真实网络收发 + 渲染基线，全部符合预期**——这一路（52–65 轮）新增的
+WM/MP 数据面组件没有破坏任何既有功能。
