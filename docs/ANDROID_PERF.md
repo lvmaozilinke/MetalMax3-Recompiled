@@ -233,3 +233,31 @@ CmdDispatch(cb, (_outputWidth  + ThreadGroupSize*8 - 1) / (ThreadGroupSize*8),
 `rom\` 里的 ROM（SHA1=`1A43B9DA…`）与编译产物（期望 `BAC7455B…`）**不一致**；
 每次完整重建后都要把 `C:\Games\MM3\MM3-StaticRecomp\dist\data\mm3.nds` 拷回 `dist\data\mm3.nds`，
 再用 `-SkipRecompile -EmbedRom` 重打 APK，否则游戏起不来（见 §1.2 第 4 条）。
+
+## 6. 起游戏的可靠姿势（一条实测出来的操作经验）
+
+之前有一轮"改了着色器却测不到数据"，根因不是改动坏了，而是**游戏没起来**（`frames=0`）。
+
+可靠做法（已多次验证）：
+
+```powershell
+adb -s <serial> shell am force-stop io.github.mm3recomp.android
+adb -s <serial> logcat -c
+adb -s <serial> shell monkey -p io.github.mm3recomp.android -c android.intent.category.LAUNCHER 1
+# 等 30 秒（刚装完的首次启动要先导入内嵌 ROM，比平时慢很多）
+adb -s <serial> shell input tap 572 730
+# 等 12 秒再点一次（第一次点击常常落在"导入/加载"期间被吞掉）
+adb -s <serial> shell input tap 572 730
+# 再等 25 秒
+```
+
+判定"游戏确实起来了"的唯一可靠依据：**`perf:` 行里 `frames` 在增长且 `arm9=` 不是 `0x00000000`**。
+只看 `presentFps` 会被启动器的空转（~90fps）误导。
+
+### 6.1 本轮钉住的基线（设备上正在跑的这版）
+
+```
+gameFps=20.7~25.3  presentFps=13.1~20.1
+frameMs=39.6~48.3  gpuWaitMs=71.2~73.5  submitMs=6.2~7.1
+frames=542→571（确认在推进）  arm9=0x02004CA4
+```
