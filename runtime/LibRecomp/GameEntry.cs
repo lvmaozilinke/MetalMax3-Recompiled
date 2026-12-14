@@ -10,11 +10,15 @@ namespace LibRecomp;
 /// </param>
 /// <param name="ROMHash">The SHA-1 of the ROM that the game was recompiled from, in hex.</param>
 /// <param name="SaveType">The save chip in the game's cartridge.</param>
+/// <param name="AlternateROMHash">
+/// 另一个可接受的 ROM SHA-1（例如同一底包的合并版）。为空表示只认 <paramref name="ROMHash"/>。
+/// </param>
 public sealed record GameEntry(
     string GameId,
     string InternalName,
     string ROMHash,
-    SaveType SaveType);
+    SaveType SaveType,
+    string? AlternateROMHash = null);
 
 /// <summary>What <see cref="Game.SelectROM"/> found out about the ROM the player picked.</summary>
 public enum ROMValidationError

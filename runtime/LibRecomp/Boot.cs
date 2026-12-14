@@ -47,7 +47,7 @@ public static class Boot
     /// </param>
     /// <param name="save">What the save chip held at the end of an earlier run. Leave it out to start with an empty save.</param>
     /// <param name="paced">Set this to <c>true</c> to run at the DS's own speed, instead of as fast as your computer can.</param>
-    public static void Run(byte[] rom, Model model, SaveType saveType, UserSettings settings, byte[]? firmware = null, byte[]? save = null, bool paced = false)
+    public static void Run(byte[] rom, Model model, SaveType saveType, UserSettings settings, byte[]? firmware = null, byte[]? save = null, bool paced = false, byte[]? state = null)
     {
         if (rom.Length < HeaderSize)
         {
@@ -64,6 +64,9 @@ public static class Boot
         GameCard.Insert(rom);
         CPU.ARM9.Threads.Reset();
         CPU.ARM7.Threads.Reset();
+        // 正常启动必须走普通宿主调用栈；只有从快照恢复时才启用驱动线程模式。
+        CPU.ARM9.Functions.DriverThreads = false;
+        CPU.ARM7.Functions.DriverThreads = false;
         Firmware.Build(settings, firmware);
         var arm9 = Load(rom, ARM9Header, CPU.ARM9);
         var arm7 = Load(rom, ARM7Header, CPU.ARM7);
@@ -99,6 +102,30 @@ public static class Boot
         CPU.ARM7.Write16(SOUNDBIAS, FirmwareSoundBias);
         Video.Start(paced);
         Sound.Start();
+
+        if (state is not null)
+        {
+            if (!Savestate.TryRead(state, out byte[] machine, out byte[] arm9Data, out uint arm9Pc,
+                    out byte[] arm7Data, out uint arm7Pc, out string error))
+            {
+                throw new InvalidDataException(error);
+            }
+
+            MachineState.Restore(machine, restoreEvents: false);
+            MachineState.RescheduleAfterLoad();
+            var arm9Restored = new RecompContext(Processor.ARM9);
+            arm9Restored.Import(arm9Data);
+            var arm7Restored = new RecompContext(Processor.ARM7);
+            arm7Restored.Import(arm7Data);
+            CPU.ARM9.Functions.DriverThreads = true;
+            CPU.ARM7.Functions.DriverThreads = true;
+            Console.Error.WriteLine(
+                $"[SAVESTATE] restore ok: ARM9 0x{arm9Pc:X8} ARM7 0x{arm7Pc:X8}, machine {machine.Length} bytes");
+            SystemClock.Run(
+                () => CPU.ARM9.Functions.RunDriver(arm9Restored, arm9Pc),
+                () => CPU.ARM7.Functions.RunDriver(arm7Restored, arm7Pc));
+            return;
+        }
 
         var arm9Context = CreateContext(Processor.ARM9, arm9, 0x03002F7C, 0x03003F80, 0x03003FC0);
         var arm7Context = CreateContext(Processor.ARM7, arm7, 0x0380FD80, 0x0380FF80, 0x0380FFC0);

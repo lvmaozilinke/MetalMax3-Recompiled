@@ -97,11 +97,44 @@ public static class Recomp
     public static volatile uint LastPC;
 
     public static void NoteEntry(uint address) { }
-    public static void NoteBlock(RecompContext ctx, uint address) => LastPC = address;
-    public static bool HasPendingResume => false;
-    public static bool TakePendingResume(uint address) => false;
-    public static void PushActiveCall(uint address) { }
-    public static void PopActiveCall() { }
+    public static void NoteBlock(RecompContext ctx, uint address)
+    {
+        LastPC = address;
+        Savestate.OnBlock(NTRModern.Processor.ARM9, ctx, address);
+        PcTrace.Note(NTRModern.Processor.ARM9, ctx, address);
+    }
+
+    /// <summary>
+    /// 登记 <c>Funcs.ResumeTargets</c>:每个函数可从中间恢复的基本块地址表。
+    /// 即时存档恢复线程时,必须靠它把「保存的 PC」精确映射回所属函数与续点。
+    /// </summary>
+    public static void RegisterResumeTargets((uint Address, uint[] Targets)[] targets) => CPU.ARM9.Functions.RegisterResumeTargets(targets);
+
+    /// <summary>是否有等待消费的中间续点(生成函数入口的分发代码读它)。</summary>
+    public static bool HasPendingResume => CPU.ARM9.Functions.HasPendingResume;
+
+    /// <summary>
+    /// 驱动模式:为 true 时生成代码的 epilogue 直接把目标 PC 写回 R14 并 return,
+    /// 由 <see cref="Functions.RunDriver"/> 继续。即时存档恢复线程时使用。
+    /// </summary>
+    public static bool DriverMode => CPU.ARM9.Functions.DriverMode;
+    /// <summary>驱动模式的下一段 PC(生成代码写,RunDriver 读)。</summary>
+    public static uint DriverNextPc
+    {
+        get => CPU.ARM9.Functions.DriverNextPc;
+        set => CPU.ARM9.Functions.DriverNextPc = value;
+    }
+
+    /// <summary>驱动模式下的 guest 调用深度;只有 0(最外层激活)才由驱动接管返回。</summary>
+    public static int DriverDepth => CPU.ARM9.Functions.DriverDepth;
+
+    public static void PushActiveCall(uint address) => CPU.ARM9.Functions.PushActiveCall(address);
+
+    public static void PopActiveCall() => CPU.ARM9.Functions.PopActiveCall();
+
+    /// <summary>生成函数入口的分发代码调用;地址匹配则消费并返回 true。</summary>
+    public static bool TakePendingResume(uint address) => CPU.ARM9.Functions.TakePendingResume(address);
+
     public static int R6LogCount;
     public static int R6LogCount2;
     public static int Uw2Count;

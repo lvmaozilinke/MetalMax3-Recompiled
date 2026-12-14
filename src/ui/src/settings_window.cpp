@@ -106,6 +106,10 @@ const char* control_action_name(::input::Action a) {
     case A::OpenMenu: return i18n::pick("打开菜单", "開啟選單", "Open Menu", "メニューを開く");
     case A::Fullscreen: return i18n::pick("切换全屏", "切換全螢幕", "Fullscreen", "フルスクリーン");
     case A::FastForward: return i18n::pick("快进 / 加速", "快進 / 加速", "Fast Forward", "早送り");
+    case A::SlotSave: return i18n::pick("即时存档：保存", "即時存檔：保存", "Save State: Save", "ステート保存");
+    case A::SlotLoad: return i18n::pick("即时存档：读取", "即時存檔：讀取", "Save State: Load", "ステート読込");
+    case A::SlotPrev: return i18n::pick("即时存档：上一槽位", "即時存檔：上一槽位", "Save State: Prev Slot", "ステート：前のスロット");
+    case A::SlotNext: return i18n::pick("即时存档：下一槽位", "即時存檔：下一槽位", "Save State: Next Slot", "ステート：次のスロット");
     default: return "";
     }
 }
@@ -572,6 +576,13 @@ void SettingsWindow::update() {
     }
 
     Window::update();
+
+    if (mLanguageRebuildPending) {
+        mLanguageRebuildPending = false;
+        rebuild_for_language();
+        // 第 7 个页签(索引 6)就是「通用 · 语言」。
+        set_active_tab(6);
+    }
 }
 
 void SettingsWindow::show_restart_prompt() {
@@ -1184,6 +1195,11 @@ void SettingsWindow::render_controls_page(Pane& pane, ControlsPage page) {
         add_binding_row(a);
     }
 
+    pane.add_section(i18n::pick("即时存档快捷键", "即時存檔快捷鍵", "Save State Shortcuts", "ステート保存"));
+    for (A a : {A::SlotSave, A::SlotLoad, A::SlotPrev, A::SlotNext}) {
+        add_binding_row(a);
+    }
+
     pane.add_text(i18n::pick("点击任意条目后按下新按键 / 手柄按钮;Esc 取消,Delete 或 Backspace 清除绑定。",
                              "點擊任意項目後按下新按鍵 / 手把按鈕;Esc 取消,Delete 或 Backspace 清除綁定。",
                              "Click any row then press a key or gamepad button. Esc cancels; Delete clears the binding.",
@@ -1290,8 +1306,7 @@ void SettingsWindow::build_debug_tab(Rml::Element* content) {
     add_action(i18n::pick("清除屏幕亮度遮罩", "清除螢幕亮度遮罩", "Clear Master Brightness", "ブライトネス遮罩解除"),
                MM3_ACT_FORCE_BRIGHT_CLEAR);
 
-    left.add_section(i18n::pick("存档操作", "存檔操作", "Save Data", "セーブデータ"));
-    add_action(i18n::pick("立即写入当前存档到磁盘", "立即寫入目前存檔到磁碟", "Flush Save to Disk", "セーブをディスクへ書込"),
+    left.add_section(i18n::pick("存档操作", "存檔操作", "Save Data", "セーブデータ"));    add_action(i18n::pick("立即写入当前存档到磁盘", "立即寫入目前存檔到磁碟", "Flush Save to Disk", "セーブをディスクへ書込"),
                MM3_ACT_SAVE_BATTERY);
     add_action(i18n::pick("导入 / 加载存档 (.sav)...", "匯入 / 載入存檔 (.sav)...", "Load / Import Save (.sav)...",
                           "セーブデータ読込 (.sav)..."),
@@ -1382,9 +1397,10 @@ void SettingsWindow::build_general_tab(Rml::Element* content) {
                         cfg().language = lang;
                         commit();
                         ui::rebuild_localized_documents();
-                        rebuild_for_language();
-                        // 第 7 个页签(索引 6)就是「通用 · 语言」。
-                        set_active_tab(6);
+                        // 不能在这个按钮自己的回调里 clear_content()：会销毁正在派发事件的
+                        // 选项按钮（以及它的 lambda 闭包），切到繁中/日文时容易崩溃。
+                        // 推迟到 SettingsWindow::update() 下一帧再重建页签。
+                        mLanguageRebuildPending = true;
                     }
                 });
             }

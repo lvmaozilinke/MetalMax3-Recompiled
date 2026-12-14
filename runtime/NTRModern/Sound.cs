@@ -158,6 +158,22 @@ public static class Sound
         (_control, _bias, _captureControl, _secondStartedAt, _samplesThisSecond, _buffered) = (0, 0, 0, 0, 0, 0);
     }
 
+    /// <summary>
+    /// 读档后重新校准音频:秒计数归零、通道推进到当前周期,并把 catch-up 事件重新排上。
+    /// 否则恢复出来的旧事件时间可能永远不触发,表现为读档后无声。
+    /// </summary>
+    internal static void RescheduleAfterLoad()
+    {
+        long now = Now;
+        (_secondStartedAt, _samplesThisSecond, _buffered) = (now, 0, 0);
+        foreach (var channel in Channels)
+        {
+            channel.AdvanceTo(now);
+        }
+
+        CatchUpEvent.ScheduleAt(now + CatchUpCycles);
+    }
+
     private static long Now => SystemClock.CyclesOf(Processor.ARM7);
 
     private static long CatchUpCycles => BufferedSamples * SoundCyclesPerSecond / OutputRate;
