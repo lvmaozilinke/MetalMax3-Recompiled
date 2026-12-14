@@ -936,3 +936,18 @@ CPU 移植版与"直接调 `VideoMemoryWord` 逐字复算"两条路径取值，�
 快速路径与原始 VRAM 路径，不一致时把 `(window, line, engine, bg, x, fast, slow)` 写到
 `rendering` 缓冲的保留区，由 C# 读回并打印前若干条不一致。这样一次运行就能定位到
 具体调用点的参数规律，不用猜。
+
+### 14.5 第 35 轮：`SkipUnchanged3D` 的一个真实缺陷 + 它只在静态场景有用
+
+**缺陷（已修）**：`_lastFrameHash` / `_frameUnchanged` 在帧缓冲重建（分辨率变化、
+swapchain 重建、首次 `CreateBuffers`）后没有复位。重建后 `rendering` 是空的，
+如果新一帧的内容哈希恰好等于重建前的哈希，就会跳过 3D —— 表现正是"3D 背景整块不见"。
+修法：`CreateBuffers()` 末尾 `_lastFrameHash = 0; _frameUnchanged = false;`。
+
+**scene 依赖（实测）**：在 3D 内容每帧都在动的场景（`polys 219~228`）里开 `skip3d`，
+`gpuWait` 仍是 148~158ms —— **没有任何收益**，因为哈希每帧都变。它只在"3D 输入整帧不变"
+的场景（标题界面、暂停菜单、静止地图）**才**有效，那时 `presentFps` 能到 32~68。
+
+**所以它保持默认关闭**（`FrameRenderer.SkipUnchanged3D = false`），作为场景相关的可选优化；
+要验证就用 `--ez skip3d true`。**启用的前提是先把 §14.4 的混合方案正确性问题解决**，
+否则两种缺层现象会混在一起，分不清是谁造成的（第 33 轮就是在这里绕了一圈）。

@@ -2024,6 +2024,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _frameCapacity = frameCapacity;
         BindStorageBuffer(0, _frameBuffer);
         CreateBgPlaneBuffer();
+        // 新建/重建帧缓冲后必须让 SkipUnchanged3D 重新认为"这一帧是新的":
+        // rendering 缓冲和这里的 _lastFrameHash 都可能来自上一块缓冲,
+        // 若内容哈希恰好相同就会跳过 3D,而新缓冲里的 rendering 还是空的 —— 表现为 3D 背景整块不见。
+        _lastFrameHash = 0;
+        _frameUnchanged = false;
     }
 
     /// <summary>
