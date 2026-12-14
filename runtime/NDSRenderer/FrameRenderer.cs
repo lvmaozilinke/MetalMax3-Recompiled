@@ -85,6 +85,12 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// </summary>
     public static int DebugSkipMask;
 
+    /// <summary>
+    /// 2D 合成层是否由宿主 CPU 提供（配合 <c>--ez cpu2d true</c> 与 <c>skip=128</c>）。
+    /// 与 <see cref="DebugSkipMask"/> 正交:skip 是"关断阶段"，这个是"换实现"。
+    /// </summary>
+    public static bool UseCpuComposition;
+
     /// <summary>Diagnostics: how long the polygon sort took in the last Submit, and how many polygons it saw.</summary>
     public static long SubmitSortTicks;
 

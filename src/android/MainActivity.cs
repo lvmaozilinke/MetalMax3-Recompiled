@@ -696,6 +696,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidHost.InjectSyntheticWmFrame();
             }
 
+            if (intent?.HasExtra("cpu2d") == true)
+            {
+                NDSRenderer.FrameRenderer.UseCpuComposition = intent.GetBooleanExtra("cpu2d", false);
+                AndroidLog.Info($"diag: cpu2d -> {NDSRenderer.FrameRenderer.UseCpuComposition}");
+            }
+
             if (intent?.HasExtra("handoffspin") == true)
             {
                 NTRModern.HostTuning.HandoffSpin = intent.GetIntExtra("handoffspin", 300);
