@@ -177,3 +177,26 @@ while (未到帧预算) {
 
 > 提醒（已踩过的坑）:不要在 Slang 里用 `static` 数组做 bank 表——会落到 Private 存储并溢出寄存器，
 > 之前的 `g_areaStarts[9]` 实验就是这样把收益抵消掉的。要用 `groupshared` + `GroupMemoryBarrier`。
+
+## 2.8 实测收益：DrawFrame 内联档 1 → 2（真机，1x）
+
+| 配置 | 只开 2D 扫描（skip=14）gpuWait | gameFps |
+| --- | --- | --- |
+| 档 1（原状，82,264 字节） | 119.7 ~ 159.1ms | 12.6 ~ 16.3 |
+| **档 2（84,360 字节）** | **69.3 ~ 72.8ms** | **20.2 ~ 21.5** |
+| 档 3（179,948 字节） | 驱动拒绝（`No spillable register?`） | — |
+
+渲染全开时（skip=0）也同步改善：`gpuWait` 峰值从 134~172ms 降到 ~70~100ms，`gameFps` 从 13~16 升到 15~28。
+
+**结论：档 2 是 Adreno 640 上的最优内联档**（档 3 寄存器不够）。
+
+### 2.8.1 两个必须知道的操作坑（都已踩过）
+
+1. **改 `.spv` 必须清缓存重建**：`NDSRenderer.csproj` 的 `CompileShaders` 增量检查只看 `*.slang` 与 csproj，
+   替换 `Shaders/*.spv` **不会**触发重新内嵌，`-SkipRecompile` 更会直接复用旧 DLL。
+   正确做法：删掉 `runtime/NDSRenderer/{obj,bin}` 与 `src/android/{obj,bin}` 再 `build-android.ps1`（不带 `-SkipRecompile`）。
+   症状：日志里 `pipeline FAILED ... No spillable register?`，即使换回了正确的 .spv 也一样——那是旧 DLL 在作祟。
+2. **完整重建会把 `dist\data\mm3.nds` 覆盖成 `rom\` 里的那个 ROM**，而编译好的代码对应的是 `SHA1=BAC7455B…`；
+   换错了 ROM 后 `build.ps1` 仍会打印 "Recompiled C# sources already exist"，但 App 会拒绝导入。
+   症状：`perf: gameFps=0.0 arm9=0x00000000 target=(none)` 一直不起游戏。
+   恢复：把 `BAC7455B…` 的 ROM 拷回 `dist\data\mm3.nds`，再用 `-SkipRecompile -EmbedRom` 重建。
