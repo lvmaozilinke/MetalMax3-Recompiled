@@ -1564,7 +1564,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// 3D 光栅化实测约占帧时间 50ms，MM3 的一部分场景（3D 背景静止）可以整段省掉。
     /// 默认关：先量收益、并由人来确认画面无冻结，再决定是否默认开。
     /// </summary>
-    public static bool SkipUnchanged3D = true;
+    public static bool SkipUnchanged3D;
 
     private ulong _lastFrameHash;
     private bool _frameUnchanged;

@@ -555,6 +555,9 @@ public static class CpuScanline
     /// <summary>诊断:最近一帧两个引擎的 DISPCNT 低 8 位（含 mode 与 BG 总开关）。</summary>
     public static readonly uint[] LastDispControl = new uint[2];
 
+    /// <summary>诊断:最近一帧有多少条"整行没画出一个像素"的层被标成"无 CPU 数据"（回落 VRAM）。</summary>
+    public static int LastLineFallbacks { get; private set; }
+
     private const uint Transparent = 0xFFFF_FFFFu;
     private const uint KindNone = 0;
     private const uint KindText = 1;
@@ -682,6 +685,7 @@ public static class CpuScanline
     /// </summary>
     public static void ComposeBgPlanes(VideoFrame frame, Span<uint> destination)
     {
+        LastLineFallbacks = 0;
         for (int engine = 0; engine < 2; engine++)
         {
             int engineBase = engine * 192 * BgPlaneWidth;
@@ -727,6 +731,7 @@ public static class CpuScanline
                     uint control = Register(frame, y, engine, Bg0Cnt + (uint)(bg * 2));
                     uint priority = (control & 3) + 1;
                     int planeBase = rowBase + (bg * 256);
+                    int painted = 0;
 
                     // ---- 每行只算一次的量（逐像素重算曾是 75~131ms 的主因之一） ----
                     uint area = AreaEngineABG + (uint)engine;
@@ -786,8 +791,9 @@ public static class CpuScanline
                                 uint color = extendedPalette
                                     ? Vram16Exact(frame, y, AreaEngineABGExtendedPalette + (uint)engine,
                                                   (extendedSlot * 0x1000 + (paletteBank * 256) + index) * 2) & 0x7FFF
-                                    : s_palette[index];
+                                    : PaletteColor(frame, y, engine, index);
                                 destination[planeBase + screenX + i] = color | (priority << 24);
+                                painted++;
                             }
                         }
                         else
@@ -804,11 +810,20 @@ public static class CpuScanline
                                 }
 
                                 destination[planeBase + screenX + i] =
-                                    s_palette[((paletteBank * 16) + index) & 0xFF] | (priority << 24);
+                                    PaletteColor(frame, y, engine, ((paletteBank * 16) + index) & 0xFF) | (priority << 24);
+                                painted++;
                             }
                         }
 
                         screenX += count;
+                    }
+
+                    if (painted == 0)
+                    {
+                        // 这一行这一层一个像素都没画出来:宁可用"无 CPU 数据"(让着色器回落 VRAM),
+                        // 也不要当成"整层透明"把画面吃掉 —— 标题/菜单里整层消失就是这么来的。
+                        destination.Slice(planeBase, 256).Fill(BgPlaneInvalid);
+                        LastLineFallbacks++;
                     }
                 }
             }

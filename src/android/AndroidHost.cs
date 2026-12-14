@@ -966,6 +966,10 @@ internal static unsafe class AndroidHost
                                 $"dispA=0x{disp[0]:X2} dispB=0x{disp[1]:X2} " +
                                 $"kindsA={kinds[0]}/{kinds[1]}/{kinds[2]}/{kinds[3]} " +
                                 $"kindsB={kinds[4]}/{kinds[5]}/{kinds[6]}/{kinds[7]} (1=text 2=affine 3=ext 4=large 5=3D)");
+                if (NTRModern.CpuScanline.LastLineFallbacks > 0)
+                {
+                    AndroidLog.Warn($"cpu2d: {NTRModern.CpuScanline.LastLineFallbacks} 行/层没有 CPU 结果，已回落 VRAM");
+                }
                 _cpu2dTicks = 0;
                 _cpu2dFrames = 0;
                 _cpu2dLastLog = now;
