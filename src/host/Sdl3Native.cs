@@ -44,6 +44,10 @@ internal static unsafe class Sdl3Native
     public const int SDL_SCANCODE_F2 = 59;
     public const int SDL_SCANCODE_F3 = 60;
     public const int SDL_SCANCODE_F4 = 61;
+    public const int SDL_SCANCODE_F5 = 62;
+    public const int SDL_SCANCODE_F6 = 63;
+    public const int SDL_SCANCODE_F7 = 64;
+    public const int SDL_SCANCODE_F8 = 65;
     public const int SDL_SCANCODE_F11 = 68;
     public const int SDL_SCANCODE_TAB = 43;
 

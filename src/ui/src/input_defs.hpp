@@ -24,6 +24,10 @@ enum class Action {
     OpenMenu = MM3_CTRL_OPEN_MENU,
     Fullscreen = MM3_CTRL_FULLSCREEN,
     FastForward = MM3_CTRL_FAST_FORWARD,
+    SlotSave = MM3_CTRL_SLOT_SAVE,
+    SlotLoad = MM3_CTRL_SLOT_LOAD,
+    SlotPrev = MM3_CTRL_SLOT_PREV,
+    SlotNext = MM3_CTRL_SLOT_NEXT,
     Count = MM3_CTRL_COUNT
 };
 constexpr int kActionCount = int(Action::Count);
@@ -72,6 +76,10 @@ struct Bindings {
         b.key[int(Action::OpenMenu)] = SDL_SCANCODE_F1;
         b.key[int(Action::Fullscreen)] = SDL_SCANCODE_F11;
         b.key[int(Action::FastForward)] = SDL_SCANCODE_TAB;
+        b.key[int(Action::SlotSave)] = SDL_SCANCODE_F5;
+        b.key[int(Action::SlotLoad)] = SDL_SCANCODE_F8;
+        b.key[int(Action::SlotPrev)] = SDL_SCANCODE_F6;
+        b.key[int(Action::SlotNext)] = SDL_SCANCODE_F7;
 
         b.pad[int(Action::Up)] = PadInput::button(SDL_GAMEPAD_BUTTON_DPAD_UP);
         b.pad[int(Action::Down)] = PadInput::button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);

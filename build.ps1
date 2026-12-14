@@ -148,6 +148,22 @@ if ((ctx.R3 & ~1u) == 0x02081372u)
 }
 """
 "@
+
+        # 合并版（1.5.4 Plan A）专用补丁只在符号表里确实存在这些符号时启用。
+        # 基础底包 ROM 没有重定位后的 0x01F2xxxx 段，启用会让 NDSRecomp 以
+        # “The config names functions that do not exist” 直接失败。
+        $arm9Symbols = Join-Path $buildDir 'mm3_arm9_with_ov.xmap'
+        $hasMergedSymbols = Select-String -Path $arm9Symbols -Pattern 'EXT_FUN_01F20002|EXT_FUN_01F20338' -Quiet
+        if (-not $hasMergedSymbols) {
+            Write-Host "  (基础底包 ROM:跳过仅合并版可用的 EXT_FUN_01F2xxxx / FUN_01FFC804 / 八方向 补丁)"
+            $arm9Toml = $arm9Toml -replace '(?m)^noreturn_funcs = \["EXT_FUN_01F20338"\]\r?$', 'noreturn_funcs = []'
+            $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "EXT_FUN_01F20002"\r?\nbefore_address = 0x01F20160\r?\ntext = "return;"\r?\n\r?\n', ''
+            $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "FUN_01FFC804"\r?\nbefore_address = 0x01FFC81A\r?\ntext = "return;"\r?\n\r?\n', ''
+            # 八方向补丁依赖 1.5.4 合并版新增的 FUN_020F91C0;基础底包没有该符号,必须整组去掉。
+            $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.instruction\]\]\r?\nfunc = "FUN_02080DE0"\r?\naddress = 0x02082862\r?\nvalue = 0xF002\r?\n\r?\n\[\[patches\.instruction\]\]\r?\nfunc = "FUN_02080DE0"\r?\naddress = 0x02082864\r?\nvalue = 0xFE67\r?\n\r?\n\[\[patches\.hook\]\]\r?\nfunc = "FUN_02080DE0"\r?\nbefore_address = 0x02082862\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
+            $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "FUN_02080DE0"\r?\nbefore_address = 0x02081352\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
+        }
+
         $arm7Toml = @"
 [input]
 rom_file_path = "$($RomPath -replace '\\', '/')"
@@ -214,6 +230,35 @@ ignored = [
     & dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir
     if ($LASTEXITCODE -ne 0) { throw "Host publish (ReadyToRun) failed." }
     Copy-Item $RomPath (Join-Path $distData 'mm3.nds') -Force
+
+    # 5. 原生 UI / SDL3 / MinGW 运行时:MSVC 产物在 src/ui/build/out(名为 mm3_ui.dll),
+    #    MinGW 便携产物在 src/ui/build-mingw/out(带 lib 前缀),这里统一成 dist 下可直接加载的文件名。
+    foreach ($ui in @(
+        (Join-Path $PSScriptRoot 'src\ui\build\out\mm3_ui.dll'),
+        (Join-Path $PSScriptRoot 'src\ui\build-mingw\out\libmm3_ui.dll'))) {
+        if (Test-Path $ui) {
+            Copy-Item $ui (Join-Path $distDir 'mm3_ui.dll') -Force
+            break
+        }
+    }
+    foreach ($sdl in @(
+        (Join-Path $PSScriptRoot 'src\ui\build\_deps\sdl3-build\SDL3.dll'),
+        (Join-Path $PSScriptRoot 'src\ui\build-mingw\_deps\sdl3-build\SDL3.dll'))) {
+        if (Test-Path $sdl) {
+            Copy-Item $sdl (Join-Path $distDir 'SDL3.dll') -Force
+            break
+        }
+    }
+    $gcc = Get-Command gcc -ErrorAction SilentlyContinue
+    if ($gcc) {
+        $gccDir = Split-Path $gcc.Source -Parent
+        foreach ($dll in 'libgcc_s_seh-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll') {
+            $runtimeDll = Join-Path $gccDir $dll
+            if (Test-Path $runtimeDll) {
+                Copy-Item $runtimeDll (Join-Path $distDir $dll) -Force
+            }
+        }
+    }
 
     Write-Host ""
     Write-Host "Build succeeded: $(Join-Path $distDir 'mm3.exe')"
