@@ -702,6 +702,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: cpu2d -> {NDSRenderer.FrameRenderer.UseCpuComposition}");
             }
 
+            // `--ez skip3d true`:整帧 3D 输入没变时跳过 Rasterize/FinishRendering（量收益用）。
+            if (intent?.HasExtra("skip3d") == true)
+            {
+                NDSRenderer.FrameRenderer.SkipUnchanged3D = intent.GetBooleanExtra("skip3d", false);
+                AndroidLog.Info($"diag: skip unchanged 3D -> {NDSRenderer.FrameRenderer.SkipUnchanged3D}");
+            }
+
             if (intent?.HasExtra("handoffspin") == true)
             {
                 NTRModern.HostTuning.HandoffSpin = intent.GetIntExtra("handoffspin", 300);

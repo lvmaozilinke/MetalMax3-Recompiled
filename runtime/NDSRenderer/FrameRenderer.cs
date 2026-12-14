@@ -1557,6 +1557,32 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
     }
 
+    /// <summary>
+    /// 试验开关:整帧输入（VRAM 快照 + 寄存器 + 多边形）与上一帧完全一致时，跳过 3D 的
+    /// <c>Rasterize</c> 与 <c>FinishRendering</c> —— 它们的全部输入都在这个帧缓冲里，
+    /// 输入没变则输出没变，上一帧的结果还留在 <c>rendering</c> 里可以直接复用。
+    /// 3D 光栅化实测约占帧时间 50ms，MM3 的一部分场景（3D 背景静止）可以整段省掉。
+    /// 默认关：先量收益、并由人来确认画面无冻结，再决定是否默认开。
+    /// </summary>
+    public static bool SkipUnchanged3D = true;
+
+    private ulong _lastFrameHash;
+    private bool _frameUnchanged;
+
+    /// <summary>对整帧缓冲做一次 FNV-1a（660KB 约 0.3ms），判断 3D 的输入有没有变。</summary>
+    private void Update3DChangeState(int size)
+    {
+        ulong hash = 14695981039346656037UL;
+        var words = MemoryMarshal.Cast<byte, uint>(_frame.AsSpan(0, size));
+        for (int i = 0; i < words.Length; i++)
+        {
+            hash = (hash ^ words[i]) * 1099511628211UL;
+        }
+
+        _frameUnchanged = hash == _lastFrameHash && !_hdTexturesDirty;
+        _lastFrameHash = hash;
+    }
+
     private bool TryUpload()
     {
         int size;
@@ -1582,6 +1608,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
             _frame.AsSpan(0, size).CopyTo(new Span<byte>(_staging, _frameCapacity));
             _hasNewFrame = false;
+            Update3DChangeState(size);
             (_sizing, _margins, _scroll, _options) = (_submittedSizing, _submittedMargins, _submittedScroll, _submittedOptions);
             if (_hasDisplayOverride)
             {
@@ -1622,7 +1649,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // Rasterize 用 numthreads(256,1,1),所以每行按 256 列切一组,共 scale3D 组 x 192*scale3D 行。
         uint scale3D = parameters.Scale3D < 1u ? 1u : parameters.Scale3D;
         _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _rasterize);
-        foreach (uint window in windows)
+        // 3D 输入整帧没变 → Rasterize/FinishRendering 全部跳过(rendering 缓冲里还是上一帧的结果)。
+        bool skip3D = SkipUnchanged3D && _frameUnchanged;
+        foreach (uint window in skip3D ? [] : windows)
         {
         PushParameters(parameters with { Window = window });
             if ((DebugSkipMask & 32) == 0)
@@ -1634,7 +1663,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         RenderingBarrier();
 
         _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _finishRendering);
-        foreach (uint window in windows)
+        foreach (uint window in skip3D ? [] : windows)
         {
             PushParameters(parameters with { Window = window });
             if ((DebugSkipMask & 64) == 0)

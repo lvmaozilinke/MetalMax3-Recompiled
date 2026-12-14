@@ -820,3 +820,54 @@ buffer 读是天然合并访问。**注意：单独换容器收益很小（≈�
    `tid` 对应像素的，改成 64 线程要给每个线程安排 4 个像素（这一步是整个改动的难点）；
 2. 或者给两侧 Margin 窗口单独编一个窄工作组版本的入口（多一个 pipeline，改动更局部）；
 3. 短期可验证的上界就是 `debugflags 64`：它代表"两侧窗口完全免费"时能拿到的帧时间。
+
+## 13. 第 32 轮：跳过"3D 输入没变"的帧（presentFps 10~12 → 32~68）
+
+### 13.1 先否掉一个假设
+
+用 `debugflags 72`（两侧 Margin 窗口的 `Rasterize` 直接返回）在**冻结场景**做同轮 A/B：
+
+| flags | `presentMs` |
+| --- | --- |
+| 8（三窗口） | 78.7 / 146.6 / 80.8 / 71.5 / 83.0 / 77.5 / 90.0 / 89.1 / 89.2 / 90.0 / 82.5 / 75.6 |
+| 72（只主窗口） | 79.6 / 75.8 / 85.4 / 78.7 / 81.0 / 73.7 / 81.2 / 77.0 / 81.4 / 79.4 / 92.6 / 78.3 |
+
+**没有可分辨差异** —— 上一轮在 `gpuWait` 上看到的"两侧窗口很贵"是测法噪声
+（`gpuWait` 在"这一帧没有新内容"时会读到 0.0，和真实成本混在一起）。
+**所以别为 Margin 窗口做工作组重构。**
+
+### 13.2 真正的收益：3D 输入整帧没变就整段跳过
+
+`Rasterize` + `FinishRendering` 的**全部输入**都来自每帧上传的那块帧缓冲
+（VRAM 快照 + 寄存器 + 多边形 + 渲染头）。所以：
+
+```csharp
+// TryUpload():每帧对整帧缓冲做一次 FNV-1a（660KB ≈ 0.3ms）
+_frameUnchanged = hash == _lastFrameHash && !_hdTexturesDirty;
+// RunShader():输入没变就不派发 Rasterize / FinishRendering，
+// rendering 缓冲里还是上一帧的结果，DrawFrame 照常读它。
+foreach (uint window in skip3D ? [] : windows) { ... }
+```
+
+开关：`FrameRenderer.SkipUnchanged3D`（**默认开**），运行期可用
+`am broadcast -a io.github.mm3recomp.diag --ez skip3d false` 关掉做对照。
+
+同轮实测（混合开启，同一场景）：
+
+| 状态 | `presentFps` | `gpuWaitMs` |
+| --- | --- | --- |
+| 关（每帧都重画 3D） | 10~12 | 74~83 |
+| **开（默认）** | **32~68** | 0（未变帧）/ 30~54（变化帧） |
+
+即 MM3 的场景里**大量帧的 3D 输入完全一样**（静止的 3D 背景），这 50ms 现在整段省掉。
+
+### 13.3 现在的瓶颈：`submitMs` 14~17ms（模拟线程上的 1.5MB 平面拷贝）
+
+`presentFps` 已经 32~68，但 `gameFps` 只有 12~19，`intervalMs ≈ 65`，`submitMs 14~17`。
+下一步（收益明确、改动局部）：
+
+1. 把 `SubmitCpuBgPlanes` 的 1.5MB 拷贝从**模拟线程**挪到**合成线程**：
+   渲染器开两块 host-visible 映射缓冲，合成线程直接写"后缓冲"，写完交换，
+   模拟线程只做一次"提交这一块"的标记；
+2. 合成线程再压低优先级/绑小核（它现在在 15~42ms 之间波动）；
+3. 之后才轮到"窗口/混合/Cover 那 ~30ms 残值"。
