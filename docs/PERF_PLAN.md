@@ -151,3 +151,29 @@ while (未到帧预算) {
 预期：这一项如果能把 120ms 压到 10~20ms，配合模拟侧的单线程改造，1x 下才有机会冲高帧率。
 
 > 补充：`--ei emubench` 与这组 `skip` 拆解都保留在代码里，作为后续对照基准。
+
+### 2.6 VRAM 读与其余合成工作的比例（真机，只开 2D 扫描）
+
+用运行期开关 `--ei debugflags 1`（让 `VRAMWord` 直接返回 0，保留其余全部 ALU）对照：
+
+| debugFlags | game | present | frameMs | **gpuWait** |
+| --- | --- | --- | --- | --- |
+| 0（正常） | 16.1fps | 5.9fps | 62.2ms | **159.1ms** |
+| 1（VRAM 读置零） | 21.3fps | 12.8fps | 46.9ms | **83.8ms** |
+
+即 **VRAM 读 ≈ 75ms（47%）**，其余合成工作 ≈ 84ms（53%）。
+注意"置零"只是去掉最后一次 `frame` 随机读，`BankStart` 的 9 路分支和 `BankWord` 的调用链仍在——所以那 84ms 里
+也包含大量未内联调用。
+
+### 2.7 结论：两条腿都要改，且都指向"减少未内联调用"
+
+| 问题 | 现状 | 可做的改造 |
+| --- | --- | --- |
+| 每像素 ~200 次未内联调用 | `-O0` 下 `VRAMWord→9×BankStart→BankWord→VideoMemoryWord→LineWord` 全是真实调用 | ① 把 VRAM 取数**手工展开进像素循环**（减少调用层数）；② 或把每行 9 个 bank 的 `start/size` 放进 **groupshared** 表，`VRAMWord` 只做比较+一次 `BankWord` |
+| VRAM 随机读 75ms | 每像素数次跨 bank 随机读，工作组内发散 | 按 **tile 行**批量取数（8 像素共用一个 word），让相邻线程读相邻地址 |
+
+**优先做①/②**（它们同时改善那 84ms），再考虑 tile 批量取数。
+验证方式很干净：`--ei skip 14 --ei debugflags 0` 下只读 `gpuWaitMs`，目标从 ~160ms 降到 20ms 以内。
+
+> 提醒（已踩过的坑）:不要在 Slang 里用 `static` 数组做 bank 表——会落到 Private 存储并溢出寄存器，
+> 之前的 `g_areaStarts[9]` 实验就是这样把收益抵消掉的。要用 `groupshared` + `GroupMemoryBarrier`。
