@@ -1296,3 +1296,32 @@ C# 侧 `FrameRenderer.RunShader()` 把 DrawFrame 的 `CmdDispatch` 从
 那就说明 2D 的 130~240ms **不是"每次取址的开销"，而是"每个像素的固定成本"**（和 §4.3 的结论一致：
 成本与画面内容无关）。那种情况下这条路也走不通，**安卓端的性能就停在这里**，
 应该转而向用户说明现状（静止帧 120fps / 动帧 4~14fps），而不是继续消耗轮次。
+### 15.5 施工图第一步已落地（第 48 轮，**未实测**）
+
+`Frame.slang`：把 `DrawFrame` 的函数体原样搬进 `MM3_NOINL void DrawFramePixel(uint2 outPixel)`
+（内部仍用 `uint3 id = uint3(outPixel, 0)`，所以 `id.xy` 那些语句一行没改），
+新的 `DrawFrame` 只做分派：
+
+```slang
+if ((parameters.debugFlags & 256u) != 0)      // bit8
+{
+    uint2 base = id.xy * 8u;
+    for (uint ty = 0; ty < 8; ty++)
+        for (uint tx = 0; tx < 8; tx++)
+            DrawFramePixel(base + uint2(tx, ty));
+    return;
+}
+DrawFramePixel(id.xy);
+```
+
+`FrameRenderer.RunShader()`：dispatch 跟着变
+`uint drawTile = (parameters.DebugFlags & 256u) != 0 ? 8u : 1u; drawGroup = ThreadGroupSize * drawTile;`
+→ 开 bit8 时按 `/64` 派发，关着时与原行为完全一致。
+
+**状态：编译通过、装上设备、**默认关（bit8 不开）**，但没取到数** ——
+这一轮测的时候游戏没进去（`logcat` 里没有 `perf:` 行），四次采样全是 `samples=0`。
+
+下一轮第一件事：进游戏后 `--ei debugflags 0` / `--ei debugflags 256` 交替各取 ≥8 条
+`perf:`（避开 `freeze`，理由见 §14.17），看 `gpuWaitMs` 有没有变化。
+- 有显著下降 → 继续第二步（把图块条目提到行级复用，真正的 8 倍）；
+- 无变化 → 按 §15.4 收口：说明 2D 的 130~240ms 是"每像素固定成本"，这条路也走不通。

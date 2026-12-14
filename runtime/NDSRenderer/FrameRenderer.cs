@@ -1752,13 +1752,16 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _drawFrame);
         if ((DebugSkipMask & 128) == 0)
         {
+            // debugFlags bit8 = 256 时, 一个线程负责一整块 8x8 像素(见 Frame.slang DrawFrame), 所以 /64。
+            uint drawTile = (parameters.DebugFlags & 256u) != 0 ? 8u : 1u;
+            uint drawGroup = ThreadGroupSize * drawTile;
             _vulkan.Api.CmdDispatch(
                 _commandBuffer,
-                (_outputWidth + ThreadGroupSize - 1) / ThreadGroupSize,
-                (_outputHeight + ThreadGroupSize - 1) / ThreadGroupSize,
+                (_outputWidth + drawGroup - 1) / drawGroup,
+                (_outputHeight + drawGroup - 1) / drawGroup,
                 1);
-        }
 
+        }
         _outputValid = true;
         if (MarginBackdropEnabled && _options.InBattle && parameters.Margin > 0)
         {
