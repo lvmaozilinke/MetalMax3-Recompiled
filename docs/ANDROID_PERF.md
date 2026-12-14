@@ -394,3 +394,24 @@ int painted = CpuScanline.Compose(frame, engine, buffer);   // engine = 0(A) / 1
 
 **注意**：`Compose` 目前只覆盖 BG/OBJ，边距（margin/pip）与 2D 混合的最终排序若仍由着色器负责，
 需要先确认两边的合成顺序一致，否则会出现层级错乱。
+
+### 7.4 更正：`skip` 的 8 个位已全部被占用，不能用 `--ei skip 32`
+
+`FrameRenderer.cs` 里各 bit 的实际用途（第 15 轮核对）：
+
+| bit | 用途 |
+| --- | --- |
+| 1 | 跳过 `RenderFrame`（2D 扫描） |
+| 2 | 跳过 `Blit` |
+| 4 | 跳过 hooks |
+| 8 | 跳过 clear |
+| 16 | 跳过纹理上传 |
+| **32** | **跳过 Rasterize（3D 光栅）** ← §7.3 原本想用它，是错的 |
+| 64 | 跳过 `FinishRendering` |
+| 128 | 跳过 `DrawFrame`（2D 合成） |
+
+**因此"2D 交给 CPU"必须用独立开关**，不要复用 `skip` 位：
+
+- 加一个 `FrameRenderer.UseCpuComposition` 静态布尔（由 `--ez cpu2d true` 设置），与 `DebugSkipMask` 正交；
+- 组合语义清晰：`skip=128`（关掉 GPU 的 2D 合成）+ `cpu2d=true` ＝ **2D 完全由 CPU 负责**；
+- 这样 A/B 时不会把"关断阶段"和"换实现"混为一谈，也不会误读 `gpuWaitMs`。
