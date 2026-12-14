@@ -660,3 +660,65 @@ wm: up api=0x12 (api#0x12) p0=0x11223344 p1=0x55667788 p2=0x99AABBCC p3=0xDDEEFF
 ```
 
 这条要记住：以后任何"FIFO 取证没反应"的排查，第一步先确认游戏已启动（FIFO 已使能）。
+
+## 18. **MP 可靠通道的线上帧格式**（第 63 轮，收发两侧互证）
+
+这是实现 `wm_reliable` 最关键的缺失信息，现在拿到了——**发送侧构造与接收侧解析完全对得上**。
+
+### 18.1 发送侧：`wm_rel_send(bridge, port, para, field3, data, len, ctx)`
+
+```c
+// work\wm_rel_send.c
+local_238      = 1;                                  // +0  kind = 1
+local_237      = bswap16(seq);                       // +1  seq   （大端）
+local_235      = bswap16(param_3);                   // +3  para  （大端）
+local_233      = bswap16(param_4);                   // +5  field3（大端）
+local_231      = bswap16(len);                       // +7  len   （大端）
+memcpy(local_22f, data, len);                        // +9  payload
+(*send_hook)(ctx, port, &frame, len + 9);            // 总长 = 9 + len
+```
+
+约束：`port < 8`、`len < 0x201`（≤512）。
+
+### 18.2 接收侧：`wm_rel_on_rx(bridge, port, buf, len)`
+
+```c
+if (buf[0] == 0x01) {                         // kind 1 = 数据帧
+    len2  = *(u16*)(buf + 7);                 // 长度字段
+    seq   = bswap16(*(u16*)(buf + 1));
+    para  = bswap16(*(u16*)(buf + 3));
+    field3= bswap16(*(u16*)(buf + 5));
+    deliver(..., para, field3, buf + 9, len2);
+}
+else if (len > 2 && buf[0] == 0x02) {         // kind 2 = 确认帧
+    seq = *(u16*)(buf + 1);
+    ...
+}
+```
+
+### 18.3 帧格式（定稿）
+
+| 偏移 | 大小 | 字段 | 说明 |
+| --- | --- | --- | --- |
+| +0 | u8 | `kind` | `1`=数据，`2`=确认 |
+| +1 | u16 | `seq` | 大端 |
+| +3 | u16 | `para` | 大端（`MP_TX ... para=0x%04X` 那个 para） |
+| +5 | u16 | `field3` | 大端，含义待确认（疑似 aid 或目标端口） |
+| +7 | u16 | `len` | 大端，payload 字节数（≤512） |
+| +9 | … | `payload` | 数据 |
+
+**头部固定 9 字节**；确认帧最短 3 字节（kind + seq）。
+
+### 18.4 与我的传输层的关系
+
+- 我的 `UdpWirelessLink` 提供的是**可靠有序的 word 流**，正好可以承载这些 MP 帧（把帧按 u16 拆成 2 个 word 发送，或直接在协议层打包）；
+- 也就是说：`wm_reliable` 的重传/ACK **可以不要**——直接用我这套已验证的传输层（25% 丢包 0 丢包 0 乱序），
+  上层只需要负责"把 MP 帧塞进去、按 seq 交给游戏"；
+- 这能省掉一整块最容易出错的代码。
+
+### 18.5 仍缺
+
+- `field3` 的确切含义；
+- 确认帧的完整语义（是否累积确认、窗口大小）——我打算**不实现**，直接复用自有可靠层；
+- `port`(0..7) 与游戏里 MP 端口号（如 Port 13 DataSharing）的映射关系；
+- `wm_delay_enqueue` 的时序要求（回调必须在命令返回后才投递）。
