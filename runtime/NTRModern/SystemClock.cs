@@ -159,7 +159,7 @@ internal static class SystemClock
         Interlocked.Increment(ref Video.SyncHandOffs);
         Current[(int)processor] = thread;
         thread.Running.Release();
-        current.Running.Wait();
+        current.WaitForTurn();
         ThrowIfStopping(current);
     }
 
@@ -292,7 +292,7 @@ internal static class SystemClock
         HostThread? next = null;
         try
         {
-            thread.Running.Wait();
+            thread.WaitForTurn();
             ThrowIfStopping(thread);
             NextEventOf(processor) = Limit(processor);
             code();
@@ -328,7 +328,7 @@ internal static class SystemClock
         var current = Current[(int)self]!;
         Interlocked.Increment(ref Video.SyncHandOffs);
         Current[(int)Other(self)]!.Running.Release();
-        current.Running.Wait();
+        current.WaitForTurn();
         ThrowIfStopping(current);
     }
 
@@ -408,6 +408,23 @@ internal static class SystemClock
         public void Cancel() => When = long.MaxValue;
     }
 
+    /// <summary>
+    /// 交接自旋预算（次）。命中时完全不进内核：<see cref="SemaphoreSlim.Wait(int)"/> 传 0 是无系统调用的快速路径，
+    /// 只有自旋耗尽才真阻塞。可用环境变量 <c>MM3_HANDOFF_SPIN</c> 覆盖（0 = 退回纯阻塞行为）。
+    /// </summary>
+    private static readonly int HandoffSpin = ReadHandoffSpin();
+
+    private static int ReadHandoffSpin()
+    {
+        string? raw = Environment.GetEnvironmentVariable("MM3_HANDOFF_SPIN");
+        if (!string.IsNullOrWhiteSpace(raw) && int.TryParse(raw, out int value) && value >= 0)
+        {
+            return value;
+        }
+
+        return 4000;
+    }
+
     public sealed class HostThread
     {
         internal readonly Thread Thread;
@@ -417,6 +434,33 @@ internal static class SystemClock
         internal HostThread(Processor processor, Action<HostThread> run)
         {
             Thread = new Thread(() => run(this), StackSize) { Name = processor.ToString(), IsBackground = true };
+        }
+
+        /// <summary>
+        /// 等一次运行许可。先自旋若干次（<c>Wait(0)</c> 不阻塞、不进内核），命中就返回；耗尽后才真阻塞。
+        /// <para>
+        /// 正确性:信号量始终是唯一真值来源——自旋期间若对端已 <c>Release</c>，<c>Wait(0)</c> 必成功；
+        /// 否则最后的阻塞 <c>Wait()</c> 会接住它。两条路径都不会丢失许可，不需要额外握手。
+        /// </para>
+        /// </summary>
+        internal void WaitForTurn()
+        {
+            if (HandoffSpin > 0)
+            {
+                for (int i = 0; i < HandoffSpin; i++)
+                {
+                    if (Running.Wait(0))
+                    {
+                        return;
+                    }
+
+                    // 纯忙等:不进内核也不退让。不能用 SpinWait.SpinOnce——
+                    // 它十几次之后会升级成 Thread.Yield/Sleep(1)，一次交接就变成毫秒级（实测慢 18 倍）。
+                    Thread.SpinWait(30);
+                }
+            }
+
+            Running.Wait();
         }
     }
 
