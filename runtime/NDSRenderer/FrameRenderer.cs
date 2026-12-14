@@ -1567,7 +1567,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// </summary>
     public static bool SkipUnchanged3D;
     /// <summary>实验:整帧去重(输入与绘制参数都没变时连 DrawFrame 一起跳过)。默认关。</summary>
-    public static bool SkipUnchangedFrame;
+    public static bool SkipUnchangedFrame = true;
     private bool _outputValid;
     private DrawParameters _lastDrawParameters;
 
@@ -1660,7 +1660,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // 整帧级去重(实验开关 SkipUnchangedFrame):输入没变 **且** 绘制参数没变，
         // 连 DrawFrame 也一起跳过 —— output 图像里还是上一次合成的结果，后面照常 blit 到 swapchain。
         // 同输入同参数 => 同输出，所以这跟 skip3D 是同一个论证。
-        bool skipEverything = skip3D && SkipUnchangedFrame && _outputValid && _lastDrawParameters.Equals(parameters);
+        // 注意:不依赖 skip3D —— 整帧跳过本身就包含 3D。
+        bool skipEverything = SkipUnchangedFrame && _frameUnchanged && _outputValid && _lastDrawParameters.Equals(parameters);
         if (skipEverything)
         {
             Barrier(_output, ImageLayout.General, ImageLayout.TransferSrcOptimal,

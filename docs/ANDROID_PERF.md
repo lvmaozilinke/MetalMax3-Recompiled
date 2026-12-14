@@ -1062,3 +1062,28 @@ _lastDrawParameters = parameters;
 这一轮测的时候游戏没进（`logcat` 里连 `perf:` 都没有），所以没有 `presentFps/gpuWait`。
 下一轮第一件事：进游戏后按 `skipframe=false / true` 交替采样，看在静止场景
 （菜单、暂停、静止地图）能不能把 `gpuWait` 打到 0；动起来的场景预期无变化（哈希每帧都变）。
+### 14.11 第 40 轮：整帧去重实测成功，**已默认开启**
+
+同轮 A/B（游戏内，`polys=1`，切开关后各取 3 条）：
+
+| 开关 | `presentFps` / `gpuWaitMs` |
+| --- | --- |
+| `skipframe=false` | 6.9/134、6.5/174、5.1/193（以及 11.2/193、4.8/202） |
+| **`skipframe=true`** | **44.1/0.0、58.2/0.0、71.0/0.2** |
+
+画面静止的那些帧整段跳过 `Rasterize + Finish + DrawFrame`，`gpuWait` 直接归零；
+场景一动就退回原路径（哈希每帧都变），数值立刻回到 130~200ms。默认开启后再看：
+
+```
+gameFps=16.0 presentFps=120.0 gpuWaitMs=0.5 presentMs=8.5   <- 静止
+gameFps=20.6 presentFps=25.1 gpuWaitMs=150.4                <- 在动
+```
+
+**结论**：`SkipUnchangedFrame` 默认开（`= true`），且**不再依赖** `SkipUnchanged3D`
+（整帧跳过本身就包含 3D，`skipEverything` 里已去掉 `skip3D &&`）。
+`SkipUnchanged3D` 仍是可选（默认关）。
+
+安全性论证：跳过条件是"整帧哈希相同 **且** `DrawParameters` 逐字段相同 **且** 输出图像已渲染过
+（`_outputValid`）"，即同输入同参数 ⇒ 同输出；输出图像重建时 `_outputValid` 复位，
+避免"新图像 + 哈希恰好相同"产生空图（上一轮 `SkipUnchanged3D` 的缺陷就是这一类）。
+**仍待一次人眼确认**：静止画面是否真的没有卡住/残留。
