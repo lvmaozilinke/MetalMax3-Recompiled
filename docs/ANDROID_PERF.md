@@ -658,3 +658,58 @@ adb shell am broadcast -a io.github.mm3recomp.diag --ez freeze true
 > 注意区分两件事：**present 侧早就不是瓶颈了**（§7.7、§10.2 都是这个结论），
 > 现在真正的墙是**模拟吞吐**（§4：双线程每扫描行信号量交接）。混合方案只是把
 > "呈现 78ms" 这条墙换成 "模拟 40ms + 合成抢核" 这条墙。
+
+## 11. 第 29 轮：混合方案终于跑通（画面正确 + gpuWait 归零），只剩 CPU 合成 40~48ms
+
+### 11.1 画面"明显坏了"的真正根因：图块块基址算错
+
+旧合成器（"按图块跨度"那套）里屏幕块基址写的是
+`blockY*0x800 + blockX*0x1000`（= `(blockY + blockX*2)*0x800`），
+而着色器 `TextBackgroundPixel()` 是
+
+```
+block = (size == 3) ? blockY*2 + blockX : blockX + blockY;
+entry = VRAM16(screenBase + block*0x800 + (((y>>3)&31)*32 + ((x>>3)&31))*2)
+```
+
+两者**对 size==3 是 X/Y 互换，对 size 1/2 是多块布局错位**。只要地图 BG 大于 256×256
+（MM3 的地图基本都大于），整片图块就会错位 —— 这就是连续两轮"画面明显坏了"的主因；
+§10.3 记的 256 色扩展调色板只是次要问题（也确实存在，已修）。
+
+**做法**：把 `Frame.slang` 的 `BackgroundKind` / `CharacterBase` / `ScreenBase` /
+`TileColor256` / `TextBackgroundPixel` 逐行移植到 `CpuScanline`，`ComposeBgPlanes`
+直接调这些移植函数。这样"与着色器一致"是**由构造保证**的，不用再靠猜。
+
+### 11.2 逐字移植版：画面正确，但太慢
+
+| 版本 | cpu2d 线程（两引擎合计） | 同轮 A/B `gpuWaitMs` |
+| --- | --- | --- |
+| 逐像素 + 不走上文那套缓存 | **75~131ms** | flags=0 125~166 / flags=8 108~112 |
+
+画面确认：**用户确认"这次画面对了"**。剩下的纯粹是速度问题。
+
+### 11.3 改回"按图块跨度 + 每行预取"（保留修好的公式）
+
+- 每行每 BG 只算一次：`characterBase/screenBase/size/palette256/scroll/mapY/blockY/extendedSlot`；
+- 主调色板 256 条按行预取（`PreparePalette`），替掉逐像素 VRAM 取色；
+- 每个图块的 8 个像素共享一次图块表读取，字符行只读 1~2 个字。
+
+| 版本 | cpu2d 线程 | 同轮 A/B `gpuWaitMs` | 备注 |
+| --- | --- | --- | --- |
+| 11.2 逐像素 | 75~131ms | 125~166 / 108~112 | 画面已确认正确 |
+| **11.3 图块跨度** | **40~48ms** | **80~133 / 0.0~0.1** | 快速路径完全生效 |
+
+**`gpuWaitMs` 归零**（同轮 flags=0 是 80~133ms）——渲染侧彻底不是瓶颈了。
+
+### 11.4 当前状态与下一步
+
+现在整帧时间 ≈ `submitMs 15 + 合成抢核`，`gameFps 17~18`（基线 20~22、`presentFps 12~13`）。
+合成的 40~48ms 仍然是净亏，下一步按收益排序：
+
+1. **把 9-bank 目录按行解析一次**：现在每个 VRAM 字都要走 9 路 `BankStart` + `VideoMemoryWord`，
+   这是 40~48ms 的主项。着色器自己就是这么做的（`PrepareVram` 把 `g_vramCnt/g_vramLayout/
+   g_vramCopiesBase` 按行缓存），`CpuScanline` 也有现成的 `PrepareLine` + `VramWordCached`，
+   **接上去即可**（每行开头调 `PrepareLine`，取址改用 `VramWordCached`）；
+2. 把 1.5MB 平面拷贝从模拟线程挪到合成线程（直接写渲染器的双缓冲映射内存）；
+3. 合成线程绑到小核，避免和大核上的模拟抢核；
+4. 再谈 `gameFps` 能不能回到 20~22 —— 之后真正的墙又回到**模拟吞吐**（§4）。

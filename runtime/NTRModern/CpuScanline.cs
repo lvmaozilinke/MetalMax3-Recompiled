@@ -687,6 +687,9 @@ public static class CpuScanline
 
                 uint dispcnt = Register32(frame, y, engine, DispCnt);
                 s_extendedPalette = (dispcnt & (1u << 30)) != 0;
+                // 主调色板 256 条按行预取一次（每行 128 次字读取），供 16 色与 256 色基础路径复用；
+                // 逐像素去读 VRAM 的话这里是最大的一笔开销。
+                PreparePalette(frame, y, engine);
 
                 for (int bg = 0; bg < 4; bg++)
                 {
@@ -699,15 +702,88 @@ public static class CpuScanline
                     uint control = Register(frame, y, engine, Bg0Cnt + (uint)(bg * 2));
                     uint priority = (control & 3) + 1;
                     int planeBase = rowBase + (bg * 256);
-                    for (int x = 0; x < 256; x++)
+
+                    // ---- 每行只算一次的量（逐像素重算曾是 75~131ms 的主因之一） ----
+                    uint area = AreaEngineABG + (uint)engine;
+                    uint characterBase = CharacterBase(frame, y, engine, control);
+                    uint screenBase = ScreenBase(frame, y, engine, control);
+                    uint size = control >> 14;
+                    bool palette256 = (control & 0x80) != 0;
+                    bool extendedPalette = s_extendedPalette;
+                    int scrollX = (int)(Register(frame, y, engine, Bg0Hofs + (uint)(bg * 4)) & 0x1FF);
+                    int scrollY = (int)(Register(frame, y, engine, Bg0Vofs + (uint)(bg * 4)) & 0x1FF);
+                    uint mapY = (uint)(y + scrollY) & 0x1FF;
+                    uint blockY = (size & 2) != 0 ? (mapY >> 8) & 1 : 0;
+                    uint tileRow = (mapY >> 3) & 31;
+                    uint tileYInTile = mapY & 7;
+                    // 扩展调色板的 slot 只跟 BG 编号与 BGxCNT bit13 有关
+                    uint extendedSlot = bg < 2 && (control & 0x2000) != 0 ? (uint)(bg + 2) : (uint)bg;
+
+                    // ---- 按图块跨度渲染：同一个图块的 8 个像素共享一次图块表读取 ----
+                    int screenX = -(scrollX & 7);
+                    while (screenX < 256)
                     {
-                        uint color = TextPixel(frame, y, engine, bg, control, x);
-                        if (color == Transparent)
+                        int count = Math.Min(8, 256 - Math.Max(screenX, 0));
+                        if (count <= 0)
                         {
-                            continue;
+                            break;
                         }
 
-                        destination[planeBase + x] = color | (priority << 24);
+                        uint mapX = (uint)(screenX + scrollX) & 0x1FF;
+                        uint blockX = (size & 1) != 0 ? (mapX >> 8) & 1 : 0;
+                        uint block = size == 3 ? (blockY * 2) + blockX : blockX + blockY;
+                        uint entry = Vram16Exact(frame, y, area,
+                                                 screenBase + (block * 0x800) + ((tileRow * 32) + ((mapX >> 3) & 31)) * 2);
+
+                        uint tile = entry & 0x3FF;
+                        bool flipX = (entry & 0x400) != 0;
+                        bool flipY = (entry & 0x800) != 0;
+                        uint tileY = flipY ? 7 - tileYInTile : tileYInTile;
+                        uint paletteBank = entry >> 12;
+                        int i0 = Math.Max(0, -screenX);
+
+                        if (palette256)
+                        {
+                            uint addr = characterBase + (tile * 64) + (tileY * 8);
+                            uint low = VramWordUncached(frame, y, area, addr);
+                            uint high = VramWordUncached(frame, y, area, addr + 4);
+                            for (int i = i0; i < count; i++)
+                            {
+                                uint fx = flipX ? (uint)(7 - i) : (uint)i;
+                                uint index = fx < 4
+                                    ? (low >> (int)(fx * 8)) & 0xFF
+                                    : (high >> (int)((fx - 4) * 8)) & 0xFF;
+                                if (index == 0)
+                                {
+                                    continue;
+                                }
+
+                                uint color = extendedPalette
+                                    ? Vram16Exact(frame, y, AreaEngineABGExtendedPalette + (uint)engine,
+                                                  (extendedSlot * 0x1000 + (paletteBank * 256) + index) * 2) & 0x7FFF
+                                    : s_palette[index];
+                                destination[planeBase + screenX + i] = color | (priority << 24);
+                            }
+                        }
+                        else
+                        {
+                            uint word = VramWordUncached(frame, y, area, characterBase + (tile * 32) + (tileY * 4));
+                            for (int i = i0; i < count; i++)
+                            {
+                                uint fx = flipX ? (uint)(7 - i) : (uint)i;
+                                uint packed = (word >> (int)((fx >> 1) * 8)) & 0xFF;
+                                uint index = (fx & 1) == 0 ? packed & 0xF : packed >> 4;
+                                if (index == 0)
+                                {
+                                    continue;
+                                }
+
+                                destination[planeBase + screenX + i] =
+                                    s_palette[((paletteBank * 16) + index) & 0xFF] | (priority << 24);
+                            }
+                        }
+
+                        screenX += count;
                     }
                 }
             }
