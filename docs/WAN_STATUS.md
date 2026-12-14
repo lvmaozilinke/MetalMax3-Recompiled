@@ -563,3 +563,55 @@ mac6[..6].CopyTo(MainMemory.Data.AsSpan(0x27AF30, 6));     // 0x0227AF30 (= 单�
 三处齐全，且顺序正确（构造时会把 +0xBC 推给 0x02FFFCF4，两边同时写才不会不一致）。
 
 **结论：MAC 身分同步这块，安卓侧不需要再改**，等真实命令流到就能直接用。
+
+## 16. WM 命令 opcode 表（第 61 轮，从 `wm_bridge_on_cmd` 的 switch 提取）
+
+`wm_bridge_on_cmd` 分两段：
+1. `if (api != 0x0F) { … switch(api) { … } }` —— **api 0x0F 走单独路径**（在 switch 之前）；
+2. `switch (api)` 覆盖 **15 个 opcode**：`1..10(0x0A), 0xB, 0xC, 0xD, 0xE, 0x10`，其余被 `default` 接住。
+
+### 16.1 每个 opcode 调用了哪些处理函数
+
+| opcode | 行数 | 调用的桥接函数 | 推测语义（**由调用推断，待真实轨迹确认**） |
+| --- | --- | --- | --- |
+| `0x01` | 29 | delay, update_status | 初始化 |
+| `0x02` | 35 | delay, **drop_all_guests**, update_status | 结束/关闭 |
+| `0x03` | 46 | delay, update_status | 开始扫描 |
+| `0x04` | 29 | delay, update_status | 停止扫描 |
+| `0x05` | 29 | delay, update_status | 开始连接 |
+| `0x06` | 29 | delay, update_status | 停止连接 |
+| `0x07` | 59 | delay, log | 设置游戏信息 |
+| `0x08` | 42 | delay, update_status | 开始做父机（PARENT） |
+| `0x09` | 31 | delay, **drop_all_guests**, update_status | 停止做父机 |
+| `0x0A` | 103 | delay, **fill_bss**, update_status | 设置信标/BSS 信息 |
+| `0x0B` | 29 | delay, update_status | 设置父机参数 |
+| `0x0C` | 99 | delay, log, update_status | 开始 MP（多人） |
+| `0x0D` | 48 | delay, **drop_all_guests**, **rel_reset_peer**, update_status | 停止 MP |
+| `0x0E` | 63 | delay, **flush_rx**, update_status | 设置 MP 数据（收方向） |
+| `0x10` | 150 | delay, log, **rel_send** | 发送 MP 数据 |
+
+`default`（其它 opcode）：读参数 → `wm_update_status` → 延迟入队回应（通用路径）。
+
+### 16.2 为什么这张表有用
+
+这是**第一次**在没有真实轨迹的情况下，把"api 号 → 行为"对上了号——
+依据是 `wm_bridge_on_cmd` 每个 case 内部实际调用的 `wm_*` 处理函数（这些函数名没被剥掉）。
+
+配合 §26 的帧格式，现在可以写出一个**骨架状态机**：
+`0x01` 初始化 → `0x03` 扫描 → `0x05/0x08` 连接或做父机 → `0x0C` 起 MP → `0x0E/0x10` 收发 → `0x0D` 停 MP。
+
+### 16.3 仍缺的（必须真实轨迹）
+
+- 每个 opcode 的**参数布局**（p0..p3 里哪个是 WMStatus*、哪个是长度/端口）；
+- `wm_rel_send` / `wm_flush_rx` 的**线上帧头**（seq/port/para 的具体排布）；
+- `0x0F` 那条特殊路径到底做什么；
+- `state` 的六个值与前 6 个 opcode 的对应关系。
+
+### 16.4 提取方法（可复现）
+
+```powershell
+# 反编译 → 存成文本，再按 switch/case 抽每个分支调用的 wm_* 函数
+$env:JAVA_HOME='C:\Program Files\Microsoft\jdk-21.0.12.101-hotspot'
+rea function src\host\native\dswan.dll wm_bridge_on_cmd --provider ghidra --json `
+    --filter-output 'normalized_result.identity,normalized_result.pseudocode' > work\wm_on_cmd.json
+```
