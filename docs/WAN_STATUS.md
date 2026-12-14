@@ -1,7 +1,23 @@
 # 安卓移植 / 联机：现状与结论（一页版）
 
-> 最后更新：2026-12-14（第 34 轮）。
-> 详细过程见 `docs/ANDROID_PORT_PLAN.md` 与 `docs/WAN_CROSS_PLATFORM_PLAN.md`。
+> 最后更新：2026-12-14（第 68 轮）。详细过程见 `docs/ANDROID_PORT_PLAN.md` 与
+> `docs/WAN_CROSS_PLATFORM_PLAN.md`。
+>
+> **本文排列原则：结论在前、过程在后。** §1–§7 是"现在是什么样"，§8–§22 是"怎么验证出来的"，
+> §23 是"现在唯一卡在哪"。
+
+## 0. 阅读指引
+
+| 你想知道…… | 直接看 |
+| --- | --- |
+| 30 秒了解现状 | §1 三句话总结 |
+| 现在能玩什么、怎么玩 | §2 能用的功能 |
+| 为什么 120fps 做不到 | §3（三重实测） |
+| 游戏内 PVP 为什么还没成 | §4 + [`WM_BRIDGE_GUIDE.md`](WM_BRIDGE_GUIDE.md) |
+| 命令怎么敲、工具有哪些 | §5 常用命令、§6 工具 |
+| **现在卡在哪、需要什么** | **§23 待办与阻塞** |
+| 历史上验证过什么 | §8 回归记录、§22 质量基线 |
+| WM 桥接的完整规格 | [`WM_BRIDGE_GUIDE.md`](WM_BRIDGE_GUIDE.md) |
 
 ## 1. 三句话总结
 
@@ -882,3 +898,48 @@ game=15.0 present=30.0 gpu=89.2ms submit=6.8ms 256x384@x1(cap1,scale3D=1)
 
 **六项自检 + 弱网压测 + 真实网络收发 + 渲染基线，全部符合预期**——这一路（52–65 轮）新增的
 WM/MP 数据面组件没有破坏任何既有功能。
+
+## 23. 待办与阻塞（唯一卡点）
+
+### 23.1 现在唯一阻塞
+
+**游戏内 PVP 卡在"需要一次真实的 WM 命令轨迹"。** 数据面全部就绪（帧格式、opcode、`WMStatus`、
+单例布局、MAC 同步、MP 帧、MP↔word 桥接，六条自检全过），但语义面无法再靠推理推进——
+必须看到游戏实际发出的命令顺序与参数。
+
+**解锁动作（二选一，各一条命令）：**
+
+```powershell
+# A. 安卓端（推荐，最接近目标环境）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\wm-probe.ps1 -Seconds 90
+#    运行期间在平板上进「通信/联机」菜单、创建或搜索房间
+
+# B. 桌面端（信息量最大，带 api 号 + 四个参数 + MP 收发帧）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture-wan.ps1 -Seconds 240 -AsHost
+```
+
+两者都会输出 `WM api` 直方图；把输出或 `work\wm-*.log` 发回来即可继续。
+
+### 23.2 拿到轨迹后的实现顺序
+
+1. 填 api 语义表（把 §16 的"推测"变成"确认"）；
+2. 实现最小 WM 状态机（IDLE → SCAN → PARENT/CHILD → MP_*），用 `WmStatusView` 改主存；
+3. 把 `MpFrame` ↔ `wm_rel_send/on_rx` 的参数对上（含 port 0..7 与游戏 MP 端口的映射）；
+4. 接上已有传输层（`UdpWirelessLink`，重传/ACK 不必自己实现）；
+5. 双端互通验证（桌面 dswan ↔ 安卓 C# 桥接）。
+
+### 23.3 明确不做 / 不必再做
+
+| 项 | 原因 |
+| --- | --- |
+| 追求 120fps | 三重实测证明不可达（§3），不是调参问题 |
+| 自己实现 `wm_reliable` 的重传/ACK | 已有传输层在 25%~80% 丢包下 0 丢包 0 乱序（§8） |
+| 自建信令/中继服务器 | 源码就在 `C:\Games\MM3\重装机兵3重编译版联机服务器\ds-wan-server` |
+| 继续用全主存扫描找 WMStatus | 命中全是常量表巧合（§12），只认单例窗口 |
+
+### 23.4 如果想换个方向
+
+- **换一款确实有无线对战的 DS 游戏**：传输层与工具链与游戏无关，只需写新的 `IWirelessProtocol`；
+- **继续做对等功能**（观战、共享进度等）：链路已就绪；
+- **性能**：唯一还能动的是把 2D 引擎整体搬到 CPU（`CpuScanline.cs` 原型 12.4ms），
+  但需要数轮改造且中间版本画面会不完整。
