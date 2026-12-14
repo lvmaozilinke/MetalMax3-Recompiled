@@ -762,3 +762,51 @@ wantest: mp frame ok=True mp frame ok: MP port=3 kind=1 seq=4660 para=0xBEEF f3=
 wantest: wm opcodes ok=True wm opcodes ok: 16 known + 4 unknown, e.g. 0x0C -> StartMp?
 wantest: wm status ok=True wm status ok: state#5 mpSend=240 mpRecv=480 ready=0x0003 aid=4660 maxSend=256
 ```
+
+## 20. MP 桥接骨架（第 65 轮，真机自检通过）
+
+`runtime/NTRModern/Wireless/Mm3WirelessBridge.cs`：把 MP 帧搬到本项目可靠 word 流上的适配层。
+
+### 20.1 word 层格式
+
+MP 帧本身不带端口（端口是 dswan 发送钩子的独立参数），所以在 word 层补一个长度头：
+
+```
+word0 : 0x4D50_0000 | (port << 8) | (byteLen & 0xFF)   // 'MP' 魔数 + 端口 + 长度低 8 位
+word1 : byteLen >> 8                                    // 长度高 8 位
+word2..: 帧字节，每 word 装 2 字节（小端）
+```
+
+- `EncodeToWords(frame)` → `uint[]`；
+- `FeedWord(word)` → 自己收齐后交给 `MpFrame.TryParse`，成功则触发 `FrameReceived`；
+- 魔数不符的 word 返回 **false**（表示"不属于本层"），由调用方交给别的处理——
+  这样它可以和已有的 WM 命令流共处一条通道而不互相干扰。
+
+### 20.2 自检
+
+两帧**背靠背**编码成 word 再逐 word 喂回（一帧数据 + 一帧确认，端口 3 和 5）：
+
+```
+wantest: mp bridge ok=True mp bridge ok: 2 frames
+  (MP port=3 kind=1 seq=7 para=0xBEEF f3=0x1234 len=5;
+   MP port=5 kind=2 seq=8 para=0x0000 f3=0x0000 len=0)
+```
+
+覆盖了：端口透传、数据帧与确认帧、长度 0 的空帧、跨帧边界（两帧连续、不能串帧）。
+
+### 20.3 现在六条自检一起跑
+
+```
+wantest: ok=True link ok: 200+200 words, rtt=48ms
+wantest: wm frame ok=True wm frame ok: 3 frames
+wantest: mp bridge ok=True mp bridge ok: 2 frames (…)
+wantest: mp frame ok=True mp frame ok: MP port=3 kind=1 seq=4660 para=0xBEEF f3=0x0007 len=5 round-trip byte-by-byte
+wantest: wm opcodes ok=True wm opcodes ok: 16 known + 4 unknown, e.g. 0x0C -> StartMp?
+wantest: wm status ok=True wm status ok: state#5 mpSend=240 mpRecv=480 ready=0x0003 aid=4660 maxSend=256
+```
+
+### 20.4 还差什么
+
+桥接骨架已经能"帧 → word → 帧"闭环，但**还没有接到游戏**：
+真正的接法是等真实轨迹确认 `port`（0..7）与游戏 MP 端口号（如 Port 13 DataSharing）的映射，
+再把 `MpFrame` ↔ `wm_rel_send/on_rx` 的参数对上。这一步必须靠真实命令流。
