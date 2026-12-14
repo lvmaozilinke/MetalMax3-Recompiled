@@ -709,6 +709,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: skip unchanged 3D -> {NDSRenderer.FrameRenderer.SkipUnchanged3D}");
             }
 
+            // `--ez skipjitter true`:整帧哈希跳过每帧抖动但不影响画面的两个槽位（实验）。
+            if (intent?.HasExtra("skipjitter") == true)
+            {
+                NDSRenderer.FrameRenderer.SkipJitterWords = intent.GetBooleanExtra("skipjitter", false);
+                AndroidLog.Info($"diag: skip jitter words -> {NDSRenderer.FrameRenderer.SkipJitterWords}");
+            }
             // `--ez framediff true`:抓两帧快照逐字 diff，打印"每帧都在变"的字（诊断去重命中率低的原因）。
             if (intent?.GetBooleanExtra("framediff", false) == true)
             {

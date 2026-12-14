@@ -1575,12 +1575,27 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private bool _frameUnchanged;
 
     /// <summary>对整帧缓冲做一次 FNV-1a（660KB 约 0.3ms），判断 3D 的输入有没有变。</summary>
+    /// <summary>实验:整帧哈希跳过每帧抖动但不影响画面的两个寄存器槽位(见 §14.15)。默认关。</summary>
+    public static bool SkipJitterWords;
+
     private void Update3DChangeState(int size)
     {
         ulong hash = 14695981039346656037UL;
         var words = MemoryMarshal.Cast<byte, uint>(_frame.AsSpan(0, size));
+        int lineWords = Video.VisibleLines * VideoFrame.WordsPerLine;
         for (int i = 0; i < words.Length; i++)
         {
+            // 实验(SkipJitterWords):`--ez framediff true` 实测每行只有字下标 21、60 在抖动
+            // (值形如 0xF↔0x0 / 0x400F↔0x0)，把它们排除后整帧哈希才可能真正命中。
+            if (SkipJitterWords && i < lineWords)
+            {
+                int offset = i % VideoFrame.WordsPerLine;
+                if (offset == 21 || offset == 60)
+                {
+                    continue;
+                }
+            }
+
             hash = (hash ^ words[i]) * 1099511628211UL;
         }
 
