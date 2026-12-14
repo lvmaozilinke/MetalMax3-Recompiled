@@ -137,3 +137,29 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\doc-links.ps1
 当前状态：35 条链接 + 16 条跨文档引用，**0 问题**。
 
 > 用途：文档改多了容易互相引用错，而**错引比没有文档更误导人**。改完文档跑一次即可。
+
+## healthcheck.ps1 —— 一键体检
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\healthcheck.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\healthcheck.ps1 -Build        # 连编译一起查
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\healthcheck.ps1 -SkipDevice   # 没有设备时
+```
+
+四步，最后给汇总表，退出码 **0 = 全过 / 1 = 有失败**：
+
+| 步骤 | 内容 | 可跳过 |
+| --- | --- | --- |
+| 1 | 编译（桌面 / 安卓 / wanpeer） | 默认跳过，加 `-Build` |
+| 2 | 联机六条自检（走 `wan-selftest.ps1`） | `-SkipDevice` |
+| 3 | 文档一致性（走 `doc-links.ps1`） | — |
+| 4 | 弱网压测（本机回环，`--burst 600 --loss 15`） | 调 `-StressWords` / `-StressLoss` |
+
+实测：
+
+```
+[OK] wan-selftest   PASS=6 FAIL=0 exit=0
+[OK] doc-links      链接 35 条、跨文档引用 17 条，问题 0 条
+[OK] weaknet stress 600/600 送达，lost=0，outOfOrder=0，rtt p50=19.6ms
+全部通过（4 项）
+```
