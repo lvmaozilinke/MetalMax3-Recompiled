@@ -810,3 +810,28 @@ wantest: wm status ok=True wm status ok: state#5 mpSend=240 mpRecv=480 ready=0x0
 桥接骨架已经能"帧 → word → 帧"闭环，但**还没有接到游戏**：
 真正的接法是等真实轨迹确认 `port`（0..7）与游戏 MP 端口号（如 Port 13 DataSharing）的映射，
 再把 `MpFrame` ↔ `wm_rel_send/on_rx` 的参数对上。这一步必须靠真实命令流。
+
+## 21. 一键自检回归（第 66 轮）
+
+`tools/wan-selftest.ps1`：一条命令触发六条自检、汇总 `[PASS]/[FAIL]`、按结果返回退出码
+（**0 = 全过，1 = 有失败，2 = 环境问题**）。
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\wan-selftest.ps1
+```
+
+实测（本机）：
+
+```
+[PASS] wantest: ok=True link ok: 200+200 words, rtt=0ms
+[PASS] wantest: wm frame ok=True wm frame ok: 3 frames
+[PASS] wantest: mp bridge ok=True mp bridge ok: 2 frames (…)
+[PASS] wantest: mp frame ok=True mp frame ok: MP port=3 kind=1 seq=4660 para=0xBEEF f3=0x0007 len=5 …
+[PASS] wantest: wm opcodes ok=True wm opcodes ok: 16 known + 4 unknown, e.g. 0x0C -> StartMp?
+[PASS] wantest: wm status ok=True wm status ok: state#5 mpSend=240 mpRecv=480 ready=0x0003 aid=4660 maxSend=256
+
+全部通过（6 项）   退出码 0
+```
+
+失败路径也验证过：设备序列号不存在、或包名不存在时返回 **2**（区别于"有失败"的 1）。
+以后每次改动后跑这一条就能确认没退化。

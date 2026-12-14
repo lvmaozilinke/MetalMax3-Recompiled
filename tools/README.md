@@ -97,3 +97,27 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\wm-probe.ps1 -Seconds 
 
 结束会打印 `trace:` 路径；若全部 `[缺]` 且显示"WM 命令: 无"，说明游戏还没进无线流程，重跑即可。
 （判定 WMStatus 只认**单例窗口**命中，不看全主存命中——后者大多是常量表巧合。）
+
+## wan-selftest.ps1 —— 联机自检一键回归
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\wan-selftest.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\wan-selftest.ps1 -Restart   # 先重启 app 再测
+```
+
+触发安卓端的 `--ez wantest`（六条自检），收集结果并给出 `[PASS]/[FAIL]` 汇总。
+
+退出码：**全部通过 = 0 / 有失败 = 1 / 环境问题（无设备、app 未运行）= 2**。
+
+覆盖的六项：
+
+| 子项 | 内容 |
+| --- | --- |
+| `link` | 传输层回环（200+200 word，RTT） |
+| `wm frame` | WM 命令帧编解码（3 帧） |
+| `mp frame` | MP 帧编解码 + 逐字节分片往返 |
+| `mp bridge` | MP 帧 ↔ word 流（两帧背靠背，端口透传） |
+| `wm opcodes` | 16 个 opcode 分类 + 表外兜底 |
+| `wm status` | `WMStatus` 8 个偏移读写 + 不重叠 |
+
+实测（本机）：六项全 `[PASS]`，退出码 0；把设备序列号/包名改错时正确返回 2。
