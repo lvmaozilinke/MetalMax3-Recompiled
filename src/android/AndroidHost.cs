@@ -1436,6 +1436,9 @@ internal static unsafe class AndroidHost
         var (wmOk, wmMessage) = NTRModern.Wireless.Mm3WirelessProtocol.SelfTest();
         AndroidLog.Info($"wantest: wm frame ok={wmOk} {wmMessage}");
 
+        var (stressOk, stressMessage) = NTRModern.Wireless.MpBridgeStress.Run();
+        AndroidLog.Info($"wantest: mp stress ok={stressOk} {stressMessage}");
+
         var (bridgeOk, bridgeMessage) = NTRModern.Wireless.Mm3WirelessBridge.SelfTest();
         AndroidLog.Info($"wantest: mp bridge ok={bridgeOk} {bridgeMessage}");
 
