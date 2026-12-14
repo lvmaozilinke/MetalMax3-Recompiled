@@ -722,3 +722,43 @@ else if (len > 2 && buf[0] == 0x02) {         // kind 2 = 确认帧
 - 确认帧的完整语义（是否累积确认、窗口大小）——我打算**不实现**，直接复用自有可靠层；
 - `port`(0..7) 与游戏里 MP 端口号（如 Port 13 DataSharing）的映射关系；
 - `wm_delay_enqueue` 的时序要求（回调必须在命令返回后才投递）。
+
+## 19. MP 帧进代码（第 64 轮，真机自检通过）
+
+`runtime/NTRModern/Wireless/MpFrame.cs`：
+
+- `MpFrame`：`Port(0..7)` + `Kind` + `Seq` + `Para` + `Field3` + `Payload`；
+  `ToBytes()` 按 §18 编码（大端头部 9 字节）；`TryParse()` 解析并返回消耗字节数；
+- `MpStreamDecoder`：**逐字节喂**，帧自带长度（+7 处 u16），所以不需要额外分帧；
+  头部不合法时丢首字节重新同步，避免整条通道卡死；
+- 约束与 dswan 一致：`port < 8`、`payload ≤ 512`。
+
+自检（真机）：
+
+```
+wantest: mp frame ok=True mp frame ok: MP port=3 kind=1 seq=4660 para=0xBEEF f3=0x0007 len=5 round-trip byte-by-byte
+```
+
+自检覆盖三件事：
+1. 头部字节序确实是**大端**（`seq=0x1234` 写成 `12 34`，`len=5` 写成 `00 05`）；
+2. **逐字节喂**也能完整还原（最坏分片情况）；
+3. 只给"差一字节"的半帧时**不能提前吐帧**。
+
+### 19.1 踩到自己的坑
+
+第一次跑自检是 `mp frame FAIL: be=True rt=True noPremature=True`——三个检查都过，却判定失败。
+原因是最后还有一条 `decoded.Port == 3`，而 `MpStreamDecoder.Port` 默认是 0（端口是解码器属性，
+帧里不携带）。**是自检用法错了，不是解码器错了**：给解码器设 `Port = 3` 后通过。
+
+顺带说明 `port` 的语义：它不在线上帧里，是 dswan 发送钩子的独立参数（`send_hook(ctx, port, ...)`），
+所以 C# 侧必须由通道配置携带。
+
+### 19.2 现在五条自检一起跑
+
+```
+wantest: ok=True link ok: 200+200 words, rtt=48ms
+wantest: wm frame ok=True wm frame ok: 3 frames
+wantest: mp frame ok=True mp frame ok: MP port=3 kind=1 seq=4660 para=0xBEEF f3=0x0007 len=5 round-trip byte-by-byte
+wantest: wm opcodes ok=True wm opcodes ok: 16 known + 4 unknown, e.g. 0x0C -> StartMp?
+wantest: wm status ok=True wm status ok: state#5 mpSend=240 mpRecv=480 ready=0x0003 aid=4660 maxSend=256
+```
