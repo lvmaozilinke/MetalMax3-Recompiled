@@ -1,0 +1,111 @@
+# 性能优化计划（参考 ndsrecomp / DQ9Recompiled 的调度设计）
+
+> 最后更新：2026-12-14（第 72 轮之后）。
+> 参考对象：`mstan/ndsrecomp`（DQ9Recompiled 的上游框架）的 `runner/src/scheduler.h/.cpp`。
+> 结论先行：**差距主要在"CPU 调度模型"，不在单条指令的微优化。**
+
+## 1. 两套架构的对照（都有源码/实测依据）
+
+| 维度 | 参考实现（ndsrecomp） | 本项目（NTRModern C#） |
+| --- | --- | --- |
+| CPU 交错方式 | **单线程协作式**：两个 CPU 在同一宿主线程上按切片轮转，`g_cpu` 在切片边界切换 | **双线程**：ARM9 / ARM7 各一个 OS 线程 |
+| 切片粒度 | **64 周期**（`scheduler_profile` 注释："64-cycle interleave"） | `MaxLead = CyclesPerLine × SyncLeadLines`（当前 4 行 ≈ 1 千周期） |
+| 切换代价 | 一次函数返回 + 状态交换（栈在边界处为空） | **信号量 release + wait**，真线程切换（`ResumeThreadAndWait`），并 `Interlocked` 计数 |
+| 空闲处理 | **halt / DMA-stalled 快进**：`halted[]`、`halt_wake_pending[]`、`dma_stalled[]`、`arm7_wakes`，空闲 CPU 直接跳到下次唤醒 | `Halt()` 把周期推到下一事件后**仍然交接线程** |
+| 每帧驱动 | `scheduler_run(arm9_cycle_budget)`：一次调用跑满一帧周期预算，ARM7 按 ~1:2 时钟比插在其中 | 由 `SystemClock.Synchronize` 在**每个基本块**里判断是否越过 `Limit`，越过就交接 |
+| guest 线程 | 协作式，无 OS 线程 | **每个 guest 线程一个 OS 线程** + 交接 |
+| 极限手段 | `offline_arm7*.cpp`：把 ARM7 的 VBlank/LED/卡带/音频服务**用宿主原生代码替换**，不再模拟 guest 代码 | 无 |
+| 剖析 | 内建 `switch_ns` / `switches` / `crs_words` 等分桶，连切换开销都单独计量 | 有 `handoffs` 计数，无耗时归因 |
+
+参考实现自己的注释也点明了切换开销值得单独测量——而我们这边恰恰是**最贵的那种切换**。
+
+## 2. 本项目的实测现状（可复现）
+
+```
+--ei emubench 6   →  33.8M / 35.9M cycles/s（凉爽状态）
+                     0.50~0.54× DS 实时速度
+```
+
+- 120fps 目标（预算 1×，每帧 1.12M 周期）需要 **134M cycles/s**，即核心**再快约 4 倍**；
+- 已证伪：每指令的指令缓存模拟不是瓶颈（跳过它无差别）；
+- 已证伪：绑大核反而更慢（13 个线程挤 4 核）；
+- perf 行里 `handoffs` 单次会话 200 万+，代码注释也承认"每模拟秒约 1.6 万次交接……**这占据 Android 上的帧时间大头**"。
+
+**测量注意**：设备长时间跑会降频，同一配置吞吐可从 33.8M 掉到 12–20M cycles/s。
+所有 A/B **必须在凉爽状态、交替采样、用 `emubench` 而不是 fps** 来做。
+
+## 3. 四阶段改造计划
+
+### P1（首选）：把"双 OS 线程"改成"单线程协作式交错"
+
+现状（`runtime/NTRModern/SystemClock.cs`）：
+
+```csharp
+ResumeThreadAndWait(processor, thread) {
+    Interlocked.Increment(ref Video.SyncHandOffs);
+    Current[(int)processor] = thread;
+    thread.Running.Release();      // 唤醒对端
+    current.Running.Wait();        // 自己睡下 ← 真线程切换
+}
+```
+
+目标形态（照搬参考实现的思路）：
+
+```
+while (未到帧预算) {
+    if (ARM9 未 halt) 跑 ARM9 直到 切片结束 或 到达事件 或 越过预算;
+    if (ARM7 未 halt) 跑 ARM7 直到 切片结束 或 到达事件 或 越过预算;
+}
+```
+
+关键改造点：
+1. `SystemClock.Synchronize` 越界时，从"`HandOff` 到另一个线程"改成"**返回到调度循环**"
+   （需要把 recompiled 代码的 yield 语义从"线程挂起"改为"返回一个续行点"）。
+2. `HostThread` 与 `ThreadTerminated` 异常机制要保留语义但不再对应 OS 线程
+   （guest 线程改为主机侧协程/队列）。
+3. `Video.SyncLeadLines` 从"扫描行"改成"周期切片"（直接对齐参考实现的 64 周期，可按需放大）。
+
+风险：这是动调度核心，影响面最大（所有 guest 线程、Halt、CatchUp、事件）。
+缓解：保留双线程路径，用 `MM3_CPU_SCHED=threads|inline|auto` 切换，先做 A/B 再切换默认。
+
+预期收益：去掉每模拟秒上万次信号量交接；参考实现能在手机上跑到满速，说明这条路是通的。
+
+### P2：空闲/停滞快进（halt / DMA skip）
+
+参考实现有 `halted[]`、`halt_wake_pending[]`、`dma_stalled[]`、`arm7_wakes`。
+我们 `Halt()` 目前把周期推到下一事件后**仍然做一次线程交接**——即使在单线程模型里这也是纯浪费。
+
+做法：单线程模型下，halted 的 CPU 直接把"下次可运行时刻"记下来，调度循环跳过它，
+直到事件时间到达或唤醒条件满足。同时识别 **ARM7 的已知空转循环**（固件在 `IPCFIFOCNT`/`VCOUNT` 上的忙等），
+把它直接推进到下一个事件。
+
+预期：ARM7 目前有 8 个 host 线程，大半在空转；这一项收益可能很大。
+
+### P3：ARM7 服务宿主原生化（长期）
+
+参考实现的 `offline_arm7*.cpp`（VBlank 计数、LED、卡带 IPC、DirectPCM）说明：
+成熟做法是**逐个子系统用宿主代码替换 guest 实现**，而不是追求把 guest 代码跑快。
+
+对 MM3 的可行顺序：VBlank 计数 → 定时器 → 音频命令 → 卡带 IPC → 串口/SPI。
+这一步也是"跨平台联机"要用的同一套基础设施（我们已经做了 WM 命令解码）。
+
+### P4：渲染（等 P1–P3 之后再做）
+
+当前 1x 的 DrawFrame 79–90ms，其中 55% 是逐像素 VRAM 取址。
+但**在模拟核心只有 0.5× 实时速度时，把渲染做到 0ms 也只有 20–30fps**，所以渲染排最后。
+届时的重点是把"每像素一次地址计算"改成**每行一次**（参考实现在 2D 引擎里按行推进、按 POWCNT1 路由）。
+
+## 4. 验证方式
+
+1. 主指标：`--ei emubench N` 的 **cycles/s**（与场景、帧 pacing 无关）；
+2. 次指标：固定场景下的 `gameFps` / `presentFps`（`--ei skip` 分阶段关断定位）；
+3. 正确性：`--ez wantest` 七项自检 + 进游戏跑 10 分钟不出错 + 存档可读；
+4. 每个阶段都要保留**运行时开关**，便于回退与对照。
+
+## 5. 现在就能做的第一步
+
+先把 P2 的"**halt 时不交接**"与 P1 的"**切片粒度改成周期制**"落地（两者可以独立于线程模型先做一半），
+用 `emubench` 在设备凉爽时验证；再决定是否整体改成单线程。
+
+> 设备状态提醒：本轮末尾测得吞吐从 33.8M 掉到 12–20M cycles/s，说明机器已经热降频，
+> 任何对比都要等它凉下来（或重启）再做，否则结论会被噪声带偏。
