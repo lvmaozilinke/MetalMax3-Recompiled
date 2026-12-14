@@ -177,3 +177,59 @@ frameMs=33.6~41.9ms  gpuWaitMs=69.3~73.1ms  presentMs=77.5~79.6ms  submitMs=5.6~
    （`CpuScanline.cs` 原型 12.4ms 就是现成的证据：同样的工作量在 CPU 上反而快）。
 
 `MM3_INL_SCREEN` 保留在源码里（默认 off）并记为负结果，避免以后重复尝试。
+
+## 5. 交接：下一轮从这里开始（方向 ①：tile-row 批处理）
+
+### 5.1 为什么是这个
+
+§4.3 + §4.4 已证明：70ms 与**画面内容无关**、与**函数调用次数无关**（展平 `BankStart`、内联 `ScreenColor` 都无效），
+是"每线程固定指令流"的开销。而线程数 = 输出像素数 = 98,304，所以**唯一的按比例办法就是让一个线程干多个像素**。
+
+### 5.2 具体改法
+
+现状（`Frame.slang:981-1016`）：
+
+```c
+[shader("compute")] [numthreads(8, 8, 1)]
+void DrawFrame(uint3 id : SV_DispatchThreadID)
+{
+    int x = int(id.x / parameters.scale) - int(parameters.margin);
+    ...
+    output[id.xy] = ...;
+}
+```
+
+目标：`id.x` 表示"8 像素一组的起点"，循环 8 次写 8 个像素。
+
+```c
+[shader("compute")] [numthreads(8, 8, 1)]
+void DrawFrame(uint3 id : SV_DispatchThreadID)
+{
+    int x0 = int(id.x * 8u * ?) ...   // 注意 scale 与 margin 的换算
+    for (uint i = 0; i < 8; i++) { ... 原逻辑，x = x0 + i ... }
+}
+```
+
+配套要改 CPU 侧派发（`FrameRenderer.cs:1627-1631`）：
+
+```csharp
+CmdDispatch(cb, (_outputWidth  + ThreadGroupSize*8 - 1) / (ThreadGroupSize*8),
+                (_outputHeight + ThreadGroupSize   - 1) / ThreadGroupSize, 1);
+```
+
+注意点：
+- `parameters.scale` 会把输出像素映射到 DS 坐标，**分组必须是"输出像素"上的 8 个连续列**，
+  换算到 DS 坐标后可能落在同一图块内，也可能跨图块——跨图块时缓存要按 8 个分别算，别假设同一图块；
+- 边距（`parameters.margin`）与 `IsPastScreen` 分支要在循环内逐像素判断，不能整体跳过；
+- 写完先看 `--ei skip 14` 的 `gpuWaitMs`（目标 ≤35ms），**再请人看一眼画面**。
+
+### 5.3 备选：换执行路径（方向 ②）
+
+如果 ① 的收益不足，考虑把 2D 合成搬到 CPU：`runtime/NTRModern/CpuScanline.cs` 原型只看文本层时是 **12.4ms**
+（比 GPU 现在的 70ms 快 5 倍），可按"文本层 → 图块层 → 精灵层"逐层替换，每层都能独立回退。
+
+### 5.4 一条环境提醒
+
+`rom\` 里的 ROM（SHA1=`1A43B9DA…`）与编译产物（期望 `BAC7455B…`）**不一致**；
+每次完整重建后都要把 `C:\Games\MM3\MM3-StaticRecomp\dist\data\mm3.nds` 拷回 `dist\data\mm3.nds`，
+再用 `-SkipRecompile -EmbedRom` 重打 APK，否则游戏起不来（见 §1.2 第 4 条）。
