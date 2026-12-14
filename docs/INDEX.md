@@ -101,7 +101,8 @@
 | [`docs/WAN_STATUS.md`](WAN_STATUS.md) | **一页版现状**：能力、限制、命令、工具、回归记录。想快速了解"现在能干什么"看这份。 |
 | [`docs/ANDROID_PORT_PLAN.md`](ANDROID_PORT_PLAN.md) | 安卓移植全过程：渲染管线、性能归因（§16.4.x）、4x/1024×768、CPU 2D 合成原型。 |
 | [`docs/WAN_CROSS_PLATFORM_PLAN.md`](WAN_CROSS_PLATFORM_PLAN.md) | 联机全过程：`dswan` 不可用判定、纯 C# 传输层、房间码发现、协议适配层、抓包方案、真实数据。 |
-| [`tools/README.md`](../tools/README.md) | `wanpeer` / `fifotap` / `callgraph` / `soak-wan.ps1` 的用法。 |
+| [`tools/README.md`](../tools/README.md) | `wanpeer` / `fifotap` / `callgraph` / `soak-wan.ps1` / `capture-wan.ps1` 的用法。 |
+| [`WM_BRIDGE_GUIDE.md`](WM_BRIDGE_GUIDE.md) | **WM 无线桥接实现指南**：已确认事实 / 待确认项 / 解锁方式 / 实现顺序 / 代码地图。 |
 
 ### 2. 关键结论速查（带证据位置）
 
