@@ -549,6 +549,114 @@ public static class CpuScanline
     /// <summary>BG 平面里的"无 CPU 结果"哨兵:该层这一帧没有可用数据，着色器回落 VRAM 路径。</summary>
     public const uint BgPlaneInvalid = 0xFF000000u;
 
+    private const uint Transparent = 0xFFFF_FFFFu;
+    private const uint KindNone = 0;
+    private const uint KindText = 1;
+    private const uint KindAffine = 2;
+    private const uint KindExtended = 3;
+    private const uint KindLarge = 4;
+    private const uint Kind3D = 5;
+
+    /// <summary>
+    /// 逐字移植自 <c>Frame.slang</c> 的 <c>BackgroundKind()</c>。
+    /// 注意:BG0 = 3D 的条件是 <c>DISPCNT bit3</c> 或 <c>mode == 6</c>，**不是**"mode != 0"。
+    /// </summary>
+    private static uint BackgroundKind(uint dispcnt, int engine, int bg)
+    {
+        uint mode = dispcnt & 7;
+        if (bg == 0 && engine == EngineA && ((dispcnt & 0x08) != 0 || mode == 6))
+        {
+            return Kind3D;
+        }
+
+        return mode switch
+        {
+            0 => KindText,
+            1 => bg == 3 ? KindAffine : KindText,
+            2 => bg >= 2 ? KindAffine : KindText,
+            3 => bg == 3 ? KindExtended : KindText,
+            4 => bg == 3 ? KindExtended : bg == 2 ? KindAffine : KindText,
+            5 => bg >= 2 ? KindExtended : KindText,
+            6 => bg == 2 ? KindLarge : KindNone,
+            _ => KindNone,
+        };
+    }
+
+    private static uint CharacterBase(VideoFrame frame, int line, int engine, uint control)
+    {
+        uint dispcnt = Register32(frame, line, engine, DispCnt);
+        return ((control >> 2) & 0xF) * 0x4000 + (engine == EngineA ? ((dispcnt >> 24) & 7) * 0x10000 : 0);
+    }
+
+    private static uint ScreenBase(VideoFrame frame, int line, int engine, uint control)
+    {
+        uint dispcnt = Register32(frame, line, engine, DispCnt);
+        return ((control >> 8) & 0x1F) * 0x800 + (engine == EngineA ? ((dispcnt >> 27) & 7) * 0x10000 : 0);
+    }
+
+    private static uint Vram8Exact(VideoFrame frame, int line, uint area, uint address) =>
+        (VramWordUncached(frame, line, area, address) >> (int)((address & 3) * 8)) & 0xFF;
+
+    private static uint Vram16Exact(VideoFrame frame, int line, uint area, uint address) =>
+        (VramWordUncached(frame, line, area, address) >> (int)((address & 2) * 8)) & 0xFFFF;
+
+    /// <summary>逐字移植自 <c>Frame.slang</c> 的 <c>TileColor256()</c>。</summary>
+    private static uint TileColor256Exact(VideoFrame frame, int line, int engine, int bg, uint index, uint palette)
+    {
+        if (index == 0)
+        {
+            return Transparent;
+        }
+
+        if ((Register32(frame, line, engine, DispCnt) & (1u << 30)) == 0)
+        {
+            return PaletteColor(frame, line, engine, index);
+        }
+
+        uint control = Register(frame, line, engine, Bg0Cnt + (uint)(bg * 2));
+        uint slot = bg < 2 && (control & 0x2000) != 0 ? (uint)(bg + 2) : (uint)bg;
+        return Vram16Exact(frame, line, AreaEngineABGExtendedPalette + (uint)engine,
+                           (slot * 0x1000 + palette * 256 + index) * 2) & 0x7FFF;
+    }
+
+    /// <summary>
+    /// 逐字移植自 <c>Frame.slang</c> 的 <c>TextBackgroundPixel()</c>（只处理屏幕内 x，边距列由宿主 Supply() 负责）。
+    /// 之所以整段重写而不复用本文件里那套"按图块跨度"的合成：那套的 block 偏移算错了
+    /// （`blockX * 0x1000 + blockY * 0x800`），对 size==3 是 X/Y 互换、对 size 1/2 是多块布局错位，
+    /// 大尺寸地图 BG 会整片错位 —— 这就是混合方案画面"明显坏了"的根因。
+    /// </summary>
+    private static uint TextPixel(VideoFrame frame, int line, int engine, int bg, uint control, int px)
+    {
+        uint area = AreaEngineABG + (uint)engine;
+        uint characterBase = CharacterBase(frame, line, engine, control);
+        uint screenBase = ScreenBase(frame, line, engine, control);
+        uint size = control >> 14;
+        int scrollX = (int)(Register(frame, line, engine, Bg0Hofs + (uint)(bg * 4)) & 0x1FF);
+        int scrollY = (int)(Register(frame, line, engine, Bg0Vofs + (uint)(bg * 4)) & 0x1FF);
+
+        uint x = (uint)(px + scrollX) & 0x1FF;
+        uint y = (uint)(line + scrollY) & 0x1FF;
+        uint blockX = (size & 1) != 0 ? (x >> 8) & 1 : 0;
+        uint blockY = (size & 2) != 0 ? (y >> 8) & 1 : 0;
+        uint block = size == 3 ? (blockY * 2) + blockX : blockX + blockY;
+        uint entry = Vram16Exact(frame, line, area,
+                                 screenBase + (block * 0x800) + ((((y >> 3) & 31) * 32) + ((x >> 3) & 31)) * 2);
+
+        uint tile = entry & 0x3FF;
+        uint tileX = (entry & 0x400) != 0 ? 7 - (x & 7) : x & 7;
+        uint tileY = (entry & 0x800) != 0 ? 7 - (y & 7) : y & 7;
+
+        if ((control & 0x80) != 0)
+        {
+            uint index = Vram8Exact(frame, line, area, characterBase + (tile * 64) + (tileY * 8) + tileX);
+            return TileColor256Exact(frame, line, engine, bg, index, entry >> 12);
+        }
+
+        uint low = (Vram8Exact(frame, line, area, characterBase + (tile * 32) + (tileY * 4) + (tileX >> 1))
+                    >> (int)((tileX & 1) * 4)) & 0xF;
+        return low == 0 ? Transparent : PaletteColor(frame, line, engine, ((entry >> 12) * 16) + low);
+    }
+
     /// <summary>
     /// 把两个引擎的 4 个 BG 层合成成一张"每层颜色 + 优先级"平面，供 GPU 端作为低成本的 BG 源。
     /// <para>
@@ -578,35 +686,28 @@ public static class CpuScanline
                 destination.Slice(rowBase, BgPlaneWidth).Fill(BgPlaneInvalid);
 
                 uint dispcnt = Register32(frame, y, engine, DispCnt);
-                uint mode = dispcnt & 7;
-                PrepareLine(frame, y);
-                PrepareBackgrounds(frame, y, engine, dispcnt);
-                PreparePalette(frame, y, engine);
+                s_extendedPalette = (dispcnt & (1u << 30)) != 0;
 
                 for (int bg = 0; bg < 4; bg++)
                 {
-                    ref BgLine info = ref s_bgLine[bg];
-                    if (!info.Enabled)
+                    // BG 总开关 + 只要文字 BG（仿射/位图/扩展/大型 BG 由着色器自己处理，它更完整）。
+                    if ((dispcnt & (0x100u << bg)) == 0 || BackgroundKind(dispcnt, engine, bg) != KindText)
                     {
                         continue;
                     }
 
-                    // 模式 1~6:BG0 是 3D 层，CPU 侧没有对应内容。
-                    if (mode != 0 && bg == 0)
-                    {
-                        continue;
-                    }
-
-                    int layerBase = bg * 256;
-                    Array.Clear(s_layerPriority, layerBase, 256);
-                    PaintBackgroundLine(frame, y, engine, bg, ref info);
+                    uint control = Register(frame, y, engine, Bg0Cnt + (uint)(bg * 2));
+                    uint priority = (control & 3) + 1;
+                    int planeBase = rowBase + (bg * 256);
                     for (int x = 0; x < 256; x++)
                     {
-                        int slot = layerBase + x;
-                        byte priority = s_layerPriority[slot];
-                        destination[rowBase + bg * 256 + x] = priority == 0
-                            ? 0u
-                            : s_layerColor[slot] | ((uint)priority << 24);
+                        uint color = TextPixel(frame, y, engine, bg, control, x);
+                        if (color == Transparent)
+                        {
+                            continue;
+                        }
+
+                        destination[planeBase + x] = color | (priority << 24);
                     }
                 }
             }
