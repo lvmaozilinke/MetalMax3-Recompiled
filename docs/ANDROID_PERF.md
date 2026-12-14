@@ -1103,3 +1103,30 @@ gameFps=20.6 presentFps=25.1 gpuWaitMs=150.4                <- 在动
    **这是当前性价比最高的一步**，而且哈希范围收窄的风险可控（就是要保证把 3D 用到的输入全圈进去）。
 2. 之后再回到 BG：GPU 侧的内联/分块/occupancy 都试过了（§3 六条负结果），
    剩下的是"把 BG 的逐像素取址改成按图块批处理"的大改 —— 代价高、且有 §4.5 那次"变差一倍"的前车之鉴。
+### 14.13 为什么"收窄 3D 哈希"不能想当然地做（第 41 轮结论：先别动）
+
+§14.12 的第 1 条（把 `SkipUnchanged3D` 的哈希从整帧收窄到"3D 相关部分"）本来是性价比最高的一步，
+但先做了一次"3D 到底读哪些输入"的核对，发现**没有想象中那么好切**：
+
+`Rasterize.slang` 的纹理采样最终都走 VRAM：
+
+```slang
+uint TextureByte(uint address)  { return VRAM8(0, Texture, address); }
+uint TextureHalf(uint address)  { return VRAM16(0, Texture, address); }
+uint TexturePaletteColor(...)   { return VRAM16(0, TexturePalette, address); }
+```
+
+也就是说 3D 的输入除了「渲染头 + 多边形 + `DISP3DCNT` 等寄存器」之外，
+还包括**当前映射成 `Texture` / `TexturePalette` 的那几个 VRAM bank 的内容**，
+而这些 bank 的映射关系是**逐行**由 `VRAMCNT` 决定的（`BankStart()` 的 9 路表）。
+
+所以要正确地收窄，哈希必须覆盖：
+1. 渲染头（`RenderingOffset` 起 `RenderingHeaderWords` 个字）；
+2. 多边形区（`_polygonsOffset` 起 `_polygonBytes`）；
+3. **每一行**里被映射为 `Texture` / `TexturePalette` 的 bank 内容（按该行的 bank 目录去算地址）；
+4. `hdTextures` 缓冲（已有 `_hdTexturesDirty` 兜底）。
+
+第 3 条一旦做错，就是"3D 贴图变得不复位"这种极难复现的花屏，收益却只是省掉 50ms 的重画。
+**在本轮预算内没有条件把它做对并验证，所以先不做**，把结论留在这里：
+下一轮要动它，必须先把"逐行 Texture bank 地址集合"算出来并写进哈希，
+并且用 `--ez freeze true` + 旋转/缩放 3D 视角做逐帧截图比对来验证没有卡住。
