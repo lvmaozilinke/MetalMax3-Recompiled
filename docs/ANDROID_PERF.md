@@ -992,3 +992,23 @@ if ((parameters.debugFlags & 8u) == 0) return BackgroundPixelSlow(...);
 
 **如果下一轮还要继续这条线**，第一件事不是改代码，而是**用屏幕录像/截图确认"缺"到底是什么**：
 是下屏整块黑、还是只有 2D 层缺失、还是 UI 覆盖层没合成。三种情况指向完全不同的位置。
+
+### 14.8 截图取证的两个坑（第 37 轮踩到的，别再踩）
+
+想用"截图 + 像素统计"来客观判断"缺了什么"（不靠肉眼），结果卡在取图这一步：
+
+1. **`adb exec-out screencap -p > x.png` 在 PowerShell 里会把 PNG 写坏**：
+   `>` 是文本重定向（默认 UTF-16LE），得到的是 14~17MB 的垃圾文件，
+   `System.Drawing.Image.FromFile()` 直接报"内存不足"。
+   **正确做法**：
+   ```powershell
+   adb shell screencap -p /sdcard/x.png
+   adb pull /sdcard/x.png C:\Games\MM3\work\shots\x.png
+   ```
+2. **冻结场景也不保证两帧完全一致**：`--ez freeze true` 只把模拟线程停住，
+   应用自己的 UI 覆盖层/光标还在动，所以两次 `screencap` 的哈希必然不同
+   （实测同一状态下 `a.png` 与 `c.png` 哈希就不同）。要比对必须按"区域统计"比，
+   不能比整图哈希。
+
+下一轮用 pull 取图 + 分区（上屏/下屏/左右边距）平均亮度与直方图比对，
+就能客观回答"下屏到底是黑的、还是只有 2D 层缺失"。
