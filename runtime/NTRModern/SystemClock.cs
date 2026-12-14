@@ -429,8 +429,9 @@ internal static class SystemClock
             return value;
         }
 
-        // 默认取小值:忙等会把核从渲染线程手里抢走（实测 4000 次时 GPU 等待从 89ms 涨到 158ms）。
-        return 300;
+        // 默认 0（纯阻塞）:同轮 A/B 显示 0/300/1500 三档吞吐无可分辨差异（见 docs/ANDROID_PERF.md §8），
+        // 而忙等会从渲染线程手里抢核，因此默认不用忙等。
+        return 0;
     }
 
     public sealed class HostThread
