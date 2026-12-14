@@ -1044,10 +1044,10 @@ MM3_NOINL uint3 InsetsOver(uint3 color, float2 view, uint line, uint baseEngine,
     return color;
 }
 
-// 一个像素的合成(原 DrawFrame 的函数体原样搬进来, 只把 id.xy 换成参数 outPixel)。
-MM3_NOINL void DrawFramePixel(uint2 outPixel)
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void DrawFrame(uint3 id : SV_DispatchThreadID)
 {
-    uint3 id = uint3(outPixel, 0);
     int x = int(id.x / parameters.scale) - int(parameters.margin);
     uint y = id.y / parameters.scale;
     if (x >= 256 + int(parameters.margin) || y >= (parameters.sizing == SizingEven ? 2 * Lines : Lines))
@@ -1079,29 +1079,4 @@ MM3_NOINL void DrawFramePixel(uint2 outPixel)
 
     uint3 color = ScreenColor(line, engine, x, frame[HiddenLayersStart + engine], showsBothScreens && !isTop, position, pixel3D);
     output[id.xy] = float4(float3(InsetsOver(color, view, line, engine, x, pixel3D)) / 63.0, 1);
-    output[outPixel] = float4(float3(InsetsOver(color, view, line, engine, x, pixel3D)) / 63.0, 1);
-}
-
-[shader("compute")]
-[numthreads(8, 8, 1)]
-void DrawFrame(uint3 id : SV_DispatchThreadID)
-{
-    // 实验(debugFlags bit8 = 256): 一个线程负责一整块 8x8 像素。
-    // 目的: 把"每像素一次的 PrepareVram / 参数读取"摊到 64 个像素上, 量"每次线程启动的固定成本"占多少。
-    // 像素到输出的映射不变, 只是换谁来算; C# 侧 dispatch 相应改成 /64。
-    if ((parameters.debugFlags & 256u) != 0)
-    {
-        uint2 base = id.xy * 8u;
-        for (uint ty = 0; ty < 8; ty++)
-        {
-            for (uint tx = 0; tx < 8; tx++)
-            {
-                DrawFramePixel(base + uint2(tx, ty));
-            }
-        }
-
-        return;
-    }
-
-    DrawFramePixel(id.xy);
 }
