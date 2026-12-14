@@ -154,6 +154,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         new() { Binding = 1, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
         new() { Binding = 2, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
         new() { Binding = 3, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        new() { Binding = 4, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
     ];
 
     private readonly VulkanDevice _vulkan;
@@ -189,6 +190,23 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private DeviceMemory _stagingMemory;
     private byte* _staging;
     private int _frameCapacity;
+
+    // ---- 混合 2D 方案:CPU 预先合成好的 BG 平面（描述符绑定 4） ----
+    // 与 CpuScanline.BgPlaneWidth/BgPlaneHeight 一一对应：x = bg * 256 + 像素，y = engine * 192 + 行。
+    private const int BgPlaneWidth = 1024;
+    private const int BgPlaneHeight = 384;
+    private const int BgPlaneWords = BgPlaneWidth * BgPlaneHeight;
+    private const int BgPlaneBytes = BgPlaneWords * sizeof(uint);
+
+    private Image _bgPlaneImage;
+    private ImageView _bgPlaneImageView;
+    private DeviceMemory _bgPlaneImageMemory;
+    private Buffer _bgPlaneStagingBuffer;
+    private DeviceMemory _bgPlaneStagingMemory;
+    private uint* _bgPlaneStaging;
+    private bool _hasBgPlaneImage;
+    private bool _bgPlaneNeedsInit;
+    private bool _bgPlaneDirty;
 
     private Image _output;
     private DeviceMemory _outputMemory;
@@ -1591,6 +1609,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private void RunShader(DrawParameters parameters, bool isNewOutput)
     {
+        UploadBgPlanes();
         ApplyPendingHdTextures();
         var oldLayout = isNewOutput ? ImageLayout.Undefined : ImageLayout.TransferSrcOptimal;
         Barrier(_output, oldLayout, ImageLayout.General, AccessFlags.TransferReadBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
@@ -1975,6 +1994,142 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _staging = (byte*)staging;
         _frameCapacity = frameCapacity;
         BindStorageBuffer(0, _frameBuffer);
+        CreateBgPlaneImage();
+    }
+
+    /// <summary>
+    /// 建立 BG 平面的存储图像（1024x384 R32_UINT）+ host-visible 中转缓冲，绑定到描述符绑定 4。
+    /// 数据由 <see cref="SubmitCpuBgPlanes"/> 逐帧写入；着色器在 <c>BackgroundPixel()</c> 里读一次样本
+    /// 取代整条 VRAM 取址链（打包格式见 <c>CpuScanline.ComposeBgPlanes</c>）。
+    /// </summary>
+    private void CreateBgPlaneImage()
+    {
+        var info = new ImageCreateInfo
+        {
+            SType = StructureType.ImageCreateInfo,
+            ImageType = ImageType.Type2D,
+            Format = Format.R32Uint,
+            Extent = new Extent3D(BgPlaneWidth, BgPlaneHeight, 1),
+            MipLevels = 1,
+            ArrayLayers = 1,
+            Samples = SampleCountFlags.Count1Bit,
+            Tiling = ImageTiling.Optimal,
+            Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit,
+            SharingMode = SharingMode.Exclusive,
+            InitialLayout = ImageLayout.Undefined,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImage(_vulkan.Device, in info, null, out _bgPlaneImage), "vkCreateImage(bgPlanes)");
+
+        _vulkan.Api.GetImageMemoryRequirements(_vulkan.Device, _bgPlaneImage, out var requirements);
+        var allocation = new MemoryAllocateInfo
+        {
+            SType = StructureType.MemoryAllocateInfo,
+            AllocationSize = requirements.Size,
+            MemoryTypeIndex = _vulkan.FindMemoryType(requirements.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit),
+        };
+        VulkanDevice.Check(_vulkan.Api.AllocateMemory(_vulkan.Device, in allocation, null, out _bgPlaneImageMemory), "vkAllocateMemory(bgPlanes)");
+        VulkanDevice.Check(_vulkan.Api.BindImageMemory(_vulkan.Device, _bgPlaneImage, _bgPlaneImageMemory, 0), "vkBindImageMemory(bgPlanes)");
+
+        var viewInfo = new ImageViewCreateInfo
+        {
+            SType = StructureType.ImageViewCreateInfo,
+            Image = _bgPlaneImage,
+            ViewType = ImageViewType.Type2D,
+            Format = Format.R32Uint,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImageView(_vulkan.Device, in viewInfo, null, out _bgPlaneImageView), "vkCreateImageView(bgPlanes)");
+
+        _bgPlaneStagingBuffer = CreateBuffer(BgPlaneBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, out _bgPlaneStagingMemory);
+        void* mapped;
+        VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _bgPlaneStagingMemory, 0, BgPlaneBytes, 0, &mapped), "vkMapMemory(bgPlanes)");
+        _bgPlaneStaging = (uint*)mapped;
+
+        var imageInfo = new DescriptorImageInfo { ImageView = _bgPlaneImageView, ImageLayout = ImageLayout.General };
+        var write = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _descriptorSet,
+            DstBinding = 4,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageImage,
+            PImageInfo = &imageInfo,
+        };
+        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &write, 0, null);
+
+        _hasBgPlaneImage = true;
+        _bgPlaneNeedsInit = true;
+        _bgPlaneDirty = false;
+    }
+
+    private void DestroyBgPlaneImage()
+    {
+        if (!_hasBgPlaneImage)
+        {
+            return;
+        }
+
+        _vulkan.Api.UnmapMemory(_vulkan.Device, _bgPlaneStagingMemory);
+        _bgPlaneStaging = null;
+        _vulkan.Api.DestroyBuffer(_vulkan.Device, _bgPlaneStagingBuffer, null);
+        _vulkan.Api.FreeMemory(_vulkan.Device, _bgPlaneStagingMemory, null);
+        _vulkan.Api.DestroyImageView(_vulkan.Device, _bgPlaneImageView, null);
+        _vulkan.Api.DestroyImage(_vulkan.Device, _bgPlaneImage, null);
+        _vulkan.Api.FreeMemory(_vulkan.Device, _bgPlaneImageMemory, null);
+        _hasBgPlaneImage = false;
+        _bgPlaneNeedsInit = false;
+        _bgPlaneDirty = false;
+    }
+
+    /// <summary>宿主 CPU 合成好的一帧 BG 平面（长度必须 ≥ 1024*384）。</summary>
+    public void SubmitCpuBgPlanes(ReadOnlySpan<uint> planes)
+    {
+        if (!_hasBgPlaneImage || planes.Length < BgPlaneWords)
+        {
+            return;
+        }
+
+        planes[..BgPlaneWords].CopyTo(new Span<uint>(_bgPlaneStaging, BgPlaneWords));
+        _bgPlaneDirty = true;
+    }
+
+    /// <summary>把中转缓冲里的 BG 平面送到显存（每帧最多一次）。</summary>
+    private void UploadBgPlanes()
+    {
+        if (!_hasBgPlaneImage || !_bgPlaneDirty)
+        {
+            return;
+        }
+
+        var region = new BufferImageCopy
+        {
+            BufferOffset = 0,
+            BufferRowLength = 0,
+            BufferImageHeight = 0,
+            ImageSubresource = new ImageSubresourceLayers
+            {
+                AspectMask = ImageAspectFlags.ColorBit,
+                MipLevel = 0,
+                BaseArrayLayer = 0,
+                LayerCount = 1,
+            },
+            ImageOffset = new Offset3D(0, 0, 0),
+            ImageExtent = new Extent3D(BgPlaneWidth, BgPlaneHeight, 1),
+        };
+
+        if (_bgPlaneNeedsInit)
+        {
+            Barrier(_bgPlaneImage, ImageLayout.Undefined, ImageLayout.General, 0, AccessFlags.TransferWriteBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+            _bgPlaneNeedsInit = false;
+        }
+        else
+        {
+            Barrier(_bgPlaneImage, ImageLayout.General, ImageLayout.General, AccessFlags.ShaderReadBit, AccessFlags.TransferWriteBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+        }
+
+        _vulkan.Api.CmdCopyBufferToImage(_commandBuffer, _bgPlaneStagingBuffer, _bgPlaneImage, ImageLayout.General, 1, &region);
+        Barrier(_bgPlaneImage, ImageLayout.General, ImageLayout.General, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+        _bgPlaneDirty = false;
     }
 
     private void BindStorageBuffer(uint binding, Buffer buffer)
@@ -1994,6 +2149,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private void DestroyBuffers()
     {
+        DestroyBgPlaneImage();
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _stagingBuffer, null);
         _vulkan.Api.FreeMemory(_vulkan.Device, _stagingMemory, null);
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _frameBuffer, null);

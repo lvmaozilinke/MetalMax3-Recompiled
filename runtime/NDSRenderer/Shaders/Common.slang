@@ -90,6 +90,17 @@ RWTexture2D<float4> output;
 [[vk::binding(2, 0)]]
 RWStructuredBuffer<uint> rendering;
 
+// 混合 2D 方案(debugFlags bit3 = 8):宿主 CPU 预先合成好的 BG 平面。
+// x = bg * 256 + 像素，y = engine * 192 + 行；每个 texel 低 15 位是 BGR555，
+// bit24..31 是优先级+1(1..4 有效 / 0 透明 / 0xFF = 这一层没有 CPU 结果，回落 VRAM 路径)。
+// 动机:实测 BG 取址链占 2D 合成约 2/3(≈67ms/140ms)，而 OBJ 只有 ≈17ms，
+// 所以只把 BG 搬到 CPU、把 OBJ/窗口/混合/3D 留给 GPU，分层逻辑完全不动。
+[[vk::binding(4, 0)]]
+[[vk::image_format("r32ui")]]
+RWTexture2D<uint> bgPlanes;
+
+static const uint BgPlaneInvalid = 0xFF000000u;
+
 static const uint NotMapped = 0xFFFFFFFF;
 
 static const uint EngineABG = 0;

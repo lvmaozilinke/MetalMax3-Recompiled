@@ -878,6 +878,43 @@ internal static unsafe class AndroidHost
     private static readonly System.Threading.AutoResetEvent _cpu2dSignal = new(false);
     private static VideoFrame? _cpu2dPending;
     private static Thread? _cpu2dWorker;
+
+    // ---- 混合 2D 方案的数据源:BG 平面（双缓冲：合成线程写一块、渲染端读另一块） ----
+    private static readonly object _cpu2dPublishLock = new();
+    private static readonly uint[] _cpu2dPlanesA =
+        new uint[NTRModern.CpuScanline.BgPlaneWidth * NTRModern.CpuScanline.BgPlaneHeight];
+    private static readonly uint[] _cpu2dPlanesB =
+        new uint[NTRModern.CpuScanline.BgPlaneWidth * NTRModern.CpuScanline.BgPlaneHeight];
+    private static uint[]? _cpu2dPublished;
+    private static int _cpu2dVersion;
+    private static int _cpu2dSubmittedVersion = -1;
+
+    /// <summary>
+    /// 最近一次 CPU 合成好的 BG 平面（打包格式见 <c>CpuScanline.ComposeBgPlanes</c>）。
+    /// 合成线程与渲染线程之间只交换数组引用，调用方拷贝期间合成线程写的是另一个缓冲区。
+    /// </summary>
+    public static uint[]? PublishedBgPlanes
+    {
+        get
+        {
+            lock (_cpu2dPublishLock)
+            {
+                return _cpu2dPublished;
+            }
+        }
+    }
+
+    /// <summary>已发布的 BG 平面版本号（每次合成完成 +1），避免每帧重复拷同一帧。</summary>
+    public static int PublishedBgPlanesVersion
+    {
+        get
+        {
+            lock (_cpu2dPublishLock)
+            {
+                return _cpu2dVersion;
+            }
+        }
+    }
     /// <summary>按需启动 CPU 2D 合成线程（§7.8）。</summary>
     private static void EnsureCpu2dWorker()
     {
@@ -886,6 +923,8 @@ internal static unsafe class AndroidHost
             return;
         }
         _cpu2dWorker = new Thread(Cpu2dWorkerLoop) { IsBackground = true, Name = "mm3-cpu2d" };
+        // 合成是"有富余就算"的活:压低优先级，避免和模拟线程抢大核（实测它每帧要吃 28~35ms）。
+        _cpu2dWorker.Priority = System.Threading.ThreadPriority.Lowest;
         _cpu2dWorker.Start();
     }
     /// <summary>独立合成线程:取最新发布的帧、两个引擎各合成一次、统计耗时。</summary>
@@ -906,10 +945,15 @@ internal static unsafe class AndroidHost
                 continue;
             }
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            for (int engine = 0; engine < 2; engine++)
+            // 双缓冲:写"当前没被发布"的那一块，写完再交换引用并递增版本号。
+            uint[] target = ReferenceEquals(PublishedBgPlanes, _cpu2dPlanesA) ? _cpu2dPlanesB : _cpu2dPlanesA;
+            NTRModern.CpuScanline.ComposeBgPlanes(frame, target);
+            lock (_cpu2dPublishLock)
             {
-                NTRModern.CpuScanline.Compose(frame, engine, _cpu2d.AsSpan(engine * 256 * 192, 256 * 192));
+                _cpu2dPublished = target;
+                _cpu2dVersion++;
             }
+
             _cpu2dTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
             _cpu2dFrames++;
             long now = System.Environment.TickCount64;
@@ -979,6 +1023,14 @@ internal static unsafe class AndroidHost
             _rendererBusy = true;
             Margins.Clear();
             Margins.Width = Settings.MarginWidth;
+            // 混合 2D:把合成线程最近发布的一帧 BG 平面交给渲染器（只在版本号变化时拷 1.5MB）。
+            int bgVersion = PublishedBgPlanesVersion;
+            if (bgVersion != _cpu2dSubmittedVersion && PublishedBgPlanes is { } bgPlanes)
+            {
+                renderer.SubmitCpuBgPlanes(bgPlanes);
+                _cpu2dSubmittedVersion = bgVersion;
+            }
+
             renderer.Submit(frame, EffectiveSizing(), Margins, 0, null, ViewOptions());
             RecordSubmitTiming(submitStart);
             Interlocked.Increment(ref _frameCount);

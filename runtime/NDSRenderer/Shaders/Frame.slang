@@ -271,6 +271,19 @@ uint BackgroundKind(uint line, uint engine, uint bg)
 
 MM3_NOINL uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x)
 {
+    // 混合 2D 方案(debugFlags bit3):BG 层已由宿主 CPU 合成好，这里只取一次图像样本。
+    // 只接管"文字 BG + 屏幕内 + 未开马赛克"的情形；仿射 / 位图 / 边距列 / 马赛克都回落到下面的原路径。
+    if ((parameters.debugFlags & 8u) != 0 && kind == KindText && x >= 0 && x < 256 && line < 192u &&
+        (Register(line, engine, BG0CNT + bg * 2) & 0x40) == 0)
+    {
+        uint packed = bgPlanes[int2(int(bg * 256u + uint(x)), int(engine * 192u + line))];
+        uint alpha = packed >> 24;
+        if (alpha != 0xFFu)
+        {
+            return alpha == 0 ? Transparent : (packed & 0x7FFFu);
+        }
+    }
+
     int2 pixel = int2(x, int(line));
     if ((Register(line, engine, BG0CNT + bg * 2) & 0x40) != 0)
     {

@@ -539,4 +539,77 @@ public static class CpuScanline
 
     /// <summary>Diagnostics: painted (non-backdrop) pixels in the last compose call.</summary>
     public static int LastPainted { get; private set; }
+
+    /// <summary>BG 平面的宽度约定:x = bg * 256 + 像素。</summary>
+    public const int BgPlaneWidth = 1024;
+
+    /// <summary>BG 平面的高度约定:y = engine * 192 + 扫描行。</summary>
+    public const int BgPlaneHeight = 384;
+
+    /// <summary>BG 平面里的"无 CPU 结果"哨兵:该层这一帧没有可用数据，着色器回落 VRAM 路径。</summary>
+    public const uint BgPlaneInvalid = 0xFF000000u;
+
+    /// <summary>
+    /// 把两个引擎的 4 个 BG 层合成成一张"每层颜色 + 优先级"平面，供 GPU 端作为低成本的 BG 源。
+    /// <para>
+    /// 混合 2D 方案的由来(2026-12-14 实测,见 docs/ANDROID_PERF.md §9.2):2D 合成里 BG 取址链占约 2/3
+    /// (≈67ms/140ms)，OBJ 只有 ≈17ms。所以只把 BG 交给 CPU，OBJ / 窗口 / 混合 / 3D 仍由 GPU 做，
+    /// 分层逻辑完全不变，只把 <c>BackgroundPixel()</c> 换成一次图像取样。
+    /// </para>
+    /// <para>
+    /// 打包格式(每 texel 一个 uint):低 15 位 = BGR555(与 shader 的 <c>Channels()</c> 同一域，
+    /// 不要换成 6-bit RGB)，bit24..31 = 优先级 + 1(1..4 有效 / 0 透明)，
+    /// <see cref="BgPlaneInvalid"/> 表示这一层没有 CPU 结果。
+    /// </para>
+    /// <para>
+    /// 只在文字模式(模式 0)的 BG 上产出结果:仿射 / 位图 / 扩展调色板之外的复杂路径、
+    /// 以及模式 1~6 下作为 3D 层的 BG0，都留空让着色器自己处理（它比这里完整）。
+    /// </para>
+    /// </summary>
+    public static void ComposeBgPlanes(VideoFrame frame, Span<uint> destination)
+    {
+        for (int engine = 0; engine < 2; engine++)
+        {
+            int engineBase = engine * 192 * BgPlaneWidth;
+            for (int y = 0; y < 192; y++)
+            {
+                int rowBase = engineBase + y * BgPlaneWidth;
+                // 先按"无结果"铺满，只有真正画出来的文字 BG 才会转成有效值。
+                destination.Slice(rowBase, BgPlaneWidth).Fill(BgPlaneInvalid);
+
+                uint dispcnt = Register32(frame, y, engine, DispCnt);
+                uint mode = dispcnt & 7;
+                PrepareLine(frame, y);
+                PrepareBackgrounds(frame, y, engine, dispcnt);
+                PreparePalette(frame, y, engine);
+
+                for (int bg = 0; bg < 4; bg++)
+                {
+                    ref BgLine info = ref s_bgLine[bg];
+                    if (!info.Enabled)
+                    {
+                        continue;
+                    }
+
+                    // 模式 1~6:BG0 是 3D 层，CPU 侧没有对应内容。
+                    if (mode != 0 && bg == 0)
+                    {
+                        continue;
+                    }
+
+                    int layerBase = bg * 256;
+                    Array.Clear(s_layerPriority, layerBase, 256);
+                    PaintBackgroundLine(frame, y, engine, bg, ref info);
+                    for (int x = 0; x < 256; x++)
+                    {
+                        int slot = layerBase + x;
+                        byte priority = s_layerPriority[slot];
+                        destination[rowBase + bg * 256 + x] = priority == 0
+                            ? 0u
+                            : s_layerColor[slot] | ((uint)priority << 24);
+                    }
+                }
+            }
+        }
+    }
 }
