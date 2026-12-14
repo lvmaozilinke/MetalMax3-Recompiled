@@ -509,3 +509,86 @@ cpu2d: 37.20 / 45.31 ms/frame (both engines)
 
 > 教训：改完立刻用**同一轮**的 A/B 验证，不要"改前测一次、改后隔几轮再测一次"就下结论——
 > 设备状态的漂移比优化本身的收益还大。
+
+## 9. 第 27 轮：2D 合成到底花在哪（BG / OBJ / 其余三分），以及一个必踩的调试坑
+
+### 9.0 必踩的坑：`am start --ez ...` 根本到不了诊断入口
+
+`MainActivity` 里那批诊断开关（`skip` / `debugflags` / `cpu2d` / `freeze` / `scale` / `synclead` …）
+**全部写在 `DiagReceiver.OnReceive` 里**，只有广播能触发：
+
+```powershell
+adb shell am broadcast -a io.github.mm3recomp.diag --ei skip 14 --ei debugflags 2
+adb shell am broadcast -a io.github.mm3recomp.diag --ez freeze true
+```
+
+`am start -n <activity> --ez cpu2d true` 只会拉起进程，**extras 被忽略且没有任何日志**，
+看上去像"开关无效"。判断方法：`logcat -d -s mm3:V | Select-String 'diag:'`，
+每设置一项都应出现一行 `diag: xxx -> yyy`；没有这行就说明走错了通道。
+
+### 9.1 新增两个运行期诊断位（不用重建、不用改 `.spv`）
+
+`DebugFlags` 原来只有 bit0（让 `VRAMWord` 直接返回 0）。本轮补两位，用来量"2D 合成里 BG 和 OBJ 各占多少"：
+
+| 位 | 含义 | 实现位置 |
+| --- | --- | --- |
+| bit1（`debugflags 2`） | 跳过 OBJ：不调 `ObjectPixelAt`，OBJ 层永远透明 | `Frame.slang` `GraphicsColor()` |
+| bit2（`debugflags 4`） | 跳过 BG：`BackgroundPixel` 不执行，BG 层永远透明 | `Frame.slang` `GraphicsColor()` |
+
+组合用法：`--ei debugflags 0` 全开、`2` 只关 OBJ、`4` 只关 BG、`6` 两个都关（剩下的就是
+3D / 窗口 / 混合 / `FinishRendering` 的固定成本）。
+
+### 9.2 实测分解（冻结场景 + `skip 0`，同轮交替，各取 3 次）
+
+冻结场景（`--ez freeze true`）下呈现端会强制重跑全部 pass，绝对值约为常态的 2 倍，**只用于同轮相对比较**：
+
+| `debugflags` | gpuWait（同轮 3 次） | 含义 |
+| --- | --- | --- |
+| 0（全开） | 138.4 / 142.6 / 138.1 | 基线 |
+| 2（无 OBJ） | 117.8 / 124.5 / 128.0 | **OBJ ≈ 17ms** |
+| 4（无 BG） | 75.6 / 73.3 / 68.9 | **BG ≈ 67ms** |
+| 6（都无） | 75.0 / 70.8 / 71.1 | 残值 ≈ 72ms |
+| 0（复测） | 140.7 / 149.4 / 142.8 | 基线可复现，差异可信 |
+
+再单独量 3D：`--ei skip 158`（只留 `RenderFrame` + `Rasterize` + `FinishRendering`，关掉 2D 的
+`DrawFrame` + 上传 + Blit + clear + hooks）→ **gpuWait ≈ 50ms**。
+
+结论（冻结口径，总 ≈140ms）：
+
+| 组成 | 成本 | 占比 |
+| --- | --- | --- |
+| **BG 取址链** | **≈67ms** | **≈48%** |
+| 3D（Rasterize + Finish） | ≈50ms | ≈36% |
+| OBJ 取址链 | ≈17ms（仅在 BG 开启时才显现） | ≈12% |
+| 窗口 / 混合 / Cover / 其余 | ≈6ms | ≈4% |
+
+两条重要推论：
+
+1. **BG 是 2D 合成里最大的单项**（≈2/3），而它是纯 CPU 活（图块表 + 字符表），
+   这也解释了为什么 §7 的 CPU 扫描线合成只要 18ms；
+2. **OBJ 很便宜（≈17ms）**，所以"CPU 只做 BG、GPU 保留 OBJ/窗口/混合"是个可行的混合方案，
+   不必把整套 OBJ 光栅化搬到 CPU —— 那条路要重写 OAM / 仿射 / 1D-2D 映射，收益却只有 17ms。
+
+### 9.3 CPU 2D 合成搬到独立线程：成本确认可隐藏
+
+按 §7.8 的设计，`OnFrameFinished` 里改为"只发布最新帧 + 唤醒合成线程"（`mm3-cpu2d` 线程，
+`AndroidHost.EnsureCpu2dWorker()`），双引擎各合成一次：
+
+| 指标 | 实测 |
+| --- | --- |
+| 合成线程耗时（**两个引擎合计**） | 27~34ms/frame（单引擎 ≈14~17ms） |
+| 同一轮的 `gameFps` | 20.2~22.7（与不开时同量级） |
+| 同一轮的 `gpuWaitMs` | 69~72（渲染仍走着色器，故不变） |
+
+即：**CPU 合成的成本确实被模拟线程的 40ms 遮住了**，§7.8 的"独立线程"设计成立。
+下一步只要把 `_cpu2d` 的两张 256×192 表作为纹理交给渲染器（BG 层），就能把 ≈67ms（常态 ≈35ms）
+的 BG 取址换成一次纹理上传。
+
+### 9.4 仍未解决 / 待验证
+
+- 混合方案的分层正确性还没做人眼确认：CPU 只出 BG 的话，**BG0 作为 3D 层**的场景
+  （`BG0CNT`/`DISPCNT` 的 mode，`Frame.slang` 里 `kind == Kind3D`）必须由着色器补回 3D 候选层，
+  再和 CPU-BG 候选、OBJ 候选一起按 priority 取前两层；
+- 另一个更省事的候选是先试"把 `frame` 缓冲同时镜像成 `R32_UINT` 存储图像、把
+  `VRAMWord` 的最后一跳改成 `imageLoad`"（纹理缓存对单像素随机 gather 更友好），
+  这条还没做，属于**待验证的假设**，不要当成结论。

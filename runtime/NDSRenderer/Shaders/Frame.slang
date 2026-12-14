@@ -693,13 +693,16 @@ MM3_NOINL uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, 
     uint covered = frame[CoveredLayersStart + engine];
     uint dispcnt = Register32(line, engine, DISPCNT) & ~((hiddenLayers | covered) << 8);
 
+    // 运行期诊断(debugFlags bit1 = 跳过 OBJ):把整条 OBJ 取址链从 2D 合成里摘掉，
+    // 用来在冻结场景里量"BG 占多少 / OBJ 占多少"，不重建。
+    bool objectsEnabled = (parameters.debugFlags & 2u) == 0;
     ObjectPixel object = NoObject();
-    if ((dispcnt & 0x1000) != 0)
+    if (objectsEnabled && (dispcnt & 0x1000) != 0)
     {
         object = ObjectPixelAt(line, engine, x, int(line), isBelowJoin, false);
     }
 
-    if (isBelowJoin && (Register32(Lines - 1, engine ^ 1, DISPCNT) & 0x1000) != 0)
+    if (objectsEnabled && isBelowJoin && (Register32(Lines - 1, engine ^ 1, DISPCNT) & 0x1000) != 0)
     {
         ObjectPixel above = ObjectPixelAt(Lines - 1, engine ^ 1, x, int(Lines + line), true, true);
         if (above.color != Transparent && (object.color == Transparent || above.priority <= object.priority))
@@ -759,7 +762,10 @@ MM3_NOINL uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, 
             }
             else
             {
-                uint color = BackgroundPixel(line, engine, bg, kind, x);
+                // 运行期诊断(debugFlags bit2 = 跳过 BG):整条 BG 取址链不执行，只剩 OBJ / 3D 层。
+                uint color = (parameters.debugFlags & 4u) != 0
+                                 ? Transparent
+                                 : BackgroundPixel(line, engine, bg, kind, x);
                 if (color == Transparent)
                 {
                     continue;

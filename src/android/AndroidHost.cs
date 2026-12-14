@@ -874,6 +874,56 @@ internal static unsafe class AndroidHost
     private static long _cpu2dTicks;
     private static int _cpu2dFrames;
     private static long _cpu2dLastLog;
+    private static readonly object _cpu2dLock = new();
+    private static readonly System.Threading.AutoResetEvent _cpu2dSignal = new(false);
+    private static VideoFrame? _cpu2dPending;
+    private static Thread? _cpu2dWorker;
+    /// <summary>按需启动 CPU 2D 合成线程（§7.8）。</summary>
+    private static void EnsureCpu2dWorker()
+    {
+        if (_cpu2dWorker is not null)
+        {
+            return;
+        }
+        _cpu2dWorker = new Thread(Cpu2dWorkerLoop) { IsBackground = true, Name = "mm3-cpu2d" };
+        _cpu2dWorker.Start();
+    }
+    /// <summary>独立合成线程:取最新发布的帧、两个引擎各合成一次、统计耗时。</summary>
+    private static void Cpu2dWorkerLoop()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (_running)
+        {
+            _cpu2dSignal.WaitOne(100);
+            VideoFrame? frame;
+            lock (_cpu2dLock)
+            {
+                frame = _cpu2dPending;
+                _cpu2dPending = null;
+            }
+            if (frame is null)
+            {
+                continue;
+            }
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (int engine = 0; engine < 2; engine++)
+            {
+                NTRModern.CpuScanline.Compose(frame, engine, _cpu2d.AsSpan(engine * 256 * 192, 256 * 192));
+            }
+            _cpu2dTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+            _cpu2dFrames++;
+            long now = System.Environment.TickCount64;
+            if (now - _cpu2dLastLog >= 1000 && _cpu2dFrames > 0)
+            {
+                double ms = _cpu2dTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _cpu2dFrames;
+                AndroidLog.Info($"cpu2d(thread): {ms:F2} ms/frame ({_cpu2dFrames} frames, both engines)");
+                _cpu2dTicks = 0;
+                _cpu2dFrames = 0;
+                _cpu2dLastLog = now;
+            }
+        }
+    }
+
     private static void OnFrameFinished(VideoFrame frame)
     {
         // Kept for the CPU-scanline 2D experiment (needs the same per-line register/VRAM snapshot the shader reads).
@@ -907,23 +957,15 @@ internal static unsafe class AndroidHost
         // 不接渲染路径（画面仍由 GPU 出），只统计耗时。
         if (NDSRenderer.FrameRenderer.UseCpuComposition)
         {
-            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            for (int engine = 0; engine < 2; engine++)
+            // §7.8 第 1 步:模拟线程只"发布最新帧"（几乎零成本），合成放到独立线程。
+            // 这样 CPU 2D 的成本与模拟重叠，而不是叠加（§7.7 的测量结论）。
+            EnsureCpu2dWorker();
+            lock (_cpu2dLock)
             {
-                NTRModern.CpuScanline.Compose(frame, engine, _cpu2d.AsSpan(engine * 256 * 192, 256 * 192));
+                _cpu2dPending = frame;
             }
 
-            _cpu2dTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
-            _cpu2dFrames++;
-            long now = System.Environment.TickCount64;
-            if (now - _cpu2dLastLog >= 1000 && _cpu2dFrames > 0)
-            {
-                double ms = _cpu2dTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _cpu2dFrames;
-                AndroidLog.Info($"cpu2d: {ms:F2} ms/frame ({_cpu2dFrames} frames, both engines)");
-                _cpu2dTicks = 0;
-                _cpu2dFrames = 0;
-                _cpu2dLastLog = now;
-            }
+            _cpu2dSignal.Set();
         }
         var renderer = _renderer;
         if (renderer is null || !_surfaceReady)
