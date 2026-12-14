@@ -121,3 +121,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\wan-selftest.ps1 -Rest
 | `wm status` | `WMStatus` 8 个偏移读写 + 不重叠 |
 
 实测（本机）：六项全 `[PASS]`，退出码 0；把设备序列号/包名改错时正确返回 2。
+
+## doc-links.ps1 —— 文档一致性检查
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\doc-links.ps1
+```
+
+检查三类问题，退出码 **0 = 干净 / 1 = 有问题**：
+
+1. **markdown 相对链接失效**：括号里指向的 .md 文件是否存在；
+2. **跨文档引用**：`` `WAN_STATUS.md` §23 `` 这种写法，目标文件里是否真有 `## 23.` 章节；
+3. **裸章节号自引用**：本文件内是否有对应章节（同一行里已出现"文件名 + 章节号"的连写会被正确归给那个文件）。
+
+当前状态：35 条链接 + 16 条跨文档引用，**0 问题**。
+
+> 用途：文档改多了容易互相引用错，而**错引比没有文档更误导人**。改完文档跑一次即可。
