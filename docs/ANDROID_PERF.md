@@ -592,3 +592,69 @@ adb shell am broadcast -a io.github.mm3recomp.diag --ez freeze true
 - 另一个更省事的候选是先试"把 `frame` 缓冲同时镜像成 `R32_UINT` 存储图像、把
   `VRAMWord` 的最后一跳改成 `imageLoad`"（纹理缓存对单像素随机 gather 更友好），
   这条还没做，属于**待验证的假设**，不要当成结论。
+
+## 10. 第 28 轮：混合 2D 方案的"上界"与失败点（重要，含一次事故复盘）
+
+### 10.1 先记一条事故：WIP 被打断前必须先提交
+
+本轮把"CPU 出 BG 平面 + GPU 出 OBJ/窗口/混合"的混合方案做完并实测通过（见下），
+但画面确认不通过后我直接 `git checkout -- .` 回退，**没先提交**，于是那份实现整份丢失，
+下一轮要从零重写。**教训：任何一次能跑起来的 WIP，先 `commit`（哪怕 message 写 WIP），
+再做画面确认。**
+
+### 10.2 混合方案确实打开了渲染侧的墙（实测数据）
+
+接线方式（**下一轮按这个重写**）：
+
+1. `CpuScanline.ComposeBgPlanes(frame, Span<uint>)`：把两个引擎的 4 个 BG 层合成成一张
+   `1024 x 384` 的平面（`x = bg*256 + 像素`，`y = engine*192 + 行`），每个 texel 一个 `uint`：
+   低 15 位 = BGR555（**与 shader 的 `TwoDPixel`/`Channels()` 同一域，不要换成 6-bit RGB**），
+   bit24..31 = 优先级+1（1..4 有效 / 0 透明 / `0xFF` = 无 CPU 结果，回落 VRAM 路径）。
+2. `FrameRenderer`：`R32_UINT` 存储图像（binding 4）+ host-visible 中转缓冲，
+   `SubmitCpuBgPlanes(ReadOnlySpan<uint>)` 拷进中转，`RunShader()` 开头 `CmdCopyBufferToImage` 上传。
+3. `Frame.slang` 的 `BackgroundPixel()` 开头加快速路径：`debugFlags bit3(=8)` 打开、且
+   `kind == KindText`、`0 <= x < 256`、`line < 192`、未开马赛克时，取一次图像样本返回；
+   否则落到原路径。仿射/位图/边距列/马赛克全部保持原样。
+4. 合成线程（`mm3-cpu2d`，见 §9.3）写双缓冲，发布时交换数组引用 + 版本号；
+   模拟线程只在版本号变化时才拷一次。
+
+实测（同轮，游戏内场景）：
+
+| 指标 | GPU 2D（基线） | 混合方案 |
+| --- | --- | --- |
+| `gpuWaitMs` | 63~75 | **0.0~0.1** |
+| `presentMs` | 72~82 | 0.8~18 |
+| `presentFps` | **12.9** | **44~79** |
+| `gameFps` | 20~22 | 14~18 |
+| `submitMs` | 6~8 | 15~18 |
+
+结论：**渲染侧的墙确实被推平了（present 12.9 → ~70）**；但代价是
+① 合成线程每帧 28~35ms 抢核、② `SubmitCpuBgPlanes` 每帧 1.5MB 拷进 coherent 内存，
+两项合起来让 `gameFps` 反而从 20~22 掉到 14~18。这两条都有明确的解法，见 §10.4。
+
+### 10.3 失败点：CPU 侧的 BG 保真度不够（画面明显异常，用户确认不可接受）
+
+`CpuScanline` 是"文字模式 BG"的最小实现，和 shader 的 `TextBackgroundPixel` 比至少缺两块：
+
+1. **256 色 BG 的扩展调色板没实现**（`runtime/NTRModern/CpuScanline.cs` 的
+   `PaintBackgroundLine()` 里 256 色分支直接 `s_palette[index]`）。
+   shader 的 `TileColor256()` 是：`DISPCNT bit30` 打开时，用
+   `ExtendedPaletteColor(line, EngineABGExtendedPalette + engine, slot*0x1000 + palette*256 + index)`，
+   其中 `palette = entry >> 12`、`slot = bg < 2 && (BGxCNT & 0x2000) != 0 ? bg + 2 : bg`。
+   DS 上大量游戏（含 MM3 的部分场景）走的就是这条，**猜错调色板 = 整片颜色错**，
+   这极可能就是"画面明显坏了"的主因。
+2. **马赛克没实现**：快速路径里已用 `BGxCNT bit6` 把开马赛克的 BG 挡回原路径，所以只会少效果、不会错色。
+
+### 10.4 下一轮的最短路径（按顺序）
+
+1. 先修 `CpuScanline` 的 256 色扩展调色板（§10.3 第 1 条），用
+   `--ei cpubench 20` 看 `checksum` 变化，再用 §10.2 的接线打开混合方案做画面确认；
+2. 把 `SubmitCpuBgPlanes` 的 1.5MB 拷贝从模拟线程挪走：让合成线程**直接写**渲染器
+   双缓冲的中转映射内存（`MapMemory` 拿到的指针），模拟线程只做一次"提交版本"；
+3. 合成线程压到小核或把 `PreparePalette` 按引擎缓存（现在每行都重取 256 条调色板 =
+   每帧约 4.9 万次 VRAM 读，很可能是 28~35ms 里的大头）；
+4. 以上都做完，`gameFps` 才有望回到 20~22 并把 `presentFps` 保持在高位。
+
+> 注意区分两件事：**present 侧早就不是瓶颈了**（§7.7、§10.2 都是这个结论），
+> 现在真正的墙是**模拟吞吐**（§4：双线程每扫描行信号量交接）。混合方案只是把
+> "呈现 78ms" 这条墙换成 "模拟 40ms + 合成抢核" 这条墙。
