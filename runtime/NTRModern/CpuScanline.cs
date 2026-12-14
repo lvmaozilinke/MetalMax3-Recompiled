@@ -558,6 +558,70 @@ public static class CpuScanline
     /// <summary>诊断:最近一帧有多少条"整行没画出一个像素"的层被标成"无 CPU 数据"（回落 VRAM）。</summary>
     public static int LastLineFallbacks { get; private set; }
 
+    /// <summary>
+    /// 诊断（第 33 轮":A 的 BG1/2/3 全透明"排查用）：把平面里的结果与**逐像素精确版**
+    /// <see cref="TextPixel"/> 逐点对比，返回前若干处不一致。
+    /// <para>
+    /// 这是纯 CPU 自比对，不依赖 GPU、不依赖肉眼：如果两边一致，说明平面数据是对的，
+    /// 问题在着色器取平面的下标；如果不一致，报告里的 (engine,bg,y,x,plane,exact) 直接指出错在哪。
+    /// </para>
+    /// </summary>
+    public static string ComparePlaneAgainstExact(VideoFrame frame, uint[] planes, int maxReport = 6)
+    {
+        var text = new System.Text.StringBuilder();
+        int checkedPixels = 0;
+        int mismatches = 0;
+        int[] lines = [40, 96, 150];
+        for (int engine = 0; engine < 2 && mismatches < maxReport; engine++)
+        {
+            foreach (int y in lines)
+            {
+                uint dispcnt = Register32(frame, y, engine, DispCnt);
+                s_extendedPalette = (dispcnt & (1u << 30)) != 0;
+                PrepareLine(frame, y);
+                for (int bg = 0; bg < 4 && mismatches < maxReport; bg++)
+                {
+                    if ((dispcnt & (0x100u << bg)) == 0 || BackgroundKind(dispcnt, engine, bg) != KindText)
+                    {
+                        continue;
+                    }
+
+                    uint control = Register(frame, y, engine, Bg0Cnt + (uint)(bg * 2));
+                    uint priority = (control & 3) + 1;
+                    int planeBase = (((engine * 192) + y) * BgPlaneWidth) + (bg * 256);
+                    for (int x = 0; x < 256 && mismatches < maxReport; x++)
+                    {
+                        uint expected = TextPixel(frame, y, engine, bg, control, x);
+                        uint actual = planes[planeBase + x];
+                        checkedPixels++;
+                        bool ok;
+                        if (actual == BgPlaneInvalid)
+                        {
+                            ok = true;   // 回落素材，不算错
+                        }
+                        else if (expected == Transparent)
+                        {
+                            ok = actual == 0;
+                        }
+                        else
+                        {
+                            ok = (actual & 0x7FFF) == expected && (actual >> 24) == priority;
+                        }
+
+                        if (!ok)
+                        {
+                            mismatches++;
+                            text.Append($"\n  mismatch e{engine} bg{bg} y{y} x{x}: " +
+                                        $"plane=0x{actual:X8} exact=0x{expected:X8} prio={priority}");
+                        }
+                    }
+                }
+            }
+        }
+
+        return $"plane-vs-exact: checked={checkedPixels} mismatches={mismatches}{text}";
+    }
+
     private const uint Transparent = 0xFFFF_FFFFu;
     private const uint KindNone = 0;
     private const uint KindText = 1;
@@ -762,7 +826,7 @@ public static class CpuScanline
                         uint mapX = (uint)(screenX + scrollX) & 0x1FF;
                         uint blockX = (size & 1) != 0 ? (mapX >> 8) & 1 : 0;
                         uint block = size == 3 ? (blockY * 2) + blockX : blockX + blockY;
-                        uint entry = Vram16(frame, y, area,
+                        uint entry = Vram16Exact(frame, y, area,
                                                  screenBase + (block * 0x800) + ((tileRow * 32) + ((mapX >> 3) & 31)) * 2);
 
                         uint tile = entry & 0x3FF;
@@ -775,8 +839,8 @@ public static class CpuScanline
                         if (palette256)
                         {
                             uint addr = characterBase + (tile * 64) + (tileY * 8);
-                            uint low = VramWordCached(frame, y, area, addr);
-                            uint high = VramWordCached(frame, y, area, addr + 4);
+                            uint low = VramWordUncached(frame, y, area, addr);
+                            uint high = VramWordUncached(frame, y, area, addr + 4);
                             for (int i = i0; i < count; i++)
                             {
                                 uint fx = flipX ? (uint)(7 - i) : (uint)i;
@@ -798,7 +862,7 @@ public static class CpuScanline
                         }
                         else
                         {
-                            uint word = VramWordCached(frame, y, area, characterBase + (tile * 32) + (tileY * 4));
+                            uint word = VramWordUncached(frame, y, area, characterBase + (tile * 32) + (tileY * 4));
                             for (int i = i0; i < count; i++)
                             {
                                 uint fx = flipX ? (uint)(7 - i) : (uint)i;

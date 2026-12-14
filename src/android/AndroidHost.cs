@@ -1257,6 +1257,23 @@ internal static unsafe class AndroidHost
         }
     }
 
+    /// <summary>
+    /// 诊断:把已发布的 BG 平面与逐像素精确版逐点对比（纯 CPU 自比对）。
+    /// `am broadcast -a io.github.mm3recomp.diag --ez cpudump true` 触发。
+    /// </summary>
+    public static void DumpBgPlaneComparison()
+    {
+        VideoFrame? frame = _lastFrame;
+        uint[]? planes = PublishedBgPlanes;
+        if (frame is null || planes is null)
+        {
+            AndroidLog.Warn("cpu2d: 还没有帧或平面（先开 --ez cpu2d true 并跑到游戏内）");
+            return;
+        }
+
+        AndroidLog.Info(NTRModern.CpuScanline.ComparePlaneAgainstExact(frame, planes));
+    }
+
     /// <summary>Diagnostics: dump the CPU compositor's per-line BG state (to explain painted=0).</summary>
     public static void DumpCpu2D()
     {

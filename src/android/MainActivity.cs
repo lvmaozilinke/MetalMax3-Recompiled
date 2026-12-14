@@ -709,6 +709,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: skip unchanged 3D -> {NDSRenderer.FrameRenderer.SkipUnchanged3D}");
             }
 
+            // `--ez cpudump true`:把已发布的 BG 平面与逐像素精确版逐点比对（排查画面缺失层）。
+            if (intent?.GetBooleanExtra("cpudump", false) == true)
+            {
+                AndroidHost.DumpBgPlaneComparison();
+            }
+
             if (intent?.HasExtra("handoffspin") == true)
             {
                 NTRModern.HostTuning.HandoffSpin = intent.GetIntExtra("handoffspin", 300);
