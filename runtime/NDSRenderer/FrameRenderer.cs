@@ -1588,6 +1588,40 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _lastFrameHash = hash;
     }
 
+    /// <summary>
+    /// 诊断:抓两帧连续的帧快照逐字 diff，打印"每帧都在变"的字下标（用来判断整帧去重为什么命中率低）。
+    /// 用法:广播 `--ez framediff true`，下一帧打印一次。
+    /// </summary>
+    public static bool DumpFrameDiffOnce;
+
+    private uint[]? _diffPrev;
+
+    private void ReportFrameDiff(int size)
+    {
+        int words = size / sizeof(uint);
+        var current = new uint[words];
+        MemoryMarshal.Cast<byte, uint>(_frame.AsSpan(0, size)).CopyTo(current);
+        if (_diffPrev is not null && _diffPrev.Length == words)
+        {
+            int changed = 0;
+            var list = new System.Text.StringBuilder();
+            for (int i = 0; i < words; i++)
+            {
+                if (_diffPrev[i] != current[i])
+                {
+                    changed++;
+                    if (changed <= 24)
+                    {
+                        list.Append($" {i}(0x{_diffPrev[i]:X}->0x{current[i]:X})");
+                    }
+                }
+            }
+
+            Log($"framediff: {changed}/{words} words changed:{list}");
+        }
+
+        _diffPrev = current;
+    }
     private bool TryUpload()
     {
         int size;
@@ -1614,6 +1648,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _frame.AsSpan(0, size).CopyTo(new Span<byte>(_staging, _frameCapacity));
             _hasNewFrame = false;
             Update3DChangeState(size);
+            if (DumpFrameDiffOnce)
+            {
+                DumpFrameDiffOnce = false;
+                ReportFrameDiff(size);
+            }
             (_sizing, _margins, _scroll, _options) = (_submittedSizing, _submittedMargins, _submittedScroll, _submittedOptions);
             if (_hasDisplayOverride)
             {

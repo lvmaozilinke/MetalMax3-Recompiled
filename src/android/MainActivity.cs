@@ -709,6 +709,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: skip unchanged 3D -> {NDSRenderer.FrameRenderer.SkipUnchanged3D}");
             }
 
+            // `--ez framediff true`:抓两帧快照逐字 diff，打印"每帧都在变"的字（诊断去重命中率低的原因）。
+            if (intent?.GetBooleanExtra("framediff", false) == true)
+            {
+                NDSRenderer.FrameRenderer.DumpFrameDiffOnce = true;
+            }
             // `--ez skipframe true`:整帧去重（输入与绘制参数都没变时连 DrawFrame 也跳过）。
             if (intent?.HasExtra("skipframe") == true)
             {
