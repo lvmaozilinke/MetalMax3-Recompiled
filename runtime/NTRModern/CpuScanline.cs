@@ -37,6 +37,7 @@ public static class CpuScanline
     private const uint AreaEngineABG2 = 1;
     private const uint AreaEngineAOBJ = 2;
     private const uint AreaEngineAOBJ2 = 3;
+    private const uint AreaEngineABGExtendedPalette = 4;
     private const uint AreaTexture = 8;
     private const uint AreaTexturePalette = 9;
     private const uint NotMapped = 0xFFFF_FFFFu;
@@ -225,6 +226,28 @@ public static class CpuScanline
     // 调色板按行预取（每行 256 条 = 128 次字读取，替代每像素一次查表）
     private static readonly uint[] s_palette = new uint[256];
 
+    /// <summary>当前行的 DISPCNT bit30 = 扩展调色板（256 色 BG 从 VRAM 的扩展调色板区取色）。</summary>
+    private static bool s_extendedPalette;
+
+    /// <summary>
+    /// 256 色 BG 的取色。和 <c>Frame.slang</c> 的 <c>TileColor256()</c> 必须逐字对应：
+    /// 扩展调色板关闭时用主调色板的 0..255；打开时用
+    /// <c>slot * 0x1000 + palette * 256 + index</c>（slot 由 BGxCNT bit13 决定，palette = 图块表条目 &gt;&gt; 12），
+    /// 每项 2 字节。
+    /// </summary>
+    private static uint PaletteColor256(VideoFrame frame, int line, int engine, int bg, uint index, uint palette)
+    {
+        if (!s_extendedPalette)
+        {
+            return s_palette[index];
+        }
+
+        uint control = Register(frame, line, engine, Bg0Cnt + (uint)(bg * 2));
+        uint slot = bg < 2 && (control & 0x2000) != 0 ? (uint)(bg + 2) : (uint)bg;
+        return Vram16(frame, line, AreaEngineABGExtendedPalette + (uint)engine,
+                      (slot * 0x1000 + palette * 256 + index) * 2) & 0x7FFF;
+    }
+
     private static void PreparePalette(VideoFrame frame, int line, int engine)
     {
         for (int i = 0; i < 256; i++)
@@ -236,6 +259,8 @@ public static class CpuScanline
 
     private static void PrepareBackgrounds(VideoFrame frame, int line, int engine, uint dispcnt)
     {
+        s_extendedPalette = (dispcnt & (1u << 30)) != 0;
+
         for (int bg = 0; bg < 4; bg++)
         {
             ref BgLine info = ref s_bgLine[bg];
@@ -343,7 +368,7 @@ public static class CpuScanline
                     uint index = fx < 4
                         ? (pixels >> (fx * 8)) & 0xFF
                         : (pixelsHigh >> ((fx - 4) * 8)) & 0xFF;
-                    color = index == 0 ? 0u : s_palette[index];
+                    color = index == 0 ? 0u : PaletteColor256(frame, line, engine, bg, index, paletteBank);
                 }
                 else
                 {
