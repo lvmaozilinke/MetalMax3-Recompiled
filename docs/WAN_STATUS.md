@@ -943,3 +943,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\capture-wan.ps1 -Secon
 - **继续做对等功能**（观战、共享进度等）：链路已就绪；
 - **性能**：唯一还能动的是把 2D 引擎整体搬到 CPU（`CpuScanline.cs` 原型 12.4ms），
   但需要数轮改造且中间版本画面会不完整。
+
+
+### 2026-12-14 第 70–71 轮（体检基线：一条命令覆盖四项）
+
+新增 `tools/healthcheck.ps1`，把散在多个脚本里的检查合成一个入口。本条作为**今后对照的体检基线**：
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\healthcheck.ps1
+→ 全部通过（4 项），退出码 0
+```
+
+| 步骤 | 结果 |
+| --- | --- |
+| 联机自检（6 条） | PASS=6 FAIL=0 |
+| 文档一致性 | 链接 35 条、跨文档引用 17 条、问题 0 |
+| 弱网压测（600 word / 15% 丢包） | 600/600 送达、lost=0、outOfOrder=0 |
+| 编译（加 `-Build` 时） | 桌面 / 安卓 / wanpeer 三项 ok（第 70 轮实测） |
+
+RTT 的绝对值会随机器负载波动（同一条命令见过 3.5ms、19.6ms、132ms、251ms 几种 p50），
+**判据只认 `delivered == sent`、`lost=0`、`outOfOrder=0`**，不要拿 RTT 当回归指标。
