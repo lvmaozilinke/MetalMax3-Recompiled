@@ -615,3 +615,48 @@ $env:JAVA_HOME='C:\Program Files\Microsoft\jdk-21.0.12.101-hotspot'
 rea function src\host\native\dswan.dll wm_bridge_on_cmd --provider ghidra --json `
     --filter-output 'normalized_result.identity,normalized_result.pseudocode' > work\wm_on_cmd.json
 ```
+
+## 17. opcode 语义表进代码（第 62 轮，真机验证）
+
+### 17.1 新增
+
+`runtime/NTRModern/Wireless/WmCommands.cs`：`WmCommandKind` 枚举 + `Classify(api)` + `Name(api)`，
+覆盖 §16 的 16 个 opcode（15 个 switch 分支 + `0x0F` 特殊路径）。
+
+**命名一律带 `?` 后缀**（`Init?` / `StartMp?` / `SendMp?` …），表示"语义是推断的"；
+表外 opcode 显示 `api#0xNN`，`0x0F` 显示 `special(0x0F)`。这样日志里一眼能看出哪些是实测、哪些是推断。
+
+日志格式随之变成：
+
+```
+wm: up api=0x0C (StartMp?) p0=0x… p1=0x… p2=0x… p3=0x… st=3
+wm: up api=0x12 (api#0x12) p0=0x… p3=0x… st=3
+```
+
+### 17.2 自检
+
+`WmCommands.SelfTest()`：16 个已知 opcode 必须分类正确、4 个表外值必须落到 `Unknown`。
+真机输出（四条自检同时跑）：
+
+```
+wantest: ok=True link ok: 200+200 words, rtt=52ms
+wantest: wm frame ok=True wm frame ok: 3 frames
+wantest: wm opcodes ok=True wm opcodes ok: 16 known + 4 unknown, e.g. 0x0C -> StartMp?
+wantest: wm status ok=True wm status ok: state#5 mpSend=240 mpRecv=480 ready=0x0003 maxEntry=4 aid=4660 maxSend=256
+```
+
+### 17.3 踩坑：`IPC.Send` 在 FIFO 未启用时会提前返回
+
+测试注入时发现"装了解码器却没有任何 `wm:` 日志"，查代码才发现 `Send()` 开头有：
+
+```csharp
+if ((Ends[(int)self].Control & Enable) == 0) return;   // FIFO 没开就什么都不做
+```
+
+**游戏没启动时 FIFO 是关的**，所以注入的字根本走不到协议钩子。启动游戏后立刻正常：
+
+```
+wm: up api=0x12 (api#0x12) p0=0x11223344 p1=0x55667788 p2=0x99AABBCC p3=0xDDEEFF00 st=3
+```
+
+这条要记住：以后任何"FIFO 取证没反应"的排查，第一步先确认游戏已启动（FIFO 已使能）。

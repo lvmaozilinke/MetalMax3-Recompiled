@@ -1436,6 +1436,9 @@ internal static unsafe class AndroidHost
         var (wmOk, wmMessage) = NTRModern.Wireless.Mm3WirelessProtocol.SelfTest();
         AndroidLog.Info($"wantest: wm frame ok={wmOk} {wmMessage}");
 
+        var (wmOpsOk, wmOpsMessage) = NTRModern.Wireless.WmCommands.SelfTest();
+        AndroidLog.Info($"wantest: wm opcodes ok={wmOpsOk} {wmOpsMessage}");
+
         var (wmStatusOk, wmStatusMessage) = NTRModern.Wireless.WmStatusView.SelfTest();
         AndroidLog.Info($"wantest: wm status ok={wmStatusOk} {wmStatusMessage}");
     }

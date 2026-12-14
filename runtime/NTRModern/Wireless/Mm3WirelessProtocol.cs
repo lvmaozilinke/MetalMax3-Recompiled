@@ -120,7 +120,8 @@ public sealed class Mm3WirelessProtocol : IWirelessProtocol
         if (Interlocked.Increment(ref _logged) <= 200)
         {
             Console.Error.WriteLine(
-                $"wm: {direction} api=0x{api:X2} p0=0x{frame[1]:X8} p1=0x{frame[2]:X8} " +
+                $"wm: {direction} api=0x{api:X2} ({WmCommands.Name(api)}) " +
+                $"p0=0x{frame[1]:X8} p1=0x{frame[2]:X8} " +
                 $"p2=0x{frame[3]:X8} p3=0x{frame[4]:X8} st={state}");
         }
     }
