@@ -549,6 +549,12 @@ public static class CpuScanline
     /// <summary>BG 平面里的"无 CPU 结果"哨兵:该层这一帧没有可用数据，着色器回落 VRAM 路径。</summary>
     public const uint BgPlaneInvalid = 0xFF000000u;
 
+    /// <summary>诊断:最近一帧每个 (engine, bg) 的 BackgroundKind()，下标 = engine*4 + bg。</summary>
+    public static readonly uint[] LastKinds = new uint[8];
+
+    /// <summary>诊断:最近一帧两个引擎的 DISPCNT 低 8 位（含 mode 与 BG 总开关）。</summary>
+    public static readonly uint[] LastDispControl = new uint[2];
+
     private const uint Transparent = 0xFFFF_FFFFu;
     private const uint KindNone = 0;
     private const uint KindText = 1;
@@ -686,7 +692,16 @@ public static class CpuScanline
                 destination.Slice(rowBase, BgPlaneWidth).Fill(BgPlaneInvalid);
 
                 uint dispcnt = Register32(frame, y, engine, DispCnt);
+                LastDispControl[engine] = dispcnt & 0xFF;
+                for (int kindIndex = 0; kindIndex < 4; kindIndex++)
+                {
+                    LastKinds[(engine * 4) + kindIndex] =
+                        (dispcnt & (0x100u << kindIndex)) == 0 ? 0 : BackgroundKind(dispcnt, engine, kindIndex);
+                }
+
                 s_extendedPalette = (dispcnt & (1u << 30)) != 0;
+                // 9-bank 目录按行解析一次（与着色器的 PrepareVram 同构），之后每次取址只做数组查表。
+                PrepareLine(frame, y);
                 // 主调色板 256 条按行预取一次（每行 128 次字读取），供 16 色与 256 色基础路径复用；
                 // 逐像素去读 VRAM 的话这里是最大的一笔开销。
                 PreparePalette(frame, y, engine);
@@ -732,7 +747,7 @@ public static class CpuScanline
                         uint mapX = (uint)(screenX + scrollX) & 0x1FF;
                         uint blockX = (size & 1) != 0 ? (mapX >> 8) & 1 : 0;
                         uint block = size == 3 ? (blockY * 2) + blockX : blockX + blockY;
-                        uint entry = Vram16Exact(frame, y, area,
+                        uint entry = Vram16(frame, y, area,
                                                  screenBase + (block * 0x800) + ((tileRow * 32) + ((mapX >> 3) & 31)) * 2);
 
                         uint tile = entry & 0x3FF;
@@ -745,8 +760,8 @@ public static class CpuScanline
                         if (palette256)
                         {
                             uint addr = characterBase + (tile * 64) + (tileY * 8);
-                            uint low = VramWordUncached(frame, y, area, addr);
-                            uint high = VramWordUncached(frame, y, area, addr + 4);
+                            uint low = VramWordCached(frame, y, area, addr);
+                            uint high = VramWordCached(frame, y, area, addr + 4);
                             for (int i = i0; i < count; i++)
                             {
                                 uint fx = flipX ? (uint)(7 - i) : (uint)i;
@@ -767,7 +782,7 @@ public static class CpuScanline
                         }
                         else
                         {
-                            uint word = VramWordUncached(frame, y, area, characterBase + (tile * 32) + (tileY * 4));
+                            uint word = VramWordCached(frame, y, area, characterBase + (tile * 32) + (tileY * 4));
                             for (int i = i0; i < count; i++)
                             {
                                 uint fx = flipX ? (uint)(7 - i) : (uint)i;

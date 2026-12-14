@@ -713,3 +713,30 @@ entry = VRAM16(screenBase + block*0x800 + (((y>>3)&31)*32 + ((x>>3)&31))*2)
 2. 把 1.5MB 平面拷贝从模拟线程挪到合成线程（直接写渲染器的双缓冲映射内存）；
 3. 合成线程绑到小核，避免和大核上的模拟抢核；
 4. 再谈 `gameFps` 能不能回到 20~22 —— 之后真正的墙又回到**模拟吞吐**（§4）。
+
+### 11.5 逐位缓存版实测 + 一个新结论：3D 背景场景里 BG 已经不是大头
+
+把 9-bank 目录改成"每行解析一次"（`PrepareLine` + `VramWordCached`，与着色器 `PrepareVram` 同构）后：
+
+| 版本 | cpu2d 线程 | 同轮 `gpuWaitMs` |
+| --- | --- | --- |
+| 11.3 图块跨度（无缓存） | 40~48ms | flags=0 80~133 / flags=8 0.0~0.1（纯 2D 场景） |
+| **11.5 + 每行 9-bank 缓存** | **34~43ms** | 纯 2D 场景 0.0；3D 背景场景 62~66 |
+
+顺带加了每帧的 BG 类型诊断（`cpu2d(thread)` 日志尾部）：
+
+```
+cpu2d(thread): 34.51 ms/frame ... dispA=0x08 dispB=0x00 kindsA=5/1/1/1 kindsB=1/0/0/0
+                                 (1=text 2=affine 3=ext 4=large 5=3D)
+```
+
+MM3 主场景的实际配置是 **`DISPCNT bit3 = 1` → 引擎 A 的 BG0 是 3D 层**，BG1/2/3 是文字 BG，
+引擎 B 只有 BG0 一层文字。也就是：
+
+- 文字 BG 部分已经被混合方案吃掉了（纯 2D 场景 `gpuWait` 归零可证）；
+- **剩下的 62~66ms 是 3D 那一侧**（`Rasterize` + `FinishRendering`）。`polys` 只有 1 也照样 60+ms，
+  说明成本来自那两个 pass 的**全屏/全缓冲后处理**（`FinishRendering` 要处理
+  `6 * 256*192` 个字的 color/depth/attribute 层），而不是多边形数量。
+
+**所以下一个大目标从"BG"换成"3D 的 Rasterize + FinishRendering"**，量法照旧：
+`--ei skip 158`（只留 `RenderFrame`+`Rasterize`+`FinishRendering`）在当前场景直接读 `gpuWaitMs`。

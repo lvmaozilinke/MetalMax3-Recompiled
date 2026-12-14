@@ -960,7 +960,12 @@ internal static unsafe class AndroidHost
             if (now - _cpu2dLastLog >= 1000 && _cpu2dFrames > 0)
             {
                 double ms = _cpu2dTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _cpu2dFrames;
-                AndroidLog.Info($"cpu2d(thread): {ms:F2} ms/frame ({_cpu2dFrames} frames, both engines)");
+                var kinds = NTRModern.CpuScanline.LastKinds;
+                var disp = NTRModern.CpuScanline.LastDispControl;
+                AndroidLog.Info($"cpu2d(thread): {ms:F2} ms/frame ({_cpu2dFrames} frames, both engines) " +
+                                $"dispA=0x{disp[0]:X2} dispB=0x{disp[1]:X2} " +
+                                $"kindsA={kinds[0]}/{kinds[1]}/{kinds[2]}/{kinds[3]} " +
+                                $"kindsB={kinds[4]}/{kinds[5]}/{kinds[6]}/{kinds[7]} (1=text 2=affine 3=ext 4=large 5=3D)");
                 _cpu2dTicks = 0;
                 _cpu2dFrames = 0;
                 _cpu2dLastLog = now;
