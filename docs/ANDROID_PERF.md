@@ -1246,3 +1246,53 @@ skipjitter=true  hits=0/5
 BG 取址链是 2D 大头，OBJ ≈15ms，残值 ≈30ms），可选手段也都试过了（§3 六条负结果、
 §14.6 CPU 合成否掉）。剩下唯一没走的是**把 BG 的逐像素取址改成按图块批处理（compute + groupshared）**——
 代价大、且 §4.5 有"tile-row 变差一倍"的前车之鉴，需要一次完整预算并配严格 A/B。
+## 15. 剩下唯一一条路的**施工图**（下一轮照这个做，别再绕）
+
+目标：把 `DrawFrame` 里 BG 的**逐像素随机取址**改成**按图块批量取址**。
+这是唯一还没试过的方向（§3 的六条负结果都是"改内联/占用/调用数"，没有一条改过取址结构）。
+
+### 15.1 现状（要改的就是这三处）
+
+1. `Frame.slang` 入口 `[shader("compute")] [numthreads(8,8,1)] void DrawFrame(uint3 id)`：
+   **一个线程 = 一个输出像素**，函数体从 `int x = int(id.x / parameters.scale) - int(parameters.margin);` 开始；
+2. `GraphicsColor(line, engine, x, ...)` → 按 priority 循环 4 个 BG，
+   每个 BG 命中时调用 `BackgroundPixel(line, engine, bg, kind, x)`；
+3. `BackgroundPixel` → `TextBackgroundPixel(line, engine, bg, pixel)`：
+   **每像素**读一次图块表条目（`VRAM16(screenBase + ...)`）+ 一次字符数据（`VRAM8`）。
+
+也就是说，同一个 8×8 图块的 8 个像素会**各读一次同一张图块表条目** —— 这就是 8 倍冗余。
+
+### 15.2 改法（两步，先做第一步就能量收益）
+
+**第一步（低风险，先做）**：`DrawFrame` 改成"一个线程负责一整块 8×8 图块"，
+把现有函数体（1004~1036 行）包成一圈 `for (int ty = 0; ty < 8; ty++) for (int tx = 0; tx < 8; tx++)`，
+内部用 `id.x * 8 + tx` / `id.y * 8 + ty` 计算原坐标；
+C# 侧 `FrameRenderer.RunShader()` 把 DrawFrame 的 `CmdDispatch` 从
+`(_outputWidth + 7) / 8, (_outputHeight + 7) / 8` 改成 `((_outputWidth + 63) / 64, ...)`。
+
+- 收益来源：每次线程启动只做一次 `PrepareVram(line)`、一次寄存器/参数读取，行内常量复用 8 次；
+- 风险低：像素→输出的映射没变，只是换了个线程来做；
+- **预期收益不确定**（可能 10~30%，也可能 0），必须同轮 A/B。
+
+**第二步（真正的 8 倍）**：把 `TextBackgroundPixel` 拆成"按行取图块条目 + 按像素取字符字节"：
+在 `GraphicsColor` 里对每个命中的 BG 先算一次 `entry`（用行首像素的 x），
+再对 8 个像素复用同一个 `entry`（注意 `tileX` 翻转、图块边界、`mapX` 跨 tile 的情况）。
+这一步才真正消掉 8 倍冗余，但要把 `BackgroundPixel` 的签名扩成"接受预先算好的 span 信息"，
+**改动面比第一步大，务必在第一步量过之后再决定**。
+
+### 15.3 必须先设好的护栏（否则又会重演"画面坏了/收益是假的"）
+
+1. **任何改动都不能默认开**：加一个 push-constant 位（比如 `debugFlags bit8 = 256`）切换新路径，
+   默认走老路径；
+2. **验证三件套**（本文件已经有的工具，直接复用）：
+   - 同轮 A/B：`gpuWaitMs` / `presentFps`（§1.1）；
+   - 客观画面比对：`screencap -p /sdcard/x.png` + `adb pull` + 分区统计/网格 diff（§14.8/§14.9），
+     **默认路径 vs 新路径**各截一张，差异必须落在动画噪声量级（参考值：0.06%）；
+   - 若新路径依赖平面数据，还要过 `--ez bgdiag true` 的自证（§14.6）。
+3. **提交纪律**：能跑起来就先 commit（第 28 轮丢过一整份实现，见 §10.1）。
+
+### 15.4 如果第一步也量不出收益
+
+那就说明 2D 的 130~240ms **不是"每次取址的开销"，而是"每个像素的固定成本"**（和 §4.3 的结论一致：
+成本与画面内容无关）。那种情况下这条路也走不通，**安卓端的性能就停在这里**，
+应该转而向用户说明现状（静止帧 120fps / 动帧 4~14fps），而不是继续消耗轮次。
