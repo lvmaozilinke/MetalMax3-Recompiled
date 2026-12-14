@@ -154,3 +154,26 @@ frameMs=33.6~41.9ms  gpuWaitMs=69.3~73.1ms  presentMs=77.5~79.6ms  submitMs=5.6~
    这是针对"固定开销"最对症的做法，但要改坐标推导，且需要人眼确认画面；
 3. 若 1、2 都不够，再考虑把 2D 合成搬到 CPU（`runtime/NTRModern/CpuScanline.cs` 原型 12.4ms，
    比现在 GPU 的 70~119ms 还快，只是当时只覆盖文本层）。
+
+## 4.4 放开 `ScreenColor` 内联：也无收益（负结果，第 3 轮）
+
+给 `MM3_NOINL` 加了一个开关 `MM3_INL_SCREEN`（`-DMM3_INLINE_SCREENCOLOR=1` 时对 `ScreenColor` 用 `[ForceInline]`，
+默认仍是 noinline），编译成 84,092 字节（比不放开还略小），驱动接受（4 个 pipeline 全 ok），真机实测：
+
+| 版本 | gpuWait（skip=14） |
+| --- | --- |
+| 档 2（`ScreenColor` noinline） | 69.3 ~ 73.1ms |
+| 档 2 + `ScreenColor` 内联 | 68.9 ~ 71.7ms |
+
+**没有差别**。结合 §4.3 的"成本与内容无关"，可以确认：
+
+> 当前的 70ms **不是**由"函数调用次数"驱动的——把调用去掉（展平 `BankStart`、内联 `ScreenColor`）
+> 都不改变耗时。它是**每线程固定的一段指令流**本身的开销（`-O0` 下的指令膨胀 + 32 位地址运算）。
+
+因此这条线只剩两个真正可能的方向：
+
+1. **减少线程数**（tile-row 批处理：一线程 8 像素）——把固定开销摊到 8 个像素上，这是唯一"按比例"的办法；
+2. **换执行路径**：把 2D 合成从 GPU 着色器搬到 CPU / 或搬到更简单的高层接口
+   （`CpuScanline.cs` 原型 12.4ms 就是现成的证据：同样的工作量在 CPU 上反而快）。
+
+`MM3_INL_SCREEN` 保留在源码里（默认 off）并记为负结果，避免以后重复尝试。

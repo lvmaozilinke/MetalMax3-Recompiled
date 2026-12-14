@@ -845,7 +845,7 @@ uint3 ApplyMasterBrightness(uint3 color, uint masterBright)
     }
 }
 
-MM3_NOINL uint3 ScreenColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
+MM3_INL_SCREEN uint3 ScreenColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
 {
     uint powcnt1 = LineWord(line, POWCNT1Word);
     if ((powcnt1 & BothLCDsEnable) == 0)

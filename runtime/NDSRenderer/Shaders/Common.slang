@@ -117,6 +117,13 @@ static const uint MSTMasks[9] = { 3, 3, 7, 7, 7, 7, 7, 3, 3 };
 #if defined(MM3_OPT_WITH_NOINLINE)
 #define MM3_NOINL [noinline]
 #else
+#if MM3_INLINE_SCREENCOLOR
+// 实验:只把 ScreenColor（每像素一次的分层循环入口）放开内联，其余上层函数保持 noinline。
+#define MM3_INL_SCREEN [ForceInline]
+#else
+#define MM3_INL_SCREEN MM3_NOINL
+#endif
+
 #define MM3_NOINL
 #endif
 
