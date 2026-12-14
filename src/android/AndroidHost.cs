@@ -725,7 +725,8 @@ internal static unsafe class AndroidHost
 
         if (NTRModern.FifoWireTap.IsRecording)
         {
-            NTRModern.FifoWireTap.Stop();
+            NDSRenderer.FrameRenderer.UseCpuComposition = false;
+        NTRModern.FifoWireTap.Stop();
         }
 
         s_fifoTapRecording = false;
