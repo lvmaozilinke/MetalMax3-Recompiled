@@ -65,3 +65,16 @@ name = "static_0_02080E0C"
 section = "main"
 address = 0x02080E0C
 size = 0x4
+
+# Ported from upstream commit cbdd0f4: handle 8dir/bestiary exit indirect jumps.
+[[patches.hook]]
+func = "FUN_0200ABE2"
+before_address = 0x0200AD40
+text = "return;"
+
+[[patches.hook]]
+func = "FUN_020C2718"
+before_address = 0x020C2780
+text = """
+if ((ctx.R3 & ~1u) == 0x020C2AF6u || (ctx.R3 & ~1u) == 0x0210CCB4u) goto L_020C2AF6;
+"""
