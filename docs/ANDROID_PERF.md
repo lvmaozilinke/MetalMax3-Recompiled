@@ -1432,3 +1432,15 @@ csproj 加 `ShaderEntry`，`FrameRenderer` 里单独建管线（`try/catch` 包�
 即混合方案在 BG 重的场景让 `gpuWait` 从 ~200-270ms 降到 ~100-115ms（约 2 倍），
 其余场景收益小（取决于 BG 层是否真的在画）。
 开启方式：`--ez cpu2d true --ei debugflags 8`（尚未设为默认）。
+### 16.5 第 55 轮：CPU 合成器提速 + 混合方案设为默认
+
+- `ComposeBgPlanes()` 的跨度循环改回"按行缓存取址"(`VramWordCached`/`Vram16`) 并重新用
+  每行预取的调色板表(s_palette)：两引擎合计从 **43~63ms 降到 15~47ms**。
+  （之前用 Uncached 是因为还没找到 bank 编号那个 bug；修好以后缓存路径与 GPU 一致。）
+- 默认开关（`AndroidHost` 静态构造函数）：`DebugFlags = 8` + `UseCpuComposition = true`；
+  `ResetDebugSwitches()` 也复位到 8 而不是 0。
+  对照基线仍可运行期关：`am broadcast -a io.github.mm3recomp.diag --ei debugflags 0`
+  （关掉 bit3 后 CPU 合成线程也自动停，不会白烧一个核）。
+- 复用冻结场景截图 diff 复核（cached CPU 版）：`diff(>12)=0.16%`、`big(>60)=0.15%`，仍为噪声量级。
+- 游玩 A/B（动态帧）：`flags=8` gpuWait ≈ 97~108ms，`flags=0` gpuWait ≈ 258~315ms；
+  `gameFps` 两者同量级（15~24，受模拟吞吐限制）。即混合方案净赚约 2.5 倍的 GPU 时间。

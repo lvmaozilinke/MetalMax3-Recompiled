@@ -844,7 +844,7 @@ public static class CpuScanline
                         uint mapX = (uint)(screenX + scrollX) & 0x1FF;
                         uint blockX = (size & 1) != 0 ? (mapX >> 8) & 1 : 0;
                         uint block = size == 3 ? (blockY * 2) + blockX : blockX + blockY;
-                        uint entry = Vram16Exact(frame, y, area,
+                        uint entry = Vram16(frame, y, area,
                                                  screenBase + (block * 0x800) + ((tileRow * 32) + ((mapX >> 3) & 31)) * 2);
 
                         uint tile = entry & 0x3FF;
@@ -857,8 +857,8 @@ public static class CpuScanline
                         if (palette256)
                         {
                             uint addr = characterBase + (tile * 64) + (tileY * 8);
-                            uint low = VramWordUncached(frame, y, area, addr);
-                            uint high = VramWordUncached(frame, y, area, addr + 4);
+                            uint low = VramWordCached(frame, y, area, addr);
+                            uint high = VramWordCached(frame, y, area, addr + 4);
                             for (int i = i0; i < count; i++)
                             {
                                 uint fx = flipX ? (uint)(7 - i) : (uint)i;
@@ -871,16 +871,16 @@ public static class CpuScanline
                                 }
 
                                 uint color = extendedPalette
-                                    ? Vram16Exact(frame, y, AreaEngineABGExtendedPalette + (uint)engine,
-                                                  (extendedSlot * 0x1000 + (paletteBank * 256) + index) * 2) & 0x7FFF
-                                    : PaletteColor(frame, y, engine, index);
+                                    ? Vram16(frame, y, AreaEngineABGExtendedPalette + (uint)engine,
+                                             (extendedSlot * 0x1000 + (paletteBank * 256) + index) * 2) & 0x7FFF
+                                    : s_palette[index];
                                 destination[planeBase + screenX + i] = color | (priority << 24);
                                 painted++;
                             }
                         }
                         else
                         {
-                            uint word = VramWordUncached(frame, y, area, characterBase + (tile * 32) + (tileY * 4));
+                            uint word = VramWordCached(frame, y, area, characterBase + (tile * 32) + (tileY * 4));
                             for (int i = i0; i < count; i++)
                             {
                                 uint fx = flipX ? (uint)(7 - i) : (uint)i;
@@ -892,7 +892,7 @@ public static class CpuScanline
                                 }
 
                                 destination[planeBase + screenX + i] =
-                                    PaletteColor(frame, y, engine, ((paletteBank * 16) + index) & 0xFF) | (priority << 24);
+                                    s_palette[((paletteBank * 16) + index) & 0xFF] | (priority << 24);
                                 painted++;
                             }
                         }

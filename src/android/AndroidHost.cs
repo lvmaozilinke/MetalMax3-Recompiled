@@ -23,6 +23,17 @@ internal static unsafe class AndroidHost
     private const string RomSha1 = "BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0";
     private const string InternalName = "METALMAX3";
 
+    /// <summary>
+    /// 出厂默认的渲染开关：混合 2D(bit3=8，BG 平面由 CPU 线程预合成) + 对应的 CPU 合成线程。
+    /// 实测画面与 GPU 原路径差异 0.1~0.2%(噪声)，BG 重的场景 gpuWait 约减半。
+    /// 需要对照基线时用广播关掉：`--ei debugflags 0 --ez cpu2d false`。
+    /// </summary>
+    static AndroidHost()
+    {
+        NDSRenderer.FrameRenderer.DebugFlags = 8u;
+        NDSRenderer.FrameRenderer.UseCpuComposition = true;
+    }
+
     private static readonly FrameMargins Margins = new();
 
     private static FrameRenderer? _renderer;
@@ -718,14 +729,14 @@ internal static unsafe class AndroidHost
     public static void ResetDebugSwitches()
     {
         NDSRenderer.FrameRenderer.DebugSkipMask = 0;
-        NDSRenderer.FrameRenderer.DebugFlags = 0;
+        // bit3(8) = 混合 2D 平面快速路径，现在是默认开启的优化，复位时保留它。
+        NDSRenderer.FrameRenderer.DebugFlags = 8u;
         NDSRenderer.FrameRenderer.DebugForceRender = false;
         NTRModern.Wireless.UdpWirelessLink.SimulatedLossPercent = 0;
         _frozen = false;
 
         if (NTRModern.FifoWireTap.IsRecording)
         {
-            NDSRenderer.FrameRenderer.UseCpuComposition = false;
         NTRModern.FifoWireTap.Stop();
         }
 
@@ -1008,7 +1019,8 @@ internal static unsafe class AndroidHost
 
         // §7.3 第 2 步（仅测时）:开关打开时在模拟线程上跑一次 CPU 合成，量它和模拟并行时的真实成本。
         // 不接渲染路径（画面仍由 GPU 出），只统计耗时。
-        if (NDSRenderer.FrameRenderer.UseCpuComposition)
+        // 只有 debugFlags bit3 真正用平面时才需要 CPU 合成，避免白烧一个线程。
+        if (NDSRenderer.FrameRenderer.UseCpuComposition && (NDSRenderer.FrameRenderer.DebugFlags & 8u) != 0)
         {
             // §7.8 第 1 步:模拟线程只"发布最新帧"（几乎零成本），合成放到独立线程。
             // 这样 CPU 2D 的成本与模拟重叠，而不是叠加（§7.7 的测量结论）。
@@ -1034,7 +1046,8 @@ internal static unsafe class AndroidHost
             Margins.Width = Settings.MarginWidth;
             // 混合 2D:把合成线程最近发布的一帧 BG 平面交给渲染器（只在版本号变化时拷 1.5MB）。
             int bgVersion = PublishedBgPlanesVersion;
-            if (bgVersion != _cpu2dSubmittedVersion && PublishedBgPlanes is { } bgPlanes)
+            if ((NDSRenderer.FrameRenderer.DebugFlags & 8u) != 0 &&
+                bgVersion != _cpu2dSubmittedVersion && PublishedBgPlanes is { } bgPlanes)
             {
                 renderer.SubmitCpuBgPlanes(bgPlanes);
                 _cpu2dSubmittedVersion = bgVersion;
