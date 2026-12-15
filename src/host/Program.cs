@@ -1766,6 +1766,15 @@ internal static unsafe class Program
             finally { Volatile.Write(ref s_suppressBattleHud, false); }
         };
 
+        // 汉化菜单实现引用的共享货架字面量池也需要写回 guest RAM。
+        var origShelfMenu = RecompiledFuncs.ARM9.Funcs.FUN_02080DE0_Impl;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02080DE0 = ctx =>
+        {
+            NTRModern.ARM9.Memory.Write32(0x020F9218u, 0x020FA7E8u);
+            NTRModern.ARM9.Memory.Write32(0x020F921Cu, 0x021A1B8Cu);
+            origShelfMenu(ctx);
+        };
+
         // 8dir 原地补丁的 PC 相对字面量池没有随代码写回 guest RAM,这里在调用前补回。
         var orig8DirFunc = RecompiledFuncs.ARM9.Funcs.Original.FUN_0200ABE2;
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_0200ABE2 = ctx =>
