@@ -164,9 +164,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly DescriptorSetLayout _descriptorSetLayout;
     private readonly PipelineLayout _pipelineLayout;
     private readonly Pipeline _rasterize;
-    private readonly Pipeline _rasterizeProbe;
-    private readonly bool _hasRasterizeProbe;
-    public static bool Fast3DProbeEnabled = false;
     private readonly Pipeline _finishRendering;
     private readonly Pipeline _drawFrame;
     private readonly Pipeline _drawFrameFast;
@@ -327,15 +324,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         var failures = new List<string>();
         _rasterize = TryCreatePipeline(rasterizeEntry, _pipelineLayout, failures);
-        var probeFailures = new List<string>();
-        long probeStart = Stopwatch.GetTimestamp();
-        _rasterizeProbe = TryCreatePipeline("RasterizeProbe", _pipelineLayout, probeFailures);
-        Log($"RasterizeProbe pipeline create: {(Stopwatch.GetTimestamp() - probeStart) * 1000.0 / Stopwatch.Frequency:F1} ms");
-        _hasRasterizeProbe = _rasterizeProbe.Handle != 0;
-        if (!_hasRasterizeProbe)
-        {
-            Log("RasterizeProbe unavailable; falling back to Rasterize");
-        }
         _finishRendering = TryCreatePipeline("FinishRendering", _pipelineLayout, failures);
         _drawFrame = TryCreatePipeline(drawFrameEntry, _pipelineLayout, failures);
         var fastFailures = new List<string>();
@@ -929,10 +917,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _vulkan.Api.FreeMemory(_vulkan.Device, _renderingMemory, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _fillMargins, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _rasterize, null);
-        if (_hasRasterizeProbe)
-        {
-            _vulkan.Api.DestroyPipeline(_vulkan.Device, _rasterizeProbe, null);
-        }
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _finishRendering, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawFrame, null);
         if (_hasFastPipeline)
@@ -1951,8 +1935,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // 3D 内部渲染网格:宽 256*scale3D、高 192*scale3D。
         // Rasterize 用 numthreads(256,1,1),所以每行按 256 列切一组,共 scale3D 组 x 192*scale3D 行。
         uint scale3D = parameters.Scale3D < 1u ? 1u : parameters.Scale3D;
-            _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute,
-                Fast3DProbeEnabled && _hasRasterizeProbe ? _rasterizeProbe : _rasterize);
+        _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _rasterize);
         // 3D 输入整帧没变 → Rasterize/FinishRendering 全部跳过(rendering 缓冲里还是上一帧的结果)。
         bool skip3D = SkipUnchanged3D && _frameUnchanged;
 

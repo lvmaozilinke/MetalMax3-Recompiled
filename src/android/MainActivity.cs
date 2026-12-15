@@ -708,12 +708,6 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: fast2d -> {NDSRenderer.FrameRenderer.Fast2DEnabled}");
             }
 
-            if (intent?.HasExtra("fast3dprobe") == true)
-            {
-                NDSRenderer.FrameRenderer.Fast3DProbeEnabled = intent.GetBooleanExtra("fast3dprobe", false);
-                AndroidLog.Info($"diag: fast3dprobe -> {NDSRenderer.FrameRenderer.Fast3DProbeEnabled}");
-            }
-
             // `--ez skip3d true`:整帧 3D 输入没变时跳过 Rasterize/FinishRendering（量收益用）。
             if (intent?.HasExtra("skip3d") == true)
             {
