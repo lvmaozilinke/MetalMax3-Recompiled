@@ -4,7 +4,7 @@ symbols_file_path = "C:/Games/MM3/MM3-StaticRecomp-jp-en/MM3-StaticRecomp-jp/too
 processor = "ARM9"
 output_func_path = "recompiled/ARM9"
 returns_twice_funcs = ["FUN_020036F8"]
-noreturn_funcs = []
+noreturn_funcs = ["FUN_0200AF18"]
 
 [patches]
 stubs = []
@@ -65,3 +65,16 @@ name = "static_0_02080E0C"
 section = "main"
 address = 0x02080E0C
 size = 0x4
+
+# Ported from upstream cbdd0f4 (adapted to in-place Japanese function names/values).
+[[patches.hook]]
+func = "FUN_0200ABE2"
+before_address = 0x0200AD40
+text = "return;"
+
+[[patches.hook]]
+func = "FUN_020C2718"
+before_address = 0x020C2780
+text = """
+if ((ctx.R3 & ~1u) == 0x020C2AF6u || (ctx.R3 & ~1u) == 0x0210CCB4u) goto L_020C2AF6;
+"""
