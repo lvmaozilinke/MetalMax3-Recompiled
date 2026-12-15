@@ -4,7 +4,7 @@ symbols_file_path = "C:/Games/MM3/MM3-StaticRecomp-jp-en/MM3-StaticRecomp-jp/too
 processor = "ARM9"
 output_func_path = "recompiled/ARM9"
 returns_twice_funcs = ["FUN_020036F8"]
-noreturn_funcs = ["FUN_0200AF18"]
+noreturn_funcs = []
 
 [patches]
 stubs = []
@@ -76,5 +76,5 @@ text = "return;"
 func = "FUN_020C2718"
 before_address = 0x020C2780
 text = """
-if ((ctx.R3 & ~1u) == 0x020C2AF6u || (ctx.R3 & ~1u) == 0x0210CCB4u) goto L_020C2AF6;
+if ((ctx.R3 & ~1u) == 0x020C2AF6u) goto L_020C2AF6;
 """
