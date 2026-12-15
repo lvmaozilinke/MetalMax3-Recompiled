@@ -5,9 +5,15 @@
 
 namespace ui {
 
+constexpr int kSaveSlotCount = 8;
+
 struct App {
     Mm3UiSettings settings{};
     Mm3DebugTelemetry telemetry{};
+    Mm3SaveSlotInfo save_slots[kSaveSlotCount]{};
+    int save_slots_count = 0;
+    int save_slots_revision = 0;
+    int save_current_slot = 1;
     ::input::Bindings bindingsData = ::input::Bindings::defaults();
     ::input::Bindings* bindings = &bindingsData;
     Mm3ActionCallback actionCallback = nullptr;

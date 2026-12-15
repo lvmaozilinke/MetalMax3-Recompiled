@@ -14,6 +14,33 @@ public static class Memory
 
     internal static readonly byte[] WRAM = new byte[WRAMSize];
 
+    /// <summary>调试:非 0 时记录对该地址的每次读写(MM3_MEMWATCH=十六进制地址)。</summary>
+    public static uint WatchAddress { get; set; }
+
+    /// <summary>调试:返回当前 guest PC,用于内存监视日志。</summary>
+    public static Func<uint>? WatchPcProvider { get; set; }
+
+    private static void Watch(string kind, uint address, uint value)
+    {
+        if (WatchAddress != 0 && address == WatchAddress)
+        {
+            uint pc = WatchPcProvider?.Invoke() ?? 0;
+            string writer = "?";
+            foreach (var frame in new System.Diagnostics.StackTrace(false).GetFrames())
+            {
+                string name = frame.GetMethod()?.Name ?? "";
+                if (name.StartsWith("FUN_", StringComparison.Ordinal) || name.Contains("_FUN_", StringComparison.Ordinal))
+                {
+                    writer = name;
+                    break;
+                }
+            }
+
+            Console.Error.WriteLine(
+                $"[MEMWATCH] {kind} addr=0x{address:X8} value=0x{value:X8} cycles={Scheduler.Cycles} pc=0x{pc:X8} writer={writer}");
+        }
+    }
+
     private static readonly byte[] ProtectedBIOS = new byte[4];
 
     private static readonly long[] HalfwordCycles = CreateCycles(mainMemory: 18, fast: 2);
@@ -30,10 +57,14 @@ public static class Memory
         Scheduler.Cycles += cycles;
         if (Unsafe.IsNullRef(ref memory))
         {
-            return GBASlot.IsROM(address) ? GBASlot.Read32(Processor.ARM7, address) : Wifi.Contains(address) ? Wifi.Read32(address) : IO.Read32(address);
+            uint ioValue = GBASlot.IsROM(address) ? GBASlot.Read32(Processor.ARM7, address) : Wifi.Contains(address) ? Wifi.Read32(address) : IO.Read32(address);
+            Watch("r32", address, ioValue);
+            return ioValue;
         }
 
-        return Unsafe.ReadUnaligned<uint>(ref memory);
+        uint value = Unsafe.ReadUnaligned<uint>(ref memory);
+        Watch("r32", address, value);
+        return value;
     }
 
     /// <inheritdoc cref="Read32"/>
@@ -44,10 +75,14 @@ public static class Memory
         Scheduler.Cycles += cycles;
         if (Unsafe.IsNullRef(ref memory))
         {
-            return GBASlot.IsROM(address) ? GBASlot.Read16(Processor.ARM7, address) : Wifi.Contains(address) ? Wifi.Read16(address) : IO.Read16(address);
+            ushort ioValue = GBASlot.IsROM(address) ? GBASlot.Read16(Processor.ARM7, address) : Wifi.Contains(address) ? Wifi.Read16(address) : IO.Read16(address);
+            Watch("r16", address, ioValue);
+            return ioValue;
         }
 
-        return Unsafe.ReadUnaligned<ushort>(ref memory);
+        ushort value = Unsafe.ReadUnaligned<ushort>(ref memory);
+        Watch("r16", address, value);
+        return value;
     }
 
     /// <inheritdoc cref="Read32"/>
@@ -57,9 +92,12 @@ public static class Memory
         Scheduler.Cycles += cycles;
         if (Unsafe.IsNullRef(ref memory))
         {
-            return GBASlot.IsROM(address) ? GBASlot.Read8(Processor.ARM7, address) : Wifi.Contains(address) ? Wifi.Read8(address) : IO.Read8(address);
+            byte ioValue = GBASlot.IsROM(address) ? GBASlot.Read8(Processor.ARM7, address) : Wifi.Contains(address) ? Wifi.Read8(address) : IO.Read8(address);
+            Watch("r8", address, ioValue);
+            return ioValue;
         }
 
+        Watch("r8", address, memory);
         return memory;
     }
 
@@ -67,6 +105,7 @@ public static class Memory
     public static void Write32(uint address, uint value)
     {
         address &= ~3u;
+        Watch("w32", address, value);
         ref byte memory = ref Locate(address, isWrite: true, size: 4, out long cycles);
         Scheduler.Cycles += cycles;
         if (Unsafe.IsNullRef(ref memory) && Wifi.Contains(address))
@@ -87,6 +126,7 @@ public static class Memory
     public static void Write16(uint address, ushort value)
     {
         address &= ~1u;
+        Watch("w16", address, value);
         ref byte memory = ref Locate(address, isWrite: true, size: 2, out long cycles);
         Scheduler.Cycles += cycles;
         if (Unsafe.IsNullRef(ref memory) && Wifi.Contains(address))
@@ -106,6 +146,7 @@ public static class Memory
     /// <inheritdoc cref="Write32"/>
     public static void Write8(uint address, byte value)
     {
+        Watch("w8", address, value);
         ref byte memory = ref Locate(address, isWrite: true, size: 1, out long cycles);
         Scheduler.Cycles += cycles;
         if (Unsafe.IsNullRef(ref memory) && !Wifi.Contains(address))
