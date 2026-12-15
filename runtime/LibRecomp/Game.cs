@@ -156,6 +156,7 @@ public static class Game
 
         void Run()
         {
+            NTRModern.HostTuning.NotifyEmulationThreadStarted();
             try
             {
                 Boot.Run(rom, model, game.SaveType, settings, saveFile.Firmware, saveFile.Save, paced: true);

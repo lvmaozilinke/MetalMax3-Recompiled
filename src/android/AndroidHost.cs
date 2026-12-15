@@ -32,6 +32,9 @@ internal static unsafe class AndroidHost
     {
         NDSRenderer.FrameRenderer.DebugFlags = 8u;
         NDSRenderer.FrameRenderer.UseCpuComposition = true;
+        // 每个模拟线程(Game/ARM9/ARM7/客体内线程)启动时自动把全部模拟线程钉到大核 4~7，
+        // 不再依赖 DiagReceiver 广播触发。
+        NTRModern.HostTuning.OnEmulationThreadStarted = () => ApplyCpuAffinity();
     }
 
     private static readonly FrameMargins Margins = new();

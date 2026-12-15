@@ -767,11 +767,6 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidHost.ApplyCpuAffinity();
             }
 
-
-            {
-                AndroidHost.ApplyCpuAffinity();
-            }
-
             if (intent?.HasExtra("synclead") == true)
             {
                 long lead = intent.GetIntExtra("synclead", (int)NTRModern.Video.SyncLeadLines);

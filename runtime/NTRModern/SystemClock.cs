@@ -305,6 +305,7 @@ internal static class SystemClock
         HostThread? next = null;
         try
         {
+            HostTuning.NotifyEmulationThreadStarted();
             thread.WaitForTurn();
             ThrowIfStopping(thread);
             NextEventOf(processor) = Limit(processor);
