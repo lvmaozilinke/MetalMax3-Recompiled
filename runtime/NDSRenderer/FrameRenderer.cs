@@ -168,11 +168,16 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly Pipeline _drawFrame;
     private readonly Pipeline _drawFrameFast;
     private readonly bool _hasFastPipeline;
+    private readonly Pipeline _drawObj;
+    private readonly bool _hasObjPipeline;
     public static bool Fast2DEnabled = true;
     private static long s_fast2dFrames;
     private static long s_drawFrameFrames;
     private bool _submittedFastEligible;
     private bool _bgPlaneUploadedOnce;
+    private Buffer _objPlaneBuffer;
+    private DeviceMemory _objPlaneMemory;
+    private bool _hasObjPlaneBuffer;
     private readonly DescriptorSetLayout _marginDescriptorSetLayout;
     private readonly PipelineLayout _marginPipelineLayout;
     private readonly Pipeline _fillMargins;
@@ -322,11 +327,17 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _finishRendering = TryCreatePipeline("FinishRendering", _pipelineLayout, failures);
         _drawFrame = TryCreatePipeline(drawFrameEntry, _pipelineLayout, failures);
         var fastFailures = new List<string>();
+        long fastStart = Stopwatch.GetTimestamp();
         _drawFrameFast = TryCreatePipeline("DrawFrameFast", _pipelineLayout, fastFailures);
+        Log($"DrawFrameFast pipeline create: {(Stopwatch.GetTimestamp() - fastStart) * 1000.0 / Stopwatch.Frequency:F1} ms");
+        long objStart = Stopwatch.GetTimestamp();
+        _drawObj = TryCreatePipeline("DrawObj", _pipelineLayout, fastFailures);
+        Log($"DrawObj pipeline create: {(Stopwatch.GetTimestamp() - objStart) * 1000.0 / Stopwatch.Frequency:F1} ms");
         _hasFastPipeline = _drawFrameFast.Handle != 0;
-        if (!_hasFastPipeline)
+        _hasObjPipeline = _drawObj.Handle != 0;
+        if (!_hasFastPipeline || !_hasObjPipeline)
         {
-            Log("DrawFrameFast unavailable; falling back to DrawFrame");
+            Log("DrawFrameFast/DrawObj unavailable; falling back to DrawFrame");
         }
         _marginDescriptorSetLayout = CreateMarginDescriptorSetLayout();
         _marginPipelineLayout = CreateMarginPipelineLayout();
@@ -911,6 +922,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         if (_hasFastPipeline)
         {
             _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawFrameFast, null);
+        }
+        if (_hasObjPipeline)
+        {
+            _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawObj, null);
         }
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _marginPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _pipelineLayout, null);
@@ -1962,10 +1977,26 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         RenderingBarrier();
 
+        bool useFast2D = Fast2DEnabled && _hasFastPipeline && _hasObjPipeline && _submittedFastEligible &&
+                         (DebugFlags & 8u) != 0 && (DebugFlags & 2u) == 0 && parameters.Margin == 0 &&
+                         parameters.Scale == 1 && _hasBgPlaneBuffer && _bgPlaneUploadedOnce && _hasObjPlaneBuffer;
         PushParameters(parameters);
-        bool useFast2D = Fast2DEnabled && _hasFastPipeline && _submittedFastEligible &&
-                         (DebugFlags & 8u) != 0 && parameters.Margin == 0 &&
-                         _hasBgPlaneBuffer && _bgPlaneUploadedOnce;
+        if (useFast2D)
+        {
+            _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _drawObj);
+            _vulkan.Api.CmdDispatch(_commandBuffer, 256 / 8, 384 / 8, 1);
+            var objBarrier = new BufferMemoryBarrier
+            {
+                SType = StructureType.BufferMemoryBarrier,
+                SrcAccessMask = AccessFlags.ShaderWriteBit,
+                DstAccessMask = AccessFlags.ShaderReadBit,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Buffer = _objPlaneBuffer,
+                Size = Vk.WholeSize,
+            };
+            _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &objBarrier, 0, null);
+        }
         _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, useFast2D ? _drawFrameFast : _drawFrame);
         if ((DebugSkipMask & 128) == 0)
         {
@@ -2334,6 +2365,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             CreateDiagBuffer();
         }
+
+        if (!_hasObjPlaneBuffer)
+        {
+            CreateObjPlaneBuffer();
+        }
         // 新建/重建帧缓冲后必须让 SkipUnchanged3D 重新认为"这一帧是新的":
         // rendering 缓冲和这里的 _lastFrameHash 都可能来自上一块缓冲,
         // 若内容哈希恰好相同就会跳过 3D,而新缓冲里的 rendering 还是空的 —— 表现为 3D 背景整块不见。
@@ -2456,6 +2492,26 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         BindStorageBuffer(5, _diagBuffer);
         _hasDiagBuffer = true;
+    }
+
+    private void CreateObjPlaneBuffer()
+    {
+        _objPlaneBuffer = CreateBuffer(256 * 384 * sizeof(uint), BufferUsageFlags.StorageBufferBit,
+                                       MemoryPropertyFlags.DeviceLocalBit, out _objPlaneMemory);
+        BindStorageBuffer(5, _objPlaneBuffer);
+        _hasObjPlaneBuffer = true;
+    }
+
+    private void DestroyObjPlaneBuffer()
+    {
+        if (!_hasObjPlaneBuffer)
+        {
+            return;
+        }
+
+        _vulkan.Api.DestroyBuffer(_vulkan.Device, _objPlaneBuffer, null);
+        _vulkan.Api.FreeMemory(_vulkan.Device, _objPlaneMemory, null);
+        _hasObjPlaneBuffer = false;
     }
 
     private void DestroyDiagBuffer()
@@ -2708,6 +2764,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private void DestroyBuffers()
     {
+        DestroyObjPlaneBuffer();
         DestroyBgPlaneBuffer();
         DestroyDiagBuffer();
         DestroyFrameBuffers();

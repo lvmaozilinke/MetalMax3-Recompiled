@@ -163,6 +163,21 @@ ObjectPixel NoObject()
     return none;
 }
 
+ObjectPixel UnpackObject(uint packed)
+{
+    if ((packed & (1u << 31)) == 0)
+    {
+        return NoObject();
+    }
+    ObjectPixel p;
+    p.color = packed & 0x7FFFu;
+    p.priority = (packed >> 15) & 7u;
+    p.isSemiTransparent = ((packed >> 18) & 1u) != 0;
+    p.bitmapAlpha = (packed >> 19) & 0x1Fu;
+    p.isInObjectWindow = ((packed >> 24) & 1u) != 0;
+    return p;
+}
+
 ObjectPixel ObjectPixelAt(uint line, uint engine, int x)
 {
     return NoObject();
@@ -365,29 +380,12 @@ MM3_NOINL LayerPixel CoverPixel(uint engine, uint layers, float2 position)
     return TwoDPixel(PaletteColor(line, engine, 0), LayerBackdrop);
 }
 
-MM3_NOINL uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
+MM3_NOINL uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D, uint objPacked)
 {
     uint covered = frame[CoveredLayersStart + engine];
     uint dispcnt = Register32(line, engine, DISPCNT) & ~((hiddenLayers | covered) << 8);
 
-    // 运行期诊断(debugFlags bit1 = 跳过 OBJ):把整条 OBJ 取址链从 2D 合成里摘掉，
-    // 用来在冻结场景里量"BG 占多少 / OBJ 占多少"，不重建。
-    bool objectsEnabled = (parameters.debugFlags & 2u) == 0;
-    ObjectPixel object = NoObject();
-    if (objectsEnabled && (dispcnt & 0x1000) != 0)
-    {
-        object = ObjectPixelAt(line, engine, x, int(line), isBelowJoin, false);
-    }
-
-    if (objectsEnabled && isBelowJoin && (Register32(Lines - 1, engine ^ 1, DISPCNT) & 0x1000) != 0)
-    {
-        ObjectPixel above = ObjectPixelAt(Lines - 1, engine ^ 1, x, int(Lines + line), true, true);
-        if (above.color != Transparent && (object.color == Transparent || above.priority <= object.priority))
-        {
-            above.isInObjectWindow = object.isInObjectWindow;
-            object = above;
-        }
-    }
+    ObjectPixel object = UnpackObject(objPacked);
 
     uint window = WindowControl(line, engine, x, object.isInObjectWindow);
     if ((window & (1u << LayerOBJ)) == 0)
@@ -613,7 +611,6 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
     bool isTop = isStacked ? y < Lines : parameters.sizing == SizingTopOnly;
     bool isEngineAOnTop = (LineWord(line, POWCNT1Word) & DisplaySwap) != 0;
     uint engine = isEngineAOnTop == isTop ? EngineA : EngineB;
-    bool rowHasObjects = (ObjectsOnLine(line, engine, 0u) | ObjectsOnLine(line, engine, 1u) | ObjectsOnLine(line, engine, 2u) | ObjectsOnLine(line, engine, 3u)) != 0u;
     bool showsBothScreens = isScrolled && parameters.scroll < Lines * parameters.scale;
     float2 view = (float2(id.xy) + 0.5) / float(parameters.scale);
     float lineY = isScrolled ? (float(id.y + parameters.scroll) + 0.5) / float(parameters.scale) : view.y;
@@ -661,7 +658,7 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
                 }
                 else
                 {
-                    color = GraphicsColor(line, engine, x, hiddenLayers, isBelowJoin, position, pixel3D);
+        color = GraphicsColor(line, engine, x, hiddenLayers, isBelowJoin, position, pixel3D, diagRecords[id.y * 256u + id.x]);
                 }
 
                 color = ApplyMasterBrightness(color, Register(line, engine, MASTER_BRIGHT));

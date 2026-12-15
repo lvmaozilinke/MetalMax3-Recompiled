@@ -35,6 +35,7 @@
     <ShaderEntry Include="Rasterize_NoInt64" Source="Rasterize.slang" />
     <ShaderEntry Include="DrawFrame_NoInt64" Source="Frame.slang" />
     <ShaderEntry Include="DrawFrameFast" Source="DrawFrameFast.slang" />
+    <ShaderEntry Include="DrawObj" Source="DrawObj.slang" />
   </ItemGroup>
 
   <Target Name="LocateShaders">
