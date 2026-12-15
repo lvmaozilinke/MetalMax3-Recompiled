@@ -34,6 +34,7 @@
          ("No spillable register?"). See docs/ANDROID_PORT_PLAN.md §16.4. -->
     <ShaderEntry Include="Rasterize_NoInt64" Source="Rasterize.slang" />
     <ShaderEntry Include="DrawFrame_NoInt64" Source="Frame.slang" />
+    <ShaderEntry Include="DrawFrameFast" Source="DrawFrameFast.slang" />
   </ItemGroup>
 
   <Target Name="LocateShaders">

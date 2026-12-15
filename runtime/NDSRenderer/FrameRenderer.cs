@@ -166,6 +166,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly Pipeline _rasterize;
     private readonly Pipeline _finishRendering;
     private readonly Pipeline _drawFrame;
+    private readonly Pipeline _drawFrameFast;
+    private readonly bool _hasFastPipeline;
+    public static bool Fast2DEnabled = true;
+    private static long s_fast2dFrames;
+    private static long s_drawFrameFrames;
+    private bool _submittedFastEligible;
+    private bool _bgPlaneUploadedOnce;
     private readonly DescriptorSetLayout _marginDescriptorSetLayout;
     private readonly PipelineLayout _marginPipelineLayout;
     private readonly Pipeline _fillMargins;
@@ -314,6 +321,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _rasterize = TryCreatePipeline(rasterizeEntry, _pipelineLayout, failures);
         _finishRendering = TryCreatePipeline("FinishRendering", _pipelineLayout, failures);
         _drawFrame = TryCreatePipeline(drawFrameEntry, _pipelineLayout, failures);
+        var fastFailures = new List<string>();
+        _drawFrameFast = TryCreatePipeline("DrawFrameFast", _pipelineLayout, fastFailures);
+        _hasFastPipeline = _drawFrameFast.Handle != 0;
+        if (!_hasFastPipeline)
+        {
+            Log("DrawFrameFast unavailable; falling back to DrawFrame");
+        }
         _marginDescriptorSetLayout = CreateMarginDescriptorSetLayout();
         _marginPipelineLayout = CreateMarginPipelineLayout();
         _fillMargins = TryCreatePipeline("FillMargins", _marginPipelineLayout, failures);
@@ -532,6 +546,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             SubmitTailTicks = Stopwatch.GetTimestamp() - t3;
             SubmitCopiesBytes = frame.CopyCount * VideoFrame.KilobyteSize;
             SubmitLayoutsCount = frame.LayoutCount;
+            bool fastEligible = ComputeFastEligibility(frame);
 
             // 只在交换引用时短持有锁；present 线程的 TryUpload/插值会读 _frame，必须互斥。
             long lockStart = Stopwatch.GetTimestamp();
@@ -543,6 +558,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 _frameSize = size;
                 _hasSubmittedFrame = true;
                 _hasNewFrame = true;
+                _submittedFastEligible = fastEligible;
                 // 路线 1 Phase 3:记下 3D 多边形区(主 + 边距,两者连续)的位置。
                 _polygonsOffset = polygonsOffset;
                 _polygonBytes = (polygons.Count + marginPolygons.Count) * PolygonWords * sizeof(uint);
@@ -623,6 +639,12 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         p95Ms = samples[p95Index];
         _gpuWaitSampleCount = 0;
         _gpuWaitSampleHead = 0;
+    }
+
+    public void TakeFast2DStats(out long fastFrames, out long totalFrames)
+    {
+        fastFrames = Interlocked.Exchange(ref s_fast2dFrames, 0);
+        totalFrames = Interlocked.Exchange(ref s_drawFrameFrames, 0);
     }
 
     /// <summary>
@@ -886,6 +908,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _rasterize, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _finishRendering, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawFrame, null);
+        if (_hasFastPipeline)
+        {
+            _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawFrameFast, null);
+        }
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _marginPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _pipelineLayout, null);
         _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _marginDescriptorSetLayout, null);
@@ -934,6 +960,48 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// 错误钳制到 192。因此 scale3D &gt; 1 时在这里按顶点重算包围盒并用 16 位字段排序;
     /// scale3D == 1 时完全走 <see cref="YSorting.Sort"/>,与原版逐位一致。
     /// </summary>
+    /// <summary>帧级快速 2D 路由条件：mode 0/1、无马赛克、所有启用 BG 都是文字/3D（无 affine/bitmap 回落层）。</summary>
+    private static bool ComputeFastEligibility(VideoFrame frame)
+    {
+        const int wordsPerLine = VideoFrame.WordsPerLine;
+        const int engineWords = 33;
+        for (int line = 0; line < Video.VisibleLines; line++)
+        {
+            for (int engine = 0; engine < 2; engine++)
+            {
+                int baseIndex = (line * wordsPerLine) + (engine * engineWords);
+                uint dispcnt = frame.Lines[baseIndex];
+                uint mode = dispcnt & 7u;
+                if (mode > 1u)
+                {
+                    return false;
+                }
+
+                for (int bg = 0; bg < 4; bg++)
+                {
+                    if ((dispcnt & (0x100u << bg)) == 0)
+                    {
+                        continue;
+                    }
+
+                    uint control = (frame.Lines[baseIndex + 2 + (bg >> 1)] >> ((bg & 1) * 16)) & 0xFFFFu;
+                    if ((control & 0x40u) != 0)
+                    {
+                        return false;
+                    }
+
+                    bool is3d = engine == 0 && bg == 0 && (dispcnt & 0x08u) != 0;
+                    if (!is3d && mode == 1u && bg == 3)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
     private List<SortedPolygon> SortPolygons(
         IReadOnlyList<GeometryEngine.Polygon> input,
         IReadOnlyList<GeometryEngine.Vertex> vertices,
@@ -1895,9 +1963,17 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         RenderingBarrier();
 
         PushParameters(parameters);
-        _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _drawFrame);
+        bool useFast2D = Fast2DEnabled && _hasFastPipeline && _submittedFastEligible &&
+                         (DebugFlags & 8u) != 0 && parameters.Margin == 0 &&
+                         _hasBgPlaneBuffer && _bgPlaneUploadedOnce;
+        _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, useFast2D ? _drawFrameFast : _drawFrame);
         if ((DebugSkipMask & 128) == 0)
         {
+            Interlocked.Increment(ref s_drawFrameFrames);
+            if (useFast2D)
+            {
+                Interlocked.Increment(ref s_fast2dFrames);
+            }
             // debugFlags bit8 = 256 时, 一个线程负责一整块 8x8 像素(见 Frame.slang DrawFrame), 所以 /64。
             uint drawTile = (parameters.DebugFlags & 256u) != 0 ? 8u : 1u;
             uint drawGroup = ThreadGroupSize * drawTile;
@@ -2585,6 +2661,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
             _bgPlaneBusy = true;
             _bgPlaneUploadedSlot = slot;
+            _bgPlaneUploadedOnce = true;
             if (_bgPlaneStagingNeedsFlush)
             {
                 var range = new MappedMemoryRange

@@ -702,6 +702,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: cpu2d -> {NDSRenderer.FrameRenderer.UseCpuComposition}");
             }
 
+            if (intent?.HasExtra("fast2d") == true)
+            {
+                NDSRenderer.FrameRenderer.Fast2DEnabled = intent.GetBooleanExtra("fast2d", true);
+                AndroidLog.Info($"diag: fast2d -> {NDSRenderer.FrameRenderer.Fast2DEnabled}");
+            }
+
             // `--ez skip3d true`:整帧 3D 输入没变时跳过 Rasterize/FinishRendering（量收益用）。
             if (intent?.HasExtra("skip3d") == true)
             {

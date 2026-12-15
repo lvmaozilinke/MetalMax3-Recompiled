@@ -1137,6 +1137,8 @@ internal static unsafe class AndroidHost
                         (double submitMs, double intervalMs, long measured) = TakeSubmitTiming();
                         double bgCopyMs = TakeBgCopyTiming();
                         renderer.TakeGpuWaitStats(out double gpuAvg, out double gpuP95, out int gpuFrames);
+                        renderer.TakeFast2DStats(out long fast2dFrames, out long drawFrameFrames);
+                        double fast2dPercent = drawFrameFrames > 0 ? fast2dFrames * 100.0 / drawFrameFrames : 0;
                         long framesDelta = submits - _lastPerfSubmits;
                         NTRModern.HostTuning.TakeSchedulerTicks(out long handoffTicks, out long eventTicks);
                         NTRModern.HostTuning.TakeExecTicks(out long arm9Ticks, out long arm7Ticks);
@@ -1179,6 +1181,7 @@ internal static unsafe class AndroidHost
                                         $"arm9ExecMs={arm9ExecMs:F1} arm7ExecMs={arm7ExecMs:F1} simEventsNetMs={simEventsNetMs:F1} simSwitchMs={simSwitchMs:F1} " +
                                         $"arm9Syncs={arm9SyncsPerFrame:F1} arm7Syncs={arm7SyncsPerFrame:F1} arm9Cycles={arm9CyclesPerFrame:F0} arm7Cycles={arm7CyclesPerFrame:F0} arm9Halt={arm9HaltPerFrame:F0} arm7Halt={arm7HaltPerFrame:F0} " +
                                         $"gpuAvg={gpuAvg:F1} gpuP95={gpuP95:F1} gpuFrames={gpuFrames} " +
+                                        $"fast2d={fast2dPercent:F0}% " +
                                         $"target={NDSRenderer.FrameRenderer.LastRenderTarget} " +
                                         $"frames={submits} presents={presents} " +
                                         $"handoffs={Interlocked.Read(ref Video.SyncHandOffs)} size={_width}x{_height} " +
