@@ -70,9 +70,11 @@ public static class CpuScanline
     // 1 项直接映射缓存:同一行里连续的图块/调色板访问几乎都落在同一个 1KB 副本内。
     // 4 路直接映射缓存:图块表、tile 数据、调色板、OAM 分属不同的 1KB 副本，1 路缓存会被它们互相挤爆
     // （调色板按行预取反而变慢就是这个原因）。按 kilobyte & 3 分槽后各自都能命中。
-    private static readonly byte[][] s_copyBuffers = [[], [], [], []];
-    private static readonly int[] s_copyKeys = [-1, -1, -1, -1];
-    private static readonly int[] s_copyBases = new int[4];
+    // 并行双引擎时每个线程各有一套扫描线状态（ThreadStatic 懒初始化，见 EnsureThreadState）。
+    [ThreadStatic] private static bool s_stateReady;
+    [ThreadStatic] private static byte[][] s_copyBuffers = null!;
+    [ThreadStatic] private static int[] s_copyKeys = null!;
+    [ThreadStatic] private static int[] s_copyBases = null!;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint VideoMemoryWord(VideoFrame frame, int line, uint kilobyte, uint word)
@@ -168,14 +170,53 @@ public static class CpuScanline
 
     // ---- 逐行 bank 目录缓存 -----------------------------------------------------------------------
 
-    private static VideoFrame? s_cacheFrame;
-    private static int s_cacheLine = -1;
-    private static readonly uint[] s_bankStarts = new uint[4 * 9];
+    [ThreadStatic] private static VideoFrame? s_cacheFrame;
+    [ThreadStatic] private static int s_cacheLine = -1;
+    [ThreadStatic] private static uint[] s_bankStarts = null!;
+    [ThreadStatic] private static uint[] s_bankCntWords = null!;
+    [ThreadStatic] private static bool s_hasBankCntCache;
+
+    /// <summary>每线程懒初始化扫描线状态数组（并行双引擎时两线程互不共享可变状态）。</summary>
+    private static void EnsureThreadState()
+    {
+        if (s_stateReady)
+        {
+            return;
+        }
+
+        s_copyBuffers = [[], [], [], []];
+        s_copyKeys = [-1, -1, -1, -1];
+        s_copyBases = new int[4];
+        s_cacheFrame = null;
+        s_cacheLine = -1;
+        s_bankStarts = new uint[4 * 9];
+        s_bankCntWords = new uint[3];
+        s_hasBankCntCache = false;
+        s_bgLine = new BgLine[4];
+        s_palette = new uint[256];
+        s_paletteCopyOffset = [-1, -1];
+        s_extendedPalette = false;
+        s_layerColor = new uint[4 * 256];
+        s_layerPriority = new byte[4 * 256];
+        s_stateReady = true;
+    }
 
     private static void PrepareLine(VideoFrame frame, int line)
     {
+        EnsureThreadState();
         if (ReferenceEquals(s_cacheFrame, frame) && s_cacheLine == line)
         {
+            return;
+        }
+
+        // VRAMCNT 只由行首的 3 个字决定；与上一行相同就直接复用 s_bankStarts，省掉 36 次 BankStart。
+        uint w0 = LineWord(frame, line, VramCntWord);
+        uint w1 = LineWord(frame, line, VramCntWord + 1);
+        uint w2 = LineWord(frame, line, VramCntWord + 2);
+        if (ReferenceEquals(s_cacheFrame, frame) && s_hasBankCntCache &&
+            s_bankCntWords[0] == w0 && s_bankCntWords[1] == w1 && s_bankCntWords[2] == w2)
+        {
+            s_cacheLine = line;
             return;
         }
 
@@ -189,6 +230,10 @@ public static class CpuScanline
 
         s_cacheFrame = frame;
         s_cacheLine = line;
+        s_bankCntWords[0] = w0;
+        s_bankCntWords[1] = w1;
+        s_bankCntWords[2] = w2;
+        s_hasBankCntCache = true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -239,13 +284,14 @@ public static class CpuScanline
         public uint PaletteBank;
     }
 
-    private static readonly BgLine[] s_bgLine = new BgLine[4];
+    [ThreadStatic] private static BgLine[] s_bgLine = null!;
 
     // 调色板按行预取（每行 256 条 = 128 次字读取，替代每像素一次查表）
-    private static readonly uint[] s_palette = new uint[256];
+    [ThreadStatic] private static uint[] s_palette = null!;
+    [ThreadStatic] private static int[] s_paletteCopyOffset = null!;
 
     /// <summary>当前行的 DISPCNT bit30 = 扩展调色板（256 色 BG 从 VRAM 的扩展调色板区取色）。</summary>
-    private static bool s_extendedPalette;
+    [ThreadStatic] private static bool s_extendedPalette;
 
     /// <summary>
     /// 256 色 BG 的取色。和 <c>Frame.slang</c> 的 <c>TileColor256()</c> 必须逐字对应：
@@ -268,6 +314,15 @@ public static class CpuScanline
 
     private static void PreparePalette(VideoFrame frame, int line, int engine)
     {
+        EnsureThreadState();
+        // 同一帧内如果本行调色板副本与上一行相同，直接复用 s_palette（避免每行重读 256 条）。
+        int copyOffset = frame.CopyOffsetFor(line, (int)PalettesKilobyte + engine);
+        if (s_paletteCopyOffset[engine] == copyOffset)
+        {
+            return;
+        }
+
+        s_paletteCopyOffset[engine] = copyOffset;
         for (int i = 0; i < 256; i++)
         {
             s_palette[i] = (VideoMemoryWord(frame, line, PalettesKilobyte + (uint)engine, (uint)(i >> 1)) >>
@@ -313,8 +368,8 @@ public static class CpuScanline
     // 这是把 CPU 合成压到个位数毫秒的关键：逐像素取址时每像素要做 2~3 次 VRAM 访问（每次还要走 9-bank 目录），
     // 而图块跨度渲染里同一个 tile 的 8 个像素共享一次条目 + 一行像素数据，VRAM 访问量直接降到 1/8。
 
-    private static readonly uint[] s_layerColor = new uint[4 * 256];
-    private static readonly byte[] s_layerPriority = new byte[4 * 256];
+    [ThreadStatic] private static uint[] s_layerColor = null!;
+    [ThreadStatic] private static byte[] s_layerPriority = null!;
 
     private static void PaintBackgroundLine(VideoFrame frame, int line, int engine, int bg, ref BgLine info)
     {
@@ -415,6 +470,8 @@ public static class CpuScanline
     /// <summary>Composes one engine's 256x192 picture into <paramref name="destination"/> (0xRRGGBB, DS 6-bit domain).</summary>
     public static int Compose(VideoFrame frame, int engine, Span<uint> destination)
     {
+        EnsureThreadState();
+        s_paletteCopyOffset[engine] = -1;
         LastEnabledBgs = 0;
         LastPainted = 0;
         int painted = 0;
@@ -504,6 +561,7 @@ public static class CpuScanline
     /// <summary>Diagnostics: dumps the per-line BG state and the first tile-map entry of each enabled BG.</summary>
     public static string DumpLine(VideoFrame frame, int engine, int line)
     {
+        EnsureThreadState();
         uint dispcnt = Register32(frame, line, engine, DispCnt);
         PrepareLine(frame, line);
         PrepareBackgrounds(frame, line, engine, dispcnt);
@@ -586,6 +644,7 @@ public static class CpuScanline
     /// </summary>
     public static string ComparePlaneAgainstExact(VideoFrame frame, uint[] planes, int maxReport = 6)
     {
+        EnsureThreadState();
         var text = new System.Text.StringBuilder();
         int checkedPixels = 0;
         int mismatches = 0;
@@ -767,19 +826,26 @@ public static class CpuScanline
     /// </summary>
     public static void ComposeBgPlanes(VideoFrame frame, Span<uint> destination)
     {
+        EnsureThreadState();
         LastLineFallbacks = 0;
-        for (int engine = 0; engine < 2; engine++)
+        ComposeEngine(frame, 0, destination);
+        ComposeEngine(frame, 1, destination);
+    }
+
+    /// <summary>合成一个引擎的 4 个 BG 层到 destination 中该引擎的 192 行区域。</summary>
+    public static void ComposeEngine(VideoFrame frame, int engine, Span<uint> destination)
+    {
+        EnsureThreadState();
+        if (destination.Length < BgPlaneWidth * BgPlaneHeight)
         {
-            int engineBase = engine * 192 * BgPlaneWidth;
-            for (int y = 0; y < 192; y++)
+            return;
+        }
+
+        s_paletteCopyOffset[engine] = -1;
+        int engineBase = engine * 192 * BgPlaneWidth;
+        for (int y = 0; y < 192; y++)
             {
                 int rowBase = engineBase + y * BgPlaneWidth;
-                // 语义:0 = 该层这一像素透明（有效结果），BgPlaneInvalid = 该层这一帧没有 CPU 数据。
-                // 所以整行先铺"透明"，再把"非文字 BG"的 256 个槽位标成 Invalid，让着色器回落。
-                // （早先整行铺 Invalid 是错的:文字层里大量透明像素会被误判成"无 CPU 数据"，
-                //   于是每像素又回落到整条 VRAM 取址链，快速路径几乎白做。）
-                destination.Slice(rowBase, BgPlaneWidth).Clear();
-
                 uint dispcnt = Register32(frame, y, engine, DispCnt);
                 LastDispControl[engine] = dispcnt & 0xFF;
                 for (int kindIndex = 0; kindIndex < 4; kindIndex++)
@@ -794,6 +860,11 @@ public static class CpuScanline
                     if ((dispcnt & (0x100u << bg)) == 0 || BackgroundKind(dispcnt, engine, bg) != KindText)
                     {
                         destination.Slice(rowBase + (bg * 256), 256).Fill(BgPlaneInvalid);
+                    }
+                    else
+                    {
+                        // 只清零实际启用的文字 BG 层；非文字层已填 Invalid，不需要先整行 Clear。
+                        destination.Slice(rowBase + (bg * 256), 256).Clear();
                     }
                 }
                 // 9-bank 目录按行解析一次（与着色器的 PrepareVram 同构），之后每次取址只做数组查表。
@@ -905,7 +976,6 @@ public static class CpuScanline
                     // 把它们标 Invalid 会让着色器回落到整条 VRAM 取址链 —— 135ms 的 BG 成本全保留,
                     // 混合方案等于没做。既然"整行透明"本身就是有效结果,就应该当成透明(平面里是 0)。
                 }
-            }
         }
     }
 }

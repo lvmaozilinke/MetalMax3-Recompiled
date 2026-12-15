@@ -911,8 +911,6 @@ internal static unsafe class AndroidHost
             return;
         }
         _cpu2dWorker = new Thread(Cpu2dWorkerLoop) { IsBackground = true, Name = "mm3-cpu2d" };
-        // 合成是"有富余就算"的活:压低优先级，避免和模拟线程抢大核（实测它每帧要吃 28~35ms）。
-        _cpu2dWorker.Priority = System.Threading.ThreadPriority.Lowest;
         _cpu2dWorker.Start();
     }
     /// <summary>独立合成线程:取最新发布的帧、两个引擎各合成一次、统计耗时。</summary>
