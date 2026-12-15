@@ -67,6 +67,8 @@ for name in ["FUN_02080DE0_Impl", "static_0_020F0C18_Impl", "FUN_020F91C0_Impl",
                     text = text[:idx] + text[i + 1:]
                     break
 
+import re
+text = re.sub(r"\n{4,}", "\n\n\n", text)
 pos = text.rstrip().rfind("\n}")
 text = text[:pos] + "\n\n" + "\n\n".join(parts) + "\n" + text[pos:]
 patch.write_text(text, encoding="utf-8")
