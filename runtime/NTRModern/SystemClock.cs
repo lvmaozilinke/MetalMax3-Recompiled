@@ -93,7 +93,11 @@ internal static class SystemClock
     private const int HandoffThreadSwitch = 3;
     private const int HandoffEventBase = 4;
     private const int HandoffSlots = 64;
+    private const int HandoffHaltArm9 = 60;
+    private const int HandoffHaltArm7 = 61;
     private static readonly long[] HandoffReasons = new long[HandoffSlots];
+    private static long s_handoffTicks;
+    private static long s_eventTicks;
     private static readonly List<HostThread> Threads = [];
     private static readonly HostThread?[] Current = new HostThread?[2];
     private static readonly Func<bool>?[] WakeConditions = new Func<bool>?[2];
@@ -283,7 +287,7 @@ internal static class SystemClock
                 // 本核继续在 Halt 循环里推进事件，等对端真正可唤醒再交还控制权。
                 if (!isInterrupted() && !IsStopped[(int)other] && !otherNowWaits)
                 {
-                    HandOff(self, HandoffHalt);
+                    HandOff(self, self == Processor.ARM9 ? HandoffHaltArm9 : HandoffHaltArm7);
                 }
             }
         }
@@ -350,10 +354,12 @@ internal static class SystemClock
     private static void HandOff(Processor self, int reason)
     {
         var current = Current[(int)self]!;
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
         Interlocked.Increment(ref Video.SyncHandOffs);
         Interlocked.Increment(ref HandoffReasons[reason]);
         Current[(int)Other(self)]!.Running.Release();
         current.WaitForTurn();
+        Interlocked.Add(ref s_handoffTicks, System.Diagnostics.Stopwatch.GetTimestamp() - start);
         ThrowIfStopping(current);
     }
 
@@ -383,6 +389,9 @@ internal static class SystemClock
 
     private static void RunDueEvents()
     {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
         long now = Math.Min(
             IsStopped[(int)Processor.ARM9] ? long.MaxValue : CyclesOf(Processor.ARM9),
             IsStopped[(int)Processor.ARM7] ? long.MaxValue : CyclesOf(Processor.ARM7));
@@ -406,6 +415,17 @@ internal static class SystemClock
             earliest.When = long.MaxValue;
             earliest.Callback(dueAt);
         }
+        }
+        finally
+        {
+            Interlocked.Add(ref s_eventTicks, System.Diagnostics.Stopwatch.GetTimestamp() - start);
+        }
+    }
+
+    internal static void TakeSchedulerTicks(out long handoffTicks, out long eventTicks)
+    {
+        handoffTicks = Interlocked.Exchange(ref s_handoffTicks, 0);
+        eventTicks = Interlocked.Exchange(ref s_eventTicks, 0);
     }
 
     private static long EarliestEvent() => EarliestEvent(out _);
@@ -465,6 +485,8 @@ internal static class SystemClock
 
         Add("MaxLead", HandoffMaxLead);
         Add("Halt", HandoffHalt);
+        Add("Halt(A)", HandoffHaltArm9);
+        Add("Halt(B)", HandoffHaltArm7);
         Add("CatchUp", HandoffCatchUp);
         Add("ThreadSwitch", HandoffThreadSwitch);
         foreach (var scheduledEvent in Events)

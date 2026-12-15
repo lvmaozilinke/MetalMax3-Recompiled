@@ -20,6 +20,9 @@ public static class Video
     /// Hosts that need bit-tight inter-CPU timing should leave it at 1.
     /// </summary>
     public static long SyncLeadLines = 1;
+    private static long s_captureTicks;
+
+    internal static long TakeCaptureTicks() => System.Threading.Interlocked.Exchange(ref s_captureTicks, 0);
 
     internal const long CyclesPerLine = DotsPerLine * BusCyclesPerDot * SystemClock.BusCycle;
 
@@ -204,7 +207,9 @@ public static class Video
         BeginLine();
         if (_line == VisibleLines)
         {
+            long captureStart = System.Diagnostics.Stopwatch.GetTimestamp();
             Frame.CaptureMemory();
+            System.Threading.Interlocked.Add(ref s_captureTicks, System.Diagnostics.Stopwatch.GetTimestamp() - captureStart);
             FrameFinished?.Invoke(Frame);
             _pacer?.WaitForNextFrame();
             ARM9.IO.DMA.OnVBlank();

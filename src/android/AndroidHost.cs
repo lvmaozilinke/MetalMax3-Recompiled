@@ -1135,6 +1135,14 @@ internal static unsafe class AndroidHost
                         (double submitMs, double intervalMs, long measured) = TakeSubmitTiming();
                         double bgCopyMs = TakeBgCopyTiming();
                         renderer.TakeGpuWaitStats(out double gpuAvg, out double gpuP95, out int gpuFrames);
+                        long framesDelta = submits - _lastPerfSubmits;
+                        NTRModern.HostTuning.TakeSchedulerTicks(out long handoffTicks, out long eventTicks);
+                        long captureTicks = NTRModern.HostTuning.TakeCaptureTicks();
+                        double perFrameDivisor = framesDelta > 0 ? framesDelta : 1;
+                        double simHandoffMs = handoffTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
+                        double simEventsMs = eventTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
+                        double simCaptureMs = captureTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
+                        double simExecMs = Math.Max(0, frameMs - submitMs - simHandoffMs - simEventsMs - simCaptureMs);
                         (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) = (now, submits, presents);
                         _lastFps = (float)gameFps;
                         AndroidLog.Info($"perf: gameFps={gameFps:F1} presentFps={presentFps:F1} frameMs={frameMs:F1} " +
@@ -1148,6 +1156,7 @@ internal static unsafe class AndroidHost
                                         $"stL={NDSRenderer.FrameRenderer.SubmitLockWaitTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
                                         $"st4={NDSRenderer.FrameRenderer.SubmitTailTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} cp={NDSRenderer.FrameRenderer.SubmitCopiesBytes / 1024}KB lay={NDSRenderer.FrameRenderer.SubmitLayoutsCount} " +
                                         $"submitMs={submitMs:F1} bgCopyMs={bgCopyMs:F2} intervalMs={intervalMs:F1} " +
+                                        $"simHandoffMs={simHandoffMs:F1} simEventsMs={simEventsMs:F1} simCaptureMs={simCaptureMs:F1} simExecMs={simExecMs:F1} " +
                                         $"gpuAvg={gpuAvg:F1} gpuP95={gpuP95:F1} gpuFrames={gpuFrames} " +
                                         $"target={NDSRenderer.FrameRenderer.LastRenderTarget} " +
                                         $"frames={submits} presents={presents} " +

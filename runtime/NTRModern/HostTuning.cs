@@ -22,6 +22,13 @@ public static class HostTuning
     /// <summary>取走并清零自上次调用以来的 HandOff 原因分布（Top 5）。</summary>
     public static string TakeHandoffReport() => SystemClock.TakeHandoffReport();
 
+    /// <summary>取走并清零自上次调用以来的 HandOff / RunDueEvents 耗时（Stopwatch ticks）。</summary>
+    public static void TakeSchedulerTicks(out long handoffTicks, out long eventTicks) =>
+        SystemClock.TakeSchedulerTicks(out handoffTicks, out eventTicks);
+
+    /// <summary>取走并清零自上次调用以来的 Frame.CaptureMemory 耗时（Stopwatch ticks）。</summary>
+    public static long TakeCaptureTicks() => Video.TakeCaptureTicks();
+
     /// <summary>新模拟线程(ARM9/ARM7/客体内线程/Game)开始运行时的宿主回调（用于设置 CPU 亲和性）。</summary>
     public static Action? OnEmulationThreadStarted;
 
