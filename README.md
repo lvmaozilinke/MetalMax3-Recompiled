@@ -62,6 +62,7 @@ MM3-StaticRecomp/
 - 支持 Vulkan 的显卡驱动
 - 你自己持有的《重装机兵 3》NDS ROM：
   - **当前默认底包**：`重装机兵3(JP)(泛游系&游趣星&α聯合漢化組)(512Mb)联机对战修复版.nds`（`BM9J`，已验证 SHA-1：`7D3208918257332B6B3C20E0CEB5FC94644DADC6`）；若使用 `tools/MergeRom/merge_rom.py` 合并 1.5.4 补丁版，合并后 ROM SHA-1 为 `BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0`。
+  - **日版分支（`Recomp-jp`）底包**：`Metal Max 3 (Japan).nds`（`BM9J`），SHA-256：`ac9964b13915eb2576dcbde0aedaf879716954207c90c3ceb79b342d41569522`，SHA-1：`320901ad2778842e40a2c0c7871bb6bd2804cd75`。该分支通过 `tools/ExternalPatches/jp_154.toml` 生成 `tools/ExternalPatches/mm3_patched.nds` 并据此重编译 C#；该生成镜像 SHA-256：`5f9d25c7f62d5d1c54a860efff46c279e3b6c2dfe5cb900c72a5868af4c5f54f`。
 - 你自己持有的 NDS 固件转储（首次运行需放在 `dist/data/saves/mm3.ds.firmware`）
 
 ### 一键构建与运行
