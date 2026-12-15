@@ -3,6 +3,7 @@
 #include "app.hpp"
 #include "host.hpp"
 #include "modal.hpp"
+#include "save_slots_window.hpp"
 #include "settings_window.hpp"
 #include "ui.hpp"
 #include "ui_i18n.hpp"
@@ -278,6 +279,11 @@ void MenuBar::rebuild_tabs() {
     mTabBar->add_tab(i18n::pick("继续游戏", "繼續遊戲", "Resume", "再開"), [this] {
         play_sound(kSoundMenuClose);
         hide(false);
+    });
+
+    mTabBar->add_tab(i18n::pick("即时存档", "即時存檔", "Save States", "ステート"), [] {
+        play_sound(kSoundWindowOpen);
+        pop_to_or_push<SaveSlotsWindow>([](auto&) {});
     });
 
     mTabBar->add_tab(i18n::pick("设置", "設定", "Settings", "設定"), [] {

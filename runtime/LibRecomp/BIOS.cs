@@ -107,6 +107,7 @@ internal static partial class BIOS
 
     public static void EnterIRQ(CPU cpu, RecompContext ctx, uint? returnAddress)
     {
+        PcTrace.Mark(cpu.Processor, 0xFFFFFFFE);
         uint interruptedSP = ctx.R13;
         ctx.EnterException(IRQMode);
         if (returnAddress is { } address)
@@ -128,7 +129,18 @@ internal static partial class BIOS
         uint vector = (isARM9 ? ARM9Vectors : ARM7Vectors) + IRQVectorOffset;
         ctx.R14 = vector;
         uint handler = cpu.Read32(isARM9 ? NTRModern.ARM9.CP15.DTCMBase + ARM9HandlerOffset : ARM7Handler);
-        cpu.Functions.Lookup(handler)(ctx);
+        // IRQ 处理函数由运行时直接调用,必须始终以「嵌套调用」身份运行:
+        // 否则驱动模式会把它的 pop{pc}/bx lr 当成最外层返回接管,跳过异常返回流程。
+        cpu.Functions.PushActiveCall(vector);
+        try
+        {
+            cpu.Functions.Lookup(handler)(ctx);
+        }
+        finally
+        {
+            cpu.Functions.PopActiveCall();
+        }
+
         cpu.Functions.TryResumeAt(vector);
         cpu.Functions.ThrowIfUnwinding();
 

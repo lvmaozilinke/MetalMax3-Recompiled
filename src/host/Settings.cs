@@ -39,6 +39,10 @@ internal enum ControlSlot
     OpenMenu = 12,
     Fullscreen = 13,
     FastForward = 14,
+    SlotSave = 15,
+    SlotLoad = 16,
+    SlotPrev = 17,
+    SlotNext = 18,
 }
 
 internal sealed unsafe class HostSettings
@@ -127,6 +131,10 @@ internal sealed unsafe class HostSettings
         Sdl3Native.SDL_SCANCODE_F1,  // OpenMenu
         Sdl3Native.SDL_SCANCODE_F11, // Fullscreen
         Sdl3Native.SDL_SCANCODE_TAB, // FastForward
+        Sdl3Native.SDL_SCANCODE_F5,  // SlotSave
+        Sdl3Native.SDL_SCANCODE_F8,  // SlotLoad
+        Sdl3Native.SDL_SCANCODE_F6,  // SlotPrev
+        Sdl3Native.SDL_SCANCODE_F7,  // SlotNext
     ];
 
     public static Buttons ButtonForSlot(int slot) => (ControlSlot)slot switch

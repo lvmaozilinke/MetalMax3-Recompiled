@@ -38,6 +38,12 @@ enum Mm3Action : int32_t {
     MM3_ACT_WAN_SET_SERVER = 22,    // arg: 0=ffzsws.top:8787, 1=192.168.1.77:8787, 2=127.0.0.1:8787
     MM3_ACT_WAN_TOGGLE_RELAY = 23,  // 切换强制中继模式
     MM3_ACT_WAN_SEND_CHAT = 24,     // arg=0, path=UTF-8 聊天文本(昵称由宿主补上)
+    MM3_ACT_SAVE_SLOT = 25,         // arg: 槽位 1..8(0=用宿主当前槽位)
+    MM3_ACT_LOAD_SLOT = 26,         // arg: 槽位 1..8(0=用宿主当前槽位)
+    MM3_ACT_NEXT_SLOT = 27,         // 切换到下一槽位
+    MM3_ACT_PREV_SLOT = 28,         // 切换到上一槽位
+    MM3_ACT_DELETE_SLOT = 29,       // 删除指定槽位的即时存档与缩略图（arg=槽位 1..8）
+    MM3_ACT_SET_SLOT = 30,          // 把指定槽位设为当前槽位（arg=槽位 1..8，供 F5/F8 使用）
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -56,7 +62,11 @@ enum Mm3ControlIndex : int32_t {
     MM3_CTRL_OPEN_MENU = 12,
     MM3_CTRL_FULLSCREEN = 13,
     MM3_CTRL_FAST_FORWARD = 14,
-    MM3_CTRL_COUNT = 15,
+    MM3_CTRL_SLOT_SAVE = 15,
+    MM3_CTRL_SLOT_LOAD = 16,
+    MM3_CTRL_SLOT_PREV = 17,
+    MM3_CTRL_SLOT_NEXT = 18,
+    MM3_CTRL_COUNT = 19,
 };
 
 struct Mm3UiSettings {
@@ -142,12 +152,21 @@ struct Mm3DebugTelemetry {
     char    wan_server[128];  // 当前服务器 URL
 };
 
+// 即时存档槽位元数据：宿主每次保存/删除/切换槽位后更新，UI 直接显示缩略图与时间。
+struct Mm3SaveSlotInfo {
+    int32_t exists;           // 0=空槽位, 1=已有即时存档
+    int32_t reserved;
+    int64_t saved_at_unix;    // UTC Unix 秒；UI 转本地时间显示
+    char    screenshot_path[320]; // UTF-8 绝对路径（正斜杠），空串表示没有缩略图
+};
+
 typedef void (*Mm3ActionCallback)(int32_t action, int32_t arg, const char* path);
 
 MM3_UI_API bool mm3_ui_init(void* sdlWindow, const Mm3UiSettings* initialSettings, Mm3ActionCallback onAction);
 MM3_UI_API void mm3_ui_shutdown();
 MM3_UI_API bool mm3_ui_handle_event(const void* sdlEvent);
 MM3_UI_API void mm3_ui_update(const Mm3DebugTelemetry* telemetry);
+MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t count, int32_t revision, int32_t currentSlot);
 MM3_UI_API void mm3_ui_get_settings(Mm3UiSettings* outSettings);
 MM3_UI_API void mm3_ui_set_settings(const Mm3UiSettings* settings);
 MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const char* message, int32_t durationMs);

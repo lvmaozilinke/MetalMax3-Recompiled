@@ -34,11 +34,23 @@ internal enum Mm3Action : int
     WanToggleRelay = 23,
     /// <summary>发送一条联机聊天消息:path 为 UTF-8 正文(昵称由宿主 <c>_settings.WanNickname</c> 补上)。</summary>
     WanSendChat = 24,
+    /// <summary>把当前电池存档写入当前槽位(arg 忽略,宿主用当前槽位号)。</summary>
+    SaveSlot = 25,
+    /// <summary>从当前槽位读档并重启(宿主用当前槽位号)。</summary>
+    LoadSlot = 26,
+    /// <summary>切换到下一个槽位。</summary>
+    NextSlot = 27,
+    /// <summary>切换到上一个槽位。</summary>
+    PrevSlot = 28,
+    /// <summary>删除指定槽位的即时存档与缩略图（arg 为槽位号 1..8）。</summary>
+    DeleteSlot = 29,
+    /// <summary>把指定槽位设为当前槽位（arg 为槽位号 1..8，供 F5/F8 使用）。</summary>
+    SetSlot = 30,
 }
 
 internal static unsafe class UiBridge
 {
-    public const int ControlCount = 15;
+    public const int ControlCount = 19;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Mm3UiSettings
@@ -130,6 +142,15 @@ internal static unsafe class UiBridge
         public fixed byte WanServer[128];
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Mm3SaveSlotInfo
+    {
+        public int Exists;
+        public int Reserved;
+        public long SavedAtUnix;
+        public fixed byte ScreenshotPath[320];
+    }
+
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool mm3_ui_init(
@@ -146,6 +167,10 @@ internal static unsafe class UiBridge
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_update(Mm3DebugTelemetry* telemetry);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_save_slots(
+        Mm3SaveSlotInfo* slots, int count, int revision, int currentSlot);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_get_settings(Mm3UiSettings* outSettings);

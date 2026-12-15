@@ -63,6 +63,8 @@ private:
     Rml::Element* mDebugText = nullptr;
     int32_t mCheatWanState = -1;
     Uint64 mLastTelemetryRefreshMs = 0;
+    // 语言切换回调里不能立刻销毁正在派发事件的按钮，推迟到下一次 update 重建。
+    bool mLanguageRebuildPending = false;
 };
 
 }  // namespace ui

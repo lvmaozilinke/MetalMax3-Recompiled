@@ -32,6 +32,7 @@ internal static class Hardware
         RTC.Reset();
         Wifi.Reset();
         Keypad.Reset();
+        TouchScreen.Reset();
         SharedWRAM.Reset();
         Array.Clear(MainMemory.Data);
     }
