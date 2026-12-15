@@ -186,6 +186,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// <summary>模拟线程打包用的后缓冲；打包完成后在 _submittedLock 内与 _frame 交换。</summary>
     private byte[] _frameBack = new byte[SmallestFrameSize];
     private int _frameSize;
+    // 复用多边形排序结果（零每帧分配）：Submit(模拟线程)与 GX 插值(present 线程)各用一套。
+    private readonly List<SortedPolygon> _submitPolygons = new();
+    private readonly List<SortedPolygon> _submitMarginPolygons = new();
+    private readonly List<SortedPolygon> _gxPolygons = new();
+    private readonly List<SortedPolygon> _gxMarginPolygons = new();
 
     private Buffer _frameBuffer;
     private DeviceMemory _frameMemory;
@@ -448,8 +453,17 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             long sortStart = Stopwatch.GetTimestamp();
             var rendering = frame.Rendering;
             LastFrameHasFarBackground = ContainsFarBackground(rendering.Polygons);
-            var polygons = SortPolygons(rendering.Polygons, rendering.Vertices, rendering.SwapParameters);
-            List<SortedPolygon> marginPolygons = margins.Width == 0 ? [] : SortPolygons(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters);
+            var polygons = SortPolygons(rendering.Polygons, rendering.Vertices, rendering.SwapParameters, _submitPolygons);
+            List<SortedPolygon> marginPolygons;
+            if (margins.Width == 0)
+            {
+                _submitMarginPolygons.Clear();
+                marginPolygons = _submitMarginPolygons;
+            }
+            else
+            {
+                marginPolygons = SortPolygons(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters, _submitMarginPolygons);
+            }
             int copiesOffset = LayoutsOffset + (frame.LayoutCount * LayoutSize);
             SubmitSortTicks = Stopwatch.GetTimestamp() - sortStart;
             SubmitPolygons = polygons.Count;
@@ -920,24 +934,71 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// 错误钳制到 192。因此 scale3D &gt; 1 时在这里按顶点重算包围盒并用 16 位字段排序;
     /// scale3D == 1 时完全走 <see cref="YSorting.Sort"/>,与原版逐位一致。
     /// </summary>
-    private List<SortedPolygon> SortPolygons(IReadOnlyList<GeometryEngine.Polygon> input, IReadOnlyList<GeometryEngine.Vertex> vertices, uint? swapParameters)
+    private List<SortedPolygon> SortPolygons(
+        IReadOnlyList<GeometryEngine.Polygon> input,
+        IReadOnlyList<GeometryEngine.Vertex> vertices,
+        uint? swapParameters,
+        List<SortedPolygon> destination)
     {
         if (Scale3D <= 1)
         {
-            return YSorting.Sort(input, vertices, swapParameters);
+            YSorting.SortInto(input, vertices, swapParameters, destination);
+            return destination;
         }
 
         // YSorting.ManualSort 是 private const,这里按同值展开(1u << 0)。
         const uint manualSort = 1u;
-
-        var polygons = input
-            .Select(polygon => FixBounds(SortedPolygon.From(polygon, vertices), vertices))
-            .Where(polygon => !polygon.HasZeroW)
-            .ToList();
-        var opaque = polygons.Where(polygon => !polygon.IsTranslucent).OrderBy(HighResSortKey);
-        var translucent = polygons.Where(polygon => polygon.IsTranslucent);
         bool isManual = ((swapParameters ?? 0) & manualSort) != 0;
-        return [.. opaque, .. isManual ? translucent : translucent.OrderBy(HighResSortKey)];
+        destination.Clear();
+        int opaqueCount = 0;
+        for (int i = 0; i < input.Count; i++)
+        {
+            var polygon = FixBounds(SortedPolygon.From(input[i], vertices), vertices);
+            if (polygon.HasZeroW || polygon.IsTranslucent)
+            {
+                continue;
+            }
+
+            destination.Add(polygon);
+            opaqueCount++;
+        }
+
+        StableSortByHighResKey(destination, 0, opaqueCount);
+        int translucentStart = destination.Count;
+        for (int i = 0; i < input.Count; i++)
+        {
+            var polygon = FixBounds(SortedPolygon.From(input[i], vertices), vertices);
+            if (polygon.HasZeroW || !polygon.IsTranslucent)
+            {
+                continue;
+            }
+
+            destination.Add(polygon);
+        }
+
+        if (!isManual)
+        {
+            StableSortByHighResKey(destination, translucentStart, destination.Count - translucentStart);
+        }
+
+        return destination;
+    }
+
+    private static void StableSortByHighResKey(List<SortedPolygon> list, int start, int count)
+    {
+        for (int i = start + 1; i < start + count; i++)
+        {
+            var key = list[i];
+            long keySort = HighResSortKey(key);
+            int j = i - 1;
+            while (j >= start && HighResSortKey(list[j]) > keySort)
+            {
+                list[j + 1] = list[j];
+                j--;
+            }
+
+            list[j + 1] = key;
+        }
     }
 
     /// <summary>用真实顶点重算 top/bottom 与上下顶点索引,修掉 192 哨兵在高分辨率下的钳制。</summary>

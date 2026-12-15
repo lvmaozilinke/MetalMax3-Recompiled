@@ -6,17 +6,70 @@ internal static class YSorting
 {
     private const uint ManualSort = 1 << 0;
 
-    public static List<SortedPolygon> Sort(IReadOnlyList<GeometryEngine.Polygon> input, IReadOnlyList<GeometryEngine.Vertex> vertices, uint? swapParameters)
+    /// <summary>
+    /// 排序并写入调用方复用的 destination（零分配；SortedPolygon 现在是 struct）。
+    /// 语义与旧 LINQ 版一致：不透明按 SortKey 稳定升序，半透明默认也按 SortKey 稳定升序；
+    /// swapParameters 的 manualSort 位为 1 时，半透明保持输入顺序。
+    /// </summary>
+    public static void SortInto(
+        IReadOnlyList<GeometryEngine.Polygon> input,
+        IReadOnlyList<GeometryEngine.Vertex> vertices,
+        uint? swapParameters,
+        List<SortedPolygon> destination)
     {
-        var polygons = input.Select(polygon => SortedPolygon.From(polygon, vertices)).Where(polygon => !polygon.HasZeroW).ToList();
-        var opaque = polygons.Where(polygon => !polygon.IsTranslucent).OrderBy(polygon => polygon.SortKey);
-        var translucent = polygons.Where(polygon => polygon.IsTranslucent);
+        destination.Clear();
         bool isManual = ((swapParameters ?? 0) & ManualSort) != 0;
-        return [.. opaque, .. isManual ? translucent : translucent.OrderBy(polygon => polygon.SortKey)];
+        int opaqueCount = 0;
+        for (int i = 0; i < input.Count; i++)
+        {
+            var polygon = SortedPolygon.From(input[i], vertices);
+            if (polygon.HasZeroW || polygon.IsTranslucent)
+            {
+                continue;
+            }
+
+            destination.Add(polygon);
+            opaqueCount++;
+        }
+
+        StableSortByKey(destination, 0, opaqueCount);
+        int translucentStart = destination.Count;
+        for (int i = 0; i < input.Count; i++)
+        {
+            var polygon = SortedPolygon.From(input[i], vertices);
+            if (polygon.HasZeroW || !polygon.IsTranslucent)
+            {
+                continue;
+            }
+
+            destination.Add(polygon);
+        }
+
+        if (!isManual)
+        {
+            StableSortByKey(destination, translucentStart, destination.Count - translucentStart);
+        }
+    }
+
+    private static void StableSortByKey(List<SortedPolygon> list, int start, int count)
+    {
+        for (int i = start + 1; i < start + count; i++)
+        {
+            var key = list[i];
+            int keySort = key.SortKey;
+            int j = i - 1;
+            while (j >= start && list[j].SortKey > keySort)
+            {
+                list[j + 1] = list[j];
+                j--;
+            }
+
+            list[j + 1] = key;
+        }
     }
 }
 
-internal sealed record SortedPolygon(GeometryEngine.Polygon Polygon, int Top, int Bottom, int TopVertex, int BottomVertex, bool IsTranslucent, bool IsDot, bool HasZeroW)
+internal readonly record struct SortedPolygon(GeometryEngine.Polygon Polygon, int Top, int Bottom, int TopVertex, int BottomVertex, bool IsTranslucent, bool IsDot, bool HasZeroW)
 {
     private const int TextureFormatShift = 26;
     private const int A3I5 = 1;

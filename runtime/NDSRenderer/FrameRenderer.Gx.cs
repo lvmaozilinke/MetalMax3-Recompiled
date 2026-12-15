@@ -308,10 +308,17 @@ public sealed unsafe partial class FrameRenderer
         IReadOnlyList<GeometryEngine.Vertex> marginVertices,
         uint? swapParameters)
     {
-        var sortedMain = SortPolygons(polygons, vertices, swapParameters);
-        List<SortedPolygon> sortedMargin = marginPolygons.Count == 0
-            ? []
-            : SortPolygons(marginPolygons, marginVertices, swapParameters);
+        var sortedMain = SortPolygons(polygons, vertices, swapParameters, _gxPolygons);
+        List<SortedPolygon> sortedMargin;
+        if (marginPolygons.Count == 0)
+        {
+            _gxMarginPolygons.Clear();
+            sortedMargin = _gxMarginPolygons;
+        }
+        else
+        {
+            sortedMargin = SortPolygons(marginPolygons, marginVertices, swapParameters, _gxMarginPolygons);
+        }
 
         // 合理性保护:混合重放出的多边形数应与实帧残留数相当(裁剪/背面剔除会有少量差异)。
         // 若数量相差过大(例如场景切换时错误对齐导致 3D 层整形消失),直接放弃本帧混合,回退到真帧,
