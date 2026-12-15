@@ -20,7 +20,7 @@ try {
     # 2. Locate user's .nds ROM
     if ([string]::IsNullOrWhiteSpace($RomPath)) {
         $found = Get-ChildItem -Path (Join-Path $PSScriptRoot 'rom') -Filter '*.nds' -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -notlike '*_for_recomp.nds' } |
+            Where-Object { $_.Name -notlike '*ModKit*.nds' -and $_.Name -notlike '*_for_recomp.nds' } |
             Select-Object -First 1
         if ($found) { $RomPath = $found.FullName }
     }
@@ -177,6 +177,12 @@ if ((ctx.R3 & ~1u) == 0x02081372u)
             Write-Host "  (日文原版 ROM:将汉化版新增的数据段 FUN_02000440 / FUN_020FCE4C 标记为 ignored)"
             $jpIgnores = "  `"FUN_02000440`",`r`n  `"FUN_020FCE4C`",`r`n  `"FUN_02000004`","
             $arm9Toml = $arm9Toml -replace '  "FUN_02000004",', $jpIgnores
+
+            $externalPatch = Join-Path $PSScriptRoot 'tools\ExternalPatches\jp_154.toml'
+            if (Test-Path -LiteralPath $externalPatch) {
+                Write-Host "  (日文版 1.5.4 外置补丁: $externalPatch)"
+                $arm9Toml += "`n" + [System.IO.File]::ReadAllText($externalPatch)
+            }
         }
 
         $arm7Toml = @"

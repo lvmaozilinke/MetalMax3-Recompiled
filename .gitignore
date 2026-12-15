@@ -51,7 +51,7 @@ shot*.png
 shot*.bin
 framemem*.bin
 log_*.txt
-validation_capture/
+validation_capture*/
 /tmp/
 
 # === 编辑器 ===

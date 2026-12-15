@@ -1,0 +1,2491 @@
+# External patches generated from 8dir_axis_collision.json
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABE2
+value = 0x4B60
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABE4
+value = 0x4A60
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABE6
+value = 0x8812
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABE8
+value = 0x601A
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABEA
+value = 0x4C5A
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABEC
+value = 0x6824
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABEE
+value = 0x8824
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABF0
+value = 0x2030
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABF2
+value = 0x4020
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABF4
+value = 0xD100
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABF6
+value = 0xE0A4
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABF8
+value = 0x20C0
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABFA
+value = 0x4020
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABFC
+value = 0xD100
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200ABFE
+value = 0xE0A0
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200AC00
+value = 0x2102
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200AC02
+value = 0x2040
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200AC04
+value = 0x4020
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200AC1A
+value = 0x4B57
+
+[[patches.instruction]]
+func = "FUN_0200ABE0"
+address = 0x0200AC1C
+value = 0x681B
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC58
+value = 0x31D8
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC5A
+value = 0x8808
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC5C
+value = 0x2308
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC5E
+value = 0x4398
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC60
+value = 0x4B42
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC62
+value = 0x681A
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC64
+value = 0x4310
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC66
+value = 0x8008
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC68
+value = 0x4B41
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC6A
+value = 0x681A
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC6C
+value = 0x1C29
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC6E
+value = 0x31D4
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC70
+value = 0x800A
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC72
+value = 0xE027
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC74
+value = 0x2102
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC76
+value = 0x2040
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC78
+value = 0x4020
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC7A
+value = 0xD100
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC84
+value = 0x31D8
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC86
+value = 0x8808
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC88
+value = 0x2308
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC8A
+value = 0x4018
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC8C
+value = 0x4B37
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC8E
+value = 0x6018
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC90
+value = 0x1C29
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC92
+value = 0x31D4
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC94
+value = 0x8808
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC96
+value = 0x4B36
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC98
+value = 0x6018
+
+[[patches.instruction]]
+func = "FUN_0200AC54"
+address = 0x0200AC9A
+value = 0x2101
+
+[[patches.instruction]]
+func = "FUN_0200AC9C"
+address = 0x0200AC9C
+value = 0x2020
+
+[[patches.instruction]]
+func = "FUN_0200AC9C"
+address = 0x0200AC9E
+value = 0x4020
+
+[[patches.instruction]]
+func = "FUN_0200AC9C"
+address = 0x0200ACA0
+value = 0xD100
+
+[[patches.instruction]]
+func = "FUN_0200AC9C"
+address = 0x0200ACA2
+value = 0x2103
+
+[[patches.instruction]]
+func = "FUN_0200AC9C"
+address = 0x0200ACA4
+value = 0xF000
+
+[[patches.instruction]]
+func = "FUN_0200AC9C"
+address = 0x0200ACA6
+value = 0xF94C
+
+[[patches.instruction]]
+func = "FUN_0200ACA8"
+address = 0x0200ACA8
+value = 0x1C29
+
+[[patches.instruction]]
+func = "FUN_0200ACA8"
+address = 0x0200ACAA
+value = 0x31D8
+
+[[patches.instruction]]
+func = "FUN_0200ACA8"
+address = 0x0200ACAC
+value = 0x8808
+
+[[patches.instruction]]
+func = "FUN_0200ACA8"
+address = 0x0200ACAE
+value = 0x2308
+
+[[patches.instruction]]
+func = "FUN_0200ACA8"
+address = 0x0200ACB0
+value = 0x4398
+
+[[patches.instruction]]
+func = "FUN_0200ACA8"
+address = 0x0200ACB2
+value = 0x4B2E
+
+[[patches.instruction]]
+func = "FUN_0200ACA8"
+address = 0x0200ACB4
+value = 0x681A
+
+[[patches.instruction]]
+func = "FUN_0200ACA8"
+address = 0x0200ACB6
+value = 0x4310
+
+[[patches.instruction]]
+func = "FUN_0200ACA8"
+address = 0x0200ACB8
+value = 0x8008
+
+[[patches.instruction]]
+func = "FUN_0200ACA8"
+address = 0x0200ACBA
+value = 0x4B2D
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACBC
+value = 0x681A
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACBE
+value = 0x1C29
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACC0
+value = 0x31D4
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACC2
+value = 0x800A
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACC4
+value = 0x4B2E
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACC6
+value = 0x6818
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACC8
+value = 0x6FEA
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACCA
+value = 0x1A12
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACCC
+value = 0x2A00
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACCE
+value = 0xD103
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACD0
+value = 0x4B29
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACD2
+value = 0x2101
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACD4
+value = 0x6019
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACD6
+value = 0xE008
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACD8
+value = 0x4B28
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACDA
+value = 0x6818
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACDC
+value = 0x6F6A
+
+[[patches.instruction]]
+func = "FUN_0200ACBC"
+address = 0x0200ACDE
+value = 0x1A12
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE00
+value = 0xB40C
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE02
+value = 0x1C03
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE04
+value = 0x4A0E
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE06
+value = 0x6812
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE08
+value = 0xE11
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE0A
+value = 0x2902
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE0C
+value = 0xD112
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE0E
+value = 0x8812
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE10
+value = 0x2030
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE12
+value = 0x4210
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE16
+value = 0x20C0
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE18
+value = 0x4210
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE1A
+value = 0xD00B
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE1C
+value = 0x4A09
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE1E
+value = 0x7E8
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AE20
+value = 0xD504
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF00
+value = 0x1861
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF02
+value = 0x4803
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF04
+value = 0x6800
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF06
+value = 0x400
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF08
+value = 0xC00
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF0A
+value = 0x4A02
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF0C
+value = 0x4710
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF0E
+value = 0x0
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF10
+value = 0xCA70
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF12
+value = 0x219
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF14
+value = 0x26A7
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF16
+value = 0x20C
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF18
+value = 0x4B07
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF1A
+value = 0x681B
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF1C
+value = 0x65B
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF1E
+value = 0xD408
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF20
+value = 0x4A06
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF22
+value = 0x8810
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF24
+value = 0x4621
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF26
+value = 0x3194
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF28
+value = 0x8008
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF2A
+value = 0x3A0C
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF2C
+value = 0x8810
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF2E
+value = 0x390C
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF30
+value = 0x8008
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF32
+value = 0xB00A
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF34
+value = 0xBD10
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF36
+value = 0x0
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF38
+value = 0xCAAC
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF3A
+value = 0x219
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF3C
+value = 0xCA84
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF3E
+value = 0x219
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF40
+value = 0xB508
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF42
+value = 0x1C0B
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF44
+value = 0x1C28
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF46
+value = 0x30C8
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF48
+value = 0x6003
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF4A
+value = 0x1C28
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF4C
+value = 0x4A04
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF4E
+value = 0x6812
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF50
+value = 0xF0B7
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF52
+value = 0xFA9A
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF54
+value = 0x6828
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF56
+value = 0x4903
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF58
+value = 0x1840
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF5A
+value = 0x2100
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF5C
+value = 0x6001
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF5E
+value = 0xBD08
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF60
+value = 0x2A58
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF62
+value = 0x20C
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF64
+value = 0x1D40
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF80
+value = 0x4B11
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF82
+value = 0x1AE3
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF84
+value = 0x2B00
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF86
+value = 0xD007
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF88
+value = 0x4B10
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF8A
+value = 0x1AE3
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF8C
+value = 0x2B00
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF8E
+value = 0xD003
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF90
+value = 0x4B0F
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF92
+value = 0x1AE3
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF94
+value = 0x2B00
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF96
+value = 0xD112
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF98
+value = 0x4B10
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF9A
+value = 0x681B
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF9C
+value = 0x65B
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AF9E
+value = 0xD40E
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFA0
+value = 0x480C
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFA2
+value = 0x8800
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFA4
+value = 0x740
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFA6
+value = 0xF40
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFA8
+value = 0x80
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFAA
+value = 0x4B0B
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFAC
+value = 0x881B
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFAE
+value = 0x1C25
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFB0
+value = 0x3590
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFB2
+value = 0x802B
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFB4
+value = 0x1C25
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFB6
+value = 0x3588
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFB8
+value = 0x23FF
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFBA
+value = 0x802B
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFBC
+value = 0xE001
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFBE
+value = 0xF40
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFC0
+value = 0x4391
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFC2
+value = 0x4770
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFC4
+value = 0x0
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFC6
+value = 0x0
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFC8
+value = 0xCB30
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFCA
+value = 0x219
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFCC
+value = 0xCC70
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFD0
+value = 0xCDB0
+
+[[patches.instruction]]
+func = "FUN_0200AD38"
+address = 0x0200AFD4
+value = 0xCA84
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFD8
+value = 0xCA80
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFDA
+value = 0x219
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFDC
+value = 0xCAAC
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFDE
+value = 0x219
+
+[[patches.instruction]]
+func = "FUN_0202CC0C"
+address = 0x0202CC72
+value = 0xF7DE
+
+[[patches.instruction]]
+func = "FUN_0202CC0C"
+address = 0x0202CC74
+value = 0xF985
+
+[[patches.instruction]]
+func = "FUN_020389F4"
+address = 0x02038A76
+value = 0xF7D2
+
+[[patches.instruction]]
+func = "FUN_020389F4"
+address = 0x02038A78
+value = 0xF9C3
+
+[[patches.instruction]]
+func = "FUN_020C2694"
+address = 0x020C26A2
+value = 0xF748
+
+[[patches.instruction]]
+func = "FUN_020C2694"
+address = 0x020C26A4
+value = 0xFC2D
+
+[[patches.instruction]]
+func = "FUN_020C2718"
+address = 0x020C277C
+value = 0xF748
+
+[[patches.instruction]]
+func = "FUN_020C2718"
+address = 0x020C277E
+value = 0xFA31
+
+[[patches.instruction]]
+func = "FUN_020C2718"
+address = 0x020C2948
+value = 0x46C0
+
+[[patches.instruction]]
+func = "FUN_020C2DFC"
+address = 0x020C2E56
+value = 0xF748
+
+[[patches.instruction]]
+func = "FUN_020C2DFC"
+address = 0x020C2E58
+value = 0xF85F
+
+# External patches generated from low_encounter.json
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFE0
+value = 0x2804
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFE2
+value = 0xD904
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFE4
+value = 0x3804
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFE6
+value = 0x840
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFE8
+value = 0x840
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFEA
+value = 0x840
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFEC
+value = 0x3004
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFEE
+value = 0x1C04
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFF0
+value = 0x20FF
+
+[[patches.instruction]]
+func = "FUN_0200AFD8"
+address = 0x0200AFF2
+value = 0x4770
+
+[[patches.instruction]]
+func = "FUN_020BBE2C"
+address = 0x020BBE9E
+value = 0xF74F
+
+[[patches.instruction]]
+func = "FUN_020BBE2C"
+address = 0x020BBEA0
+value = 0xF89F
+
+# External patches generated from cross_vehicle_equip.json
+
+[[input.manual_funcs]]
+name = "EXT_020E2250"
+section = "main"
+address = 0x020E2250
+size = 0x77
+
+[[input.manual_funcs]]
+name = "EXT_020F0C18"
+section = "main"
+address = 0x020F0C18
+size = 0x23
+
+[[input.manual_funcs]]
+name = "EXT_020F0C68"
+section = "main"
+address = 0x020F0C68
+size = 0x23
+
+[[input.manual_funcs]]
+name = "EXT_020F9118"
+section = "main"
+address = 0x020F9118
+size = 0x18
+
+[[input.manual_funcs]]
+name = "EXT_020F9148"
+section = "main"
+address = 0x020F9148
+size = 0x67
+
+[[input.manual_funcs]]
+name = "EXT_020F91C0"
+section = "main"
+address = 0x020F91C0
+size = 0x6B
+
+[[patches.instruction]]
+func = "FUN_0207BD0C"
+address = 0x0207BD68
+value = 0xF066
+
+[[patches.instruction]]
+func = "FUN_0207BD0C"
+address = 0x0207BD6A
+value = 0xFA72
+
+[[patches.instruction]]
+func = "FUN_02080DE0"
+address = 0x020827EA
+value = 0xF06E
+
+[[patches.instruction]]
+func = "FUN_02080DE0"
+address = 0x020827EC
+value = 0xFA15
+
+[[patches.instruction]]
+func = "FUN_02080DE0"
+address = 0x02082862
+value = 0xF076
+
+[[patches.instruction]]
+func = "FUN_02080DE0"
+address = 0x02082864
+value = 0xFC59
+
+[[patches.instruction]]
+func = "FUN_02080DE0"
+address = 0x02083000
+value = 0xF06D
+
+[[patches.instruction]]
+func = "FUN_02080DE0"
+address = 0x02083002
+value = 0xFE32
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2250
+value = 0xB5F0
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2252
+value = 0x2000
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2254
+value = 0xF016
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2256
+value = 0xFFB4
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2258
+value = 0x980E
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E225A
+value = 0x4914
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E225C
+value = 0x6008
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E225E
+value = 0x4C14
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2260
+value = 0x2704
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2262
+value = 0x7820
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2264
+value = 0x3401
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2266
+value = 0x28FF
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2268
+value = 0xD019
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E226A
+value = 0x4912
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E226C
+value = 0x4348
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E226E
+value = 0x4D12
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2270
+value = 0x182D
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2272
+value = 0x42B5
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2274
+value = 0xD013
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2276
+value = 0x35C8
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2278
+value = 0x2212
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E227A
+value = 0x8828
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E227C
+value = 0x2800
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E227E
+value = 0xD00B
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2280
+value = 0x1C33
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2282
+value = 0x33C8
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2284
+value = 0x2012
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2286
+value = 0x8819
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2288
+value = 0x2900
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E228A
+value = 0xD003
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E228C
+value = 0x3314
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E228E
+value = 0x3801
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2290
+value = 0xD1F9
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2292
+value = 0xE006
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2294
+value = 0xF016
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2296
+value = 0xFF58
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E2298
+value = 0x3514
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E229A
+value = 0x3A01
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E229C
+value = 0xD1ED
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E229E
+value = 0x3F01
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22A0
+value = 0xD1DF
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22A2
+value = 0xBCF0
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22A4
+value = 0xBC08
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22A6
+value = 0x2000
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22A8
+value = 0x900E
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22AA
+value = 0x4718
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22AC
+value = 0xA818
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22AE
+value = 0x20F
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22B0
+value = 0xF804
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22B2
+value = 0x219
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22B4
+value = 0x256
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22B8
+value = 0x1B8C
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22BA
+value = 0x21A
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22BC
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22BE
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22C0
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22C2
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020E2250"
+address = 0x020E22C4
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C18
+value = 0xB5FF
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C1A
+value = 0x2000
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C1C
+value = 0xF008
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C1E
+value = 0xFAD0
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C20
+value = 0xBCFF
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C22
+value = 0xF78F
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C24
+value = 0xFEE5
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C26
+value = 0xBC08
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C28
+value = 0x4718
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C2C
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C2E
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C30
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C32
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C34
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C36
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C18"
+address = 0x020F0C38
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C68
+value = 0xB513
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C6A
+value = 0x2000
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C6C
+value = 0xF008
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C6E
+value = 0xFAA8
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C70
+value = 0xBC13
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C72
+value = 0xF789
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C74
+value = 0xFD35
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C76
+value = 0xBC08
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C78
+value = 0x4718
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C7C
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C7E
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C80
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C82
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C84
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C86
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F0C68"
+address = 0x020F0C88
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F9118"
+address = 0x020F9118
+value = 0xB408
+
+[[patches.instruction]]
+func = "EXT_020F9118"
+address = 0x020F911A
+value = 0x2001
+
+[[patches.instruction]]
+func = "EXT_020F9118"
+address = 0x020F911C
+value = 0xF000
+
+[[patches.instruction]]
+func = "EXT_020F9118"
+address = 0x020F911E
+value = 0xF850
+
+[[patches.instruction]]
+func = "EXT_020F9118"
+address = 0x020F9120
+value = 0xBC08
+
+[[patches.instruction]]
+func = "EXT_020F9118"
+address = 0x020F9122
+value = 0xF78C
+
+[[patches.instruction]]
+func = "EXT_020F9118"
+address = 0x020F9124
+value = 0xFA07
+
+[[patches.instruction]]
+func = "EXT_020F9118"
+address = 0x020F9126
+value = 0x4B01
+
+[[patches.instruction]]
+func = "EXT_020F9118"
+address = 0x020F9128
+value = 0x4718
+
+[[patches.instruction]]
+func = "EXT_020F9118"
+address = 0x020F912C
+value = 0x2867
+
+[[patches.instruction]]
+func = "EXT_020F9118"
+address = 0x020F912E
+value = 0x208
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9148
+value = 0xB5F4
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F914A
+value = 0x1C1F
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F914C
+value = 0xB084
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F914E
+value = 0x4668
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9150
+value = 0x8829
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9152
+value = 0x4B13
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9154
+value = 0x4798
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9156
+value = 0x4668
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9158
+value = 0x7883
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F915A
+value = 0xB004
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F915C
+value = 0x4E11
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F915E
+value = 0x6B30
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9160
+value = 0x4283
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9162
+value = 0xD11B
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9164
+value = 0x2200
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9166
+value = 0x2A06
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9168
+value = 0xD218
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F916A
+value = 0xD0
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F916C
+value = 0x1831
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F916E
+value = 0x6808
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9170
+value = 0x2800
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9172
+value = 0xD001
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9174
+value = 0x3201
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9176
+value = 0xE7F6
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9178
+value = 0x600F
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F917A
+value = 0x604D
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F917C
+value = 0x50
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F917E
+value = 0x1980
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9180
+value = 0x3034
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9182
+value = 0x8829
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9184
+value = 0x8001
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9186
+value = 0x1C3B
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9188
+value = 0x200A
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F918A
+value = 0x8829
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F918C
+value = 0x8019
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F918E
+value = 0x3502
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9190
+value = 0x3302
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9192
+value = 0x3801
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9194
+value = 0xD1F9
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9196
+value = 0x3D14
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F9198
+value = 0x2100
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F919A
+value = 0x8029
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F919C
+value = 0xBDF4
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F91A0
+value = 0xC8C1
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F91A2
+value = 0x203
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F91A4
+value = 0xA7E8
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F91A6
+value = 0x20F
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F91A8
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F91AA
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F9148"
+address = 0x020F91AC
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91C0
+value = 0xB5F7
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91C2
+value = 0x1C07
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91C4
+value = 0x4C14
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91C6
+value = 0x2600
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91C8
+value = 0x2E06
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91CA
+value = 0xD224
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91CC
+value = 0xF0
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91CE
+value = 0x1825
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91D0
+value = 0x682A
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91D2
+value = 0x2A00
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91D4
+value = 0xD01D
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91D6
+value = 0x4811
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91D8
+value = 0x4282
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91DA
+value = 0xD318
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91DC
+value = 0x8813
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91DE
+value = 0x2B00
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91E0
+value = 0xD015
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91E2
+value = 0x70
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91E4
+value = 0x1900
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91E6
+value = 0x3034
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91E8
+value = 0x8800
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91EA
+value = 0x4283
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91EC
+value = 0xD002
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91EE
+value = 0x2F01
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91F0
+value = 0xD10D
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91F2
+value = 0xE001
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91F4
+value = 0x2F00
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91F6
+value = 0xD10A
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91F8
+value = 0x6869
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91FA
+value = 0x200A
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91FC
+value = 0x8813
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F91FE
+value = 0x800B
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9200
+value = 0x3202
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9202
+value = 0x3102
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9204
+value = 0x3801
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9206
+value = 0xD1F9
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9208
+value = 0x3A14
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F920A
+value = 0x2100
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F920C
+value = 0x8011
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F920E
+value = 0x2100
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9210
+value = 0x6029
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9212
+value = 0x3601
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9214
+value = 0xE7D8
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9216
+value = 0xBDF7
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9218
+value = 0xA7E8
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F921A
+value = 0x20F
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F921C
+value = 0x1B8C
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F921E
+value = 0x21A
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9220
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9222
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9224
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9226
+value = 0xBF
+
+[[patches.instruction]]
+func = "EXT_020F91C0"
+address = 0x020F9228
+value = 0xBF
+
+# External patches generated from vehicle_drop_shelf.json
+
+[[input.manual_funcs]]
+name = "EXT_02100D10"
+section = "main"
+address = 0x02100D10
+size = 0x2C
+
+[[input.manual_funcs]]
+name = "EXT_02100F50"
+section = "main"
+address = 0x02100F50
+size = 0x1C
+
+[[input.manual_funcs]]
+name = "EXT_02100F9C"
+section = "main"
+address = 0x02100F9C
+size = 0x14
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085B86
+value = 0x46C0
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085B88
+value = 0x46C0
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085BDA
+value = 0xF7F4
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085BDC
+value = 0xFD81
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085C52
+value = 0xDB11
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085C76
+value = 0xE008
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085C78
+value = 0x2F00
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085C7A
+value = 0xD006
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085C7C
+value = 0xE030
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CAA
+value = 0x6800
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CAC
+value = 0x8C01
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CAE
+value = 0x428A
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CB0
+value = 0xD216
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CB2
+value = 0x2A12
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CB4
+value = 0xD214
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CB6
+value = 0xF07B
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CB8
+value = 0xF94B
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CBA
+value = 0xE000
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CBC
+value = 0x46C0
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CCA
+value = 0xF7F4
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CCC
+value = 0xFD09
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CCE
+value = 0xF07B
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CD0
+value = 0xF81F
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CD2
+value = 0x46C0
+
+[[patches.instruction]]
+func = "FUN_020856F8"
+address = 0x02085CD4
+value = 0x46C0
+
+[[patches.instruction]]
+func = "EXT_02100D10"
+address = 0x02100D10
+value = 0x2F00
+
+[[patches.instruction]]
+func = "EXT_02100D10"
+address = 0x02100D12
+value = 0xD005
+
+[[patches.instruction]]
+func = "EXT_02100D10"
+address = 0x02100D14
+value = 0xB508
+
+[[patches.instruction]]
+func = "EXT_02100D10"
+address = 0x02100D16
+value = 0x2000
+
+[[patches.instruction]]
+func = "EXT_02100D10"
+address = 0x02100D18
+value = 0x2177
+
+[[patches.instruction]]
+func = "EXT_02100D10"
+address = 0x02100D1A
+value = 0xF75C
+
+[[patches.instruction]]
+func = "EXT_02100D10"
+address = 0x02100D1C
+value = 0xF8C5
+
+[[patches.instruction]]
+func = "EXT_02100D10"
+address = 0x02100D1E
+value = 0xBD08
+
+[[patches.instruction]]
+func = "EXT_02100D10"
+address = 0x02100D20
+value = 0x4770
+
+[[patches.instruction]]
+func = "EXT_02100F50"
+address = 0x02100F50
+value = 0xB570
+
+[[patches.instruction]]
+func = "EXT_02100F50"
+address = 0x02100F52
+value = 0x4615
+
+[[patches.instruction]]
+func = "EXT_02100F50"
+address = 0x02100F54
+value = 0x2114
+
+[[patches.instruction]]
+func = "EXT_02100F50"
+address = 0x02100F56
+value = 0x434A
+
+[[patches.instruction]]
+func = "EXT_02100F50"
+address = 0x02100F58
+value = 0x1886
+
+[[patches.instruction]]
+func = "EXT_02100F50"
+address = 0x02100F5A
+value = 0x36C8
+
+[[patches.instruction]]
+func = "EXT_02100F50"
+address = 0x02100F5C
+value = 0x4630
+
+[[patches.instruction]]
+func = "EXT_02100F50"
+address = 0x02100F5E
+value = 0x2100
+
+[[patches.instruction]]
+func = "EXT_02100F50"
+address = 0x02100F60
+value = 0x2214
+
+[[patches.instruction]]
+func = "EXT_02100F50"
+address = 0x02100F62
+value = 0xF6F8
+
+[[patches.instruction]]
+func = "EXT_02100F50"
+address = 0x02100F64
+value = 0xECC2
+
+[[patches.instruction]]
+func = "EXT_02100F50"
+address = 0x02100F66
+value = 0xE019
+
+[[patches.instruction]]
+func = "EXT_02100F9C"
+address = 0x02100F9C
+value = 0x8034
+
+[[patches.instruction]]
+func = "EXT_02100F9C"
+address = 0x02100F9E
+value = 0x4630
+
+[[patches.instruction]]
+func = "EXT_02100F9C"
+address = 0x02100FA0
+value = 0x2100
+
+[[patches.instruction]]
+func = "EXT_02100F9C"
+address = 0x02100FA2
+value = 0x2200
+
+[[patches.instruction]]
+func = "EXT_02100F9C"
+address = 0x02100FA4
+value = 0xF776
+
+[[patches.instruction]]
+func = "EXT_02100F9C"
+address = 0x02100FA6
+value = 0xF99E
+
+[[patches.instruction]]
+func = "EXT_02100F9C"
+address = 0x02100FA8
+value = 0x4628
+
+[[patches.instruction]]
+func = "EXT_02100F9C"
+address = 0x02100FAA
+value = 0xBD70
+
+[[patches.instruction]]
+func = "FUN_020772E4"
+address = 0x02077378
+value = 0xE001
