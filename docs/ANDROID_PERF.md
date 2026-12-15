@@ -1448,3 +1448,26 @@ csproj 加 `ShaderEntry`，`FrameRenderer` 里单独建管线（`try/catch` 包�
 - 复用冻结场景截图 diff 复核（cached CPU 版）：`diff(>12)=0.16%`、`big(>60)=0.15%`，仍为噪声量级。
 - 游玩 A/B（动态帧）：`flags=8` gpuWait ≈ 97~108ms，`flags=0` gpuWait ≈ 258~315ms；
   `gameFps` 两者同量级（15~24，受模拟吞吐限制）。即混合方案净赚约 2.5 倍的 GPU 时间。
+### 16.6 第 56 轮：三条"继续压 DrawFrame"的尝试都被驱动挡回
+
+在混合 2D 默认开启、动态帧 `gpuWait` 还有 ~100~160ms 的情况下，试了三种不改结构的内联/优化：
+
+1. `-O1` + `-DMM3_OPT_WITH_NOINLINE=1`（让大函数保持 noinline 再让编译器优化）：
+   `slangc` 能编（~229KB），但设备端 `vkCreateComputePipelines … ErrorUnknown` 被拒。
+   （顺带发现 `Common.slang` 在那个宏分支下漏定义了 `MM3_INL_SCREEN`，编译直接报错，已修。）
+2. 只把 `VRAMWord/VRAM8/VRAM16` 从 BIG 降到 MID（inline level 2 下内联它们，不内联 `BankStart`）：
+   编出 115KB，设备端管线创建卡住 >1 分钟，进程无响应，回退。
+3. 把 `Frame.slang` 里 12 个热点小函数标 `[ForceInline]`
+   （PaletteColor/ExtendedPaletteColor/OAM16/ObjectsOnLine/IsPastScreen/SuppliedColumns/
+   CharacterBase/ScreenBase/TileColor256/TextBackgroundPixel/BackgroundKind/Channels）：
+   编出 104KB，管线创建成功（首次约 70 秒，之后走 pipeline cache 秒开），
+   但**一进入游戏进程就退出**（frames=1 后再无日志，pid 消失；两次复现），回退。
+
+**结论：Adreno 640 + 现有 DrawFrame 结构在 inline level 2（87.5KB）已经顶到驱动能接受的边界，
+任何再加内联（哪怕只是小函数 / 局部 BIG 函数）都会变成"管线创建失败/卡死"或"运行时崩溃"。**
+这三条与 §15.6~§15.8 的"新入口必崩"是同一个约束。**别再在这条路上花轮次。**
+
+另外用 `DebugSkipMask` 做的归因（混合开启，动态帧）：`skip=128`（跳过 DrawFrame）
+`gpuWait` 从 ~140ms 掉到 ~40ms，而 `skip=32/64`（Rasterize/Finish）降幅不明显 ——
+**剩余的时间里 DrawFrame 本身仍占 ~100ms**，而这 100ms 主要是"每像素固定开销"
+（§4.3 的结论），不是某一个可以开关掉的 pass。
