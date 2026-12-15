@@ -1471,3 +1471,16 @@ csproj 加 `ShaderEntry`，`FrameRenderer` 里单独建管线（`try/catch` 包�
 `gpuWait` 从 ~140ms 掉到 ~40ms，而 `skip=32/64`（Rasterize/Finish）降幅不明显 ——
 **剩余的时间里 DrawFrame 本身仍占 ~100ms**，而这 100ms 主要是"每像素固定开销"
 （§4.3 的结论），不是某一个可以开关掉的 pass。
+### 16.7 第 57 轮：源码合并 BackgroundPixel（少一层调用），保留稳定
+
+Adreno 已不允许再加内联（§16.6），但**可以用源码合并的方式去掉多余的函数边界**：
+
+- 删掉 `BackgroundPixel` 里的自证诊断(bit7/`diagRecords`)分支——它让默认路径多一层引用且
+  增加代码量；混合方案已用"CPU 平面 vs GPU 截图 diff 0.1~0.16%"验证过，自证使命完成
+  （`--ez bgdiag` 现在不再有作用，CPU 侧的 `--ez cpudump` 自比对还在）。
+- 把 `BackgroundPixelSlow` 的函数体直接并进 `BackgroundPixel`（原路径不再是一次额外调用）。
+- SPIR-V 从 87,512 → **86,296 字节**（略小），管线创建/运行稳定。
+- 冻结场景 A/B：`flags=0` 62~79ms、`flags=8` **28~37ms**（混合命中时约减半）。
+
+注意:`ScreenColor` 等更大的合并没做，因为 §16.6 已经证明代码量一上去驱动就翻脸；
+目前 86.3KB 是稳定边界附近的版本。

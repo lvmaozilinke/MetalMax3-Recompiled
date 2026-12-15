@@ -281,42 +281,12 @@ MM3_NOINL uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x
         uint alpha = packed >> 24;
         if (alpha != 0xFFu)
         {
-            uint fast = alpha == 0 ? Transparent : (packed & 0x7FFFu);
-            // 自证诊断(bit7 = 128):同时算原路径，不一致时记录，并返回原路径结果。
-            if ((parameters.debugFlags & 128u) != 0)
-            {
-                uint slow = BackgroundPixelSlow(line, engine, bg, kind, x);
-                if (fast != slow)
-                {
-                    uint slot;
-                    InterlockedAdd(diagRecords[0], 1u, slot);
-                    if (slot < DiagMaxRecords)
-                    {
-                        uint base = 1u + slot * DiagRecordWords;
-                        diagRecords[base + 0] = parameters.window;
-                        diagRecords[base + 1] = line;
-                        diagRecords[base + 2] = engine;
-                        diagRecords[base + 3] = bg;
-                        diagRecords[base + 4] = uint(x);
-                        diagRecords[base + 5] = fast;
-                        diagRecords[base + 6] = slow;
-                        diagRecords[base + 7] = kind;
-                    }
-
-                    return slow;
-                }
-            }
-
-            return fast;
+            return alpha == 0 ? Transparent : (packed & 0x7FFFu);
         }
     }
 
-    return BackgroundPixelSlow(line, engine, bg, kind, x);
-}
-
-MM3_NOINL uint BackgroundPixelSlow(uint line, uint engine, uint bg, uint kind, int x)
-{
-
+    // 原路径直接并在同一个函数里:省掉每层每像素一次函数调用(Adreno 不允许再加内联,
+    // 但可以用源码合并的方式少一层调用)。
     int2 pixel = int2(x, int(line));
     if ((Register(line, engine, BG0CNT + bg * 2) & 0x40) != 0)
     {
