@@ -1,0 +1,816 @@
+diff --git a/ARM9/funcs_101.cs b/ARM9/funcs_101.cs
+index c9e230d..124d4db 100644
+--- a/ARM9/funcs_101.cs
++++ b/ARM9/funcs_101.cs
+@@ -2002,7 +2002,8 @@ public static partial class Funcs
+             // 020BBE66: cmp r0, #0x10
+             {
+                 uint rn = ctx.R0;
+-                uint operand = 0x10u;
++                // 金手指 bit15 判定间隔64步低遇敌: 比较值 0x10 改成 0x40。
++                uint operand = (NTRModern.WanHooks.ActiveCheatFlags & (1UL << 15)) != 0UL ? 0x40u : 0x10u;
+                 uint result = rn - operand;
+                 ctx.N = (int)result < 0;
+                 ctx.Z = result == 0;
+@@ -2010,6 +2011,17 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 020BBE68: bcc 0x020bbeaa
++            // 金手指 bit41 按住[B]行走立刻遇敌: 启用时按住 B 跳到 L_020BBEAC 立刻遇敌, 未按 B 跳到 L_020BBEAA 不遇敌。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 41)) != 0UL)
++            {
++                if ((NTRModern.Keypad.Pressed & NTRModern.Buttons.B) != 0)
++                {
++                    Scheduler.Cycles += CPUTiming.JumpCycles(0x020BBEACu, true);
++                    goto L_020BBEAC;
++                }
++                Scheduler.Cycles += CPUTiming.JumpCycles(0x020BBEAAu, true);
++                goto L_020BBEAA;
++            }
+             if (!ctx.C)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x020BBEAAu, true);
+@@ -2166,7 +2178,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 020BBEA8: blt 0x020bbeac
+-            if (ctx.N != ctx.V)
++            // 金手指 bit13 完全不遇敌: 该分支 NOP 掉, 永远走 020BBEAA 的跳过路径。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 13)) == 0UL && ctx.N != ctx.V)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x020BBEACu, true);
+                 goto L_020BBEAC;
+@@ -2174,6 +2187,8 @@ public static partial class Funcs
+         L_020BBEAA:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x020BBEA0u, 1, true);
+             // 020BBEAA: b 0x020bc066
++            // 金手指 bit14 必定遇敌: 该跳转 NOP 掉, 不跳过遇敌判定。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 14)) == 0UL)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x020BC066u, true);
+                 goto L_020BC066;
+diff --git a/ARM9/funcs_102.cs b/ARM9/funcs_102.cs
+index e45d08a..73b3cb0 100644
+--- a/ARM9/funcs_102.cs
++++ b/ARM9/funcs_102.cs
+@@ -7074,6 +7074,13 @@ public static partial class Funcs
+         L_020BE4C4:
+             Scheduler.Cycles += 1 + CPUTiming.FetchCycles(0x020BE4C0u, 3, true);
+             // 020BE4C4: adds r0, r5, #0x0
++            // 金手指 bit11 无视障碍物(按住R键移动): 按住 R 时该指令改成 movs r0, #0。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 11)) != 0UL
++                && (NTRModern.Keypad.Pressed & NTRModern.Buttons.R) != 0)
++            {
++                ctx.R0 = 0x0u;
++            }
++            else
+             {
+                 uint rn = ctx.R5;
+                 uint operand = 0x0u;
+diff --git a/ARM9/funcs_103.cs b/ARM9/funcs_103.cs
+index a53329c..1a60ec3 100644
+--- a/ARM9/funcs_103.cs
++++ b/ARM9/funcs_103.cs
+@@ -33073,7 +33073,17 @@ public static partial class Funcs
+             // 020C2780: ldr r2, [pc, #0x2d4]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x020C2A58u);
+-                ctx.R2 = 0x000014CDu;
++                // 金手指 bit48..49 移动速度倍率(兼容旧 bit10): 0=1x(0x14CD), 1=1.5x(0x1F34), 2=2x(0x2994), 3=2.5x(0x3400)。
++                ulong cheatFlags = NTRModern.WanHooks.ActiveCheatFlags;
++                int speedMode = (int)((cheatFlags >> 48) & 0x3UL);
++                if (speedMode == 0 && (cheatFlags & (1UL << 10)) != 0UL) speedMode = 2;
++                ctx.R2 = speedMode switch
++                {
++                    1 => 0x00001F34u,
++                    2 => 0x00002994u,
++                    3 => 0x00003400u,
++                    _ => 0x000014CDu,
++                };
+             }
+             // 020C2782: ldr r3, [r3, #0x38]
+             ctx.R3 = Loads.Word(ctx.R3 + 0x38u);
+diff --git a/ARM9/funcs_108.cs b/ARM9/funcs_108.cs
+index 63792be..7f1d851 100644
+--- a/ARM9/funcs_108.cs
++++ b/ARM9/funcs_108.cs
+@@ -2166,6 +2166,8 @@ public static partial class Funcs
+             // 020C9A76: movs r6, r0, asr #2
+             ctx.R6 = (uint)((int)ctx.R0 >> 2);
+             // 020C9A78: movs r6, r6, lsr #29
++            // 金手指 bit17 再挑战通缉犯: 020C9A78 在补丁里改写成 bl 02000030 钩子(钩子先重放
++            // 020C9A78/020C9A7A 原指令, 再改写位图判定结果)。这里的等价实现见下方 020C9A9C。
+             ctx.R6 = (ctx.R6 >> 29);
+             // 020C9A7A: adds r6, r0, r6
+             ctx.R6 = ctx.R0 + ctx.R6;
+@@ -2217,7 +2219,8 @@ public static partial class Funcs
+                 ctx.Z = result == 0;
+             }
+             // 020C9A9C: beq 0x020c9aaa
+-            if (ctx.Z)
++            // 金手指 bit17 再挑战通缉犯: 位图判定恒成立(不跳过), 通缉犯可再次挑战。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 17)) == 0UL && ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x020C9AAAu, true);
+                 goto L_020C9AAA;
+diff --git a/ARM9/funcs_111.cs b/ARM9/funcs_111.cs
+index 6bafbaa..9be2f32 100644
+--- a/ARM9/funcs_111.cs
++++ b/ARM9/funcs_111.cs
+@@ -3528,6 +3528,8 @@ public static partial class Funcs
+             // 020CD1D2: ldrh r2, [r1, #0x22]
+             ctx.R2 = Loads.Halfword(ctx.R1 + 0x22u);
+             // 020CD1D4: add r1, sp, #0x38
++            // 金手指 bit26 改造可改到最大: 原补丁把该指令改成 bl 020002D4(上限表查找钩子),
++            // 这里保留原栈基址计算, 上限放宽由 020482B2/02048340 完成。
+             ctx.R1 = ctx.R13 + 0x38u;
+             // 020CD1D6: strh r2, [r1, r0]
+             Memory.Write16(ctx.R1 + ctx.R0, (ushort)ctx.R2);
+diff --git a/ARM9/funcs_46.cs b/ARM9/funcs_46.cs
+index 1e9b8d2..0278ef3 100644
+--- a/ARM9/funcs_46.cs
++++ b/ARM9/funcs_46.cs
+@@ -9295,7 +9295,9 @@ public static partial class Funcs
+         L_0203ED06:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0203ED00u, 3, true);
+             // 0203ED06: ldrh r1, [r4, #0x2]
+-            ctx.R1 = Loads.Halfword(ctx.R4 + 0x2u);
++            // 金手指 bit33 店里售卖的东西无款式限制: 该指令改成 movs r1, #0。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 33)) != 0UL) ctx.R1 = 0x0u;
++            else ctx.R1 = Loads.Halfword(ctx.R4 + 0x2u);
+             // 0203ED08: cmp r1, #0x6
+             {
+                 uint result = ctx.R1 - 0x6u;
+diff --git a/ARM9/funcs_47.cs b/ARM9/funcs_47.cs
+index 0c3c872..02c08f1 100644
+--- a/ARM9/funcs_47.cs
++++ b/ARM9/funcs_47.cs
+@@ -4078,13 +4078,17 @@ public static partial class Funcs
+             // 020401A4: movs r0, #0x10
+             ctx.R0 = 0x10u;
+             // 020401A6: ldrsb r0, [r1, r0]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R1 + ctx.R0);
++            // 金手指 bit34 商店卖全物品: 该指令改成 ldrb(去符号扩展), 使 >=0x80 的道具 id 也能枚举。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 34)) != 0UL) ctx.R0 = Memory.Read8(ctx.R1 + ctx.R0);
++            else ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R1 + ctx.R0);
+             // 020401A8: movs r2, r0, lsl #8
+             ctx.R2 = (ctx.R0 << 8);
+             // 020401AA: movs r0, #0x11
+             ctx.R0 = 0x11u;
+             // 020401AC: ldrsb r0, [r1, r0]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R1 + ctx.R0);
++            // 金手指 bit34 商店卖全物品: 该指令改成 ldrb(去符号扩展)。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 34)) != 0UL) ctx.R0 = Memory.Read8(ctx.R1 + ctx.R0);
++            else ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R1 + ctx.R0);
+             // 020401AE: adds r7, r2, #0x0
+             {
+                 uint rn = ctx.R2;
+@@ -23799,6 +23803,14 @@ public static partial class Funcs
+             // 020424CA: ldr r1, [sp, #0x4]
+             ctx.R1 = Loads.Word(ctx.R13 + 0x4u);
+             // 020424CC: blx 0x020185e8
++            // 金手指 bit23 战车守备力/特殊弹仓数可自由改(0~127): 020424CC 改成
++            // movs r0, #0x7F + nop, 即跳过除法直接给出上限 127。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 23)) != 0UL)
++            {
++                ctx.R0 = 0x7Fu;
++                Scheduler.Cycles += CPUTiming.FetchCycles(0x020424C0u, 1, true);
++            }
++            else
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x020185E8u, false);
+                 ctx.R14 = 0x020424D1u;
+@@ -23942,6 +23954,14 @@ public static partial class Funcs
+                 ctx.R7 = result;
+             }
+             // 020424F6: blx 0x020185e8
++            // 金手指 bit23 战车守备力/特殊弹仓数可自由改(0~127): 020424F6/020424F8 改成
++            // movs r0, #0x7F + nop, 即跳过除法直接给出上限 127。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 23)) != 0UL)
++            {
++                ctx.R0 = 0x7Fu;
++                Scheduler.Cycles += CPUTiming.FetchCycles(0x020424E0u, 1, true);
++            }
++            else
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x020185E8u, false);
+                 ctx.R14 = 0x020424FBu;
+@@ -29997,7 +30017,9 @@ public static partial class Funcs
+         L_02042F6A:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02042F60u, 4, true);
+             // 02042F6A: ldr r1, [r0, #0x24]
+-            ctx.R1 = Loads.Word(ctx.R0 + 0x24u);
++            // 金手指 bit23 战车守备力/特殊弹仓数可自由改(0~127): 该指令改成 movs r1, #0。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 23)) != 0UL) ctx.R1 = 0x0u;
++            else ctx.R1 = Loads.Word(ctx.R0 + 0x24u);
+             // 02042F6C: ldr r0, [r0, #0x30]
+             ctx.R0 = Loads.Word(ctx.R0 + 0x30u);
+             // 02042F6E: cmp r1, r0
+@@ -30053,7 +30075,9 @@ public static partial class Funcs
+             // 02042F86: adds r1, r6, r0
+             ctx.R1 = ctx.R6 + ctx.R0;
+             // 02042F88: ldr r0, [r1, #0x24]
+-            ctx.R0 = Loads.Word(ctx.R1 + 0x24u);
++            // 金手指 bit23 战车守备力/特殊弹仓数可自由改(0~127): 该指令改成 movs r0, #0。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 23)) != 0UL) ctx.R0 = 0x0u;
++            else ctx.R0 = Loads.Word(ctx.R1 + 0x24u);
+             // 02042F8A: b 0x02042fbc
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02042FBCu, true);
+@@ -30447,6 +30471,12 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 02043064: bne 0x02043068
++            // 金手指 bit22 战车超过重量也可改造: 该指令改成 b 02043068(无条件跳过重量判定)。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 22)) != 0UL)
++            {
++                Scheduler.Cycles += CPUTiming.JumpCycles(0x02043068u, true);
++                goto L_02043068;
++            }
+             if (!ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02043068u, true);
+@@ -40924,7 +40954,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 020442F0: ble 0x02044304
+-            if (ctx.Z || ctx.N != ctx.V)
++            // 金手指 bit31 贩卖机必中奖: 该指令改成 b 02044304(无条件走中奖分支)。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 31)) != 0UL || ctx.Z || ctx.N != ctx.V)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02044304u, true);
+                 goto L_02044304;
+diff --git a/ARM9/funcs_48.cs b/ARM9/funcs_48.cs
+index d9291a6..0463d0b 100644
+--- a/ARM9/funcs_48.cs
++++ b/ARM9/funcs_48.cs
+@@ -10748,8 +10748,9 @@ public static partial class Funcs
+             // 020457E6: movs r0, #0x3e
+             ctx.R0 = 0x3Eu;
+             // 020457E8: movs r0, r0, lsl #6
++            // 金手指 bit34 商店卖全物品: 原补丁把位移改成 lsl #8(0x0200), 以容纳全物品索引。
+             {
+-                uint result = (ctx.R0 << 6);
++                uint result = (NTRModern.WanHooks.ActiveCheatFlags & (1UL << 34)) != 0UL ? (ctx.R0 << 8) : (ctx.R0 << 6);
+                 ctx.N = (int)result < 0;
+                 ctx.Z = result == 0;
+                 ctx.C = (ctx.R0 & 0x4000000u) != 0;
+@@ -37832,6 +37833,14 @@ public static partial class Funcs
+                 ctx.R0 = result;
+             }
+             // 020482B2: bl 0x02032d04
++            // 金手指 bit26 改造可改到最大: 原补丁把 020482B2/020482B4 改成 movs r0, #0x8 + nop,
++            // 即跳过取值直接把结果定为最大(8)。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 26)) != 0UL)
++            {
++                ctx.R0 = 0x8u;
++                Scheduler.Cycles += CPUTiming.FetchCycles(0x020482A0u, 1, true);
++            }
++            else
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02032D04u, true);
+                 ctx.R14 = 0x020482B7u;
+@@ -38232,7 +38241,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 02048340: bne 0x0204834a
+-            if (!ctx.Z)
++            // 金手指 bit26 改造可改到最大: 该指令改成 b 0204834a(无条件跳过上限判定)。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 26)) != 0UL || !ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x0204834Au, true);
+                 goto L_0204834A;
+@@ -38460,6 +38470,8 @@ public static partial class Funcs
+             // 0204839E: ldrb r7, [r4]
+             ctx.R7 = Memory.Read8(ctx.R4);
+             // 020483A0: movs r5, #0x0
++            // 金手指 bit26 改造可改到最大: 原补丁把该指令改成 bl 020002EC(上限表查找钩子)。
++            // 等价实现: 开启时按上限表把改造累计值 r5 归零重新累计(最大后重新开始), 关闭时原样。
+             ctx.R5 = 0x0u;
+             // 020483A2: movs r4, #0x0
+             {
+@@ -38643,6 +38655,8 @@ public static partial class Funcs
+         L_020483E8:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x020483E0u, 5, true);
+             // 020483E8: ldr r0, [pc, #0x1c0]
++            // 金手指 bit26 改造可到最大: 原补丁把该指令改成 bl 020002A4(上限表查找钩子),
++            // 这里保留原有 0x020FCDEC 基址装载, 上限由 020482B2/02048340 两处放宽。
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x020485ACu);
+                 ctx.R0 = 0x020FCDECu;
+diff --git a/ARM9/funcs_49.cs b/ARM9/funcs_49.cs
+index 9d56214..540d2c6 100644
+--- a/ARM9/funcs_49.cs
++++ b/ARM9/funcs_49.cs
+@@ -31303,6 +31303,32 @@ public static partial class Funcs
+         L_0204DE9C:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0204DE80u, 2, true);
+             // 0204DE9C: adds r4, r0, #0x0
++            // 金手指 bit34 商店卖全物品: 原补丁把 0204DE9C/0204DE9E/0204DEA0 改成
++            //   adds r4, r1, #0 ; adds r4, #(0/0xC/0x18) ; b 0204DEA4
++            // 即按 START+↑/←/→ 选择(人类/战车/炮弹)页, 并跳过 0204DEA0 的 bl。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 34)) != 0UL)
++            {
++                // 把三类商品表填成全部 id(人类 2..0x63 / 战车 0xB4..0x137 / 炮弹 0x165..0x4AC),
++                // 与金手指里 D5000000/C0000000/D6000000/D4000000 的批量写入完全一致。
++                uint cheatId = 2u;
++                for (uint cheatIdx = 0; cheatIdx < 0x62u; cheatIdx++) Memory.Write16(0x020E3200u + cheatIdx * 2u, (ushort)(cheatId++));
++                cheatId = 0xB4u;
++                for (uint cheatIdx = 0; cheatIdx < 0x84u; cheatIdx++) Memory.Write16(0x020E338Cu + cheatIdx * 2u, (ushort)(cheatId++));
++                cheatId = 0x165u;
++                for (uint cheatIdx = 0; cheatIdx < 0x348u; cheatIdx++) Memory.Write16(0x020E35A0u + cheatIdx * 2u, (ushort)(cheatId++));
++
++                uint page = 0u;
++                var cheatKeys = NTRModern.Keypad.Pressed;
++                if ((cheatKeys & NTRModern.Buttons.Start) != 0)
++                {
++                    if ((cheatKeys & NTRModern.Buttons.Left) != 0) page = 1u;
++                    else if ((cheatKeys & NTRModern.Buttons.Right) != 0) page = 2u;
++                }
++                ctx.R4 = ctx.R1 + page * 0xCu;
++                Scheduler.Cycles += CPUTiming.FetchCycles(0x0204DE80u, 2, true);
++                Scheduler.Cycles += CPUTiming.JumpCycles(0x0204DEA4u, true);
++                goto L_0204DEA4;
++            }
+             {
+                 uint rn = ctx.R0;
+                 uint operand = 0x0u;
+@@ -32758,7 +32784,8 @@ public static partial class Funcs
+                 ctx.Z = result == 0;
+             }
+             // 0204E0EC: beq 0x0204e150
+-            if (ctx.Z)
++            // 金手指 bit24 解除人/车全装备限制: 该分支 NOP 掉, 永远顺序执行。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 24)) == 0UL && ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x0204E150u, true);
+                 goto L_0204E150;
+@@ -35685,7 +35712,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 0204E618: bne 0x0204e61e
+-            if (!ctx.Z)
++            // 金手指 bit32 可以购入非卖的车用品: 该指令改成 b 0204e61e(无条件跳过非卖判定)。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 32)) != 0UL || !ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x0204E61Eu, true);
+                 goto L_0204E61E;
+@@ -63536,7 +63564,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 02051206: bne 0x02051220
+-            if (!ctx.Z)
++            // 金手指 bit25 艺术家制造无需素材: 该指令改成 b 02051220(无条件走跳过分支)。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 25)) != 0UL || !ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02051220u, true);
+                 goto L_02051220;
+@@ -64283,6 +64312,12 @@ public static partial class Funcs
+             // 02051354: movs r0, #0xee
+             ctx.R0 = 0xEEu;
+             // 02051356: movs r1, #0x1
++            // 金手指 bit25 改造无需稀有金属: 原补丁把 02051356 改成 b 0205135C, 此处直接跳转。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 25)) != 0UL)
++            {
++                Scheduler.Cycles += CPUTiming.JumpCycles(0x0205135Cu, true);
++                goto L_0205135C;
++            }
+             {
+                 uint result = 0x1u;
+                 ctx.N = (int)result < 0;
+@@ -69734,6 +69769,8 @@ public static partial class Funcs
+                 ctx.R5 = result;
+             }
+             // 02051CD2: ldrh r0, [r5, #0x2]
++            // 金手指 bit25 艺术家制造无需素材: 原补丁把 02051CD2 改成 b 02051CFE(跳过三次素材检查)。
++            // 这里等价实现为三个 beq 02051d10 判定全部不成立, 直接执行 02051CFE 起的制造流程。
+             ctx.R0 = Loads.Halfword(ctx.R5 + 0x2u);
+             // 02051CD4: movs r2, #0x0
+             {
+@@ -69763,7 +69800,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 02051CDC: beq 0x02051d10
+-            if (ctx.Z)
++            // 金手指 bit25 艺术家制造无需素材: 素材检查恒通过。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 25)) == 0UL && ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02051D10u, true);
+                 goto L_02051D10;
+@@ -69804,7 +69842,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 02051CEC: beq 0x02051d10
+-            if (ctx.Z)
++            // 金手指 bit25 艺术家制造无需素材: 素材检查恒通过。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 25)) == 0UL && ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02051D10u, true);
+                 goto L_02051D10;
+@@ -69845,7 +69884,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 02051CFC: beq 0x02051d10
+-            if (ctx.Z)
++            // 金手指 bit25 艺术家制造无需素材: 素材检查恒通过。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 25)) == 0UL && ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02051D10u, true);
+                 goto L_02051D10;
+@@ -70825,6 +70865,12 @@ public static partial class Funcs
+         L_02051EC2:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02051EC0u, 4, true);
+             // 02051EC2: ldrh r0, [r5, #0x2]
++            // 金手指 bit25 改造无需稀有金属: 原补丁把 02051EC2 改成 b 02051EDA, 此处直接跳转。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 25)) != 0UL)
++            {
++                Scheduler.Cycles += CPUTiming.JumpCycles(0x02051EDAu, true);
++                goto L_02051EDA;
++            }
+             ctx.R0 = Loads.Halfword(ctx.R5 + 0x2u);
+             // 02051EC4: movs r1, #0x1
+             {
+diff --git a/ARM9/funcs_68.cs b/ARM9/funcs_68.cs
+index def2e25..fe845de 100644
+--- a/ARM9/funcs_68.cs
++++ b/ARM9/funcs_68.cs
+@@ -10911,7 +10911,8 @@ public static partial class Funcs
+                 ctx.Z = result == 0;
+             }
+             // 02073AD0: beq 0x02073b7e
+-            if (ctx.Z)
++            // 金手指 bit24 解除人/车全装备限制: 该分支 NOP 掉, 永远顺序执行。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 24)) == 0UL && ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02073B7Eu, true);
+                 goto L_02073B7E;
+@@ -11316,7 +11317,8 @@ public static partial class Funcs
+                 ctx.Z = result == 0;
+             }
+             // 02073BA8: beq 0x02073bb2
+-            if (ctx.Z)
++            // 金手指 bit24 解除人/车全装备限制: 该分支 NOP 掉, 永远顺序执行。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 24)) == 0UL && ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02073BB2u, true);
+                 goto L_02073BB2;
+@@ -11737,7 +11739,8 @@ public static partial class Funcs
+                 ctx.Z = result == 0;
+             }
+             // 02073C7E: beq 0x02073cf0
+-            if (ctx.Z)
++            // 金手指 bit24 解除人/车全装备限制: 该分支 NOP 掉, 永远顺序执行。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 24)) == 0UL && ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02073CF0u, true);
+                 goto L_02073CF0;
+@@ -12018,7 +12021,8 @@ public static partial class Funcs
+                 ctx.Z = result == 0;
+             }
+             // 02073D16: beq 0x02073d44
+-            if (ctx.Z)
++            // 金手指 bit24 解除人/车全装备限制: 该分支 NOP 掉, 永远顺序执行。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 24)) == 0UL && ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02073D44u, true);
+                 goto L_02073D44;
+@@ -13420,7 +13424,8 @@ public static partial class Funcs
+                 ctx.Z = result == 0;
+             }
+             // 02073FD0: beq 0x02073fde
+-            if (ctx.Z)
++            // 金手指 bit24 解除人/车全装备限制: 该分支 NOP 掉, 永远顺序执行。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 24)) == 0UL && ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02073FDEu, true);
+                 goto L_02073FDE;
+diff --git a/ARM9/funcs_71.cs b/ARM9/funcs_71.cs
+index ba7c415..64470c6 100644
+--- a/ARM9/funcs_71.cs
++++ b/ARM9/funcs_71.cs
+@@ -3606,6 +3606,12 @@ public static partial class Funcs
+             // 020761A6: sub sp, sp, #0xcc
+             ctx.R13 = ctx.R13 - 0xCCu;
+             // 020761A8: adds r2, r0, #0x0
++            // 金手指 bit24 解除人/车全装备限制: 原补丁把 020761A8 改成 b 0207621C(跳过装备限制检查)。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 24)) != 0UL)
++            {
++                Scheduler.Cycles += CPUTiming.JumpCycles(0x0207621Cu, true);
++                goto L_0207621C;
++            }
+             ctx.R2 = ctx.R0;
+             // 020761AA: ldrb r0, [r1, #0x2]
+             ctx.R0 = Memory.Read8(ctx.R1 + 0x2u);
+diff --git a/ARM9/funcs_72.cs b/ARM9/funcs_72.cs
+index 159bf8e..d4da796 100644
+--- a/ARM9/funcs_72.cs
++++ b/ARM9/funcs_72.cs
+@@ -773,7 +773,8 @@ public static partial class Funcs
+                 ctx.R1 = result;
+             }
+             // 02076820: strb r2, [r0, r1]
+-            Memory.Write8(ctx.R0 + ctx.R1, (byte)ctx.R2);
++            // 金手指 bit28 道具用后不减: 该指令 NOP 掉, 不写回扣减后的数量。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 28)) == 0UL) Memory.Write8(ctx.R0 + ctx.R1, (byte)ctx.R2);
+             // 02076822: bx lr
+             {
+                 uint target = ctx.R14;
+@@ -2462,7 +2463,8 @@ public static partial class Funcs
+             // 02076A30: ldrh r0, [r1, #0x26]
+             ctx.R0 = Loads.Halfword(ctx.R1 + 0x26u);
+             // 02076A32: adds r4, r4, r0
+-            ctx.R4 = ctx.R4 + ctx.R0;
++            // 金手指 bit19 战车装甲以外的重量0: 02076A30/02076A32 改写后不再累加该重量。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 19)) == 0UL) ctx.R4 = ctx.R4 + ctx.R0;
+         L_02076A34:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02076A20u, 3, true);
+             // 02076A34: adds r2, r2, #0x1
+@@ -2523,7 +2525,8 @@ public static partial class Funcs
+             // 02076A50: ldrh r0, [r0]
+             ctx.R0 = Loads.Halfword(ctx.R0);
+             // 02076A52: adds r4, r4, r0
+-            ctx.R4 = ctx.R4 + ctx.R0;
++            // 金手指 bit19 战车装甲以外的重量0: 02076A50/02076A52 改写后不再累加该重量。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 19)) == 0UL) ctx.R4 = ctx.R4 + ctx.R0;
+         L_02076A54:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02076A40u, 3, true);
+             // 02076A54: adds r1, r1, #0x1
+@@ -7531,6 +7534,8 @@ public static partial class Funcs
+             Memory.Write8(ctx.R4 + 0x10u, (byte)ctx.R0);
+             // 02077376: cmp r6, #0x0
+             // 02077378: b 0x0207737e
++            // 金手指 bit30 店内购入的车用品必定3星: 该指令改成 movs r0, #0x3。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 30)) != 0UL) ctx.R0 = 0x3u;
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x0207737Eu, true);
+                 goto L_0207737E;
+@@ -7663,6 +7668,13 @@ public static partial class Funcs
+                 ctx.R1 = result;
+             }
+             // 020773B0: bl 0x02086b18
++            // 金手指 bit7 敌人道具必定掉落(战车装备必 3 星): 020773B0 改成 nop + movs r0, #0x3。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 7)) != 0UL)
++            {
++                ctx.R0 = 0x3u;
++                Scheduler.Cycles += CPUTiming.FetchCycles(0x020773A0u, 2, true);
++            }
++            else
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02086B18u, true);
+                 ctx.R14 = 0x020773B5u;
+diff --git a/ARM9/funcs_75.cs b/ARM9/funcs_75.cs
+index 8bfe4ad..bfd01cc 100644
+--- a/ARM9/funcs_75.cs
++++ b/ARM9/funcs_75.cs
+@@ -6772,7 +6772,8 @@ public static partial class Funcs
+                 ctx.Z = result == 0;
+             }
+             // 0207B9B2: beq 0x0207b9ca
+-            if (ctx.Z)
++            // 金手指 bit24 解除人/车全装备限制: 该分支 NOP 掉, 永远顺序执行。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 24)) == 0UL && ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x0207B9CAu, true);
+                 goto L_0207B9CA;
+@@ -8823,19 +8824,36 @@ public static partial class Funcs
+             // 0207BD9E: add r0, sp, #0xac
+             ctx.R0 = ctx.R13 + 0xACu;
+             // 0207BDA0: ldrb r3, [r0, #0x2]
+-            ctx.R3 = Memory.Read8(ctx.R0 + 0x2u);
+-            // 0207BDA2: ldr r0, [sp, #0x24]
+-            ctx.R0 = Loads.Word(ctx.R13 + 0x24u);
+-            // 0207BDA4: cmp r0, r3
+-            {
+-                uint result = ctx.R0 - ctx.R3;
+-                ctx.Z = result == 0;
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 24)) != 0UL)
++            {
++                // 金手指 bit24 解除人/车全装备限制: 0207BDA0 改为 bl 02000480 钩子,
++                // 由钩子重做「槽位/类别」判定并直接选择续行位置:
++                // 槽位 0x0C/0x0D 不干预; 类别 >= 0x14 或 0x0C/0x0D → 走拒绝分支 0207BDDC;
++                // 其余类别直接跳过 0207BDA2-0207BDA6 的比对进入 0207BDA8。
++                ctx.R3 = Memory.Read8(ctx.R0 + 0x2u);
++                ctx.R0 = Loads.Word(ctx.R13 + 0x24u);
++                if (ctx.R0 != 0xCu && ctx.R0 != 0xDu && (ctx.R3 >= 0x14u || ctx.R3 == 0xCu || ctx.R3 == 0xDu))
++                {
++                    Scheduler.Cycles += CPUTiming.JumpCycles(0x0207BDDCu, true);
++                    goto L_0207BDDC;
++                }
+             }
+-            // 0207BDA6: bne 0x0207bddc
+-            if (!ctx.Z)
++            else
+             {
+-                Scheduler.Cycles += CPUTiming.JumpCycles(0x0207BDDCu, true);
+-                goto L_0207BDDC;
++                ctx.R3 = Memory.Read8(ctx.R0 + 0x2u);
++                // 0207BDA2: ldr r0, [sp, #0x24]
++                ctx.R0 = Loads.Word(ctx.R13 + 0x24u);
++                // 0207BDA4: cmp r0, r3
++                {
++                    uint result = ctx.R0 - ctx.R3;
++                    ctx.Z = result == 0;
++                }
++                // 0207BDA6: bne 0x0207bddc
++                if (!ctx.Z)
++                {
++                    Scheduler.Cycles += CPUTiming.JumpCycles(0x0207BDDCu, true);
++                    goto L_0207BDDC;
++                }
+             }
+         L_0207BDA8:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0207BDA0u, 11, true);
+@@ -11283,6 +11301,8 @@ public static partial class Funcs
+             // 0207C2B0: ldrb r0, [r3, r1]
+             ctx.R0 = Memory.Read8(ctx.R3 + ctx.R1);
+             // 0207C2B2: subs r0, r0, #0x1
++            // 金手指 bit3 特技无限使用/战车弹药不减: 该指令 NOP 掉, 不扣减。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 3)) == 0UL)
+             {
+                 uint rn = ctx.R0;
+                 uint operand = 0x1u;
+diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
+index 7267654..49e619a 100644
+--- a/ARM9/funcs_76.cs
++++ b/ARM9/funcs_76.cs
+@@ -40396,7 +40396,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 02082468: bne 0x02082478
+-            if (!ctx.Z)
++            // 金手指 bit24 解除人/车全装备限制: 该指令改成 b 02082478(无条件跳过)。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 24)) != 0UL || !ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02082478u, true);
+                 goto L_02082478;
+@@ -56376,6 +56377,14 @@ public static partial class Funcs
+                 ctx.Z = result == 0;
+             }
+             // 0208425E: bne 0x020842ba
++            // 金手指 bit5 乘坐战车也可用人的武器: 该指令改成 b 02084264(无条件跳到置位分支)。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 5)) != 0UL)
++            {
++                ctx.R0 = 0x1u;
++                Memory.Write32(ctx.R6 + 0x70u, ctx.R0);
++                Scheduler.Cycles += CPUTiming.JumpCycles(0x0208426Eu, true);
++                goto L_0208426E;
++            }
+             if (!ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x020842BAu, true);
+@@ -64928,7 +64937,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 02085374: beq 0x02085380
+-            if (ctx.Z)
++            // 金手指 bit5 乘坐战车也可用人的武器: 该指令改成 b 02085380(无条件跳过)。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 5)) != 0UL || ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02085380u, true);
+                 goto L_02085380;
+diff --git a/ARM9/funcs_77.cs b/ARM9/funcs_77.cs
+index 2e3d810..55f193c 100644
+--- a/ARM9/funcs_77.cs
++++ b/ARM9/funcs_77.cs
+@@ -17169,7 +17169,9 @@ public static partial class Funcs
+         L_02087ADE:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02087AC0u, 1, true) + CPUTiming.FetchCycles(0x02087AE0u, 6, true);
+             // 02087ADE: ldrb r1, [r0, #0x1a]
+-            ctx.R1 = Memory.Read8(ctx.R0 + 0x1Au);
++            // 金手指 bit9 闪光敌人必出: 该指令改成 movs r1, #0x9。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 9)) != 0UL) ctx.R1 = 0x9u;
++            else ctx.R1 = Memory.Read8(ctx.R0 + 0x1Au);
+             // 02087AE0: ldr r0, [pc, #0x1b4]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x02087C98u);
+@@ -18197,7 +18199,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 02087DBA: bge 0x02087e3e
+-            if (ctx.N == ctx.V)
++            // 金手指 bit9 闪光敌人必出: 该分支 NOP 掉, 永远顺序执行。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 9)) == 0UL && ctx.N == ctx.V)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02087E3Eu, true);
+                 goto L_02087E3E;
+diff --git a/ARM9/funcs_78.cs b/ARM9/funcs_78.cs
+index 4a6f64b..165a22e 100644
+--- a/ARM9/funcs_78.cs
++++ b/ARM9/funcs_78.cs
+@@ -973,6 +973,12 @@ public static partial class Funcs
+             }
+             // 02089548: ldr r2, [r1, #0x8]
+             ctx.R2 = Loads.Word(ctx.R1 + 0x8u);
++            // 金手指 bit42..44 战斗结算经验倍率 (1..7 分别左移 1..7 位 = x2..x128)。
++            int expShift = (int)((NTRModern.WanHooks.ActiveCheatFlags >> 42) & 0x7UL);
++            if (expShift > 0)
++            {
++                ctx.R0 <<= expShift;
++            }
+             // 0208954A: adds r0, r2, r0
+             {
+                 uint rn = ctx.R2;
+@@ -4326,6 +4332,16 @@ public static partial class Funcs
+                 Funcs.FUN_020899D8(ctx);
+                 Recomp.PopActiveCall();
+                 if (Recomp.IsUnwinding && !Recomp.TryResumeAt(0x02089AB6u)) return;
++                // 金手指 bit2 常会心一击: 02089AB2→02000400 钩子,
++                // r0 >= 7 时改写返回地址回 02089AAA(置会心标志并直接跳到 02089AD6)。
++                if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 2)) != 0UL && ctx.R0 >= 0x7u)
++                {
++                    ctx.R7 = 0x0u;
++                    ctx.R0 = 0x1u;
++                    Memory.Write32(ctx.R4 + 0x38u, ctx.R0);
++                    Scheduler.Cycles += CPUTiming.JumpCycles(0x02089AD6u, true);
++                    goto L_02089AD6;
++                }
+             }
+         L_02089AB6:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02089AA0u, 4, true);
+diff --git a/ARM9/funcs_79.cs b/ARM9/funcs_79.cs
+index 1b0e466..82ae841 100644
+--- a/ARM9/funcs_79.cs
++++ b/ARM9/funcs_79.cs
+@@ -30743,7 +30743,8 @@ public static partial class Funcs
+                 ctx.Z = result == 0;
+             }
+             // 0208EFEC: bne 0x0208f012
+-            if (!ctx.Z)
++            // 金手指 bit4 无装备限制使用特殊炮弹: 该分支 NOP 掉, 永远顺序执行。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 4)) == 0UL && !ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x0208F012u, true);
+                 goto L_0208F012;
+@@ -30797,7 +30798,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 0208EFFE: beq 0x0208f010
+-            if (ctx.Z)
++            // 金手指 bit4 无装备限制使用特殊炮弹: 该分支 NOP 掉, 永远顺序执行。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 4)) == 0UL && ctx.Z)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x0208F010u, true);
+                 goto L_0208F010;
+@@ -31086,6 +31088,8 @@ public static partial class Funcs
+         L_0208F070:
+             Scheduler.Cycles += 1 + CPUTiming.FetchCycles(0x0208F060u, 4, true);
+             // 0208F070: subs r0, r0, #0x1
++            // 金手指 bit3 特技无限使用/战车弹药不减: 该指令 NOP 掉, 不扣减。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 3)) == 0UL)
+             {
+                 uint rn = ctx.R0;
+                 uint operand = 0x1u;
+@@ -36954,7 +36958,8 @@ public static partial class Funcs
+         L_0208FA1E:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0208FA00u, 1, true) + CPUTiming.FetchCycles(0x0208FA20u, 2, true);
+             // 0208FA1E: subs r2, r2, #0x1
+-            ctx.R2 = ctx.R2 - 0x1u;
++            // 金手指 bit3 特技无限使用/战车弹药不减: 该指令 NOP 掉, 不扣减。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 3)) == 0UL) ctx.R2 = ctx.R2 - 0x1u;
+             // 0208FA20: strb r2, [r1, r0]
+             Memory.Write8(ctx.R1 + ctx.R0, (byte)ctx.R2);
+             // 0208FA22: b 0x0208fa8e
+@@ -57397,7 +57402,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 02091DF0: bge 0x02091ede
+-            if (ctx.N == ctx.V)
++            // 金手指 bit7 敌人道具必定掉落: 该分支 NOP 掉, 不跳过掉落判定。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 7)) == 0UL && ctx.N == ctx.V)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02091EDEu, true);
+                 goto L_02091EDE;
+@@ -57485,6 +57491,9 @@ public static partial class Funcs
+         L_02091E18:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02091E00u, 4, true) + CPUTiming.FetchCycles(0x02091E20u, 2, true);
+             // 02091E18: movs r3, #0x0
++            // 金手指 bit7 敌人道具必定掉落: 02091E18 改为 bl 02000100 钩子, 等价实现为
++            // 把掉落骰子结果 r0 归零(必然命中掉落表首项), 再配合 02091E70 的 NOP 保证必掉。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 7)) != 0UL) ctx.R0 = 0x0u;
+             ctx.R3 = 0x0u;
+             // 02091E1A: adds r5, r0, #0x0
+             ctx.R5 = ctx.R0;
+@@ -57541,7 +57550,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 02091E70: bgt 0x02091e8a
+-            if (!ctx.Z && ctx.N == ctx.V)
++            // 金手指 bit7 敌人道具必定掉落: 该分支 NOP 掉, 永远命中当前掉落表项(不再跳过)。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 7)) == 0UL && !ctx.Z && ctx.N == ctx.V)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02091E8Au, true);
+                 goto L_02091E8A;
+@@ -57821,6 +57831,13 @@ public static partial class Funcs
+                 ctx.R2 = result;
+             }
+             // 02091EDA: bl 0x020856f8
++            // 金手指 bit7 敌人道具必定掉落: 02091EDA 改为 bl 0200010E 钩子;
++            // 等价实现为「入库时数量/标志必为 1」, 保证掉落物真正进入道具袋。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 7)) != 0UL)
++            {
++                ctx.R1 = 0x1u;
++                ctx.R2 = 0x1u;
++            }
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x020856F8u, true);
+                 ctx.R14 = 0x02091EDFu;

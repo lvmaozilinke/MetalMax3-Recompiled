@@ -202,6 +202,46 @@ ignored = [
         Write-Host "[3/4] Skipping NDSRecomp."
     }
 
+    # 3.5 ARM9 金手指分支补丁:NDSRecomp 生成器本身不带这些分支,必须由补丁在生成后注入。
+    #     补丁对应 src/host/Cheats.cs 里「ARM9 补丁类」位掩码(读取 WanHooks.ActiveCheatFlags)。
+    #     没有这一步,UI 里勾选金手指只对 RAM 类生效,ARM9 补丁类(按住 B 必遇敌等)全部无效。
+    $cheatPatch = Join-Path $PSScriptRoot 'tools\CheatPatches\arm9_cheats.patch'
+    $cheatMarker = Join-Path $recompOut 'ARM9\funcs_101.cs'
+    if ((Test-Path $cheatPatch) -and (Test-Path $cheatMarker)) {
+        if (Select-String -Path $cheatMarker -Pattern 'ActiveCheatFlags' -SimpleMatch -Quiet) {
+            Write-Host "[3/4] ARM9 cheat patch already applied."
+        } else {
+            Write-Host "[3/4] Applying ARM9 cheat patch -> $cheatPatch"
+            $gitCmd = Get-Command git -ErrorAction SilentlyContinue
+            if (-not $gitCmd) {
+                throw "git was not found on PATH, but it is required to apply the ARM9 cheat patch ($cheatPatch)."
+            }
+            # 注意:git apply 在仓库子目录里会按仓库根解析补丁路径,跳过当前目录之外的目标,
+            # 所以必须回到仓库根并用 --directory 指向 build/recompiled(否则会静默 Skipped)。
+            $recompRel = $recompOut.Substring($PSScriptRoot.Length).TrimStart('\', '/').Replace('\', '/')
+            # 补丁文件在 Windows 检出时可能被 core.autocrlf 转成 CRLF,而生成的 C# 是 LF;
+            # git apply 对 CRLF 补丁 + LF 文件会直接失败,这里统一生成一份 LF 临时补丁再应用。
+            $cheatPatchLf = Join-Path $buildDir 'arm9_cheats_lf.patch'
+            $utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
+            $patchText = [System.IO.File]::ReadAllText($cheatPatch).Replace("`r`n", "`n")
+            [System.IO.File]::WriteAllText($cheatPatchLf, $patchText, $utf8NoBom)
+            Push-Location $PSScriptRoot
+            try {
+                & git -c core.autocrlf=false apply -p1 --directory=$recompRel --whitespace=nowarn $cheatPatchLf
+                if ($LASTEXITCODE -ne 0) { throw "Applying ARM9 cheat patch failed: $cheatPatch" }
+            } finally {
+                Pop-Location
+                Remove-Item -LiteralPath $cheatPatchLf -Force -ErrorAction SilentlyContinue
+            }
+            if (-not (Select-String -Path $cheatMarker -Pattern 'ActiveCheatFlags' -SimpleMatch -Quiet)) {
+                throw "ARM9 cheat patch was applied but no ActiveCheatFlags branch was found in $cheatMarker."
+            }
+            Write-Host "[3/4] ARM9 cheat patch applied (57 ActiveCheatFlags branches)."
+        }
+    } else {
+        Write-Warning "ARM9 cheat patch or generated marker not found; ARM9 cheat flags will be ineffective."
+    }
+
     # 4. Build standalone SDL3 + RmlUi native UI module (if cmake available) and host executable -> dist\mm3.exe
     Write-Host "[4/4] Building Release host -> dist\mm3.exe..."
     $uiDir = Join-Path $PSScriptRoot 'src\ui'
