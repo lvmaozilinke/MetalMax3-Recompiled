@@ -1766,6 +1766,15 @@ internal static unsafe class Program
             finally { Volatile.Write(ref s_suppressBattleHud, false); }
         };
 
+        // 8dir 原地补丁的 PC 相对字面量池没有随代码写回 guest RAM,这里在调用前补回。
+        var orig8DirFunc = RecompiledFuncs.ARM9.Funcs.Original.FUN_0200ABE2;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_0200ABE2 = ctx =>
+        {
+            NTRModern.ARM9.Memory.Write32(0x0200AF60u, 0x020C2A58u);
+            NTRModern.ARM9.Memory.Write32(0x0200AF64u, 0x00001D40u);
+            orig8DirFunc(ctx);
+        };
+
         // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。默认开启;
         // MM3_DISABLE_FAST_PATCHES=1 可整体回退到原版重编译函数做 A/B 对比。
         NativeFastPatches.Install();

@@ -232,6 +232,13 @@ ignored = [
         if ($LASTEXITCODE -ne 0) { throw "Applying external generated-code patches failed." }
     }
 
+    $menuScript = Join-Path $PSScriptRoot 'tools\ExternalPatches\port_cn_menu.py'
+    if (Test-Path -LiteralPath $menuScript) {
+        Write-Host "  (移植汉化版菜单/X-Y 补丁实现)"
+        & python $menuScript $PSScriptRoot
+        if ($LASTEXITCODE -ne 0) { throw "Porting Chinese menu implementation failed." }
+    }
+
     # 3.5 ARM9 金手指分支补丁:NDSRecomp 生成器本身不带这些分支,必须由补丁在生成后注入。
     #     补丁对应 src/host/Cheats.cs 里「ARM9 补丁类」位掩码(读取 WanHooks.ActiveCheatFlags)。
     #     没有这一步,UI 里勾选金手指只对 RAM 类生效,ARM9 补丁类(按住 B 必遇敌等)全部无效。
