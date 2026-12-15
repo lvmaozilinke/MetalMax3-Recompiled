@@ -1496,3 +1496,17 @@ SPIR-V 86,296 → **85,936 字节**；管线创建/运行稳定。
 **这类"单调用点函数体并入"还能继续做**（`ScreenColor`、`InsetsOver`、`GraphicsColor`
 各自也只有一个热调用点），但每次都要重编+装机+进游戏验证管线与稳定性，
 且收益会越来越小；当前 85.9KB 仍在稳定边界内。
+### 16.9 第 59 轮：合并 ScreenColor 到 DrawFrame 入口（再省一次每像素调用）
+
+`ScreenColor` 的唯一热调用点是 `DrawFrame`（`DrawFrameTiled` 已删除，那是 §15 的遗留死代码）。
+把 `ScreenColor` 的函数体并入 `DrawFrame` 入口，删掉函数本身；注意严格保留原语义：
+`BothLCDsEnable==0` 返回 Black、`displayMode==0` 返回 White 这两个分支**不经过**
+`ApplyMasterBrightness`，其余分支才经过。
+
+SPIR-V 85,936 → **85,708 字节**；管线创建/运行稳定。
+冻结场景 A/B（本场景）：
+- `flags=0` 63~71ms
+- `flags=8` **9~31ms**（多数 27~31）
+截图 diff（flags 0 vs 8）：0.15%（噪声级）。
+`InsertsOver`/`GraphicsColor` 等还可以按同样方式继续并入，但每次收益已进入个位数毫秒，
+且都要重编+装机验证；当前 85.7KB 仍在稳定边界内。

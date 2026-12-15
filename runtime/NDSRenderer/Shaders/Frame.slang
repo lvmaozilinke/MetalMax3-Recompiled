@@ -859,42 +859,6 @@ uint3 ApplyMasterBrightness(uint3 color, uint masterBright)
     }
 }
 
-MM3_INL_SCREEN uint3 ScreenColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
-{
-    uint powcnt1 = LineWord(line, POWCNT1Word);
-    if ((powcnt1 & BothLCDsEnable) == 0)
-    {
-        return Black;
-    }
-
-    uint dispcnt = Register32(line, engine, DISPCNT);
-    uint displayMode = (dispcnt >> 16) & 3;
-    if (displayMode == 0)
-    {
-        return White;
-    }
-
-    uint3 color;
-    if (displayMode == 2)
-    {
-        color = VRAMDisplayColor(line, dispcnt, x);
-    }
-    else if ((powcnt1 & EnginePower[engine]) == 0)
-    {
-        color = engine == EngineA ? Black : White;
-    }
-    else if ((dispcnt & 0x80) != 0)
-    {
-        color = White;
-    }
-    else
-    {
-        color = GraphicsColor(line, engine, x, hiddenLayers, isBelowJoin, position, pixel3D);
-    }
-
-    return ApplyMasterBrightness(color, Register(line, engine, MASTER_BRIGHT));
-}
-
 static const uint InsetObjects = 1u << 4;
 
 MM3_NOINL uint3 Under3D(uint line, uint engine, int x, uint3 color, int2 pixel3D)
@@ -1025,53 +989,47 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
     int row3D = int(rowSource * scale3D / parameters.scale) % int(Lines3D());
     int2 pixel3D = int2(column3D, row3D);
 
-    uint3 color = ScreenColor(line, engine, x, frame[HiddenLayersStart + engine], showsBothScreens && !isTop, position, pixel3D);
+    // ScreenColor 的函数体并入(唯一热调用点)：每像素再省一次函数调用。
+    uint hiddenLayers = frame[HiddenLayersStart + engine];
+    bool isBelowJoin = showsBothScreens && !isTop;
+    uint3 color;
+    {
+        uint powcnt1 = LineWord(line, POWCNT1Word);
+        if ((powcnt1 & BothLCDsEnable) == 0)
+        {
+            color = Black;
+        }
+        else
+        {
+            uint dispcnt = Register32(line, engine, DISPCNT);
+            uint displayMode = (dispcnt >> 16) & 3;
+            if (displayMode == 0)
+            {
+                color = White;
+            }
+            else
+            {
+                if (displayMode == 2)
+                {
+                    color = VRAMDisplayColor(line, dispcnt, x);
+                }
+                else if ((powcnt1 & EnginePower[engine]) == 0)
+                {
+                    color = engine == EngineA ? Black : White;
+                }
+                else if ((dispcnt & 0x80) != 0)
+                {
+                    color = White;
+                }
+                else
+                {
+                    color = GraphicsColor(line, engine, x, hiddenLayers, isBelowJoin, position, pixel3D);
+                }
+
+                color = ApplyMasterBrightness(color, Register(line, engine, MASTER_BRIGHT));
+            }
+        }
+    }
     output[id.xy] = float4(float3(InsetsOver(color, view, line, engine, x, pixel3D)) / 63.0, 1);
 }
 
-// 独立 entry point 版本(不抽函数, 复制一份函数体): 一个线程做整块 8x8 像素。
-// 上一次"抽函数"会直接让 Adreno 拒绝创建管线(§15.7), 所以这里用复制而不是调用。
-[shader("compute")]
-[numthreads(8, 8, 1)]
-void DrawFrameTiled(uint3 id : SV_DispatchThreadID)
-{
-    uint2 basePixel = id.xy * 8u;
-    for (uint ty = 0; ty < 8; ty++)
-    {
-        for (uint tx = 0; tx < 8; tx++)
-        {
-            uint3 pid = uint3(basePixel + uint2(tx, ty), 0);
-        int x = int(pid.x / parameters.scale) - int(parameters.margin);
-        uint y = pid.y / parameters.scale;
-        if (x >= 256 + int(parameters.margin) || y >= (parameters.sizing == SizingEven ? 2 * Lines : Lines))
-        {
-            return;
-        }
-    
-        bool isScrolled = parameters.sizing == SizingScrolled || parameters.sizing == SizingCropped;
-        bool isStacked = parameters.sizing == SizingEven || isScrolled;
-        y = isScrolled ? (pid.y + parameters.scroll) / parameters.scale : y;
-        uint line = y % Lines;
-        // Resolve the per-line VRAM bank configuration once per pixel (see PrepareVram in Common.slang).
-        PrepareVram(line);
-        bool isTop = isStacked ? y < Lines : parameters.sizing == SizingTopOnly;
-        bool isEngineAOnTop = (LineWord(line, POWCNT1Word) & DisplaySwap) != 0;
-        uint engine = isEngineAOnTop == isTop ? EngineA : EngineB;
-        bool showsBothScreens = isScrolled && parameters.scroll < Lines * parameters.scale;
-        float2 view = (float2(pid.xy) + 0.5) / float(parameters.scale);
-        float lineY = isScrolled ? (float(pid.y + parameters.scroll) + 0.5) / float(parameters.scale) : view.y;
-        float2 position = float2(view.x - float(parameters.margin), fmod(lineY, float(Lines)));
-    
-        // 输出像素直接映射到 3D 内部渲染坐标:列按 256 宽屏幕缩放,行按 192 行屏幕缩放。
-        // 2D BG / OBJ 依旧使用上面的原版 256x192 坐标,只有 3D 层走这条高分辨率路径。
-        uint scale3D = Scale3D();
-        uint rowSource = isScrolled ? pid.y + parameters.scroll : pid.y;
-        int column3D = int(pid.x * scale3D / parameters.scale) - int(parameters.margin * scale3D);
-        int row3D = int(rowSource * scale3D / parameters.scale) % int(Lines3D());
-        int2 pixel3D = int2(column3D, row3D);
-    
-        uint3 color = ScreenColor(line, engine, x, frame[HiddenLayersStart + engine], showsBothScreens && !isTop, position, pixel3D);
-        output[pid.xy] = float4(float3(InsetsOver(color, view, line, engine, x, pixel3D)) / 63.0, 1);
-        }
-    }
-}
