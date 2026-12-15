@@ -108,54 +108,6 @@ uint TileColor256(uint line, uint engine, uint bg, uint index, uint palette)
     return ExtendedPaletteColor(line, EngineABGExtendedPalette + engine, slot * 0x1000 + palette * 256 + index);
 }
 
-uint TextBackgroundPixel(uint line, uint engine, uint bg, int2 pixel)
-{
-    uint control = Register(line, engine, BG0CNT + bg * 2);
-    uint area = EngineABG + engine;
-    uint characterBase = CharacterBase(line, engine, control);
-    uint screenBase = ScreenBase(line, engine, control);
-    uint size = control >> 14;
-
-    int scrollX = int(Register(line, engine, BG0HOFS + bg * 4) & 0x1FF);
-    int scrollY = int(Register(line, engine, BG0VOFS + bg * 4) & 0x1FF);
-    int mapX = pixel.x + scrollX;
-    int mapY = pixel.y + scrollY;
-    uint x = uint(mapX) & 0x1FF;
-    uint y = uint(mapY) & 0x1FF;
-
-    // 边距列只认宿主 Supply() 的图块(原生库约定)。文本图块映射是 512x512 周期性回绕的,
-    // 若对未供应的边距列回落标准卷轴映射,就会把中心 4:3 的对话文字整块复制到右侧扩展区 ——
-    // 这正是"对话文字出现在黑边里"的根因。未供应即整层透明。
-    uint entry = Transparent;
-    if (IsPastScreen(pixel.x))
-    {
-        entry = MarginEntry(engine, bg, (mapX >> 3) - (scrollX >> 3), (mapY >> 3) - (scrollY >> 3));
-        if (entry == Transparent)
-        {
-            return Transparent;
-        }
-    }
-    else
-    {
-        uint blockX = (size & 1) != 0 ? (x >> 8) & 1 : 0;
-        uint blockY = (size & 2) != 0 ? (y >> 8) & 1 : 0;
-        uint block = size == 3 ? blockY * 2 + blockX : blockX + blockY;
-        entry = VRAM16(line, area, screenBase + block * 0x800 + (((y >> 3) & 31) * 32 + ((x >> 3) & 31)) * 2);
-    }
-
-    uint tile = entry & 0x3FF;
-    uint tileX = (entry & 0x400) != 0 ? 7 - (x & 7) : x & 7;
-    uint tileY = (entry & 0x800) != 0 ? 7 - (y & 7) : y & 7;
-
-    if ((control & 0x80) != 0)
-    {
-        return TileColor256(line, engine, bg, VRAM8(line, area, characterBase + tile * 64 + tileY * 8 + tileX), entry >> 12);
-    }
-
-    uint index = (VRAM8(line, area, characterBase + tile * 32 + tileY * 4 + (tileX >> 1)) >> ((tileX & 1) * 4)) & 0xF;
-    return index == 0 ? Transparent : PaletteColor(line, engine, (entry >> 12) * 16 + index);
-}
-
 bool Wrap(inout int2 texel, int2 size, uint control)
 {
     if ((control & 0x2000) != 0)
@@ -297,7 +249,47 @@ MM3_NOINL uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x
 
     if (kind == KindText)
     {
-        return TextBackgroundPixel(line, engine, bg, pixel);
+        // 原 TextBackgroundPixel 的函数体并入:每层每像素省一次调用(Adreno 不允许再加内联)。
+        // 边距列只认宿主 Supply() 的图块(原生库约定)。文本图块映射是 512x512 周期性回绕的,
+        // 若对未供应的边距列回落标准卷轴映射,就会把中心 4:3 的对话文字整块复制到右侧扩展区。
+        uint textControl = Register(line, engine, BG0CNT + bg * 2);
+        uint textArea = EngineABG + engine;
+        uint characterBase = CharacterBase(line, engine, textControl);
+        uint screenBase = ScreenBase(line, engine, textControl);
+        uint textSize = textControl >> 14;
+        int scrollX = int(Register(line, engine, BG0HOFS + bg * 4) & 0x1FF);
+        int scrollY = int(Register(line, engine, BG0VOFS + bg * 4) & 0x1FF);
+        int mapX = pixel.x + scrollX;
+        int mapY = pixel.y + scrollY;
+        uint tx = uint(mapX) & 0x1FF;
+        uint ty = uint(mapY) & 0x1FF;
+        uint entry = Transparent;
+        if (IsPastScreen(pixel.x))
+        {
+            entry = MarginEntry(engine, bg, (mapX >> 3) - (scrollX >> 3), (mapY >> 3) - (scrollY >> 3));
+            if (entry == Transparent)
+            {
+                return Transparent;
+            }
+        }
+        else
+        {
+            uint blockX = (textSize & 1) != 0 ? (tx >> 8) & 1 : 0;
+            uint blockY = (textSize & 2) != 0 ? (ty >> 8) & 1 : 0;
+            uint block = textSize == 3 ? blockY * 2 + blockX : blockX + blockY;
+            entry = VRAM16(line, textArea, screenBase + block * 0x800 + (((ty >> 3) & 31) * 32 + ((tx >> 3) & 31)) * 2);
+        }
+
+        uint tile = entry & 0x3FF;
+        uint tileX = (entry & 0x400) != 0 ? 7 - (tx & 7) : tx & 7;
+        uint tileY = (entry & 0x800) != 0 ? 7 - (ty & 7) : ty & 7;
+        if ((textControl & 0x80) != 0)
+        {
+            return TileColor256(line, engine, bg, VRAM8(line, textArea, characterBase + tile * 64 + tileY * 8 + tileX), entry >> 12);
+        }
+
+        uint index = (VRAM8(line, textArea, characterBase + tile * 32 + tileY * 4 + (tileX >> 1)) >> ((tileX & 1) * 4)) & 0xF;
+        return index == 0 ? Transparent : PaletteColor(line, engine, (entry >> 12) * 16 + index);
     }
 
     // 仿射/扩展/大型 BG 在边距列一律透明:这些 BG 的采样坐标(参照点 + 仿射矩阵)对屏幕外 x 是连续的,
