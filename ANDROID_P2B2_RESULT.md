@@ -71,3 +71,27 @@ DrawObj pipeline create: 1.3 ms
   3. 未做默认全开同场景 `fast2d false/true` 完整动态 A/B；
   4. 未完成 2 分钟连续实玩；CoreCLR 偶发崩溃根因未明。
 - 下一步：进入有大量 OBJ 的大地图/战斗场景补测 2D 净耗时与截图；若发现 OBJ 错色/缺失，按打包位定义（尤其 bitmapAlpha/半透明/OBJ Window）逐字段核对。
+
+## 8. 追加：用户手动重场景核验（16:47~16:53，未重建/未改代码）
+
+### 8.1 动态 A/B（不加 freeze/skip，10 秒稳态，含 `polys 219~323` 的 3D+7 文字层场景）
+
+`fast2d=true` 采了两轮（穿插在 false 前后），`fast2d=false` 一轮；每轮 10 秒，取 `perf:` 中位数：
+
+| 指标 | `fast2d=false` | `fast2d=true` 第1轮 | `fast2d=true` 第2轮 |
+|---|---|---|---|
+| `gameFps` | 21.4 | 23.8 | 23.2 |
+| `gpuAvg` | 75.3ms | 43.1ms | 49.0ms |
+| `gpuP95` | 87.3ms | 51.2ms | 56.1ms |
+| `gpuFrames` | 15 | 20 | 26 |
+| `polys` 中位数 | 219 | 219 | 219 |
+| `fast2d` 命中 | 0% | 100% | 100% |
+
+原始动态日志中 `polys` 在 219/228/314/323 间波动，`gameFps` 单秒范围：`true` 为 18.1~27.7，`false` 为 18.7~25.8；`gpuAvg` 单秒范围：`true` 为 42.0~62.3，`false` 为 72.2~76.9。结论：在该重场景，`fast2d=true` 将 `gpuAvg` 中位数从约 75ms 降到约 43~49ms，`gpuFrames` 从 15 提到 20~26，`gameFps` 中位数从 21.4 提到 23.2~23.8；但此时模拟/切换侧仍主导整体帧率，GPU 收益未完全转化成 gameFps 翻倍（与 P2-C 的 CoreCLR 活跃时间拆账一致）。
+
+### 8.2 冻结 A/B 与截图：本次采集无效（如实记录）
+
+- 动态 A/B 完成后执行冻结 A/B 时，设备焦点已离开游戏（`mCurrentFocus=com.miui.home/.launcher.Launcher`），App 随后进程不存在（`pidof` 为空）；采集到的 `gpuWaitMs` 全为 0~1ms、`fast2d=0%`，说明当时没有实际渲染帧，**这批冻结数据与截图不可用于核验**。
+- 因此本轮没有取得重场景的冻结 `skip 32` 2D 净耗时、总 GPU 中位数，也没有取得重场景下 `fast2d false/true` 的截图 diff 或 OBJ 精灵专项核查（之前 0.12% 的截图来自 `polys=0~1` 场景，不能代表可见 OBJ 重场景）。
+- 发现进程已不在后，只能重新 `am start` 拉起 App；已按要求发送 `--ez freeze false --ei skip 0 --ez resetdebug true` 恢复正常状态。**没有重新构建，也没有修改代码。**
+- 结论：用户手动重场景的**动态 A/B 已闭环**（上表），**冻结 A/B 与可见 OBJ 截图核验仍未完成**，需要在 App 保持前台、场景不切换的情况下重测（先发送 `--ez freeze true --ei skip 0 --ez fast2d true` 并确认仍有 `perf:` 更新后再采）。
