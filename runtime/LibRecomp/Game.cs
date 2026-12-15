@@ -279,6 +279,15 @@ public static class Game
 
     private static string StoredROMPath(string gameId) => Path.Combine(ConfigPath, $"{gameId}.nds");
 
+    private static Func<byte[], byte[]>? _romTransform;
+
+    /// <summary>设置一个只在运行时生效的 ROM 镜像变换宿主侧资源注入不会写回磁盘。</summary>
+    public static void SetRomTransform(Func<byte[], byte[]>? transform)
+    {
+        _romTransform = transform;
+        _storedROM = null;
+    }
+
     private static byte[]? LoadStoredROM(string gameId)
     {
         if (_storedROM is { } stored && stored.GameId == gameId)
@@ -289,6 +298,11 @@ public static class Game
         if (!BackedUpFile.TryRead(StoredROMPath(gameId), contents => contents, out var rom) || Validate(rom, Games[gameId]) != ROMValidationError.Good)
         {
             return null;
+        }
+
+        if (_romTransform is not null)
+        {
+            rom = _romTransform(rom);
         }
 
         _storedROM = (gameId, rom);

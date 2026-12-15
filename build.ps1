@@ -205,6 +205,12 @@ ignored = [
         Set-Content -Path (Join-Path $buildDir 'arm9.toml') -Value $arm9Toml -Encoding UTF8
         Set-Content -Path (Join-Path $buildDir 'arm7.toml') -Value $arm7Toml -Encoding UTF8
 
+        $fullArm9Config = Join-Path $PSScriptRoot 'tools\ExternalPatches\arm9_full.toml'
+        if (Test-Path -LiteralPath $fullArm9Config) {
+            Write-Host "  (使用四项 1.5.4 特性的完整重编译配置)"
+            Copy-Item -LiteralPath $fullArm9Config (Join-Path $buildDir 'arm9.toml') -Force
+        }
+
         Push-Location $buildDir
         try {
             & dotnet exec $recompDll arm9.toml
@@ -298,6 +304,12 @@ ignored = [
     & dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir
     if ($LASTEXITCODE -ne 0) { throw "Host publish (ReadyToRun) failed." }
     Copy-Item -LiteralPath $RomPath (Join-Path $distData 'mm3.nds') -Force
+    $guidePack = Join-Path $PSScriptRoot 'tools\ExternalPatches\guide_pack'
+    if (Test-Path -LiteralPath $guidePack) {
+        $guideDest = Join-Path $distData 'guide_pack'
+        New-Item -ItemType Directory -Force -Path $guideDest | Out-Null
+        Copy-Item -Path (Join-Path $guidePack '*') -Destination $guideDest -Recurse -Force
+    }
 
     # 5. 原生 UI / SDL3 / MinGW 运行时:MSVC 产物在 src/ui/build/out(名为 mm3_ui.dll),
     #    MinGW 便携产物在 src/ui/build-mingw/out(带 lib 前缀),这里统一成 dist 下可直接加载的文件名。

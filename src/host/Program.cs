@@ -895,6 +895,7 @@ internal static unsafe class Program
         bool StartEmulation()
         {
             if (_emulationStarted) return true;
+            Game.SetRomTransform(rom => GuideResourceInjector.Inject(rom, _dataFolder));
             if (!Game.IsROMValid(GameId))
             {
                 if (!EnsureRomStored(_settings.CustomRomPath))
