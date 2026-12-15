@@ -24,10 +24,10 @@ try {
             Select-Object -First 1
         if ($found) { $RomPath = $found.FullName }
     }
-    if ([string]::IsNullOrWhiteSpace($RomPath) -or -not (Test-Path $RomPath)) {
+    if ([string]::IsNullOrWhiteSpace($RomPath) -or -not (Test-Path -LiteralPath $RomPath)) {
         throw "No .nds ROM found. Place your Metal Max 3 .nds ROM in the 'rom\' folder (or pass -RomPath <path>)."
     }
-    $RomPath = (Resolve-Path $RomPath).Path
+    $RomPath = (Resolve-Path -LiteralPath $RomPath).Path
     $romSha1 = (Get-FileHash -LiteralPath $RomPath -Algorithm SHA1).Hash
     $isJapaneseRom = $romSha1 -eq '320901AD2778842E40A2C0C7871BB6BD2804CD75'
     Write-Host "[1/4] Using ROM: $RomPath"
@@ -288,7 +288,7 @@ ignored = [
     New-Item -ItemType Directory -Force -Path $distDir, $distData | Out-Null
     & dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir
     if ($LASTEXITCODE -ne 0) { throw "Host publish (ReadyToRun) failed." }
-    Copy-Item $RomPath (Join-Path $distData 'mm3.nds') -Force
+    Copy-Item -LiteralPath $RomPath (Join-Path $distData 'mm3.nds') -Force
 
     # 5. 原生 UI / SDL3 / MinGW 运行时:MSVC 产物在 src/ui/build/out(名为 mm3_ui.dll),
     #    MinGW 便携产物在 src/ui/build-mingw/out(带 lib 前缀),这里统一成 dist 下可直接加载的文件名。
