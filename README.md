@@ -1,79 +1,101 @@
+<div align="center">
+  <strong>简体中文</strong> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a>
+</div>
+
 # Metal Max 3 — 静态重编译（NDS → C# / .NET 10）
 
-《重装机兵 3》（*Metal Max 3*，NDS）的 **C# / .NET 10 原生静态重编译**移植项目（非传统模拟器）。
-通过 `NDSRecomp` 将 ARM9（含全部 4 个 Overlay）与 ARM7 机器码静态转译为 C#，配合 `NTRModern` + `LibRecomp` + Vulkan `NDSRenderer` 在 PC 上以 ~60 FPS 原生运行。
+《重装机兵 3》（*Metal Max 3*，NDS）的 **C# / .NET 10 原生静态重编译**移植项目。  
+本项目不是传统模拟器：`NDSRecomp` 将 ARM9（含全部 4 个 Overlay）与 ARM7 机器码静态转译为 C#，运行时由 `NTRModern`、`LibRecomp` 与 Vulkan `NDSRenderer` 提供硬件行为与渲染能力。
 
-> **当前进度：已亮屏、可进入游戏与战斗，宿主已升级为跨平台 SDL3 + RmlUi（《重装机兵 3》军绿/卡其风格）UI，支持 ReadyToRun (R2R) 预编译发布**
-> - ✅ 完整播完版权/开发商 Logo 与 *METAL MAX 3* 片头动画，可通过起名确认与开场剧情进入实机游玩
-> - ✅ 补全 NDS 3D Geometry Engine 光照指令（`NORMAL` / `DIF_AMB` / `SPE_EMI` / `LIGHT_VECTOR` / `LIGHT_COLOR`），修复战斗中敌人表面发黑遮罩问题
-> - ✅ 宿主升级为跨平台 `.NET 10` + `SDL3` + `Vulkan`，移除 WinForms / `winmm` 平台依赖，支持 R2R 预编译加速
-> - ✅ 新增独立 C++20 `src/ui/`（SDL3 + RmlUi Vulkan）UI 模块：军绿/卡其主题风格，支持 `zh-CN` / `zh-TW` / `en` / `ja` 多语言、启动器（Prelaunch）、顶部悬停 / `F1` 菜单栏、性能监控悬浮窗及调试工具
+项目目前可以完整播放片头、完成起名与开场剧情、进入大世界与战斗，并提供宽屏、高清材质、即时存档、联机框架与 1.5.4 单人增强等功能。
 
 ---
 
-## 特殊功能（相较于原版新增）
+## 项目状态
 
-相比原版 NDS 实机，本项目新增了以下原生 PC 特性与增强功能：
-- **原生静态重编译与高性能运行**：非传统模拟器，将 ARM9/ARM7 机器码静态转译为 C# / .NET 10（支持 ReadyToRun 预编译），通过 Vulkan 硬件渲染与 SDL3 音频输出，实现流畅高帧率运行。
-- **16:9 宽屏与多种双屏布局**：支持 16:9 宽高比预设、水平双屏（Horizontal）、画中画（PiP，支持多种尺寸与外黑边/边缘叠放）及全屏切换（`F11`）。
-- **战斗 HUD 分离与边缘填充**：支持战斗界面 HUD 分离（Battle HUD Split）与 `FillMargins` 计算着色器，优化宽屏下的战斗视觉与黑边填充体验；战斗结算拾取/装载掉落物时自动还原下屏。
-- **1.5.4 单人增强特性合并（扩展内存重定位）**：支持通过 `tools/MergeRom/merge_rom.py` 将 1.5.4 增强特性（八方向移动、遇敌优化、2R 对话框、按需图鉴、共享货架、掉落装载）重定位至扩展内存（`0x01F00000..0x01F40000`），同时完整保留联机修复版底包逻辑与资源。
-- **专属主题 UI 与多语言支持**：内置《重装机兵 3》军绿/卡其（Olive/Khaki）风格独立 UI，支持简中/繁中/英/日四语切换、启动器、画面/布局/音频设置及调试工具（Debug Tools）。
-- **内存级即时存档（8 槽位）**：F1 菜单直接有「即时存档」入口，8 个大卡片显示槽位号、保存时间、当时截图和保存/读取/删除按钮；点击卡片左侧可设为当前槽位；`F5` 保存当前状态、`F8` 进程内立即读档（不重启游戏），支持战斗、对话、菜单等任意时刻；`F6/F7` 切换槽位，快捷键提示随按键设置实时更新。详见 [`docs/即时存档.md`](docs/即时存档.md)。
-- **实时性能监控悬浮窗**：内置 FPS、帧时间等实时性能监控叠加层与性能尖峰日志。
-- **现代键鼠与手柄操作**：完整支持键盘自定义映射、游戏手柄即插即用，以及鼠标左键直接点击/拖拽操作下屏触摸。
+- 静态重编译 ARM9 / ARM7 与全部 Overlay，原生运行在 .NET 10 上。
+- 使用 SDL3 处理窗口、输入与音频，Vulkan 负责渲染，不依赖 WinForms / `winmm`。
+- 独立 C++20 `src/ui/` UI 模块，基于 SDL3 + RmlUi，支持简中、繁中、英语、日语。
+- 支持 ReadyToRun（R2R）预编译发布。
+- `main` 为简体中文主开发分支，`Recomp-jp` 与 `Recomp-en` 分别为日文、英文移植分支。后续新功能在 `main` 开发，再合并到其他语言分支。
 
 ---
 
-## 免责声明（不含任何游戏资产）
+## 当前功能
 
-**本仓库不包含任何任天堂或游戏版权资产**：不含 `.nds` ROM、不含固件/BIOS、不含游戏贴图/音频、也不包含预生成或预编译的游戏二进制文件。
-所有游戏代码均由你在本地通过自己的原版 ROM 运行 `build.ps1` 生成与编译。
+### 核心与运行时
+
+- **原生静态重编译**：ARM9 / ARM7 机器码转译为 C#，非解释执行。
+- **硬件行为运行时**：`NTRModern` / `LibRecomp` 提供 NDS 内存、ARM 指令语义、中断与调度；`NDSRenderer` 使用 Vulkan 渲染 2D/3D。
+- **3D Geometry Engine 补全**：支持 `NORMAL`、`DIF_AMB`、`SPE_EMI`、`LIGHT_VECTOR`、`LIGHT_COLOR` 等指令，修复战斗中敌人表面发黑问题。
+
+### 画面与 UI
+
+- **16:9 宽屏与多种双屏布局**：水平双屏、画中画（PiP）、边缘填充与 `F11` 全屏切换。
+- **战斗 HUD 分离**：战斗界面可拆分为独立 HUD，并使用 `FillMargins` 计算着色器填充边缘；战斗结算拾取/装载掉落物后自动还原下屏。
+- **战斗高清材质与缩放**：支持 16:9 战斗 3D 高清材质、2x / 4x IR 缩放。
+- **120FPS 模式**：基于 GX 命令流矩阵插值，降低高帧率模式下的残影与闪烁。
+- **军绿/卡其主题 UI**：启动器、顶部菜单栏、设置面板、性能监控悬浮窗与调试工具。
+
+### 游戏增强
+
+- **1.5.4 单人增强特性**：八方向移动、低遇敌曲线、2R 对话框、按需图鉴、共享货架、掉落装载等；`main` 通过 `tools/MergeRom/merge_rom.py` 将增强代码重定位到扩展内存。
+- **语言分支适配**：日文分支已修复 8dir 字面量池、X/Y 菜单与共享货架路径；英文分支已完成对应 1.5.4 特性适配与英文图鉴资源注入。
+- **内存级即时存档**：8 个槽位，`F5` 保存、`F8` 进程内读取、`F6/F7` 切换槽位；`F1` 菜单提供带缩略图的存档管理面板。详见 [`docs/即时存档.md`](docs/即时存档.md)。
+- **广域网联机框架**：集成 dswan 广域网联机框架与联机 UI 面板，通过 HTTP 信令服务器、6 位房间码、UDP 打洞与自动中继连接双方；支持公网 / 局域网服务器切换、链路类型与 RTT 显示。当前双机联调处于战斗数据交换阶段，详见 [`docs/后续计划/广域网联机设计与当前进度.md`](docs/后续计划/广域网联机设计与当前进度.md)。
+- **金手指系统**：支持宿主 RAM 类与 ARM9 补丁类金手指，重编译后由构建后处理自动恢复分支逻辑。
+- **现代输入**：键盘映射可自定义，游戏手柄即插即用，鼠标可点击/拖拽下屏触摸区域。
 
 ---
 
-## 目录结构
+## ROM 与校验值
 
-```text
-MM3-StaticRecomp/
-├── build.ps1 / build.bat        # 一键构建脚本（从 rom/ 读取 ROM → 解压 Overlay → 重编译 → 输出 dist/mm3.exe）
-├── rom/                         # 放置你的 .nds ROM（已被 .gitignore 忽略）
-├── runtime/                     # 干净的 NDS 硬件运行库（NTRModern / LibRecomp / NDSRenderer）
-├── recomp/                      # 重编译配置（arm9.toml / arm7.toml）与符号表（xmap）
-├── src/
-│   ├── host/                    # 跨平台 SDL3 宿主机窗口、Vulkan 渲染桥接、键鼠/手柄映射与 UI 桥接
-│   ├── ui/                      # 独立 C++20 SDL3 + RmlUi (Dusklight 风格) Vulkan UI 模块（输出 mm3_ui.dll）
-│   ├── recompiled_lib/          # ARM9 重编译 C# 工程（编译 build/recompiled/ARM9）
-│   └── recompiled_lib_arm7/     # ARM7 重编译 C# 工程（编译 build/recompiled/ARM7）
-├── tools/
-│   ├── NDSRecomp/               # 静态重编译器源码
-│   └── RomPrep/                 # 纯 .NET 10 BLZ Overlay 解压工具
-└── docs/                        # 历史排查记录与技术归档
-    └── AI_RECOMP_GUIDE.md       # 给 AI / 开发者看的 NDS《重装机兵》系列静态重编译方法论与避坑指南
-```
+本仓库**不包含任何任天堂或游戏版权资产**：不含 `.nds` ROM、固件/BIOS、游戏贴图/音频或预编译游戏二进制。请只使用你自己合法持有的 ROM。
+
+| 语言 / 分支 | 推荐 ROM 文件名 | SHA-256 | SHA-1 |
+| --- | --- | --- | --- |
+| 简体中文 `main` | `mm3.nds`（1.5.4 合并版，程序实际加载的 ROM） | `8933d177a6f439433ea64dcac004b2d6d09fa80b33465e06943ad6bf1d1a7ff7` | `bac7455bfdb8f350e3f36e6cc7daab0e035847e0` |
+| 日文 `Recomp-jp` | `Metal Max 3 (Japan).nds` | `ac9964b13915eb2576dcbde0aedaf879716954207c90c3ceb79b342d41569522` | `320901ad2778842e40a2c0c7871bb6bd2804cd75` |
+| 英文 `Recomp-en` | `Metal Max 3 (Japan) [T-En by Metal Dreamers v1.0].nds` | `4c47388a075a2deee3cabd1e630e1968d844b51b0a29429e2743fa8ec00e3595` | `e1b3eff313b24c9975146500689d46af93b822bb` |
+
+**中文版用哪个 ROM：**
+
+- 程序实际读取的是 `dist\data\mm3.nds`，它由 `rom\mm3.nds` 复制而来，两者文件完全相同；运行时日志中的 `rom=...size=66713600` 指的就是这个文件。
+- 当前 `rom\mm3.nds` / `dist\data\mm3.nds` 是 **1.5.4 合并后的版本**，SHA-1 为 `BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0`。
+
+**编译 `main` 分支需要几个 ROM：**
+
+- 如果你已经持有合并后的 `mm3.nds`（SHA-1 `BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0`），`build.ps1` 只需要这一个 ROM，放到 `rom\mm3.nds` 即可。
+- 如果要从原始 ROM 自行重建合并版，则需要两个输入 ROM：
+  1. 联机修复版底包：`重装机兵3(JP)(泛游系&游趣星&α聯合漢化組)(512Mb)联机对战修复版.nds`，SHA-1 `7D3208918257332B6B3C20E0CEB5FC94644DADC6`，SHA-256 `195E55B79F45123DF2DACC8A8FC4446E2A6ABC66928F185FED323E79821251D1`；
+  2. 1.5.4 补丁版：`重装机兵3(1.5.4)-汉化-斜向移动_遇敌优化_2R对话框_按需图鉴_共享货架_掉落装载.nds`，SHA-1 `1A43B9DA04F64A98FFF23D4F7D864C712F63E2F5`，SHA-256 `14BD40738E96E0A4210B80498686D33711AE21739070C865A8DC42D7FCB7AC70`。
+- 两个输入 ROM 通过 `tools/MergeRom/merge_rom.py` 生成上面的合并版 `mm3.nds`，再把合并版交给 `build.ps1`。仓库不直接分发任何 ROM。
+- 日文与英文分支的补丁 ROM 也由构建工具从对应原版 ROM 生成，仓库不直接分发生成结果。
 
 ---
 
 ## 快速开始（Windows）
 
 ### 前置要求
+
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 - [CMake](https://cmake.org/) 3.22+ 与 C++20 编译器（首次构建独立 `src/ui/` 原生模块时需要）
 - 支持 Vulkan 的显卡驱动
-- 你自己持有的《重装机兵 3》NDS ROM：
-  - **当前默认底包**：`重装机兵3(JP)(泛游系&游趣星&α聯合漢化組)(512Mb)联机对战修复版.nds`（`BM9J`，已验证 SHA-1：`7D3208918257332B6B3C20E0CEB5FC94644DADC6`）；若使用 `tools/MergeRom/merge_rom.py` 合并 1.5.4 补丁版，合并后 ROM SHA-1 为 `BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0`。
-  - **日版分支（`Recomp-jp`）底包**：`Metal Max 3 (Japan).nds`（`BM9J`），SHA-256：`ac9964b13915eb2576dcbde0aedaf879716954207c90c3ceb79b342d41569522`，SHA-1：`320901ad2778842e40a2c0c7871bb6bd2804cd75`。该分支通过 `tools/ExternalPatches/jp_154.toml` 生成 `tools/ExternalPatches/mm3_patched.nds` 并据此重编译 C#；该生成镜像 SHA-256：`5f9d25c7f62d5d1c54a860efff46c279e3b6c2dfe5cb900c72a5868af4c5f54f`。
-- 你自己持有的 NDS 固件转储（首次运行需放在 `dist/data/saves/mm3.ds.firmware`）
+- 你自己合法持有的《重装机兵 3》NDS ROM
+- 首次运行需要 NDS 固件转储：`dist/data/saves/mm3.ds.firmware`
 
-### 一键构建与运行
+### 构建与运行
 
-1. 将你的 `.nds` ROM 放入 `rom/` 目录（任意 `.nds` 文件名均可）。
+1. 将对应语言的 ROM 放入 `rom/` 目录。
 2. 在仓库根目录运行：
+
    ```powershell
    .\build.ps1 -Run
    ```
-   （或直接双击 `build.bat`，构建完成后运行 `dist\mm3.exe`）。
-3. 可选无头日志遥测模式（无需窗口/截图，用于自动化测试）：
+
+   或直接双击 `build.bat`。构建完成后运行 `dist\mm3.exe`（语言分支产物名可能带 `-jp` / `-en` 后缀）。
+3. 无头日志模式：
+
    ```powershell
    .\dist\mm3.exe --seconds 30
    ```
@@ -92,30 +114,64 @@ MM3-StaticRecomp/
 | 显示 / 隐藏菜单栏 | `F1` 或鼠标移至窗口顶部 |
 | 全屏切换 | `F11` |
 
+按键可在设置面板中自定义，也支持游戏手柄。
+
+---
+
+## 目录结构
+
+```text
+MM3-StaticRecomp/
+├── build.ps1 / build.bat        # 一键构建脚本
+├── rom/                         # 放置你自己的 .nds ROM（git 忽略）
+├── runtime/                     # NTRModern / LibRecomp / NDSRenderer 运行时
+├── recomp/                      # 重编译配置与符号表
+├── src/
+│   ├── host/                    # SDL3 宿主、Vulkan 桥接、输入与 UI 集成
+│   ├── ui/                      # SDL3 + RmlUi 原生 UI 模块
+│   ├── recompiled_lib/          # ARM9 重编译 C# 工程
+│   └── recompiled_lib_arm7/     # ARM7 重编译 C# 工程
+├── tools/
+│   ├── NDSRecomp/               # 静态重编译器
+│   ├── RomPrep/                 # BLZ / Overlay 预处理
+│   └── MergeRom/                # 1.5.4 合并与扩展内存重定位
+└── docs/                        # 设计与排查文档
+```
+
+---
+
+## 多语言分支
+
+| 分支 | 语言 | 说明 |
+| --- | --- | --- |
+| `main` | 简体中文 | 主开发分支，新功能优先在此实现 |
+| `Recomp-jp` | 日文 | 基于日版 ROM 的移植分支 |
+| `Recomp-en` | 英文 | 基于英文翻译版 ROM 的移植分支 |
+
+本页为默认简体中文 README；日语与英语版本分别见 [`README.ja.md`](README.ja.md) 与 [`README.en.md`](README.en.md)。多语言 README 验收通过后再同步到对应语言分支。
+
 ---
 
 ## 贡献者
 
-- **lvmaozilinke**（项目作者 / 维护者）：静态重编译管线（`NDSRecomp` / `RomPrep`）、`NTRModern` / `LibRecomp` / `NDSRenderer` 运行时与 Vulkan 渲染、SDL3 + RmlUi 原生 UI、联机（dswan）、单人金手指系统、1.5.4 增强特性合并与整合包发布等。
-- **lllllin**（GitHub [@zwt13703](https://github.com/zwt13703)）：**内存级即时存档 / 读档**功能（8 槽位、`F5`/`F8` 保存与进程内读取、`F6`/`F7` 切换槽位、`F1`「即时存档」面板、完整机器状态快照与恢复、重编译续点生成器支持，以及 [`docs/即时存档.md`](docs/即时存档.md) 等文档，PR #1）。
-- 感谢所有提交问题反馈、提供测试存档与参与讨论的玩家和开发者。
+- **lvmaozilinke**（项目作者 / 维护者）：静态重编译管线（`NDSRecomp` / `RomPrep`）、`NTRModern` / `LibRecomp` / `NDSRenderer` 运行时与 Vulkan 渲染、SDL3 + RmlUi 原生 UI、联机、金手指、1.5.4 增强特性合并与发布包。
+- **lllllin**（GitHub [@zwt13703](https://github.com/zwt13703)）：内存级即时存档 / 读档功能，包括 8 槽位、`F5`/`F8`、`F6/F7`、`F1` 存档面板、机器状态快照、重编译续点生成器支持及 [`docs/即时存档.md`](docs/即时存档.md)，PR #1。
+- 感谢所有提交问题反馈、测试存档、翻译与参与讨论的玩家和开发者。
 
 ---
 
 ## 发布版本
 
-- GitHub Releases 提供的发布包**不包含**游戏 ROM、NDS 固件与战斗贴图素材包；请自备合法持有的《重装机兵 3》NDS ROM，并将 ROM 放到程序目录的 `data/mm3.nds`、固件放到 `data/saves/mm3.ds.firmware` 后运行 `mm3.exe`。
+- GitHub Releases 的普通发布包**不包含**游戏 ROM、NDS 固件与战斗贴图素材包；请自备合法持有的 ROM 与固件。
 - 需要开箱即用（已内置 ROM / 固件 / 高清贴图素材）的版本，请使用发布目录中的整合包；整合包同样只应在合法持有游戏 ROM 的前提下使用。
 
 ---
 
 ## 参考项目与工具致谢
 
-本项目在静态重编译、硬件运行时、UI 框架与逆向分析过程中参考或使用了以下项目与工具（对应本地 `tool/` 参考目录）：
-
-- **`NDSRecomp`**：静态重编译器核心，本仓库 `tools/NDSRecomp` 基于其进行适配改造，用于将 ARM9/ARM7 机器码静态转译为 C#。
-- **`NDSModernRuntime`**：NDS 硬件运行时与 Vulkan 渲染框架参考来源（对应 `runtime/NTRModern`、`runtime/LibRecomp`、`runtime/NDSRenderer`）。
-- **`FFCCEOT-Recomp`**：参考其 Dusklight 风格 `SDL3 + RmlUi` UI 框架（`src/ui/`，详见 [`NOTICE.md`](NOTICE.md)），以及纤程上下文切换的高位 Token（`0xEE000000`）方案。
-- **`DS-Kart-Recompiled`**：参考其缺失函数运行时反馈闭环（`missing` 函数收集与 `xmap` 补全）及 IRQ 退出时的调度唤醒（reschedule）思路。
-- **`DQIV-Recompiled` / `egg-of-time` / `ndsrecomp`**：作为 16:9 宽屏画面扩展、原生化改造与静态重编译工程实践的参考项目。
-- **`ghidra` / `dsd` / `desmume`**：用于函数符号逆向分析、ARM9 Overlay 提取与原版模拟器状态对照调试。
+- **`NDSRecomp`**：静态重编译器核心，本仓库 `tools/NDSRecomp` 基于其适配改造。
+- **`NDSModernRuntime`**：NDS 硬件运行时与 Vulkan 渲染框架参考来源。
+- **`FFCCEOT-Recomp`**：SDL3 + RmlUi UI 框架与纤程上下文切换方案参考。
+- **`DS-Kart-Recompiled`**：缺失函数收集、`xmap` 补全与 IRQ 调度唤醒思路参考。
+- **`DQIV-Recompiled` / `egg-of-time` / `ndsrecomp`**：16:9 扩展、静态重编译工程实践参考。
+- **`ghidra` / `dsd` / `desmume`**：函数符号逆向分析、ARM9 Overlay 提取与模拟器对照调试工具。
