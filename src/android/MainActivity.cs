@@ -708,6 +708,18 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: fast2d -> {NDSRenderer.FrameRenderer.Fast2DEnabled}");
             }
 
+            if (intent?.HasExtra("hw3d") == true)
+            {
+                NDSRenderer.FrameRenderer.Hw3DEnabled = intent.GetBooleanExtra("hw3d", false);
+                AndroidLog.Info($"diag: hw3d -> {NDSRenderer.FrameRenderer.Hw3DEnabled}");
+            }
+
+            if (intent?.HasExtra("hw3dmode") == true)
+            {
+                NDSRenderer.FrameRenderer.Hw3DDebugMode = intent.GetIntExtra("hw3dmode", 0);
+                AndroidLog.Info($"diag: hw3dmode -> {NDSRenderer.FrameRenderer.Hw3DDebugMode}");
+            }
+
             // `--ez skip3d true`:整帧 3D 输入没变时跳过 Rasterize/FinishRendering（量收益用）。
             if (intent?.HasExtra("skip3d") == true)
             {

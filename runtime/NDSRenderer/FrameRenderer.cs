@@ -350,6 +350,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 "(\"No spillable register?\").");
         }
 
+        CreateHw3DResources();
+
         // Persist straight away: a later crash or a surface recreation would otherwise throw away 10+ s of work.
         SavePipelineCache();
 
@@ -908,6 +910,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         DestroyPipBorder();
         DestroyBackdrop();
         DestroyOutput();
+        DestroyHw3DResources();
         DestroyBuffers();
         _vulkan.Api.DestroyFence(_vulkan.Device, _fence, null);
         _vulkan.Api.DestroyCommandPool(_vulkan.Device, _commandPool, null);
@@ -1954,28 +1957,42 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         _lastDrawParameters = parameters;
         _thisPresentRanShader = true;
-        foreach (uint window in skip3D ? [] : windows)
+        bool hw3dRan = false;
+        if (!skip3D && Hw3DEnabled && CanUseHw3D(parameters))
         {
-        PushParameters(parameters with { Window = window });
-            if ((DebugSkipMask & 32) == 0)
+            long hwStart = Stopwatch.GetTimestamp();
+            hw3dRan = TryRunHw3D(parameters);
+            if (hw3dRan)
             {
-                _vulkan.Api.CmdDispatch(_commandBuffer, scale3D, (uint)Video.VisibleLines * scale3D, 1);
+                _hw3dPackTicks = Stopwatch.GetTimestamp() - hwStart;
             }
         }
 
-        RenderingBarrier();
-
-        _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _finishRendering);
-        foreach (uint window in skip3D ? [] : windows)
+        if (!hw3dRan)
         {
+            foreach (uint window in skip3D ? [] : windows)
+            {
             PushParameters(parameters with { Window = window });
-            if ((DebugSkipMask & 64) == 0)
-            {
-                _vulkan.Api.CmdDispatch(_commandBuffer, (uint)Width * scale3D / FinishGroupSize, (uint)Video.VisibleLines * scale3D / FinishGroupSize, 1);
+                if ((DebugSkipMask & 32) == 0)
+                {
+                    _vulkan.Api.CmdDispatch(_commandBuffer, scale3D, (uint)Video.VisibleLines * scale3D, 1);
+                }
             }
-        }
 
-        RenderingBarrier();
+            RenderingBarrier();
+
+            _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _finishRendering);
+            foreach (uint window in skip3D ? [] : windows)
+            {
+                PushParameters(parameters with { Window = window });
+                if ((DebugSkipMask & 64) == 0)
+                {
+                    _vulkan.Api.CmdDispatch(_commandBuffer, (uint)Width * scale3D / FinishGroupSize, (uint)Video.VisibleLines * scale3D / FinishGroupSize, 1);
+                }
+            }
+
+            RenderingBarrier();
+        }
 
         bool useFast2D = Fast2DEnabled && _hasFastPipeline && _hasObjPipeline && _submittedFastEligible &&
                          (DebugFlags & 8u) != 0 && (DebugFlags & 2u) == 0 && parameters.Margin == 0 &&
