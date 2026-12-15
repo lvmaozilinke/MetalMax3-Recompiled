@@ -24,11 +24,14 @@ try {
             Select-Object -First 1
         if ($found) { $RomPath = $found.FullName }
     }
-    if ([string]::IsNullOrWhiteSpace($RomPath) -or -not (Test-Path $RomPath)) {
+    if ([string]::IsNullOrWhiteSpace($RomPath) -or -not (Test-Path -LiteralPath $RomPath)) {
         throw "No .nds ROM found. Place your Metal Max 3 .nds ROM in the 'rom\' folder (or pass -RomPath <path>)."
     }
-    $RomPath = (Resolve-Path $RomPath).Path
+    $RomPath = (Resolve-Path -LiteralPath $RomPath).Path
+    $romSha1 = (Get-FileHash -LiteralPath $RomPath -Algorithm SHA1).Hash
+    $isEnglishRom = $romSha1 -eq 'E1B3EFF313B24C9975146500689D46AF93B822BB'
     Write-Host "[1/4] Using ROM: $RomPath"
+    Write-Host "       SHA-1: $romSha1"
 
     $buildDir = Join-Path $PSScriptRoot 'build'
     $recompOut = Join-Path $buildDir 'recompiled'
@@ -154,6 +157,10 @@ if ((ctx.R3 & ~1u) == 0x02081372u)
         # “The config names functions that do not exist” 直接失败。
         $arm9Symbols = Join-Path $buildDir 'mm3_arm9_with_ov.xmap'
         $hasMergedSymbols = Select-String -Path $arm9Symbols -Pattern 'EXT_FUN_01F20002|EXT_FUN_01F20338' -Quiet
+        if ($isEnglishRom) {
+            Write-Host "  (英文翻译版 ROM:强制按基础底包处理，跳过所有汉化/合并版专用补丁)"
+            $hasMergedSymbols = $false
+        }
         if (-not $hasMergedSymbols) {
             Write-Host "  (基础底包 ROM:跳过仅合并版可用的 EXT_FUN_01F2xxxx / FUN_01FFC804 / 八方向 补丁)"
             $arm9Toml = $arm9Toml -replace '(?m)^noreturn_funcs = \["EXT_FUN_01F20338"\]\r?$', 'noreturn_funcs = []'
@@ -162,6 +169,14 @@ if ((ctx.R3 & ~1u) == 0x02081372u)
             # 八方向补丁依赖 1.5.4 合并版新增的 FUN_020F91C0;基础底包没有该符号,必须整组去掉。
             $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.instruction\]\]\r?\nfunc = "FUN_02080DE0"\r?\naddress = 0x02082862\r?\nvalue = 0xF002\r?\n\r?\n\[\[patches\.instruction\]\]\r?\nfunc = "FUN_02080DE0"\r?\naddress = 0x02082864\r?\nvalue = 0xFE67\r?\n\r?\n\[\[patches\.hook\]\]\r?\nfunc = "FUN_02080DE0"\r?\nbefore_address = 0x02082862\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
             $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "FUN_02080DE0"\r?\nbefore_address = 0x02081352\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
+        }
+
+        if ($isEnglishRom) {
+            Write-Host "  (英文翻译版 ROM:跳过汉化版专用的 FUN_020C2718 控制流补丁)"
+            $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "FUN_020C2718"\r?\nbefore_address = 0x020C2780\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
+            Write-Host "  (英文翻译版 ROM:将翻译版新增的数据段 FUN_02000440 / FUN_020FCE4C / FUN_020E67F2 / FUN_020E6D4E 标记为 ignored)"
+            $variantIgnores = "  `"FUN_02000440`",`r`n  `"FUN_020FCE4C`",`r`n  `"FUN_020E67F2`",`r`n  `"FUN_020E6D4E`",`r`n  `"FUN_02000004`","
+            $arm9Toml = $arm9Toml -replace '  "FUN_02000004",', $variantIgnores
         }
 
         $arm7Toml = @"
@@ -207,7 +222,7 @@ ignored = [
     #     没有这一步,UI 里勾选金手指只对 RAM 类生效,ARM9 补丁类(按住 B 必遇敌等)全部无效。
     $cheatPatch = Join-Path $PSScriptRoot 'tools\CheatPatches\arm9_cheats.patch'
     $cheatMarker = Join-Path $recompOut 'ARM9\funcs_101.cs'
-    if ((Test-Path $cheatPatch) -and (Test-Path $cheatMarker)) {
+    if ((Test-Path $cheatPatch) -and (Test-Path $cheatMarker) -and -not $isEnglishRom) {
         if (Select-String -Path $cheatMarker -Pattern 'ActiveCheatFlags' -SimpleMatch -Quiet) {
             Write-Host "[3/4] ARM9 cheat patch already applied."
         } else {
@@ -239,11 +254,15 @@ ignored = [
             Write-Host "[3/4] ARM9 cheat patch applied (57 ActiveCheatFlags branches)."
         }
     } else {
-        Write-Warning "ARM9 cheat patch or generated marker not found; ARM9 cheat flags will be ineffective."
+        if ($isEnglishRom) {
+            Write-Host "  (英文翻译版 ROM:跳过汉化版 ARM9 金手指补丁，保留 RAM 类金手指)"
+        } else {
+            Write-Warning "ARM9 cheat patch or generated marker not found; ARM9 cheat flags will be ineffective."
+        }
     }
 
-    # 4. Build standalone SDL3 + RmlUi native UI module (if cmake available) and host executable -> dist\mm3.exe
-    Write-Host "[4/4] Building Release host -> dist\mm3.exe..."
+    # 4. Build standalone SDL3 + RmlUi native UI module (if cmake available) and host executable -> dist\mm3-en.exe
+    Write-Host "[4/4] Building Release host -> dist\mm3-en.exe..."
     $uiDir = Join-Path $PSScriptRoot 'src\ui'
     $uiBuild = Join-Path $uiDir 'build'
     $uiDll = Join-Path $uiBuild 'out\mm3_ui.dll'
@@ -269,7 +288,7 @@ ignored = [
     New-Item -ItemType Directory -Force -Path $distDir, $distData | Out-Null
     & dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir
     if ($LASTEXITCODE -ne 0) { throw "Host publish (ReadyToRun) failed." }
-    Copy-Item $RomPath (Join-Path $distData 'mm3.nds') -Force
+    Copy-Item -LiteralPath $RomPath (Join-Path $distData 'mm3.nds') -Force
 
     # 5. 原生 UI / SDL3 / MinGW 运行时:MSVC 产物在 src/ui/build/out(名为 mm3_ui.dll),
     #    MinGW 便携产物在 src/ui/build-mingw/out(带 lib 前缀),这里统一成 dist 下可直接加载的文件名。
@@ -301,9 +320,9 @@ ignored = [
     }
 
     Write-Host ""
-    Write-Host "Build succeeded: $(Join-Path $distDir 'mm3.exe')"
+    Write-Host "Build succeeded: $(Join-Path $distDir 'mm3-en.exe')"
     if ($Run) {
-        & (Join-Path $distDir 'mm3.exe')
+        & (Join-Path $distDir 'mm3-en.exe')
     }
 } finally {
     Pop-Location
