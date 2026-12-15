@@ -178,11 +178,7 @@ if ((ctx.R3 & ~1u) == 0x02081372u)
             $jpIgnores = "  `"FUN_02000440`",`r`n  `"FUN_020FCE4C`",`r`n  `"FUN_02000004`","
             $arm9Toml = $arm9Toml -replace '  "FUN_02000004",', $jpIgnores
 
-            $externalPatch = Join-Path $PSScriptRoot 'tools\ExternalPatches\jp_154.toml'
-            if (Test-Path -LiteralPath $externalPatch) {
-                Write-Host "  (日文版 1.5.4 外置补丁: $externalPatch)"
-                $arm9Toml += "`n" + [System.IO.File]::ReadAllText($externalPatch)
-            }
+            Write-Host "  (日文版 1.5.4 外置补丁将在重编译后注入生成的 C#)"
         }
 
         $arm7Toml = @"
@@ -221,6 +217,13 @@ ignored = [
     } else {
         Write-Host "[2/4] Recompiled C# sources already exist in build\recompiled (use -ForceRecomp to regenerate)."
         Write-Host "[3/4] Skipping NDSRecomp."
+    }
+
+    $externalScript = Join-Path $PSScriptRoot 'tools\ExternalPatches\apply_generated_patches.py'
+    if (Test-Path -LiteralPath $externalScript) {
+        Write-Host "  (注入 1.5.4 外置 C# 补丁)"
+        & python $externalScript $PSScriptRoot
+        if ($LASTEXITCODE -ne 0) { throw "Applying external generated-code patches failed." }
     }
 
     # 3.5 ARM9 金手指分支补丁:NDSRecomp 生成器本身不带这些分支,必须由补丁在生成后注入。
