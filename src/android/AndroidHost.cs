@@ -903,42 +903,6 @@ internal static unsafe class AndroidHost
     private static VideoFrame? _cpu2dPending;
     private static Thread? _cpu2dWorker;
 
-    // ---- 混合 2D 方案的数据源:BG 平面（双缓冲：合成线程写一块、渲染端读另一块） ----
-    private static readonly object _cpu2dPublishLock = new();
-    private static readonly uint[] _cpu2dPlanesA =
-        new uint[NTRModern.CpuScanline.BgPlaneWidth * NTRModern.CpuScanline.BgPlaneHeight];
-    private static readonly uint[] _cpu2dPlanesB =
-        new uint[NTRModern.CpuScanline.BgPlaneWidth * NTRModern.CpuScanline.BgPlaneHeight];
-    private static uint[]? _cpu2dPublished;
-    private static int _cpu2dVersion;
-    private static int _cpu2dSubmittedVersion = -1;
-
-    /// <summary>
-    /// 最近一次 CPU 合成好的 BG 平面（打包格式见 <c>CpuScanline.ComposeBgPlanes</c>）。
-    /// 合成线程与渲染线程之间只交换数组引用，调用方拷贝期间合成线程写的是另一个缓冲区。
-    /// </summary>
-    public static uint[]? PublishedBgPlanes
-    {
-        get
-        {
-            lock (_cpu2dPublishLock)
-            {
-                return _cpu2dPublished;
-            }
-        }
-    }
-
-    /// <summary>已发布的 BG 平面版本号（每次合成完成 +1），避免每帧重复拷同一帧。</summary>
-    public static int PublishedBgPlanesVersion
-    {
-        get
-        {
-            lock (_cpu2dPublishLock)
-            {
-                return _cpu2dVersion;
-            }
-        }
-    }
     /// <summary>按需启动 CPU 2D 合成线程（§7.8）。</summary>
     private static void EnsureCpu2dWorker()
     {
@@ -970,15 +934,34 @@ internal static unsafe class AndroidHost
             {
                 continue;
             }
-            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            // 双缓冲:写"当前没被发布"的那一块，写完再交换引用并递增版本号。
-            uint[] target = ReferenceEquals(PublishedBgPlanes, _cpu2dPlanesA) ? _cpu2dPlanesB : _cpu2dPlanesA;
-            NTRModern.CpuScanline.ComposeBgPlanes(frame, target);
-            lock (_cpu2dPublishLock)
+            var renderer = _renderer;
+            if (renderer is null)
             {
-                _cpu2dPublished = target;
-                _cpu2dVersion++;
+                Thread.Sleep(1);
+                continue;
             }
+
+            int slot = -1;
+            while (_running && !renderer.TryAcquireBgPlaneSlot(out slot))
+            {
+                Thread.Sleep(1);
+            }
+            if (!_running)
+            {
+                break;
+            }
+
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            // 直接写渲染器的空闲 staging 槽位（host-visible 映射内存），写完发布；模拟线程不再拷 1.5MB。
+            Span<uint> target = renderer.GetBgPlaneSlotSpan(slot);
+            if (target.Length < NTRModern.CpuScanline.BgPlaneWidth * NTRModern.CpuScanline.BgPlaneHeight)
+            {
+                Thread.Sleep(1);
+                continue;
+            }
+
+            NTRModern.CpuScanline.ComposeBgPlanes(frame, target);
+            renderer.PublishBgPlaneSlot(slot);
 
             _cpu2dTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
             _cpu2dFrames++;
@@ -1059,18 +1042,6 @@ internal static unsafe class AndroidHost
             _rendererBusy = true;
             Margins.Clear();
             Margins.Width = Settings.MarginWidth;
-            // 混合 2D:把合成线程最近发布的一帧 BG 平面交给渲染器（只在版本号变化时拷 1.5MB）。
-            int bgVersion = PublishedBgPlanesVersion;
-            if ((NDSRenderer.FrameRenderer.DebugFlags & 8u) != 0 &&
-                bgVersion != _cpu2dSubmittedVersion && PublishedBgPlanes is { } bgPlanes)
-            {
-                long bgCopyStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                renderer.SubmitCpuBgPlanes(bgPlanes);
-                Interlocked.Add(ref _bgCopyTicks, System.Diagnostics.Stopwatch.GetTimestamp() - bgCopyStart);
-                Interlocked.Increment(ref _bgCopyFrames);
-                _cpu2dSubmittedVersion = bgVersion;
-            }
-
             renderer.Submit(frame, EffectiveSizing(), Margins, 0, null, ViewOptions());
             RecordSubmitTiming(submitStart);
             Interlocked.Increment(ref _frameCount);
@@ -1329,8 +1300,9 @@ internal static unsafe class AndroidHost
     public static void DumpBgPlaneComparison()
     {
         VideoFrame? frame = _lastFrame;
-        uint[]? planes = PublishedBgPlanes;
-        if (frame is null || planes is null)
+        var renderer = _renderer;
+        var planes = new uint[NTRModern.CpuScanline.BgPlaneWidth * NTRModern.CpuScanline.BgPlaneHeight];
+        if (frame is null || renderer is null || !renderer.TryCopyLatestBgPlanes(planes))
         {
             AndroidLog.Warn("cpu2d: 还没有帧或平面（先开 --ez cpu2d true 并跑到游戏内）");
             return;

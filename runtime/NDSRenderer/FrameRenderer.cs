@@ -203,13 +203,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private Buffer _bgPlaneBuffer;
     private DeviceMemory _bgPlaneBufferMemory;
-    
-    private Buffer _bgPlaneStagingBuffer;
-    private DeviceMemory _bgPlaneStagingMemory;
-    private uint* _bgPlaneStaging;
+    private const int BgPlaneStagingCount = 2;
+    private Buffer[] _bgPlaneStagingBuffers = new Buffer[BgPlaneStagingCount];
+    private DeviceMemory[] _bgPlaneStagingMemories = new DeviceMemory[BgPlaneStagingCount];
+    private nint[] _bgPlaneStagingPtrs = new nint[BgPlaneStagingCount];
+    private readonly object _bgPlaneLock = new();
+    private readonly bool[] _bgPlaneReady = new bool[BgPlaneStagingCount];
+    private readonly int[] _bgPlaneReadyVersion = new int[BgPlaneStagingCount];
+    private int _bgPlaneVersionCounter;
+    private int _bgPlaneLastPublishedSlot = -1;
+    private int _bgPlaneUploadedSlot = -1;
+    private bool _bgPlaneBusy;
+    private bool _bgPlaneStagingNeedsFlush;
     private bool _hasBgPlaneBuffer;
-    
-    private bool _bgPlaneDirty;
 
     private Image _output;
     private DeviceMemory _outputMemory;
@@ -623,6 +629,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         long perfStart = Stopwatch.GetTimestamp();
         WaitForGPU();
+        NotifyGpuIdle();
         // Scale changes queue on the caller's thread and are applied here, on the thread that owns the command buffer.
         ApplyPendingScale3D();
         long perfWaitEnd = Stopwatch.GetTimestamp();
@@ -1732,7 +1739,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             size = _frameSize;
             if (size > _frameCapacity)
             {
-                DestroyBuffers();
+                // 只重建帧/中转缓冲；BG 平面 staging 归 mm3-cpu2d 直接写，绝不能在运行中释放重映射。
+                DestroyFrameBuffers();
                 CreateBuffers(size * 2);
             }
 
@@ -2180,8 +2188,15 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _staging = (byte*)staging;
         _frameCapacity = frameCapacity;
         BindStorageBuffer(0, _frameBuffer);
-        CreateBgPlaneBuffer();
-        CreateDiagBuffer();
+        if (!_hasBgPlaneBuffer)
+        {
+            CreateBgPlaneBuffer();
+        }
+
+        if (!_hasDiagBuffer)
+        {
+            CreateDiagBuffer();
+        }
         // 新建/重建帧缓冲后必须让 SkipUnchanged3D 重新认为"这一帧是新的":
         // rendering 缓冲和这里的 _lastFrameHash 都可能来自上一块缓冲,
         // 若内容哈希恰好相同就会跳过 3D,而新缓冲里的 rendering 还是空的 —— 表现为 3D 背景整块不见。
@@ -2203,13 +2218,80 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private void CreateBgPlaneBuffer()
     {
         _bgPlaneBuffer = CreateBuffer(BgPlaneBytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.DeviceLocalBit, out _bgPlaneBufferMemory);
-        _bgPlaneStagingBuffer = CreateBuffer(BgPlaneBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, out _bgPlaneStagingMemory);
-        void* mapped;
-        VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _bgPlaneStagingMemory, 0, BgPlaneBytes, 0, &mapped), "vkMapMemory(bgPlanes)");
-        _bgPlaneStaging = (uint*)mapped;
+        _bgPlaneStagingNeedsFlush = false;
+        lock (_bgPlaneLock)
+        {
+            for (int slot = 0; slot < BgPlaneStagingCount; slot++)
+            {
+                _bgPlaneReady[slot] = false;
+                _bgPlaneReadyVersion[slot] = 0;
+                Buffer stagingBuffer = CreateHostStagingBuffer(
+                    BgPlaneBytes,
+                    BufferUsageFlags.TransferSrcBit,
+                    out DeviceMemory stagingMemory,
+                    out bool needsFlush);
+                _bgPlaneStagingBuffers[slot] = stagingBuffer;
+                _bgPlaneStagingMemories[slot] = stagingMemory;
+                _bgPlaneStagingNeedsFlush |= needsFlush;
+                void* mapped;
+                VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, stagingMemory, 0, BgPlaneBytes, 0, &mapped), "vkMapMemory(bgPlanes)");
+                _bgPlaneStagingPtrs[slot] = (nint)mapped;
+            }
+
+            _bgPlaneVersionCounter = 0;
+            _bgPlaneLastPublishedSlot = -1;
+            _bgPlaneUploadedSlot = -1;
+            _bgPlaneBusy = false;
+        }
+
         BindStorageBuffer(4, _bgPlaneBuffer);
         _hasBgPlaneBuffer = true;
-        _bgPlaneDirty = false;
+    }
+
+    /// <summary>
+    /// 创建 host-visible staging 缓冲并优先选 HOST_CACHED（CPU 写入更快）；
+    /// 若选到的内存类型不是 COHERENT 则返回 needsFlush=true，上传前必须 vkFlushMappedMemoryRanges。
+    /// </summary>
+    private Buffer CreateHostStagingBuffer(int size, BufferUsageFlags usage, out DeviceMemory memory, out bool needsFlush)
+    {
+        var info = new BufferCreateInfo { SType = StructureType.BufferCreateInfo, Size = (ulong)size, Usage = usage, SharingMode = SharingMode.Exclusive };
+        VulkanDevice.Check(_vulkan.Api.CreateBuffer(_vulkan.Device, in info, null, out var buffer), "vkCreateBuffer(staging)");
+        _vulkan.Api.GetBufferMemoryRequirements(_vulkan.Device, buffer, out var requirements);
+
+        uint typeIndex;
+        needsFlush = false;
+        try
+        {
+            typeIndex = _vulkan.FindMemoryType(
+                requirements.MemoryTypeBits,
+                MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCachedBit | MemoryPropertyFlags.HostCoherentBit);
+        }
+        catch (InvalidOperationException)
+        {
+            try
+            {
+                typeIndex = _vulkan.FindMemoryType(
+                    requirements.MemoryTypeBits,
+                    MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCachedBit);
+                needsFlush = true;
+            }
+            catch (InvalidOperationException)
+            {
+                typeIndex = _vulkan.FindMemoryType(
+                    requirements.MemoryTypeBits,
+                    MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+            }
+        }
+
+        var allocation = new MemoryAllocateInfo
+        {
+            SType = StructureType.MemoryAllocateInfo,
+            AllocationSize = requirements.Size,
+            MemoryTypeIndex = typeIndex,
+        };
+        VulkanDevice.Check(_vulkan.Api.AllocateMemory(_vulkan.Device, in allocation, null, out memory), "vkAllocateMemory(staging)");
+        VulkanDevice.Check(_vulkan.Api.BindBufferMemory(_vulkan.Device, buffer, memory, 0), "vkBindBufferMemory(staging)");
+        return buffer;
     }
 
     // ---- 诊断:着色器侧"BG 快速路径 vs 原路径"不一致记录区（绑定点 5） ----
@@ -2282,38 +2364,179 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             return;
         }
 
-        _vulkan.Api.UnmapMemory(_vulkan.Device, _bgPlaneStagingMemory);
-        _bgPlaneStaging = null;
-        _vulkan.Api.DestroyBuffer(_vulkan.Device, _bgPlaneStagingBuffer, null);
-        _vulkan.Api.FreeMemory(_vulkan.Device, _bgPlaneStagingMemory, null);
+        lock (_bgPlaneLock)
+        {
+            for (int slot = 0; slot < BgPlaneStagingCount; slot++)
+            {
+                if (_bgPlaneStagingPtrs[slot] != 0)
+                {
+                    _vulkan.Api.UnmapMemory(_vulkan.Device, _bgPlaneStagingMemories[slot]);
+                    _bgPlaneStagingPtrs[slot] = 0;
+                }
+
+                _vulkan.Api.DestroyBuffer(_vulkan.Device, _bgPlaneStagingBuffers[slot], null);
+                _vulkan.Api.FreeMemory(_vulkan.Device, _bgPlaneStagingMemories[slot], null);
+                _bgPlaneStagingBuffers[slot] = default;
+                _bgPlaneStagingMemories[slot] = default;
+                _bgPlaneReady[slot] = false;
+                _bgPlaneReadyVersion[slot] = 0;
+            }
+
+            _bgPlaneLastPublishedSlot = -1;
+            _bgPlaneUploadedSlot = -1;
+            _bgPlaneBusy = false;
+        }
+
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _bgPlaneBuffer, null);
         _vulkan.Api.FreeMemory(_vulkan.Device, _bgPlaneBufferMemory, null);
         _hasBgPlaneBuffer = false;
-        _bgPlaneDirty = false;
     }
 
-    /// <summary>宿主 CPU 合成好的一帧 BG 平面（长度必须 ≥ 1024*384）。</summary>
-    public void SubmitCpuBgPlanes(ReadOnlySpan<uint> planes)
+    /// <summary>
+    /// 取一个可写的 BG 平面槽位（未被发布、也不是 GPU 正在读的槽位）。
+    /// 返回 false 表示两块都在用（调用方稍后重试）。
+    /// </summary>
+    public bool TryAcquireBgPlaneSlot(out int slot)
     {
-        if (!_hasBgPlaneBuffer || planes.Length < BgPlaneWords)
+        slot = -1;
+        if (!_hasBgPlaneBuffer)
+        {
+            return false;
+        }
+
+        lock (_bgPlaneLock)
+        {
+            for (int s = 0; s < BgPlaneStagingCount; s++)
+            {
+                if (_bgPlaneReady[s] || (_bgPlaneBusy && _bgPlaneUploadedSlot == s))
+                {
+                    continue;
+                }
+
+                slot = s;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>取槽位对应的映射内存 span，供 mm3-cpu2d 直接写入（1.5MB，零额外拷贝）。</summary>
+    public Span<uint> GetBgPlaneSlotSpan(int slot)
+    {
+        if (slot < 0 || slot >= BgPlaneStagingCount || _bgPlaneStagingPtrs[slot] == 0)
+        {
+            return Span<uint>.Empty;
+        }
+
+        return new Span<uint>((void*)_bgPlaneStagingPtrs[slot], BgPlaneWords);
+    }
+
+    /// <summary>合成线程写完槽位后发布；模拟线程不再搬 1.5MB。</summary>
+    public void PublishBgPlaneSlot(int slot)
+    {
+        if (slot < 0 || slot >= BgPlaneStagingCount || !_hasBgPlaneBuffer)
         {
             return;
         }
 
-        planes[..BgPlaneWords].CopyTo(new Span<uint>(_bgPlaneStaging, BgPlaneWords));
-        _bgPlaneDirty = true;
+        lock (_bgPlaneLock)
+        {
+            _bgPlaneReady[slot] = true;
+            _bgPlaneReadyVersion[slot] = ++_bgPlaneVersionCounter;
+            _bgPlaneLastPublishedSlot = slot;
+        }
     }
 
-    /// <summary>把中转缓冲里的 BG 平面送到显存（每帧最多一次）。</summary>
+    /// <summary>诊断用：把最近发布/上传槽位的平面拷贝到托管数组（cpudump 自比对）。</summary>
+    public bool TryCopyLatestBgPlanes(Span<uint> destination)
+    {
+        if (!_hasBgPlaneBuffer || destination.Length < BgPlaneWords)
+        {
+            return false;
+        }
+
+        lock (_bgPlaneLock)
+        {
+            int slot = _bgPlaneLastPublishedSlot >= 0 ? _bgPlaneLastPublishedSlot : _bgPlaneUploadedSlot;
+            if (slot < 0 || _bgPlaneStagingPtrs[slot] == 0)
+            {
+                return false;
+            }
+
+            new ReadOnlySpan<uint>((void*)_bgPlaneStagingPtrs[slot], BgPlaneWords).CopyTo(destination[..BgPlaneWords]);
+            return true;
+        }
+    }
+
+    /// <summary>GPU 空闲（fence 已等完）时释放“上传中”槽位。</summary>
+    private void NotifyGpuIdle()
+    {
+        if (!_hasBgPlaneBuffer)
+        {
+            return;
+        }
+
+        lock (_bgPlaneLock)
+        {
+            if (_bgPlaneBusy)
+            {
+                _bgPlaneBusy = false;
+                _bgPlaneUploadedSlot = -1;
+            }
+        }
+    }
+
+    /// <summary>把最新发布的 BG 平面槽位送到显存（每帧最多一次）。</summary>
     private void UploadBgPlanes()
     {
-        if (!_hasBgPlaneBuffer || !_bgPlaneDirty)
+        if (!_hasBgPlaneBuffer)
         {
             return;
         }
 
-        var copy = new BufferCopy(0, 0, BgPlaneBytes);
-        _vulkan.Api.CmdCopyBuffer(_commandBuffer, _bgPlaneStagingBuffer, _bgPlaneBuffer, 1, &copy);
+        int slot = -1;
+        int bestVersion = -1;
+        lock (_bgPlaneLock)
+        {
+            for (int s = 0; s < BgPlaneStagingCount; s++)
+            {
+                if (_bgPlaneReady[s] && _bgPlaneReadyVersion[s] > bestVersion)
+                {
+                    bestVersion = _bgPlaneReadyVersion[s];
+                    slot = s;
+                }
+            }
+
+            if (slot < 0)
+            {
+                return;
+            }
+
+            // 旧版本直接丢弃：只送最新一帧。
+            for (int s = 0; s < BgPlaneStagingCount; s++)
+            {
+                _bgPlaneReady[s] = false;
+            }
+
+            _bgPlaneBusy = true;
+            _bgPlaneUploadedSlot = slot;
+            if (_bgPlaneStagingNeedsFlush)
+            {
+                var range = new MappedMemoryRange
+                {
+                    SType = StructureType.MappedMemoryRange,
+                    Memory = _bgPlaneStagingMemories[slot],
+                    Offset = 0,
+                    Size = Vk.WholeSize,
+                };
+                VulkanDevice.Check(_vulkan.Api.FlushMappedMemoryRanges(_vulkan.Device, 1, &range), "vkFlushMappedMemoryRanges(bgPlanes)");
+            }
+
+            var copy = new BufferCopy(0, 0, BgPlaneBytes);
+            _vulkan.Api.CmdCopyBuffer(_commandBuffer, _bgPlaneStagingBuffers[slot], _bgPlaneBuffer, 1, &copy);
+        }
+
         var barrier = new BufferMemoryBarrier
         {
             SType = StructureType.BufferMemoryBarrier,
@@ -2325,7 +2548,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             Size = Vk.WholeSize,
         };
         _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &barrier, 0, null);
-        _bgPlaneDirty = false;
     }
 
     private void BindStorageBuffer(uint binding, Buffer buffer)
@@ -2347,6 +2569,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     {
         DestroyBgPlaneBuffer();
         DestroyDiagBuffer();
+        DestroyFrameBuffers();
+    }
+
+    private void DestroyFrameBuffers()
+    {
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _stagingBuffer, null);
         _vulkan.Api.FreeMemory(_vulkan.Device, _stagingMemory, null);
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _frameBuffer, null);
