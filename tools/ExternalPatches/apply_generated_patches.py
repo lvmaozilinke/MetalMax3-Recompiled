@@ -28,4 +28,21 @@ elif new in text or "// 020BBE9E: bl 0x0200afe0" in text:
 else:
     raise SystemExit("low encounter patch anchor not found")
 target.write_text(text, encoding="utf-8")
+
+table = root / "build/recompiled/ARM9/func_table.cs"
+table_text = table.read_text(encoding="utf-8")
+for name in (
+    "FUN_020C2DFC",
+    "static_0_0200AC54",
+    "static_0_0200AFF4",
+    "static_0_02080E0C",
+    "static_0_02102B7C",
+):
+    old_field = f"public static RecompFunc {name} = Original.{name};"
+    new_field = f"public static RecompFunc {name} = {name}_Impl;"
+    if old_field in table_text:
+        table_text = table_text.replace(old_field, new_field, 1)
+    elif new_field not in table_text:
+        print(f"skip missing patch table field: {name}")
+table.write_text(table_text, encoding="utf-8")
 print("applied generated-code patches")
