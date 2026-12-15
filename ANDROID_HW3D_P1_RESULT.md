@@ -55,3 +55,49 @@ hw3d-stats: polys=3 opaque=3 translucent=0 tri=0 quad=0 >4=3 wire=3 dot=0 shadow
 
 - 硬件 3D 子系统已可创建、切换、渲染并回读输出（轻场景 `hw3d=100%`、无崩溃、`gpuAvg≈5.8ms`）。
 - APK 已安装就绪；当前停在轻场景。用户切到 `polys>=200` 重场景后，下一步可直接测 `--ei skip 128 --ez fast2d false` 与 `--ei skip 0 --ez fast2d true` 的 `hw3d false/true` A/B，并补 `hw3dcheck`/截图验证。
+
+## 7. 重场景闭环结果（18:04~18:07，commit `6e9dc2f`）
+
+自主通过 `am start` + `input tap/keyevent` 进入 `polys=219~323` 重场景（全程未使用 `--ez freeze true`），App pid 19124 稳定。
+
+### 7.1 重场景 4 组动态 A/B（每组 10 秒，中位数）
+
+| 组 | 条件 | polys | gpuAvg | gpuP95 | gpuFrames | gameFps | hw3dPackMs | hw3d命中 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | `skip 128`, `fast2d false`, `hw3d false` | 219 | **45.2** | 52.1 | 21 | 24.3 | 0 | 0% |
+| 2 | `skip 128`, `fast2d false`, `hw3d true` | 219 | **2.3** | 3.5 | 20 | 22.0 | 1.310 | 0%（skip128 下无 DrawFrame 分母；实际硬件3D已执行，gpuAvg 证明） |
+| 3 | `skip 0`, `fast2d true`, `hw3d false` | 219 | **43.3** | 48.0 | 26 | 23.8 | 0 | 0% |
+| 4 | `skip 0`, `fast2d true`, `hw3d true` | 219 | **6.9** | 8.6 | 16 | 21.2 | 0.910 | 100% |
+
+- 纯 3D `gpuAvg` **45.2 → 2.3ms**（降低约 95%），全渲染 **43.3 → 6.9ms**，`hw3dPackMs` 约 0.9~1.3ms。
+- 注意：硬件 3D 下 `gameFps` 中位数反而略低（24.3→22.0、23.8→21.2），因为当前 CPU/调度侧（arm9/arm7/handoff）仍是帧率上限；GPU 已不再构成瓶颈。
+
+### 7.2 `hw3dcheck` 结果
+
+```
+hw3dcheck: computePixels=49152 hw3dPixels=49152 inter=49152 union=49152 IoU=100.00%
+computeBBox=(0,255,0,191) hw3dBBox=(0,255,0,191)
+```
+
+- 有效像素数两者都是满屏 49152（256×192），边界框一致，**没有做坐标映射修正**。
+- **局限**：本场景 `CLEAR_COLOR` 的 Alpha 非 0，因此 Compute 与 Hw3D 的 `Output3D` 整屏 `alpha>0`，IoU=100% 是“满屏 alpha”下的平凡结果，不能证明几何轮廓对齐（需要改成“排除 clear 色/背景色后的非空像素”或 RGB 差异比对才能作为轮廓自检）。本轮未再改该定义，如实记录。
+
+### 7.3 校准后的 `hw3d-stats`（重场景原始行）
+
+```
+hw3d-stats: polys=219 opaque=219 translucent=0 tri=0 quad=0 >4=219 wire=0 dot=0 shadowMask=0 shadow=0 fmt=125/0/0/61/31/1/1/0 uniqueTex=7 estRgbaKB=344 disp3dcnt=0x0A99
+```
+
+- 实际使用贴图格式：`fmt` 0..7 = **125 / 0 / 0 / 61 / 31 / 1 / 1 / 0**（即格式 0/3/4/5/6；2/1/7 未用）。
+- 每帧唯一 `(TextureParameters, PaletteBase)` 组合数 **7**；按 TextureParameters 中真实宽高（`8 << ((param>>20)&7)` × `8 << ((param>>23)&7)`）×4B 精确累加的去重 RGBA 体积 **344KB/帧**。
+- 该场景全部为 `>4` 顶点的裁剪多边形（219），无 wire/dot/shadow，无半透明（translucent=0）；`DISP3DCNT=0x0A99`。
+
+### 7.4 截图
+
+- 已抓取并拉回：`C:\Games\MM3\work\shots\hw3d_mode0.png`（869,908B）、`C:\Games\MM3\work\shots\hw3d_mode1.png`（878,665B）。
+- 程序化对比：mode0 vs mode1 整屏 8px 网格差异 **7.99%**（约对应 3D 区域，其余 ~92% 2D/UI 画面一致），说明 debugMode=1（深度）确实生效且 2D/UI 未被改动。
+- 无法由当前模型直接目视图像，因此“方向/倒置/裁剪错位”只能依赖边界框与后续人工看图确认；本轮没有完成人工目视核查。
+
+### 7.5 恢复状态
+
+- 已发送 `--ei skip 0 --ez fast2d true --ez hw3d false --ei hw3dmode 0`；最新 perf `hw3d=0%`、`fast2d=100%`、`gpuAvg≈42.5ms`，App 正常运行、未崩溃。
