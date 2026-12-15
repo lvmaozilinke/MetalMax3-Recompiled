@@ -702,12 +702,6 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: cpu2d -> {NDSRenderer.FrameRenderer.UseCpuComposition}");
             }
 
-            if (intent?.HasExtra("cpupar") == true)
-            {
-                NTRModern.CpuScanline.ParallelEngines = intent.GetBooleanExtra("cpupar", true);
-                AndroidLog.Info($"diag: cpu2d parallel -> {NTRModern.CpuScanline.ParallelEngines}");
-            }
-
             // `--ez skip3d true`:整帧 3D 输入没变时跳过 Rasterize/FinishRendering（量收益用）。
             if (intent?.HasExtra("skip3d") == true)
             {

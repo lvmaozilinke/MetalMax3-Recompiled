@@ -24,9 +24,62 @@ internal static class CpuAffinity
     private static extern int sched_setaffinity(int pid, IntPtr cpusetsize, ref ulong mask);
 
     [DllImport(Libc, SetLastError = true)]
+    private static extern int sched_getaffinity(int pid, IntPtr cpusetsize, out ulong mask);
+
+    [DllImport(Libc)]
+    private static extern int gettid();
+
+    [DllImport(Libc, SetLastError = true)]
     private static extern int setpriority(int which, int who, int prio);
 
     private const int ProcessPriority = 0;
+
+    private static string ReadComm(int tid)
+    {
+        try
+        {
+            return File.ReadAllText($"/proc/self/task/{tid}/comm").Trim();
+        }
+        catch
+        {
+            return "?";
+        }
+    }
+
+    private static ulong GetCurrentAffinityMask()
+    {
+        return sched_getaffinity(0, (IntPtr)sizeof(ulong), out ulong mask) == 0 ? mask : 0;
+    }
+
+    private static ulong OnlineCpuMask()
+    {
+        try
+        {
+            string text = File.ReadAllText("/sys/devices/system/cpu/online").Trim();
+            ulong mask = 0;
+            foreach (string part in text.Split(','))
+            {
+                string[] range = part.Split('-');
+                if (range.Length == 2 && int.TryParse(range[0], out int a) && int.TryParse(range[1], out int b))
+                {
+                    for (int cpu = a; cpu <= b && cpu < 64; cpu++)
+                    {
+                        mask |= 1UL << cpu;
+                    }
+                }
+                else if (int.TryParse(part, out int cpu) && cpu >= 0 && cpu < 64)
+                {
+                    mask |= 1UL << cpu;
+                }
+            }
+
+            return mask != 0 ? mask : GetCurrentAffinityMask();
+        }
+        catch
+        {
+            return GetCurrentAffinityMask();
+        }
+    }
 
     /// <summary>要找的线程名（与 <c>/proc/self/task/&lt;tid&gt;/comm</c> 里的一致）。</summary>
     private static readonly string[] EmulationThreadNames = ["Game", "ARM9", "ARM7"];
@@ -42,69 +95,56 @@ internal static class CpuAffinity
     {
         try
         {
+            int tid = gettid();
+            string selfName = ReadComm(tid);
+            if (Array.IndexOf(EmulationThreadNames, selfName) < 0)
+            {
+                return $"cpu-affinity: current thread {selfName}#{tid} is not an emulation thread, skipped";
+            }
+
             int[] big = BigCores.Length > 0 ? BigCores : FindBigCores();
             if (big.Length == 0)
             {
                 return "cpu-affinity: no big cores detected, skipped";
             }
 
-            ulong mask = 0;
+            ulong target = 0;
             foreach (int cpu in big)
             {
                 if (cpu is >= 0 and < 64)
                 {
-                    mask |= 1UL << cpu;
+                    target |= 1UL << cpu;
                 }
             }
 
-            if (mask == 0)
+            if (target == 0)
             {
                 return "cpu-affinity: empty mask, skipped";
             }
 
-            var touched = new List<string>();
-            string[] tasks = Directory.GetDirectories("/proc/self/task");
-            foreach (string dir in tasks)
+            ulong online = OnlineCpuMask();
+            ulong allowed = GetCurrentAffinityMask();
+            ulong mask = target & online;
+            // 注意：allowed 是线程当前继承到的 affinity（可能来自父线程的临时掩码），
+            // 不是 cgroup cpuset 上限；若拿它与目标求交，新建线程会被缩到单核（实测 0x2F→0x20）。
+            // 只用在线核集合做交集；若内核/cpuset 真不允许，sched_setaffinity 会显式返回 errno。
+
+            string diag = $"tid={tid} target=0x{target:X} online=0x{online:X} allowed=0x{allowed:X} final=0x{mask:X}";
+            if (sched_setaffinity(0, (IntPtr)sizeof(ulong), ref mask) != 0)
             {
-                string name;
-                try
-                {
-                    name = File.ReadAllText(Path.Combine(dir, "comm")).Trim();
-                }
-                catch
-                {
-                    continue;
-                }
-
-                if (Array.IndexOf(EmulationThreadNames, name) < 0)
-                {
-                    continue;
-                }
-
-                if (!int.TryParse(Path.GetFileName(dir), out int tid))
-                {
-                    continue;
-                }
-
-                if (sched_setaffinity(tid, (IntPtr)sizeof(ulong), ref mask) != 0)
-                {
-                    touched.Add($"{name}#{tid}:err{Marshal.GetLastPInvokeError()}");
-                    continue;
-                }
-
-                if (raisePriority)
-                {
-                    // -8 ≈ ANDROID_PRIORITY_DISPLAY：让调度器更愿意把它留在大核上。
-                    setpriority(ProcessPriority, tid, -8);
-                }
-
-                touched.Add($"{name}#{tid}");
+                return $"cpu-affinity: [{string.Join(",", big)}] {selfName}#{tid} FAILED {diag} errno={Marshal.GetLastPInvokeError()}";
             }
 
-            Applied = touched.Count > 0;
-            return touched.Count == 0
-                ? $"cpu-affinity: big cores [{string.Join(",", big)}] but no emulation thread found yet"
-                : $"cpu-affinity: [{string.Join(",", big)}] <- {string.Join(" ", touched)}";
+            if (raisePriority)
+            {
+                // -8 ≈ ANDROID_PRIORITY_DISPLAY：让调度器更愿意把它留在大核上。
+                setpriority(ProcessPriority, tid, -8);
+            }
+
+            // 只给调用线程自身（tid=0）设置，避免重复重设其他线程 / 覆盖 mm3-cpu2d。
+            BigCores = big;
+            Applied = true;
+            return $"cpu-affinity: [{string.Join(",", big)}] <- {selfName}#{tid} {diag}";
         }
         catch (Exception e)
         {
@@ -247,36 +287,30 @@ internal static class CpuAffinity
                 return "cpu-affinity(cpu2d): no small cores, skipped";
             }
 
-            var touched = new List<string>();
-            foreach (string dir in Directory.GetDirectories("/proc/self/task"))
+            int tid = gettid();
+            string selfName = ReadComm(tid);
+            if (selfName != threadName)
             {
-                string name;
-                try
-                {
-                    name = File.ReadAllText(Path.Combine(dir, "comm")).Trim();
-                }
-                catch
-                {
-                    continue;
-                }
-
-                if (name != threadName || !int.TryParse(Path.GetFileName(dir), out int tid))
-                {
-                    continue;
-                }
-
-                if (sched_setaffinity(tid, (IntPtr)sizeof(ulong), ref smallMask) != 0)
-                {
-                    touched.Add($"{name}#{tid}:err{Marshal.GetLastPInvokeError()}");
-                    continue;
-                }
-
-                touched.Add($"{name}#{tid}");
+                return $"cpu-affinity(cpu2d): current thread {selfName}#{tid} != {threadName}, skipped";
             }
 
-            return touched.Count == 0
-                ? $"cpu-affinity(cpu2d): no thread named {threadName}"
-                : $"cpu-affinity(cpu2d): small <- {string.Join(" ", touched)}";
+            ulong online = OnlineCpuMask();
+            ulong allowed = GetCurrentAffinityMask();
+            // 同上：allowed 可能是父线程继承来的临时掩码，不能用来收窄目标；只用在线核求交。
+            ulong mask = smallMask & online;
+
+            string diag = $"tid={tid} target=0x{smallMask:X} online=0x{online:X} allowed=0x{allowed:X} final=0x{mask:X}";
+            if (mask == 0)
+            {
+                return $"cpu-affinity(cpu2d): {threadName}#{tid} empty small mask {diag}";
+            }
+
+            if (sched_setaffinity(0, (IntPtr)sizeof(ulong), ref mask) != 0)
+            {
+                return $"cpu-affinity(cpu2d): small <- {threadName}#{tid} FAILED {diag} errno={Marshal.GetLastPInvokeError()}";
+            }
+
+            return $"cpu-affinity(cpu2d): small <- {threadName}#{tid} {diag}";
         }
         catch (Exception e)
         {

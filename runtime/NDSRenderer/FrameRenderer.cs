@@ -2344,6 +2344,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
         }
 
+        _vulkan.Api.GetPhysicalDeviceMemoryProperties(_vulkan.PhysicalDevice, out var memoryProperties);
+        Log($"bgPlanes staging memory: type={typeIndex} flags={memoryProperties.MemoryTypes[(int)typeIndex].PropertyFlags} needsFlush={needsFlush}");
+
         var allocation = new MemoryAllocateInfo
         {
             SType = StructureType.MemoryAllocateInfo,

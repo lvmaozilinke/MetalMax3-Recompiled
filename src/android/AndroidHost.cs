@@ -529,6 +529,8 @@ internal static unsafe class AndroidHost
         {
             _gameStarted = true;
             _paused = false;
+            // 在 UI 线程预创建（继承主线程宽掩码），随后线程自己钉小核；避免从已钉大核的模拟线程创建后继承大核掩码。
+            EnsureCpu2dWorker();
             AndroidLog.Info("Game started.");
         }
         else
@@ -902,63 +904,9 @@ internal static unsafe class AndroidHost
     private static readonly System.Threading.AutoResetEvent _cpu2dSignal = new(false);
     private static VideoFrame? _cpu2dPending;
     private static Thread? _cpu2dWorker;
-    // Engine B 的并行合成线程（Engine A 在 mm3-cpu2d 上）；两条线程都钉小核。
-    private static Thread? _cpu2dHelper;
-    private static readonly object _cpu2dHelperLock = new();
-    private static readonly System.Threading.AutoResetEvent _cpu2dHelperSignal = new(false);
-    private static readonly System.Threading.AutoResetEvent _cpu2dHelperDone = new(false);
-    private static VideoFrame? _cpu2dHelperFrame;
-    private static FrameRenderer? _cpu2dHelperRenderer;
-    private static int _cpu2dHelperSlot;
-
-    private static void EnsureCpu2dHelper()
-    {
-        if (_cpu2dHelper is not null)
-        {
-            return;
-        }
-
-        _cpu2dHelper = new Thread(Cpu2dHelperLoop) { IsBackground = true, Name = "mm3-cpu2d-b" };
-        _cpu2dHelper.Start();
-    }
-
-    private static void Cpu2dHelperLoop()
-    {
-        AndroidLog.Info(CpuAffinity.PinThreadToSmallCores("mm3-cpu2d-b"));
-        while (_running)
-        {
-            if (!_cpu2dHelperSignal.WaitOne(100))
-            {
-                continue;
-            }
-
-            VideoFrame? frame;
-            FrameRenderer? renderer;
-            int slot;
-            lock (_cpu2dHelperLock)
-            {
-                frame = _cpu2dHelperFrame;
-                renderer = _cpu2dHelperRenderer;
-                slot = _cpu2dHelperSlot;
-                _cpu2dHelperFrame = null;
-                _cpu2dHelperRenderer = null;
-            }
-
-            if (frame is not null && renderer is not null)
-            {
-                try
-                {
-                    NTRModern.CpuScanline.ComposeEngine(frame, 1, renderer.GetBgPlaneSlotSpan(slot));
-                }
-                catch (Exception e)
-                {
-                    AndroidLog.Error("cpu2d helper failed", e);
-                }
-            }
-
-            _cpu2dHelperDone.Set();
-        }
-    }
+    // 合成线程先写普通托管数组（完全命中 L1/L2），整帧完成后一次性连续拷到 staging 槽位。
+    private static readonly uint[] _cpu2dScratch =
+        new uint[NTRModern.CpuScanline.BgPlaneWidth * NTRModern.CpuScanline.BgPlaneHeight];
 
     /// <summary>按需启动 CPU 2D 合成线程（§7.8）。</summary>
     private static void EnsureCpu2dWorker()
@@ -1007,34 +955,16 @@ internal static unsafe class AndroidHost
             }
 
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            // 直接写渲染器的空闲 staging 槽位（host-visible 映射内存），写完发布；模拟线程不再拷 1.5MB。
+            // 整帧先写托管数组（CPU cache 友好），再由本线程一次性连续拷入空闲 staging 槽位。
+            NTRModern.CpuScanline.ComposeBgPlanes(frame, _cpu2dScratch);
             Span<uint> target = renderer.GetBgPlaneSlotSpan(slot);
-            if (target.Length < NTRModern.CpuScanline.BgPlaneWidth * NTRModern.CpuScanline.BgPlaneHeight)
+            if (target.Length < _cpu2dScratch.Length)
             {
                 Thread.Sleep(1);
                 continue;
             }
 
-            if (NTRModern.CpuScanline.ParallelEngines)
-            {
-                EnsureCpu2dHelper();
-                lock (_cpu2dHelperLock)
-                {
-                    _cpu2dHelperFrame = frame;
-                    _cpu2dHelperRenderer = renderer;
-                    _cpu2dHelperSlot = slot;
-                }
-
-                _cpu2dHelperSignal.Set();
-                NTRModern.CpuScanline.ComposeEngine(frame, 0, target);
-                _cpu2dHelperDone.WaitOne(2000);
-            }
-            else
-            {
-                NTRModern.CpuScanline.ComposeEngine(frame, 0, target);
-                NTRModern.CpuScanline.ComposeEngine(frame, 1, target);
-            }
-
+            _cpu2dScratch.AsSpan().CopyTo(target);
             renderer.PublishBgPlaneSlot(slot);
 
             _cpu2dTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
