@@ -37,45 +37,6 @@ if func55.exists():
         f55 = f55.replace(trace, "", 1)
         func55.write_text(f55, encoding="utf-8")
 
-func13 = root / "build/recompiled/ARM9/funcs_13.cs"
-if func13.exists():
-    f13 = func13.read_text(encoding="utf-8")
-    bad_block = """            // 0200AF4C: ldr r2, [pc, #0x10]
-            ctx.R2 = Loads.Word(0x0200AF50u + 0x10u);
-            // 0200AF4E: ldr r2, [r2]
-            ctx.R2 = Loads.Word(ctx.R2);
-            // 0200AF50: bl 0x020c2488
-            {
-                Scheduler.Cycles += CPUTiming.JumpCycles(0x020C2488u, true);
-                ctx.R14 = 0x0200AF55u;
-                Recomp.PushActiveCall(0x0200AF54u);
-                Funcs.FUN_020C2488(ctx);
-                Recomp.PopActiveCall();
-                if (Recomp.IsUnwinding && !Recomp.TryResumeAt(0x0200AF54u)) return;
-            }
-"""
-    safe_block = """            // 0200AF4C-0200AF54: patched out uninitialized vehicle-animation pointer dereference.
-            ctx.R2 = ctx.R5 + 0xC8u;
-"""
-    if bad_block in f13:
-        f13 = f13.replace(bad_block, safe_block, 1)
-        func13.write_text(f13, encoding="utf-8")
-
-    write_anchor = """            // 0200AF5C: str r1, [r0]
-            Memory.Write32(ctx.R0, ctx.R1);
-"""
-    guarded_write = """            // 0200AF5C: str r1, [r0] (guarded)
-            if ((ctx.R0 & 0xFC000000u) == 0x02000000u || (ctx.R0 & 0xFC000000u) == 0x03000000u)
-            {
-                Memory.Write32(ctx.R0, ctx.R1);
-            }
-"""
-    if write_anchor in f13:
-        f13 = f13.replace(write_anchor, guarded_write, 1)
-        func13.write_text(f13, encoding="utf-8")
-    elif guarded_write not in f13:
-        print("skip missing 8dir guarded-write patch anchor")
-
 table = root / "build/recompiled/ARM9/func_table.cs"
 table_text = table.read_text(encoding="utf-8")
 for name in (
