@@ -18,4 +18,13 @@ public static class HostTuning
         get => SystemClock.HandoffSpin;
         set => SystemClock.HandoffSpin = value;
     }
+
+    /// <summary>取走并清零自上次调用以来的 HandOff 原因分布（Top 5）。</summary>
+    public static string TakeHandoffReport() => SystemClock.TakeHandoffReport();
+
+    /// <summary>新模拟线程(ARM9/ARM7/客体内线程/Game)开始运行时的宿主回调（用于设置 CPU 亲和性）。</summary>
+    public static Action? OnEmulationThreadStarted;
+
+    /// <summary>由 SystemClock / Game 线程启动路径调用。</summary>
+    public static void NotifyEmulationThreadStarted() => OnEmulationThreadStarted?.Invoke();
 }

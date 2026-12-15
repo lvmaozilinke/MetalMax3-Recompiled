@@ -80,6 +80,15 @@ internal static class SystemClock
 #endif
 
     private static readonly List<Event> Events = [];
+
+    // ---- 交接原因分类计数（低开销，每帧约千百次自增；由 HostTuning 每秒取走打印） ----
+    private const int HandoffMaxLead = 0;
+    private const int HandoffHalt = 1;
+    private const int HandoffCatchUp = 2;
+    private const int HandoffThreadSwitch = 3;
+    private const int HandoffEventBase = 4;
+    private const int HandoffSlots = 64;
+    private static readonly long[] HandoffReasons = new long[HandoffSlots];
     private static readonly List<HostThread> Threads = [];
     private static readonly HostThread?[] Current = new HostThread?[2];
     private static readonly Func<bool>?[] WakeConditions = new Func<bool>?[2];
@@ -110,9 +119,12 @@ internal static class SystemClock
         return ref ARM7.Scheduler.NextEvent;
     }
 
-    public static Event CreateEvent(Action<long> callback)
+    public static Event CreateEvent(Action<long> callback, string? name = null)
     {
-        var scheduledEvent = new Event(callback);
+        var scheduledEvent = new Event(
+            callback,
+            name ?? $"{callback.Method.DeclaringType?.Name}.{callback.Method.Name}",
+            Events.Count);
         Events.Add(scheduledEvent);
         return scheduledEvent;
     }
@@ -157,6 +169,7 @@ internal static class SystemClock
     {
         var current = Current[(int)processor]!;
         Interlocked.Increment(ref Video.SyncHandOffs);
+        Interlocked.Increment(ref HandoffReasons[HandoffThreadSwitch]);
         Current[(int)processor] = thread;
         thread.Running.Release();
         current.WaitForTurn();
@@ -213,7 +226,7 @@ internal static class SystemClock
 
             if (!IsStopped[(int)Other(self)])
             {
-                HandOff(self);
+                HandOff(self, ClassifyHandoff(self));
             }
         }
 
@@ -230,7 +243,7 @@ internal static class SystemClock
         var other = Other(self);
         while (!IsStopped[(int)other] && CyclesOf(other) < CyclesOf(self))
         {
-            HandOff(self);
+            HandOff(self, HandoffCatchUp);
         }
     }
 
@@ -260,7 +273,7 @@ internal static class SystemClock
                 RunDueEvents();
                 if (!isInterrupted() && !IsStopped[(int)other])
                 {
-                    HandOff(self);
+                    HandOff(self, HandoffHalt);
                 }
             }
         }
@@ -323,10 +336,11 @@ internal static class SystemClock
         }
     }
 
-    private static void HandOff(Processor self)
+    private static void HandOff(Processor self, int reason)
     {
         var current = Current[(int)self]!;
         Interlocked.Increment(ref Video.SyncHandOffs);
+        Interlocked.Increment(ref HandoffReasons[reason]);
         Current[(int)Other(self)]!.Running.Release();
         current.WaitForTurn();
         ThrowIfStopping(current);
@@ -378,20 +392,97 @@ internal static class SystemClock
         }
     }
 
-    private static long EarliestEvent()
+    private static long EarliestEvent() => EarliestEvent(out _);
+
+    private static long EarliestEvent(out int index)
     {
         long earliest = long.MaxValue;
+        index = -1;
         foreach (var scheduledEvent in Events)
         {
-            earliest = Math.Min(earliest, scheduledEvent.When);
+            if (scheduledEvent.When < earliest)
+            {
+                earliest = scheduledEvent.When;
+                index = scheduledEvent.Index;
+            }
         }
 
         return earliest;
     }
 
-    public sealed class Event(Action<long> callback)
+    /// <summary>
+    /// 判断本次 HandOff 的触发原因：如果 Limit(self) 被某个尚未到期的事件决定，就算该事件；
+    /// 否则是领先上限（MaxLead）。Halt/CatchUp/线程切换在各自调用点直接计数。
+    /// </summary>
+    private static int ClassifyHandoff(Processor self)
+    {
+        long earliest = EarliestEvent(out int index);
+        long otherLead = IsStopped[(int)Other(self)] ? long.MaxValue : CyclesOf(Other(self)) + MaxLead;
+        return index >= 0 && earliest <= otherLead && HandoffEventBase + index < HandoffSlots
+            ? HandoffEventBase + index
+            : HandoffMaxLead;
+    }
+
+    /// <summary>取走并清零自上次调用以来的交接原因计数，返回 "Name=count …" (非零项)。</summary>
+    public static string TakeHandoffReport()
+    {
+        var items = new List<(string Name, long Count)>();
+
+        void Add(string name, int slot)
+        {
+            long count = Interlocked.Exchange(ref HandoffReasons[slot], 0);
+            if (count > 0)
+            {
+                items.Add((name, count));
+            }
+        }
+
+        Add("MaxLead", HandoffMaxLead);
+        Add("Halt", HandoffHalt);
+        Add("CatchUp", HandoffCatchUp);
+        Add("ThreadSwitch", HandoffThreadSwitch);
+        foreach (var scheduledEvent in Events)
+        {
+            int slot = HandoffEventBase + scheduledEvent.Index;
+            if (slot >= HandoffSlots)
+            {
+                continue;
+            }
+
+            long count = Interlocked.Exchange(ref HandoffReasons[slot], 0);
+            if (count > 0)
+            {
+                items.Add(($"event:{scheduledEvent.Name}", count));
+            }
+        }
+
+        if (items.Count == 0)
+        {
+            return "";
+        }
+
+        items.Sort((a, b) => b.Count.CompareTo(a.Count));
+        var text = new System.Text.StringBuilder();
+        for (int i = 0; i < items.Count && i < 5; i++)
+        {
+            if (i > 0)
+            {
+                text.Append(' ');
+            }
+
+            text.Append(items[i].Name).Append('=').Append(items[i].Count);
+        }
+
+        return text.ToString();
+    }
+
+    public sealed class Event(Action<long> callback, string name, int index)
     {
         internal readonly Action<long> Callback = callback;
+
+        public string Name { get; } = name;
+
+        internal int Index { get; } = index;
 
         public long When { get; internal set; } = long.MaxValue;
 

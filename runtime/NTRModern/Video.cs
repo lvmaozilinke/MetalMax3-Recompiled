@@ -58,11 +58,11 @@ public static class Video
     private static readonly bool[] IsInHBlank = new bool[2];
     private static readonly SystemClock.Event[] HBlankEvents =
     [
-        SystemClock.CreateEvent(_ => StartHBlank(Processor.ARM9)),
-        SystemClock.CreateEvent(_ => StartHBlank(Processor.ARM7)),
+        SystemClock.CreateEvent(_ => StartHBlank(Processor.ARM9), "Video.HBlank(A)"),
+        SystemClock.CreateEvent(_ => StartHBlank(Processor.ARM7), "Video.HBlank(B)"),
     ];
 
-    private static readonly SystemClock.Event LineEvent = SystemClock.CreateEvent(StartLine);
+    private static readonly SystemClock.Event LineEvent = SystemClock.CreateEvent(StartLine, "Video.StartLine");
     private static readonly VideoFrame Frame = new();
 
     private static FramePacer? _pacer;

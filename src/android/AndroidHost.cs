@@ -855,6 +855,16 @@ internal static unsafe class AndroidHost
     private static long _framesMeasured;
     private static long _lastFrameFinishTicks;
     private static long _intervalTicks;
+    private static long _bgCopyTicks;
+    private static long _bgCopyFrames;
+
+    private static double TakeBgCopyTiming()
+    {
+        long frames = Interlocked.Exchange(ref _bgCopyFrames, 0);
+        long ticks = Interlocked.Exchange(ref _bgCopyTicks, 0);
+        double freq = System.Diagnostics.Stopwatch.Frequency / 1000.0;
+        return frames == 0 ? 0 : ticks / freq / frames;
+    }
 
     /// <summary>Accumulates the cost of the emulation thread's per-frame Submit (packing + object-line scan).</summary>
     private static void RecordSubmitTiming(long submitStart)
@@ -1051,7 +1061,10 @@ internal static unsafe class AndroidHost
             if ((NDSRenderer.FrameRenderer.DebugFlags & 8u) != 0 &&
                 bgVersion != _cpu2dSubmittedVersion && PublishedBgPlanes is { } bgPlanes)
             {
+                long bgCopyStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 renderer.SubmitCpuBgPlanes(bgPlanes);
+                Interlocked.Add(ref _bgCopyTicks, System.Diagnostics.Stopwatch.GetTimestamp() - bgCopyStart);
+                Interlocked.Increment(ref _bgCopyFrames);
                 _cpu2dSubmittedVersion = bgVersion;
             }
 
@@ -1142,6 +1155,8 @@ internal static unsafe class AndroidHost
                         double presentFps = (presents - _lastPerfPresents) / dt;
                         double frameMs = gameFps > 0.01 ? 1000.0 / gameFps : 0.0;
                         (double submitMs, double intervalMs, long measured) = TakeSubmitTiming();
+                        double bgCopyMs = TakeBgCopyTiming();
+                        renderer.TakeGpuWaitStats(out double gpuAvg, out double gpuP95, out int gpuFrames);
                         (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) = (now, submits, presents);
                         _lastFps = (float)gameFps;
                         AndroidLog.Info($"perf: gameFps={gameFps:F1} presentFps={presentFps:F1} frameMs={frameMs:F1} " +
@@ -1154,11 +1169,17 @@ internal static unsafe class AndroidHost
                                         $"st3={NDSRenderer.FrameRenderer.SubmitRestTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
                                         $"stL={NDSRenderer.FrameRenderer.SubmitLockWaitTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
                                         $"st4={NDSRenderer.FrameRenderer.SubmitTailTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} cp={NDSRenderer.FrameRenderer.SubmitCopiesBytes / 1024}KB lay={NDSRenderer.FrameRenderer.SubmitLayoutsCount} " +
-                                        $"submitMs={submitMs:F1} intervalMs={intervalMs:F1} " +
+                                        $"submitMs={submitMs:F1} bgCopyMs={bgCopyMs:F2} intervalMs={intervalMs:F1} " +
+                                        $"gpuAvg={gpuAvg:F1} gpuP95={gpuP95:F1} gpuFrames={gpuFrames} " +
                                         $"target={NDSRenderer.FrameRenderer.LastRenderTarget} " +
                                         $"frames={submits} presents={presents} " +
                                         $"handoffs={Interlocked.Read(ref Video.SyncHandOffs)} size={_width}x{_height} " +
                                         $"arm9=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
+                        string handoffReport = NTRModern.HostTuning.TakeHandoffReport();
+                        if (handoffReport.Length > 0)
+                        {
+                            AndroidLog.Info($"handoff-causes: {handoffReport}");
+                        }
                     }
                     else if (_lastPerfMs == 0)
                     {

@@ -541,6 +541,58 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// </summary>
     public static float LastPresentMs;
 
+    // ---- 每秒统计：只统计"上一次 Present 实际执行了 RunShader（没有整帧跳过）"的 GPU 等待 ----
+    // gpuWaitMs 是单次瞬时值；这里按 present 线程本地采样，避免被大量 0.0ms（去重/未渲染 Present）掩盖。
+    private const int GpuSampleCapacity = 1024;
+    private readonly double[] _gpuWaitSamples = new double[GpuSampleCapacity];
+    private int _gpuWaitSampleCount;
+    private int _gpuWaitSampleHead;
+    private bool _lastPresentRanShader;
+    private bool _thisPresentRanShader;
+
+    private void RecordGpuWaitSample(double waitMs)
+    {
+        _gpuWaitSamples[_gpuWaitSampleHead] = waitMs;
+        _gpuWaitSampleHead = (_gpuWaitSampleHead + 1) % GpuSampleCapacity;
+        if (_gpuWaitSampleCount < GpuSampleCapacity)
+        {
+            _gpuWaitSampleCount++;
+        }
+    }
+
+    /// <summary>取走并清零上一秒实际运行了 RunShader 的帧的 gpuWait 统计（平均/p95/样本数）。</summary>
+    public void TakeGpuWaitStats(out double avgMs, out double p95Ms, out int count)
+    {
+        count = _gpuWaitSampleCount;
+        if (count == 0)
+        {
+            avgMs = 0;
+            p95Ms = 0;
+            _gpuWaitSampleHead = 0;
+            return;
+        }
+
+        var samples = new double[count];
+        for (int i = 0; i < count; i++)
+        {
+            int index = (_gpuWaitSampleHead - count + i + GpuSampleCapacity) % GpuSampleCapacity;
+            samples[i] = _gpuWaitSamples[index];
+        }
+
+        double sum = 0;
+        for (int i = 0; i < count; i++)
+        {
+            sum += samples[i];
+        }
+
+        Array.Sort(samples);
+        avgMs = sum / count;
+        int p95Index = Math.Clamp((int)Math.Ceiling(count * 0.95) - 1, 0, count - 1);
+        p95Ms = samples[p95Index];
+        _gpuWaitSampleCount = 0;
+        _gpuWaitSampleHead = 0;
+    }
+
     /// <summary>
     /// Shows the latest frame in the window, centered and as big as it fits, with black around it. Keep in mind that
     /// it waits until the display is ready for another picture, so you only need to call it once per refresh.
@@ -562,6 +614,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // Scale changes queue on the caller's thread and are applied here, on the thread that owns the command buffer.
         ApplyPendingScale3D();
         long perfWaitEnd = Stopwatch.GetTimestamp();
+        if (_lastPresentRanShader)
+        {
+            RecordGpuWaitSample((perfWaitEnd - perfStart) * 1000.0 / Stopwatch.Frequency);
+        }
+
+        _lastPresentRanShader = false;
+        _thisPresentRanShader = false;
         if (!_swapchain.TryAcquire((uint)width, (uint)height, _acquired, out uint index))
         {
             return;
@@ -605,6 +664,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         double perfFreq = Stopwatch.Frequency;
         LastWaitGpuMs = (float)((perfWaitEnd - perfStart) * 1000.0 / perfFreq);
         LastPresentMs = (float)((perfEnd - perfStart) * 1000.0 / perfFreq);
+        _lastPresentRanShader = _thisPresentRanShader;
     }
 
     /// <summary>Draws the latest frame the same way <see cref="Present"/> would for a window of that size, but doesn't show it.</summary>
@@ -1725,6 +1785,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
 
         _lastDrawParameters = parameters;
+        _thisPresentRanShader = true;
         foreach (uint window in skip3D ? [] : windows)
         {
         PushParameters(parameters with { Window = window });
