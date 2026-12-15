@@ -30,8 +30,8 @@ float4 main(Hw3DFragmentInput input) : SV_Target0
     {
         return float4(1.0, 1.0, 1.0, 1.0);
     }
-    // 3D intermediate bytes are NDS 6-bit RGB and 5-bit alpha stored directly
-    // in R8G8B8A8_UNORM (divide by 255 so UNORM stores the exact low bits).
+    // Stage 2: use full [0,1] range for blending. Hw3DPack converts the
+    // normalized color back to the exact NDS 6-bit/5-bit Output3D bytes.
     return outputColor(input.color);
 }
 

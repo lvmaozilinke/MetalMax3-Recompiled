@@ -31,6 +31,12 @@ public sealed unsafe partial class FrameRenderer
     private Pipeline _hw3dOpaque;
     private Pipeline _hw3dTranslucentNoWrite;
     private Pipeline _hw3dTranslucentWrite;
+    private Pipeline _hw3dPack;
+    private PipelineLayout _hw3dPackLayout;
+    private DescriptorSetLayout _hw3dPackSetLayout;
+    private DescriptorPool _hw3dPackPool;
+    private DescriptorSet _hw3dPackSet;
+    private Sampler _hw3dSampler;
     private Buffer _hw3dVertexBuffer;
     private DeviceMemory _hw3dVertexMemory;
     private float* _hw3dVertices;
@@ -47,6 +53,7 @@ public sealed unsafe partial class FrameRenderer
     private DeviceMemory _hw3dCheckHwMemory;
     private nint _hw3dCheckHwPtr;
     private bool _hw3dCheckAwaitingReadback;
+    private uint _hw3dCheckClearPixel;
 
     public void TakeHw3DStats(out long frames, out long draws, out double packMs)
     {
@@ -75,7 +82,7 @@ public sealed unsafe partial class FrameRenderer
             };
             VulkanDevice.Check(_vulkan.Api.CreatePipelineLayout(_vulkan.Device, in layoutInfo, null, out _hw3dLayout), "vkCreatePipelineLayout(hw3d)");
 
-            CreateHw3DImage(Format.R8G8B8A8Unorm, ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit,
+            CreateHw3DImage(Format.R8G8B8A8Unorm, ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.StorageBit,
                             ImageAspectFlags.ColorBit, out _hw3dColor, out _hw3dColorMemory, out _hw3dColorView);
             CreateHw3DImage(Format.D32Sfloat, ImageUsageFlags.DepthStencilAttachmentBit,
                             ImageAspectFlags.DepthBit, out _hw3dDepth, out _hw3dDepthMemory, out _hw3dDepthView);
@@ -377,6 +384,90 @@ public sealed unsafe partial class FrameRenderer
         }
     }
 
+    private Pipeline CreateHw3DPackPipeline()
+    {
+        using var stream = typeof(FrameRenderer).Assembly.GetManifestResourceStream("Hw3DPack.spv")!;
+        byte[] code = new byte[stream.Length];
+        stream.ReadExactly(code);
+        fixed (byte* codePointer = code)
+        fixed (byte* pack = "Pack\0"u8)
+        {
+            var moduleInfo = new ShaderModuleCreateInfo
+            {
+                SType = StructureType.ShaderModuleCreateInfo,
+                CodeSize = (nuint)code.Length,
+                PCode = (uint*)codePointer,
+            };
+            VulkanDevice.Check(_vulkan.Api.CreateShaderModule(_vulkan.Device, in moduleInfo, null, out var module), "vkCreateShaderModule(hw3d pack)");
+            try
+            {
+                var info = new ComputePipelineCreateInfo
+                {
+                    SType = StructureType.ComputePipelineCreateInfo,
+                    Stage = new PipelineShaderStageCreateInfo
+                    {
+                        SType = StructureType.PipelineShaderStageCreateInfo,
+                        Stage = ShaderStageFlags.ComputeBit,
+                        Module = module,
+                        PName = pack,
+                    },
+                    Layout = _hw3dPackLayout,
+                };
+                var result = _vulkan.Api.CreateComputePipelines(_vulkan.Device, _pipelineCache, 1, in info, null, out var pipeline);
+                if (result != Result.Success)
+                {
+                    throw new InvalidOperationException($"vkCreateComputePipelines failed for Hw3DPack: {result}");
+                }
+                return pipeline;
+            }
+            finally
+            {
+                _vulkan.Api.DestroyShaderModule(_vulkan.Device, module, null);
+            }
+        }
+    }
+
+    private void UpdateHw3DPackDescriptor()
+    {
+        if (!_hw3dAvailable)
+        {
+            return;
+        }
+
+        var imageInfo = new DescriptorImageInfo
+        {
+            Sampler = _hw3dSampler,
+            ImageView = _hw3dColorView,
+            ImageLayout = ImageLayout.General,
+        };
+        var bufferInfo = new DescriptorBufferInfo
+        {
+            Buffer = _renderingBuffer,
+            Offset = 0,
+            Range = Vk.WholeSize,
+        };
+        var writes = stackalloc WriteDescriptorSet[2];
+        writes[0] = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _hw3dPackSet,
+            DstBinding = 0,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageImage,
+            PImageInfo = &imageInfo,
+        };
+        writes[1] = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _hw3dPackSet,
+            DstBinding = 1,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer,
+            PBufferInfo = &bufferInfo,
+        };
+        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 2, writes, 0, null);
+    }
+
     private void DestroyHw3DResources()
     {
         if (!_hw3dAvailable)
@@ -627,6 +718,7 @@ public sealed unsafe partial class FrameRenderer
         uint expandB = ((clearColorWord >> 10) & 0x1F) == 0 ? 0u : (((clearColorWord >> 10) & 0x1F) * 2 + 1);
         uint clearAlpha = (clearColorWord >> 16) & 0x1F;
         uint clearDepth = (clearDepthHalf & 0x7FFFu) * 0x200u + (((clearDepthHalf & 0x7FFFu) + 1) / 0x8000u) * 0x1FFu;
+        _hw3dCheckClearPixel = expandR | (expandG << 8) | (expandB << 16) | (clearAlpha << 24);
 
         var clearValues = stackalloc ClearValue[2];
         clearValues[0].Color = new ClearColorValue { Float32_0 = expandR / 255.0f, Float32_1 = expandG / 255.0f, Float32_2 = expandB / 255.0f, Float32_3 = clearAlpha / 255.0f };
@@ -718,35 +810,83 @@ public sealed unsafe partial class FrameRenderer
 
         ReadOnlySpan<uint> compute = new ReadOnlySpan<uint>((void*)_hw3dCheckComputePtr, Hw3DWidth * Hw3DHeight);
         ReadOnlySpan<uint> hw = new ReadOnlySpan<uint>((void*)_hw3dCheckHwPtr, Hw3DWidth * Hw3DHeight);
-        int computePixels = 0, hwPixels = 0, intersection = 0, union = 0;
+        uint clear = _hw3dCheckClearPixel;
+        int computePixels = 0, hwPixels = 0, intersection = 0, union = 0, nonClearUnion = 0;
         int cMinX = int.MaxValue, cMaxX = -1, cMinY = int.MaxValue, cMaxY = -1;
         int hMinX = int.MaxValue, hMaxX = -1, hMinY = int.MaxValue, hMaxY = -1;
+        long rgbErrorSum = 0, nonClearRgbErrorSum = 0;
+        int matchCount = 0;
+        Span<int> worstScore = stackalloc int[5];
+        Span<int> worstIndex = stackalloc int[5];
+        for (int k = 0; k < 5; k++) { worstScore[k] = -1; worstIndex[k] = -1; }
         for (int y = 0; y < Hw3DHeight; y++)
         {
             for (int x = 0; x < Hw3DWidth; x++)
             {
-                uint c = compute[(y * Hw3DWidth) + x];
-                uint h = hw[(y * Hw3DWidth) + x];
-                bool cs = (c >> 24) != 0;
-                bool hs = (h >> 24) != 0;
-                if (cs)
+                int index = (y * Hw3DWidth) + x;
+                uint c = compute[index];
+                uint h = hw[index];
+                int cr = (int)(c & 0x3F), cg = (int)((c >> 8) & 0x3F), cb = (int)((c >> 16) & 0x3F), ca = (int)((c >> 24) & 0xFF);
+                int hr = (int)(h & 0x3F), hg = (int)((h >> 8) & 0x3F), hb = (int)((h >> 16) & 0x3F), ha = (int)((h >> 24) & 0xFF);
+                int dRgb = Math.Abs(cr - hr) + Math.Abs(cg - hg) + Math.Abs(cb - hb);
+                rgbErrorSum += dRgb;
+                bool cNonClear = c != clear;
+                bool hNonClear = h != clear;
+                if (cNonClear)
                 {
                     computePixels++;
                     cMinX = Math.Min(cMinX, x); cMaxX = Math.Max(cMaxX, x);
                     cMinY = Math.Min(cMinY, y); cMaxY = Math.Max(cMaxY, y);
                 }
-                if (hs)
+                if (hNonClear)
                 {
                     hwPixels++;
                     hMinX = Math.Min(hMinX, x); hMaxX = Math.Max(hMaxX, x);
                     hMinY = Math.Min(hMinY, y); hMaxY = Math.Max(hMaxY, y);
                 }
-                if (cs && hs) intersection++;
-                if (cs || hs) union++;
+                if (cNonClear && hNonClear) intersection++;
+                if (cNonClear || hNonClear)
+                {
+                    union++;
+                    nonClearUnion++;
+                    nonClearRgbErrorSum += dRgb;
+                }
+                if (Math.Abs(cr - hr) <= 2 && Math.Abs(cg - hg) <= 2 && Math.Abs(cb - hb) <= 2 && Math.Abs(ca - ha) <= 1)
+                {
+                    matchCount++;
+                }
+                for (int k = 0; k < 5; k++)
+                {
+                    if (dRgb > worstScore[k])
+                    {
+                        for (int j = 4; j > k; j--) { worstScore[j] = worstScore[j - 1]; worstIndex[j] = worstIndex[j - 1]; }
+                        worstScore[k] = dRgb;
+                        worstIndex[k] = index;
+                        break;
+                    }
+                }
             }
         }
         double iou = union > 0 ? intersection * 100.0 / union : 100.0;
-        Log($"hw3dcheck: computePixels={computePixels} hw3dPixels={hwPixels} inter={intersection} union={union} IoU={iou:F2}% " +
-            $"computeBBox=({cMinX},{cMaxX},{cMinY},{cMaxY}) hw3dBBox=({hMinX},{hMaxX},{hMinY},{hMaxY})");
+        int pixelCount = Hw3DWidth * Hw3DHeight;
+        double rgbMAE = rgbErrorSum / (pixelCount * 3.0);
+        double nonClearRgbMAE = nonClearUnion > 0 ? nonClearRgbErrorSum / (nonClearUnion * 3.0) : 0;
+        double matchRate = matchCount * 100.0 / pixelCount;
+        Log($"hw3dcheck: computePixels={computePixels} hw3dPixels={hwPixels} inter={intersection} union={union} nonClearIoU={iou:F2}% " +
+            $"computeBBox=({cMinX},{cMaxX},{cMinY},{cMaxY}) hw3dBBox=({hMinX},{hMaxX},{hMinY},{hMaxY}) " +
+            $"rgbMAE={rgbMAE:F2} nonClearRgbMAE={nonClearRgbMAE:F2} matchRate={matchRate:F2}%");
+        if (nonClearRgbMAE > 3.0 || iou < 90.0)
+        {
+            for (int k = 0; k < 5; k++)
+            {
+                int index = worstIndex[k];
+                if (index < 0) break;
+                uint c = compute[index];
+                uint h = hw[index];
+                Log($"hw3dcheck-diff#{k + 1}: x={index % Hw3DWidth} y={index / Hw3DWidth} " +
+                    $"compute=({c & 0x3F},{(c >> 8) & 0x3F},{(c >> 16) & 0x3F},{(c >> 24) & 0xFF}) " +
+                    $"hw=({h & 0x3F},{(h >> 8) & 0x3F},{(h >> 16) & 0x3F},{(h >> 24) & 0xFF})");
+            }
+        }
     }
 }
