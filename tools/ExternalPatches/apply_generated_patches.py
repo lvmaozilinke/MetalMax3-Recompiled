@@ -29,6 +29,14 @@ else:
     raise SystemExit("low encounter patch anchor not found")
 target.write_text(text, encoding="utf-8")
 
+func55 = root / "build/recompiled/ARM9/funcs_55.cs"
+if func55.exists():
+    f55 = func55.read_text(encoding="utf-8")
+    trace = "            Console.Error.WriteLine($\"[TRACE] FUN_0205D78C lr=0x{ctx.R14:X8} caller=0x{Recomp.LastPC:X8}\");\n"
+    if trace in f55:
+        f55 = f55.replace(trace, "", 1)
+        func55.write_text(f55, encoding="utf-8")
+
 table = root / "build/recompiled/ARM9/func_table.cs"
 table_text = table.read_text(encoding="utf-8")
 for name in (
