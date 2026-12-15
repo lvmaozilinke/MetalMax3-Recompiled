@@ -93,6 +93,21 @@ MM3-StaticRecomp/
 
 ---
 
+## 贡献者
+
+- **lvmaozilinke**（项目作者 / 维护者）：静态重编译管线（`NDSRecomp` / `RomPrep`）、`NTRModern` / `LibRecomp` / `NDSRenderer` 运行时与 Vulkan 渲染、SDL3 + RmlUi 原生 UI、联机（dswan）、单人金手指系统、1.5.4 增强特性合并与整合包发布等。
+- **lllllin**（GitHub [@zwt13703](https://github.com/zwt13703)）：**内存级即时存档 / 读档**功能（8 槽位、`F5`/`F8` 保存与进程内读取、`F6`/`F7` 切换槽位、`F1`「即时存档」面板、完整机器状态快照与恢复、重编译续点生成器支持，以及 [`docs/即时存档.md`](docs/即时存档.md) 等文档，PR #1）。
+- 感谢所有提交问题反馈、提供测试存档与参与讨论的玩家和开发者。
+
+---
+
+## 发布版本
+
+- GitHub Releases 提供的发布包**不包含**游戏 ROM、NDS 固件与战斗贴图素材包；请自备合法持有的《重装机兵 3》NDS ROM，并将 ROM 放到程序目录的 `data/mm3.nds`、固件放到 `data/saves/mm3.ds.firmware` 后运行 `mm3.exe`。
+- 需要开箱即用（已内置 ROM / 固件 / 高清贴图素材）的版本，请使用发布目录中的整合包；整合包同样只应在合法持有游戏 ROM 的前提下使用。
+
+---
+
 ## 参考项目与工具致谢
 
 本项目在静态重编译、硬件运行时、UI 框架与逆向分析过程中参考或使用了以下项目与工具（对应本地 `tool/` 参考目录）：
