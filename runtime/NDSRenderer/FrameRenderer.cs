@@ -678,6 +678,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         long perfStart = Stopwatch.GetTimestamp();
         WaitForGPU();
+        CompleteHw3DCheck();
         NotifyGpuIdle();
         // Scale changes queue on the caller's thread and are applied here, on the thread that owns the command buffer.
         ApplyPendingScale3D();
@@ -1957,8 +1958,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         _lastDrawParameters = parameters;
         _thisPresentRanShader = true;
+        bool hw3dCheck = !skip3D && Hw3DCheckRequested && CanUseHw3D(parameters, true);
         bool hw3dRan = false;
-        if (!skip3D && Hw3DEnabled && CanUseHw3D(parameters))
+        if (!skip3D && !hw3dCheck && Hw3DEnabled && CanUseHw3D(parameters))
         {
             long hwStart = Stopwatch.GetTimestamp();
             hw3dRan = TryRunHw3D(parameters);
@@ -1992,6 +1994,51 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
 
             RenderingBarrier();
+        }
+
+        if (hw3dCheck)
+        {
+            Hw3DCheckRequested = false;
+            var computeToTransfer = new BufferMemoryBarrier
+            {
+                SType = StructureType.BufferMemoryBarrier,
+                SrcAccessMask = AccessFlags.ShaderWriteBit,
+                DstAccessMask = AccessFlags.TransferReadBit,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Buffer = _renderingBuffer,
+                Size = Vk.WholeSize,
+            };
+            _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit, 0, 0, null, 1, &computeToTransfer, 0, null);
+            CopyOutput3DToStaging(_hw3dCheckComputeBuffer);
+            var transferToTransfer = new BufferMemoryBarrier
+            {
+                SType = StructureType.BufferMemoryBarrier,
+                SrcAccessMask = AccessFlags.TransferReadBit,
+                DstAccessMask = AccessFlags.TransferWriteBit,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Buffer = _renderingBuffer,
+                Size = Vk.WholeSize,
+            };
+            _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit, 0, 0, null, 1, &transferToTransfer, 0, null);
+            bool hwCheckRan = TryRunHw3D(parameters, true);
+            if (hwCheckRan)
+            {
+                var hwToTransfer = new BufferMemoryBarrier
+                {
+                    SType = StructureType.BufferMemoryBarrier,
+                    SrcAccessMask = AccessFlags.TransferWriteBit,
+                    DstAccessMask = AccessFlags.TransferReadBit,
+                    SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                    DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                    Buffer = _renderingBuffer,
+                    Size = Vk.WholeSize,
+                };
+                _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit, 0, 0, null, 1, &hwToTransfer, 0, null);
+                CopyOutput3DToStaging(_hw3dCheckHwBuffer);
+                _hw3dCheckAwaitingReadback = true;
+            }
         }
 
         bool useFast2D = Fast2DEnabled && _hasFastPipeline && _hasObjPipeline && _submittedFastEligible &&

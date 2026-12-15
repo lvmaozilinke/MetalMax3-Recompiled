@@ -10,6 +10,7 @@ public sealed unsafe partial class FrameRenderer
 {
     public static bool Hw3DEnabled = false;
     public static int Hw3DDebugMode = 0;
+    public static bool Hw3DCheckRequested = false;
 
     private const int Hw3DWidth = 256;
     private const int Hw3DHeight = 192;
@@ -39,6 +40,13 @@ public sealed unsafe partial class FrameRenderer
     private static long s_hw3dFrames;
     private static long s_hw3dDrawFrames;
     private static long s_hw3dPackTicks;
+    private Buffer _hw3dCheckComputeBuffer;
+    private DeviceMemory _hw3dCheckComputeMemory;
+    private nint _hw3dCheckComputePtr;
+    private Buffer _hw3dCheckHwBuffer;
+    private DeviceMemory _hw3dCheckHwMemory;
+    private nint _hw3dCheckHwPtr;
+    private bool _hw3dCheckAwaitingReadback;
 
     public void TakeHw3DStats(out long frames, out long draws, out double packMs)
     {
@@ -155,6 +163,20 @@ public sealed unsafe partial class FrameRenderer
             VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _hw3dVertexMemory, 0,
                 (ulong)(Hw3DVertexCapacity * Hw3DVertexBytes), 0, &mapped), "vkMapMemory(hw3d vertices)");
             _hw3dVertices = (float*)mapped;
+            _hw3dCheckComputeBuffer = CreateBuffer(Hw3DWidth * Hw3DHeight * sizeof(uint),
+                BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit,
+                MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, out _hw3dCheckComputeMemory);
+            _hw3dCheckHwBuffer = CreateBuffer(Hw3DWidth * Hw3DHeight * sizeof(uint),
+                BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit,
+                MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, out _hw3dCheckHwMemory);
+            void* checkCompute;
+            void* checkHw;
+            VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _hw3dCheckComputeMemory, 0,
+                (ulong)(Hw3DWidth * Hw3DHeight * sizeof(uint)), 0, &checkCompute), "vkMapMemory(hw3d check compute)");
+            VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _hw3dCheckHwMemory, 0,
+                (ulong)(Hw3DWidth * Hw3DHeight * sizeof(uint)), 0, &checkHw), "vkMapMemory(hw3d check hw)");
+            _hw3dCheckComputePtr = (nint)checkCompute;
+            _hw3dCheckHwPtr = (nint)checkHw;
             _hw3dAvailable = true;
             Log($"Hw3D resources ready: {Hw3DVertexCapacity} vertices, output {Hw3DWidth}x{Hw3DHeight}, create {(Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency:F1} ms");
         }
@@ -363,6 +385,12 @@ public sealed unsafe partial class FrameRenderer
         }
 
         _vulkan.Api.UnmapMemory(_vulkan.Device, _hw3dVertexMemory);
+        _vulkan.Api.UnmapMemory(_vulkan.Device, _hw3dCheckComputeMemory);
+        _vulkan.Api.UnmapMemory(_vulkan.Device, _hw3dCheckHwMemory);
+        _vulkan.Api.DestroyBuffer(_vulkan.Device, _hw3dCheckComputeBuffer, null);
+        _vulkan.Api.DestroyBuffer(_vulkan.Device, _hw3dCheckHwBuffer, null);
+        _vulkan.Api.FreeMemory(_vulkan.Device, _hw3dCheckComputeMemory, null);
+        _vulkan.Api.FreeMemory(_vulkan.Device, _hw3dCheckHwMemory, null);
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _hw3dVertexBuffer, null);
         _vulkan.Api.FreeMemory(_vulkan.Device, _hw3dVertexMemory, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _hw3dOpaque, null);
@@ -380,9 +408,9 @@ public sealed unsafe partial class FrameRenderer
         _hw3dAvailable = false;
     }
 
-    private bool CanUseHw3D(DrawParameters parameters)
+    private bool CanUseHw3D(DrawParameters parameters, bool force = false)
     {
-        return _hw3dAvailable && Hw3DEnabled && Scale3D == 1 && parameters.Margin == 0 &&
+        return _hw3dAvailable && (Hw3DEnabled || force) && Scale3D == 1 && parameters.Margin == 0 &&
                (DebugFlags & 16u) == 0 && (DebugSkipMask & 96) == 0;
     }
 
@@ -526,6 +554,7 @@ public sealed unsafe partial class FrameRenderer
         int[] formats = new int[8];
         uint[] uniqueTex = new uint[256];
         uint[] uniquePal = new uint[256];
+        long textureBytes = 0;
         int unique = 0;
         for (int i = 0; i < polygonCount; i++)
         {
@@ -535,6 +564,7 @@ public sealed unsafe partial class FrameRenderer
             uint palette = ReadFrameU32(polyOffset + 8);
             uint header3 = ReadFrameU32(polyOffset + 12);
             uint alpha = (attributes >> 16) & 0x1F;
+            bool isWireframe = alpha == 0;
             if (alpha == 0)
             {
                 alpha = 31;
@@ -542,10 +572,10 @@ public sealed unsafe partial class FrameRenderer
             if (alpha < 31) translucent++; else opaque++;
             int vc = (int)(header3 & 0xFF);
             if (vc == 3) tri++; else if (vc == 4) quad++; else if (vc > 4) more++;
-            if ((attributes & 0x3F008000) == 0) wire++;
-            if ((attributes & (1u << 5)) != 0) dot++;
-            if ((attributes & (1u << 6)) != 0) shadowMask++;
-            if ((attributes & (1u << 7)) != 0) shadow++;
+            if (isWireframe) wire++;
+            if ((header3 & (1u << 5)) != 0) dot++;
+            if ((header3 & (1u << 6)) != 0) shadowMask++;
+            if ((header3 & (1u << 7)) != 0) shadow++;
             int fmt = (int)((texture >> 26) & 7);
             formats[fmt]++;
             bool seen = false;
@@ -557,16 +587,19 @@ public sealed unsafe partial class FrameRenderer
             {
                 uniqueTex[unique] = texture;
                 uniquePal[unique] = palette;
+                int texWidth = 8 << (int)((texture >> 20) & 7);
+                int texHeight = 8 << (int)((texture >> 23) & 7);
+                textureBytes += (long)texWidth * texHeight * 4;
                 unique++;
             }
         }
         uint disp3d = ReadFrameU32(RenderingOffset) & 0xFFFF;
-        Log($"hw3d-stats: polys={polygonCount} opaque={opaque} translucent={translucent} tri={tri} quad={quad} >4={more} wire={wire} dot={dot} shadowMask={shadowMask} shadow={shadow} fmt={string.Join('/', formats)} uniqueTex={unique} estRgbaKB={unique * 16} disp3dcnt=0x{disp3d:X4}");
+        Log($"hw3d-stats: polys={polygonCount} opaque={opaque} translucent={translucent} tri={tri} quad={quad} >4={more} wire={wire} dot={dot} shadowMask={shadowMask} shadow={shadow} fmt={string.Join('/', formats)} uniqueTex={unique} estRgbaKB={textureBytes / 1024} disp3dcnt=0x{disp3d:X4}");
     }
 
-    private bool TryRunHw3D(DrawParameters parameters)
+    private bool TryRunHw3D(DrawParameters parameters, bool force = false)
     {
-        if (!CanUseHw3D(parameters))
+        if (!CanUseHw3D(parameters, force))
         {
             return false;
         }
@@ -662,5 +695,58 @@ public sealed unsafe partial class FrameRenderer
         _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &outputBarrier, 0, null);
         Interlocked.Increment(ref s_hw3dDrawFrames);
         return true;
+    }
+
+    private void CopyOutput3DToStaging(Buffer destination)
+    {
+        ulong size = Hw3DWidth * Hw3DHeight * sizeof(uint);
+        var copy = new BufferCopy(Hw3DOutputOffsetBytes, 0, size);
+        _vulkan.Api.CmdCopyBuffer(_commandBuffer, _renderingBuffer, destination, 1, &copy);
+    }
+
+    private void CompleteHw3DCheck()
+    {
+        if (!_hw3dCheckAwaitingReadback)
+        {
+            return;
+        }
+        _hw3dCheckAwaitingReadback = false;
+        if (_hw3dCheckComputePtr == 0 || _hw3dCheckHwPtr == 0)
+        {
+            return;
+        }
+
+        ReadOnlySpan<uint> compute = new ReadOnlySpan<uint>((void*)_hw3dCheckComputePtr, Hw3DWidth * Hw3DHeight);
+        ReadOnlySpan<uint> hw = new ReadOnlySpan<uint>((void*)_hw3dCheckHwPtr, Hw3DWidth * Hw3DHeight);
+        int computePixels = 0, hwPixels = 0, intersection = 0, union = 0;
+        int cMinX = int.MaxValue, cMaxX = -1, cMinY = int.MaxValue, cMaxY = -1;
+        int hMinX = int.MaxValue, hMaxX = -1, hMinY = int.MaxValue, hMaxY = -1;
+        for (int y = 0; y < Hw3DHeight; y++)
+        {
+            for (int x = 0; x < Hw3DWidth; x++)
+            {
+                uint c = compute[(y * Hw3DWidth) + x];
+                uint h = hw[(y * Hw3DWidth) + x];
+                bool cs = (c >> 24) != 0;
+                bool hs = (h >> 24) != 0;
+                if (cs)
+                {
+                    computePixels++;
+                    cMinX = Math.Min(cMinX, x); cMaxX = Math.Max(cMaxX, x);
+                    cMinY = Math.Min(cMinY, y); cMaxY = Math.Max(cMaxY, y);
+                }
+                if (hs)
+                {
+                    hwPixels++;
+                    hMinX = Math.Min(hMinX, x); hMaxX = Math.Max(hMaxX, x);
+                    hMinY = Math.Min(hMinY, y); hMaxY = Math.Max(hMaxY, y);
+                }
+                if (cs && hs) intersection++;
+                if (cs || hs) union++;
+            }
+        }
+        double iou = union > 0 ? intersection * 100.0 / union : 100.0;
+        Log($"hw3dcheck: computePixels={computePixels} hw3dPixels={hwPixels} inter={intersection} union={union} IoU={iou:F2}% " +
+            $"computeBBox=({cMinX},{cMaxX},{cMinY},{cMaxY}) hw3dBBox=({hMinX},{hMaxX},{hMinY},{hMaxY})");
     }
 }
