@@ -38,6 +38,9 @@ public static class CpuScanline
     private const uint AreaEngineAOBJ = 2;
     private const uint AreaEngineAOBJ2 = 3;
     private const uint AreaEngineABGExtendedPalette = 4;
+    private const uint AreaEngineABGExtendedPalette2 = 5;
+    private const uint AreaEngineAOBJExtendedPalette = 6;
+    private const uint AreaEngineAOBJExtendedPalette2 = 7;
     private const uint AreaTexture = 8;
     private const uint AreaTexturePalette = 9;
     private const uint NotMapped = 0xFFFF_FFFFu;
@@ -98,7 +101,10 @@ public static class CpuScanline
         uint mst = control & MstMasks[bank];
         uint offset = (control >> 3) & 3;
         uint smallBankOffset = 0x4000 * (offset & 1) + 0x10000 * (offset >> 1);
-        bool isSmallBank = bank == 6 || bank == 7;
+        // 注意:Common.slang 里小 bank 是 BankF=5 / BankG=6（不是 6/7）。
+        // 这个偏移写错会让所有走小 bank 的取址错位，CPU 侧读到的图块全是透明，
+        // 而 GPU 侧还在正常画 —— 正是"CPU 平面和 GPU 画面不一致"的根因（自比对发现不了，因为两边都是 CPU）。
+        bool isSmallBank = bank == 5 || bank == 6;
         switch (area)
         {
             case AreaEngineABG:
@@ -120,6 +126,18 @@ public static class CpuScanline
                 if (mst == 4 && bank == 3) return 0;
                 if (mst == 2 && bank == 8) return 0;
                 return NotMapped;
+            // 扩展调色板(4..7)与 Common.slang 的 BankStart 逐条对齐 ——
+            // 之前没写这几个 case，256 色 BG 的扩展调色板读出来全是 0（黑）。
+            case AreaEngineABGExtendedPalette:
+                if (mst == 4 && bank == 4) return 0;
+                if (mst == 4 && isSmallBank) return 0x4000 * (offset & 1);
+                return NotMapped;
+            case AreaEngineABGExtendedPalette2:
+                return mst == 2 && bank == 7 ? 0 : NotMapped;
+            case AreaEngineAOBJExtendedPalette:
+                return mst == 5 && isSmallBank ? 0 : NotMapped;
+            case AreaEngineAOBJExtendedPalette2:
+                return mst == 3 && bank == 8 ? 0 : NotMapped;
             case AreaTexture:
                 return mst == 3 && bank <= 3 ? 0x20000 * offset : NotMapped;
             case AreaTexturePalette:
@@ -882,13 +900,10 @@ public static class CpuScanline
                         screenX += count;
                     }
 
-                    if (painted == 0)
-                    {
-                        // 这一行这一层一个像素都没画出来:宁可用"无 CPU 数据"(让着色器回落 VRAM),
-                        // 也不要当成"整层透明"把画面吃掉 —— 标题/菜单里整层消失就是这么来的。
-                        destination.Slice(planeBase, 256).Fill(BgPlaneInvalid);
-                        LastLineFallbacks++;
-                    }
+                    // 注意:这里不再因为 painted==0 就把整层标成 BgPlaneInvalid。
+                    // 实测引擎 A 的 BG1/2/3 在很多场景里就是整层透明的文字 BG(每帧 576 行/层回落),
+                    // 把它们标 Invalid 会让着色器回落到整条 VRAM 取址链 —— 135ms 的 BG 成本全保留,
+                    // 混合方案等于没做。既然"整行透明"本身就是有效结果,就应该当成透明(平面里是 0)。
                 }
             }
         }
