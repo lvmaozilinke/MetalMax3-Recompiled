@@ -183,6 +183,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly bool[] _mainScreenPositions = new bool[3];
 
     private byte[] _frame = new byte[SmallestFrameSize];
+    /// <summary>模拟线程打包用的后缓冲；打包完成后在 _submittedLock 内与 _frame 交换。</summary>
+    private byte[] _frameBack = new byte[SmallestFrameSize];
     private int _frameSize;
 
     private Buffer _frameBuffer;
@@ -436,9 +438,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// </summary>
     public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null)
     {
-        long entryTicks = Stopwatch.GetTimestamp();
-        lock (_submittedLock)
-            SubmitLockWaitTicks = Stopwatch.GetTimestamp() - entryTicks;
         {
             long sortStart = Stopwatch.GetTimestamp();
             var rendering = frame.Rendering;
@@ -451,13 +450,16 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             int polygonsOffset = copiesOffset + (frame.CopyCount * VideoFrame.KilobyteSize);
             int marginPolygonsOffset = polygonsOffset + (polygons.Count * PolygonWords * sizeof(uint));
             int size = marginPolygonsOffset + (marginPolygons.Count * PolygonWords * sizeof(uint));
-            if (_frame.Length < size)
+            // 打包写后缓冲 _frameBack；写完后在锁内与 _frame 交换引用，模拟线程与 present 线程互不踩踏。
+            byte[] back = _frameBack;
+            if (back.Length < size)
             {
-                _frame = new byte[size];
+                back = new byte[size];
+                _frameBack = back;
             }
 
             long t0 = Stopwatch.GetTimestamp();
-            var block = _frame.AsSpan(0, size);
+            var block = back.AsSpan(0, size);
             MemoryMarshal.AsBytes<uint>(frame.Lines).CopyTo(block);
             long t1 = Stopwatch.GetTimestamp();
 
@@ -488,9 +490,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             SubmitObjectLinesTicks = t2 - t1;
             SubmitRestTicks = t3 - t2;
             bool isEngineAOnTop = (frame.Lines[^1] & DisplaySwap) != 0;
-            (_submittedSizing, _submittedMargins) = (Resolve(sizing, _mainScreenPositions, isEngineAOnTop), new ViewMargins((uint)margins.Width, (uint)margins.CroppedWidth));
-            _submittedOptions = options ?? default;
-            _submittedScroll = Math.Clamp(scroll, 0, Height - (int)ViewSize(_submittedSizing, _submittedMargins).Height);
+            var submittedSizing = Resolve(sizing, _mainScreenPositions, isEngineAOnTop);
+            var submittedMargins = new ViewMargins((uint)margins.Width, (uint)margins.CroppedWidth);
+            var submittedOptions = options ?? default;
+            float submittedScroll = Math.Clamp(scroll, 0, Height - (int)ViewSize(submittedSizing, submittedMargins).Height);
 
             var header = MemoryMarshal.Cast<byte, uint>(block.Slice(RenderingOffset, RenderingHeaderWords * sizeof(uint)));
             header[0] = rendering.DISP3DCNT | ((rendering.SwapParameters ?? 0) << 16);
@@ -506,23 +509,32 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             WritePolygons(polygons, rendering.Vertices, MemoryMarshal.Cast<byte, uint>(block[polygonsOffset..]));
             WritePolygons(marginPolygons, rendering.MarginVertices, MemoryMarshal.Cast<byte, uint>(block[marginPolygonsOffset..]));
 
-            _frameSize = size;
-            _hasSubmittedFrame = true;
-            _hasNewFrame = true;
-
-            // 路线 1 Phase 3:记下 3D 多边形区(主 + 边距,两者在 _frame 里连续)的位置,
-            // 帧间插值只需要就地重写这一段并单独上传。关闭插值时只有几行赋值,不影响基线。
-            _polygonsOffset = polygonsOffset;
-            _polygonBytes = (polygons.Count + marginPolygons.Count) * PolygonWords * sizeof(uint);
-            _mainPolygonCount = polygons.Count;
-            _marginPolygonCount = marginPolygons.Count;
-
-            // 方案 A:GX 命令流矩阵插值(FFCCEOT-Recomp 同款)。录制 / 快照 / 校验全部在这里挂进去,
-            // 关闭时只有两次静态 bool 判断,基线行为零变化。
             SubmitTailTicks = Stopwatch.GetTimestamp() - t3;
             SubmitCopiesBytes = frame.CopyCount * VideoFrame.KilobyteSize;
             SubmitLayoutsCount = frame.LayoutCount;
-            OnGxSubmit(rendering);
+
+            // 只在交换引用时短持有锁；present 线程的 TryUpload/插值会读 _frame，必须互斥。
+            long lockStart = Stopwatch.GetTimestamp();
+            lock (_submittedLock)
+            {
+                SubmitLockWaitTicks = Stopwatch.GetTimestamp() - lockStart;
+                _frameBack = _frame;
+                _frame = back;
+                _frameSize = size;
+                _hasSubmittedFrame = true;
+                _hasNewFrame = true;
+                // 路线 1 Phase 3:记下 3D 多边形区(主 + 边距,两者连续)的位置。
+                _polygonsOffset = polygonsOffset;
+                _polygonBytes = (polygons.Count + marginPolygons.Count) * PolygonWords * sizeof(uint);
+                _mainPolygonCount = polygons.Count;
+                _marginPolygonCount = marginPolygons.Count;
+                _submittedSizing = submittedSizing;
+                _submittedMargins = submittedMargins;
+                _submittedOptions = submittedOptions;
+                _submittedScroll = submittedScroll;
+                // 方案 A:GX 命令流矩阵插值钩子(内部要求持有 _submittedLock)。
+                OnGxSubmit(rendering);
+            }
         }
     }
 
@@ -1001,6 +1013,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private Rect2D RenderFrame(uint targetWidth, uint targetHeight)
     {
+        // 整个渲染线程的 _frame 读取/插值写回都在锁内，Submit 只在交换引用的一瞬间拿锁。
+        lock (_submittedLock)
+        {
         // 方案 A:先按当前时刻的混合系数重放 GX 命令流并把结果写回 _frame,
         // 这样有新帧时 TryUpload 的整帧上传就已经包含混合结果;没有新帧时新路径已在 Prepare 里补传渲染头 + 多边形区。
         bool interpolated = PrepareInterpolatedFrame();
@@ -1032,6 +1047,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
 
         return destination;
+        }
     }
 
     /// <summary>
