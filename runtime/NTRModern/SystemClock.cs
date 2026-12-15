@@ -80,6 +80,11 @@ internal static class SystemClock
 #endif
 
     private static readonly List<Event> Events = [];
+    // EarliestEvent 缓存：事件 When 每次改动都会递增版本；无变化时 O(1) 返回。
+    private static long s_earliestVersion;
+    private static long s_cachedEarliestVersion = -1;
+    private static long s_cachedEarliest = long.MaxValue;
+    private static int s_cachedEarliestIndex = -1;
 
     // ---- 交接原因分类计数（低开销，每帧约千百次自增；由 HostTuning 每秒取走打印） ----
     private const int HandoffMaxLead = 0;
@@ -271,7 +276,12 @@ internal static class SystemClock
                 }
 
                 RunDueEvents();
-                if (!isInterrupted() && !IsStopped[(int)other])
+                var otherNowWakeCondition = WakeConditions[(int)other];
+                bool otherNowWaits = IsStopped[(int)other] ||
+                                     (otherNowWakeCondition is not null && !otherNowWakeCondition());
+                // 对端本身也处于 Halt（或已停止）时不要为每个事件做一次信号量乒乓；
+                // 本核继续在 Halt 循环里推进事件，等对端真正可唤醒再交还控制权。
+                if (!isInterrupted() && !IsStopped[(int)other] && !otherNowWaits)
                 {
                     HandOff(self, HandoffHalt);
                 }
@@ -363,7 +373,12 @@ internal static class SystemClock
     private static long Limit(Processor self)
     {
         var other = Other(self);
-        return IsStopped[(int)other] ? EarliestEvent() : Math.Min(EarliestEvent(), CyclesOf(other) + MaxLead);
+        var otherWakeCondition = WakeConditions[(int)other];
+        bool otherHalted = otherWakeCondition is not null && !otherWakeCondition();
+        // 对端 Halt 时不需要为 MaxLead 交还控制权；只有事件窗口或对端仍活跃时才用 MaxLead 截断。
+        return IsStopped[(int)other] || otherHalted
+            ? EarliestEvent()
+            : Math.Min(EarliestEvent(), CyclesOf(other) + MaxLead);
     }
 
     private static void RunDueEvents()
@@ -397,6 +412,13 @@ internal static class SystemClock
 
     private static long EarliestEvent(out int index)
     {
+        long version = Volatile.Read(ref s_earliestVersion);
+        if (version == s_cachedEarliestVersion)
+        {
+            index = s_cachedEarliestIndex;
+            return s_cachedEarliest;
+        }
+
         long earliest = long.MaxValue;
         index = -1;
         foreach (var scheduledEvent in Events)
@@ -408,6 +430,9 @@ internal static class SystemClock
             }
         }
 
+        s_cachedEarliest = earliest;
+        s_cachedEarliestIndex = index;
+        Volatile.Write(ref s_cachedEarliestVersion, version);
         return earliest;
     }
 
@@ -485,7 +510,17 @@ internal static class SystemClock
 
         internal int Index { get; } = index;
 
-        public long When { get; internal set; } = long.MaxValue;
+        private long _when = long.MaxValue;
+
+        public long When
+        {
+            get => Volatile.Read(ref _when);
+            internal set
+            {
+                Volatile.Write(ref _when, value);
+                Interlocked.Increment(ref s_earliestVersion);
+            }
+        }
 
         public void ScheduleAt(long when)
         {
