@@ -925,37 +925,6 @@ MM3_NOINL bool TryInsetColor(uint line, uint engine, int x, uint layers, out uin
     return false;
 }
 
-MM3_NOINL uint3 InsetsOver(uint3 color, float2 view, uint line, uint baseEngine, int x, int2 pixel3D)
-{
-    uint count = frame[InsetCountWord];
-    for (uint index = 0; index < count; index++)
-    {
-        uint start = InsetListStart + index * InsetWords;
-        uint engine = frame[start] & 0xFF;
-        uint layers = frame[start] >> 8;
-        int2 source = int2(int(frame[start + 1]), int(frame[start + 2]));
-        int2 size = int2(int(frame[start + 3]), int(frame[start + 4]));
-        float2 corner = float2(asfloat(frame[start + 5]), asfloat(frame[start + 6]));
-        float scale = asfloat(frame[start + 7]);
-        int2 texel = int2(floor((view - corner) / scale));
-        if (any(texel < int2(0, 0)) || any(texel >= size))
-        {
-            continue;
-        }
-
-        int2 pixel = source + texel;
-        uint3 insetColor;
-        if (pixel.y >= 0 && pixel.y < int(Lines) && TryInsetColor(uint(pixel.y), engine, pixel.x, layers, insetColor, pixel3D))
-        {
-            color = engine == baseEngine
-                ? ApplyMasterBrightness(insetColor, Register(uint(pixel.y), engine, MASTER_BRIGHT))
-                : ApplyMasterBrightness(Under3D(line, baseEngine, x, insetColor, pixel3D), Register(line, baseEngine, MASTER_BRIGHT));
-        }
-    }
-
-    return color;
-}
-
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void DrawFrame(uint3 id : SV_DispatchThreadID)
@@ -1030,6 +999,33 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
             }
         }
     }
-    output[id.xy] = float4(float3(InsetsOver(color, view, line, engine, x, pixel3D)) / 63.0, 1);
-}
+    // InsetsOver 的函数体并入(唯一调用点)：每像素再省一次函数调用。
+    {
+        uint count = frame[InsetCountWord];
+        for (uint index = 0; index < count; index++)
+        {
+            uint start = InsetListStart + index * InsetWords;
+            uint insetEngine = frame[start] & 0xFF;
+            uint layers = frame[start] >> 8;
+            int2 source = int2(int(frame[start + 1]), int(frame[start + 2]));
+            int2 size = int2(int(frame[start + 3]), int(frame[start + 4]));
+            float2 corner = float2(asfloat(frame[start + 5]), asfloat(frame[start + 6]));
+            float scale = asfloat(frame[start + 7]);
+            int2 texel = int2(floor((view - corner) / scale));
+            if (any(texel < int2(0, 0)) || any(texel >= size))
+            {
+                continue;
+            }
 
+            int2 pixel = source + texel;
+            uint3 insetColor;
+            if (pixel.y >= 0 && pixel.y < int(Lines) && TryInsetColor(uint(pixel.y), insetEngine, pixel.x, layers, insetColor, pixel3D))
+            {
+                color = insetEngine == engine
+                    ? ApplyMasterBrightness(insetColor, Register(uint(pixel.y), insetEngine, MASTER_BRIGHT))
+                    : ApplyMasterBrightness(Under3D(line, engine, x, insetColor, pixel3D), Register(line, engine, MASTER_BRIGHT));
+            }
+        }
+    }
+    output[id.xy] = float4(float3(color) / 63.0, 1);
+}
