@@ -210,4 +210,77 @@ internal static class CpuAffinity
         BigCores = big;
         return big;
     }
+
+    /// <summary>
+    /// 把指定名字的线程(这里是 CPU 2D 合成线程 "mm3-cpu2d")钉到小核(非大核)。
+    /// 模拟线程已经钉在大核 4~7；合成线程默认亲和性包含大核，会和模拟抢核。
+    /// 小核 1.78GHz 慢一些，但合成是"有富余才算"的后台活，让出大核给模拟更划算。
+    /// </summary>
+    public static string PinThreadToSmallCores(string threadName)
+    {
+        try
+        {
+            // 按最大频率直接认小核：SD860 是 1.78GHz x4 + 2.42/2.96GHz x4。
+            // (不用 BigCores/FindBigCores：它的 cpu_capacity 分支在本机拿不到值，可能把 8 核都判成"大核"。)
+            var freqs = new List<(int Cpu, long Freq)>();
+            for (int cpu = 0; cpu < 8; cpu++)
+            {
+                string path = $"/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq";
+                if (File.Exists(path) && long.TryParse(File.ReadAllText(path).Trim(), out long freq))
+                {
+                    freqs.Add((cpu, freq));
+                }
+            }
+
+            long bestFreq = freqs.Count > 0 ? freqs.Max(f => f.Freq) : 0;
+            ulong smallMask = 0;
+            foreach (var (cpu, freq) in freqs)
+            {
+                if (bestFreq > 0 && freq * 100 < bestFreq * 80)
+                {
+                    smallMask |= 1UL << cpu;
+                }
+            }
+
+            if (smallMask == 0)
+            {
+                return "cpu-affinity(cpu2d): no small cores, skipped";
+            }
+
+            var touched = new List<string>();
+            foreach (string dir in Directory.GetDirectories("/proc/self/task"))
+            {
+                string name;
+                try
+                {
+                    name = File.ReadAllText(Path.Combine(dir, "comm")).Trim();
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (name != threadName || !int.TryParse(Path.GetFileName(dir), out int tid))
+                {
+                    continue;
+                }
+
+                if (sched_setaffinity(tid, (IntPtr)sizeof(ulong), ref smallMask) != 0)
+                {
+                    touched.Add($"{name}#{tid}:err{Marshal.GetLastPInvokeError()}");
+                    continue;
+                }
+
+                touched.Add($"{name}#{tid}");
+            }
+
+            return touched.Count == 0
+                ? $"cpu-affinity(cpu2d): no thread named {threadName}"
+                : $"cpu-affinity(cpu2d): small <- {string.Join(" ", touched)}";
+        }
+        catch (Exception e)
+        {
+            return $"cpu-affinity(cpu2d): failed ({e.GetType().Name}: {e.Message})";
+        }
+    }
 }

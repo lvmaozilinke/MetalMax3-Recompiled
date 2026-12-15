@@ -941,6 +941,8 @@ internal static unsafe class AndroidHost
     /// <summary>独立合成线程:取最新发布的帧、两个引擎各合成一次、统计耗时。</summary>
     private static void Cpu2dWorkerLoop()
     {
+        // 合成线程钉到小核，避免和已经钉在大核(4~7)的模拟线程抢核。
+        AndroidLog.Info(CpuAffinity.PinThreadToSmallCores("mm3-cpu2d"));
         var clock = System.Diagnostics.Stopwatch.StartNew();
         while (_running)
         {
