@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <AssemblyName>mm3</AssemblyName>
+    <AssemblyName>mm3-jp</AssemblyName>
     <RootNamespace>MetalMax3</RootNamespace>
     <PublishReadyToRun>true</PublishReadyToRun>
     <NoWarn>$(NoWarn);CS0162;CS0164;CS0219;CS8509;CS0168;CS0414</NoWarn>

@@ -14,10 +14,10 @@ namespace MetalMax3;
 internal static unsafe class Program
 {
     private const string GameId = "mm3";
-    private const string RomSha1 = "BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0";
+    private const string RomSha1 = "320901AD2778842E40A2C0C7871BB6BD2804CD75";
 
-    /// <summary>基础底包（联机对战修复版）的 SHA-1；与合并版并存，两者都允许启动。</summary>
-    private const string RomSha1Base = "7D3208918257332B6B3C20E0CEB5FC94644DADC6";
+    /// <summary>日文原版分支只接受对应的 ROM，不兼容汉化底包或英文翻译版。</summary>
+    private const string? RomSha1Base = null;
     private const string Title = "Metal Max 3";
 
     /// <summary>SDL3 的 F9 scancode(66)。Sdl3Native 未定义它,这里本地声明以免改动该文件。</summary>

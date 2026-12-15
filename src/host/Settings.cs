@@ -47,7 +47,7 @@ internal enum ControlSlot
 
 internal sealed unsafe class HostSettings
 {
-    public AppLanguage Language { get; set; } = AppLanguage.ZhCn;
+    public AppLanguage Language { get; set; } = AppLanguage.Ja;
     public ScreenLayoutMode Layout { get; set; } = ScreenLayoutMode.Horizontal;
     public bool SwapScreens { get; set; } = false;
     public int Scale { get; set; } = 2;
