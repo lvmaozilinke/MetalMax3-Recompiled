@@ -30,6 +30,12 @@ public static class HostTuning
     public static void TakeExecTicks(out long arm9Ticks, out long arm7Ticks) =>
         SystemClock.TakeExecTicks(out arm9Ticks, out arm7Ticks);
 
+    public static void TakeSyncStats(out long arm9Syncs, out long arm7Syncs, out long arm9HaltCycles, out long arm7HaltCycles) =>
+        SystemClock.TakeSyncStats(out arm9Syncs, out arm7Syncs, out arm9HaltCycles, out arm7HaltCycles);
+
+    public static void ReadCycles(out long arm9Cycles, out long arm7Cycles) =>
+        SystemClock.ReadCycles(out arm9Cycles, out arm7Cycles);
+
     /// <summary>取走并清零自上次调用以来的 Frame.CaptureMemory 耗时（Stopwatch ticks）。</summary>
     public static long TakeCaptureTicks() => Video.TakeCaptureTicks();
 

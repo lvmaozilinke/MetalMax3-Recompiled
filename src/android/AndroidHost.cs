@@ -860,6 +860,8 @@ internal static unsafe class AndroidHost
     private static long _framesMeasured;
     private static long _lastFrameFinishTicks;
     private static long _intervalTicks;
+    private static long _lastArm9Cycles;
+    private static long _lastArm7Cycles;
     private static long _bgCopyTicks;
     private static long _bgCopyFrames;
 
@@ -1138,6 +1140,8 @@ internal static unsafe class AndroidHost
                         long framesDelta = submits - _lastPerfSubmits;
                         NTRModern.HostTuning.TakeSchedulerTicks(out long handoffTicks, out long eventTicks);
                         NTRModern.HostTuning.TakeExecTicks(out long arm9Ticks, out long arm7Ticks);
+                        NTRModern.HostTuning.TakeSyncStats(out long arm9SyncsRaw, out long arm7SyncsRaw, out long arm9HaltRaw, out long arm7HaltRaw);
+                        NTRModern.HostTuning.ReadCycles(out long arm9CyclesTotal, out long arm7CyclesTotal);
                         long captureTicks = NTRModern.HostTuning.TakeCaptureTicks();
                         double perFrameDivisor = framesDelta > 0 ? framesDelta : 1;
                         double simHandoffMs = handoffTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
@@ -1148,6 +1152,16 @@ internal static unsafe class AndroidHost
                         double arm7ExecMs = arm7Ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
                         double simEventsNetMs = Math.Max(0, simEventsMs - simCaptureMs - submitMs);
                         double simSwitchMs = Math.Max(0, frameMs - (arm9ExecMs + arm7ExecMs + simEventsNetMs + simCaptureMs + submitMs));
+                        long arm9CycleDelta = Math.Max(0, arm9CyclesTotal - _lastArm9Cycles);
+                        long arm7CycleDelta = Math.Max(0, arm7CyclesTotal - _lastArm7Cycles);
+                        _lastArm9Cycles = arm9CyclesTotal;
+                        _lastArm7Cycles = arm7CyclesTotal;
+                        double arm9SyncsPerFrame = arm9SyncsRaw / perFrameDivisor;
+                        double arm7SyncsPerFrame = arm7SyncsRaw / perFrameDivisor;
+                        double arm9CyclesPerFrame = arm9CycleDelta / perFrameDivisor;
+                        double arm7CyclesPerFrame = arm7CycleDelta / perFrameDivisor;
+                        double arm9HaltPerFrame = arm9HaltRaw / perFrameDivisor;
+                        double arm7HaltPerFrame = arm7HaltRaw / perFrameDivisor;
                         (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) = (now, submits, presents);
                         _lastFps = (float)gameFps;
                         AndroidLog.Info($"perf: gameFps={gameFps:F1} presentFps={presentFps:F1} frameMs={frameMs:F1} " +
@@ -1163,6 +1177,7 @@ internal static unsafe class AndroidHost
                                         $"submitMs={submitMs:F1} bgCopyMs={bgCopyMs:F2} intervalMs={intervalMs:F1} " +
                                         $"simHandoffMs={simHandoffMs:F1} simEventsMs={simEventsMs:F1} simCaptureMs={simCaptureMs:F1} simExecMs={simExecMs:F1} " +
                                         $"arm9ExecMs={arm9ExecMs:F1} arm7ExecMs={arm7ExecMs:F1} simEventsNetMs={simEventsNetMs:F1} simSwitchMs={simSwitchMs:F1} " +
+                                        $"arm9Syncs={arm9SyncsPerFrame:F1} arm7Syncs={arm7SyncsPerFrame:F1} arm9Cycles={arm9CyclesPerFrame:F0} arm7Cycles={arm7CyclesPerFrame:F0} arm9Halt={arm9HaltPerFrame:F0} arm7Halt={arm7HaltPerFrame:F0} " +
                                         $"gpuAvg={gpuAvg:F1} gpuP95={gpuP95:F1} gpuFrames={gpuFrames} " +
                                         $"target={NDSRenderer.FrameRenderer.LastRenderTarget} " +
                                         $"frames={submits} presents={presents} " +
@@ -1173,6 +1188,7 @@ internal static unsafe class AndroidHost
                         {
                             AndroidLog.Info($"handoff-causes: {handoffReport}");
                         }
+                        AndroidLog.Info($"hot-pc: {LibRecomp.HotPc.TakeReport()}");
                     }
                     else if (_lastPerfMs == 0)
                     {

@@ -100,6 +100,8 @@ internal static class SystemClock
     private static long s_eventTicks;
     private static readonly long[] s_execTicks = new long[2];
     private static readonly long[] s_turnStart = new long[2];
+    private static readonly long[] s_syncs = new long[2];
+    private static readonly long[] s_haltCycles = new long[2];
     private static readonly List<HostThread> Threads = [];
     private static readonly HostThread?[] Current = new HostThread?[2];
     private static readonly Func<bool>?[] WakeConditions = new Func<bool>?[2];
@@ -229,6 +231,7 @@ internal static class SystemClock
 
     public static void Synchronize(Processor self)
     {
+        Interlocked.Increment(ref s_syncs[(int)self]);
         if (_untimedDepth > 0)
         {
             return;
@@ -282,7 +285,12 @@ internal static class SystemClock
                 }
 
                 ref long mine = ref CyclesOf(self);
+                long beforeHalt = mine;
                 mine = Math.Max(mine, otherWaits ? next : Math.Min(next, CyclesOf(other)));
+                if (mine > beforeHalt)
+                {
+                    Interlocked.Add(ref s_haltCycles[(int)self], mine - beforeHalt);
+                }
                 if (otherWakeCondition is not null)
                 {
                     CyclesOf(other) = Math.Max(CyclesOf(other), mine);
@@ -448,6 +456,20 @@ internal static class SystemClock
     {
         arm9Ticks = Interlocked.Exchange(ref s_execTicks[0], 0);
         arm7Ticks = Interlocked.Exchange(ref s_execTicks[1], 0);
+    }
+
+    internal static void TakeSyncStats(out long arm9Syncs, out long arm7Syncs, out long arm9HaltCycles, out long arm7HaltCycles)
+    {
+        arm9Syncs = Interlocked.Exchange(ref s_syncs[0], 0);
+        arm7Syncs = Interlocked.Exchange(ref s_syncs[1], 0);
+        arm9HaltCycles = Interlocked.Exchange(ref s_haltCycles[0], 0);
+        arm7HaltCycles = Interlocked.Exchange(ref s_haltCycles[1], 0);
+    }
+
+    internal static void ReadCycles(out long arm9Cycles, out long arm7Cycles)
+    {
+        arm9Cycles = CyclesOf(Processor.ARM9);
+        arm7Cycles = CyclesOf(Processor.ARM7);
     }
 
     private static long EarliestEvent() => EarliestEvent(out _);
