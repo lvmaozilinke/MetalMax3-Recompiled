@@ -195,6 +195,8 @@ public static class CpuScanline
         s_bgLine = new BgLine[4];
         s_palette = new uint[256];
         s_paletteCopyOffset = [-1, -1];
+        s_paletteBytes = [new byte[VideoFrame.KilobyteSize], new byte[VideoFrame.KilobyteSize]];
+        s_paletteBytesValid = [false, false];
         s_extendedPalette = false;
         s_layerColor = new uint[4 * 256];
         s_layerPriority = new byte[4 * 256];
@@ -289,6 +291,8 @@ public static class CpuScanline
     // 调色板按行预取（每行 256 条 = 128 次字读取，替代每像素一次查表）
     [ThreadStatic] private static uint[] s_palette = null!;
     [ThreadStatic] private static int[] s_paletteCopyOffset = null!;
+    [ThreadStatic] private static byte[][] s_paletteBytes = null!;
+    [ThreadStatic] private static bool[] s_paletteBytesValid = null!;
 
     /// <summary>当前行的 DISPCNT bit30 = 扩展调色板（256 色 BG 从 VRAM 的扩展调色板区取色）。</summary>
     [ThreadStatic] private static bool s_extendedPalette;
@@ -315,19 +319,21 @@ public static class CpuScanline
     private static void PreparePalette(VideoFrame frame, int line, int engine)
     {
         EnsureThreadState();
-        // 同一帧内如果本行调色板副本与上一行相同，直接复用 s_palette（避免每行重读 256 条）。
-        int copyOffset = frame.CopyOffsetFor(line, (int)PalettesKilobyte + engine);
-        if (s_paletteCopyOffset[engine] == copyOffset)
+        // 逐行比较 1KB 调色板副本内容（连续内存 SequenceEqual 比 128 次走 9-bank 目录的读取便宜）；
+        // 内容相同直接复用 s_palette，跨行/跨帧均适用。
+        ReadOnlySpan<byte> source = frame.OnLine(line, (int)PalettesKilobyte + engine);
+        if (s_paletteBytesValid[engine] && source.SequenceEqual(s_paletteBytes[engine]))
         {
             return;
         }
 
-        s_paletteCopyOffset[engine] = copyOffset;
+        source.CopyTo(s_paletteBytes[engine]);
         for (int i = 0; i < 256; i++)
         {
-            s_palette[i] = (VideoMemoryWord(frame, line, PalettesKilobyte + (uint)engine, (uint)(i >> 1)) >>
-                            ((i & 1) * 16)) & 0x7FFF;
+            s_palette[i] = (uint)(System.Runtime.InteropServices.MemoryMarshal.Read<ushort>(source.Slice(i * 2, 2)) & 0x7FFF);
         }
+
+        s_paletteBytesValid[engine] = true;
     }
 
     private static void PrepareBackgrounds(VideoFrame frame, int line, int engine, uint dispcnt)
@@ -633,6 +639,9 @@ public static class CpuScanline
 
     /// <summary>诊断:最近一帧有多少条"整行没画出一个像素"的层被标成"无 CPU 数据"（回落 VRAM）。</summary>
     public static int LastLineFallbacks { get; private set; }
+
+    /// <summary>实验/性能开关：Engine A/B 两个引擎在两个线程上并行合成（默认开；诊断可 --ez cpupar false 关）。</summary>
+    public static bool ParallelEngines = false;
 
     /// <summary>
     /// 诊断（第 33 轮":A 的 BG1/2/3 全透明"排查用）：把平面里的结果与**逐像素精确版**

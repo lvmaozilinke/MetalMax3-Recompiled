@@ -902,6 +902,63 @@ internal static unsafe class AndroidHost
     private static readonly System.Threading.AutoResetEvent _cpu2dSignal = new(false);
     private static VideoFrame? _cpu2dPending;
     private static Thread? _cpu2dWorker;
+    // Engine B 的并行合成线程（Engine A 在 mm3-cpu2d 上）；两条线程都钉小核。
+    private static Thread? _cpu2dHelper;
+    private static readonly object _cpu2dHelperLock = new();
+    private static readonly System.Threading.AutoResetEvent _cpu2dHelperSignal = new(false);
+    private static readonly System.Threading.AutoResetEvent _cpu2dHelperDone = new(false);
+    private static VideoFrame? _cpu2dHelperFrame;
+    private static FrameRenderer? _cpu2dHelperRenderer;
+    private static int _cpu2dHelperSlot;
+
+    private static void EnsureCpu2dHelper()
+    {
+        if (_cpu2dHelper is not null)
+        {
+            return;
+        }
+
+        _cpu2dHelper = new Thread(Cpu2dHelperLoop) { IsBackground = true, Name = "mm3-cpu2d-b" };
+        _cpu2dHelper.Start();
+    }
+
+    private static void Cpu2dHelperLoop()
+    {
+        AndroidLog.Info(CpuAffinity.PinThreadToSmallCores("mm3-cpu2d-b"));
+        while (_running)
+        {
+            if (!_cpu2dHelperSignal.WaitOne(100))
+            {
+                continue;
+            }
+
+            VideoFrame? frame;
+            FrameRenderer? renderer;
+            int slot;
+            lock (_cpu2dHelperLock)
+            {
+                frame = _cpu2dHelperFrame;
+                renderer = _cpu2dHelperRenderer;
+                slot = _cpu2dHelperSlot;
+                _cpu2dHelperFrame = null;
+                _cpu2dHelperRenderer = null;
+            }
+
+            if (frame is not null && renderer is not null)
+            {
+                try
+                {
+                    NTRModern.CpuScanline.ComposeEngine(frame, 1, renderer.GetBgPlaneSlotSpan(slot));
+                }
+                catch (Exception e)
+                {
+                    AndroidLog.Error("cpu2d helper failed", e);
+                }
+            }
+
+            _cpu2dHelperDone.Set();
+        }
+    }
 
     /// <summary>按需启动 CPU 2D 合成线程（§7.8）。</summary>
     private static void EnsureCpu2dWorker()
@@ -958,7 +1015,26 @@ internal static unsafe class AndroidHost
                 continue;
             }
 
-            NTRModern.CpuScanline.ComposeBgPlanes(frame, target);
+            if (NTRModern.CpuScanline.ParallelEngines)
+            {
+                EnsureCpu2dHelper();
+                lock (_cpu2dHelperLock)
+                {
+                    _cpu2dHelperFrame = frame;
+                    _cpu2dHelperRenderer = renderer;
+                    _cpu2dHelperSlot = slot;
+                }
+
+                _cpu2dHelperSignal.Set();
+                NTRModern.CpuScanline.ComposeEngine(frame, 0, target);
+                _cpu2dHelperDone.WaitOne(2000);
+            }
+            else
+            {
+                NTRModern.CpuScanline.ComposeEngine(frame, 0, target);
+                NTRModern.CpuScanline.ComposeEngine(frame, 1, target);
+            }
+
             renderer.PublishBgPlaneSlot(slot);
 
             _cpu2dTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
