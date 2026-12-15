@@ -98,6 +98,8 @@ internal static class SystemClock
     private static readonly long[] HandoffReasons = new long[HandoffSlots];
     private static long s_handoffTicks;
     private static long s_eventTicks;
+    private static readonly long[] s_execTicks = new long[2];
+    private static readonly long[] s_turnStart = new long[2];
     private static readonly List<HostThread> Threads = [];
     private static readonly HostThread?[] Current = new HostThread?[2];
     private static readonly Func<bool>?[] WakeConditions = new Func<bool>?[2];
@@ -179,9 +181,16 @@ internal static class SystemClock
         var current = Current[(int)processor]!;
         Interlocked.Increment(ref Video.SyncHandOffs);
         Interlocked.Increment(ref HandoffReasons[HandoffThreadSwitch]);
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (s_turnStart[(int)processor] != 0)
+        {
+            Interlocked.Add(ref s_execTicks[(int)processor], now - s_turnStart[(int)processor]);
+        }
+
         Current[(int)processor] = thread;
         thread.Running.Release();
         current.WaitForTurn();
+        s_turnStart[(int)processor] = System.Diagnostics.Stopwatch.GetTimestamp();
         ThrowIfStopping(current);
     }
 
@@ -321,6 +330,7 @@ internal static class SystemClock
         {
             HostTuning.NotifyEmulationThreadStarted();
             thread.WaitForTurn();
+            s_turnStart[(int)processor] = System.Diagnostics.Stopwatch.GetTimestamp();
             ThrowIfStopping(thread);
             NextEventOf(processor) = Limit(processor);
             code();
@@ -355,10 +365,16 @@ internal static class SystemClock
     {
         var current = Current[(int)self]!;
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (s_turnStart[(int)self] != 0)
+        {
+            Interlocked.Add(ref s_execTicks[(int)self], start - s_turnStart[(int)self]);
+        }
+
         Interlocked.Increment(ref Video.SyncHandOffs);
         Interlocked.Increment(ref HandoffReasons[reason]);
         Current[(int)Other(self)]!.Running.Release();
         current.WaitForTurn();
+        s_turnStart[(int)self] = System.Diagnostics.Stopwatch.GetTimestamp();
         Interlocked.Add(ref s_handoffTicks, System.Diagnostics.Stopwatch.GetTimestamp() - start);
         ThrowIfStopping(current);
     }
@@ -426,6 +442,12 @@ internal static class SystemClock
     {
         handoffTicks = Interlocked.Exchange(ref s_handoffTicks, 0);
         eventTicks = Interlocked.Exchange(ref s_eventTicks, 0);
+    }
+
+    internal static void TakeExecTicks(out long arm9Ticks, out long arm7Ticks)
+    {
+        arm9Ticks = Interlocked.Exchange(ref s_execTicks[0], 0);
+        arm7Ticks = Interlocked.Exchange(ref s_execTicks[1], 0);
     }
 
     private static long EarliestEvent() => EarliestEvent(out _);

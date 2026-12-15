@@ -26,6 +26,10 @@ public static class HostTuning
     public static void TakeSchedulerTicks(out long handoffTicks, out long eventTicks) =>
         SystemClock.TakeSchedulerTicks(out handoffTicks, out eventTicks);
 
+    /// <summary>取走并清零 ARM9 / ARM7 线程各自真正运行态的累计耗时（Stopwatch ticks）。</summary>
+    public static void TakeExecTicks(out long arm9Ticks, out long arm7Ticks) =>
+        SystemClock.TakeExecTicks(out arm9Ticks, out arm7Ticks);
+
     /// <summary>取走并清零自上次调用以来的 Frame.CaptureMemory 耗时（Stopwatch ticks）。</summary>
     public static long TakeCaptureTicks() => Video.TakeCaptureTicks();
 
