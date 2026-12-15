@@ -23,7 +23,9 @@ new = """            // 020BBE9E: low encounter curve (external post-generation 
 """
 if old in text:
     text = text.replace(old, new, 1)
-elif new not in text:
+elif new in text or "// 020BBE9E: bl 0x0200afe0" in text:
+    pass
+else:
     raise SystemExit("low encounter patch anchor not found")
 target.write_text(text, encoding="utf-8")
 print("applied generated-code patches")
