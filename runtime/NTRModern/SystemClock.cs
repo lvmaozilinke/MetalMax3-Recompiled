@@ -159,7 +159,10 @@ internal static class SystemClock
         foreach (var thread in Threads)
         {
             thread.Running.Release();
-            thread.Thread.Join();
+            if ((thread.Thread.ThreadState & System.Threading.ThreadState.Unstarted) == 0)
+            {
+                thread.Thread.Join();
+            }
         }
 
         if (_failure is not null)

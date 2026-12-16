@@ -20,7 +20,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <mutex>
 #include <string>
+
+namespace ui {
+std::recursive_mutex& api_mutex();
+}  // namespace ui
 
 namespace {
 
@@ -106,7 +111,9 @@ extern "C" {
 
 // Called by AndroidHost whenever the surface size / DPI / safe area changes.
 void mm3_ui_android_set_viewport(int width_px, int height_px, float scale, int safe_l, int safe_t, int safe_r,
-                                 int safe_b) {    gWindow.widthPx = width_px > 0 ? width_px : gWindow.widthPx;
+                                 int safe_b) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
+    gWindow.widthPx = width_px > 0 ? width_px : gWindow.widthPx;
     gWindow.heightPx = height_px > 0 ? height_px : gWindow.heightPx;
     gWindow.scale = scale > 0.0f ? scale : 1.0f;
     gWindow.safe = SDL_Rect{safe_l, safe_t, safe_r, safe_b};
@@ -114,6 +121,7 @@ void mm3_ui_android_set_viewport(int width_px, int height_px, float scale, int s
 
 // phase: 0 down, 1 move, 2 up, 3 cancel
 bool mm3_ui_android_pointer(int phase, float x, float y) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     SDL_Event ev{};
     if (phase == 1) {
         ev.type = SDL_EVENT_MOUSE_MOTION;
@@ -155,6 +163,7 @@ bool mm3_ui_android_pointer(int phase, float x, float y) {
 }
 
 bool mm3_ui_android_scroll(float dy) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     SDL_Event ev{};
     ev.type = SDL_EVENT_MOUSE_WHEEL;
     ev.wheel.y = dy;
@@ -162,6 +171,7 @@ bool mm3_ui_android_scroll(float dy) {
 }
 
 bool mm3_ui_android_key(int scancode, int down) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     SDL_Event ev{};
     ev.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
     ev.key.scancode = uint32_t(scancode);

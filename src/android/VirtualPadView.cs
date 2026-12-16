@@ -31,6 +31,7 @@ internal sealed class VirtualPadView : View
 
     private readonly float _density;
     private readonly Paint _fill = new(PaintFlags.AntiAlias) { Color = Color.Argb(90, 255, 255, 255) };
+    private readonly Paint _activeFill = new(PaintFlags.AntiAlias);
     private readonly Paint _stroke = new(PaintFlags.AntiAlias) { StrokeWidth = 3f };
     private readonly Paint _text = new(PaintFlags.AntiAlias)
     {
@@ -53,6 +54,7 @@ internal sealed class VirtualPadView : View
     {
         _density = Resources?.DisplayMetrics?.Density ?? 1f;
         _fill.SetStyle(Paint.Style.Fill);
+        _activeFill.SetStyle(Paint.Style.Fill);
         _stroke.SetStyle(Paint.Style.Stroke);
         _stroke.StrokeWidth = 2f * _density;
         SetWillNotDraw(false);
@@ -94,9 +96,11 @@ internal sealed class VirtualPadView : View
     private void ApplyPaints()
     {
         int fillAlpha = (int)Math.Round(90 * _alpha);
+        int activeAlpha = (int)Math.Round(175 * _alpha);
         int strokeAlpha = (int)Math.Round(150 * _alpha);
         int textAlpha = (int)Math.Round(230 * _alpha);
         _fill.Color = Color.Argb(fillAlpha, 255, 255, 255);
+        _activeFill.Color = Color.Argb(activeAlpha, 255, 255, 255);
         _stroke.Color = Color.Argb(strokeAlpha, 255, 255, 255);
         _text.Color = Color.Argb(textAlpha, 240, 246, 235);
         // Glyphs shrink with the pad instead of staying at a fixed dp size.
@@ -192,10 +196,33 @@ internal sealed class VirtualPadView : View
 
         if (g.ShowStick)
         {
-            // D-pad stick.
-            canvas.DrawCircle(g.StickCx, g.StickCy, g.StickR, _fill);
-            canvas.DrawCircle(g.StickCx, g.StickCy, g.StickR, _stroke);
-            canvas.DrawCircle(g.StickCx + _stickX, g.StickCy + _stickY, g.StickR * 0.42f, _stroke);
+            // 8-way D-pad cross (supports simultaneous diagonals such as Up+Left).
+            float cx = g.StickCx;
+            float cy = g.StickCy;
+            float r = g.StickR;
+            float w = r * 0.34f;
+            float cr = w * 0.28f;
+
+            canvas.DrawRoundRect(cx - r, cy - w, cx + r, cy + w, cr, cr, _fill);
+            canvas.DrawRoundRect(cx - w, cy - r, cx + w, cy + r, cr, cr, _fill);
+            canvas.DrawRoundRect(cx - r, cy - w, cx + r, cy + w, cr, cr, _stroke);
+            canvas.DrawRoundRect(cx - w, cy - r, cx + w, cy + r, cr, cr, _stroke);
+
+            if ((_stickButtons & Buttons.Up) != 0)
+                canvas.DrawRoundRect(cx - w, cy - r, cx + w, cy - w * 0.55f, cr, cr, _activeFill);
+            if ((_stickButtons & Buttons.Down) != 0)
+                canvas.DrawRoundRect(cx - w, cy + w * 0.55f, cx + w, cy + r, cr, cr, _activeFill);
+            if ((_stickButtons & Buttons.Left) != 0)
+                canvas.DrawRoundRect(cx - r, cy - w, cx - w * 0.55f, cy + w, cr, cr, _activeFill);
+            if ((_stickButtons & Buttons.Right) != 0)
+                canvas.DrawRoundRect(cx + w * 0.55f, cy - w, cx + r, cy + w, cr, cr, _activeFill);
+
+            float textOff = _text.TextSize * 0.35f;
+            float armMid = (r + w * 0.55f) * 0.5f;
+            canvas.DrawText("▲", cx, cy - armMid + textOff, _text);
+            canvas.DrawText("▼", cx, cy + armMid + textOff, _text);
+            canvas.DrawText("◀", cx - armMid, cy + textOff, _text);
+            canvas.DrawText("▶", cx + armMid, cy + textOff, _text);
         }
 
         if (g.ShowFace)
@@ -286,7 +313,6 @@ internal sealed class VirtualPadView : View
             }
             case MotionEventActions.Up:
             case MotionEventActions.PointerUp:
-            case MotionEventActions.Cancel:
             {
                 bool tracked = pointerId == _stickPointer || _pointerButtons.ContainsKey(pointerId);
                 _pointerOrigins.Remove(pointerId);
@@ -295,8 +321,30 @@ internal sealed class VirtualPadView : View
                     _stickPointer = -1;
                     _stickActive = false;
                     _stickX = _stickY = 0;
+                    if (_stickButtons != Buttons.None)
+                    {
+                        _stickButtons = Buttons.None;
+                        AndroidLog.Info("input: dpad None");
+                    }
                 }
                 _pointerButtons.Remove(pointerId);
+                RebuildPressed();
+                Invalidate();
+                return tracked;
+            }
+            case MotionEventActions.Cancel:
+            {
+                bool tracked = _stickPointer >= 0 || _pointerButtons.Count > 0;
+                _stickPointer = -1;
+                _stickActive = false;
+                _stickX = _stickY = 0;
+                if (_stickButtons != Buttons.None)
+                {
+                    _stickButtons = Buttons.None;
+                    AndroidLog.Info("input: dpad None");
+                }
+                _pointerButtons.Clear();
+                _pointerOrigins.Clear();
                 RebuildPressed();
                 Invalidate();
                 return tracked;
@@ -308,7 +356,9 @@ internal sealed class VirtualPadView : View
 
     private void UpdateStick(float dx, float dy)
     {
-        float limit = StickRadiusDp * _density * _scale * 0.55f;
+        float stickR = StickRadiusDp * _density * _scale;
+        float limit = stickR * 0.55f;
+        float dead = stickR * 0.18f;
         float len = MathF.Sqrt(dx * dx + dy * dy);
         if (len > limit && len > 0.001f)
         {
@@ -320,14 +370,22 @@ internal sealed class VirtualPadView : View
         _stickX = dx;
         _stickY = dy;
 
-        float nx = len > limit * 0.35f ? dx / len : 0;
-        float ny = len > limit * 0.35f ? dy / len : 0;
         Buttons pressed = Buttons.None;
-        if (nx < -0.38f) pressed |= Buttons.Left;
-        if (nx > 0.38f) pressed |= Buttons.Right;
-        if (ny < -0.38f) pressed |= Buttons.Up;
-        if (ny > 0.38f) pressed |= Buttons.Down;
-        _stickButtons = pressed;
+        if (len > dead)
+        {
+            float nx = dx / len;
+            float ny = dy / len;
+            if (nx < -0.38f) pressed |= Buttons.Left;
+            if (nx > 0.38f) pressed |= Buttons.Right;
+            if (ny < -0.38f) pressed |= Buttons.Up;
+            if (ny > 0.38f) pressed |= Buttons.Down;
+        }
+
+        if (pressed != _stickButtons)
+        {
+            AndroidLog.Info($"input: dpad {pressed}");
+            _stickButtons = pressed;
+        }
         RebuildPressed();
     }
 
