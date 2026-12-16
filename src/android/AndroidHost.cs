@@ -32,6 +32,8 @@ internal static unsafe class AndroidHost
     {
         NDSRenderer.FrameRenderer.DebugFlags = 8u;
         NDSRenderer.FrameRenderer.UseCpuComposition = true;
+        // 硬件 3D 默认关闭（验收通过前保持 Compute 3D 兜底）；可通过 `--ez hw3d true` 手动开启测试。
+        NDSRenderer.FrameRenderer.Hw3DEnabled = false;
         // 每个模拟线程(Game/ARM9/ARM7/客体内线程)启动时自动把全部模拟线程钉到大核 4~7，
         // 不再依赖 DiagReceiver 广播触发。
         NTRModern.HostTuning.OnEmulationThreadStarted = () => ApplyCpuAffinity();
@@ -711,6 +713,8 @@ internal static unsafe class AndroidHost
     private static volatile bool _parked;
     private static long _frameCount;
     private static long _presentCount;
+    private static long _lastPresentedFrame;
+    private static readonly AutoResetEvent _frameAvailable = new(false);
     private static volatile bool _screenshotPending;
     private static long _lastPerfMs;
 
@@ -1051,6 +1055,7 @@ internal static unsafe class AndroidHost
             renderer.Submit(frame, EffectiveSizing(), Margins, 0, null, ViewOptions());
             RecordSubmitTiming(submitStart);
             Interlocked.Increment(ref _frameCount);
+            _frameAvailable.Set();
         }
         catch (Exception e)
         {
@@ -1095,6 +1100,7 @@ internal static unsafe class AndroidHost
 
     private static void PresentLoop()
     {
+        long lastIdlePresentMs = 0;
         while (_running && _surfaceReady)
         {
             PollInput();
@@ -1112,8 +1118,26 @@ internal static unsafe class AndroidHost
                 continue;
             }
 
+            // 无新游戏帧且 UI 未打开时，等待新帧信号而非 60~80Hz 空转重复 Present：
+            // 既避免抢占 SurfaceFlinger/CPU，又防止系统帧率监控把重复 Present 误报成 44+ FPS。
+            long submittedNow = Interlocked.Read(ref _frameCount);
+            long tickNow = System.Environment.TickCount64;
+            bool needPresent = !_gameStarted ||
+                               submittedNow != _lastPresentedFrame ||
+                               AndroidUi.IsUiOpen ||
+                               _screenshotPending ||
+                               NDSRenderer.FrameRenderer.DebugForceRender ||
+                               (tickNow - lastIdlePresentMs >= 100);
+            if (!needPresent)
+            {
+                _frameAvailable.WaitOne(16);
+                continue;
+            }
+
             try
             {
+                _lastPresentedFrame = submittedNow;
+                lastIdlePresentMs = tickNow;
                 renderer.Present(_width, _height);
 
                 if (_screenshotPending)
@@ -1122,85 +1146,87 @@ internal static unsafe class AndroidHost
                     SaveRendererScreenshot(renderer);
                 }
                 // Telemetry once per second (time based, not present based: a stalled loop must still report).
-                // gameFps is the emulated frame rate (what the player feels); presentFps is the swapchain rate.
-                if (++_presentCount % 15 == 0)
+                // gameFps = 模拟器逻辑帧率；displayFps = GPU 实际新帧渲染率；presentFps = swapchain 提交率。
+                ++_presentCount;
+                long now = System.Environment.TickCount64;
+                if (_lastPerfMs != 0 && now - _lastPerfMs >= 1000)
                 {
-                    long now = System.Environment.TickCount64;
-                    if (_lastPerfMs != 0 && now - _lastPerfMs >= 1000)
+                    long submits = Interlocked.Read(ref _frameCount);
+                    long presents = _presentCount;
+                    double dt = (now - _lastPerfMs) / 1000.0;
+                    double gameFps = (submits - _lastPerfSubmits) / dt;
+                    double presentFps = (presents - _lastPerfPresents) / dt;
+                    double frameMs = gameFps > 0.01 ? 1000.0 / gameFps : 0.0;
+                    (double submitMs, double intervalMs, long measured) = TakeSubmitTiming();
+                    double bgCopyMs = TakeBgCopyTiming();
+                    renderer.TakeGpuWaitStats(out double gpuAvg, out double gpuP95, out int gpuFrames);
+                    double displayFps = gpuFrames / dt;
+                    renderer.TakeFast2DStats(out long fast2dFrames, out long drawFrameFrames);
+                    double fast2dPercent = drawFrameFrames > 0 ? fast2dFrames * 100.0 / drawFrameFrames : 0;
+                    renderer.TakeHw3DStats(out long hw3dFrames, out long hw3dDrawFrames, out double hw3dPackMs);
+                    double hw3dPercent = drawFrameFrames > 0 ? hw3dFrames * 100.0 / drawFrameFrames : 0;
+                    long framesDelta = submits - _lastPerfSubmits;
+                    NTRModern.HostTuning.TakeSchedulerTicks(out long handoffTicks, out long eventTicks);
+                    NTRModern.HostTuning.TakeExecTicks(out long arm9Ticks, out long arm7Ticks);
+                    NTRModern.HostTuning.TakeSyncStats(out long arm9SyncsRaw, out long arm7SyncsRaw, out long arm9HaltRaw, out long arm7HaltRaw);
+                    NTRModern.HostTuning.ReadCycles(out long arm9CyclesTotal, out long arm7CyclesTotal);
+                    long captureTicks = NTRModern.HostTuning.TakeCaptureTicks();
+                    double perFrameDivisor = framesDelta > 0 ? framesDelta : 1;
+                    double simHandoffMs = handoffTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
+                    double simEventsMs = eventTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
+                    double simCaptureMs = captureTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
+                    double simExecMs = Math.Max(0, frameMs - submitMs - simHandoffMs - simEventsMs - simCaptureMs);
+                    double arm9ExecMs = arm9Ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
+                    double arm7ExecMs = arm7Ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
+                    double simEventsNetMs = Math.Max(0, simEventsMs - simCaptureMs - submitMs);
+                    double simSwitchMs = Math.Max(0, frameMs - (arm9ExecMs + arm7ExecMs + simEventsNetMs + simCaptureMs + submitMs));
+                    long arm9CycleDelta = Math.Max(0, arm9CyclesTotal - _lastArm9Cycles);
+                    long arm7CycleDelta = Math.Max(0, arm7CyclesTotal - _lastArm7Cycles);
+                    _lastArm9Cycles = arm9CyclesTotal;
+                    _lastArm7Cycles = arm7CyclesTotal;
+                    double arm9SyncsPerFrame = arm9SyncsRaw / perFrameDivisor;
+                    double arm7SyncsPerFrame = arm7SyncsRaw / perFrameDivisor;
+                    double arm9CyclesPerFrame = arm9CycleDelta / perFrameDivisor;
+                    double arm7CyclesPerFrame = arm7CycleDelta / perFrameDivisor;
+                    double arm9HaltPerFrame = arm9HaltRaw / perFrameDivisor;
+                    double arm7HaltPerFrame = arm7HaltRaw / perFrameDivisor;
+                    (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) = (now, submits, presents);
+                    // 对齐桌面端 FPS 口径：游戏运行期取 min(VBlank 逻辑帧率, GPU 实际渲染帧率)，避免虚高。
+                    _lastFps = (float)(_gameStarted
+                        ? (gpuFrames > 0 ? Math.Min(gameFps, displayFps) : gameFps)
+                        : presentFps);
+                    AndroidLog.Info($"perf: gameFps={gameFps:F1} displayFps={displayFps:F1} presentFps={presentFps:F1} frameMs={frameMs:F1} " +
+                                    $"gpuWaitMs={NDSRenderer.FrameRenderer.LastWaitGpuMs:F1} " +
+                    $"presentCallMs={NDSRenderer.FrameRenderer.LastPresentCallMs:F1} " +
+                                    $"presentMs={NDSRenderer.FrameRenderer.LastPresentMs:F1} " +
+                                    $"sortMs={NDSRenderer.FrameRenderer.SubmitSortTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} polys={NDSRenderer.FrameRenderer.SubmitPolygons} " +
+                                    $"st1={NDSRenderer.FrameRenderer.SubmitLinesTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
+                                    $"st2={NDSRenderer.FrameRenderer.SubmitObjectLinesTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
+                                    $"st3={NDSRenderer.FrameRenderer.SubmitRestTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
+                                    $"stL={NDSRenderer.FrameRenderer.SubmitLockWaitTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
+                                    $"st4={NDSRenderer.FrameRenderer.SubmitTailTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} cp={NDSRenderer.FrameRenderer.SubmitCopiesBytes / 1024}KB lay={NDSRenderer.FrameRenderer.SubmitLayoutsCount} " +
+                                    $"submitMs={submitMs:F1} bgCopyMs={bgCopyMs:F2} intervalMs={intervalMs:F1} " +
+                                    $"simHandoffMs={simHandoffMs:F1} simEventsMs={simEventsMs:F1} simCaptureMs={simCaptureMs:F1} simExecMs={simExecMs:F1} " +
+                                    $"arm9ExecMs={arm9ExecMs:F1} arm7ExecMs={arm7ExecMs:F1} simEventsNetMs={simEventsNetMs:F1} simSwitchMs={simSwitchMs:F1} " +
+                                    $"arm9Syncs={arm9SyncsPerFrame:F1} arm7Syncs={arm7SyncsPerFrame:F1} arm9Cycles={arm9CyclesPerFrame:F0} arm7Cycles={arm7CyclesPerFrame:F0} arm9Halt={arm9HaltPerFrame:F0} arm7Halt={arm7HaltPerFrame:F0} " +
+                                    $"gpuAvg={gpuAvg:F1} gpuP95={gpuP95:F1} gpuFrames={gpuFrames} " +
+                                    $"fast2d={fast2dPercent:F0}% " +
+                                    $"hw3d={hw3dPercent:F0}% hw3dPackMs={hw3dPackMs:F2} " +
+                                    $"target={NDSRenderer.FrameRenderer.LastRenderTarget} " +
+                                    $"frames={submits} presents={presents} " +
+                                    $"handoffs={Interlocked.Read(ref Video.SyncHandOffs)} size={_width}x{_height} " +
+                                    $"arm9=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
+                    string handoffReport = NTRModern.HostTuning.TakeHandoffReport();
+                    if (handoffReport.Length > 0)
                     {
-                        long submits = Interlocked.Read(ref _frameCount);
-                        long presents = _presentCount;
-                        double dt = (now - _lastPerfMs) / 1000.0;
-                        double gameFps = (submits - _lastPerfSubmits) / dt;
-                        double presentFps = (presents - _lastPerfPresents) / dt;
-                        double frameMs = gameFps > 0.01 ? 1000.0 / gameFps : 0.0;
-                        (double submitMs, double intervalMs, long measured) = TakeSubmitTiming();
-                        double bgCopyMs = TakeBgCopyTiming();
-                        renderer.TakeGpuWaitStats(out double gpuAvg, out double gpuP95, out int gpuFrames);
-                        renderer.TakeFast2DStats(out long fast2dFrames, out long drawFrameFrames);
-                        double fast2dPercent = drawFrameFrames > 0 ? fast2dFrames * 100.0 / drawFrameFrames : 0;
-                        renderer.TakeHw3DStats(out long hw3dFrames, out long hw3dDrawFrames, out double hw3dPackMs);
-                        double hw3dPercent = drawFrameFrames > 0 ? hw3dFrames * 100.0 / drawFrameFrames : 0;
-                        long framesDelta = submits - _lastPerfSubmits;
-                        NTRModern.HostTuning.TakeSchedulerTicks(out long handoffTicks, out long eventTicks);
-                        NTRModern.HostTuning.TakeExecTicks(out long arm9Ticks, out long arm7Ticks);
-                        NTRModern.HostTuning.TakeSyncStats(out long arm9SyncsRaw, out long arm7SyncsRaw, out long arm9HaltRaw, out long arm7HaltRaw);
-                        NTRModern.HostTuning.ReadCycles(out long arm9CyclesTotal, out long arm7CyclesTotal);
-                        long captureTicks = NTRModern.HostTuning.TakeCaptureTicks();
-                        double perFrameDivisor = framesDelta > 0 ? framesDelta : 1;
-                        double simHandoffMs = handoffTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
-                        double simEventsMs = eventTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
-                        double simCaptureMs = captureTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
-                        double simExecMs = Math.Max(0, frameMs - submitMs - simHandoffMs - simEventsMs - simCaptureMs);
-                        double arm9ExecMs = arm9Ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
-                        double arm7ExecMs = arm7Ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / perFrameDivisor;
-                        double simEventsNetMs = Math.Max(0, simEventsMs - simCaptureMs - submitMs);
-                        double simSwitchMs = Math.Max(0, frameMs - (arm9ExecMs + arm7ExecMs + simEventsNetMs + simCaptureMs + submitMs));
-                        long arm9CycleDelta = Math.Max(0, arm9CyclesTotal - _lastArm9Cycles);
-                        long arm7CycleDelta = Math.Max(0, arm7CyclesTotal - _lastArm7Cycles);
-                        _lastArm9Cycles = arm9CyclesTotal;
-                        _lastArm7Cycles = arm7CyclesTotal;
-                        double arm9SyncsPerFrame = arm9SyncsRaw / perFrameDivisor;
-                        double arm7SyncsPerFrame = arm7SyncsRaw / perFrameDivisor;
-                        double arm9CyclesPerFrame = arm9CycleDelta / perFrameDivisor;
-                        double arm7CyclesPerFrame = arm7CycleDelta / perFrameDivisor;
-                        double arm9HaltPerFrame = arm9HaltRaw / perFrameDivisor;
-                        double arm7HaltPerFrame = arm7HaltRaw / perFrameDivisor;
-                        (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) = (now, submits, presents);
-                        _lastFps = (float)gameFps;
-                        AndroidLog.Info($"perf: gameFps={gameFps:F1} presentFps={presentFps:F1} frameMs={frameMs:F1} " +
-                                        $"gpuWaitMs={NDSRenderer.FrameRenderer.LastWaitGpuMs:F1} " +
-                        $"presentCallMs={NDSRenderer.FrameRenderer.LastPresentCallMs:F1} " +
-                                        $"presentMs={NDSRenderer.FrameRenderer.LastPresentMs:F1} " +
-                                        $"sortMs={NDSRenderer.FrameRenderer.SubmitSortTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} polys={NDSRenderer.FrameRenderer.SubmitPolygons} " +
-                                        $"st1={NDSRenderer.FrameRenderer.SubmitLinesTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
-                                        $"st2={NDSRenderer.FrameRenderer.SubmitObjectLinesTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
-                                        $"st3={NDSRenderer.FrameRenderer.SubmitRestTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
-                                        $"stL={NDSRenderer.FrameRenderer.SubmitLockWaitTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
-                                        $"st4={NDSRenderer.FrameRenderer.SubmitTailTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} cp={NDSRenderer.FrameRenderer.SubmitCopiesBytes / 1024}KB lay={NDSRenderer.FrameRenderer.SubmitLayoutsCount} " +
-                                        $"submitMs={submitMs:F1} bgCopyMs={bgCopyMs:F2} intervalMs={intervalMs:F1} " +
-                                        $"simHandoffMs={simHandoffMs:F1} simEventsMs={simEventsMs:F1} simCaptureMs={simCaptureMs:F1} simExecMs={simExecMs:F1} " +
-                                        $"arm9ExecMs={arm9ExecMs:F1} arm7ExecMs={arm7ExecMs:F1} simEventsNetMs={simEventsNetMs:F1} simSwitchMs={simSwitchMs:F1} " +
-                                        $"arm9Syncs={arm9SyncsPerFrame:F1} arm7Syncs={arm7SyncsPerFrame:F1} arm9Cycles={arm9CyclesPerFrame:F0} arm7Cycles={arm7CyclesPerFrame:F0} arm9Halt={arm9HaltPerFrame:F0} arm7Halt={arm7HaltPerFrame:F0} " +
-                                        $"gpuAvg={gpuAvg:F1} gpuP95={gpuP95:F1} gpuFrames={gpuFrames} " +
-                                        $"fast2d={fast2dPercent:F0}% " +
-                                        $"hw3d={hw3dPercent:F0}% hw3dPackMs={hw3dPackMs:F2} " +
-                                        $"target={NDSRenderer.FrameRenderer.LastRenderTarget} " +
-                                        $"frames={submits} presents={presents} " +
-                                        $"handoffs={Interlocked.Read(ref Video.SyncHandOffs)} size={_width}x{_height} " +
-                                        $"arm9=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
-                        string handoffReport = NTRModern.HostTuning.TakeHandoffReport();
-                        if (handoffReport.Length > 0)
-                        {
-                            AndroidLog.Info($"handoff-causes: {handoffReport}");
-                        }
-                        AndroidLog.Info($"hot-pc: {LibRecomp.HotPc.TakeReport()}");
+                        AndroidLog.Info($"handoff-causes: {handoffReport}");
                     }
-                    else if (_lastPerfMs == 0)
-                    {
-                        (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) =
-                            (now, Interlocked.Read(ref _frameCount), _presentCount);
-                    }
+                    AndroidLog.Info($"hot-pc: {LibRecomp.HotPc.TakeReport()}");
+                }
+                else if (_lastPerfMs == 0)
+                {
+                    (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) =
+                        (now, Interlocked.Read(ref _frameCount), _presentCount);
                 }
 
                 // RmlUi updates every presented frame (it drives animations and input repeat).

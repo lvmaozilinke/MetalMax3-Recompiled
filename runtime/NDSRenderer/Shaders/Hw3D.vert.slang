@@ -5,6 +5,7 @@ struct Hw3DVertexInput
     [[vk::location(2)]] float w : TEXCOORD1;
     [[vk::location(3)]] float4 color : COLOR0;
     [[vk::location(4)]] float2 uv : TEXCOORD2;
+    [[vk::location(5)]] uint4 texInfo : TEXCOORD3;
 };
 
 struct Hw3DVertexOutput
@@ -13,6 +14,7 @@ struct Hw3DVertexOutput
     [[vk::location(0)]] float4 color : TEXCOORD0;
     [[vk::location(1)]] float2 uv : TEXCOORD1;
     [[vk::location(2)]] float depth : TEXCOORD2;
+    [[vk::location(3)]] nointerpolation uint4 texInfo : TEXCOORD3;
 };
 
 [shader("vertex")]
@@ -26,5 +28,6 @@ Hw3DVertexOutput main(Hw3DVertexInput input)
     output.color = input.color;
     output.uv = input.uv;
     output.depth = input.depth;
+    output.texInfo = input.texInfo;
     return output;
 }

@@ -237,15 +237,35 @@ internal static class SystemClock
             return;
         }
 
+        var other = Other(self);
         while (true)
         {
             RunDueEvents();
-            if (CyclesOf(self) < Limit(self))
+            long limit = Limit(self);
+            if (CyclesOf(self) < limit)
             {
                 break;
             }
 
-            if (!IsStopped[(int)Other(self)])
+            // 对端处于 Halt 时，若事件已到期则本核直接代推对端时钟并就地跑事件，
+            // 避免每个扫描线/GE/卡带事件都触发 ARM9 <-> ARM7 信号量乒乓切换。
+            var otherWake = WakeConditions[(int)other];
+            if (!IsStopped[(int)other] && otherWake is not null && !otherWake())
+            {
+                long next = EarliestEvent();
+                if (next <= CyclesOf(self))
+                {
+                    ref long otherCycles = ref CyclesOf(other);
+                    if (next > otherCycles)
+                    {
+                        Interlocked.Add(ref s_haltCycles[(int)other], next - otherCycles);
+                        otherCycles = next;
+                    }
+                    continue;
+                }
+            }
+
+            if (!IsStopped[(int)other])
             {
                 HandOff(self, ClassifyHandoff(self));
             }
@@ -413,32 +433,29 @@ internal static class SystemClock
 
     private static void RunDueEvents()
     {
-        long start = System.Diagnostics.Stopwatch.GetTimestamp();
-        try
-        {
         long now = Math.Min(
             IsStopped[(int)Processor.ARM9] ? long.MaxValue : CyclesOf(Processor.ARM9),
             IsStopped[(int)Processor.ARM7] ? long.MaxValue : CyclesOf(Processor.ARM7));
-        while (true)
+        if (EarliestEvent(out int earliestIndex) > now || earliestIndex < 0)
         {
-            Event? earliest = null;
-            foreach (var candidate in Events)
-            {
-                if (candidate.When <= now && (earliest is null || candidate.When < earliest.When))
-                {
-                    earliest = candidate;
-                }
-            }
-
-            if (earliest is null)
-            {
-                return;
-            }
-
-            long dueAt = earliest.When;
-            earliest.When = long.MaxValue;
-            earliest.Callback(dueAt);
+            return;
         }
+
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            while (true)
+            {
+                long dueAt = EarliestEvent(out earliestIndex);
+                if (dueAt > now || earliestIndex < 0)
+                {
+                    return;
+                }
+
+                Event earliest = Events[earliestIndex];
+                earliest.When = long.MaxValue;
+                earliest.Callback(dueAt);
+            }
         }
         finally
         {
