@@ -61,16 +61,18 @@ public static class Video
     private static readonly bool[] IsInHBlank = new bool[2];
     private static readonly SystemClock.Event[] HBlankEvents =
     [
-        SystemClock.CreateEvent(_ => StartHBlank(Processor.ARM9), "Video.HBlank(A)"),
+        SystemClock.CreateEvent(_ => StartHBlank(Processor.ARM9), "Video.HBlank(A)", arm9Only: true),
         SystemClock.CreateEvent(_ => StartHBlank(Processor.ARM7), "Video.HBlank(B)"),
     ];
 
     private static readonly SystemClock.Event LineEvent = SystemClock.CreateEvent(StartLine, "Video.StartLine");
+    private static readonly SystemClock.Event LineEventArm9 = SystemClock.CreateEvent(StartLine, "Video.StartLine(A)", arm9Only: true);
     private static readonly VideoFrame Frame = new();
 
     private static FramePacer? _pacer;
     private static int _line;
     private static long _startedAt;
+    private static long _lineStartCycle;
 
     /// <summary>
     /// Gives you each frame once its last visible line is drawn. Please note that this isn't called on your own
@@ -107,7 +109,7 @@ public static class Video
             flags |= VBlankFlag;
         }
 
-        if (IsInHBlank[(int)processor])
+        if (IsInHBlank[(int)processor] || (SystemClock.CyclesOf(processor) - _lineStartCycle >= CyclesUntilHBlank[(int)processor]))
         {
             flags |= HBlankFlag;
         }
@@ -120,7 +122,31 @@ public static class Video
         return (ushort)flags;
     }
 
-    internal static void WriteDISPSTAT(Processor processor, ushort value) => Settings[(int)processor] = (ushort)(value & Writable);
+    internal static void WriteDISPSTAT(Processor processor, ushort value)
+    {
+        ushort prev = Settings[(int)processor];
+        ushort next = (ushort)(value & Writable);
+        Settings[(int)processor] = next;
+        if ((prev & HBlankIRQEnable) == 0 && (next & HBlankIRQEnable) != 0)
+        {
+            long hblankAt = _lineStartCycle + CyclesUntilHBlank[(int)processor];
+            if (SystemClock.CyclesOf(processor) < hblankAt)
+            {
+                HBlankEvents[(int)processor].ScheduleAt(hblankAt);
+            }
+        }
+
+        if (processor == Processor.ARM7 && (next & VCountIRQEnable) != 0)
+        {
+            int nextLine = (_line + 1) % TotalLines;
+            long arm9LineWhen = LineEventArm9.When;
+            if (nextLine == VCountSetting(Processor.ARM7) && arm9LineWhen != long.MaxValue)
+            {
+                LineEvent.ScheduleAt(arm9LineWhen);
+                LineEventArm9.Cancel();
+            }
+        }
+    }
 
     internal static long NextVBlankAfter(long time)
     {
@@ -136,13 +162,14 @@ public static class Video
         _line = 0;
         Array.Clear(IsInHBlank);
         _startedAt = SystemClock.CyclesOf(Processor.ARM9);
+        _lineStartCycle = _startedAt;
         BeginLine();
         ScheduleLine(_startedAt);
     }
 
     internal static void Reset()
     {
-        (_line, _startedAt) = (0, 0);
+        (_line, _startedAt, _lineStartCycle) = (0, 0, 0);
         Array.Clear(Settings);
         Array.Clear(IsInHBlank);
     }
@@ -155,6 +182,7 @@ public static class Video
     {
         long now = SystemClock.CyclesOf(Processor.ARM9);
         _startedAt = now - ((long)_line * LineCycles);
+        _lineStartCycle = now;
         ScheduleLine(now);
     }
 
@@ -168,9 +196,37 @@ public static class Video
 
     private static void ScheduleLine(long start)
     {
-        HBlankEvents[(int)Processor.ARM9].ScheduleAt(start + CyclesUntilHBlank[(int)Processor.ARM9]);
-        HBlankEvents[(int)Processor.ARM7].ScheduleAt(start + CyclesUntilHBlank[(int)Processor.ARM7]);
-        LineEvent.ScheduleAt(start + LineCycles);
+        if (_line < VisibleLines || (Settings[(int)Processor.ARM9] & HBlankIRQEnable) != 0)
+        {
+            HBlankEvents[(int)Processor.ARM9].ScheduleAt(start + CyclesUntilHBlank[(int)Processor.ARM9]);
+        }
+        else
+        {
+            HBlankEvents[(int)Processor.ARM9].Cancel();
+        }
+
+        if ((Settings[(int)Processor.ARM7] & HBlankIRQEnable) != 0)
+        {
+            HBlankEvents[(int)Processor.ARM7].ScheduleAt(start + CyclesUntilHBlank[(int)Processor.ARM7]);
+        }
+        else
+        {
+            HBlankEvents[(int)Processor.ARM7].Cancel();
+        }
+
+        int nextLine = (_line + 1) % TotalLines;
+        bool needArm7Sync = nextLine == VisibleLines
+            || ((Settings[(int)Processor.ARM7] & VCountIRQEnable) != 0 && nextLine == VCountSetting(Processor.ARM7));
+        if (needArm7Sync)
+        {
+            LineEvent.ScheduleAt(start + LineCycles);
+            LineEventArm9.Cancel();
+        }
+        else
+        {
+            LineEventArm9.ScheduleAt(start + LineCycles);
+            LineEvent.Cancel();
+        }
     }
 
     private static void BeginLine()
@@ -205,6 +261,7 @@ public static class Video
     private static void StartLine(long dueAt)
     {
         _line = (_line + 1) % TotalLines;
+        _lineStartCycle = dueAt;
         Array.Clear(IsInHBlank);
         Keypad.CheckInterrupts();
         for (var processor = Processor.ARM9; processor <= Processor.ARM7; processor++)
@@ -224,6 +281,7 @@ public static class Video
         BeginLine();
         if (_line == VisibleLines)
         {
+            GeometryEngine.FlushTo(dueAt);
             long captureStart = System.Diagnostics.Stopwatch.GetTimestamp();
             Frame.CaptureMemory();
             System.Threading.Interlocked.Add(ref s_captureTicks, System.Diagnostics.Stopwatch.GetTimestamp() - captureStart);

@@ -37,13 +37,84 @@ public static class Memory
     private static readonly long[] ThumbFetchCycles = CreateCycles(mainMemory: 9, fast: 4, video: 5);
 
     /// <summary>Reads memory the same way the game does, so it costs cycles just like the game's own reads.</summary>
-    public static uint Read32(uint address) => Read32(address, isCPU: true);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static uint Read32(uint address)
+    {
+        if (FastTiming)
+        {
+            uint aligned = address & ~3u;
+            uint dtcmOff = aligned - CP15.DTCMBase;
+            if (dtcmOff < CP15.DTCMReadSize)
+            {
+                Scheduler.Cycles += TCMCycles;
+                return Unsafe.ReadUnaligned<uint>(ref CP15.DTCM[dtcmOff & (CP15.DTCMSize - 1)]);
+            }
+
+            if ((aligned >> 24) == 0x02)
+            {
+                Scheduler.Cycles += CacheHitCycles;
+                return Unsafe.ReadUnaligned<uint>(ref MainMemory.Data[aligned & MainMemory.Mask]);
+            }
+        }
+
+        return Read32Slow(address);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static uint Read32Slow(uint address) => Read32(address, isCPU: true);
 
     /// <inheritdoc cref="Read32(uint)"/>
-    public static ushort Read16(uint address) => Read16(address, isCPU: true);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ushort Read16(uint address)
+    {
+        if (FastTiming)
+        {
+            uint aligned = address & ~1u;
+            uint dtcmOff = aligned - CP15.DTCMBase;
+            if (dtcmOff < CP15.DTCMReadSize)
+            {
+                Scheduler.Cycles += TCMCycles;
+                return Unsafe.ReadUnaligned<ushort>(ref CP15.DTCM[dtcmOff & (CP15.DTCMSize - 1)]);
+            }
+
+            if ((aligned >> 24) == 0x02)
+            {
+                Scheduler.Cycles += CacheHitCycles;
+                return Unsafe.ReadUnaligned<ushort>(ref MainMemory.Data[aligned & MainMemory.Mask]);
+            }
+        }
+
+        return Read16Slow(address);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ushort Read16Slow(uint address) => Read16(address, isCPU: true);
 
     /// <inheritdoc cref="Read32(uint)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static byte Read8(uint address)
+    {
+        if (FastTiming)
+        {
+            uint dtcmOff = address - CP15.DTCMBase;
+            if (dtcmOff < CP15.DTCMReadSize)
+            {
+                Scheduler.Cycles += TCMCycles;
+                return CP15.DTCM[dtcmOff & (CP15.DTCMSize - 1)];
+            }
+
+            if ((address >> 24) == 0x02)
+            {
+                Scheduler.Cycles += CacheHitCycles;
+                return MainMemory.Data[address & MainMemory.Mask];
+            }
+        }
+
+        return Read8Slow(address);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static byte Read8Slow(uint address)
     {
         ref byte memory = ref Locate(address, isWrite: false, isCPU: true, size: 1, out long cycles);
         Scheduler.Cycles += ReadCycles(address, isCPU: true, cycles);
@@ -56,13 +127,90 @@ public static class Memory
     }
 
     /// <summary>Writes memory the same way the game does, so it costs cycles just like the game's own writes.</summary>
-    public static void Write32(uint address, uint value) => Write32(address, value, isCPU: true);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Write32(uint address, uint value)
+    {
+        if (FastTiming)
+        {
+            uint aligned = address & ~3u;
+            uint dtcmOff = aligned - CP15.DTCMBase;
+            if (dtcmOff < CP15.DTCMWriteSize)
+            {
+                Scheduler.Cycles += TCMCycles;
+                Unsafe.WriteUnaligned(ref CP15.DTCM[dtcmOff & (CP15.DTCMSize - 1)], value);
+                return;
+            }
+
+            if ((aligned >> 24) == 0x02)
+            {
+                Scheduler.Cycles += CacheHitCycles;
+                Unsafe.WriteUnaligned(ref MainMemory.Data[aligned & MainMemory.Mask], value);
+                return;
+            }
+        }
+
+        Write32Slow(address, value);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Write32Slow(uint address, uint value) => Write32(address, value, isCPU: true);
 
     /// <inheritdoc cref="Write32(uint, uint)"/>
-    public static void Write16(uint address, ushort value) => Write16(address, value, isCPU: true);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Write16(uint address, ushort value)
+    {
+        if (FastTiming)
+        {
+            uint aligned = address & ~1u;
+            uint dtcmOff = aligned - CP15.DTCMBase;
+            if (dtcmOff < CP15.DTCMWriteSize)
+            {
+                Scheduler.Cycles += TCMCycles;
+                Unsafe.WriteUnaligned(ref CP15.DTCM[dtcmOff & (CP15.DTCMSize - 1)], value);
+                return;
+            }
+
+            if ((aligned >> 24) == 0x02)
+            {
+                Scheduler.Cycles += CacheHitCycles;
+                Unsafe.WriteUnaligned(ref MainMemory.Data[aligned & MainMemory.Mask], value);
+                return;
+            }
+        }
+
+        Write16Slow(address, value);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Write16Slow(uint address, ushort value) => Write16(address, value, isCPU: true);
 
     /// <inheritdoc cref="Write32(uint, uint)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Write8(uint address, byte value)
+    {
+        if (FastTiming)
+        {
+            uint dtcmOff = address - CP15.DTCMBase;
+            if (dtcmOff < CP15.DTCMWriteSize)
+            {
+                Scheduler.Cycles += TCMCycles;
+                CP15.DTCM[dtcmOff & (CP15.DTCMSize - 1)] = value;
+                return;
+            }
+
+            if ((address >> 24) == 0x02)
+            {
+                Scheduler.Cycles += CacheHitCycles;
+                MainMemory.Data[address & MainMemory.Mask] = value;
+                return;
+            }
+        }
+
+        Write8Slow(address, value);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Write8Slow(uint address, byte value)
     {
         ref byte memory = ref Locate(address, isWrite: true, isCPU: true, size: 1, out long cycles);
         Scheduler.Cycles += WriteCycles(address, isCPU: true, cycles);
@@ -107,6 +255,41 @@ public static class Memory
         where T : unmanaged
     {
         return ref MemoryMarshal.AsRef<T>(RAM(address, Unsafe.SizeOf<T>(), isWrite: true));
+    }
+
+    /// <summary>
+    /// 若给定地址区间完全落在 Main RAM 且不与 DTCM 阴影重叠、不跨越 4MB 镜像边界，则返回只读 32-bit Span。
+    /// </summary>
+    internal static bool TryGetMainRamReadOnlySpan(uint address, int wordCount, out ReadOnlySpan<uint> words)
+    {
+        if (wordCount <= 0 || (address & 3u) != 0 || (address >> 24) != 0x02)
+        {
+            words = default;
+            return false;
+        }
+
+        int offset = (int)(address & MainMemory.Mask);
+        int byteLen = wordCount * 4;
+        if ((uint)offset + (uint)byteLen > (uint)MainMemory.Data.Length)
+        {
+            words = default;
+            return false;
+        }
+
+        if (CP15.DTCMReadSize > 0)
+        {
+            ulong endAddr = (ulong)address + (ulong)byteLen;
+            ulong dtcmStart = CP15.DTCMBase;
+            ulong dtcmEnd = dtcmStart + CP15.DTCMReadSize;
+            if (address < dtcmEnd && endAddr > dtcmStart)
+            {
+                words = default;
+                return false;
+            }
+        }
+
+        words = MemoryMarshal.Cast<byte, uint>(MainMemory.Data.AsSpan(offset, byteLen));
+        return true;
     }
 
     internal static uint Peek32(uint address)
@@ -257,7 +440,7 @@ public static class Memory
 
     private static long ReadCycles(uint address, bool isCPU, long busCycles)
     {
-        if (!isCPU || IsInITCM(address, isWrite: false) || IsInDTCM(address, isWrite: false) || !CP15.IsDataCachable(address))
+        if (FastTiming || !isCPU || IsInITCM(address, isWrite: false) || IsInDTCM(address, isWrite: false) || !CP15.IsDataCachable(address))
         {
             return busCycles;
         }
@@ -267,7 +450,7 @@ public static class Memory
 
     private static long WriteCycles(uint address, bool isCPU, long busCycles)
     {
-        if (!isCPU || IsInITCM(address, isWrite: true) || IsInDTCM(address, isWrite: true) || !CP15.IsWriteBack(address))
+        if (FastTiming || !isCPU || IsInITCM(address, isWrite: true) || IsInDTCM(address, isWrite: true) || !CP15.IsWriteBack(address))
         {
             return busCycles;
         }

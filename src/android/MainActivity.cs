@@ -39,6 +39,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private DiagReceiver? _diagReceiver;
     private LinearLayout? _startOverlay;
     private FrameLayout? _progress;
+    private TextView? _progressText;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -95,15 +96,15 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         // update until it is ready.
         _progress = new FrameLayout(this);
         _progress.SetBackgroundColor(Color.Argb(255, 12, 16, 12));
-        var progressText = new TextView(this)
+        _progressText = new TextView(this)
         {
-            Text = "正在初始化渲染器…\n\n首次启动需要编译着色器（约 10–20 秒）\n之后启动会复用缓存，快很多",
+            Text = AndroidHost.StartupStatusText,
             TextSize = 16f,
         };
-        progressText.SetTextColor(Color.Argb(230, 220, 230, 210));
-        progressText.Gravity = GravityFlags.Center;
-        progressText.SetPadding(Dp(32), Dp(32), Dp(32), Dp(32));
-        _progress.AddView(progressText, new FrameLayout.LayoutParams(
+        _progressText.SetTextColor(Color.Argb(230, 220, 230, 210));
+        _progressText.Gravity = GravityFlags.Center;
+        _progressText.SetPadding(Dp(32), Dp(32), Dp(32), Dp(32));
+        _progress.AddView(_progressText, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
         root.AddView(_progress, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
@@ -171,7 +172,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
                 if (_progress is not null)
                 {
-                    _progress.Visibility = AndroidHost.RendererReady ? ViewStates.Gone : ViewStates.Visible;
+                    bool ready = AndroidHost.RendererReady;
+                    _progress.Visibility = ready ? ViewStates.Gone : ViewStates.Visible;
+                    if (!ready && _progressText is not null)
+                    {
+                        _progressText.Text = AndroidHost.StartupStatusText;
+                    }
                 }
             });
         }, null, 400, 250);
@@ -814,6 +820,20 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 long lead = intent.GetIntExtra("synclead", (int)NTRModern.Video.SyncLeadLines);
                 NTRModern.Video.SyncLeadLines = Math.Clamp(lead, 1, 4096);
                 AndroidLog.Info($"diag: sync lead -> {NTRModern.Video.SyncLeadLines} line(s)");
+            }
+
+            if (intent?.HasExtra("unlockge") == true)
+            {
+                bool unlock = intent.GetBooleanExtra("unlockge", true);
+                NTRModern.GeometryDebug.UnlockGeometryCycles = unlock;
+                AndroidLog.Info($"diag: unlockge -> {unlock}");
+            }
+
+            if (intent?.HasExtra("fasttiming") == true)
+            {
+                bool ft = intent.GetBooleanExtra("fasttiming", true);
+                NTRModern.ARM9.Memory.FastTiming = ft;
+                AndroidLog.Info($"diag: fasttiming -> {ft}");
             }
 
             if (intent?.GetBooleanExtra("wanwm", false) == true)

@@ -81,8 +81,10 @@ internal static class SystemClock
     // EarliestEvent 缓存：事件 When 每次改动都会递增版本；无变化时 O(1) 返回。
     private static long s_earliestVersion;
     private static long s_cachedEarliestVersion = -1;
-    private static long s_cachedEarliest = long.MaxValue;
-    private static int s_cachedEarliestIndex = -1;
+    private static long s_cachedShared = long.MaxValue;
+    private static int s_cachedSharedIndex = -1;
+    private static long s_cachedArm9Only = long.MaxValue;
+    private static int s_cachedArm9OnlyIndex = -1;
 
     // ---- 交接原因分类计数（低开销，每帧约千百次自增；由 HostTuning 每秒取走打印） ----
     private const int HandoffMaxLead = 0;
@@ -130,12 +132,13 @@ internal static class SystemClock
         return ref ARM7.Scheduler.NextEvent;
     }
 
-    public static Event CreateEvent(Action<long> callback, string? name = null)
+    public static Event CreateEvent(Action<long> callback, string? name = null, bool arm9Only = false)
     {
         var scheduledEvent = new Event(
             callback,
             name ?? $"{callback.Method.DeclaringType?.Name}.{callback.Method.Name}",
-            Events.Count);
+            Events.Count,
+            arm9Only);
         Events.Add(scheduledEvent);
         return scheduledEvent;
     }
@@ -258,6 +261,11 @@ internal static class SystemClock
         var other = Other(self);
         while (true)
         {
+            if (self == Processor.ARM9)
+            {
+                RunDueArm9OnlyEvents();
+            }
+
             RunDueEvents();
             long limit = Limit(self);
             if (CyclesOf(self) < limit)
@@ -270,7 +278,7 @@ internal static class SystemClock
             var otherWake = WakeConditions[(int)other];
             if (!IsStopped[(int)other] && otherWake is not null && !otherWake())
             {
-                long next = EarliestEvent();
+                long next = self == Processor.ARM9 ? EarliestSharedEvent() : EarliestEvent();
                 if (next <= CyclesOf(self))
                 {
                     ref long otherCycles = ref CyclesOf(other);
@@ -279,6 +287,12 @@ internal static class SystemClock
                         Interlocked.Add(ref s_haltCycles[(int)other], next - otherCycles);
                         otherCycles = next;
                     }
+
+                    if (self == Processor.ARM7 && EarliestArm9OnlyEvent() <= CyclesOf(other))
+                    {
+                        HandOff(self, ClassifyHandoff(self));
+                    }
+
                     continue;
                 }
             }
@@ -339,7 +353,7 @@ internal static class SystemClock
         {
             while (!isInterrupted())
             {
-                long next = EarliestEvent();
+                long next = self == Processor.ARM9 ? EarliestEvent() : EarliestSharedEvent();
                 var otherWakeCondition = WakeConditions[(int)other];
                 bool otherWaits = IsStopped[(int)other] || (otherWakeCondition is not null && !otherWakeCondition());
                 if (otherWaits && next == long.MaxValue)
@@ -357,6 +371,11 @@ internal static class SystemClock
                 if (otherWakeCondition is not null)
                 {
                     CyclesOf(other) = Math.Max(CyclesOf(other), mine);
+                }
+
+                if (self == Processor.ARM9)
+                {
+                    RunDueArm9OnlyEvents();
                 }
 
                 RunDueEvents();
@@ -404,29 +423,41 @@ internal static class SystemClock
     /// </summary>
     internal static void RefreshNextEvent()
     {
-        long earliest = long.MaxValue;
+        long earliestAll = long.MaxValue;
+        long earliestShared = long.MaxValue;
         foreach (var scheduledEvent in Events)
         {
-            earliest = Math.Min(earliest, scheduledEvent.When);
+            long when = scheduledEvent.When;
+            earliestAll = Math.Min(earliestAll, when);
+            if (!scheduledEvent.Arm9Only)
+            {
+                earliestShared = Math.Min(earliestShared, when);
+            }
         }
 
-        ARM9.Scheduler.NextEvent = earliest;
-        ARM7.Scheduler.NextEvent = earliest;
+        ARM9.Scheduler.NextEvent = earliestAll;
+        ARM7.Scheduler.NextEvent = earliestShared;
     }
 
     /// <summary>即时存档:按创建顺序恢复事件触发时间,并重算两个 CPU 的 NextEvent。</summary>
     internal static void RestoreEventTimes(ReadOnlySpan<long> times)
     {
         int count = Math.Min(times.Length, Events.Count);
-        long earliest = long.MaxValue;
+        long earliestAll = long.MaxValue;
+        long earliestShared = long.MaxValue;
         for (int i = 0; i < Events.Count; i++)
         {
-            Events[i].When = i < count ? times[i] : long.MaxValue;
-            earliest = Math.Min(earliest, Events[i].When);
+            long when = i < count ? times[i] : long.MaxValue;
+            Events[i].When = when;
+            earliestAll = Math.Min(earliestAll, when);
+            if (!Events[i].Arm9Only)
+            {
+                earliestShared = Math.Min(earliestShared, when);
+            }
         }
 
-        ARM9.Scheduler.NextEvent = earliest;
-        ARM7.Scheduler.NextEvent = earliest;
+        ARM9.Scheduler.NextEvent = earliestAll;
+        ARM7.Scheduler.NextEvent = earliestShared;
     }
 
     private static void Run(Processor processor, Action code, HostThread thread)
@@ -503,18 +534,19 @@ internal static class SystemClock
         var other = Other(self);
         var otherWakeCondition = WakeConditions[(int)other];
         bool otherHalted = otherWakeCondition is not null && !otherWakeCondition();
+        long earliest = self == Processor.ARM9
+            ? Math.Min(EarliestSharedEvent(), EarliestArm9OnlyEvent())
+            : EarliestSharedEvent();
         // 对端 Halt 时不需要为 MaxLead 交还控制权；只有事件窗口或对端仍活跃时才用 MaxLead 截断。
         return IsStopped[(int)other] || otherHalted
-            ? EarliestEvent()
-            : Math.Min(EarliestEvent(), CyclesOf(other) + MaxLead);
+            ? earliest
+            : Math.Min(earliest, CyclesOf(other) + MaxLead);
     }
 
-    private static void RunDueEvents()
+    private static void RunDueArm9OnlyEvents()
     {
-        long now = Math.Min(
-            IsStopped[(int)Processor.ARM9] ? long.MaxValue : CyclesOf(Processor.ARM9),
-            IsStopped[(int)Processor.ARM7] ? long.MaxValue : CyclesOf(Processor.ARM7));
-        if (EarliestEvent(out int earliestIndex) > now || earliestIndex < 0)
+        long now = ARM9.Scheduler.Cycles;
+        if (EarliestArm9OnlyEvent(out int earliestIndex) > now || earliestIndex < 0)
         {
             return;
         }
@@ -524,7 +556,39 @@ internal static class SystemClock
         {
             while (true)
             {
-                long dueAt = EarliestEvent(out earliestIndex);
+                long dueAt = EarliestArm9OnlyEvent(out earliestIndex);
+                if (dueAt > now || earliestIndex < 0)
+                {
+                    return;
+                }
+
+                Event earliest = Events[earliestIndex];
+                earliest.When = long.MaxValue;
+                earliest.Callback(dueAt);
+            }
+        }
+        finally
+        {
+            Interlocked.Add(ref s_eventTicks, System.Diagnostics.Stopwatch.GetTimestamp() - start);
+        }
+    }
+
+    private static void RunDueEvents()
+    {
+        long now = Math.Min(
+            IsStopped[(int)Processor.ARM9] ? long.MaxValue : CyclesOf(Processor.ARM9),
+            IsStopped[(int)Processor.ARM7] ? long.MaxValue : CyclesOf(Processor.ARM7));
+        if (EarliestSharedEvent(out int earliestIndex) > now || earliestIndex < 0)
+        {
+            return;
+        }
+
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            while (true)
+            {
+                long dueAt = EarliestSharedEvent(out earliestIndex);
                 if (dueAt > now || earliestIndex < 0)
                 {
                     return;
@@ -567,41 +631,70 @@ internal static class SystemClock
         arm7Cycles = CyclesOf(Processor.ARM7);
     }
 
-    private static long EarliestEvent() => EarliestEvent(out _);
-
-    private static long EarliestEvent(out int index)
+    private static void EnsureEarliestCache()
     {
         long version = Volatile.Read(ref s_earliestVersion);
         if (version == s_cachedEarliestVersion)
         {
-            index = s_cachedEarliestIndex;
-            return s_cachedEarliest;
+            return;
         }
 
-        long earliest = long.MaxValue;
-        index = -1;
+        long shared = long.MaxValue;
+        int sharedIdx = -1;
+        long arm9Only = long.MaxValue;
+        int arm9OnlyIdx = -1;
         foreach (var scheduledEvent in Events)
         {
-            if (scheduledEvent.When < earliest)
+            long when = scheduledEvent.When;
+            if (scheduledEvent.Arm9Only)
             {
-                earliest = scheduledEvent.When;
-                index = scheduledEvent.Index;
+                if (when < arm9Only)
+                {
+                    arm9Only = when;
+                    arm9OnlyIdx = scheduledEvent.Index;
+                }
+            }
+            else if (when < shared)
+            {
+                shared = when;
+                sharedIdx = scheduledEvent.Index;
             }
         }
 
-        s_cachedEarliest = earliest;
-        s_cachedEarliestIndex = index;
+        s_cachedShared = shared;
+        s_cachedSharedIndex = sharedIdx;
+        s_cachedArm9Only = arm9Only;
+        s_cachedArm9OnlyIndex = arm9OnlyIdx;
         Volatile.Write(ref s_cachedEarliestVersion, version);
-        return earliest;
     }
 
+    private static long EarliestSharedEvent() => EarliestSharedEvent(out _);
+
+    private static long EarliestSharedEvent(out int index)
+    {
+        EnsureEarliestCache();
+        index = s_cachedSharedIndex;
+        return s_cachedShared;
+    }
+
+    private static long EarliestArm9OnlyEvent() => EarliestArm9OnlyEvent(out _);
+
+    private static long EarliestArm9OnlyEvent(out int index)
+    {
+        EnsureEarliestCache();
+        index = s_cachedArm9OnlyIndex;
+        return s_cachedArm9Only;
+    }
+
+    private static long EarliestEvent() => Math.Min(EarliestSharedEvent(), EarliestArm9OnlyEvent());
+
     /// <summary>
-    /// 判断本次 HandOff 的触发原因：如果 Limit(self) 被某个尚未到期的事件决定，就算该事件；
+    /// 判断本次 HandOff 的触发原因：如果 Limit(self) 被某个尚未到期的共享事件决定，就算该事件；
     /// 否则是领先上限（MaxLead）。Halt/CatchUp/线程切换在各自调用点直接计数。
     /// </summary>
     private static int ClassifyHandoff(Processor self)
     {
-        long earliest = EarliestEvent(out int index);
+        long earliest = EarliestSharedEvent(out int index);
         long otherLead = IsStopped[(int)Other(self)] ? long.MaxValue : CyclesOf(Other(self)) + MaxLead;
         return index >= 0 && earliest <= otherLead && HandoffEventBase + index < HandoffSlots
             ? HandoffEventBase + index
@@ -663,13 +756,15 @@ internal static class SystemClock
         return text.ToString();
     }
 
-    public sealed class Event(Action<long> callback, string name, int index)
+    public sealed class Event(Action<long> callback, string name, int index, bool arm9Only = false)
     {
         internal readonly Action<long> Callback = callback;
 
         public string Name { get; } = name;
 
         internal int Index { get; } = index;
+
+        internal bool Arm9Only { get; } = arm9Only;
 
         private long _when = long.MaxValue;
 
@@ -689,7 +784,10 @@ internal static class SystemClock
             if (_untimedDepth == 0)
             {
                 ARM9.Scheduler.NextEvent = Math.Min(ARM9.Scheduler.NextEvent, when);
-                ARM7.Scheduler.NextEvent = Math.Min(ARM7.Scheduler.NextEvent, when);
+                if (!Arm9Only)
+                {
+                    ARM7.Scheduler.NextEvent = Math.Min(ARM7.Scheduler.NextEvent, when);
+                }
             }
         }
 

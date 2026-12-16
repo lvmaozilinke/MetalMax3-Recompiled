@@ -34,6 +34,8 @@ internal static unsafe class AndroidHost
         NDSRenderer.FrameRenderer.UseCpuComposition = true;
         // 硬件 3D 默认开启（阶段 2 已在小米平板 5 通过 97.34% IoU 与 60 秒稳定性验收）；可通过 `--ez hw3d false` 回退 Compute 3D。
         NDSRenderer.FrameRenderer.Hw3DEnabled = true;
+        // 解锁几何引擎 FIFO 周期阻塞与 GXSTAT 忙等，避免每帧在 0x0201E51C 处空转自旋。
+        NTRModern.GeometryDebug.UnlockGeometryCycles = true;
         // 每个模拟线程(Game/ARM9/ARM7/客体内线程)启动时自动把全部模拟线程钉到大核 4~7，
         // 不再依赖 DiagReceiver 广播触发。
         NTRModern.HostTuning.OnEmulationThreadStarted = () => ApplyCpuAffinity();
@@ -57,6 +59,9 @@ internal static unsafe class AndroidHost
 
     /// <summary>True once the Vulkan renderer and the native UI are up; the progress view hides then.</summary>
     public static bool RendererReady => _surfaceReady && _renderer is not null;
+
+    /// <summary>启动遮罩上展示的实时初始化/热编译进度提示。</summary>
+    public static volatile string StartupStatusText = "正在初始化渲染器…\n\n首次启动需要编译着色器与预热引擎\n之后启动会复用缓存，快很多";
 
     private static Thread? _presentThread;
     private static Context? _context;
@@ -156,8 +161,9 @@ internal static unsafe class AndroidHost
         // Thread handoffs are a futex round trip on Android; the desktop default of one scanline of lead costs tens
         // of thousands of handoffs per emulated second. Four scanlines cuts that several-fold while keeping the two
         // CPUs within ~1/65 of a frame of each other.
-        Video.SyncLeadLines = 4;
-        AndroidLog.Info($"sync lead: {Video.SyncLeadLines} line(s)");
+        Video.SyncLeadLines = 8;
+        NTRModern.HostTuning.HandoffSpin = 1500;
+        AndroidLog.Info($"sync lead: {Video.SyncLeadLines} line(s), handoff spin: {NTRModern.HostTuning.HandoffSpin}");
 
         FrameRenderer.LogSink = AndroidLog.Info;
         // Reuse the driver's compiled pipelines across runs: shader compilation dominates the Android startup wait.
@@ -595,6 +601,10 @@ internal static unsafe class AndroidHost
             }
 
             _renderer = renderer;
+
+            StartupStatusText = "正在预热核心引擎（热编译）…";
+            WarmupHotMethods();
+
             _surfaceReady = true;
 
             AndroidUi.SetViewport(_width, _height, UiDensity());
@@ -611,6 +621,71 @@ internal static unsafe class AndroidHost
         {
             _initializing = false;
         }
+    }
+
+    private static void WarmupHotMethods()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        int count = 0;
+        var assemblies = new[]
+        {
+            typeof(NTRModern.Video).Assembly,
+            typeof(NDSRenderer.FrameRenderer).Assembly,
+            typeof(LibRecomp.RecompContext).Assembly,
+        };
+
+        const System.Reflection.BindingFlags Flags =
+            System.Reflection.BindingFlags.Public |
+            System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Static |
+            System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.DeclaredOnly;
+
+        foreach (var asm in assemblies)
+        {
+            foreach (var type in asm.GetTypes())
+            {
+                if (type.IsGenericTypeDefinition || type.IsInterface)
+                {
+                    continue;
+                }
+
+                foreach (var method in type.GetMethods(Flags))
+                {
+                    if (method.IsAbstract || method.IsGenericMethodDefinition || method.ContainsGenericParameters)
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(method.MethodHandle);
+                        count++;
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+        }
+
+        foreach (var method in typeof(NativeFastPatches).GetMethods(Flags))
+        {
+            if (!method.IsAbstract && !method.IsGenericMethodDefinition && !method.ContainsGenericParameters)
+            {
+                try
+                {
+                    System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(method.MethodHandle);
+                    count++;
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        sw.Stop();
+        AndroidLog.Info($"warmup: prepared {count} methods in {sw.ElapsedMilliseconds} ms");
     }
 
     public static void OnSurfaceSizeChanged(int width, int height)
@@ -1102,6 +1177,7 @@ internal static unsafe class AndroidHost
 
     private static void PresentLoop()
     {
+        ApplyCpuAffinity();
         long lastIdlePresentMs = 0;
         while (_running && _surfaceReady)
         {

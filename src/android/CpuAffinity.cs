@@ -82,13 +82,21 @@ internal static class CpuAffinity
     }
 
     /// <summary>要找的线程名（与 <c>/proc/self/task/&lt;tid&gt;/comm</c> 里的一致）。</summary>
-    private static readonly string[] EmulationThreadNames = ["Game", "ARM9", "ARM7"];
+    private static readonly string[] EmulationThreadNames = ["Game", "ARM9", "ARM7", "mm3-present"];
 
     /// <summary>是否已经成功绑定过一次（避免反复扫描 /proc）。</summary>
     public static bool Applied { get; private set; }
 
     /// <summary>大核列表（cpu 编号），供日志/诊断用。</summary>
     public static int[] BigCores { get; private set; } = [];
+
+    /// <summary>最高频 Prime 核心（如 SD860 cpu7 2.96GHz），专供 ARM9 独占以防跨核与掉频。</summary>
+    public static int[] PrimeCores { get; private set; } = [];
+
+    /// <summary>其余性能大核（如 SD860 cpu4..6 2.42GHz），供 ARM7 / Game / mm3-present 使用。</summary>
+    public static int[] PerfBigCores { get; private set; } = [];
+
+    private static volatile bool s_primeBlocked;
 
     /// <summary>把模拟线程钉到大核并提优先级；返回说明文字。</summary>
     public static string Apply(bool raisePriority = true)
@@ -108,31 +116,80 @@ internal static class CpuAffinity
                 return "cpu-affinity: no big cores detected, skipped";
             }
 
-            ulong target = 0;
-            foreach (int cpu in big)
+            ulong online = OnlineCpuMask();
+            ulong allowed = GetCurrentAffinityMask();
+
+            bool TrySet(int[] cores, out ulong mask, out ulong target)
             {
-                if (cpu is >= 0 and < 64)
+                target = 0;
+                foreach (int cpu in cores)
                 {
-                    target |= 1UL << cpu;
+                    if (cpu is >= 0 and < 64)
+                    {
+                        target |= 1UL << cpu;
+                    }
+                }
+
+                mask = target & online;
+                return mask != 0 && sched_setaffinity(0, (IntPtr)sizeof(ulong), ref mask) == 0;
+            }
+
+            int[]? chosen = null;
+            ulong finalMask = 0;
+            ulong targetMask = 0;
+
+            if (selfName == "ARM9")
+            {
+                if (!s_primeBlocked && PrimeCores.Length > 0)
+                {
+                    if (TrySet(PrimeCores, out finalMask, out targetMask))
+                    {
+                        chosen = PrimeCores;
+                    }
+                    else
+                    {
+                        s_primeBlocked = true;
+                    }
+                }
+
+                if (chosen is null && PerfBigCores.Length > 0)
+                {
+                    int[] topPerf = [PerfBigCores[^1]];
+                    if (TrySet(topPerf, out finalMask, out targetMask))
+                    {
+                        chosen = topPerf;
+                    }
+                    else if (TrySet(PerfBigCores, out finalMask, out targetMask))
+                    {
+                        chosen = PerfBigCores;
+                    }
+                }
+            }
+            else
+            {
+                if (s_primeBlocked && PerfBigCores.Length > 1)
+                {
+                    int[] isolated = PerfBigCores[..^1];
+                    if (TrySet(isolated, out finalMask, out targetMask))
+                    {
+                        chosen = isolated;
+                    }
+                }
+
+                if (chosen is null && PerfBigCores.Length > 0 && TrySet(PerfBigCores, out finalMask, out targetMask))
+                {
+                    chosen = PerfBigCores;
                 }
             }
 
-            if (target == 0)
+            if (chosen is null && TrySet(big, out finalMask, out targetMask))
             {
-                return "cpu-affinity: empty mask, skipped";
+                chosen = big;
             }
 
-            ulong online = OnlineCpuMask();
-            ulong allowed = GetCurrentAffinityMask();
-            ulong mask = target & online;
-            // 注意：allowed 是线程当前继承到的 affinity（可能来自父线程的临时掩码），
-            // 不是 cgroup cpuset 上限；若拿它与目标求交，新建线程会被缩到单核（实测 0x2F→0x20）。
-            // 只用在线核集合做交集；若内核/cpuset 真不允许，sched_setaffinity 会显式返回 errno。
-
-            string diag = $"tid={tid} target=0x{target:X} online=0x{online:X} allowed=0x{allowed:X} final=0x{mask:X}";
-            if (sched_setaffinity(0, (IntPtr)sizeof(ulong), ref mask) != 0)
+            if (chosen is null)
             {
-                return $"cpu-affinity: [{string.Join(",", big)}] {selfName}#{tid} FAILED {diag} errno={Marshal.GetLastPInvokeError()}";
+                return $"cpu-affinity: [{string.Join(",", big)}] {selfName}#{tid} FAILED target=0x{targetMask:X} online=0x{online:X} allowed=0x{allowed:X} errno={Marshal.GetLastPInvokeError()}";
             }
 
             if (raisePriority)
@@ -144,7 +201,7 @@ internal static class CpuAffinity
             // 只给调用线程自身（tid=0）设置，避免重复重设其他线程 / 覆盖 mm3-cpu2d。
             BigCores = big;
             Applied = true;
-            return $"cpu-affinity: [{string.Join(",", big)}] <- {selfName}#{tid} {diag}";
+            return $"cpu-affinity: [{string.Join(",", chosen)}] <- {selfName}#{tid} tid={tid} target=0x{targetMask:X} online=0x{online:X} allowed=0x{allowed:X} final=0x{finalMask:X}";
         }
         catch (Exception e)
         {
@@ -249,6 +306,36 @@ internal static class CpuAffinity
         // 取"至少达到最强核 80% 容量"的核：SD860 上正好是 4 个 A76（2.96G 与 3×2.42G），排除 4 个 A55。
         int[] big = capacities.Where(c => c.Capacity * 100 >= best * 80).Select(c => c.Cpu).ToArray();
         BigCores = big;
+
+        long maxFreq = 0;
+        var bigFreqs = new List<(int Cpu, long Freq)>(big.Length);
+        foreach (int cpu in big)
+        {
+            long freq = 0;
+            string freqPath = $"/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq";
+            if (File.Exists(freqPath))
+            {
+                long.TryParse(File.ReadAllText(freqPath).Trim(), out freq);
+            }
+
+            bigFreqs.Add((cpu, freq));
+            if (freq > maxFreq)
+            {
+                maxFreq = freq;
+            }
+        }
+
+        if (maxFreq > 0)
+        {
+            int[] prime = bigFreqs.Where(c => c.Freq == maxFreq).Select(c => c.Cpu).ToArray();
+            int[] perf = bigFreqs.Where(c => c.Freq < maxFreq).Select(c => c.Cpu).ToArray();
+            if (prime.Length > 0 && perf.Length > 0)
+            {
+                PrimeCores = prime;
+                PerfBigCores = perf;
+            }
+        }
+
         return big;
     }
 

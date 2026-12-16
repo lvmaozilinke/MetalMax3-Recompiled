@@ -148,6 +148,22 @@ internal static class NativeFastPatches
 
         while ((int)src < (int)end)
         {
+            if (isGxfifo && ARM9Memory.FastTiming && (src & 3u) == 0u)
+            {
+                uint remBytes = end - src;
+                int remWords = (int)(remBytes >> 2);
+                long availCycles = ARM9Scheduler.NextEvent - ARM9Scheduler.Cycles - 4;
+                int budgetWords = availCycles > 0 ? (int)Math.Min(remWords, availCycles / 8) : 0;
+                if (budgetWords >= 2 && ARM9Memory.TryGetMainRamReadOnlySpan(src, budgetWords, out var span))
+                {
+                    NTRModern.GeometryEngine.WriteGXFIFOBatch(span);
+                    lastVal = span[^1];
+                    src += (uint)(budgetWords * 4);
+                    ARM9Scheduler.Cycles += budgetWords * 8L;
+                    continue;
+                }
+            }
+
             ARM9Scheduler.Cycles += 4;
             if (ARM9Scheduler.Cycles >= ARM9Scheduler.NextEvent)
             {

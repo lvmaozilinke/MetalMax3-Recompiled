@@ -78,6 +78,22 @@ internal sealed class DMA
 
     public void OnCardWordReady() => Run(Timing.Card);
 
+    internal bool HasGeometryFIFODMA
+    {
+        get
+        {
+            foreach (var channel in _channels)
+            {
+                if (channel.IsWaitingFor(Timing.GeometryFIFO))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     public void OnGeometryFIFOLessThanHalfFull() => Run(Timing.GeometryFIFO);
 
     private void Run(Timing timing)
