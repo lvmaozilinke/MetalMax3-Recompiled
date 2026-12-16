@@ -380,81 +380,8 @@ MM3_NOINL LayerPixel CoverPixel(uint engine, uint layers, float2 position)
     return TwoDPixel(PaletteColor(line, engine, 0), LayerBackdrop);
 }
 
-MM3_NOINL uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D, uint objPacked)
+MM3_NOINL uint3 CompositeLayers(uint line, uint engine, LayerPixel top, LayerPixel under, uint window, ObjectPixel object)
 {
-    uint covered = frame[CoveredLayersStart + engine];
-    uint dispcnt = Register32(line, engine, DISPCNT) & ~((hiddenLayers | covered) << 8);
-
-    ObjectPixel object = UnpackObject(objPacked);
-
-    uint window = WindowControl(line, engine, x, object.isInObjectWindow);
-    if ((window & (1u << LayerOBJ)) == 0)
-    {
-        object.color = Transparent;
-    }
-
-    // Bug 2 根因(已修复):16:9 左右 Margin 区以前有两条"边距快捷路径",都让两侧和中心 4:3 走了不同的合成:
-    //   A. 只要该列没有供应 2D tile 就直接返回 UnsuppliedColor()(3D 颜色 * 自身 alpha >> 5)——
-    //      丢掉 2D BG 层、丢掉 BLDCNT 的 Blend/Brighten/Darken 与 WIN bit5,并把 3D 像素强行乘 alpha,
-    //      半透明处整片变暗,看起来就是"给两侧盖了一层黑色半透明滤镜";
-    //   B. 有 Cover 层时提前 return Under3D(...),同样绕过 WIN/BLDCNT。
-    // 现在两条快捷路径都已删除:边距像素(含 Cover 层)与中心走完全同一条合成路径,亮度/色彩由构造保证一致。
-    LayerPixel top = covered != 0 ? CoverPixel(engine, covered, position) : TwoDPixel(PaletteColor(line, engine, 0), LayerBackdrop);
-    LayerPixel under = top;
-    uint found = 0;
-
-    for (uint priority = 0; priority < 4 && found < 2; priority++)
-    {
-        if (object.color != Transparent && object.priority == priority)
-        {
-            if (found == 0) top = TwoDPixel(object.color, LayerOBJ);
-            else under = TwoDPixel(object.color, LayerOBJ);
-            found++;
-        }
-
-        for (uint bg = 0; bg < 4 && found < 2; bg++)
-        {
-            uint kind = BackgroundKind(line, engine, bg);
-            bool isShown = (dispcnt & (0x100u << bg)) != 0 && (window & (1u << bg)) != 0 && kind != KindNone;
-            if (!isShown || (Register(line, engine, BG0CNT + bg * 2) & 3) != priority)
-            {
-                continue;
-            }
-
-            LayerPixel pixel;
-            if (kind == Kind3D)
-            {
-                uint rendered = RenderedPixel(line, x, pixel3D);
-                if ((rendered >> 24) == 0)
-                {
-                    continue;
-                }
-
-                pixel.color = uint3(rendered & 0x3F, (rendered >> 8) & 0x3F, (rendered >> 16) & 0x3F);
-                pixel.layer = bg;
-                pixel.is3D = true;
-                pixel.alpha = (rendered >> 24) & 0x1F;
-            }
-            else
-            {
-                // 运行期诊断(debugFlags bit2 = 跳过 BG):整条 BG 取址链不执行，只剩 OBJ / 3D 层。
-                uint color = (parameters.debugFlags & 4u) != 0
-                                 ? Transparent
-                                 : BackgroundPixel(line, engine, bg, kind, x);
-                if (color == Transparent)
-                {
-                    continue;
-                }
-
-                pixel = TwoDPixel(color, bg);
-            }
-
-            if (found == 0) top = pixel;
-            else under = pixel;
-            found++;
-        }
-    }
-
     uint blend = Register(line, engine, BLDCNT);
     bool underIsSecondTarget = (blend & (0x100u << under.layer)) != 0;
     if (top.is3D && underIsSecondTarget)
@@ -499,6 +426,88 @@ MM3_NOINL uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, 
     return top.color;
 }
 
+MM3_NOINL void Resolve2D(uint line, uint engine, int x, uint hiddenLayers, float2 position, uint objPacked,
+    out LayerPixel top2D, out LayerPixel under2D, out uint topPrio, out uint underPrio, out uint window, out ObjectPixel object)
+{
+    uint covered = frame[CoveredLayersStart + engine];
+    uint dispcnt = Register32(line, engine, DISPCNT) & ~((hiddenLayers | covered) << 8);
+
+    object = UnpackObject(objPacked);
+    window = WindowControl(line, engine, x, object.isInObjectWindow);
+    if ((window & (1u << LayerOBJ)) == 0)
+    {
+        object.color = Transparent;
+    }
+
+    top2D = covered != 0 ? CoverPixel(engine, covered, position) : TwoDPixel(PaletteColor(line, engine, 0), LayerBackdrop);
+    under2D = top2D;
+    topPrio = 4u;
+    underPrio = 4u;
+    uint found = 0;
+
+    for (uint priority = 0; priority < 4 && found < 2; priority++)
+    {
+        if (object.color != Transparent && object.priority == priority)
+        {
+            if (found == 0) { top2D = TwoDPixel(object.color, LayerOBJ); topPrio = priority; }
+            else { under2D = TwoDPixel(object.color, LayerOBJ); underPrio = priority; }
+            found++;
+        }
+
+        for (uint bg = 0; bg < 4 && found < 2; bg++)
+        {
+            uint kind = BackgroundKind(line, engine, bg);
+            if (kind == Kind3D)
+            {
+                continue;
+            }
+            bool isShown = (dispcnt & (0x100u << bg)) != 0 && (window & (1u << bg)) != 0 && kind != KindNone;
+            if (!isShown || (Register(line, engine, BG0CNT + bg * 2) & 3) != priority)
+            {
+                continue;
+            }
+
+            uint color = (parameters.debugFlags & 4u) != 0
+                             ? Transparent
+                             : BackgroundPixel(line, engine, bg, kind, x);
+            if (color == Transparent)
+            {
+                continue;
+            }
+
+            LayerPixel pixel = TwoDPixel(color, bg);
+            if (found == 0) { top2D = pixel; topPrio = priority; }
+            else { under2D = pixel; underPrio = priority; }
+            found++;
+        }
+    }
+}
+
+MM3_NOINL void Merge3D(uint bg0Prio, uint rendered, LayerPixel top2D, LayerPixel under2D, uint topPrio, uint underPrio,
+    out LayerPixel top, out LayerPixel under)
+{
+    top = top2D;
+    under = under2D;
+    if ((rendered >> 24) == 0)
+    {
+        return;
+    }
+    LayerPixel p3d;
+    p3d.color = uint3(rendered & 0x3F, (rendered >> 8) & 0x3F, (rendered >> 16) & 0x3F);
+    p3d.layer = 0u;
+    p3d.is3D = true;
+    p3d.alpha = (rendered >> 24) & 0x1F;
+    if (bg0Prio < topPrio || (bg0Prio == topPrio && top2D.layer != LayerOBJ))
+    {
+        under = top2D;
+        top = p3d;
+    }
+    else if (bg0Prio < underPrio || (bg0Prio == underPrio && under2D.layer != LayerOBJ))
+    {
+        under = p3d;
+    }
+}
+
 static const uint3 Black = uint3(0, 0, 0);
 static const uint3 White = uint3(63, 63, 63);
 
@@ -526,172 +535,111 @@ uint3 ApplyMasterBrightness(uint3 color, uint masterBright)
     }
 }
 
-static const uint InsetObjects = 1u << 4;
-
-MM3_NOINL uint3 Under3D(uint line, uint engine, int x, uint3 color, int2 pixel3D)
-{
-    if ((Register32(line, engine, DISPCNT) & 0x100) == 0 || BackgroundKind(line, engine, 0) != Kind3D)
-    {
-        return color;
-    }
-
-    uint rendered = RenderedPixel(line, x, pixel3D);
-    uint eva = ((rendered >> 24) & 0x1F) + 1;
-    uint3 over = uint3(rendered & 0x3F, (rendered >> 8) & 0x3F, (rendered >> 16) & 0x3F);
-    return (rendered >> 24) == 0 ? color : eva == 32 ? over : ((over * eva) + (color * (32 - eva)) + 16) >> 5;
-}
-
-MM3_NOINL bool TryInsetColor(uint line, uint engine, int x, uint layers, out uint3 color, int2 pixel3D)
-{
-    color = Black;
-    uint dispcnt = Register32(line, engine, DISPCNT);
-    ObjectPixel object = NoObject();
-    if ((layers & InsetObjects) != 0 && (dispcnt & 0x1000) != 0)
-    {
-        object = ObjectPixelAt(line, engine, x);
-    }
-
-    for (uint priority = 0; priority < 4; priority++)
-    {
-        bool isFound = false;
-        if (object.color != Transparent && object.priority == priority)
-        {
-            color = Channels(object.color) * 2;
-            isFound = true;
-        }
-
-        for (uint bg = 0; bg < 4 && !isFound; bg++)
-        {
-            uint kind = BackgroundKind(line, engine, bg);
-            if ((layers & (1u << bg)) == 0 || (dispcnt & (0x100u << bg)) == 0 || kind == KindNone || kind == Kind3D || (Register(line, engine, BG0CNT + bg * 2) & 3) != priority)
-            {
-                continue;
-            }
-
-            uint pixel = BackgroundPixel(line, engine, bg, kind, x);
-            if (pixel != Transparent)
-            {
-                color = Channels(pixel) * 2;
-                isFound = true;
-            }
-        }
-
-        if (!isFound)
-        {
-            continue;
-        }
-
-        if ((Register(line, engine, BG0CNT) & 3) <= priority)
-        {
-            color = Under3D(line, engine, x, color, pixel3D);
-        }
-
-        return true;
-    }
-
-    return false;
-}
-
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void DrawFrame(uint3 id : SV_DispatchThreadID)
 {
-    int x = int(id.x / parameters.scale);
-    uint y = id.y / parameters.scale;
-    if (x >= 256 || y >= (parameters.sizing == SizingEven ? 2 * Lines : Lines))
+    uint scale = max(parameters.scale, 1u);
+    int x = int(id.x);
+    uint y = id.y;
+    if (x >= 256 || y >= (parameters.sizing == SizingEven ? 2u * Lines : Lines))
     {
         return;
     }
 
     bool isScrolled = parameters.sizing == SizingScrolled || parameters.sizing == SizingCropped;
     bool isStacked = parameters.sizing == SizingEven || isScrolled;
-    y = isScrolled ? (id.y + parameters.scroll) / parameters.scale : y;
+    uint scrollNative = parameters.scroll / scale;
+    y = isScrolled ? (y + scrollNative) : y;
     uint line = y % Lines;
     // Resolve the per-line VRAM bank configuration once per pixel (see PrepareVram in Common.slang).
     bool isTop = isStacked ? y < Lines : parameters.sizing == SizingTopOnly;
     bool isEngineAOnTop = (LineWord(line, POWCNT1Word) & DisplaySwap) != 0;
     uint engine = isEngineAOnTop == isTop ? EngineA : EngineB;
-    bool showsBothScreens = isScrolled && parameters.scroll < Lines * parameters.scale;
-    float2 view = (float2(id.xy) + 0.5) / float(parameters.scale);
-    float lineY = isScrolled ? (float(id.y + parameters.scroll) + 0.5) / float(parameters.scale) : view.y;
-    float2 position = float2(view.x, fmod(lineY, float(Lines)));
-
-    // 输出像素直接映射到 3D 内部渲染坐标:列按 256 宽屏幕缩放,行按 192 行屏幕缩放。
-    // 2D BG / OBJ 依旧使用上面的原版 256x192 坐标,只有 3D 层走这条高分辨率路径。
-    uint scale3D = Scale3D();
-    uint rowSource = isScrolled ? id.y + parameters.scroll : id.y;
-    int column3D = int(id.x * scale3D / parameters.scale);
-    int row3D = int(rowSource * scale3D / parameters.scale) % int(Lines3D());
-    int2 pixel3D = int2(column3D, row3D);
-
-    // ScreenColor 的函数体并入(唯一热调用点)：每像素再省一次函数调用。
-    uint hiddenLayers = frame[HiddenLayersStart + engine];
+    bool showsBothScreens = isScrolled && parameters.scroll < Lines * scale;
     bool isBelowJoin = showsBothScreens && !isTop;
-    uint3 color;
+    float2 position = float2(float(x) + 0.5, float(line) + 0.5);
+    uint2 outBase = uint2(id.x * scale, id.y * scale);
+    uint scale3D = Scale3D();
+    uint objPacked = diagRecords[id.y * 256u + id.x];
+
+    uint powcnt1 = LineWord(line, POWCNT1Word);
+    uint dispcnt = Register32(line, engine, DISPCNT);
+    uint displayMode = (dispcnt >> 16) & 3u;
+    uint masterBright = Register(line, engine, MASTER_BRIGHT);
+    uint hiddenLayers = frame[HiddenLayersStart + engine];
+
+    bool canDisplayGraphics = (powcnt1 & BothLCDsEnable) != 0 && displayMode == 1u &&
+                              (powcnt1 & EnginePower[engine]) != 0 && (dispcnt & 0x80u) == 0;
+    if (!canDisplayGraphics)
     {
-        uint powcnt1 = LineWord(line, POWCNT1Word);
-        if ((powcnt1 & BothLCDsEnable) == 0)
-        {
-            color = Black;
-        }
+        uint3 color;
+        if ((powcnt1 & BothLCDsEnable) == 0) color = Black;
+        else if (displayMode == 0u) color = White;
         else
         {
-            uint dispcnt = Register32(line, engine, DISPCNT);
-            uint displayMode = (dispcnt >> 16) & 3;
-            if (displayMode == 0)
-            {
-                color = White;
-            }
-            else
-            {
-                if (displayMode == 2)
-                {
-                    color = VRAMDisplayColor(line, dispcnt, x);
-                }
-                else if ((powcnt1 & EnginePower[engine]) == 0)
-                {
-                    color = engine == EngineA ? Black : White;
-                }
-                else if ((dispcnt & 0x80) != 0)
-                {
-                    color = White;
-                }
-                else
-                {
-        color = GraphicsColor(line, engine, x, hiddenLayers, isBelowJoin, position, pixel3D, diagRecords[(id.y / parameters.scale) * 256u + uint(x)]);
-                }
-
-                color = ApplyMasterBrightness(color, Register(line, engine, MASTER_BRIGHT));
-            }
+            if (displayMode == 2u) color = VRAMDisplayColor(line, dispcnt, x);
+            else if ((powcnt1 & EnginePower[engine]) == 0) color = engine == EngineA ? Black : White;
+            else color = White;
+            color = ApplyMasterBrightness(color, masterBright);
         }
-    }
-    // InsetsOver 的函数体并入(唯一调用点)：每像素再省一次函数调用。
-    {
-        uint count = frame[InsetCountWord];
-        for (uint index = 0; index < count; index++)
+
+        float4 outPx = float4(float3(color) / 63.0, 1.0);
+        for (uint dy = 0; dy < scale; dy++)
         {
-            uint start = InsetListStart + index * InsetWords;
-            uint insetEngine = frame[start] & 0xFF;
-            uint layers = frame[start] >> 8;
-            int2 source = int2(int(frame[start + 1]), int(frame[start + 2]));
-            int2 size = int2(int(frame[start + 3]), int(frame[start + 4]));
-            float2 corner = float2(asfloat(frame[start + 5]), asfloat(frame[start + 6]));
-            float scale = asfloat(frame[start + 7]);
-            int2 texel = int2(floor((view - corner) / scale));
-            if (any(texel < int2(0, 0)) || any(texel >= size))
+            for (uint dx = 0; dx < scale; dx++)
             {
-                continue;
-            }
-
-            int2 pixel = source + texel;
-            uint3 insetColor;
-            if (pixel.y >= 0 && pixel.y < int(Lines) && TryInsetColor(uint(pixel.y), insetEngine, pixel.x, layers, insetColor, pixel3D))
-            {
-                color = insetEngine == engine
-                    ? ApplyMasterBrightness(insetColor, Register(uint(pixel.y), insetEngine, MASTER_BRIGHT))
-                    : ApplyMasterBrightness(Under3D(line, engine, x, insetColor, pixel3D), Register(line, engine, MASTER_BRIGHT));
+                output[outBase + uint2(dx, dy)] = outPx;
             }
         }
+        return;
     }
-    output[id.xy] = float4(float3(color) / 63.0, 1);
+
+    LayerPixel top2D, under2D;
+    uint topPrio, underPrio, window;
+    ObjectPixel object;
+    Resolve2D(line, engine, x, hiddenLayers, position, objPacked, top2D, under2D, topPrio, underPrio, window, object);
+
+    uint covered = frame[CoveredLayersStart + engine];
+    bool bg0Shown = (engine == EngineA) && (dispcnt & 0x100u) != 0 && BackgroundKind(line, engine, 0) == Kind3D &&
+                    (((hiddenLayers | covered) & 1u) == 0u) && ((window & 1u) != 0u);
+    uint bg0Prio = bg0Shown ? (Register(line, engine, BG0CNT) & 3u) : 4u;
+    bool canHave3D = bg0Shown && (bg0Prio < underPrio || (bg0Prio == underPrio && under2D.layer != LayerOBJ));
+
+    if (!canHave3D || scale == 1u || scale3D == 1u)
+    {
+        LayerPixel top = top2D;
+        LayerPixel under = under2D;
+        if (canHave3D)
+        {
+            uint rendered = RenderedPixel(line, x, int2(x * int(scale3D), int(line * scale3D)));
+            Merge3D(bg0Prio, rendered, top2D, under2D, topPrio, underPrio, top, under);
+        }
+        uint3 c = ApplyMasterBrightness(CompositeLayers(line, engine, top, under, window, object), masterBright);
+        float4 outPx = float4(float3(c) / 63.0, 1.0);
+        for (uint dy = 0; dy < scale; dy++)
+        {
+            for (uint dx = 0; dx < scale; dx++)
+            {
+                output[outBase + uint2(dx, dy)] = outPx;
+            }
+        }
+        return;
+    }
+
+    uint rowBase = isScrolled ? outBase.y + parameters.scroll : outBase.y;
+    uint lines3D = Lines3D();
+    for (uint dy = 0; dy < scale; dy++)
+    {
+        int row3D = int((rowBase + dy) * scale3D / scale) % int(lines3D);
+        for (uint dx = 0; dx < scale; dx++)
+        {
+            int col3D = int((outBase.x + dx) * scale3D / scale);
+            uint rendered = RenderedPixel(line, x, int2(col3D, row3D));
+            LayerPixel top, under;
+            Merge3D(bg0Prio, rendered, top2D, under2D, topPrio, underPrio, top, under);
+            uint3 c = ApplyMasterBrightness(CompositeLayers(line, engine, top, under, window, object), masterBright);
+            output[outBase + uint2(dx, dy)] = float4(float3(c) / 63.0, 1.0);
+        }
+    }
 }

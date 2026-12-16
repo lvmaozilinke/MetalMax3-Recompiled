@@ -2045,7 +2045,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         bool useFast2D = Fast2DEnabled && _hasFastPipeline && _hasObjPipeline && _submittedFastEligible &&
                          (DebugFlags & 8u) != 0 && (DebugFlags & 2u) == 0 && parameters.Margin == 0 &&
-                         parameters.Scale >= 1 && parameters.Scale <= 4 && _hasBgPlaneBuffer && _bgPlaneUploadedOnce && _hasObjPlaneBuffer;
+                         parameters.Scale >= 1 && parameters.Scale <= 4 && _hasBgPlaneBuffer && _bgPlaneUploadedOnce && _hasObjPlaneBuffer && MemoryMarshal.Read<uint>(_frame.AsSpan(InsetsOffset)) == 0;
         PushParameters(parameters);
         if (useFast2D)
         {
@@ -2071,14 +2071,28 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             {
                 Interlocked.Increment(ref s_fast2dFrames);
             }
-            // debugFlags bit8 = 256 时, 一个线程负责一整块 8x8 像素(见 Frame.slang DrawFrame), 所以 /64。
-            uint drawTile = (parameters.DebugFlags & 256u) != 0 ? 8u : 1u;
-            uint drawGroup = ThreadGroupSize * drawTile;
-            _vulkan.Api.CmdDispatch(
-                _commandBuffer,
-                (_outputWidth + drawGroup - 1) / drawGroup,
-                (_outputHeight + drawGroup - 1) / drawGroup,
-                1);
+            if (useFast2D)
+            {
+                uint scale = Math.Max(parameters.Scale, 1u);
+                uint nativeW = (_outputWidth + scale - 1) / scale;
+                uint nativeH = (_outputHeight + scale - 1) / scale;
+                _vulkan.Api.CmdDispatch(
+                    _commandBuffer,
+                    (nativeW + ThreadGroupSize - 1) / ThreadGroupSize,
+                    (nativeH + ThreadGroupSize - 1) / ThreadGroupSize,
+                    1);
+            }
+            else
+            {
+                // debugFlags bit8 = 256 时, 一个线程负责一整块 8x8 像素(见 Frame.slang DrawFrame), 所以 /64。
+                uint drawTile = (parameters.DebugFlags & 256u) != 0 ? 8u : 1u;
+                uint drawGroup = ThreadGroupSize * drawTile;
+                _vulkan.Api.CmdDispatch(
+                    _commandBuffer,
+                    (_outputWidth + drawGroup - 1) / drawGroup,
+                    (_outputHeight + drawGroup - 1) / drawGroup,
+                    1);
+            }
 
         }
         _outputValid = true;
