@@ -23,6 +23,19 @@ The game can play through the intro, character naming, opening story, overworld,
 
 ## Features
 
+### 1.5.4 Feature Support Matrix
+
+| Feature | `main` Simplified Chinese | `Recomp-jp` Japanese | `Recomp-en` English |
+| --- | :---: | :---: | :---: |
+| Eight-direction / diagonal movement | ✅ | ✅ | ✅ |
+| Low encounter curve | ✅ | ✅ | ✅ |
+| 2R dialogue box | ✅ | ❌ | ✅ |
+| On-demand bestiary | ✅ | ❌ | ✅ |
+| Shared shelf / cross-vehicle equipment | ✅ | ✅ | ✅ |
+| Drop loading / drop shelf | ✅ | ✅ | ✅ |
+
+> Note: `Recomp-jp` currently enables the four code-only 1.5.4 features. The 2R dialogue and on-demand bestiary require RAM-resident code that the current recompiled host cannot execute; their resource pack is retained but not wired up. `Recomp-en` enables runtime bestiary resource injection. The encounter curve is baked into generated code; the "Encounter Rate Opt" setting is not yet wired to a runtime switch.
+
 ### Core and Runtime
 
 - **Native static recompilation**: ARM9 / ARM7 machine code is translated to C#, not interpreted.
