@@ -73,11 +73,9 @@ internal static class SystemClock
     // code passes its state through RecompContext and dispatches iteratively (Functions.RunFrom/TailJump), so it
     // does not need deep host recursion; Android gets a smaller reservation because phones can accumulate many
     // guest threads and address space is tighter (docs/ANDROID_PORT_PLAN.md §9.1).
-#if ANDROID
-    private const int StackSize = 16 * 1024 * 1024;
-#else
-    private const int StackSize = 64 * 1024 * 1024;
-#endif
+    // NTRModern 目标框架为 net10.0（不会定义 #if ANDROID），必须用运行时 OperatingSystem.IsAndroid() 判断；
+    // 否则安卓端会按桌面 64MB 分配每个 guest 线程栈，导致 bionic pthread_create 偶发 OOM。
+    private static readonly int StackSize = OperatingSystem.IsAndroid() ? 4 * 1024 * 1024 : 64 * 1024 * 1024;
 
     private static readonly List<Event> Events = [];
     // EarliestEvent 缓存：事件 When 每次改动都会递增版本；无变化时 O(1) 返回。

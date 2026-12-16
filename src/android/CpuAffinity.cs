@@ -96,7 +96,7 @@ internal static class CpuAffinity
         try
         {
             int tid = gettid();
-            string selfName = ReadComm(tid);
+            string selfName = Thread.CurrentThread.Name ?? ReadComm(tid);
             if (Array.IndexOf(EmulationThreadNames, selfName) < 0)
             {
                 return $"cpu-affinity: current thread {selfName}#{tid} is not an emulation thread, skipped";
@@ -216,9 +216,10 @@ internal static class CpuAffinity
             }
         }
 
-        if (capacities.Count == 0)
+        if (capacities.Count == 0 || capacities.Max(c => c.Capacity) == capacities.Min(c => c.Capacity))
         {
-            // 老内核没有 cpu_capacity：用最大频率代替。
+            capacities.Clear();
+            // 老内核或无区分的 cpu_capacity：用最大频率代替。
             for (int cpu = 0; cpu < 32; cpu++)
             {
                 string path = $"/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq";
@@ -288,7 +289,7 @@ internal static class CpuAffinity
             }
 
             int tid = gettid();
-            string selfName = ReadComm(tid);
+            string selfName = Thread.CurrentThread.Name ?? ReadComm(tid);
             if (selfName != threadName)
             {
                 return $"cpu-affinity(cpu2d): current thread {selfName}#{tid} != {threadName}, skipped";

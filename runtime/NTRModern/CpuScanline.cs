@@ -286,12 +286,40 @@ public static class CpuScanline
                       (slot * 0x1000 + palette * 256 + index) * 2) & 0x7FFF;
     }
 
+    private static VideoFrame? s_paletteFrame;
+    private static int s_paletteEngine = -1;
+    private static int s_paletteOffset = -1;
+
     private static void PreparePalette(VideoFrame frame, int line, int engine)
     {
-        for (int i = 0; i < 256; i++)
+        int offset = frame.CopyOffsetFor(line, (int)(PalettesKilobyte + (uint)engine));
+        if (ReferenceEquals(s_paletteFrame, frame) && s_paletteEngine == engine && s_paletteOffset == offset)
         {
-            s_palette[i] = (VideoMemoryWord(frame, line, PalettesKilobyte + (uint)engine, (uint)(i >> 1)) >>
-                            ((i & 1) * 16)) & 0x7FFF;
+            return;
+        }
+
+        s_paletteFrame = frame;
+        s_paletteEngine = engine;
+        s_paletteOffset = offset;
+
+        byte[] buffer = frame.CopyBuffer;
+        if ((uint)(offset + 512) <= (uint)buffer.Length)
+        {
+            ref byte src = ref buffer[offset];
+            for (int w = 0; w < 128; w++)
+            {
+                uint word = Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref src, w * 4));
+                s_palette[w * 2] = word & 0x7FFF;
+                s_palette[(w * 2) + 1] = (word >> 16) & 0x7FFF;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < 256; i++)
+            {
+                s_palette[i] = (VideoMemoryWord(frame, line, PalettesKilobyte + (uint)engine, (uint)(i >> 1)) >>
+                                ((i & 1) * 16)) & 0x7FFF;
+            }
         }
     }
 

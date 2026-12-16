@@ -262,7 +262,7 @@ internal static partial class GeometryEngine
         return ClipCoordinatesMatrix;
     }
 
-    private static void WriteGXFIFO(uint value)
+    public static void WriteGXFIFO(uint value)
     {
         if (_parametersLeft > 0)
         {
