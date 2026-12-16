@@ -167,7 +167,8 @@ internal static unsafe class AndroidHost
 
         FrameRenderer.LogSink = AndroidLog.Info;
         // Reuse the driver's compiled pipelines across runs: shader compilation dominates the Android startup wait.
-        FrameRenderer.DefaultPipelineCachePath = Path.Combine(AndroidPaths.CacheDir, "vk-pipelines.cache");
+        // Persist into DataDir (filesDir) rather than CacheDir so MIUI does not evict it.
+        FrameRenderer.DefaultPipelineCachePath = Path.Combine(AndroidPaths.DataDir, "vk-pipelines.cache");
 
         Game.RegisterConfigPath(AndroidPaths.DataDir);
         Game.Register(new GameEntry(GameId, InternalName, RomSha1, SaveType.EEPROM64K));

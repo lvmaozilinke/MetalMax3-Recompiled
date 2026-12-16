@@ -540,10 +540,26 @@ uint3 ApplyMasterBrightness(uint3 color, uint masterBright)
 void DrawFrame(uint3 id : SV_DispatchThreadID)
 {
     uint scale = max(parameters.scale, 1u);
-    int x = int(id.x);
+    int margin = int(parameters.margin);
+    int totalW = 256 + 2 * margin;
     uint y = id.y;
-    if (x >= 256 || y >= (parameters.sizing == SizingEven ? 2u * Lines : Lines))
+    if (int(id.x) >= totalW || y >= (parameters.sizing == SizingEven ? 2u * Lines : Lines))
     {
+        return;
+    }
+
+    uint2 outBase = uint2(id.x * scale, id.y * scale);
+    int x = int(id.x) - margin;
+    if (x < 0 || x >= 256)
+    {
+        float4 blank = float4(0.0, 0.0, 0.0, 1.0);
+        for (uint dy = 0; dy < scale; dy++)
+        {
+            for (uint dx = 0; dx < scale; dx++)
+            {
+                output[outBase + uint2(dx, dy)] = blank;
+            }
+        }
         return;
     }
 
@@ -559,9 +575,8 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
     bool showsBothScreens = isScrolled && parameters.scroll < Lines * scale;
     bool isBelowJoin = showsBothScreens && !isTop;
     float2 position = float2(float(x) + 0.5, float(line) + 0.5);
-    uint2 outBase = uint2(id.x * scale, id.y * scale);
     uint scale3D = Scale3D();
-    uint objPacked = diagRecords[id.y * 256u + id.x];
+    uint objPacked = diagRecords[id.y * 256u + uint(x)];
 
     uint powcnt1 = LineWord(line, POWCNT1Word);
     uint dispcnt = Register32(line, engine, DISPCNT);
@@ -634,7 +649,7 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
         int row3D = int((rowBase + dy) * scale3D / scale) % int(lines3D);
         for (uint dx = 0; dx < scale; dx++)
         {
-            int col3D = int((outBase.x + dx) * scale3D / scale);
+            int col3D = int((uint(x) * scale + dx) * scale3D / scale);
             uint rendered = RenderedPixel(line, x, int2(col3D, row3D));
             LayerPixel top, under;
             Merge3D(bg0Prio, rendered, top2D, under2D, topPrio, underPrio, top, under);
