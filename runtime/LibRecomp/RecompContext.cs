@@ -187,4 +187,131 @@ public sealed class RecompContext(Processor processor)
         0x1B => 5, // Undefined
         _ => 0,    // User and System
     };
+
+    /// <summary>
+    /// 即时存档:导出完整 CPU 上下文(含 banked R13/R14/SPSR 与运行模式)。
+    /// 布局固定,读档端按同一顺序导入。
+    /// </summary>
+    internal byte[] Export()
+    {
+        using var stream = new MemoryStream(128);
+        using var writer = new BinaryWriter(stream);
+        writer.Write(Processor == Processor.ARM9);
+        WriteRegisters(writer);
+        writer.Write(N);
+        writer.Write(Z);
+        writer.Write(C);
+        writer.Write(V);
+        writer.Write(Q);
+        writer.Write(_control);
+        foreach (uint value in _fiqR8ToR12)
+        {
+            writer.Write(value);
+        }
+
+        foreach (uint value in _otherR8ToR12)
+        {
+            writer.Write(value);
+        }
+
+        foreach (uint value in _bankedR13)
+        {
+            writer.Write(value);
+        }
+
+        foreach (uint value in _bankedR14)
+        {
+            writer.Write(value);
+        }
+
+        foreach (uint value in _spsr)
+        {
+            writer.Write(value);
+        }
+
+        writer.Flush();
+        return stream.ToArray();
+    }
+
+    /// <summary>即时存档:从 <see cref="Export"/> 的字节恢复上下文。</summary>
+    internal void Import(ReadOnlySpan<byte> snapshot)
+    {
+        using var stream = new MemoryStream(snapshot.ToArray(), writable: false);
+        using var reader = new BinaryReader(stream);
+        bool isARM9 = reader.ReadBoolean();
+        if (isARM9 != (Processor == Processor.ARM9))
+        {
+            throw new InvalidDataException("快照的 CPU 类型与当前上下文不一致。");
+        }
+
+        ReadRegisters(reader);
+        N = reader.ReadBoolean();
+        Z = reader.ReadBoolean();
+        C = reader.ReadBoolean();
+        V = reader.ReadBoolean();
+        Q = reader.ReadBoolean();
+        _control = reader.ReadUInt32();
+        for (int i = 0; i < _fiqR8ToR12.Length; i++)
+        {
+            _fiqR8ToR12[i] = reader.ReadUInt32();
+        }
+
+        for (int i = 0; i < _otherR8ToR12.Length; i++)
+        {
+            _otherR8ToR12[i] = reader.ReadUInt32();
+        }
+
+        for (int i = 0; i < _bankedR13.Length; i++)
+        {
+            _bankedR13[i] = reader.ReadUInt32();
+        }
+
+        for (int i = 0; i < _bankedR14.Length; i++)
+        {
+            _bankedR14[i] = reader.ReadUInt32();
+        }
+
+        for (int i = 0; i < _spsr.Length; i++)
+        {
+            _spsr[i] = reader.ReadUInt32();
+        }
+    }
+
+    private void WriteRegisters(BinaryWriter writer)
+    {
+        writer.Write(R0);
+        writer.Write(R1);
+        writer.Write(R2);
+        writer.Write(R3);
+        writer.Write(R4);
+        writer.Write(R5);
+        writer.Write(R6);
+        writer.Write(R7);
+        writer.Write(R8);
+        writer.Write(R9);
+        writer.Write(R10);
+        writer.Write(R11);
+        writer.Write(R12);
+        writer.Write(R13);
+        writer.Write(R14);
+    }
+
+    private void ReadRegisters(BinaryReader reader)
+    {
+        R0 = reader.ReadUInt32();
+        R1 = reader.ReadUInt32();
+        R2 = reader.ReadUInt32();
+        R3 = reader.ReadUInt32();
+        R4 = reader.ReadUInt32();
+        R5 = reader.ReadUInt32();
+        R6 = reader.ReadUInt32();
+        R7 = reader.ReadUInt32();
+        R8 = reader.ReadUInt32();
+        R9 = reader.ReadUInt32();
+        R10 = reader.ReadUInt32();
+        R11 = reader.ReadUInt32();
+        R12 = reader.ReadUInt32();
+        R13 = reader.ReadUInt32();
+        R14 = reader.ReadUInt32();
+    }
 }

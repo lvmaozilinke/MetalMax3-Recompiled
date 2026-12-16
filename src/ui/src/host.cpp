@@ -47,30 +47,51 @@ std::string normalize_path(const std::string& path) {
 class EmbeddedFiles final : public Rml::FileInterface {
     struct Handle {
         const Asset* asset;
+        std::vector<unsigned char> data;
         size_t pos;
     };
 
 public:
     Rml::FileHandle Open(const Rml::String& path) override {
         const Asset* a = find_asset(normalize_path(path));
-        if (!a) return 0;
-        return reinterpret_cast<Rml::FileHandle>(new Handle{a, 0});
+        if (a) return reinterpret_cast<Rml::FileHandle>(new Handle{a, {}, 0});
+
+        // 运行时生成的槽位缩略图不在嵌入式资源里，按普通文件从磁盘读取。
+        std::error_code ec;
+        const fs::path diskPath = fs::u8path(path);
+        if (fs::exists(diskPath, ec) && fs::is_regular_file(diskPath, ec)) {
+            std::ifstream ifs(diskPath, std::ios::binary | std::ios::ate);
+            if (ifs) {
+                const std::streamsize sz = ifs.tellg();
+                if (sz > 0 && sz <= 16 * 1024 * 1024) {
+                    std::vector<unsigned char> data(static_cast<size_t>(sz));
+                    ifs.seekg(0, std::ios::beg);
+                    if (ifs.read(reinterpret_cast<char*>(data.data()), sz)) {
+                        return reinterpret_cast<Rml::FileHandle>(new Handle{nullptr, std::move(data), 0});
+                    }
+                }
+            }
+        }
+        return 0;
     }
     void Close(Rml::FileHandle file) override {
         delete reinterpret_cast<Handle*>(file);
     }
     size_t Read(void* buffer, size_t size, Rml::FileHandle file) override {
         auto* f = reinterpret_cast<Handle*>(file);
-        const size_t n = std::min(size, f->asset->size - f->pos);
-        std::memcpy(buffer, f->asset->data + f->pos, n);
+        const unsigned char* source = f->asset ? f->asset->data : f->data.data();
+        const size_t total = f->asset ? f->asset->size : f->data.size();
+        const size_t n = std::min(size, total - f->pos);
+        std::memcpy(buffer, source + f->pos, n);
         f->pos += n;
         return n;
     }
     bool Seek(Rml::FileHandle file, long offset, int origin) override {
         auto* f = reinterpret_cast<Handle*>(file);
-        const long base = origin == SEEK_SET ? 0 : origin == SEEK_CUR ? long(f->pos) : long(f->asset->size);
+        const size_t total = f->asset ? f->asset->size : f->data.size();
+        const long base = origin == SEEK_SET ? 0 : origin == SEEK_CUR ? long(f->pos) : long(total);
         const long p = base + offset;
-        if (p < 0 || size_t(p) > f->asset->size) return false;
+        if (p < 0 || size_t(p) > total) return false;
         f->pos = size_t(p);
         return true;
     }

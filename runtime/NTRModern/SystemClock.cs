@@ -170,6 +170,23 @@ internal static class SystemClock
 
     public static HostThread CurrentThread(Processor processor) => Current[(int)processor]!;
 
+    /// <summary>
+    /// 即时存档:把已经抓到上下文的 CPU 停在当前块入口,并把执行权交给另一个 CPU。
+    /// 另一个 CPU 不会因为 HandOff 等待这个已停机的 CPU,仍能运行到自己的安全块。
+    /// </summary>
+    internal static void ParkForSnapshot(Processor processor)
+    {
+        IsStopped[(int)processor] = true;
+        Current[(int)Other(processor)]!.Running.Release();
+    }
+
+    /// <summary>即时存档完成后恢复被 ParkForSnapshot 停下的 CPU,重新参与调度。</summary>
+    internal static void ResumeFromSnapshot(Processor processor)
+    {
+        IsStopped[(int)processor] = false;
+        Current[(int)processor]!.Running.Wait();
+    }
+
     public static HostThread CreateThread(Processor processor, Action code)
     {
         var thread = new HostThread(processor, self => Run(processor, code, self));
@@ -347,8 +364,43 @@ internal static class SystemClock
 
         Array.Clear(WakeConditions);
         Array.Clear(IsStopped);
+        _untimedDepth = 0;
         (ARM9.Scheduler.Cycles, ARM7.Scheduler.Cycles) = (0, 0);
         (ARM9.Scheduler.NextEvent, ARM7.Scheduler.NextEvent) = (long.MaxValue, long.MaxValue);
+    }
+
+    /// <summary>即时存档:按创建顺序导出每个事件的触发时间。</summary>
+    internal static long[] CaptureEventTimes() => Events.Select(scheduledEvent => scheduledEvent.When).ToArray();
+
+    /// <summary>
+    /// 读档后事件被重新排程,必须同步重算两个 CPU 的 NextEvent;
+    /// 否则调度器还停留在旧值,跑一段时间后事件不再触发(音乐卡住、加载页死等)。
+    /// </summary>
+    internal static void RefreshNextEvent()
+    {
+        long earliest = long.MaxValue;
+        foreach (var scheduledEvent in Events)
+        {
+            earliest = Math.Min(earliest, scheduledEvent.When);
+        }
+
+        ARM9.Scheduler.NextEvent = earliest;
+        ARM7.Scheduler.NextEvent = earliest;
+    }
+
+    /// <summary>即时存档:按创建顺序恢复事件触发时间,并重算两个 CPU 的 NextEvent。</summary>
+    internal static void RestoreEventTimes(ReadOnlySpan<long> times)
+    {
+        int count = Math.Min(times.Length, Events.Count);
+        long earliest = long.MaxValue;
+        for (int i = 0; i < Events.Count; i++)
+        {
+            Events[i].When = i < count ? times[i] : long.MaxValue;
+            earliest = Math.Min(earliest, Events[i].When);
+        }
+
+        ARM9.Scheduler.NextEvent = earliest;
+        ARM7.Scheduler.NextEvent = earliest;
     }
 
     private static void Run(Processor processor, Action code, HostThread thread)

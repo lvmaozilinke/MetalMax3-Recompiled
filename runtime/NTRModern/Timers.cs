@@ -35,6 +35,18 @@ internal sealed class Timers
         }
     }
 
+    /// <summary>
+    /// 读档后按恢复出来的计数器/控制字重排溢出事件:否则正在跑的定时器没有事件,
+    /// 依赖定时器中断的逻辑(地图切换、战斗结算、声音驱动)会一直等下去。
+    /// </summary>
+    internal void RescheduleAfterLoad()
+    {
+        foreach (var timer in _all)
+        {
+            timer.RescheduleAfterLoad();
+        }
+    }
+
     private long Now => SystemClock.CyclesOf(_processor);
 
     private sealed class Timer
@@ -84,6 +96,20 @@ internal sealed class Timers
         ];
 
         private long CyclesPerTick => ScaledTickCycles[Control & 3];
+
+        /// <summary>读档后按当前计数器重排下一次溢出;保证定时器继续走动。</summary>
+        public void RescheduleAfterLoad()
+        {
+            ushort counter = Counter;
+            _counter = counter;
+            long now = _timers.Now;
+            _zeroAt = now - ((long)counter * CyclesPerTick);
+            if (IsClocked)
+            {
+                long dueAt = _zeroAt + (0x10000L * CyclesPerTick);
+                _overflow.ScheduleAt(Math.Max(dueAt, now + CyclesPerTick));
+            }
+        }
 
         public void WriteControl(ushort value)
         {

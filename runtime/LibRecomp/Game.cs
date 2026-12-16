@@ -135,7 +135,7 @@ public static class Game
     /// <param name="settings">The settings the player entered in the DS's own menu.</param>
     /// <param name="showError">Tells the player that something went wrong.</param>
     /// <returns><c>false</c> if the game couldn't be started. The player has already been told why by then.</returns>
-    public static bool Start(string gameId, Model model, UserSettings settings, Action<string> showError)
+    public static bool Start(string gameId, Model model, UserSettings settings, Action<string> showError, byte[]? state = null)
     {
         var game = Games[gameId];
         if (LoadStoredROM(gameId) is not { } rom)
@@ -148,6 +148,9 @@ public static class Game
         Current = game;
         var saveFile = new SaveFile(Path.Combine(ConfigPath, "saves", $"{gameId}.sav"), Path.Combine(ConfigPath, "saves", $"{gameId}.{model}.firmware"));
         _saveFile = saveFile;
+        _isQuitting = false;
+        // 进程内重载时会重新 Start：先移除旧订阅，避免同一个帧回调被重复调用。
+        Video.FrameFinished -= OnFrameFinished;
         Video.FrameFinished += OnFrameFinished;
 
         _gameThread = new Thread(Run) { Name = "Game", IsBackground = true };
@@ -159,7 +162,7 @@ public static class Game
             NTRModern.HostTuning.NotifyEmulationThreadStarted();
             try
             {
-                Boot.Run(rom, model, game.SaveType, settings, saveFile.Firmware, saveFile.Save, paced: true);
+                Boot.Run(rom, model, game.SaveType, settings, saveFile.Firmware, saveFile.Save, paced: true, state: state);
                 saveFile.Flush();
             }
             catch (GameQuit)
@@ -187,6 +190,28 @@ public static class Game
         }
 
         _saveFile?.Flush();
+    }
+
+    /// <summary>
+    /// 停止当前游戏线程，为「进程内读档」让路。成功返回 true 时，旧线程已经完全退出，
+    /// 可以立刻再次调用 <see cref="Start"/> 从快照启动；超时则由调用方回退到进程重启。
+    /// </summary>
+    public static bool StopForReload(int timeoutMs = 3000)
+    {
+        _isQuitting = true;
+        Thread? thread = _gameThread;
+        if (thread is { IsAlive: true })
+        {
+            if (!thread.Join(TimeSpan.FromMilliseconds(timeoutMs)))
+            {
+                // 没停下来就恢复旧会话运行，让调用方走进程重启的兜底路径。
+                _isQuitting = false;
+                return false;
+            }
+        }
+
+        _saveFile?.Flush();
+        return true;
     }
 
     /// <summary>Returns the stored battery save path for <paramref name="gameId"/>.</summary>
@@ -300,7 +325,14 @@ public static class Game
             return ROMValidationError.NotAROM;
         }
 
-        if (Convert.ToHexString(SHA1.HashData(rom)).Equals(game.ROMHash, StringComparison.OrdinalIgnoreCase))
+        string sha1 = Convert.ToHexString(SHA1.HashData(rom));
+        if (sha1.Equals(game.ROMHash, StringComparison.OrdinalIgnoreCase))
+        {
+            return ROMValidationError.Good;
+        }
+
+        if (game.AlternateROMHash is { } alternate
+            && sha1.Equals(alternate, StringComparison.OrdinalIgnoreCase))
         {
             return ROMValidationError.Good;
         }

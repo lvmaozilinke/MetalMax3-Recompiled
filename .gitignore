@@ -74,3 +74,6 @@ log_*.txt
 *.rar
 *.tar
 *.gz
+
+# === 便携 MinGW UI 构建目录 ===
+src/ui/build-mingw*/

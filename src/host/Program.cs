@@ -15,6 +15,9 @@ internal static unsafe partial class Program
 {
     private const string GameId = "mm3";
     private const string RomSha1 = "BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0";
+
+    /// <summary>基础底包（联机对战修复版）的 SHA-1；与合并版并存，两者都允许启动。</summary>
+    private const string RomSha1Base = "7D3208918257332B6B3C20E0CEB5FC94644DADC6";
     private const string Title = "Metal Max 3";
 
     /// <summary>SDL3 的 F9 scancode(66)。Sdl3Native 未定义它,这里本地声明以免改动该文件。</summary>
@@ -95,6 +98,96 @@ internal static unsafe partial class Program
     private static bool _mouseDown;
     private static FrameRenderer? _renderer;
 
+    /// <summary>调试:在指定帧抓一次机器状态快照(MM3_SAVESTATE_PROBE=帧号),用于验证真实状态下的快照大小/耗时。</summary>
+    private static readonly int s_saveStateProbeFrame =
+        int.TryParse(Environment.GetEnvironmentVariable("MM3_SAVESTATE_PROBE"), out int saveStateProbeFrame)
+            ? saveStateProbeFrame
+            : 0;
+
+    /// <summary>调试:在指定帧做一次完整的即时存档捕获(MM3_SAVESTATE_CAPTURE=帧号)。</summary>
+    private static readonly int s_savestateCaptureFrame =
+        int.TryParse(Environment.GetEnvironmentVariable("MM3_SAVESTATE_CAPTURE"), out int savestateCaptureFrame)
+            ? savestateCaptureFrame
+            : 0;
+
+    /// <summary>调试/自动化:启动后第 200 帧把内存快照写进指定槽位(--state-save N)。</summary>
+    private static int s_stateSaveSlot;
+
+    /// <summary>调试/自动化:启动时从指定槽位读档(--state-load N)。</summary>
+    private static int s_stateLoadSlot;
+
+    private static bool s_stateSaveDone;
+    private static bool s_savestateCaptured;
+    /// <summary>进程内读档/启动时需要传给 Game.Start 的即时存档数据。成功启动后清空。</summary>
+    private static byte[]? s_pendingLoadState;
+    /// <summary>即时存档槽位元数据的递增版本号；每次保存/删除/切换槽位后通知 UI 重建卡片。</summary>
+    private static int s_saveSlotsRevision;
+
+    /// <summary>自动回归输入:为 true 时 PollSdlInputs 不再覆盖脚本设置的按键。</summary>
+    private static bool s_autoNewGame;
+
+    private static Buttons s_autoPressed;
+
+    /// <summary>调试/回归:强制或上的金手指位掩码(MM3_CHEATS=十进制),绕过 UI 设置同步。</summary>
+    private static readonly ulong s_forcedCheats =
+        ulong.TryParse(Environment.GetEnvironmentVariable("MM3_CHEATS"), out ulong forcedCheats) ? forcedCheats : 0UL;
+
+    private static void SetAutoPressed(Buttons buttons)
+    {
+        Keypad.Pressed = buttons;
+        s_autoPressed = buttons;
+    }
+
+    /// <summary>调试写入(MM3_POKE=地址:宽度:值,...),每帧覆盖主存,用于除错地图等实验。</summary>
+    private static readonly (uint Address, int Width, uint Value)[] s_debugPokes = ParseDebugPokes();
+
+    private static (uint Address, int Width, uint Value)[] ParseDebugPokes()
+    {
+        string? spec = Environment.GetEnvironmentVariable("MM3_POKE");
+        if (string.IsNullOrWhiteSpace(spec))
+        {
+            return [];
+        }
+
+        var result = new List<(uint, int, uint)>();
+        foreach (string part in spec.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] pieces = part.Split(':');
+            if (pieces.Length == 3
+                && uint.TryParse(pieces[0], System.Globalization.NumberStyles.HexNumber, null, out uint addr)
+                && int.TryParse(pieces[1], out int width)
+                && uint.TryParse(pieces[2], System.Globalization.NumberStyles.HexNumber, null, out uint value))
+            {
+                result.Add((addr, Math.Clamp(width, 1, 4), value));
+            }
+        }
+
+        return result.ToArray();
+    }
+
+    private static void ApplyDebugPokes()
+    {
+        if (s_debugPokes.Length == 0 || WanMultiplayer.IsActive)
+        {
+            return;
+        }
+
+        byte[] ram = NTRModern.WanHooks.MainRam;
+        foreach (var (address, width, value) in s_debugPokes)
+        {
+            uint offset = address - 0x02000000;
+            if (offset >= ram.Length)
+            {
+                continue;
+            }
+
+            for (int i = 0; i < width && offset + i < ram.Length; i++)
+            {
+                ram[offset + i] = (byte)(value >> (8 * i));
+            }
+        }
+    }
+
     // A2:高清 3D 贴图的加载/导出都走后台线程,这几个字段负责防重入与结果交接。
     private static readonly object s_hdTextureLoadLock = new();
     private static bool s_hdTextureLoadRunning;
@@ -113,6 +206,17 @@ internal static unsafe partial class Program
     private static bool _prevF2Key;
     private static bool _prevF3Key;
     private static bool _prevF4Key;
+    private static bool _prevF5Key;
+    private static bool _prevF6Key;
+    private static bool _prevF7Key;
+    private static bool _prevF8Key;
+
+    /// <summary>当前即时存档槽位(1..<see cref="SaveSlots.Count"/>)。</summary>
+    private static int _saveSlot = 1;
+
+    /// <summary>调试/自动化:启动后第 30 帧执行一次槽位存/读(<c>--slot-save/--slot-load</c>)。</summary>
+    private static int s_pendingSlotSave;
+    private static int s_pendingSlotLoad;
     private static bool _windowFocused = true;
     private static bool _prevFfKey;
     private static bool _fastForwarding;
@@ -310,6 +414,9 @@ internal static unsafe partial class Program
         int seconds = 0;
         bool hasSeconds = false;
         bool forceWindow = false;
+        int slotSave = 0; // 调试/自动化:启动后直接写指定槽位
+        int slotLoad = 0; // 调试/自动化:启动后直接读指定槽位
+        byte[]? loadState = null; // --load-state <path>:启动时直接恢复即时存档
         bool autoNewGame = false;
         bool autoStart = false;
         string? captureDir = null;
@@ -347,6 +454,45 @@ internal static unsafe partial class Program
             {
                 autoStart = true;
             }
+            else if (args[i] == "--slot-save" && i + 1 < args.Length && int.TryParse(args[i + 1], out int slotSaveArg))
+            {
+                slotSave = slotSaveArg;
+                i++;
+            }
+            else if (args[i] == "--slot-load" && i + 1 < args.Length && int.TryParse(args[i + 1], out int slotLoadArg))
+            {
+                slotLoad = slotLoadArg;
+                i++;
+            }
+            else if (args[i] == "--load-state" && i + 1 < args.Length)
+            {
+                try
+                {
+                    byte[] candidate = File.ReadAllBytes(args[++i]);
+                    if (LibRecomp.Savestate.TryRead(candidate, out _, out _, out _, out _, out _, out string stateError))
+                    {
+                        loadState = candidate;
+                    }
+                    else
+                    {
+                        Console.Error.WriteLine("[SAVESTATE] 快照无效，改为正常启动: " + stateError);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine("[SAVESTATE] 读取存档失败: " + ex.Message);
+                }
+            }
+            else if (args[i] == "--state-save" && i + 1 < args.Length && int.TryParse(args[i + 1], out int stateSaveSlot))
+            {
+                s_stateSaveSlot = stateSaveSlot;
+                i++;
+            }
+            else if (args[i] == "--state-load" && i + 1 < args.Length && int.TryParse(args[i + 1], out int stateLoadSlot))
+            {
+                s_stateLoadSlot = stateLoadSlot;
+                i++;
+            }
             else if (args[i] == "--wan-server" && i + 1 < args.Length)
             {
                 s_wanServerUrl = args[++i];
@@ -373,6 +519,9 @@ internal static unsafe partial class Program
         }
 
         bool headless = hasSeconds && !forceWindow;
+        s_autoNewGame = autoNewGame;
+        s_pendingSlotSave = slotSave;
+        s_pendingSlotLoad = slotLoad;
         if (!string.IsNullOrEmpty(captureDir))
         {
             Directory.CreateDirectory(captureDir);
@@ -380,6 +529,29 @@ internal static unsafe partial class Program
 
         _dataFolder = Path.Combine(AppContext.BaseDirectory, "data");
         Directory.CreateDirectory(_dataFolder);
+        if (s_stateLoadSlot > 0)
+        {
+            string statePath = SaveSlots.StatePathOf(_dataFolder, s_stateLoadSlot);
+            try
+            {
+                byte[] candidate = File.ReadAllBytes(statePath);
+                if (LibRecomp.Savestate.TryRead(candidate, out _, out _, out _, out _, out _, out string stateError))
+                {
+                    loadState = candidate;
+                    Console.Error.WriteLine($"[STATE] load slot {s_stateLoadSlot}: {loadState.Length} bytes <- {statePath}");
+                }
+                else
+                {
+                    Console.Error.WriteLine($"[STATE] slot {s_stateLoadSlot} invalid, normal boot: {stateError}");
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[STATE] load slot {s_stateLoadSlot} failed: {ex.Message}");
+            }
+        }
+        // 必须在 --state-load 的槽位文件读入之后再登记，否则命令行读档会被当成普通启动。
+        s_pendingLoadState = loadState;
         _settingsPath = Path.Combine(_dataFolder, "settings.ini");
         _settings = HostSettings.Load(_settingsPath);
         // 广域网服务器 / UDP 端口:命令行显式传入时同步覆盖 _settings(本次运行生效),
@@ -401,18 +573,31 @@ internal static unsafe partial class Program
         // （BattleBackdropPack.Init / FrameRenderer 创建 / NTRModern 静态初始化）。
         // 仅当外部未显式设置对应变量时才注入,从而保留 .bat 里环境变量的覆盖能力。
         InjectSettingsEnvDefaults();
+        if (uint.TryParse(Environment.GetEnvironmentVariable("MM3_MEMWATCH"),
+                System.Globalization.NumberStyles.HexNumber, null, out uint watchAddress))
+        {
+            NTRModern.ARM7.Memory.WatchAddress = watchAddress;
+            NTRModern.ARM7.Memory.WatchPcProvider = () => LibRecomp.ARM7.Recomp.LastPC;
+            Console.Error.WriteLine($"[MEMWATCH] watching ARM7 0x{watchAddress:X8}");
+        }
         if (!string.IsNullOrWhiteSpace(romOverride))
         {
             _settings.CustomRomPath = Path.GetFullPath(romOverride);
         }
 
         Game.RegisterConfigPath(_dataFolder);
-        Game.Register(new GameEntry(GameId, "METALMAX3", RomSha1, SaveType.EEPROM64K));
+        Game.Register(new GameEntry(GameId, "METALMAX3", RomSha1, SaveType.EEPROM64K, RomSha1Base));
 
         LibRecomp.ARM9.Recomp.RegisterSections(
             RecompiledFuncs.ARM9.Funcs.Sections, RecompiledFuncs.ARM9.Funcs.OverlaySections);
         LibRecomp.ARM7.Recomp.RegisterSections(
             RecompiledFuncs.ARM7.Funcs.Sections, RecompiledFuncs.ARM7.Funcs.OverlaySections);
+
+        // 即时存档的基础:登记「函数中间可恢复点」。恢复 guest 线程时,保存的是线程当前 PC
+        // (通常在函数中间),运行时要能把它精确映射回所属函数并 goto 到对应基本块。
+        LibRecomp.ARM9.Recomp.RegisterResumeTargets(RecompiledFuncs.ARM9.Funcs.ResumeTargets);
+        LibRecomp.ARM7.Recomp.RegisterResumeTargets(RecompiledFuncs.ARM7.Funcs.ResumeTargets);
+        NTRModern.Video.VBlank += LibRecomp.Savestate.OnVBlank;
 
         InstallCleanPatches();
 
@@ -501,6 +686,7 @@ internal static unsafe partial class Program
                 _renderer.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
                 var initTelemetry = BuildTelemetry(0.0f);
                 UiBridge.mm3_ui_update(&initTelemetry);
+                PublishSaveSlots();
             }
 
             _audioOut = new SdlAudioOut(Sound.SampleRate);
@@ -542,7 +728,8 @@ internal static unsafe partial class Program
             // 在模拟线程 VBlank 边界驱动 WAN 联机收发与 FIFO 注入，避免从 SDL 主线程跨线程改写 Interrupts.IF / MainRam 导致竞态丢中断或卡死。
             WanMultiplayer.Poll();
             // 金手指每帧即时生效:联机激活时 IsActive=true,Cheats.ApplyFrame 内部直接 return(联机零执行)。
-            Cheats.ApplyFrame((CheatFlags)_settings.CheatFlags, WanMultiplayer.IsActive);
+            Cheats.ApplyFrame((CheatFlags)(_settings.CheatFlags | s_forcedCheats), WanMultiplayer.IsActive);
+            ApplyDebugPokes();
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
@@ -580,6 +767,40 @@ internal static unsafe partial class Program
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
             long n = Interlocked.Increment(ref s_frames);
+
+            if (s_saveStateProbeFrame > 0 && n == s_saveStateProbeFrame)
+            {
+                var captureWatch = System.Diagnostics.Stopwatch.StartNew();
+                byte[] snapshot = NTRModern.MachineState.Capture();
+                captureWatch.Stop();
+                string probeDir = Path.Combine(_dataFolder, "saves");
+                Directory.CreateDirectory(probeDir);
+                string probePath = Path.Combine(probeDir, "probe.mm3state");
+                try
+                {
+                    File.WriteAllBytes(probePath, snapshot);
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine("[SAVESTATE] write failed: " + ex.Message);
+                }
+
+                Console.Error.WriteLine(
+                    $"[SAVESTATE] frame={n} bytes={snapshot.Length} captureMs={captureWatch.Elapsed.TotalMilliseconds:F1} path={probePath}");
+            }
+
+            if (n == 30 && (s_pendingSlotSave > 0 || s_pendingSlotLoad > 0))
+            {
+                bool isSlotSave = s_pendingSlotSave > 0;
+                int slot = isSlotSave ? s_pendingSlotSave : s_pendingSlotLoad;
+                s_pendingSlotSave = 0;
+                s_pendingSlotLoad = 0;
+                string slotMessage;
+                bool ok = isSlotSave
+                    ? SaveSlots.Save(_dataFolder, GameId, slot, out slotMessage)
+                    : SaveSlots.Load(_dataFolder, GameId, slot, out slotMessage);
+                Console.Error.WriteLine($"[SLOT] {(isSlotSave ? "save" : "load")} slot={slot} ok={ok} msg={slotMessage}");
+            }
             // 低频 16:9 寄存器诊断:每 300 帧(约 5 秒)只打 1 行,便于定位任何残留色差。
             if (n % 300 == 0 && _settings.MarginWidth > 0)
             {
@@ -665,15 +886,17 @@ internal static unsafe partial class Program
             }
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
             Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
+            byte[]? startState = s_pendingLoadState;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
                 Console.Error.WriteLine("GAME ERROR: " + msg);
                 errorSignal.Set();
-            });
+            }, startState);
             GameLogger.Info("EMU", $"StartEmulation: result={(ok ? "ok" : "failed")} model={model} " +
                                    $"rom={_activeRomPath ?? "(stored)"} headless={(headless ? 1 : 0)} args-driven");
             if (ok)
             {
+                s_pendingLoadState = null;
                 _emulationStarted = true;
                 if (!s_wanStartAttempted && (wanHostRequested || wanJoinCode is not null))
                 {
@@ -684,7 +907,7 @@ internal static unsafe partial class Program
             return ok;
         }
 
-        if (headless || hasSeconds || autoNewGame || autoStart || (_settings.SkipLauncher && romReady))
+        if (headless || hasSeconds || autoNewGame || autoStart || loadState is not null || (_settings.SkipLauncher && romReady))
         {
             if (!StartEmulation())
             {
@@ -694,7 +917,10 @@ internal static unsafe partial class Program
             }
             if (autoStart && !headless)
             {
-                UiBridge.mm3_ui_show_toast("info", "存档", "已加载所选 .sav 存档并启动游戏。", 2500);
+                UiBridge.mm3_ui_show_toast("info", Tr("存档", "存檔", "Save", "セーブ"),
+                    Tr("已加载所选 .sav 存档并启动游戏。", "已載入所選 .sav 存檔並啟動遊戲。",
+                       "Loaded the selected .sav save and started the game.",
+                       "選択した .sav を読み込み、ゲームを起動しました。"), 2500);
             }
         }
 
@@ -708,6 +934,8 @@ internal static unsafe partial class Program
             long targetMs = seconds * 1000L;
             while (sw.ElapsedMilliseconds < targetMs && !errorSignal.IsSet)
             {
+                MaybeCaptureSavestate();
+                CheckHangWatchdog();
                 errorSignal.Wait(40);
                 // 无窗口模式下也要消费双端断开事件:房主离开时仍要自动 Shutdown,只是不弹 Toast。
                 DrainWanEvents();
@@ -749,7 +977,8 @@ internal static unsafe partial class Program
                 {
                     Console.Error.WriteLine(
                         $"TICK t={sw.ElapsedMilliseconds / 1000}s frames={curFrame} " +
-                        $"arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7PC=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
+                        $"arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7PC=0x{LibRecomp.ARM7.Recomp.LastPC:X8} " +
+                        $"audioSamples={Interlocked.Read(ref s_audioSamples)} audioEnergy={Interlocked.Read(ref s_audioEnergy)}");
                     if (FrameRenderer.GxReplayVerifyEnabled)
                     {
                         Console.Error.WriteLine("[GXVERIFY] " + FrameRenderer.GxDiagnosticsReport());
@@ -788,6 +1017,8 @@ internal static unsafe partial class Program
 
             while (_running && !errorSignal.IsSet && sw.ElapsedMilliseconds < targetMs)
             {
+                MaybeCaptureSavestate();
+                CheckHangWatchdog();
                 PumpSdlEvents();
                 ProcessActionQueue(StartEmulation);
                 // 聊天消息只能由 UI 线程派发到 RmlUi:dswan 回调线程只入队,这里每帧安全取出。
@@ -884,6 +1115,7 @@ internal static unsafe partial class Program
             $"FINAL frames={Interlocked.Read(ref s_frames)} dispA=0x{s_lastDispA:X8} dispB=0x{s_lastDispB:X8} " +
             $"brightA=0x{s_lastBrightA & 0xFFFF:X4} brightB=0x{s_lastBrightB & 0xFFFF:X4} " +
             $"vramNZ={s_lastVramNz} palNZ={s_lastPalNz} oamNZ={s_lastOamNz} " +
+            $"audioSamples={Interlocked.Read(ref s_audioSamples)} audioEnergy={Interlocked.Read(ref s_audioEnergy)} " +
             $"arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7PC=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
 
         if (FrameRenderer.GxReplayVerifyEnabled)
@@ -901,6 +1133,15 @@ internal static unsafe partial class Program
     }
 
     /// <summary>把 UTF-8 文本写入定长 <c>fixed byte[]</c> 缓冲,并保证末尾有 <c>\0</c>。</summary>
+    /// <summary>宿主提示文案随 UI 语言设置切换。</summary>
+    private static string Tr(string zhCn, string zhTw, string en, string ja) => _settings.Language switch
+    {
+        AppLanguage.ZhTw => zhTw,
+        AppLanguage.En => en,
+        AppLanguage.Ja => ja,
+        _ => zhCn,
+    };
+
     private static void WriteFixedUtf8(byte* dest, int capacity, string? value)
     {
         if (dest is null || capacity <= 0)
@@ -1315,12 +1556,12 @@ internal static unsafe partial class Program
                 {
                     long step = (frame - 1060) / 40;
                     Buttons btn = (frame < 1480 && step % 4 == 2) ? Buttons.Start : Buttons.A;
-                    Keypad.Pressed = btn;
+                    SetAutoPressed(btn);
                     Console.Error.WriteLine($"AUTOPRESS frame={frame} down={btn}");
                 }
                 else if (phase == 5)
                 {
-                    Keypad.Pressed = Buttons.None;
+                    SetAutoPressed(Buttons.None);
                 }
             }
 
@@ -1338,7 +1579,7 @@ internal static unsafe partial class Program
         long phaseInToken = (frame - s_autopressStartFrame) % s_autopressPeriodFrames;
         // 普通 token:前 6 帧按下(模拟真实按键事件),之后抬起;
         // <c>+</c> 前缀的长按 token:整个周期保持按下(用来走路 / 转向)。
-        Keypad.Pressed = hold || phaseInToken < 6 ? token : Buttons.None;
+        SetAutoPressed(hold || phaseInToken < 6 ? token : Buttons.None);
         if (phaseInToken == 0)
         {
             Console.Error.WriteLine($"AUTOPRESS frame={frame} token={token}{(hold ? "(hold)" : "")}");
@@ -1394,24 +1635,37 @@ internal static unsafe partial class Program
                         piece = piece[..star];
                     }
 
-                    Buttons button = piece.Trim().ToLowerInvariant() switch
+                    Buttons button = Buttons.None;
+                    bool badToken = false;
+                    foreach (string part in piece.Split('&', StringSplitOptions.RemoveEmptyEntries))
                     {
-                        "a" => Buttons.A,
-                        "b" => Buttons.B,
-                        "start" => Buttons.Start,
-                        "select" => Buttons.Select,
-                        "up" => Buttons.Up,
-                        "down" => Buttons.Down,
-                        "left" => Buttons.Left,
-                        "right" => Buttons.Right,
-                        "l" => Buttons.L,
-                        "r" => Buttons.R,
-                        "x" => Buttons.X,
-                        "y" => Buttons.Y,
-                        "wait" or "none" or "" => Buttons.None,
-                        _ => (Buttons)ushort.MaxValue,
-                    };
-                    if ((ushort)button == ushort.MaxValue)
+                        Buttons single = part.Trim().ToLowerInvariant() switch
+                        {
+                            "a" => Buttons.A,
+                            "b" => Buttons.B,
+                            "start" => Buttons.Start,
+                            "select" => Buttons.Select,
+                            "up" => Buttons.Up,
+                            "down" => Buttons.Down,
+                            "left" => Buttons.Left,
+                            "right" => Buttons.Right,
+                            "l" => Buttons.L,
+                            "r" => Buttons.R,
+                            "x" => Buttons.X,
+                            "y" => Buttons.Y,
+                            "wait" or "none" or "" => Buttons.None,
+                            _ => (Buttons)ushort.MaxValue,
+                        };
+                        if ((ushort)single == ushort.MaxValue)
+                        {
+                            badToken = true;
+                            break;
+                        }
+
+                        button |= single;
+                    }
+
+                    if (badToken || piece.Length == 0)
                     {
                         Console.Error.WriteLine($"[AUTOPRESS] 未知按键 token '{piece}',已忽略脚本。");
                         return;
@@ -1441,6 +1695,159 @@ internal static unsafe partial class Program
     }
 
     /// <summary>读取无人守调试相关环境变量(建议只在测试脚本里使用)。</summary>
+    private static long s_watchdogFrames = -1;
+    private static long s_watchdogAt;
+    private static bool s_hangLogged;
+
+    /// <summary>5 秒没有新帧就打印一次卡死现场:两个 CPU 的最后 PC、NextEvent、音频计数。</summary>
+    private static void CheckHangWatchdog()
+    {
+        long frames = Interlocked.Read(ref s_frames);
+        if (frames != s_watchdogFrames)
+        {
+            s_watchdogFrames = frames;
+            s_watchdogAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            s_hangLogged = false;
+            return;
+        }
+
+        if (s_hangLogged || frames == 0)
+        {
+            return;
+        }
+
+        if (System.Diagnostics.Stopwatch.GetElapsedTime(s_watchdogAt).TotalSeconds < 5)
+        {
+            return;
+        }
+
+        s_hangLogged = true;
+        long next9 = NTRModern.MachineState.NextEventOf(NTRModern.Processor.ARM9);
+        long next7 = NTRModern.MachineState.NextEventOf(NTRModern.Processor.ARM7);
+        Console.Error.WriteLine(
+            $"[HANG] no frame for >=5s: frames={frames} " +
+            $"arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7PC=0x{LibRecomp.ARM7.Recomp.LastPC:X8} " +
+            $"next9={next9} next7={next7} audioSamples={Interlocked.Read(ref s_audioSamples)} " +
+            $"audioEnergy={Interlocked.Read(ref s_audioEnergy)}");
+    }
+
+    private static void MaybeCaptureSavestate()
+    {
+        if (s_stateSaveSlot > 0 && !s_stateSaveDone && Interlocked.Read(ref s_frames) >= 100)
+        {
+            s_stateSaveDone = true;
+            bool stateSaved = SaveSlots.SaveState(_dataFolder, s_stateSaveSlot, out string stateMessage);
+            Console.Error.WriteLine($"[STATE] save slot {s_stateSaveSlot} ok={stateSaved} msg={stateMessage}");
+            if (stateSaved)
+            {
+                TrySaveSlotScreenshot(s_stateSaveSlot);
+                if (_sdlWindow != 0)
+                {
+                    PublishSaveSlots();
+                }
+            }
+        }
+
+        if (s_savestateCaptureFrame <= 0 || s_savestateCaptured)
+        {
+            return;
+        }
+
+        if (Interlocked.Read(ref s_frames) < s_savestateCaptureFrame)
+        {
+            return;
+        }
+
+        s_savestateCaptured = true;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        bool ok = LibRecomp.Savestate.Capture(out byte[] snapshot, out string message);
+        watch.Stop();
+        string path = Path.Combine(_dataFolder, "saves", "test.mm3state");
+        if (ok)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, snapshot);
+        }
+
+        Console.Error.WriteLine(
+            $"[SAVESTATE-CAP] frame={Interlocked.Read(ref s_frames)} ok={ok} bytes={(ok ? snapshot.Length : 0)} " +
+            $"ms={watch.Elapsed.TotalMilliseconds:F1} msg={message} path={path}");
+    }
+
+    /// <summary>
+    /// 给槽位抓一张游戏画面缩略图。主线程调用；渲染器用低分辨率离屏渲染后复制，避免把窗口/UI 一起截进去。
+    /// </summary>
+    private static bool TrySaveSlotScreenshot(int slot)
+    {
+        // 新快照已写入：先清掉旧缩略图，抓图失败时宁可显示“暂无截图”，也不能显示旧画面。
+        SaveSlots.DeleteScreenshots(_dataFolder, slot);
+        if (_renderer is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+            var shot = _renderer.TakeScreenshot();
+            if (shot is null)
+            {
+                return false;
+            }
+
+            Directory.CreateDirectory(SaveSlots.DirectoryOf(_dataFolder));
+            string path = SaveSlots.ScreenshotPathOf(_dataFolder, slot, DateTime.UtcNow.Ticks);
+            WritePngRgba(path, shot.Width, shot.Height, shot.Pixels);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[STATE] screenshot slot {slot} failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>把 8 个即时存档槽位的存在/时间/缩略图路径发给 UI，并递增版本号。</summary>
+    private static void PublishSaveSlots()
+    {
+        if (_sdlWindow == 0)
+        {
+            return;
+        }
+
+        int count = SaveSlots.Count;
+        var slots = new UiBridge.Mm3SaveSlotInfo[count];
+        for (int i = 0; i < count; i++)
+        {
+            int slot = i + 1;
+            string statePath = SaveSlots.StatePathOf(_dataFolder, slot);
+            if (!File.Exists(statePath))
+            {
+                continue;
+            }
+
+            var info = new UiBridge.Mm3SaveSlotInfo
+            {
+                Exists = 1,
+                SavedAtUnix = new DateTimeOffset(File.GetLastWriteTimeUtc(statePath)).ToUnixTimeSeconds(),
+            };
+            string? screenshot = SaveSlots.FindScreenshotPath(_dataFolder, slot);
+            if (!string.IsNullOrEmpty(screenshot))
+            {
+                byte* path = info.ScreenshotPath;
+                WriteFixedUtf8(path, 320, screenshot.Replace('\\', '/'));
+            }
+
+            slots[i] = info;
+        }
+
+        s_saveSlotsRevision++;
+        fixed (UiBridge.Mm3SaveSlotInfo* ptr = slots)
+        {
+            UiBridge.mm3_ui_set_save_slots(ptr, count, s_saveSlotsRevision, _saveSlot);
+        }
+    }
+
     private static void InitDebugCapture(string? captureDir)
     {
         if (s_debugCaptureLoaded)
@@ -2303,7 +2710,7 @@ internal static unsafe partial class Program
         }
     }
 
-    private static void RestartProcess(bool autoStart)
+    private static void RestartProcess(bool autoStart, string? loadStatePath = null)
     {
         if (_emulationStarted)
         {
@@ -2314,6 +2721,12 @@ internal static unsafe partial class Program
         if (!string.IsNullOrEmpty(exe))
         {
             var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+            if (!string.IsNullOrWhiteSpace(loadStatePath))
+            {
+                psi.ArgumentList.Add("--load-state");
+                psi.ArgumentList.Add(loadStatePath);
+            }
+
             if (autoStart) psi.ArgumentList.Add("--autostart");
             Process.Start(psi);
         }
@@ -2327,6 +2740,20 @@ internal static unsafe partial class Program
         _settings.Save(_settingsPath);
         ApplyWindowSettings(forceResize: resizeWindow);
         _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
+    }
+
+    /// <summary>
+    /// 进程内重载前把重编译函数表恢复成初始状态（清掉上一局动态加载/卸载过的 overlay 函数），
+    /// 再登记续点表；否则旧 session 的 overlay 映射会残留在静态 Functions 里。
+    /// </summary>
+    private static void ResetRecompiledFunctionTables()
+    {
+        LibRecomp.ARM9.Recomp.RegisterSections(
+            RecompiledFuncs.ARM9.Funcs.Sections, RecompiledFuncs.ARM9.Funcs.OverlaySections);
+        LibRecomp.ARM7.Recomp.RegisterSections(
+            RecompiledFuncs.ARM7.Funcs.Sections, RecompiledFuncs.ARM7.Funcs.OverlaySections);
+        LibRecomp.ARM9.Recomp.RegisterResumeTargets(RecompiledFuncs.ARM9.Funcs.ResumeTargets);
+        LibRecomp.ARM7.Recomp.RegisterResumeTargets(RecompiledFuncs.ARM7.Funcs.ResumeTargets);
     }
 
     private static void ProcessActionQueue(Func<bool> startEmulation)
@@ -2360,11 +2787,19 @@ internal static unsafe partial class Program
                 {
                     if (_emulationStarted && Game.FlushSave())
                     {
-                        UiBridge.mm3_ui_show_toast("info", "存档", "已将内存 EEPROM 写入 data/saves/mm3.sav（自动保留 .bak 备份）。", 2400);
+                        UiBridge.mm3_ui_show_toast("info", Tr("存档", "存檔", "Save", "セーブ"),
+                            Tr("已将内存 EEPROM 写入 data/saves/mm3.sav（自动保留 .bak 备份）。",
+                               "已將記憶體 EEPROM 寫入 data/saves/mm3.sav（自動保留 .bak 備份）。",
+                               "Wrote the in-memory EEPROM to data/saves/mm3.sav (a .bak backup is kept automatically).",
+                               "メモリ EEPROM を data/saves/mm3.sav に書き込みました（.bak バックアップを自動作成）。"), 2400);
                     }
                     else
                     {
-                        UiBridge.mm3_ui_show_toast("warning", "存档", "游戏未运行或当前无激活的电池存档缓冲（注意：需先在游戏内记忆中心存档，或通过调试工具导入 .sav）。", 3200);
+                        UiBridge.mm3_ui_show_toast("warning", Tr("存档", "存檔", "Save", "セーブ"),
+                            Tr("游戏未运行或当前无激活的电池存档缓冲（注意：需先在游戏内记忆中心存档，或通过调试工具导入 .sav）。",
+                               "遊戲未執行或目前沒有啟用的電池存檔緩衝（注意：需先在遊戲內記憶中心存檔，或透過除錯工具匯入 .sav）。",
+                               "The game is not running or has no active battery-save buffer (save in an in-game save point first, or import a .sav via the debug tools).",
+                               "ゲームが実行されていないか、有効なバッテリーセーブバッファがありません（ゲーム内セーブポイントで保存するか、デバッグツールから .sav を読み込んでください）。"), 3200);
                     }
                     break;
                 }
@@ -2379,12 +2814,16 @@ internal static unsafe partial class Program
                             }
                             else
                             {
-                                UiBridge.mm3_ui_show_toast("info", "导入存档", $"已导入 {Path.GetFileName(item.Path)} -> data/saves/mm3.sav", 2600);
+                                string saveName = Path.GetFileName(item.Path);
+                                UiBridge.mm3_ui_show_toast("info", Tr("导入存档", "匯入存檔", "Import Save", "セーブデータ読込"),
+                                    Tr($"已导入 {saveName} -> data/saves/mm3.sav", $"已匯入 {saveName} -> data/saves/mm3.sav",
+                                       $"Imported {saveName} -> data/saves/mm3.sav", $"{saveName} を data/saves/mm3.sav に読み込みました"), 2600);
                             }
                         }
                         else
                         {
-                            UiBridge.mm3_ui_show_toast("warning", "导入存档", $"导入失败: {info}", 3200);
+                            UiBridge.mm3_ui_show_toast("warning", Tr("导入存档", "匯入存檔", "Import Save", "セーブデータ読込"),
+                                Tr("导入失败: ", "匯入失敗: ", "Import failed: ", "読み込み失敗: ") + info, 3200);
                         }
                     }
                     else
@@ -2395,16 +2834,170 @@ internal static unsafe partial class Program
                         Sdl3Native.SDL_ShowOpenFileDialog(&OnImportSaveDialogCallback, ud, _sdlWindow, filter, 1, savesDir, false);
                     }
                     break;
+                case Mm3Action.SaveSlot:
+                {
+                    int slot = item.Arg is >= 1 and <= SaveSlots.Count ? item.Arg : _saveSlot;
+                    if (!_emulationStarted)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning",
+                            Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
+                            Tr("游戏尚未开始，无法即时存档。", "遊戲尚未開始，無法即時存檔。",
+                               "The game has not started yet; cannot save a state.",
+                               "ゲームがまだ開始されていないため、ステートを保存できません。"), 3200);
+                        break;
+                    }
+
+                    if (SaveSlots.SaveState(_dataFolder, slot, out string slotInfo))
+                    {
+                        TrySaveSlotScreenshot(slot);
+                        PublishSaveSlots();
+                        UiBridge.mm3_ui_show_toast("info", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
+                            Tr($"已保存到槽位 {slot}。", $"已儲存至槽位 {slot}。", $"Saved to slot {slot}.", $"スロット {slot} に保存しました。"), 2600);
+                    }
+                    else
+                    {
+                        Console.Error.WriteLine($"[STATE] save slot {slot} failed: {slotInfo}");
+                        UiBridge.mm3_ui_show_toast("warning", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
+                            Tr("保存即时存档失败。", "儲存即時存檔失敗。", "Failed to save the save state.", "ステートの保存に失敗しました。"), 3200);
+                    }
+
+                    break;
+                }
+                case Mm3Action.LoadSlot:
+                {
+                    int slot = item.Arg is >= 1 and <= SaveSlots.Count ? item.Arg : _saveSlot;
+                    string statePath = SaveSlots.StatePathOf(_dataFolder, slot);
+                    Console.Error.WriteLine($"[STATE] load slot {slot}: {statePath}");
+                    if (!File.Exists(statePath))
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
+                            Tr($"槽位 {slot} 还没有即时存档。", $"槽位 {slot} 還沒有即時存檔。",
+                               $"Slot {slot} has no save state yet.", $"スロット {slot} にはまだステートがありません。"), 3000);
+                        break;
+                    }
+
+                    byte[] candidate;
+                    try
+                    {
+                        candidate = File.ReadAllBytes(statePath);
+                        if (!LibRecomp.Savestate.TryRead(candidate, out _, out _, out _, out _, out _, out string stateError))
+                        {
+                            Console.Error.WriteLine($"[STATE] invalid slot {slot}: {stateError}");
+                            UiBridge.mm3_ui_show_toast("warning", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
+                                Tr($"槽位 {slot} 的存档无效或版本不兼容。", $"槽位 {slot} 的存檔無效或版本不相容。",
+                                   $"Slot {slot} contains an invalid or incompatible save state.",
+                                   $"スロット {slot} のステートは無効か、バージョンが互換性ありません。"), 3600);
+                            break;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"[STATE] read slot {slot} failed: {ex.Message}");
+                        UiBridge.mm3_ui_show_toast("warning", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
+                            Tr($"读取槽位 {slot} 失败。", $"讀取槽位 {slot} 失敗。", $"Failed to read slot {slot}.", $"スロット {slot} の読み込みに失敗しました。"), 3600);
+                        break;
+                    }
+
+                    // 优先走进程内恢复：只停止并重建游戏线程，UI/窗口/渲染器不重启。
+                    // 旧线程无法在超时内停下时才回退到原来的「重启进程 + --load-state」。
+                    bool loadedInProcess = false;
+                    if (_emulationStarted)
+                    {
+                        _paused = false;
+                        if (Game.StopForReload())
+                        {
+                            _emulationStarted = false;
+                            ResetRecompiledFunctionTables();
+                            s_pendingLoadState = candidate;
+                            loadedInProcess = startEmulation();
+                            Console.Error.WriteLine($"[STATE] in-process load slot {slot}: start={loadedInProcess}");
+                            if (!loadedInProcess)
+                            {
+                                s_pendingLoadState = null;
+                            }
+                        }
+                        else
+                        {
+                            Console.Error.WriteLine($"[STATE] stop for reload timed out, falling back to process restart");
+                        }
+                    }
+                    else
+                    {
+                        s_pendingLoadState = candidate;
+                        loadedInProcess = startEmulation();
+                        Console.Error.WriteLine($"[STATE] cold in-process load slot {slot}: start={loadedInProcess}");
+                        if (!loadedInProcess)
+                        {
+                            s_pendingLoadState = null;
+                        }
+                    }
+
+                    if (loadedInProcess)
+                    {
+                        break;
+                    }
+
+                    RestartProcess(autoStart: true, loadStatePath: statePath);
+                    break;
+                }
+                case Mm3Action.DeleteSlot:
+                {
+                    int slot = item.Arg is >= 1 and <= SaveSlots.Count ? item.Arg : _saveSlot;
+                    bool hadState = SaveSlots.HasState(_dataFolder, slot);
+                    bool deleted = SaveSlots.DeleteState(_dataFolder, slot, out string deleteMessage);
+                    Console.Error.WriteLine($"[STATE] delete slot {slot} ok={deleted} msg={deleteMessage}");
+                    PublishSaveSlots();
+                    string deleteText = deleted
+                        ? Tr($"已删除槽位 {slot} 的即时存档。", $"已刪除槽位 {slot} 的即時存檔。",
+                             $"Deleted the save state in slot {slot}.", $"スロット {slot} のステートを削除しました。")
+                        : hadState
+                            ? Tr($"删除槽位 {slot} 的即时存档失败。", $"刪除槽位 {slot} 的即時存檔失敗。",
+                                 $"Failed to delete the save state in slot {slot}.", $"スロット {slot} のステート削除に失敗しました。")
+                            : Tr($"槽位 {slot} 没有即时存档可删除。", $"槽位 {slot} 沒有即時存檔可刪除。",
+                                 $"Slot {slot} has no save state to delete.", $"スロット {slot} に削除できるステートがありません。");
+                    UiBridge.mm3_ui_show_toast(deleted ? "info" : "warning",
+                        Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"), deleteText,
+                        deleted ? 2600 : 3000);
+                    break;
+                }
+                case Mm3Action.SetSlot:
+                {
+                    _saveSlot = item.Arg is >= 1 and <= SaveSlots.Count ? item.Arg : _saveSlot;
+                    Console.Error.WriteLine($"[STATE] set current slot {_saveSlot}");
+                    PublishSaveSlots();
+                    UiBridge.mm3_ui_show_toast("info", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
+                        Tr($"当前槽位 {_saveSlot}/{SaveSlots.Count}", $"目前槽位 {_saveSlot}/{SaveSlots.Count}",
+                           $"Current slot {_saveSlot}/{SaveSlots.Count}", $"現在のスロット {_saveSlot}/{SaveSlots.Count}"), 1400);
+                    break;
+                }
+                case Mm3Action.NextSlot:
+                    _saveSlot = _saveSlot % SaveSlots.Count + 1;
+                    PublishSaveSlots();
+                    UiBridge.mm3_ui_show_toast("info", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
+                        Tr($"当前槽位 {_saveSlot}/{SaveSlots.Count}", $"目前槽位 {_saveSlot}/{SaveSlots.Count}",
+                           $"Current slot {_saveSlot}/{SaveSlots.Count}", $"現在のスロット {_saveSlot}/{SaveSlots.Count}"), 1400);
+                    break;
+                case Mm3Action.PrevSlot:
+                    _saveSlot = _saveSlot <= 1 ? SaveSlots.Count : _saveSlot - 1;
+                    PublishSaveSlots();
+                    UiBridge.mm3_ui_show_toast("info", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
+                        Tr($"当前槽位 {_saveSlot}/{SaveSlots.Count}", $"目前槽位 {_saveSlot}/{SaveSlots.Count}",
+                           $"Current slot {_saveSlot}/{SaveSlots.Count}", $"現在のスロット {_saveSlot}/{SaveSlots.Count}"), 1400);
+                    break;
                 case Mm3Action.ExportSave:
                     if (item.Arg == 1 && !string.IsNullOrWhiteSpace(item.Path))
                     {
                         if (Game.ExportSave(item.Path, GameId, out string info))
                         {
-                            UiBridge.mm3_ui_show_toast("info", "导出存档", $"已备份至: {Path.GetFileName(info)}", 2600);
+                            string exportName = Path.GetFileName(info);
+                            UiBridge.mm3_ui_show_toast("info", Tr("导出存档", "匯出存檔", "Export Save", "セーブデータ書出"),
+                                Tr($"已备份至: {exportName}", $"已備份至: {exportName}",
+                                   $"Backed up to: {exportName}", $"{exportName} にバックアップしました"), 2600);
                         }
                         else
                         {
-                            UiBridge.mm3_ui_show_toast("warning", "导出存档", info, 3200);
+                            UiBridge.mm3_ui_show_toast("warning", Tr("导出存档", "匯出存檔", "Export Save", "セーブデータ書出"),
+                                Tr("导出失败: ", "匯出失敗: ", "Export failed: ", "書き出し失敗: ") + info, 3200);
                         }
                     }
                     else
@@ -2845,6 +3438,39 @@ internal static unsafe partial class Program
         }
         _prevF4Key = f4Down;
 
+        // 即时存档槽位:F5 存 / F8 读 / F6 上一槽 / F7 下一槽(可在「按键设置」里改)。
+        int slotSaveScancode = _settings.KeyScancodes[(int)ControlSlot.SlotSave];
+        bool f5Down = slotSaveScancode > 0 && slotSaveScancode < numKeys && keys[slotSaveScancode] != 0;
+        if (f5Down && !_prevF5Key && !menuOpen)
+        {
+            s_actionQueue.Enqueue((Mm3Action.SaveSlot, 0, null));
+        }
+        _prevF5Key = f5Down;
+
+        int slotPrevScancode = _settings.KeyScancodes[(int)ControlSlot.SlotPrev];
+        bool f6Down = slotPrevScancode > 0 && slotPrevScancode < numKeys && keys[slotPrevScancode] != 0;
+        if (f6Down && !_prevF6Key && !menuOpen)
+        {
+            s_actionQueue.Enqueue((Mm3Action.PrevSlot, 0, null));
+        }
+        _prevF6Key = f6Down;
+
+        int slotNextScancode = _settings.KeyScancodes[(int)ControlSlot.SlotNext];
+        bool f7Down = slotNextScancode > 0 && slotNextScancode < numKeys && keys[slotNextScancode] != 0;
+        if (f7Down && !_prevF7Key && !menuOpen)
+        {
+            s_actionQueue.Enqueue((Mm3Action.NextSlot, 0, null));
+        }
+        _prevF7Key = f7Down;
+
+        int slotLoadScancode = _settings.KeyScancodes[(int)ControlSlot.SlotLoad];
+        bool f8Down = slotLoadScancode > 0 && slotLoadScancode < numKeys && keys[slotLoadScancode] != 0;
+        if (f8Down && !_prevF8Key && !menuOpen)
+        {
+            s_actionQueue.Enqueue((Mm3Action.LoadSlot, 0, null));
+        }
+        _prevF8Key = f8Down;
+
         if (!_emulationStarted || menuOpen)
         {
             _fastForwarding = false;
@@ -2947,7 +3573,7 @@ internal static unsafe partial class Program
             return;
         }
 
-        Keypad.Pressed = state;
+        Keypad.Pressed = s_autoNewGame ? s_autoPressed : state;
     }
 
     private static void HandleTouchAtWindowPoint(float windowX, float windowY)
@@ -2973,8 +3599,19 @@ internal static unsafe partial class Program
 
     private static void OnSamplesReady(ReadOnlySpan<short> samples, int sampleRate)
     {
+        Interlocked.Add(ref s_audioSamples, samples.Length);
+        long energy = 0;
+        foreach (short sample in samples)
+        {
+            energy += Math.Abs((int)sample);
+        }
+
+        Interlocked.Add(ref s_audioEnergy, energy);
         _audioOut?.Write(samples);
     }
+
+    private static long s_audioSamples;
+    private static long s_audioEnergy;
 
     private sealed class SdlAudioOut : IDisposable
     {

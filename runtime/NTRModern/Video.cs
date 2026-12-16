@@ -79,6 +79,12 @@ public static class Video
     /// </summary>
     public static event Action<VideoFrame>? FrameFinished;
 
+    /// <summary>
+    /// VBlank 时刻回调(在 CPU 线程上、每帧一次)。即时存档用它作为「统一冻结」的同步点:
+    /// 两个 CPU 刚收到 VBlank 中断,此时请求冻结不容易卡在等 IPC 的循环里。
+    /// </summary>
+    public static event Action? VBlank;
+
     /// <summary>Sets presentation speed multiplier (1.0 = normal 60 Hz, 2.0/4.0 = fast-forward, &lt;= 0 = uncapped).</summary>
     public static void SetSpeedMultiplier(float multiplier) => FramePacer.SpeedMultiplier = multiplier;
 
@@ -139,6 +145,17 @@ public static class Video
         (_line, _startedAt) = (0, 0);
         Array.Clear(Settings);
         Array.Clear(IsInHBlank);
+    }
+
+    /// <summary>
+    /// 读档后调用:按恢复出来的扫描线位置与当前周期重新排程行/HBlank 事件。
+    /// 事件表不跨进程按索引恢复,否则 VBlank 可能再也不会触发。
+    /// </summary>
+    public static void RescheduleAfterLoad()
+    {
+        long now = SystemClock.CyclesOf(Processor.ARM9);
+        _startedAt = now - ((long)_line * LineCycles);
+        ScheduleLine(now);
     }
 
     internal static void BeforeVideoMemoryWrite(int kilobyte) => Frame.CopyBeforeWrite(kilobyte);
@@ -211,6 +228,7 @@ public static class Video
             Frame.CaptureMemory();
             System.Threading.Interlocked.Add(ref s_captureTicks, System.Diagnostics.Stopwatch.GetTimestamp() - captureStart);
             FrameFinished?.Invoke(Frame);
+            VBlank?.Invoke();
             _pacer?.WaitForNextFrame();
             ARM9.IO.DMA.OnVBlank();
             ARM7.IO.DMA.OnVBlank();

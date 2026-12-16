@@ -218,6 +218,113 @@ scrollbarhorizontal sliderarrowinc {
     height: 0;
 }
 
+/* 即时存档窗口：8 个槽位卡片，左区显示序号/时间/截图，右区纵向放操作按钮。 */
+.save-slot-card {
+    display: flex;
+    flex-flow: row;
+    align-items: stretch;
+    gap: var(--space-md);
+    width: 100%;
+    box-sizing: border-box;
+    padding: var(--space-sm);
+    border-radius: var(--radius-panel);
+    border-width: 1dp;
+    border-color: rgba(var(--color-border-rgb), 55%);
+    background-color: rgba(var(--color-control-rgb), 58%);
+}
+
+.save-slot-card.current {
+    border-color: var(--color-accent);
+    background-color: rgba(var(--color-interactive-rgb), 16%);
+}
+
+.save-slot-card.empty {
+    opacity: 0.78;
+}
+
+.save-slot-left {
+    display: flex;
+    flex-flow: row;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: var(--space-md);
+    align-items: stretch;
+}
+
+.save-slot-left.selectable {
+    cursor: pointer;
+}
+
+.save-slot-info {
+    display: flex;
+    flex-flow: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: var(--space-xs);
+}
+
+.save-slot-title {
+    flex: 0 0 auto;
+    font-family: var(--font-family-heading);
+    font-size: var(--font-size-2xl);
+    font-weight: bold;
+    color: var(--color-accent);
+}
+
+.save-slot-time {
+    flex: 0 0 auto;
+    font-size: var(--font-size-md);
+    opacity: 0.9;
+}
+
+.save-slot-select-hint {
+    flex: 0 0 auto;
+    font-size: var(--font-size-sm);
+    color: var(--color-accent);
+    opacity: 0.85;
+}
+
+.save-slot-shot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 104dp;
+    height: 156dp;
+    overflow: hidden;
+    border-radius: var(--radius-control);
+    border-width: 1dp;
+    border-color: rgba(var(--color-border-rgb), 55%);
+    background-color: rgba(var(--color-control-rgb), 88%);
+}
+
+.save-slot-shot-image {
+    width: 100%;
+    height: 100%;
+}
+
+.save-slot-shot-empty {
+    padding: var(--space-sm);
+    text-align: center;
+    font-size: var(--font-size-sm);
+    opacity: 0.55;
+}
+
+.save-slot-actions {
+    display: flex;
+    flex-flow: column;
+    justify-content: center;
+    flex: 0 0 132dp;
+    gap: var(--space-sm);
+}
+
+.save-slot-actions button.save-slot-action {
+    flex: 0 0 auto;
+    width: 100%;
+    padding: 8dp var(--space-md);
+    font-size: var(--font-size-xl);
+}
+
 scrollbarhorizontal slidertrack,
 scrollbarhorizontal sliderbar {
     width: 0;

@@ -252,7 +252,11 @@ internal sealed class CSharpGenerator
                     continue;
                 }
 
-                if (flow.Kind is not (FlowKind.Call or FlowKind.IndirectCall))
+                // 调用返回点、以及「条件分支的落空边」都是基本块起点:线程抢占保存的 PC 可能落在这里。
+                bool conditionalFallThrough =
+                    instruction.Condition != Condition.AL &&
+                    flow.Kind is FlowKind.Branch or FlowKind.BranchExchange;
+                if (flow.Kind is not (FlowKind.Call or FlowKind.IndirectCall) && !conditionalFallThrough)
                 {
                     continue;
                 }
@@ -347,6 +351,10 @@ internal sealed class CSharpGenerator
             EmitProbeForFunction();
             }
 
+            // 把循环头也纳入可恢复点:即时存档可能停在这些块上(例如等待循环),
+            // 只有登记为续点,读档时才能从该块继续。
+            HashSet<uint> loopHeads = FindLoopHeads();
+            _resumeTargets.UnionWith(loopHeads);
             WriteResumeDispatch();
 
             // Stage-4 P1: on re-entry at a resume PC, jump straight to that guest basic-block label.
@@ -370,7 +378,6 @@ internal sealed class CSharpGenerator
                 Line("}");
             }
 
-            var loopHeads = FindLoopHeads();
             var blockCycles = CountBlockCycles();
 
             for (int n = 0; n < _instructions.Length; n++)
@@ -1011,6 +1018,10 @@ internal sealed class CSharpGenerator
                     }
                     else
                     {
+                        // 即时存档驱动模式:尾调用不进入宿主递归,把尾目标交给驱动循环;R14 保持不变。
+                        uint driverTarget = targetIsThumb ? flow.Target | 1u : flow.Target;
+                        uint driverThumb = (driverTarget & 1u) << 5;
+                        Emit($"if (Recomp.DriverMode && Recomp.DriverDepth == 0) {{ Recomp.DriverNextPc = 0x{driverTarget:X8}u; ctx.WriteCPSR((ctx.CPSR & ~0x20u) | 0x{driverThumb:X}u, 0xFF); return; }}");
                         Emit("uint link = ctx.R14;");
                         Emit(call);
                         Emit("Recomp.TailJump(ctx, link, returnAddress);");
@@ -1169,6 +1180,9 @@ internal sealed class CSharpGenerator
                         EmitReturn();
                         break;
                     }
+                    // 即时存档驱动模式:不依赖宿主调用栈,把目标 PC 交给 RunDriver 继续。
+                    // 注意不能写回 R14:bx r0 这类跳转表分派依赖 R14 作为返回地址。
+                    Emit("if (Recomp.DriverMode && Recomp.DriverDepth == 0) { Recomp.DriverNextPc = target; ctx.WriteCPSR((ctx.CPSR & ~0x20u) | ((target & 1u) << 5), 0xFF); return; }");
                     Emit("if ((target & ~1u) != returnAddress)");
                     Emit("{");
                     _indent++;
