@@ -45,16 +45,35 @@ internal static class AndroidGamepad
 
     public static void OnMotionEvent(MotionEvent e)
     {
-        HasGamepad = true;
-        LastInputWasPhysical = true;
+        var source = e.Source;
+        if ((source & InputSourceType.Joystick) != InputSourceType.Joystick &&
+            (source & InputSourceType.Gamepad) != InputSourceType.Gamepad)
+        {
+            return;
+        }
+
+        float lx = e.GetAxisValue(Axis.X);
+        float ly = e.GetAxisValue(Axis.Y);
+        int hatX = (int)MathF.Round(e.GetAxisValue(Axis.HatX));
+        int hatY = (int)MathF.Round(e.GetAxisValue(Axis.HatY));
+        float rt = e.GetAxisValue(Axis.Gas);
+        float lt = e.GetAxisValue(Axis.Brake);
+
         lock (Gate)
         {
-            _leftX = e.GetAxisValue(Axis.X);
-            _leftY = e.GetAxisValue(Axis.Y);
-            _hatX = (int)MathF.Round(e.GetAxisValue(Axis.HatX));
-            _hatY = (int)MathF.Round(e.GetAxisValue(Axis.HatY));
-            _rightTrigger = e.GetAxisValue(Axis.Gas);
-            _leftTrigger = e.GetAxisValue(Axis.Brake);
+            _leftX = lx;
+            _leftY = ly;
+            _hatX = hatX;
+            _hatY = hatY;
+            _rightTrigger = rt;
+            _leftTrigger = lt;
+        }
+
+        if (MathF.Abs(lx) > StickDeadzone || MathF.Abs(ly) > StickDeadzone ||
+            hatX != 0 || hatY != 0 || rt > 0.5f || lt > 0.5f)
+        {
+            HasGamepad = true;
+            LastInputWasPhysical = true;
         }
     }
 

@@ -52,6 +52,9 @@ internal sealed class VirtualPadView : View
     public VirtualPadView(Context context) : base(context)
     {
         _density = Resources?.DisplayMetrics?.Density ?? 1f;
+        _fill.SetStyle(Paint.Style.Fill);
+        _stroke.SetStyle(Paint.Style.Stroke);
+        _stroke.StrokeWidth = 2f * _density;
         SetWillNotDraw(false);
         Focusable = false;
         Clickable = true;
@@ -82,7 +85,9 @@ internal sealed class VirtualPadView : View
         _anchor = (PadAnchor)Math.Clamp(anchor, 0, 3);
         _verticalBias = Math.Clamp(verticalPercent, 0, 100) / 100f;
         ApplyPaints();
-        Visibility = _anchor == PadAnchor.Hidden ? ViewStates.Gone : ViewStates.Visible;
+        Visibility = (_anchor == PadAnchor.Hidden || AndroidUi.IsUiOpen || AndroidGamepad.LastInputWasPhysical)
+            ? ViewStates.Gone
+            : ViewStates.Visible;
         Invalidate();
     }
 
@@ -143,7 +148,7 @@ internal sealed class VirtualPadView : View
     {
         var g = Geometry();
         float u = g.Unit;
-        return $"pad view={Width}x{Height} unit={u:F0} anchor={_anchor} stickShown={g.ShowStick} faceShown={g.ShowFace} " +
+        return $"pad view={Width}x{Height} vis={Visibility} lastPhys={AndroidGamepad.LastInputWasPhysical} uiOpen={AndroidUi.IsUiOpen} unit={u:F0} anchor={_anchor} stickShown={g.ShowStick} faceShown={g.ShowFace} " +
                $"stick=({g.StickCx:F0},{g.StickCy:F0}) r={g.StickR:F0} " +
                $"face=({g.FaceCx:F0},{g.FaceCy:F0}) " +
                $"A=({g.FaceCx + (u * 1.05f):F0},{g.FaceCy:F0}) " +

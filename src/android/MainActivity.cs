@@ -50,7 +50,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         AndroidHost.Initialize(this);
 
         var root = new FrameLayout(this);
-        _gameSurface = new GameSurfaceView(this);
+        _gameSurface = new GameSurfaceView(this, RestorePadFromTouch);
         _gameSurface.Holder?.AddCallback(this);
         root.AddView(_gameSurface, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
@@ -127,7 +127,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         _overlayPoller = new System.Threading.Timer(_ =>
         {
             bool uiOpen = AndroidUi.IsUiOpen;
-            bool hidePad = uiOpen || AndroidGamepad.LastInputWasPhysical;
+            bool hidePad = uiOpen || AndroidGamepad.LastInputWasPhysical || _pad?.Anchor == PadAnchor.Hidden;
             if (uiOpen != _overlaysHidden)
             {
                 _overlaysHidden = uiOpen;
@@ -149,7 +149,15 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
                 if (_pad is not null)
                 {
-                    _pad.Visibility = hidePad ? ViewStates.Gone : ViewStates.Visible;
+                    var desired = hidePad ? ViewStates.Gone : ViewStates.Visible;
+                    if (_pad.Visibility != desired)
+                    {
+                        _pad.Visibility = desired;
+                        if (desired == ViewStates.Visible)
+                        {
+                            _pad.Invalidate();
+                        }
+                    }
                 }
 
                 // The big centred start button must disappear once the game runs (it can now be started from the
@@ -420,6 +428,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private void SavePad()
     {
         AndroidHost.SaveAndApplySettings();
+        if (AndroidHost.Settings.PadAnchor != (int)PadAnchor.Hidden)
+        {
+            AndroidGamepad.LastInputWasPhysical = false;
+        }
+
         ApplyPadPreferences();
     }
 
@@ -575,6 +588,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     protected override void OnResume()
     {
         base.OnResume();
+        if (AndroidGamepad.Sample() == NTRModern.Buttons.None)
+        {
+            AndroidGamepad.LastInputWasPhysical = false;
+        }
+
         AndroidHost.OnResume();
     }
 
@@ -996,16 +1014,29 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         return base.DispatchGenericMotionEvent(e);
     }
 
+    private void RestorePadFromTouch()
+    {
+        AndroidGamepad.LastInputWasPhysical = false;
+        if (_pad is not null && !AndroidUi.IsUiOpen &&
+            _pad.Anchor != PadAnchor.Hidden && _pad.Visibility != ViewStates.Visible)
+        {
+            _pad.Visibility = ViewStates.Visible;
+            _pad.Invalidate();
+        }
+    }
+
     /// <summary>
     /// The game picture. Touches here are NDS stylus input; the virtual pad is a separate view stacked on top,
     /// so it consumes its own touches first (plan §8.4).
     /// </summary>
     private sealed class GameSurfaceView : SurfaceView
     {
+        private readonly Action _onTouchRestorePad;
         private bool _tracking;
 
-        public GameSurfaceView(Context context) : base(context)
+        public GameSurfaceView(Context context, Action onTouchRestorePad) : base(context)
         {
+            _onTouchRestorePad = onTouchRestorePad;
             Clickable = true;
             Focusable = true;
         }
@@ -1021,6 +1052,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             {
                 case MotionEventActions.Down:
                 case MotionEventActions.PointerDown:
+                    if (e.GetToolType(e.ActionIndex) != MotionEventToolType.Mouse)
+                    {
+                        _onTouchRestorePad();
+                    }
+
                     _tracking = true;
                     AndroidHost.HandleGameTouch(e.GetX(), e.GetY(), 0);
                     return true;
