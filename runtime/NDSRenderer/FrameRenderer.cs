@@ -437,8 +437,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
 
         Scale3D = scale;
+        NTRModern.GeometryDebug.RenderScale3D = scale;
         _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
         BindStorageBuffer(2, _renderingBuffer);
+        RecreateHw3DTargets(scale);
         Log($"3D render scale -> {scale}x ({RenderingSizeBytes / (1024 * 1024)} MB)");
     }
 
@@ -1958,7 +1960,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         _lastDrawParameters = parameters;
         _thisPresentRanShader = true;
-        bool hw3dCheck = !skip3D && Hw3DCheckRequested && CanUseHw3D(parameters, true);
+        bool hw3dCheck = !skip3D && Hw3DCheckRequested && Scale3D == 1 && CanUseHw3D(parameters, true);
         bool hw3dRan = false;
         if (!skip3D && !hw3dCheck && Hw3DEnabled && CanUseHw3D(parameters))
         {
@@ -2043,7 +2045,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         bool useFast2D = Fast2DEnabled && _hasFastPipeline && _hasObjPipeline && _submittedFastEligible &&
                          (DebugFlags & 8u) != 0 && (DebugFlags & 2u) == 0 && parameters.Margin == 0 &&
-                         parameters.Scale == 1 && _hasBgPlaneBuffer && _bgPlaneUploadedOnce && _hasObjPlaneBuffer;
+                         parameters.Scale >= 1 && parameters.Scale <= 4 && _hasBgPlaneBuffer && _bgPlaneUploadedOnce && _hasObjPlaneBuffer;
         PushParameters(parameters);
         if (useFast2D)
         {

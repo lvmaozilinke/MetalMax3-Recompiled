@@ -658,7 +658,7 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
                 }
                 else
                 {
-        color = GraphicsColor(line, engine, x, hiddenLayers, isBelowJoin, position, pixel3D, diagRecords[id.y * 256u + id.x]);
+        color = GraphicsColor(line, engine, x, hiddenLayers, isBelowJoin, position, pixel3D, diagRecords[(id.y / parameters.scale) * 256u + uint(x)]);
                 }
 
                 color = ApplyMasterBrightness(color, Register(line, engine, MASTER_BRIGHT));

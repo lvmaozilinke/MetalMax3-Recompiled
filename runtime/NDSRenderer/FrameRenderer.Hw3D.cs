@@ -22,6 +22,7 @@ public sealed unsafe partial class FrameRenderer
     private const int Hw3DUniformWords = 68; // 4 header + 32 fog + 32 toon
     private const int Hw3DUniformBytes = Hw3DUniformWords * sizeof(uint);
     private const int Hw3DOutputOffsetBytes = 6 * Hw3DWidth * Hw3DHeight * sizeof(uint);
+    private ulong Hw3DOutputOffsetBytesDynamic => 6UL * _hw3dTargetWidth * _hw3dTargetHeight * sizeof(uint);
 
     private static readonly uint[] Hw3DBankOffsets = [0x00000, 0x20000, 0x40000, 0x60000, 0x80000, 0x90000, 0x94000, 0x98000, 0xA0000];
     private static readonly uint[] Hw3DBankSizes = [0x20000, 0x20000, 0x20000, 0x20000, 0x10000, 0x04000, 0x04000, 0x08000, 0x04000];
@@ -101,6 +102,9 @@ public sealed unsafe partial class FrameRenderer
     private DeviceMemory _hw3dVertexMemory;
     private Hw3DVertex* _hw3dVertices;
     private bool _hw3dAvailable;
+    private int _hw3dScale = 1;
+    private uint _hw3dTargetWidth = Hw3DWidth;
+    private uint _hw3dTargetHeight = Hw3DHeight;
     private long _hw3dPackTicks;
     private long _hw3dLastStatsTicks;
     private static long s_hw3dFrames;
@@ -148,16 +152,7 @@ public sealed unsafe partial class FrameRenderer
         {
             long start = Stopwatch.GetTimestamp();
 
-            // Offscreen targets & 1024x1024 texture atlas.
-            CreateHw3DImage(Hw3DWidth, Hw3DHeight, Format.R8G8B8A8Unorm,
-                ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.SampledBit,
-                ImageAspectFlags.ColorBit, out _hw3dColor, out _hw3dColorMemory, out _hw3dColorView);
-            CreateHw3DImage(Hw3DWidth, Hw3DHeight, Format.D32Sfloat,
-                ImageUsageFlags.DepthStencilAttachmentBit,
-                ImageAspectFlags.DepthBit, out _hw3dDepth, out _hw3dDepthMemory, out _hw3dDepthView);
-            CreateHw3DImage(Hw3DWidth, Hw3DHeight, Format.R8G8B8A8Unorm,
-                ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit,
-                ImageAspectFlags.ColorBit, out _hw3dPacked, out _hw3dPackedMemory, out _hw3dPackedView);
+            // 1024x1024 texture atlas (offscreen targets are created after RenderPasses via CreateHw3DTargets).
             CreateHw3DImage(Hw3DAtlasSize, Hw3DAtlasSize, Format.R8G8B8A8Unorm,
                 ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit,
                 ImageAspectFlags.ColorBit, out _hw3dAtlas, out _hw3dAtlasMemory, out _hw3dAtlasView);
@@ -276,12 +271,7 @@ public sealed unsafe partial class FrameRenderer
                 Offset = 0,
                 Range = Hw3DUniformBytes,
             };
-            var colorImageInfo = new DescriptorImageInfo
-            {
-                ImageView = _hw3dColorView,
-                ImageLayout = ImageLayout.ShaderReadOnlyOptimal,
-            };
-            var writes = stackalloc WriteDescriptorSet[3];
+            var writes = stackalloc WriteDescriptorSet[2];
             writes[0] = new WriteDescriptorSet
             {
                 SType = StructureType.WriteDescriptorSet,
@@ -300,16 +290,7 @@ public sealed unsafe partial class FrameRenderer
                 DescriptorType = DescriptorType.UniformBuffer,
                 PBufferInfo = &uniformBufferInfo,
             };
-            writes[2] = new WriteDescriptorSet
-            {
-                SType = StructureType.WriteDescriptorSet,
-                DstSet = _hw3dPackSet,
-                DstBinding = 0,
-                DescriptorCount = 1,
-                DescriptorType = DescriptorType.SampledImage,
-                PImageInfo = &colorImageInfo,
-            };
-            _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 3, writes, 0, null);
+            _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 2, writes, 0, null);
 
             // Pipeline layouts.
             var pushRange = new PushConstantRange
@@ -404,21 +385,6 @@ public sealed unsafe partial class FrameRenderer
             };
             VulkanDevice.Check(_vulkan.Api.CreateRenderPass(_vulkan.Device, in renderPassInfo, null, out _hw3dRenderPass), "vkCreateRenderPass(hw3d)");
 
-            var views = stackalloc ImageView[2];
-            views[0] = _hw3dColorView;
-            views[1] = _hw3dDepthView;
-            var framebufferInfo = new FramebufferCreateInfo
-            {
-                SType = StructureType.FramebufferCreateInfo,
-                RenderPass = _hw3dRenderPass,
-                AttachmentCount = 2,
-                PAttachments = views,
-                Width = Hw3DWidth,
-                Height = Hw3DHeight,
-                Layers = 1,
-            };
-            VulkanDevice.Check(_vulkan.Api.CreateFramebuffer(_vulkan.Device, in framebufferInfo, null, out _hw3dFramebuffer), "vkCreateFramebuffer(hw3d)");
-
             // Pass 2 RenderPass & Framebuffer (packs [0,1] -> r6/255, g6/255, b6/255, a5/255 -> TransferSrcOptimal).
             var packColorAttachment = new AttachmentDescription
             {
@@ -469,18 +435,8 @@ public sealed unsafe partial class FrameRenderer
             };
             VulkanDevice.Check(_vulkan.Api.CreateRenderPass(_vulkan.Device, in packRenderPassInfo, null, out _hw3dPackRenderPass), "vkCreateRenderPass(hw3d pack)");
 
-            ImageView packedViewLocal = _hw3dPackedView;
-            var packFbInfo = new FramebufferCreateInfo
-            {
-                SType = StructureType.FramebufferCreateInfo,
-                RenderPass = _hw3dPackRenderPass,
-                AttachmentCount = 1,
-                PAttachments = &packedViewLocal,
-                Width = Hw3DWidth,
-                Height = Hw3DHeight,
-                Layers = 1,
-            };
-            VulkanDevice.Check(_vulkan.Api.CreateFramebuffer(_vulkan.Device, in packFbInfo, null, out _hw3dPackFramebuffer), "vkCreateFramebuffer(hw3d pack)");
+            CreateHw3DTargets(Scale3D);
+            UpdateHw3DPackDescriptor();
 
             // Graphics pipelines (all pure graphics — no image compute!).
             long pipeStart = Stopwatch.GetTimestamp();
@@ -492,7 +448,7 @@ public sealed unsafe partial class FrameRenderer
             Log($"Hw3D Stage2 graphics pipelines create: {(Stopwatch.GetTimestamp() - pipeStart) * 1000.0 / Stopwatch.Frequency:F1} ms (5 pipelines, atlas={Hw3DAtlasSize}x{Hw3DAtlasSize})");
 
             _hw3dAvailable = true;
-            Log($"Hw3D resources ready: {Hw3DVertexCapacity} vertices ({Hw3DVertexBytes}B), output {Hw3DWidth}x{Hw3DHeight}, create {(Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency:F1} ms");
+            Log($"Hw3D resources ready: {Hw3DVertexCapacity} vertices ({Hw3DVertexBytes}B), output {_hw3dTargetWidth}x{_hw3dTargetHeight} ({_hw3dScale}x), create {(Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency:F1} ms");
         }
         catch (Exception e)
         {
@@ -661,6 +617,15 @@ public sealed unsafe partial class FrameRenderer
                     Module = frag,
                     PName = main,
                 };
+                var dynamicStates = stackalloc DynamicState[2];
+                dynamicStates[0] = DynamicState.Viewport;
+                dynamicStates[1] = DynamicState.Scissor;
+                var dynamicStateInfo = new PipelineDynamicStateCreateInfo
+                {
+                    SType = StructureType.PipelineDynamicStateCreateInfo,
+                    DynamicStateCount = 2,
+                    PDynamicStates = dynamicStates,
+                };
                 var pipelineInfo = new GraphicsPipelineCreateInfo
                 {
                     SType = StructureType.GraphicsPipelineCreateInfo,
@@ -673,6 +638,7 @@ public sealed unsafe partial class FrameRenderer
                     PMultisampleState = &multisample,
                     PDepthStencilState = &depthStencil,
                     PColorBlendState = &colorBlend,
+                    PDynamicState = &dynamicStateInfo,
                     Layout = _hw3dLayout,
                     RenderPass = _hw3dRenderPass,
                     Subpass = 0,
@@ -770,6 +736,15 @@ public sealed unsafe partial class FrameRenderer
                     Module = frag,
                     PName = main,
                 };
+                var dynamicStates = stackalloc DynamicState[2];
+                dynamicStates[0] = DynamicState.Viewport;
+                dynamicStates[1] = DynamicState.Scissor;
+                var dynamicStateInfo = new PipelineDynamicStateCreateInfo
+                {
+                    SType = StructureType.PipelineDynamicStateCreateInfo,
+                    DynamicStateCount = 2,
+                    PDynamicStates = dynamicStates,
+                };
                 var pipelineInfo = new GraphicsPipelineCreateInfo
                 {
                     SType = StructureType.GraphicsPipelineCreateInfo,
@@ -782,6 +757,7 @@ public sealed unsafe partial class FrameRenderer
                     PMultisampleState = &multisample,
                     PDepthStencilState = &depthStencil,
                     PColorBlendState = &colorBlend,
+                    PDynamicState = &dynamicStateInfo,
                     Layout = _hw3dPackLayout,
                     RenderPass = _hw3dPackRenderPass,
                     Subpass = 0,
@@ -800,6 +776,98 @@ public sealed unsafe partial class FrameRenderer
             _vulkan.Api.DestroyShaderModule(_vulkan.Device, vert, null);
             _vulkan.Api.DestroyShaderModule(_vulkan.Device, frag, null);
         }
+    }
+
+    private void CreateHw3DTargets(int scale3D)
+    {
+        _hw3dScale = Math.Clamp(scale3D, 1, 4);
+        _hw3dTargetWidth = (uint)(Hw3DWidth * _hw3dScale);
+        _hw3dTargetHeight = (uint)(Hw3DHeight * _hw3dScale);
+
+        CreateHw3DImage(_hw3dTargetWidth, _hw3dTargetHeight, Format.R8G8B8A8Unorm,
+            ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.SampledBit,
+            ImageAspectFlags.ColorBit, out _hw3dColor, out _hw3dColorMemory, out _hw3dColorView);
+        CreateHw3DImage(_hw3dTargetWidth, _hw3dTargetHeight, Format.D32Sfloat,
+            ImageUsageFlags.DepthStencilAttachmentBit,
+            ImageAspectFlags.DepthBit, out _hw3dDepth, out _hw3dDepthMemory, out _hw3dDepthView);
+        CreateHw3DImage(_hw3dTargetWidth, _hw3dTargetHeight, Format.R8G8B8A8Unorm,
+            ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit,
+            ImageAspectFlags.ColorBit, out _hw3dPacked, out _hw3dPackedMemory, out _hw3dPackedView);
+
+        var views = stackalloc ImageView[2];
+        views[0] = _hw3dColorView;
+        views[1] = _hw3dDepthView;
+        var framebufferInfo = new FramebufferCreateInfo
+        {
+            SType = StructureType.FramebufferCreateInfo,
+            RenderPass = _hw3dRenderPass,
+            AttachmentCount = 2,
+            PAttachments = views,
+            Width = _hw3dTargetWidth,
+            Height = _hw3dTargetHeight,
+            Layers = 1,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateFramebuffer(_vulkan.Device, in framebufferInfo, null, out _hw3dFramebuffer), "vkCreateFramebuffer(hw3d)");
+
+        ImageView packedViewLocal = _hw3dPackedView;
+        var packFbInfo = new FramebufferCreateInfo
+        {
+            SType = StructureType.FramebufferCreateInfo,
+            RenderPass = _hw3dPackRenderPass,
+            AttachmentCount = 1,
+            PAttachments = &packedViewLocal,
+            Width = _hw3dTargetWidth,
+            Height = _hw3dTargetHeight,
+            Layers = 1,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateFramebuffer(_vulkan.Device, in packFbInfo, null, out _hw3dPackFramebuffer), "vkCreateFramebuffer(hw3d pack)");
+    }
+
+    private void UpdateHw3DPackDescriptor()
+    {
+        var colorImageInfo = new DescriptorImageInfo
+        {
+            ImageView = _hw3dColorView,
+            ImageLayout = ImageLayout.ShaderReadOnlyOptimal,
+        };
+        var write = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _hw3dPackSet,
+            DstBinding = 0,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.SampledImage,
+            PImageInfo = &colorImageInfo,
+        };
+        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &write, 0, null);
+    }
+
+    private void DestroyHw3DTargets()
+    {
+        if (_hw3dFramebuffer.Handle != 0) { _vulkan.Api.DestroyFramebuffer(_vulkan.Device, _hw3dFramebuffer, null); _hw3dFramebuffer = default; }
+        if (_hw3dPackFramebuffer.Handle != 0) { _vulkan.Api.DestroyFramebuffer(_vulkan.Device, _hw3dPackFramebuffer, null); _hw3dPackFramebuffer = default; }
+        if (_hw3dColorView.Handle != 0) { _vulkan.Api.DestroyImageView(_vulkan.Device, _hw3dColorView, null); _hw3dColorView = default; }
+        if (_hw3dDepthView.Handle != 0) { _vulkan.Api.DestroyImageView(_vulkan.Device, _hw3dDepthView, null); _hw3dDepthView = default; }
+        if (_hw3dPackedView.Handle != 0) { _vulkan.Api.DestroyImageView(_vulkan.Device, _hw3dPackedView, null); _hw3dPackedView = default; }
+        if (_hw3dColor.Handle != 0) { _vulkan.Api.DestroyImage(_vulkan.Device, _hw3dColor, null); _hw3dColor = default; }
+        if (_hw3dDepth.Handle != 0) { _vulkan.Api.DestroyImage(_vulkan.Device, _hw3dDepth, null); _hw3dDepth = default; }
+        if (_hw3dPacked.Handle != 0) { _vulkan.Api.DestroyImage(_vulkan.Device, _hw3dPacked, null); _hw3dPacked = default; }
+        if (_hw3dColorMemory.Handle != 0) { _vulkan.Api.FreeMemory(_vulkan.Device, _hw3dColorMemory, null); _hw3dColorMemory = default; }
+        if (_hw3dDepthMemory.Handle != 0) { _vulkan.Api.FreeMemory(_vulkan.Device, _hw3dDepthMemory, null); _hw3dDepthMemory = default; }
+        if (_hw3dPackedMemory.Handle != 0) { _vulkan.Api.FreeMemory(_vulkan.Device, _hw3dPackedMemory, null); _hw3dPackedMemory = default; }
+    }
+
+    private void RecreateHw3DTargets(int scale3D)
+    {
+        if (!_hw3dAvailable || scale3D == _hw3dScale || scale3D < 1 || scale3D > 4)
+        {
+            return;
+        }
+
+        DestroyHw3DTargets();
+        CreateHw3DTargets(scale3D);
+        UpdateHw3DPackDescriptor();
+        Log($"Hw3D targets resized -> {_hw3dTargetWidth}x{_hw3dTargetHeight} ({_hw3dScale}x)");
     }
 
     private void DestroyHw3DResources()
@@ -833,22 +901,12 @@ public sealed unsafe partial class FrameRenderer
         if (_hw3dTranslucentWrite.Handle != 0) _vulkan.Api.DestroyPipeline(_vulkan.Device, _hw3dTranslucentWrite, null);
         if (_hw3dPackPipeline.Handle != 0) _vulkan.Api.DestroyPipeline(_vulkan.Device, _hw3dPackPipeline, null);
 
-        if (_hw3dFramebuffer.Handle != 0) _vulkan.Api.DestroyFramebuffer(_vulkan.Device, _hw3dFramebuffer, null);
+        DestroyHw3DTargets();
         if (_hw3dRenderPass.Handle != 0) _vulkan.Api.DestroyRenderPass(_vulkan.Device, _hw3dRenderPass, null);
-        if (_hw3dPackFramebuffer.Handle != 0) _vulkan.Api.DestroyFramebuffer(_vulkan.Device, _hw3dPackFramebuffer, null);
         if (_hw3dPackRenderPass.Handle != 0) _vulkan.Api.DestroyRenderPass(_vulkan.Device, _hw3dPackRenderPass, null);
 
-        if (_hw3dColorView.Handle != 0) _vulkan.Api.DestroyImageView(_vulkan.Device, _hw3dColorView, null);
-        if (_hw3dDepthView.Handle != 0) _vulkan.Api.DestroyImageView(_vulkan.Device, _hw3dDepthView, null);
-        if (_hw3dPackedView.Handle != 0) _vulkan.Api.DestroyImageView(_vulkan.Device, _hw3dPackedView, null);
         if (_hw3dAtlasView.Handle != 0) _vulkan.Api.DestroyImageView(_vulkan.Device, _hw3dAtlasView, null);
-        if (_hw3dColor.Handle != 0) _vulkan.Api.DestroyImage(_vulkan.Device, _hw3dColor, null);
-        if (_hw3dDepth.Handle != 0) _vulkan.Api.DestroyImage(_vulkan.Device, _hw3dDepth, null);
-        if (_hw3dPacked.Handle != 0) _vulkan.Api.DestroyImage(_vulkan.Device, _hw3dPacked, null);
         if (_hw3dAtlas.Handle != 0) _vulkan.Api.DestroyImage(_vulkan.Device, _hw3dAtlas, null);
-        if (_hw3dColorMemory.Handle != 0) _vulkan.Api.FreeMemory(_vulkan.Device, _hw3dColorMemory, null);
-        if (_hw3dDepthMemory.Handle != 0) _vulkan.Api.FreeMemory(_vulkan.Device, _hw3dDepthMemory, null);
-        if (_hw3dPackedMemory.Handle != 0) _vulkan.Api.FreeMemory(_vulkan.Device, _hw3dPackedMemory, null);
         if (_hw3dAtlasMemory.Handle != 0) _vulkan.Api.FreeMemory(_vulkan.Device, _hw3dAtlasMemory, null);
 
         if (_hw3dLayout.Handle != 0) _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _hw3dLayout, null);
@@ -862,7 +920,7 @@ public sealed unsafe partial class FrameRenderer
 
     private bool CanUseHw3D(DrawParameters parameters, bool force = false)
     {
-        return _hw3dAvailable && (Hw3DEnabled || force) && Scale3D == 1 && parameters.Margin == 0 &&
+        return _hw3dAvailable && (Hw3DEnabled || force) && Scale3D >= 1 && Scale3D <= 4 && parameters.Margin == 0 &&
                (DebugFlags & 16u) == 0 && (DebugSkipMask & 96) == 0;
     }
 
@@ -1548,8 +1606,8 @@ public sealed unsafe partial class FrameRenderer
         uint uv = ReadFrameU32(offset + 16);
 
         Hw3DVertex* v = _hw3dVertices + write++;
-        v->NdcX = x * (2.0f / Hw3DWidth) - 1.0f;
-        v->NdcY = y * (2.0f / Hw3DHeight) - 1.0f;
+        v->NdcX = x * (2.0f / _hw3dTargetWidth) - 1.0f;
+        v->NdcY = y * (2.0f / _hw3dTargetHeight) - 1.0f;
         v->Depth = depth / 16777215.0f;
         v->W = wValue > 0 ? wValue : 1.0f;
         v->R = (int)((color & 0x3FF) >> 3);
@@ -1707,7 +1765,12 @@ public sealed unsafe partial class FrameRenderer
             Float32_3 = clearAlpha / 31.0f,
         };
         clearValues[1].DepthStencil = new ClearDepthStencilValue { Depth = clearDepth / 16777215.0f, Stencil = 0 };
-        var renderArea = new Rect2D { Offset = new Offset2D(0, 0), Extent = new Extent2D(Hw3DWidth, Hw3DHeight) };
+        var renderArea = new Rect2D { Offset = new Offset2D(0, 0), Extent = new Extent2D(_hw3dTargetWidth, _hw3dTargetHeight) };
+        var viewport = new Viewport
+        {
+            X = 0, Y = 0, Width = _hw3dTargetWidth, Height = _hw3dTargetHeight,
+            MinDepth = 0, MaxDepth = 1,
+        };
         var begin = new RenderPassBeginInfo
         {
             SType = StructureType.RenderPassBeginInfo,
@@ -1718,6 +1781,8 @@ public sealed unsafe partial class FrameRenderer
             PClearValues = clearValues,
         };
         _vulkan.Api.CmdBeginRenderPass(_commandBuffer, &begin, SubpassContents.Inline);
+        _vulkan.Api.CmdSetViewport(_commandBuffer, 0, 1, &viewport);
+        _vulkan.Api.CmdSetScissor(_commandBuffer, 0, 1, &renderArea);
 
         DescriptorSet sceneSet = _hw3dSet;
         _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Graphics, _hw3dLayout, 0, 1, &sceneSet, 0, null);
@@ -1762,21 +1827,23 @@ public sealed unsafe partial class FrameRenderer
             RenderArea = renderArea,
         };
         _vulkan.Api.CmdBeginRenderPass(_commandBuffer, &packBegin, SubpassContents.Inline);
+        _vulkan.Api.CmdSetViewport(_commandBuffer, 0, 1, &viewport);
+        _vulkan.Api.CmdSetScissor(_commandBuffer, 0, 1, &renderArea);
         _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Graphics, _hw3dPackPipeline);
         DescriptorSet packSet = _hw3dPackSet;
         _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Graphics, _hw3dPackLayout, 0, 1, &packSet, 0, null);
         _vulkan.Api.CmdDraw(_commandBuffer, 3, 1, 0, 0);
         _vulkan.Api.CmdEndRenderPass(_commandBuffer);
 
-        // Copy packed 256x192 RGBA8 image into Output3D section of _renderingBuffer.
+        // Copy packed target image into Output3D section of _renderingBuffer.
         var region = new BufferImageCopy
         {
-            BufferOffset = Hw3DOutputOffsetBytes,
+            BufferOffset = Hw3DOutputOffsetBytesDynamic,
             BufferRowLength = 0,
             BufferImageHeight = 0,
             ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
             ImageOffset = new Offset3D(0, 0, 0),
-            ImageExtent = new Extent3D(Hw3DWidth, Hw3DHeight, 1),
+            ImageExtent = new Extent3D(_hw3dTargetWidth, _hw3dTargetHeight, 1),
         };
         _vulkan.Api.CmdCopyImageToBuffer(_commandBuffer, _hw3dPacked, ImageLayout.TransferSrcOptimal, _renderingBuffer, 1, &region);
 

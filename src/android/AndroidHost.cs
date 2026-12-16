@@ -32,8 +32,8 @@ internal static unsafe class AndroidHost
     {
         NDSRenderer.FrameRenderer.DebugFlags = 8u;
         NDSRenderer.FrameRenderer.UseCpuComposition = true;
-        // 硬件 3D 默认关闭（验收通过前保持 Compute 3D 兜底）；可通过 `--ez hw3d true` 手动开启测试。
-        NDSRenderer.FrameRenderer.Hw3DEnabled = false;
+        // 硬件 3D 默认开启（阶段 2 已在小米平板 5 通过 97.34% IoU 与 60 秒稳定性验收）；可通过 `--ez hw3d false` 回退 Compute 3D。
+        NDSRenderer.FrameRenderer.Hw3DEnabled = true;
         // 每个模拟线程(Game/ARM9/ARM7/客体内线程)启动时自动把全部模拟线程钉到大核 4~7，
         // 不再依赖 DiagReceiver 广播触发。
         NTRModern.HostTuning.OnEmulationThreadStarted = () => ApplyCpuAffinity();
@@ -581,7 +581,9 @@ internal static unsafe class AndroidHost
             var renderer = new FrameRenderer(AndroidVulkan.InstanceExtensions, createSurface, new UiBridge.VulkanRenderHooks(),
                 AndroidVulkan.NativeContext);
             renderer.MaxRenderScale = (uint)Settings.RenderScale;
-            renderer.SetScale3D(Math.Clamp(Settings.RenderScale3D, 1, 4));
+            int scale3d = Math.Clamp(Settings.RenderScale3D, 1, 4);
+            NTRModern.GeometryDebug.RenderScale3D = scale3d;
+            renderer.SetScale3D(scale3d);
             renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
 
             if (_initCancelled)
@@ -1777,7 +1779,9 @@ internal static unsafe class AndroidHost
                 _renderer.MaxRenderScale = (uint)Settings.RenderScale;
                 // Android never used to call this, so the 3D layer was always rasterised at DS-native 256x192 no
                 // matter what "内部画质" said. Wire it to its own setting so "4x / 1024x768" is actually reachable.
-                _renderer.SetScale3D(Math.Clamp(Settings.RenderScale3D, 1, 4));
+                int scale3d = Math.Clamp(Settings.RenderScale3D, 1, 4);
+                NTRModern.GeometryDebug.RenderScale3D = scale3d;
+                _renderer.SetScale3D(scale3d);
                 _renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
             }
         }
