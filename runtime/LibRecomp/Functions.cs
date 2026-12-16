@@ -49,6 +49,17 @@ internal sealed class Functions
     private int _activePendingResumes;
     private int _activeDriverModes;
 
+    private const int LookupCacheMask = 511;
+    private readonly uint[] _lookupCacheKeys = CreateEmptyLookupCache();
+    private readonly RecompFunc?[] _lookupCacheVals = new RecompFunc?[512];
+
+    private static uint[] CreateEmptyLookupCache()
+    {
+        var keys = new uint[512];
+        Array.Fill(keys, uint.MaxValue);
+        return keys;
+    }
+
     public bool IsUnwinding { get; private set; }
 
     /// <summary>当前宿主线程是否处于驱动模式(生成代码的 epilogue 读它)。</summary>
@@ -398,6 +409,8 @@ internal sealed class Functions
         _entries.Clear();
         _entries.AddRange(_map.Keys);
         _entries.Sort();
+        Array.Fill(_lookupCacheKeys, uint.MaxValue);
+        Array.Clear(_lookupCacheVals);
     }
 
     public void IndirectJump(RecompContext ctx, uint target)
@@ -462,5 +475,24 @@ internal sealed class Functions
         }
     }
 
-    private bool TryLookup(uint address, [MaybeNullWhen(false)] out RecompFunc function) => _map.TryGetValue(address & ~1u, out function);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryLookup(uint address, [MaybeNullWhen(false)] out RecompFunc function)
+    {
+        uint key = address & ~1u;
+        int slot = (int)((key >> 1) & LookupCacheMask);
+        if (_lookupCacheKeys[slot] == key && _lookupCacheVals[slot] is { } cached)
+        {
+            function = cached;
+            return true;
+        }
+
+        if (_map.TryGetValue(key, out function))
+        {
+            _lookupCacheKeys[slot] = key;
+            _lookupCacheVals[slot] = function;
+            return true;
+        }
+
+        return false;
+    }
 }

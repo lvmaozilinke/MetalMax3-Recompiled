@@ -302,6 +302,31 @@ internal static class SystemClock
         var other = Other(self);
         while (!IsStopped[(int)other] && CyclesOf(other) < CyclesOf(self))
         {
+            var otherWake = WakeConditions[(int)other];
+            if (otherWake is not null && !otherWake())
+            {
+                long target = Math.Min(EarliestEvent(), CyclesOf(self));
+                ref long otherCycles = ref CyclesOf(other);
+                bool advanced = target > otherCycles;
+                if (advanced)
+                {
+                    Interlocked.Add(ref s_haltCycles[(int)other], target - otherCycles);
+                    otherCycles = target;
+                }
+
+                RunDueEvents();
+                if (CyclesOf(other) >= CyclesOf(self))
+                {
+                    break;
+                }
+
+                var stillWake = WakeConditions[(int)other];
+                if (advanced && stillWake is not null && !stillWake())
+                {
+                    continue;
+                }
+            }
+
             HandOff(self, HandoffCatchUp);
         }
     }

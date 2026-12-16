@@ -204,6 +204,25 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly List<SortedPolygon> _gxPolygons = new();
     private readonly List<SortedPolygon> _gxMarginPolygons = new();
 
+    private readonly record struct SortEntry(long Key, int Index);
+
+    private sealed class SortEntryComparer : IComparer<SortEntry>
+    {
+        public static readonly SortEntryComparer Instance = new();
+        public int Compare(SortEntry a, SortEntry b)
+        {
+            int c = a.Key.CompareTo(b.Key);
+            return c != 0 ? c : a.Index.CompareTo(b.Index);
+        }
+    }
+
+    [ThreadStatic]
+    private static List<SortedPolygon>? t_sortOpaqueScratch;
+    [ThreadStatic]
+    private static List<SortedPolygon>? t_sortTranslucentScratch;
+    [ThreadStatic]
+    private static SortEntry[]? t_sortEntries;
+
     private Buffer _frameBuffer;
     private DeviceMemory _frameMemory;
     private Buffer _stagingBuffer;
@@ -1038,55 +1057,81 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // YSorting.ManualSort 是 private const,这里按同值展开(1u << 0)。
         const uint manualSort = 1u;
         bool isManual = ((swapParameters ?? 0) & manualSort) != 0;
+        var opaque = t_sortOpaqueScratch ??= new List<SortedPolygon>(1024);
+        var translucent = t_sortTranslucentScratch ??= new List<SortedPolygon>(512);
+        opaque.Clear();
+        translucent.Clear();
+
+        for (int i = 0; i < input.Count; i++)
+        {
+            var polygon = FixBounds(SortedPolygon.From(input[i], vertices), vertices);
+            if (polygon.HasZeroW)
+            {
+                continue;
+            }
+
+            if (polygon.IsTranslucent)
+            {
+                translucent.Add(polygon);
+            }
+            else
+            {
+                opaque.Add(polygon);
+            }
+        }
+
         destination.Clear();
-        int opaqueCount = 0;
-        for (int i = 0; i < input.Count; i++)
+        if (destination.Capacity < opaque.Count + translucent.Count)
         {
-            var polygon = FixBounds(SortedPolygon.From(input[i], vertices), vertices);
-            if (polygon.HasZeroW || polygon.IsTranslucent)
-            {
-                continue;
-            }
-
-            destination.Add(polygon);
-            opaqueCount++;
+            destination.Capacity = opaque.Count + translucent.Count;
         }
 
-        StableSortByHighResKey(destination, 0, opaqueCount);
-        int translucentStart = destination.Count;
-        for (int i = 0; i < input.Count; i++)
+        SortByHighResKeyInto(opaque, destination);
+        if (isManual)
         {
-            var polygon = FixBounds(SortedPolygon.From(input[i], vertices), vertices);
-            if (polygon.HasZeroW || !polygon.IsTranslucent)
+            for (int i = 0; i < translucent.Count; i++)
             {
-                continue;
+                destination.Add(translucent[i]);
             }
-
-            destination.Add(polygon);
         }
-
-        if (!isManual)
+        else
         {
-            StableSortByHighResKey(destination, translucentStart, destination.Count - translucentStart);
+            SortByHighResKeyInto(translucent, destination);
         }
 
         return destination;
     }
 
-    private static void StableSortByHighResKey(List<SortedPolygon> list, int start, int count)
+    private static void SortByHighResKeyInto(List<SortedPolygon> source, List<SortedPolygon> destination)
     {
-        for (int i = start + 1; i < start + count; i++)
+        int count = source.Count;
+        if (count == 0)
         {
-            var key = list[i];
-            long keySort = HighResSortKey(key);
-            int j = i - 1;
-            while (j >= start && HighResSortKey(list[j]) > keySort)
-            {
-                list[j + 1] = list[j];
-                j--;
-            }
+            return;
+        }
 
-            list[j + 1] = key;
+        if (count == 1)
+        {
+            destination.Add(source[0]);
+            return;
+        }
+
+        var entries = t_sortEntries;
+        if (entries is null || entries.Length < count)
+        {
+            entries = new SortEntry[Math.Max(count, 2048)];
+            t_sortEntries = entries;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            entries[i] = new SortEntry(HighResSortKey(source[i]), i);
+        }
+
+        Array.Sort(entries, 0, count, SortEntryComparer.Instance);
+        for (int i = 0; i < count; i++)
+        {
+            destination.Add(source[entries[i].Index]);
         }
     }
 
