@@ -575,6 +575,8 @@ internal static unsafe class Program
         s_pendingLoadState = loadState;
         _settingsPath = Path.Combine(_dataFolder, "settings.ini");
         _settings = HostSettings.Load(_settingsPath);
+        // 在启动器显示前锁定本次设置，选择“稍后重启”不会中途切换补丁。
+        bool tankMenuY = _settings.TankMenuYSwitch;
         // 自定义金手指：文件位于 data/cheats/custom.txt，不存在时自动生成模板。
         // 必须在 UI 初始化前加载，这样「设置 → 金手指」页打开即可看到状态与分组列表。
         CustomCheats.Initialize(_dataFolder);
@@ -915,6 +917,8 @@ internal static unsafe class Program
             }
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
             Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
+            if (tankMenuY)
+                TankMenuSwitch.Install(Path.Combine(_dataFolder, GameId + ".nds"));
             byte[]? startState = s_pendingLoadState;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
