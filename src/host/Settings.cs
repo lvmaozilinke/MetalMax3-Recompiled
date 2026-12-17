@@ -66,6 +66,7 @@ internal sealed unsafe class HostSettings
     public int FieldCameraDist { get; set; } = 0; // 0=100%, 1=115%, 2=130%, 3=145%
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
+    public bool TankMenuYSwitch { get; set; }
     /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
     public bool EncounterRateOpt { get; set; } = false;
     public bool ShowPerfOverlay { get; set; } = false;
@@ -177,6 +178,7 @@ internal sealed unsafe class HostSettings
             FieldCameraDist = FieldCameraDist,
             BattleCameraZoom = BattleCameraZoom,
             BattleHudSplit = BattleHudSplit ? 1 : 0,
+            TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
             EncounterRateOpt = EncounterRateOpt ? 1 : 0,
             ShowPerfOverlay = ShowPerfOverlay ? 1 : 0,
             RenderScale3D = RenderScale3D,
@@ -221,6 +223,7 @@ internal sealed unsafe class HostSettings
         FieldCameraDist = Math.Clamp(n.FieldCameraDist, 0, 3);
         BattleCameraZoom = Math.Clamp(n.BattleCameraZoom, 0, 3);
         BattleHudSplit = n.BattleHudSplit != 0;
+        TankMenuYSwitch = n.TankMenuYSwitch != 0;
         EncounterRateOpt = n.EncounterRateOpt != 0;
         ShowPerfOverlay = n.ShowPerfOverlay != 0;
         RenderScale3D = TryNormalizeRenderScale3D(n.RenderScale3D, out int renderScale) ? renderScale : 4;
@@ -502,6 +505,9 @@ internal sealed unsafe class HostSettings
                 case "display.battle_hud_split":
                     if (bool.TryParse(val, out bool bhs)) s.BattleHudSplit = bhs;
                     break;
+                case "gameplay.tank_menu_y_switch":
+                    if (bool.TryParse(val, out bool tankY)) s.TankMenuYSwitch = tankY;
+                    break;
                 case "gameplay.encounter_rate_opt":
                     if (bool.TryParse(val, out bool ero)) s.EncounterRateOpt = ero;
                     break;
@@ -598,6 +604,7 @@ internal sealed unsafe class HostSettings
             $"display.field_camera_dist = {FieldCameraDist}",
             $"display.battle_camera_zoom = {BattleCameraZoom}",
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
+            $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
             $"video.render_scale_3d = {RenderScale3D}",
