@@ -65,8 +65,10 @@ internal static class GameCard
     private static int _length;
     private static long _cyclesPerByte;
     private static long _readyAt;
+    private static long _nextWordAt;
     private static uint _word;
     private static bool _isWordReady;
+    private static bool _lazyWordActive;
 
     public static uint ChipID { get; private set; }
 
@@ -129,7 +131,10 @@ internal static class GameCard
         Array.Fill(ROMControls, ROMCTRLAtBoot);
         Array.Clear(Command);
         (_address, _position, _length, _cyclesPerByte, _readyAt, _word, _isWordReady) = (0, 0, 0, 0, 0, 0, false);
+        _nextWordAt = 0;
+        _lazyWordActive = false;
         WordReady.Cancel();
+        WordReadyArm9.Cancel();
         SaveMemory.Deselect();
     }
 
@@ -205,6 +210,14 @@ internal static class GameCard
     private static uint ReadROMCTRL(Processor processor)
     {
         CheckAccess(processor);
+        if (_lazyWordActive && _transferOwner == processor && !_isWordReady)
+        {
+            long now = SystemClock.CyclesOf(processor);
+            if (now >= _nextWordAt)
+            {
+                MaterializeWord(_nextWordAt);
+            }
+        }
         return ROMControls[(int)processor] | (_isWordReady && _transferOwner == processor ? DataWordReady : 0);
     }
 
@@ -259,10 +272,39 @@ internal static class GameCard
         _position = 0;
         _cyclesPerByte = ((control & SlowCLK) != 0 ? 8 : 5) * SystemClock.BusCycle;
         long firstWord = CommandBytes + (control & Gap1Length) + 4;
-        ActiveWordReady.ScheduleAt(SystemClock.CyclesOf(processor) + (firstWord * _cyclesPerByte));
+        long nextAt = SystemClock.CyclesOf(processor) + (firstWord * _cyclesPerByte);
+        if (Hardware.DMAOf(processor).HasCardDMA)
+        {
+            _lazyWordActive = false;
+            ActiveWordReady.ScheduleAt(nextAt);
+        }
+        else
+        {
+            _nextWordAt = nextAt;
+            _lazyWordActive = true;
+        }
     }
 
-    private static void OnWordReady(long dueAt)
+    internal static void OnCardDmaEnabled(Processor processor)
+    {
+        if (!_lazyWordActive || _transferOwner != processor || _isWordReady)
+        {
+            return;
+        }
+
+        _lazyWordActive = false;
+        long now = SystemClock.CyclesOf(processor);
+        if (now >= _nextWordAt)
+        {
+            OnWordReady(_nextWordAt);
+        }
+        else
+        {
+            ActiveWordReady.ScheduleAt(_nextWordAt);
+        }
+    }
+
+    private static void MaterializeWord(long dueAt)
     {
         _word = 0;
         for (int index = 0; index < 4; index++)
@@ -272,6 +314,11 @@ internal static class GameCard
 
         _readyAt = dueAt;
         _isWordReady = true;
+    }
+
+    private static void OnWordReady(long dueAt)
+    {
+        MaterializeWord(dueAt);
         Hardware.DMAOf(_transferOwner).OnCardWordReady();
     }
 
@@ -308,10 +355,19 @@ internal static class GameCard
         _position += 4;
         if (_position < _length)
         {
-            ActiveWordReady.ScheduleAt(Math.Max(SystemClock.CyclesOf(processor), _readyAt) + (4 * _cyclesPerByte));
+            long nextAt = Math.Max(SystemClock.CyclesOf(processor), _readyAt) + (4 * _cyclesPerByte);
+            if (_lazyWordActive)
+            {
+                _nextWordAt = nextAt;
+            }
+            else
+            {
+                ActiveWordReady.ScheduleAt(nextAt);
+            }
         }
         else
         {
+            _lazyWordActive = false;
             ROMControls[(int)_transferOwner] &= ~BlockStart;
             if ((_control & TransferReadyIRQ) != 0)
             {

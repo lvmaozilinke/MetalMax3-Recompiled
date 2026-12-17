@@ -158,9 +158,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         new() { Binding = 5, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
     ];
 
+    private const int MaxFramesInFlight = 2;
     private readonly VulkanDevice _vulkan;
     private readonly Swapchain? _swapchain;
-    private readonly Semaphore _acquired;
+    private readonly Semaphore[] _acquiredSemaphores = new Semaphore[MaxFramesInFlight];
     private readonly DescriptorSetLayout _descriptorSetLayout;
     private readonly PipelineLayout _pipelineLayout;
     private readonly Pipeline _rasterize;
@@ -188,8 +189,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private DescriptorPool _descriptorPool;
     private readonly DescriptorSet _descriptorSet;
     private readonly CommandPool _commandPool;
-    private readonly CommandBuffer _commandBuffer;
-    private readonly Fence _fence;
+    private readonly CommandBuffer[] _commandBuffers = new CommandBuffer[MaxFramesInFlight];
+    private readonly Fence[] _fences = new Fence[MaxFramesInFlight];
+    private CommandBuffer _commandBuffer;
+    private Fence _fence;
+    private int _flightIndex;
     private readonly Lock _submittedLock = new();
     private readonly IRenderHooks? _hooks;
     private readonly bool[] _mainScreenPositions = new bool[3];
@@ -318,7 +322,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _hooks = hooks;
         _swapchain = new Swapchain(_vulkan);
         var info = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
-        VulkanDevice.Check(_vulkan.Api.CreateSemaphore(_vulkan.Device, in info, null, out _acquired), "vkCreateSemaphore");
+        for (int i = 0; i < MaxFramesInFlight; i++)
+        {
+            VulkanDevice.Check(_vulkan.Api.CreateSemaphore(_vulkan.Device, in info, null, out _acquiredSemaphores[i]), "vkCreateSemaphore");
+        }
     }
 
     /// <summary>Creates a renderer without a window. Keep in mind that you can only use <see cref="Render"/> and <see cref="TakeScreenshot"/> with it.</summary>
@@ -379,8 +386,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _descriptorPool = CreateDescriptorPool();
         _descriptorSet = AllocateMainDescriptorSet();
         _commandPool = CreateCommandPool();
-        _commandBuffer = AllocateCommandBuffer();
-        _fence = CreateFence();
+        for (int i = 0; i < MaxFramesInFlight; i++)
+        {
+            _commandBuffers[i] = AllocateCommandBuffer();
+            _fences[i] = CreateFence();
+        }
+        _commandBuffer = _commandBuffers[0];
+        _fence = _fences[0];
         _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
         BindStorageBuffer(2, _renderingBuffer);
         CreateBuffers(SmallestFrameSize);
@@ -704,12 +716,22 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             return;
         }
 
+        _flightIndex = (_flightIndex + 1) & 1;
+        _commandBuffer = _commandBuffers[_flightIndex];
+        _fence = _fences[_flightIndex];
+        var acquired = _acquiredSemaphores[_flightIndex];
+        var otherFence = _fences[1 - _flightIndex];
+
         long perfStart = Stopwatch.GetTimestamp();
-        WaitForGPU();
+        WaitForFence(_fence);
         CompleteHw3DCheck();
         NotifyGpuIdle();
-        // Scale changes queue on the caller's thread and are applied here, on the thread that owns the command buffer.
-        ApplyPendingScale3D();
+        if (_pendingScale3D > 0)
+        {
+            WaitForFence(otherFence);
+            // Scale changes queue on the caller's thread and are applied here, on the thread that owns the command buffer.
+            ApplyPendingScale3D();
+        }
         long perfWaitEnd = Stopwatch.GetTimestamp();
         if (_lastPresentRanShader)
         {
@@ -718,7 +740,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         _lastPresentRanShader = false;
         _thisPresentRanShader = false;
-        if (!_swapchain.TryAcquire((uint)width, (uint)height, _acquired, out uint index))
+        if (!_swapchain.TryAcquire((uint)width, (uint)height, acquired, out uint index))
         {
             return;
         }
@@ -733,6 +755,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         Rect2D destination = default;
         if (_hasSubmittedFrame && (DebugSkipMask & 1) == 0)
         {
+            if (_hasNewFrame || !_outputValid || _hasDisplayOverride || DebugForceRender || InterpolationEnabled)
+            {
+                WaitForFence(otherFence);
+            }
             destination = RenderFrame(_swapchain.Width, _swapchain.Height);
         }
 
@@ -751,7 +777,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
 
         EndRecording();
-        SubmitCommands(_acquired, _swapchain.RenderedAt(index));
+        SubmitCommands(acquired, _swapchain.RenderedAt(index));
         long presentCallStart = Stopwatch.GetTimestamp();
         _swapchain.Present(index);
         LastPresentCallMs = (float)((Stopwatch.GetTimestamp() - presentCallStart) * 1000.0 / Stopwatch.Frequency);
@@ -935,13 +961,25 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
 
         _swapchain?.Dispose();
-        _vulkan.Api.DestroySemaphore(_vulkan.Device, _acquired, null);
+        for (int i = 0; i < MaxFramesInFlight; i++)
+        {
+            if (_acquiredSemaphores[i].Handle != 0)
+            {
+                _vulkan.Api.DestroySemaphore(_vulkan.Device, _acquiredSemaphores[i], null);
+            }
+        }
         DestroyPipBorder();
         DestroyBackdrop();
         DestroyOutput();
         DestroyHw3DResources();
         DestroyBuffers();
-        _vulkan.Api.DestroyFence(_vulkan.Device, _fence, null);
+        for (int i = 0; i < MaxFramesInFlight; i++)
+        {
+            if (_fences[i].Handle != 0)
+            {
+                _vulkan.Api.DestroyFence(_vulkan.Device, _fences[i], null);
+            }
+        }
         _vulkan.Api.DestroyCommandPool(_vulkan.Device, _commandPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _marginDescriptorPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _descriptorPool, null);
@@ -2978,11 +3016,21 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _vulkan.Api.CmdPipelineBarrier(_commandBuffer, srcStage, dstStage, 0, 0, null, 0, null, 1, &barrier);
     }
 
+    private void WaitForFence(Fence fence)
+    {
+        if (fence.Handle != 0)
+        {
+            VulkanDevice.Check(_vulkan.Api.WaitForFences(_vulkan.Device, 1, &fence, true, ulong.MaxValue), "vkWaitForFences");
+        }
+        FlushBackdropStagingCleanup();
+    }
+
     private void WaitForGPU()
     {
-        var fence = _fence;
-        VulkanDevice.Check(_vulkan.Api.WaitForFences(_vulkan.Device, 1, &fence, true, ulong.MaxValue), "vkWaitForFences");
-        FlushBackdropStagingCleanup();
+        for (int i = 0; i < MaxFramesInFlight; i++)
+        {
+            WaitForFence(_fences[i]);
+        }
     }
 
     private void BeginRecording()

@@ -986,10 +986,6 @@ internal static unsafe class AndroidHost
     private static readonly System.Threading.AutoResetEvent _cpu2dSignal = new(false);
     private static VideoFrame? _cpu2dPending;
     private static Thread? _cpu2dWorker;
-    private static Thread? _cpu2dWorkerB;
-    private static readonly System.Threading.AutoResetEvent _cpu2dBSignal = new(false);
-    private static readonly System.Threading.ManualResetEventSlim _cpu2dBDone = new(true);
-    private static volatile VideoFrame? _cpu2dBFrame;
     // 合成线程先写普通托管数组（完全命中 L1/L2），整帧完成后一次性连续拷到 staging 槽位。
     private static readonly uint[] _cpu2dScratch =
         new uint[NTRModern.CpuScanline.BgPlaneWidth * NTRModern.CpuScanline.BgPlaneHeight];
@@ -1003,39 +999,13 @@ internal static unsafe class AndroidHost
         }
         _cpu2dWorker = new Thread(Cpu2dWorkerLoop) { IsBackground = true, Name = "mm3-cpu2d" };
         _cpu2dWorker.Start();
-        _cpu2dWorkerB = new Thread(Cpu2dWorkerBLoop) { IsBackground = true, Name = "mm3-cpu2d-b" };
-        _cpu2dWorkerB.Start();
     }
 
-    private static void Cpu2dWorkerBLoop()
-    {
-        AndroidLog.Info(CpuAffinity.PinThreadToSmallCores("mm3-cpu2d-b"));
-        while (_running)
-        {
-            _cpu2dBSignal.WaitOne(100);
-            var frame = _cpu2dBFrame;
-            if (frame is null)
-            {
-                continue;
-            }
-
-            _cpu2dBFrame = null;
-            try
-            {
-                NTRModern.CpuScanline.ComposeEngine(frame, 1, _cpu2dScratch);
-            }
-            finally
-            {
-                _cpu2dBDone.Set();
-            }
-        }
-    }
-
-    /// <summary>独立合成线程:取最新发布的帧、双引擎并行合成、统计耗时。</summary>
+    /// <summary>独立合成线程:取最新发布的帧、单线程顺序合成双引擎（避免 CpuScanline 静态缓存竞态）、统计耗时。</summary>
     private static void Cpu2dWorkerLoop()
     {
-        // 双线程钉到小核 [0,1,2,3] 并行合成 Engine A 与 Engine B，避免与大核 [4,5] 争抢。
-        AndroidLog.Info(CpuAffinity.PinThreadToSmallCores("mm3-cpu2d"));
+        // 钉到大核 [4,5]（与 ARM9 的独享核心隔离），避免小核 20ms+ 拖慢 2D 合成。
+        AndroidLog.Info(CpuAffinity.Apply(raisePriority: false));
         var clock = System.Diagnostics.Stopwatch.StartNew();
         while (_running)
         {
@@ -1068,12 +1038,8 @@ internal static unsafe class AndroidHost
             }
 
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            // 双引擎并行写托管数组（disjoint 行区间），整帧完成后一次性连续拷入空闲 staging 槽位。
-            _cpu2dBDone.Reset();
-            _cpu2dBFrame = frame;
-            _cpu2dBSignal.Set();
-            NTRModern.CpuScanline.ComposeEngine(frame, 0, _cpu2dScratch);
-            _cpu2dBDone.Wait();
+            // 顺序合成双引擎到托管数组（完全命中 L1/L2 且无静态缓存竞态），整帧完成后一次性连续拷入空闲 staging 槽位。
+            NTRModern.CpuScanline.ComposeBgPlanes(frame, _cpu2dScratch);
             Span<uint> target = renderer.GetBgPlaneSlotSpan(slot);
             if (target.Length < _cpu2dScratch.Length)
             {

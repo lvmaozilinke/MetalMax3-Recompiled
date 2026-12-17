@@ -78,6 +78,22 @@ internal sealed class DMA
 
     public void OnCardWordReady() => Run(Timing.Card);
 
+    internal bool HasCardDMA
+    {
+        get
+        {
+            foreach (var channel in _channels)
+            {
+                if (channel.IsWaitingFor(Timing.Card))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     internal bool HasGeometryFIFODMA
     {
         get
@@ -195,6 +211,10 @@ internal sealed class DMA
             if (IsWaitingFor(Timing.Immediate) || (IsWaitingFor(Timing.GeometryFIFO) && GeometryEngine.IsFIFOLessThanHalfFull))
             {
                 dma.Start(this);
+            }
+            else if (IsWaitingFor(Timing.Card))
+            {
+                GameCard.OnCardDmaEnabled(dma._processor);
             }
         }
 
