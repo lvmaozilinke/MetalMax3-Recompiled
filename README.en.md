@@ -34,7 +34,7 @@ The game can play through the intro, character naming, opening story, overworld,
 | Shared shelf / cross-vehicle equipment | ✅ | ✅ | ❌ |
 | Drop loading / drop shelf | ✅ | ✅ | ❌ |
 
-> Note: `Recomp-jp` currently enables the four code-only 1.5.4 features. The 2R dialogue and on-demand bestiary require RAM-resident code that the current recompiled host cannot execute; their resource pack is retained but not wired up. `Recomp-en` currently crashes in testing and was not released; all 1.5.4 features are therefore marked as unverified. The encounter curve is baked into generated code, but the "Encounter Rate Opt" setting is not yet wired to a runtime switch.
+> Note: `Recomp-jp` currently enables the four code-only 1.5.4 features. The 2R dialogue and on-demand bestiary require RAM-resident code that the current recompiled host cannot execute; their resource pack is retained but not wired up. `Recomp-en` currently crashes in testing and was not released; all 1.5.4 features are therefore marked as unverified. The encounter curve is baked into generated code and gated at runtime by the "Encounter Rate Opt" setting; it is off by default and only takes effect after being enabled in the F1 settings.
 
 ### Core and Runtime
 
