@@ -212,7 +212,9 @@ internal static class SystemClock
 
         Current[(int)processor] = thread;
         thread.Running.Release();
-        current.WaitForTurn();
+        // 同一 CPU 上的 guest 线程切换：current 在被切回前不可能恢复运行，
+        // 若走 WaitForTurn() 空转 HandoffSpin(1500*30) 会白烧数十微秒并阻塞新线程抢占本核。
+        current.Running.Wait();
         s_turnStart[(int)processor] = System.Diagnostics.Stopwatch.GetTimestamp();
         ThrowIfStopping(current);
     }

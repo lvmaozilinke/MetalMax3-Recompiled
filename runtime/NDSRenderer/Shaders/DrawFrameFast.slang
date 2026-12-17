@@ -644,6 +644,8 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
 
     uint rowBase = isScrolled ? outBase.y + parameters.scroll : outBase.y;
     uint lines3D = Lines3D();
+    bool hasFlat = false;
+    float4 flat2D = float4(0.0, 0.0, 0.0, 1.0);
     for (uint dy = 0; dy < scale; dy++)
     {
         int row3D = int((rowBase + dy) * scale3D / scale) % int(lines3D);
@@ -651,10 +653,23 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
         {
             int col3D = int((uint(x) * scale + dx) * scale3D / scale);
             uint rendered = RenderedPixel(line, x, int2(col3D, row3D));
-            LayerPixel top, under;
-            Merge3D(bg0Prio, rendered, top2D, under2D, topPrio, underPrio, top, under);
-            uint3 c = ApplyMasterBrightness(CompositeLayers(line, engine, top, under, window, object), masterBright);
-            output[outBase + uint2(dx, dy)] = float4(float3(c) / 63.0, 1.0);
+            if ((rendered >> 24) == 0u && hasFlat)
+            {
+                output[outBase + uint2(dx, dy)] = flat2D;
+            }
+            else
+            {
+                LayerPixel top, under;
+                Merge3D(bg0Prio, rendered, top2D, under2D, topPrio, underPrio, top, under);
+                uint3 c = ApplyMasterBrightness(CompositeLayers(line, engine, top, under, window, object), masterBright);
+                float4 px = float4(float3(c) / 63.0, 1.0);
+                if ((rendered >> 24) == 0u)
+                {
+                    flat2D = px;
+                    hasFlat = true;
+                }
+                output[outBase + uint2(dx, dy)] = px;
+            }
         }
     }
 }

@@ -82,7 +82,7 @@ internal static class CpuAffinity
     }
 
     /// <summary>要找的线程名（与 <c>/proc/self/task/&lt;tid&gt;/comm</c> 里的一致）。</summary>
-    private static readonly string[] EmulationThreadNames = ["Game", "ARM9", "ARM7", "mm3-present"];
+    private static readonly string[] EmulationThreadNames = ["Game", "ARM9", "ARM7", "mm3-present", "mm3-cpu2d"];
 
     /// <summary>是否已经成功绑定过一次（避免反复扫描 /proc）。</summary>
     public static bool Applied { get; private set; }
@@ -167,7 +167,7 @@ internal static class CpuAffinity
             }
             else
             {
-                if (s_primeBlocked && PerfBigCores.Length > 1)
+                if (PerfBigCores.Length > 1)
                 {
                     int[] isolated = PerfBigCores[..^1];
                     if (TrySet(isolated, out finalMask, out targetMask))

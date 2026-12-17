@@ -538,7 +538,14 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
 
             var objectLines = MemoryMarshal.Cast<byte, uint>(block[ObjectLinesOffset..SuppliedColumnsOffset]);
-            FindObjectLines((line, engine) => frame.OnLine(line, OAMKilobyte + engine), objectLines);
+            if (frame.LayoutCount == 1)
+            {
+                FindObjectLinesSingleLayout(frame, objectLines);
+            }
+            else
+            {
+                FindObjectLines((line, engine) => frame.OnLine(line, OAMKilobyte + engine), objectLines);
+            }
             long t2 = Stopwatch.GetTimestamp();
 
             MemoryMarshal.AsBytes<uint>(margins.SuppliedColumns).CopyTo(block[SuppliedColumnsOffset..]);
@@ -960,6 +967,40 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     }
 
     internal delegate ReadOnlySpan<byte> OAMOfLine(int line, int engine);
+
+    private static void FindObjectLinesSingleLayout(VideoFrame frame, Span<uint> objectLines)
+    {
+        objectLines.Clear();
+        for (int engine = 0; engine < Engines; engine++)
+        {
+            ReadOnlySpan<ushort> oam = MemoryMarshal.Cast<byte, ushort>(frame.OnLine(0, OAMKilobyte + engine));
+            for (int n = 0; n < ObjectCount; n++)
+            {
+                ushort attribute0 = oam[n * 4];
+                ushort attribute1 = oam[(n * 4) + 1];
+                bool isAffine = (attribute0 & 0x100) != 0;
+                bool isDisabledOrDoubleSize = (attribute0 & 0x200) != 0;
+                int shape = attribute0 >> 14;
+                if ((!isAffine && isDisabledOrDoubleSize) || shape == 3)
+                {
+                    continue;
+                }
+
+                int height = ObjectHeights[(shape * 4) + (attribute1 >> 14)] * (isAffine && isDisabledOrDoubleSize ? 2 : 1);
+                int yStart = attribute0 & 0xFF;
+                uint bit = 1u << (n & 31);
+                int group = n >> 5;
+                for (int dy = 0; dy < height; dy++)
+                {
+                    int line = (yStart + dy) & 0xFF;
+                    if (line < Video.VisibleLines)
+                    {
+                        objectLines[(((line * Engines) + engine) * ObjectGroups) + group] |= bit;
+                    }
+                }
+            }
+        }
+    }
 
     internal static void FindObjectLines(OAMOfLine oamOfLine, Span<uint> objectLines)
     {
