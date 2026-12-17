@@ -1221,19 +1221,21 @@ internal static unsafe class AndroidHost
                 continue;
             }
 
-            // 无新游戏帧且 UI 未打开时，等待新帧信号而非 60~80Hz 空转重复 Present：
-            // 既避免抢占 SurfaceFlinger/CPU，又防止系统帧率监控把重复 Present 误报成 44+ FPS。
+            // 无新游戏帧时：若 UI 打开或尚未进游戏，将纯 UI 呈现限频到 ~60Hz（避免 700+ FPS 空转引发发热降频与核7屏蔽）；
+            // 若 UI 也未打开，则等待新帧信号（100ms 兜底刷新）。
             long submittedNow = Interlocked.Read(ref _frameCount);
             long tickNow = System.Environment.TickCount64;
-            bool needPresent = !_gameStarted ||
-                               submittedNow != _lastPresentedFrame ||
-                               AndroidUi.IsUiOpen ||
+            bool hasNewGameFrame = submittedNow != _lastPresentedFrame;
+            bool uiActive = !_gameStarted || AndroidUi.IsUiOpen;
+            long sinceLastPresent = tickNow - lastIdlePresentMs;
+            bool needPresent = hasNewGameFrame ||
                                _screenshotPending ||
                                NDSRenderer.FrameRenderer.DebugForceRender ||
-                               (tickNow - lastIdlePresentMs >= 100);
+                               (uiActive ? sinceLastPresent >= 16 : sinceLastPresent >= 100);
             if (!needPresent)
             {
-                _frameAvailable.WaitOne(16);
+                int waitMs = uiActive ? (int)Math.Clamp(16 - sinceLastPresent, 1, 16) : 16;
+                _frameAvailable.WaitOne(waitMs);
                 continue;
             }
 

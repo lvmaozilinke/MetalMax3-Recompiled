@@ -134,13 +134,30 @@ internal static class CpuAffinity
                 return mask != 0 && sched_setaffinity(0, (IntPtr)sizeof(ulong), ref mask) == 0;
             }
 
+            ulong primeMask = 0;
+            foreach (int cpu in PrimeCores)
+            {
+                if (cpu is >= 0 and < 64)
+                {
+                    primeMask |= 1UL << cpu;
+                }
+            }
+
+            // 若 cpuset/温控已把 Prime 核心从当前进程允许掩码中移除，提前标记 s_primeBlocked，
+            // 避免先启动的 mm3-cpu2d 抢占 PerfBigCores[^1]（[6]）与随后回退到 [6] 的 ARM9 争抢同一核。
+            bool primeAvailable = !s_primeBlocked && primeMask != 0 && (allowed & primeMask) != 0;
+            if (!primeAvailable && primeMask != 0)
+            {
+                s_primeBlocked = true;
+            }
+
             int[]? chosen = null;
             ulong finalMask = 0;
             ulong targetMask = 0;
 
             if (selfName == "ARM9")
             {
-                if (!s_primeBlocked && PrimeCores.Length > 0)
+                if (primeAvailable)
                 {
                     if (TrySet(PrimeCores, out finalMask, out targetMask))
                     {
@@ -165,7 +182,7 @@ internal static class CpuAffinity
                     }
                 }
             }
-            else if (selfName == "mm3-cpu2d" && !s_primeBlocked && PrimeCores.Length > 0 && PerfBigCores.Length > 1)
+            else if (selfName == "mm3-cpu2d" && primeAvailable && PerfBigCores.Length > 1)
             {
                 // Prime 核心 [7] 正常可用时，PerfBigCores[^1]（[6]）处于空闲状态；专供 mm3-cpu2d 使用，避免与 [4,5] 上的 ARM7/mm3-present 抢核。
                 int[] dedicated = [PerfBigCores[^1]];

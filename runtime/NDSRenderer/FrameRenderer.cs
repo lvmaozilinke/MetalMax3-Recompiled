@@ -1289,13 +1289,26 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private Rect2D RenderFrame(uint targetWidth, uint targetHeight, Fence otherFence)
     {
+        // 在拿 _submittedLock 之前先等待上一帧 Fence，避免持锁等 GPU 期间阻塞 ARM9 线程的 Submit（stL 抖动）。
+        // 仅 present 线程会提交/重置 otherFence，因此在锁外等待完成后，整个 RenderFrame 期间 otherFence 均保持 signaled。
+        bool waitedOtherFence;
+        lock (_submittedLock)
+        {
+            waitedOtherFence = _hasNewFrame || !_outputValid || _hasDisplayOverride || DebugForceRender || InterpolationEnabled;
+        }
+        if (waitedOtherFence)
+        {
+            WaitForFence(otherFence);
+        }
+
         // 整个渲染线程的 _frame 读取/插值/Hw3D打包都在锁内，Submit 只在交换引用的一瞬间拿锁。
         // 在写入 _staging 或调度着色器前等待上一帧 Fence，避免双缓冲重叠写坏 _staging/_output 导致闪烁。
         lock (_submittedLock)
         {
-            if (_hasNewFrame || !_outputValid || _hasDisplayOverride || DebugForceRender || InterpolationEnabled)
+            if (!waitedOtherFence && (_hasNewFrame || !_outputValid || _hasDisplayOverride || DebugForceRender || InterpolationEnabled))
             {
                 WaitForFence(otherFence);
+                waitedOtherFence = true;
             }
 
             // 方案 A:先按当前时刻的混合系数重放 GX 命令流并把结果写回 _frame,
@@ -1324,7 +1337,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
             if (uploaded || outputChanged || DebugForceRender)
             {
-                if (!(_hasNewFrame || !_outputValid || _hasDisplayOverride || DebugForceRender || InterpolationEnabled))
+                if (!waitedOtherFence)
                 {
                     WaitForFence(otherFence);
                 }

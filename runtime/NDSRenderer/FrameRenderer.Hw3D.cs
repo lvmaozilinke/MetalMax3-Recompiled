@@ -1641,7 +1641,7 @@ public sealed unsafe partial class FrameRenderer
         int offset = vertexBase + vertex * VertexWords * sizeof(uint);
         uint pos = ReadFrameU32(offset);
         int x = (short)(pos & 0xFFFF);
-        int y = (int)(pos >> 16);
+        int y = (short)(pos >> 16);
         int depth = (int)ReadFrameU32(offset + 4);
         int wValue = (int)ReadFrameU32(offset + 8);
         uint color = ReadFrameU32(offset + 12);

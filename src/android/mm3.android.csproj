@@ -27,8 +27,13 @@
          compiled. Keep AOT off. -->
     <RunAOTCompilation>false</RunAOTCompilation>
     <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
-    <TieredQuickJit>false</TieredQuickJit>
+    <TieredQuickJit>true</TieredQuickJit>
   </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimitPercent" Value="75" />
+  </ItemGroup>
 
   <!-- The platform-neutral half of the desktop host: the game-specific recompiled-code patches.
        Shared rather than duplicated (see docs/ANDROID_PORT_PLAN.md §6.3). -->

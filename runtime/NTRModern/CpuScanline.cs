@@ -88,7 +88,7 @@ public static class CpuScanline
 
         int off = s_copyBases[slot] + (int)(word * 4);
         byte[] buffer = s_copyBuffers[slot];
-        return (uint)(buffer[off] | (buffer[off + 1] << 8) | (buffer[off + 2] << 16) | (buffer[off + 3] << 24));
+        return Unsafe.ReadUnaligned<uint>(ref buffer[off]);
     }
     private static uint BankStart(VideoFrame frame, int line, int bank, uint area)
     {
@@ -166,11 +166,15 @@ public static class CpuScanline
         return value;
     }
 
-    // ---- 逐行 bank 目录缓存 -----------------------------------------------------------------------
+    // ---- 逐行 bank 目录与 16KB 页表缓存（O(1) 查址，覆盖 BG/OBJ 及扩展调色板 0..5） ------------
 
+    private const int PageShift = 14;
+    private const int PagesPerArea = 32; // 最大区域 AreaEngineABG = 512KB = 32 x 16KB
     private static VideoFrame? s_cacheFrame;
     private static int s_cacheLine = -1;
-    private static readonly uint[] s_bankStarts = new uint[4 * 9];
+    private static readonly uint[] s_bankStarts = new uint[6 * 9];
+    private static readonly int[] s_areaPageOffsets = new int[6 * PagesPerArea];
+    private static readonly bool[] s_areaHasOverlap = new bool[6];
     private static readonly uint[] s_bankCntWords = new uint[3];
     private static bool s_hasBankCntCache;
 
@@ -184,7 +188,7 @@ public static class CpuScanline
             return;
         }
 
-        // VRAMCNT 只由行首的 3 个字决定；与上一行相同就直接复用 s_bankStarts，省掉 36 次 BankStart。
+        // VRAMCNT 只由行首的 3 个字决定；与上一行相同就直接复用页表与 s_bankStarts，省掉全部重建。
         uint w0 = LineWord(frame, line, VramCntWord);
         uint w1 = LineWord(frame, line, VramCntWord + 1);
         uint w2 = LineWord(frame, line, VramCntWord + 2);
@@ -195,11 +199,42 @@ public static class CpuScanline
             return;
         }
 
-        for (int area = 0; area < 4; area++)
+        Array.Fill(s_areaPageOffsets, -1);
+        Array.Clear(s_areaHasOverlap);
+        for (int area = 0; area < 6; area++)
         {
+            uint areaPages = (AreaMasks[area] + 1u) >> PageShift;
+            int areaPageBase = area * PagesPerArea;
             for (int bank = 0; bank < 9; bank++)
             {
-                s_bankStarts[area * 9 + bank] = BankStart(frame, line, bank, (uint)area);
+                uint start = BankStart(frame, line, bank, (uint)area);
+                s_bankStarts[area * 9 + bank] = start;
+                if (start == NotMapped)
+                {
+                    continue;
+                }
+
+                uint firstPage = start >> PageShift;
+                uint pageCount = BankSizes[bank] >> PageShift;
+                uint bankOff = BankOffsets[bank];
+                for (uint p = 0; p < pageCount; p++)
+                {
+                    uint page = firstPage + p;
+                    if (page >= areaPages)
+                    {
+                        break;
+                    }
+
+                    int idx = areaPageBase + (int)page;
+                    if (s_areaPageOffsets[idx] >= 0)
+                    {
+                        s_areaHasOverlap[area] = true;
+                    }
+                    else
+                    {
+                        s_areaPageOffsets[idx] = (int)(bankOff + (p << PageShift));
+                    }
+                }
             }
         }
 
@@ -211,16 +246,9 @@ public static class CpuScanline
         s_hasBankCntCache = true;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static uint VramWordCached(VideoFrame frame, int line, uint area, uint address)
+    private static uint VramWordOverlap(VideoFrame frame, int line, uint area, uint address)
     {
-        if (area >= 4)
-        {
-            return VramWordUncached(frame, line, area, address);
-        }
-
-        PrepareLine(frame, line);
-        address &= AreaMasks[area];
+        uint value = 0;
         int baseIndex = (int)area * 9;
         for (int bank = 0; bank < 9; bank++)
         {
@@ -228,11 +256,46 @@ public static class CpuScanline
             if (start != NotMapped && address - start < BankSizes[bank])
             {
                 uint resolved = BankOffsets[bank] + ((address - start) & ~3u);
-                return VideoMemoryWord(frame, line, resolved >> 10, (resolved & 0x3FF) >> 2);
+                value |= VideoMemoryWord(frame, line, resolved >> 10, (resolved & 0x3FF) >> 2);
             }
         }
 
-        return 0;
+        return value;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint VramWordPrepared(VideoFrame frame, int line, uint area, uint address)
+    {
+        address &= AreaMasks[area];
+        if (!s_areaHasOverlap[area])
+        {
+            int pageBase = s_areaPageOffsets[((int)area << 5) + (int)(address >> PageShift)];
+            if (pageBase < 0)
+            {
+                return 0;
+            }
+
+            uint resolved = (uint)pageBase + (address & 0x3FFCu);
+            return VideoMemoryWord(frame, line, resolved >> 10, (resolved & 0x3FF) >> 2);
+        }
+
+        return VramWordOverlap(frame, line, area, address);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint Vram16Prepared(VideoFrame frame, int line, uint area, uint address) =>
+        (VramWordPrepared(frame, line, area, address) >> (int)((address & 2) * 8)) & 0xFFFF;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint VramWordCached(VideoFrame frame, int line, uint area, uint address)
+    {
+        if (area >= 6)
+        {
+            return VramWordUncached(frame, line, area, address);
+        }
+
+        PrepareLine(frame, line);
+        return VramWordPrepared(frame, line, area, address);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -907,7 +970,7 @@ public static class CpuScanline
                         uint mapX = (uint)(screenX + scrollX) & 0x1FF;
                         uint blockX = (size & 1) != 0 ? (mapX >> 8) & 1 : 0;
                         uint block = size == 3 ? (blockY * 2) + blockX : blockX + blockY;
-                        uint entry = Vram16(frame, y, area,
+                        uint entry = Vram16Prepared(frame, y, area,
                                                  screenBase + (block * 0x800) + ((tileRow * 32) + ((mapX >> 3) & 31)) * 2);
 
                         uint tile = entry & 0x3FF;
@@ -920,43 +983,51 @@ public static class CpuScanline
                         if (palette256)
                         {
                             uint addr = characterBase + (tile * 64) + (tileY * 8);
-                            uint low = VramWordCached(frame, y, area, addr);
-                            uint high = VramWordCached(frame, y, area, addr + 4);
-                            for (int i = i0; i < count; i++)
+                            uint low = VramWordPrepared(frame, y, area, addr);
+                            uint high = VramWordPrepared(frame, y, area, addr + 4);
+                            if ((low | high) != 0)
                             {
-                                uint fx = flipX ? (uint)(7 - i) : (uint)i;
-                                uint index = fx < 4
-                                    ? (low >> (int)(fx * 8)) & 0xFF
-                                    : (high >> (int)((fx - 4) * 8)) & 0xFF;
-                                if (index == 0)
+                                uint extArea = AreaEngineABGExtendedPalette + (uint)engine;
+                                uint extBase = (extendedSlot * 0x1000) + (paletteBank * 256);
+                                for (int i = i0; i < count; i++)
                                 {
-                                    continue;
-                                }
+                                    uint fx = flipX ? (uint)(7 - i) : (uint)i;
+                                    uint index = fx < 4
+                                        ? (low >> (int)(fx * 8)) & 0xFF
+                                        : (high >> (int)((fx - 4) * 8)) & 0xFF;
+                                    if (index == 0)
+                                    {
+                                        continue;
+                                    }
 
-                                uint color = extendedPalette
-                                    ? Vram16(frame, y, AreaEngineABGExtendedPalette + (uint)engine,
-                                             (extendedSlot * 0x1000 + (paletteBank * 256) + index) * 2) & 0x7FFF
-                                    : s_palette[index];
-                                destination[planeBase + screenX + i] = color | (priority << 24);
-                                painted++;
+                                    uint color = extendedPalette
+                                        ? Vram16Prepared(frame, y, extArea, (extBase + index) * 2) & 0x7FFF
+                                        : s_palette[index];
+                                    destination[planeBase + screenX + i] = color | (priority << 24);
+                                    painted++;
+                                }
                             }
                         }
                         else
                         {
-                            uint word = VramWordCached(frame, y, area, characterBase + (tile * 32) + (tileY * 4));
-                            for (int i = i0; i < count; i++)
+                            uint word = VramWordPrepared(frame, y, area, characterBase + (tile * 32) + (tileY * 4));
+                            if (word != 0)
                             {
-                                uint fx = flipX ? (uint)(7 - i) : (uint)i;
-                                uint packed = (word >> (int)((fx >> 1) * 8)) & 0xFF;
-                                uint index = (fx & 1) == 0 ? packed & 0xF : packed >> 4;
-                                if (index == 0)
+                                uint palBase = paletteBank * 16;
+                                for (int i = i0; i < count; i++)
                                 {
-                                    continue;
-                                }
+                                    uint fx = flipX ? (uint)(7 - i) : (uint)i;
+                                    uint packed = (word >> (int)((fx >> 1) * 8)) & 0xFF;
+                                    uint index = (fx & 1) == 0 ? packed & 0xF : packed >> 4;
+                                    if (index == 0)
+                                    {
+                                        continue;
+                                    }
 
-                                destination[planeBase + screenX + i] =
-                                    s_palette[((paletteBank * 16) + index) & 0xFF] | (priority << 24);
-                                painted++;
+                                    destination[planeBase + screenX + i] =
+                                        s_palette[(palBase + index) & 0xFF] | (priority << 24);
+                                    painted++;
+                                }
                             }
                         }
 
