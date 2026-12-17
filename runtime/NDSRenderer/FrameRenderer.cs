@@ -2172,7 +2172,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
         }
 
-        bool useFast2D = parameters.Margin == 0 && Fast2DEnabled && _hasFastPipeline && _hasObjPipeline && _submittedFastEligible &&
+        bool useFast2D = Fast2DEnabled && _hasFastPipeline && _hasObjPipeline && _submittedFastEligible &&
                          (DebugFlags & 8u) != 0 && (DebugFlags & 2u) == 0 &&
                          parameters.Scale >= 1 && parameters.Scale <= 4 && _hasBgPlaneBuffer && _bgPlaneUploadedOnce && _hasObjPlaneBuffer && MemoryMarshal.Read<uint>(_frame.AsSpan(InsetsOffset)) == 0;
         PushParameters(parameters);

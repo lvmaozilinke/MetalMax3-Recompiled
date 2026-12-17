@@ -54,7 +54,7 @@ uint ObjectsOnLine(uint line, uint engine, uint group)
 
 bool IsPastScreen(int x)
 {
-    return false;
+    return x < 0 || x >= 256;
 }
 
 uint SuppliedColumns(uint engine, uint bg)
@@ -136,8 +136,59 @@ uint BackgroundKind(uint line, uint engine, uint bg)
     }
 }
 
+uint TileColor256(uint line, uint engine, uint bg, uint index, uint palette)
+{
+    if (index == 0)
+    {
+        return Transparent;
+    }
+
+    if ((Register32(line, engine, DISPCNT) & (1u << 30)) == 0)
+    {
+        return PaletteColor(line, engine, index);
+    }
+
+    uint control = Register(line, engine, BG0CNT + bg * 2);
+    uint slot = bg < 2 && (control & 0x2000) != 0 ? bg + 2 : bg;
+    return ExtendedPaletteColor(line, EngineABGExtendedPalette + engine, slot * 0x1000 + palette * 256 + index);
+}
+
 MM3_NOINL uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x)
 {
+    if (IsPastScreen(x))
+    {
+        if (kind != KindText)
+        {
+            return Transparent;
+        }
+
+        uint textControl = Register(line, engine, BG0CNT + bg * 2);
+        uint textArea = EngineABG + engine;
+        uint characterBase = CharacterBase(line, engine, textControl);
+        int scrollX = int(Register(line, engine, BG0HOFS + bg * 4) & 0x1FF);
+        int scrollY = int(Register(line, engine, BG0VOFS + bg * 4) & 0x1FF);
+        int mapX = x + scrollX;
+        int mapY = int(line) + scrollY;
+        uint entry = MarginEntry(engine, bg, (mapX >> 3) - (scrollX >> 3), (mapY >> 3) - (scrollY >> 3));
+        if (entry == Transparent)
+        {
+            return Transparent;
+        }
+
+        uint tx = uint(mapX) & 0x1FF;
+        uint ty = uint(mapY) & 0x1FF;
+        uint tile = entry & 0x3FF;
+        uint tileX = (entry & 0x400) != 0 ? 7 - (tx & 7) : tx & 7;
+        uint tileY = (entry & 0x800) != 0 ? 7 - (ty & 7) : ty & 7;
+        if ((textControl & 0x80) != 0)
+        {
+            return TileColor256(line, engine, bg, VRAM8(line, textArea, characterBase + tile * 64 + tileY * 8 + tileX), entry >> 12);
+        }
+
+        uint index = (VRAM8(line, textArea, characterBase + tile * 32 + tileY * 4 + (tileX >> 1)) >> ((tileX & 1) * 4)) & 0xF;
+        return index == 0 ? Transparent : PaletteColor(line, engine, (entry >> 12) * 16 + index);
+    }
+
     uint packed = bgPlanes[((engine * 192u + line) * 1024u) + (bg * 256u) + uint(x)];
     uint alpha = packed >> 24;
     return alpha == 0 ? Transparent : (packed & 0x7FFFu);
@@ -550,18 +601,6 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
 
     uint2 outBase = uint2(id.x * scale, id.y * scale);
     int x = int(id.x) - margin;
-    if (x < 0 || x >= 256)
-    {
-        float4 blank = float4(0.0, 0.0, 0.0, 1.0);
-        for (uint dy = 0; dy < scale; dy++)
-        {
-            for (uint dx = 0; dx < scale; dx++)
-            {
-                output[outBase + uint2(dx, dy)] = blank;
-            }
-        }
-        return;
-    }
 
     bool isScrolled = parameters.sizing == SizingScrolled || parameters.sizing == SizingCropped;
     bool isStacked = parameters.sizing == SizingEven || isScrolled;
@@ -576,7 +615,7 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
     bool isBelowJoin = showsBothScreens && !isTop;
     float2 position = float2(float(x) + 0.5, float(line) + 0.5);
     uint scale3D = Scale3D();
-    uint objPacked = diagRecords[id.y * 256u + uint(x)];
+    uint objPacked = (x >= 0 && x < 256) ? diagRecords[id.y * 256u + uint(x)] : 0u;
 
     uint powcnt1 = LineWord(line, POWCNT1Word);
     uint dispcnt = Register32(line, engine, DISPCNT);
