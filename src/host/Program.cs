@@ -572,6 +572,8 @@ internal static unsafe class Program
         s_pendingLoadState = loadState;
         _settingsPath = Path.Combine(_dataFolder, "settings.ini");
         _settings = HostSettings.Load(_settingsPath);
+        // 在启动器显示前锁定本次设置，选择“稍后重启”不会中途切换补丁。
+        bool tankMenuY = _settings.TankMenuYSwitch;
         // 广域网服务器 / UDP 端口:命令行显式传入时同步覆盖 _settings(本次运行生效),
         // 否则反过来以 mm3.ini 里持久化的配置为准,保证 UI 面板与实际连接参数始终一致。
         if (wanServerOverride)
@@ -904,6 +906,8 @@ internal static unsafe class Program
             }
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
             Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
+            if (tankMenuY)
+                TankMenuSwitch.Install(Path.Combine(_dataFolder, GameId + ".nds"));
             byte[]? startState = s_pendingLoadState;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {

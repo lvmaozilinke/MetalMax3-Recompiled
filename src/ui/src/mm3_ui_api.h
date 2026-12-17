@@ -109,6 +109,7 @@ struct Mm3UiSettings {
     uint32_t cheat_flags_hi;
     // 追加字段(第三批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
     int32_t fps_120_experimental; // 0/1: 实验性 120FPS 模式(3D 帧间插值 + 高刷呈现), 默认 0
+    int32_t tank_menu_y_switch;
 };
 
 struct Mm3DebugTelemetry {

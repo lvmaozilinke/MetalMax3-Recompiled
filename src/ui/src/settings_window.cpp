@@ -513,6 +513,7 @@ SettingsWindow::SettingsWindow() {
 void SettingsWindow::snapshot_restart_settings() {
     mInitialRenderScale3D = cfg().render_scale_3d;
     mInitialHdBattleBg = cfg().hd_battle_bg;
+    mInitialTankMenuY = cfg().tank_menu_y_switch;
 }
 
 void SettingsWindow::show() {
@@ -528,7 +529,8 @@ void SettingsWindow::hide(bool close) {
     mDebugText = nullptr;
 
     const bool needsRestart = close &&
-        (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg);
+        (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg ||
+         cfg().tank_menu_y_switch != mInitialTankMenuY);
     if (needsRestart) {
         // 先更新初值,避免同一批改动重复弹窗。
         snapshot_restart_settings();
@@ -599,10 +601,10 @@ void SettingsWindow::show_restart_prompt() {
     push_document(std::make_unique<Modal>(Modal::Props{
         .title = i18n::pick("需要重启生效", "需要重啟生效", "Restart Required", "再起動が必要です"),
         .bodyText = i18n::pick(
-            "渲染分辨率或材质包设置已更改，\n是否立即重启游戏以应用新设置？",
-            "渲染解析度或材質包設定已變更，\n是否立即重啟遊戲以套用新設定？",
-            "The render resolution or texture pack\nsetting changed. Restart the game now\nto apply it?",
-            "描画解像度またはテクスチャパックの\n設定が変更されました。\n今すぐ再起動しますか？"),
+            "部分设置需要重启才能生效。现在重启游戏吗？",
+            "部分設定需要重新啟動才能生效。現在重新啟動遊戲嗎？",
+            "Some changes require a restart. Restart the game now?",
+            "設定の反映には再起動が必要です。今すぐ再起動しますか？"),
         .actions = {
             ModalAction{
                 .label = i18n::pick("稍后重启", "稍後重啟", "Later", "後で再起動"),
@@ -1048,6 +1050,15 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "and the ARM9 encounter-curve patch hook point is reserved.",
                    "フィールドでの高エンカウント率を緩和します（元の高域カーブを 4+(r-4)/8 に収束）。既定はオフ。"
                    "ホスト側で settings.ini に保存され、ARM9 エンカウント曲線パッチの取付点は確保済みです。"));
+
+    bool_row(left, right,
+        i18n::pick("战车菜单：Y 切换，SELECT 整理", "戰車選單：Y 切換，SELECT 整理",
+                   "Vehicle Menu: Y to Switch, SELECT to Sort", "戦車メニュー：Yで切替、SELECTで整理"),
+        [](auto& s) -> int32_t& { return s.tank_menu_y_switch; },
+        i18n::pick("开启后，可像《重装机兵2R》一样，按 Y 在战车装备列表和道具列表之间快速切换。整理道具的按键由 Y 改为 SELECT。重启游戏后生效，仅支持中文版 ROM。",
+                   "開啟後，可像《重裝機兵2R》一樣，按 Y 在戰車裝備清單和道具清單之間快速切換。整理道具的按鍵由 Y 改為 SELECT。重新啟動遊戲後生效，僅支援中文版 ROM。",
+                   "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
+                   "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
 
     show_help(right, i18n::pick(
         "实验性功能：可能随版本调整或移除，默认全部关闭。",
