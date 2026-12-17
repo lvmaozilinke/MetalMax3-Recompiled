@@ -728,7 +728,7 @@ index 4a6f64b..165a22e 100644
          L_02089AB6:
              Scheduler.Cycles += CPUTiming.FetchCycles(0x02089AA0u, 4, true);
 diff --git a/ARM9/funcs_79.cs b/ARM9/funcs_79.cs
-index 1b0e466..82ae841 100644
+index 1b0e466..ce8fc79 100644
 --- a/ARM9/funcs_79.cs
 +++ b/ARM9/funcs_79.cs
 @@ -30743,7 +30743,8 @@ public static partial class Funcs
@@ -770,19 +770,58 @@ index 1b0e466..82ae841 100644
              // 0208FA20: strb r2, [r1, r0]
              Memory.Write8(ctx.R1 + ctx.R0, (byte)ctx.R2);
              // 0208FA22: b 0x0208fa8e
-@@ -57397,7 +57402,8 @@ public static partial class Funcs
+@@ -57280,6 +57285,12 @@ public static partial class Funcs
+         L_02091DBE:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02091DA0u, 1, true) + CPUTiming.FetchCycles(0x02091DC0u, 4, true);
+             Recomp.NoteBlock(ctx, 0x02091DBEu); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x02091DBEu);
++            // 金手指 bit50 战后敌人全物品掉落: 进入新敌人槽位前先把本敌人的掉落槽位计数器置成哨兵 3，
++            // 这样空敌人槽位直接跳到 0x02091EDE 时不会把上一只敌人的掉落再发一遍。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 50)) != 0UL)
++            {
++                Memory.Write32(ctx.R13 + 0x8u, 3u);
++            }
+             // 02091DBE: ldr r0, [pc, #0x98]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x02091E58u);
+@@ -57397,7 +57408,9 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02091DF0: bge 0x02091ede
 -            if (ctx.N == ctx.V)
 +            // 金手指 bit7 敌人道具必定掉落: 该分支 NOP 掉, 不跳过掉落判定。
-+            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 7)) == 0UL && ctx.N == ctx.V)
++            // 金手指 bit50 全物品掉落: 同样忽略掉落概率判定，让每只敌人必定结算掉落。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & ((1UL << 7) | (1UL << 50))) == 0UL && ctx.N == ctx.V)
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02091EDEu, true);
                  goto L_02091EDE;
-@@ -57485,6 +57491,9 @@ public static partial class Funcs
+@@ -57484,7 +57497,34 @@ public static partial class Funcs
+             }
          L_02091E18:
              Scheduler.Cycles += CPUTiming.FetchCycles(0x02091E00u, 4, true) + CPUTiming.FetchCycles(0x02091E20u, 2, true);
++            // 金手指 bit50 战后敌人全物品掉落: 跳过原版的加权随机单选，直接从掉落表第一个
++            // 非空槽位开始；0x02091EDE 处会继续遍历剩下的槽位，逐个走原版的显示/入包流程。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 50)) != 0UL)
++            {
++                uint dropBase = Loads.Word(ctx.R13 + 0x274u) == 0xFFFFFFFEu ? 0u : ctx.R13 + 0x208u;
++                int dropSlot = 0;
++                uint dropItem = 0u;
++                while (dropSlot < 3)
++                {
++                    dropItem = Loads.Halfword(dropBase + 0x60u + (uint)(dropSlot * 4));
++                    if (dropItem != 0u) break;
++                    dropSlot++;
++                }
++                if (dropSlot < 3)
++                {
++                    Memory.Write32(ctx.R13 + 0x8u, (uint)dropSlot);
++                    Memory.Write32(ctx.R13 + 0xCu, dropItem);
++                    Scheduler.Cycles += CPUTiming.JumpCycles(0x02091E96u, true);
++                    goto L_02091E96;
++                }
++                Memory.Write32(ctx.R13 + 0x8u, 3u);
++                Scheduler.Cycles += CPUTiming.JumpCycles(0x02091EDEu, true);
++                goto L_02091EDE;
++            }
              // 02091E18: movs r3, #0x0
 +            // 金手指 bit7 敌人道具必定掉落: 02091E18 改为 bl 02000100 钩子, 等价实现为
 +            // 把掉落骰子结果 r0 归零(必然命中掉落表首项), 再配合 02091E70 的 NOP 保证必掉。
@@ -790,7 +829,7 @@ index 1b0e466..82ae841 100644
              ctx.R3 = 0x0u;
              // 02091E1A: adds r5, r0, #0x0
              ctx.R5 = ctx.R0;
-@@ -57541,7 +57550,8 @@ public static partial class Funcs
+@@ -57541,7 +57581,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02091E70: bgt 0x02091e8a
@@ -800,7 +839,7 @@ index 1b0e466..82ae841 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02091E8Au, true);
                  goto L_02091E8A;
-@@ -57821,6 +57831,13 @@ public static partial class Funcs
+@@ -57821,6 +57862,13 @@ public static partial class Funcs
                  ctx.R2 = result;
              }
              // 02091EDA: bl 0x020856f8
@@ -814,3 +853,26 @@ index 1b0e466..82ae841 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x020856F8u, true);
                  ctx.R14 = 0x02091EDFu;
+@@ -57831,6 +57879,22 @@ public static partial class Funcs
+             }
+         L_02091EDE:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02091EC0u, 1, true) + CPUTiming.FetchCycles(0x02091EE0u, 2, true);
++            // 金手指 bit50 战后敌人全物品掉落: 本敌人的一件物品已走完原版显示/入包流程后，
++            // 继续寻找下一个非空掉落槽位并回到 0x02091E96 的显示/入包代码；没有更多时继续下一个敌人。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 50)) != 0UL)
++            {
++                uint dropBase = Loads.Word(ctx.R13 + 0x274u) == 0xFFFFFFFEu ? 0u : ctx.R13 + 0x208u;
++                int dropSlot = (int)Loads.Word(ctx.R13 + 0x8u);
++                while (++dropSlot < 3)
++                {
++                    uint dropItem = Loads.Halfword(dropBase + 0x60u + (uint)(dropSlot * 4));
++                    if (dropItem == 0u) continue;
++                    Memory.Write32(ctx.R13 + 0x8u, (uint)dropSlot);
++                    Memory.Write32(ctx.R13 + 0xCu, dropItem);
++                    Scheduler.Cycles += CPUTiming.JumpCycles(0x02091E96u, true);
++                    goto L_02091E96;
++                }
++            }
+             // 02091EDE: adds r4, r4, #0x1
+             ctx.R4 = ctx.R4 + 0x1u;
+             // 02091EE0: cmp r4, #0xc
