@@ -52,8 +52,8 @@ internal sealed class AndroidSettings
     /// </summary>
     public int RenderScale3D { get; set; } = 1;
 
-    /// <summary>实验性 120FPS / 3D 帧间插值开关（将 MM3 原生 30Hz 3D 大世界插值补帧到 60/120Hz）。</summary>
-    public bool Fps120Experimental { get; set; } = true;
+    /// <summary>实验性 120FPS / 3D 帧间插值开关（默认关闭；某些场景会产生果冻感/黑块闪烁，可在设置中手动开启）。</summary>
+    public bool Fps120Experimental { get; set; } = false;
 
     public int Volume { get; set; } = 100;
 
