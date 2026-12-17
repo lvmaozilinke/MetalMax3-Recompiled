@@ -1294,28 +1294,37 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private Rect2D RenderFrame(uint targetWidth, uint targetHeight)
     {
-        // 整个渲染线程的 _frame 读取/插值写回都在锁内，Submit 只在交换引用的一瞬间拿锁。
+        bool uploaded;
+        ScreenSizing sizing;
+        ViewMargins margins;
+        float scroll;
+        // 仅在读取/上传 _frame 与显示参数期间短暂持有锁，避免 RunShader / EnsureOutput 阻塞模拟线程的 Submit。
         lock (_submittedLock)
         {
-        // 方案 A:先按当前时刻的混合系数重放 GX 命令流并把结果写回 _frame,
-        // 这样有新帧时 TryUpload 的整帧上传就已经包含混合结果;没有新帧时新路径已在 Prepare 里补传渲染头 + 多边形区。
-        bool interpolated = PrepareInterpolatedFrame();
-        bool gxUploaded = _gxUploadedRegions;
-        _gxUploadedRegions = false;
-        bool uploaded = (DebugSkipMask & 16) == 0 && TryUpload();
-        if (interpolated && !uploaded)
-        {
-            if (!gxUploaded)
+            // 方案 A:先按当前时刻的混合系数重放 GX 命令流并把结果写回 _frame,
+            // 这样有新帧时 TryUpload 的整帧上传就已经包含混合结果;没有新帧时新路径已在 Prepare 里补传渲染头 + 多边形区。
+            bool interpolated = PrepareInterpolatedFrame();
+            bool gxUploaded = _gxUploadedRegions;
+            _gxUploadedRegions = false;
+            uploaded = (DebugSkipMask & 16) == 0 && TryUpload();
+            if (interpolated && !uploaded)
             {
-                UploadPolygonRegions();
+                if (!gxUploaded)
+                {
+                    UploadPolygonRegions();
+                }
+
+                uploaded = true;
             }
 
-            uploaded = true;
+            sizing = _sizing;
+            margins = _margins;
+            scroll = _scroll;
         }
 
-        var shaderSizing = (IsHorizontal(_sizing) || IsCornerOverlay(_sizing)) ? ScreenSizing.Even : _sizing;
-        var (shaderViewW, shaderViewH) = ViewSize(shaderSizing, _margins);
-        var (presentViewW, presentViewH) = ViewSize(_sizing, _margins);
+        var shaderSizing = (IsHorizontal(sizing) || IsCornerOverlay(sizing)) ? ScreenSizing.Even : sizing;
+        var (shaderViewW, shaderViewH) = ViewSize(shaderSizing, margins);
+        var (presentViewW, presentViewH) = ViewSize(sizing, margins);
         var destination = Fit(targetWidth, targetHeight, presentViewW, presentViewH);
         uint scale = Math.Clamp(destination.Extent.Height / presentViewH, 1, _maxRenderScale);
         bool outputChanged = EnsureOutput(shaderViewW * scale, shaderViewH * scale);
@@ -1324,11 +1333,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         if (uploaded || outputChanged || DebugForceRender)
         {
             uint scale3D = (uint)Scale3D;
-            RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale), Scale3D = scale3D }, outputChanged);
+            RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(scroll * scale), Scale3D = scale3D }, outputChanged);
         }
 
         return destination;
-        }
     }
 
     /// <summary>

@@ -123,10 +123,30 @@ internal static unsafe class AndroidHost
 
     public static void RequestPauseToggle() => SetPausedFromUi(!_paused);
 
+    internal static int SurfaceWidth => _width;
+    internal static int SurfaceHeight => _height;
+    internal static NDSRenderer.FrameRenderer? Renderer => _renderer;
+
     public static void RequestQuit()
     {
         // Android cannot re-launch the process; quitting means ending it (the save is flushed first).
         SaveNow();
+        System.Environment.Exit(0);
+    }
+
+    public static void RequestRestart()
+    {
+        SaveNow();
+        var ctx = _context;
+        if (ctx is not null)
+        {
+            var intent = ctx.PackageManager?.GetLaunchIntentForPackage(ctx.PackageName ?? "");
+            if (intent is not null)
+            {
+                intent.AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTask);
+                ctx.StartActivity(intent);
+            }
+        }
         System.Environment.Exit(0);
     }
 
@@ -1269,9 +1289,9 @@ internal static unsafe class AndroidHost
                     double arm9HaltPerFrame = arm9HaltRaw / perFrameDivisor;
                     double arm7HaltPerFrame = arm7HaltRaw / perFrameDivisor;
                     (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) = (now, submits, presents);
-                    // 对齐桌面端 FPS 口径：游戏运行期取 min(VBlank 逻辑帧率, GPU 实际渲染帧率)，避免虚高。
+                    // 对齐 AGENTS.md §4 口径：叠加层 FPS 取 min(VBlank FPS, GPU Present FPS)，避免 SkipUnchangedFrame 导致显示虚低。
                     _lastFps = (float)(_gameStarted
-                        ? (gpuFrames > 0 ? Math.Min(gameFps, displayFps) : gameFps)
+                        ? Math.Min(gameFps, presentFps)
                         : presentFps);
                     AndroidLog.Info($"perf: gameFps={gameFps:F1} displayFps={displayFps:F1} presentFps={presentFps:F1} frameMs={frameMs:F1} " +
                                     $"gpuWaitMs={NDSRenderer.FrameRenderer.LastWaitGpuMs:F1} " +

@@ -207,6 +207,8 @@ internal static unsafe class AndroidUi
             return;
         }
 
+        int scale3d = Math.Clamp(AndroidHost.Settings.RenderScale3D, 1, 4);
+        int memMb = (int)(Environment.WorkingSet / (1024 * 1024));
         var telemetry = new UiBridge.Mm3DebugTelemetry
         {
             Fps = fps,
@@ -217,6 +219,13 @@ internal static unsafe class AndroidUi
             Paused = AndroidHost.IsPaused ? 1 : 0,
             GameRunning = running ? 1 : 0,
             RomReady = AndroidHost.HasStoredRom ? 1 : 0,
+            WinWidth = AndroidHost.SurfaceWidth,
+            WinHeight = AndroidHost.SurfaceHeight,
+            Scale3D = scale3d,
+            RenderWidth3D = 256 * scale3d,
+            RenderHeight3D = 192 * scale3d,
+            SubmitMs = NDSRenderer.FrameRenderer.LastPresentMs,
+            MemMb = memMb,
             WanActive = NTRModern.Wireless.WirelessSession.Active
                 ? (NTRModern.Wireless.WirelessSession.IsHost ? 1 : 2)
                 : 0,
@@ -285,6 +294,7 @@ internal static unsafe class AndroidUi
         settings.FastForwardSpeed = 0;
         settings.PauseUnfocused = 0;
         settings.BattleHudSplit = current.BattleHudSplit ? 1 : 0;
+        settings.RenderScale3D = Math.Clamp(current.RenderScale3D, 1, 4);
         // Android has no keyboard, so the player can never press the desktop FPS hotkey: show the HUD by default.
         settings.ShowPerfOverlay = 1;
         settings.OverlayFlags = 0x0F;
@@ -312,6 +322,12 @@ internal static unsafe class AndroidUi
         current.PipPreferOutside = native.PipPreferOutside != 0;
         current.Filter = native.GraphicsFilter;
         current.BattleHudSplit = native.BattleHudSplit != 0;
+        int newScale3d = Math.Clamp(native.RenderScale3D, 1, 4);
+        if (newScale3d != current.RenderScale3D)
+        {
+            current.RenderScale3D = newScale3d;
+            current.RenderScale = Math.Clamp(newScale3d, 1, 2);
+        }
         AndroidHost.SaveAndApplySettings();
     }
 
@@ -336,6 +352,9 @@ internal static unsafe class AndroidUi
                     break;
                 case Mm3Action.Quit:
                     AndroidHost.RequestQuit();
+                    break;
+                case Mm3Action.RestartApp:
+                    AndroidHost.RequestRestart();
                     break;
                 case Mm3Action.SettingsChanged:
                     PullSettings();
