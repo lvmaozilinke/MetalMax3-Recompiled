@@ -1192,15 +1192,10 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
     bool_row(left, right,
         i18n::pick("遇敌率优化", "遇敵率優化", "Encounter Rate Optimization", "エンカウント率最適化"),
         [](auto& s) -> int32_t& { return s.encounter_rate_opt; },
-        i18n::pick("降低野外高遇敌率的极端情况（原版高段曲线收敛为 4+(r-4)/8），减少长途行走的连续战斗。默认关闭；"
-                   "宿主侧会记录并持久化到 settings.ini，ARM9 遇敌曲线补丁挂载点已预留。",
-                   "降低野外高遇敵率的極端情況（原版高段曲線收斂為 4+(r-4)/8），減少長途行走的連續戰鬥。預設關閉；"
-                   "宿主端會記錄並持久化到 settings.ini，ARM9 遇敵曲線補丁掛載點已預留。",
-                   "Reduces extreme high encounter rolls in the field (the original high range collapses to 4+(r-4)/8), "
-                   "so long walks trigger fewer back-to-back battles. Off by default; the host persists it to settings.ini "
-                   "and the ARM9 encounter-curve patch hook point is reserved.",
-                   "フィールドでの高エンカウント率を緩和します（元の高域カーブを 4+(r-4)/8 に収束）。既定はオフ。"
-                   "ホスト側で settings.ini に保存され、ARM9 エンカウント曲線パッチの取付点は確保済みです。"));
+        i18n::pick("降低野外过高的遇敌率，减少长途行走时的连续战斗。修改后立即生效。",
+                   "降低野外過高的遇敵率，減少長途行走時的連續戰鬥。修改後立即生效。",
+                   "Reduces back-to-back battles in areas with high encounter rates. Takes effect immediately.",
+                   "敵の出現率が高い場所で、移動中の連戦を減らします。変更はすぐに反映されます。"));
 
     bool_row(left, right,
         i18n::pick("战车菜单：Y 切换，SELECT 整理", "戰車選單：Y 切換，SELECT 整理",
