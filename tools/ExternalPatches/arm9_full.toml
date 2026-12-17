@@ -74,3 +74,16 @@ name = "static_0_02102B7C"
 section = "main"
 address = 0x02102B7C
 size = 0x4
+
+# Ported from JP Recomp-jp 8dir fix (same 0x020C2AF6 exit value).
+[[patches.hook]]
+func = "FUN_0200ABE2"
+before_address = 0x0200AD40
+text = "return;"
+
+[[patches.hook]]
+func = "FUN_020C2718"
+before_address = 0x020C2780
+text = """
+if ((ctx.R3 & ~1u) == 0x020C2AF6u) goto L_020C2AF6;
+"""

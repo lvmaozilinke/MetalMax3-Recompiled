@@ -32,7 +32,7 @@ internal static unsafe class Program
     private const uint BattleSceneStart = 0x02095720u;
     private const uint BattleSceneEnd = 0x02097110u;
     /// <summary>功能3:遇敌率优化开关(宿主侧挂载点,默认关闭)。</summary>
-    private static bool s_encounterRateOpt;
+    private static volatile bool s_encounterRateOpt;
 
     /// <summary>
     /// 当前是否处于战斗(宽屏边距 / 战斗镜头 / 下屏拆分 / 战斗高清素材都以此为准)。
@@ -1766,6 +1766,44 @@ internal static unsafe class Program
             finally { Volatile.Write(ref s_suppressBattleHud, false); }
         };
 
+        // 移植自汉化版的菜单实现读取共享货架字面量池;English 补丁镜像没有把这些值写回 guest RAM。
+        var origShelfMenu = RecompiledFuncs.ARM9.Funcs.FUN_02080DE0_Impl;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02080DE0 = ctx =>
+        {
+            NTRModern.ARM9.Memory.Write32(0x020F9218u, 0x020FA7E8u);
+            NTRModern.ARM9.Memory.Write32(0x020F921Cu, 0x021A1B8Cu);
+            origShelfMenu(ctx);
+        };
+
+        // 8dir 原地补丁的 PC 相对字面量池没有随代码写回 guest RAM,这里在调用前补回。
+        var orig8DirFunc = RecompiledFuncs.ARM9.Funcs.Original.FUN_0200ABE2;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_0200ABE2 = ctx =>
+        {
+            NTRModern.ARM9.Memory.Write32(0x0200AF60u, 0x020C2A58u);
+            NTRModern.ARM9.Memory.Write32(0x0200AF64u, 0x00001D40u);
+            orig8DirFunc(ctx);
+        };
+
+        // 遇敌曲线已固化进生成代码;默认关闭时旁路曲线并恢复原始 r4 计算。
+        var origEncounterCurve = RecompiledFuncs.ARM9.Funcs.Original.FUN_0200AFE0;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_0200AFE0 = ctx =>
+        {
+            if (Volatile.Read(ref s_encounterRateOpt))
+            {
+                origEncounterCurve(ctx);
+                return;
+            }
+            uint steps = ctx.R0;
+            ctx.R4 = steps;
+            ctx.C = false;
+            ctx.V = false;
+            ctx.N = (int)steps < 0;
+            ctx.Z = steps == 0;
+            ctx.R0 = 0xFFu;
+            ctx.N = false;
+            ctx.Z = false;
+        };
+
         // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。默认开启;
         // MM3_DISABLE_FAST_PATCHES=1 可整体回退到原版重编译函数做 A/B 对比。
         NativeFastPatches.Install();
@@ -1792,8 +1830,8 @@ internal static unsafe class Program
     /// </summary>
     private static void ApplyEncounterRateOpt(bool enabled)
     {
-        s_encounterRateOpt = enabled;
-        Console.Error.WriteLine($"[ENCOUNTER] EncounterRateOpt={(s_encounterRateOpt ? 1 : 0)} (ARM9 curve patch not wired yet)");
+        Volatile.Write(ref s_encounterRateOpt, enabled);
+        Console.Error.WriteLine($"[ENCOUNTER] EncounterRateOpt={(enabled ? 1 : 0)} (runtime curve patch wired)");
     }
 
     /// <summary>
