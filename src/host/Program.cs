@@ -224,10 +224,7 @@ internal static unsafe class Program
     private static bool _prevF2Key;
     private static bool _prevF3Key;
     private static bool _prevF4Key;
-    private static bool _prevF5Key;
-    private static bool _prevF6Key;
-    private static bool _prevF7Key;
-    private static bool _prevF8Key;
+    private static bool _saveHeld, _loadHeld, _prevSlotHeld, _nextSlotHeld;
 
     /// <summary>当前即时存档槽位(1..<see cref="SaveSlots.Count"/>)。</summary>
     private static int _saveSlot = 1;
@@ -3898,6 +3895,41 @@ internal static unsafe class Program
         }
     }
 
+    private static nint FirstGamepad()
+    {
+        uint* pads = Sdl3Native.SDL_GetGamepads(out int count);
+        if (pads == null) return 0;
+        uint id = count > 0 ? pads[0] : 0;
+        Sdl3Native.SDL_free(pads);
+        if (id == 0) return 0;
+        nint pad = Sdl3Native.SDL_GetGamepadFromID(id);
+        return pad != 0 ? pad : Sdl3Native.SDL_OpenGamepad(id);
+    }
+
+    private static bool PadDown(int binding, bool held = false)
+    {
+        if (_activeGamepad == 0 || binding == 0) return false;
+        int kind = (binding >> 16) & 0xFF;
+        int index = binding & 0xFF;
+        if (kind == 1) return Sdl3Native.SDL_GetGamepadButton(_activeGamepad, index);
+        if (kind != 2) return false;
+        int value = Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, index);
+        if ((binding & 0x100) == 0) value = -value;
+        // 摇杆回落到较低阈值后才允许再次触发，防止临界值抖动造成重复读写。
+        return value >= (held ? 12000 : 16384);
+    }
+
+    private static void PollSlot(ControlSlot slot, Mm3Action action, ref bool held,
+        byte* keys, int numKeys, bool enabled)
+    {
+        int sc = _settings.KeyScancodes[(int)slot];
+        bool down = (sc > 0 && sc < numKeys && keys[sc] != 0)
+            || PadDown(_settings.PadBindings[(int)slot], held);
+        if (enabled && down && !held)
+            s_actionQueue.Enqueue((action, 0, null));
+        held = down;
+    }
+
     private static void PollSdlInputs()
     {
         byte* keys = Sdl3Native.SDL_GetKeyboardState(out int numKeys);
@@ -3933,38 +3965,13 @@ internal static unsafe class Program
         }
         _prevF4Key = f4Down;
 
-        // 即时存档槽位:F5 存 / F8 读 / F6 上一槽 / F7 下一槽(可在「按键设置」里改)。
-        int slotSaveScancode = _settings.KeyScancodes[(int)ControlSlot.SlotSave];
-        bool f5Down = slotSaveScancode > 0 && slotSaveScancode < numKeys && keys[slotSaveScancode] != 0;
-        if (f5Down && !_prevF5Key && !menuOpen)
-        {
-            s_actionQueue.Enqueue((Mm3Action.SaveSlot, 0, null));
-        }
-        _prevF5Key = f5Down;
-
-        int slotPrevScancode = _settings.KeyScancodes[(int)ControlSlot.SlotPrev];
-        bool f6Down = slotPrevScancode > 0 && slotPrevScancode < numKeys && keys[slotPrevScancode] != 0;
-        if (f6Down && !_prevF6Key && !menuOpen)
-        {
-            s_actionQueue.Enqueue((Mm3Action.PrevSlot, 0, null));
-        }
-        _prevF6Key = f6Down;
-
-        int slotNextScancode = _settings.KeyScancodes[(int)ControlSlot.SlotNext];
-        bool f7Down = slotNextScancode > 0 && slotNextScancode < numKeys && keys[slotNextScancode] != 0;
-        if (f7Down && !_prevF7Key && !menuOpen)
-        {
-            s_actionQueue.Enqueue((Mm3Action.NextSlot, 0, null));
-        }
-        _prevF7Key = f7Down;
-
-        int slotLoadScancode = _settings.KeyScancodes[(int)ControlSlot.SlotLoad];
-        bool f8Down = slotLoadScancode > 0 && slotLoadScancode < numKeys && keys[slotLoadScancode] != 0;
-        if (f8Down && !_prevF8Key && !menuOpen)
-        {
-            s_actionQueue.Enqueue((Mm3Action.LoadSlot, 0, null));
-        }
-        _prevF8Key = f8Down;
+        _activeGamepad = FirstGamepad();
+        // 菜单内仍跟踪按住状态，避免关菜单时误存档或读档。
+        bool allowSlots = _emulationStarted && !menuOpen;
+        PollSlot(ControlSlot.SlotSave, Mm3Action.SaveSlot, ref _saveHeld, keys, numKeys, allowSlots);
+        PollSlot(ControlSlot.SlotPrev, Mm3Action.PrevSlot, ref _prevSlotHeld, keys, numKeys, allowSlots);
+        PollSlot(ControlSlot.SlotNext, Mm3Action.NextSlot, ref _nextSlotHeld, keys, numKeys, allowSlots);
+        PollSlot(ControlSlot.SlotLoad, Mm3Action.LoadSlot, ref _loadHeld, keys, numKeys, allowSlots);
 
         if (!_emulationStarted || menuOpen)
         {
@@ -3988,44 +3995,12 @@ internal static unsafe class Program
             }
         }
 
-        // Open/poll first connected SDL3 gamepad
-        uint* pads = Sdl3Native.SDL_GetGamepads(out int padCount);
-        if (pads != null)
-        {
-            if (padCount > 0)
-            {
-                nint pad = Sdl3Native.SDL_GetGamepadFromID(pads[0]);
-                if (pad == 0) pad = Sdl3Native.SDL_OpenGamepad(pads[0]);
-                _activeGamepad = pad;
-            }
-            else
-            {
-                _activeGamepad = 0;
-            }
-            Sdl3Native.SDL_free(pads);
-        }
-
         if (_activeGamepad != 0)
         {
             for (int i = 0; i < 12; i++)
             {
-                int encoded = _settings.PadBindings[i];
-                if (encoded == 0) continue;
-                int kind = (encoded >> 16) & 0xFF;
-                bool pos = ((encoded >> 8) & 0xFF) != 0;
-                int idx = encoded & 0xFF;
-                if (kind == 1 && Sdl3Native.SDL_GetGamepadButton(_activeGamepad, idx))
-                {
+                if (PadDown(_settings.PadBindings[i]))
                     state |= HostSettings.ButtonForSlot(i);
-                }
-                else if (kind == 2)
-                {
-                    short val = Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, idx);
-                    if ((pos && val >= 16384) || (!pos && val <= -16384))
-                    {
-                        state |= HostSettings.ButtonForSlot(i);
-                    }
-                }
             }
             // Left thumbstick convenience fallback for D-pad
             short lx = Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, 0);
@@ -4035,25 +4010,7 @@ internal static unsafe class Program
             if (ly < -16384) state |= Buttons.Up;
             if (ly > 16384) state |= Buttons.Down;
 
-            int ffPad = _settings.PadBindings[(int)ControlSlot.FastForward];
-            if (ffPad != 0)
-            {
-                int kind = (ffPad >> 16) & 0xFF;
-                bool pos = ((ffPad >> 8) & 0xFF) != 0;
-                int idx = ffPad & 0xFF;
-                if (kind == 1 && Sdl3Native.SDL_GetGamepadButton(_activeGamepad, idx))
-                {
-                    ffActive = true;
-                }
-                else if (kind == 2)
-                {
-                    short val = Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, idx);
-                    if ((pos && val >= 16384) || (!pos && val <= -16384))
-                    {
-                        ffActive = true;
-                    }
-                }
-            }
+            ffActive |= PadDown(_settings.PadBindings[(int)ControlSlot.FastForward]);
         }
 
         if (ffActive && !_prevFfKey)
