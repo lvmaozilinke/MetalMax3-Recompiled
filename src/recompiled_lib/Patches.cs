@@ -9,6 +9,7 @@ public static partial class Funcs
         public static void FUN_020C2DFC_Impl(RecompContext ctx)
         {
             Recomp.NoteEntry(0x020C2DFCu);
+            uint returnAddress = ctx.R14 & ~1u;
             if (Recomp.HasPendingResume)
             {
                 if (Recomp.TakePendingResume(0x020C2E26u)) goto L_020C2E26;
@@ -183,9 +184,34 @@ public static partial class Funcs
                 if (Recomp.IsUnwinding && !Recomp.TryResumeAt(0x020C2E56u)) return;
             }
         L_020C2E56:
-            Scheduler.Cycles += CPUTiming.FetchCycles(0x020C2E40u, 2, true);
-            // 020C2E56: external noreturn helper is not present in this build; return directly.
-            return;
+            Scheduler.Cycles += 1 + CPUTiming.FetchCycles(0x020C2E40u, 2, true);
+            // 020C2E56: add sp, sp, #0x28
+            ctx.R13 = ctx.R13 + 0x28u;
+            // 020C2E58: ldmia sp!, {r4, pc}
+            {
+                uint baseAddress = ctx.R13;
+                uint address = baseAddress;
+                ctx.R4 = Memory.Read32(address);
+                uint target = Memory.Read32(address + 4);
+                Scheduler.Cycles -= CPUTiming.SequentialSaving(address, 2, false);
+                ctx.R13 = baseAddress + 8;
+                Scheduler.Cycles += CPUTiming.JumpCycles(target, (target & 1) != 0);
+                if (Recomp.DriverMode && Recomp.DriverDepth == 0) { Recomp.DriverNextPc = target; ctx.WriteCPSR((ctx.CPSR & ~0x20u) | ((target & 1u) << 5), 0xFF); return; }
+                if ((target & ~1u) != returnAddress)
+                {
+                    switch (target & ~1u)
+                    {
+                        case 0x020C2E30u: goto L_020C2E30;
+                        case 0x020C2E4Cu: goto L_020C2E4C;
+                    }
+                    if ((target & ~1u) - 0x020C2DFEu < 0x66u) throw Recomp.JumpError("FUN_020C2DFC", 0x020C2E58u, target);
+                    uint link = ctx.R14;
+                    Recomp.IndirectJump(ctx, target);
+                    Recomp.TailJump(ctx, link, returnAddress);
+                }
+                ctx.WriteCPSR((ctx.CPSR & ~0x20u) | ((ctx.R14 & 1u) << 5), 0xFF);
+                return;
+            }
         }
 
     public static void static_0_0200AC54_Impl(RecompContext ctx) { }

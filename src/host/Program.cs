@@ -895,7 +895,8 @@ internal static unsafe class Program
         bool StartEmulation()
         {
             if (_emulationStarted) return true;
-            Game.SetRomTransform(rom => GuideResourceInjector.Inject(rom, _dataFolder));
+            // 图鉴资源注入会跳转到 RAM 中的常驻代码,当前重编译宿主无法执行;暂时关闭以避免读档路径崩溃。
+            // Game.SetRomTransform(rom => GuideResourceInjector.Inject(rom, _dataFolder));
             if (!Game.IsROMValid(GameId))
             {
                 if (!EnsureRomStored(_settings.CustomRomPath))
