@@ -1,0 +1,174 @@
+using System.Security.Cryptography;
+using LibRecomp;
+using MetalMax3;
+using MetalMax3.Experimental;
+using NTRModern;
+using F = RecompiledFuncs.ARM9.Funcs;
+using M = NTRModern.ARM9.Memory;
+using Scheduler = NTRModern.ARM9.Scheduler;
+
+// 在独立进程内使用合成菜单和显存，避免接触玩家的 ROM 和存档。
+static void Check(bool ok, string message)
+{
+    if (!ok) throw new InvalidOperationException(message);
+}
+
+static void TestRomCache()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    string path = Path.Combine(directory.FullName, "test.nds");
+    try
+    {
+        byte[] bytes = new byte[0x170];
+        bytes[0x15C] = 0x56;
+        bytes[0x15D] = 0xCF;
+        string hash = Convert.ToHexString(SHA1.HashData(bytes));
+        Game.RegisterConfigPath(directory.FullName);
+        Game.Register(new GameEntry("test", "test", RomVersions.ChineseMerged, SaveType.EEPROM64K, hash));
+        File.WriteAllBytes(path, bytes);
+        Check(Game.IsROMValid("test"), "alternate ROM");
+        File.Delete(path);
+        Check(Game.GetValidatedRomHash("test") == hash, "cached alternate hash");
+        Check(Game.GetValidatedRomHash("other") == null, "unrelated game");
+
+        // 重新选择 ROM 也必须更新缓存，不能沿用前一份文件的身份。
+        bytes[0] = 1;
+        string nextHash = Convert.ToHexString(SHA1.HashData(bytes));
+        Game.Register(new GameEntry("next", "next", nextHash, SaveType.EEPROM64K));
+        File.WriteAllBytes(path, bytes);
+        Check(Game.SelectROM(path, "next") == ROMValidationError.Good, "select ROM");
+        Check(Game.GetValidatedRomHash("next") == nextHash && Game.GetValidatedRomHash("test") == null,
+            "replace cached hash");
+    }
+    finally
+    {
+        if (File.Exists(path)) File.Delete(path);
+        File.Delete(Path.Combine(directory.FullName, "next.nds"));
+        directory.Delete();
+    }
+}
+
+TestRomCache();
+var ctx = new RecompContext(Processor.ARM9) { R14 = 0x0200AFE5 };
+var settings = new HostSettings();
+var startup = new ExperimentalFeatures(settings);
+var original = F.Patches.FUN_02024C38;
+settings.TankMenuYSwitch = true;
+startup.Install(RomVersions.ChineseMerged);
+Check(F.Patches.FUN_02024C38 == original, "requires restart");
+new ExperimentalFeatures(settings).Install("unknown");
+Check(F.Patches.FUN_02024C38 == original, "unsupported ROM");
+foreach (bool enabled in new[] { false, true, false })
+{
+    settings.EncounterRateOpt = enabled;
+    ExperimentalFeatures.ApplyLiveSettings(settings);
+    foreach (uint steps in new uint[] { 0, 4, 5, 12, 84 })
+    {
+        ctx.R0 = steps;
+        F.EXT_FUN_01F20400(ctx);
+        uint expected = enabled && steps > 4 ? 4 + (steps - 4) / 8 : steps;
+        Check(ctx.R4 == expected && ctx.R0 == 255, "live encounter curve");
+    }
+}
+
+const uint menu = 0x021A47F0, keys = 0x0212919A;
+static ref uint Field(uint offset) => ref M.Poke<uint>(menu + offset);
+F.Patches.FUN_02024C38 = _ => { };
+F.Patches.FUN_02079128 = _ => { };
+F.Patches.FUN_02078AD8 = _ => { };
+F.Patches.FUN_02078BA8 = _ => { };
+int refresh = 0;
+F.Patches.FUN_0207A6E0 = c => { Check(c.R0 == 7 && c.R1 == 1, "items"); refresh = 1; };
+F.Patches.FUN_0207B5E0 = c => { Check(c.R0 == 7 && c.R1 == 2, "equipment"); refresh = 2; };
+new ExperimentalFeatures(settings).Install(RomVersions.ChineseMerged);
+M.Write8(0x04000242, 0x84); // VRAM C -> Engine B BG
+void Frame()
+{
+    ctx.R14 = 0x02024B83;
+    F.FUN_02024C38(ctx);
+}
+
+ctx.R0 = 2048;
+ctx.R14 = 0x02081C4F;
+F.FUN_02079128(ctx);
+Check(ctx.R0 == 2048, "unrelated Y");
+ctx.R14 = 0x02081C4D;
+F.FUN_02079128(ctx);
+Check(ctx.R0 == 4, "SELECT sorts");
+ctx.R4 = menu;
+Field(0) = 1;
+Field(0x20) = 3;
+Field(0xC8 + 12) = 2;
+Field(0x98 + 12) = 7;
+Field(0x28) = 1;
+for (uint cell = 0; cell < 9; cell++)
+{
+    foreach (bool toItems in new[] { true, false })
+    {
+        Field(0x48) = toItems ? 28u : 25u;
+        Field(0x50) = toItems ? 249u : 242u;
+        Field(0x30) = cell;
+        M.Poke<ushort>(keys) = 2048;
+        Frame();
+        Check(Field(0x50) == 0x11A && Field(0x30) == (toItems ? 1 : 0), "switch");
+        Check(M.Peek<ushort>(keys) == 0, "consume Y");
+        Field(0x78) = toItems ? 0x3Eu : 0x36u;
+        refresh = 0;
+        ctx.R14 = toItems ? 0x02083125u : 0x02083107u;
+        if (toItems) F.FUN_02078BA8(ctx);
+        else F.FUN_02078AD8(ctx);
+        Check(Field(0x30) == cell && refresh == (toItems ? 1 : 2), "cursor");
+    }
+}
+
+// 角色道具页不能切换。背包进入强度页时，按 ID 找回重排后的同一辆车。
+Field(0) = 0;
+Field(0x48) = 25;
+Field(0x50) = 242;
+Field(0x30) = 5;
+Field(0xC8 + 12) = 1;
+M.Poke<ushort>(keys) = 2048;
+Frame();
+Check(Field(0x50) == 242 && M.Peek<ushort>(keys) == 2048, "character items");
+Field(0xC8 + 12) = 2;
+Frame();
+Check(Field(0x50) == 100 && Field(0x30) == 4, "bag");
+Field(0x50) = 250;
+Field(0x48) = 26;
+Field(0x98 + 12) = 1;
+Field(0x98 + 4) = 7;
+Frame();
+Check(Field(0x50) == 0x118 && Field(0x30) == 1, "vehicle roster");
+Field(0) = 1;
+Field(0x50) = 0x119;
+Frame();
+Check(Field(0x50) == 0x11A && Field(0x30) == 0, "vehicle tab");
+Field(0x20) = 1;
+Field(0xC8 + 4) = 2;
+Field(0x78) = 0x36;
+ctx.R14 = 0x02083107;
+F.FUN_02078AD8(ctx);
+Check(Field(0x30) == 5, "bag cursor");
+
+Field(0x50) = 0xF2;
+M.Write16(0x062005A0, 0x9093);
+M.Write16(0x062005AC, 0x9099);
+Frame();
+Check(M.Read16(0x06201D8E) == 0x93CE && M.Read16(0x06201DA0) == 0x93D7, "hints");
+long cycles = Scheduler.Cycles;
+Frame();
+Check(Scheduler.Cycles == cycles, "unchanged prompts must not charge guest cycles");
+M.Write32(0x0620F9C0, 0);
+Frame();
+Check(M.Read32(0x0620F9C0) == uint.MaxValue, "redraw overwritten tile");
+Field(0x50) = 0xF9;
+Frame();
+Check(M.Read16(0x06201D8E) == 0x2C7 && M.Read16(0x06201DA0) == 0x93D7, "equipment hints");
+Field(0x50) = 0xF0;
+Frame();
+Check(M.Read16(0x06201D9A) == 0x93CE && M.Read16(0x06201DAC) == 0x93DD, "sort without Y");
+M.Write16(0x062005AC, 0);
+M.Write16(0x06201D8E, 0x1234);
+Frame();
+Check(M.Read16(0x06201D8E) == 0x1234 && M.Read16(0x06201DAC) == 0x2D6, "clean only own tiles");
+Console.WriteLine("Experimental features: ALL PASS");

@@ -109,6 +109,16 @@ public static class Memory
         return ref MemoryMarshal.AsRef<T>(RAM(address, Unsafe.SizeOf<T>(), isWrite: true));
     }
 
+    /// <summary>
+    /// Inspect mapped VRAM without charging guest cycles. The span ends at the page boundary
+    /// and is empty for unmapped addresses. Do not retain it across bank remaps.
+    /// </summary>
+    public static ReadOnlySpan<byte> PeekVramPage(uint address)
+    {
+        if (address >> 24 != 0x06 || !VRAM.TryLocateARM9(address, out int offset)) return [];
+        return VRAM.Data.AsSpan(offset, VRAM.PageSize - (offset % VRAM.PageSize));
+    }
+
     internal static uint Peek32(uint address)
     {
         ref byte memory = ref Locate(address & ~3u, isWrite: false, isCPU: true, size: 4, out _);
