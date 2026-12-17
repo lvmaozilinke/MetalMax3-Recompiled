@@ -14,6 +14,8 @@ internal static class NativeFastPatches
 {
     private static RecompFunc? s_memcpyOriginal;
     private static RecompFunc? s_cpuSend32Original;
+    private static RecompFunc? s_restoreIrqOriginal;
+    private static RecompFunc? s_disableIrqOriginal;
     private static bool s_installed;
 
     public static void Install()
@@ -32,7 +34,11 @@ internal static class NativeFastPatches
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF9A60 = MemcpyVramSafe;
         s_cpuSend32Original = RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF97FC;
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF97FC = CpuSend32Fast;
-        Console.Error.WriteLine("[FASTPATCH] installed: FUN_01FF9A60 (VRAM-safe memcpy), FUN_01FF97FC (MI_CpuSend32)");
+        s_restoreIrqOriginal = RecompiledFuncs.ARM9.Funcs.Patches.FUN_02004998;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02004998 = RestoreInterruptsFast;
+        s_disableIrqOriginal = RecompiledFuncs.ARM9.Funcs.Patches.FUN_020049B0;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020049B0 = DisableInterruptsFast;
+        Console.Error.WriteLine("[FASTPATCH] installed: FUN_01FF9A60 (VRAM-safe memcpy), FUN_01FF97FC (MI_CpuSend32), FUN_02004998/B0 (OS_Restore/DisableInterrupts)");
     }
 
     // ITCM FUN_01FF9A60 (r0 = src, r1 = dst, r2 = len, NitroSDK 参数顺序).
@@ -226,5 +232,48 @@ internal static class NativeFastPatches
 
         ARM9Scheduler.Cycles += 1 + ARM9Timing.JumpCycles(ctx.R14, (ctx.R14 & 1u) != 0);
         ctx.WriteCPSR((ctx.CPSR & ~0x20u) | ((ctx.R14 & 1u) << 5), 0xFF);
+    }
+
+    private static void RestoreInterruptsFast(RecompContext ctx)
+    {
+        if (ARM9Recomp.IsUnwinding || ARM9Recomp.HasPendingResume)
+        {
+            s_restoreIrqOriginal?.Invoke(ctx);
+            return;
+        }
+
+        uint cpsr = ctx.CPSR;
+        ctx.R1 = cpsr;
+        uint nextCpsr = (cpsr & ~0x80u) | ctx.R0;
+        ctx.R2 = nextCpsr;
+        ctx.WriteCPSR(nextCpsr, 0b0001);
+        ctx.R0 = cpsr & 0x80u;
+        ARM9Scheduler.Cycles += 10 + ARM9Timing.JumpCycles(ctx.R14, (ctx.R14 & 1u) != 0);
+        ctx.WriteCPSR((ctx.CPSR & ~0x20u) | ((ctx.R14 & 1u) << 5), 0xFF);
+        if (ARM9Scheduler.Cycles >= ARM9Scheduler.NextEvent)
+        {
+            ARM9Recomp.HandleEvents(ctx, 0x020049ACu);
+        }
+    }
+
+    private static void DisableInterruptsFast(RecompContext ctx)
+    {
+        if (ARM9Recomp.IsUnwinding || ARM9Recomp.HasPendingResume)
+        {
+            s_disableIrqOriginal?.Invoke(ctx);
+            return;
+        }
+
+        uint cpsr = ctx.CPSR;
+        uint nextCpsr = cpsr | 0xC0u;
+        ctx.R1 = nextCpsr;
+        ctx.WriteCPSR(nextCpsr, 0b0001);
+        ctx.R0 = cpsr & 0xC0u;
+        ARM9Scheduler.Cycles += 9 + ARM9Timing.JumpCycles(ctx.R14, (ctx.R14 & 1u) != 0);
+        ctx.WriteCPSR((ctx.CPSR & ~0x20u) | ((ctx.R14 & 1u) << 5), 0xFF);
+        if (ARM9Scheduler.Cycles >= ARM9Scheduler.NextEvent)
+        {
+            ARM9Recomp.HandleEvents(ctx, 0x020049C0u);
+        }
     }
 }

@@ -47,7 +47,10 @@ internal static class GameCard
     private static readonly long[] BaudRates = [4_000_000, 2_000_000, 1_000_000, 512_000];
     private static readonly uint[] ROMControls = new uint[2];
     private static readonly byte[] Command = new byte[CommandBytes];
-    private static readonly SystemClock.Event WordReady = SystemClock.CreateEvent(OnWordReady);
+    private static readonly SystemClock.Event WordReady = SystemClock.CreateEvent(OnWordReady, "GameCard.OnWordReady");
+    private static readonly SystemClock.Event WordReadyArm9 = SystemClock.CreateEvent(OnWordReady, "GameCard.OnWordReady(A)", arm9Only: true);
+
+    private static SystemClock.Event ActiveWordReady => _transferOwner == Processor.ARM9 ? WordReadyArm9 : WordReady;
 
     private static ushort _control;
     private static ushort _writtenControl;
@@ -256,7 +259,7 @@ internal static class GameCard
         _position = 0;
         _cyclesPerByte = ((control & SlowCLK) != 0 ? 8 : 5) * SystemClock.BusCycle;
         long firstWord = CommandBytes + (control & Gap1Length) + 4;
-        WordReady.ScheduleAt(SystemClock.CyclesOf(processor) + (firstWord * _cyclesPerByte));
+        ActiveWordReady.ScheduleAt(SystemClock.CyclesOf(processor) + (firstWord * _cyclesPerByte));
     }
 
     private static void OnWordReady(long dueAt)
@@ -305,7 +308,7 @@ internal static class GameCard
         _position += 4;
         if (_position < _length)
         {
-            WordReady.ScheduleAt(Math.Max(SystemClock.CyclesOf(processor), _readyAt) + (4 * _cyclesPerByte));
+            ActiveWordReady.ScheduleAt(Math.Max(SystemClock.CyclesOf(processor), _readyAt) + (4 * _cyclesPerByte));
         }
         else
         {

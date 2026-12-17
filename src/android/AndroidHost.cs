@@ -628,12 +628,28 @@ internal static unsafe class AndroidHost
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         int count = 0;
-        var assemblies = new[]
-        {
-            typeof(NTRModern.Video).Assembly,
-            typeof(NDSRenderer.FrameRenderer).Assembly,
-            typeof(LibRecomp.RecompContext).Assembly,
-        };
+        var ntrAsm = typeof(NTRModern.Video).Assembly;
+        var recompAsm = typeof(LibRecomp.RecompContext).Assembly;
+        Type?[] hotTypes =
+        [
+            typeof(NTRModern.Video),
+            typeof(NTRModern.ARM9.Memory),
+            typeof(NTRModern.ARM9.Scheduler),
+            typeof(NTRModern.GeometryDebug),
+            typeof(NTRModern.HostTuning),
+            ntrAsm.GetType("NTRModern.SystemClock"),
+            ntrAsm.GetType("NTRModern.GeometryEngine"),
+            ntrAsm.GetType("NTRModern.CpuScanline"),
+            ntrAsm.GetType("NTRModern.Timers"),
+            ntrAsm.GetType("NTRModern.GameCard"),
+            ntrAsm.GetType("NTRModern.DMA"),
+            ntrAsm.GetType("NTRModern.ARM7.Memory"),
+            typeof(NDSRenderer.FrameRenderer),
+            typeof(LibRecomp.ARM9.Recomp),
+            typeof(LibRecomp.ARM7.Recomp),
+            recompAsm.GetType("LibRecomp.Functions"),
+            typeof(NativeFastPatches),
+        ];
 
         const System.Reflection.BindingFlags Flags =
             System.Reflection.BindingFlags.Public |
@@ -642,38 +658,20 @@ internal static unsafe class AndroidHost
             System.Reflection.BindingFlags.Instance |
             System.Reflection.BindingFlags.DeclaredOnly;
 
-        foreach (var asm in assemblies)
+        foreach (var type in hotTypes)
         {
-            foreach (var type in asm.GetTypes())
+            if (type is null || type.IsGenericTypeDefinition || type.IsInterface)
             {
-                if (type.IsGenericTypeDefinition || type.IsInterface)
+                continue;
+            }
+
+            foreach (var method in type.GetMethods(Flags))
+            {
+                if (method.IsAbstract || method.IsGenericMethodDefinition || method.ContainsGenericParameters)
                 {
                     continue;
                 }
 
-                foreach (var method in type.GetMethods(Flags))
-                {
-                    if (method.IsAbstract || method.IsGenericMethodDefinition || method.ContainsGenericParameters)
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(method.MethodHandle);
-                        count++;
-                    }
-                    catch
-                    {
-                    }
-                }
-            }
-        }
-
-        foreach (var method in typeof(NativeFastPatches).GetMethods(Flags))
-        {
-            if (!method.IsAbstract && !method.IsGenericMethodDefinition && !method.ContainsGenericParameters)
-            {
                 try
                 {
                     System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(method.MethodHandle);
