@@ -1929,8 +1929,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// 默认关：先量收益、并由人来确认画面无冻结，再决定是否默认开。
     /// </summary>
     public static bool SkipUnchanged3D;
-    /// <summary>实验:整帧去重(输入与绘制参数都没变时连 DrawFrame 一起跳过)。默认关。</summary>
-    public static bool SkipUnchangedFrame = true;
+    /// <summary>实验:整帧去重(输入与绘制参数都没变时连 DrawFrame 一起跳过)。默认关（避免漏掉异步 cpu2d 平面更新导致掉帧）。</summary>
+    public static bool SkipUnchangedFrame = false;
     private bool _outputValid;
     private DrawParameters _lastDrawParameters;
 
