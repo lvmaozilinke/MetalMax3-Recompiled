@@ -690,7 +690,7 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
         int row3D = int((rowBase + dy) * scale3D / scale) % int(lines3D);
         for (uint dx = 0; dx < scale; dx++)
         {
-            int col3D = int((uint(x) * scale + dx) * scale3D / scale);
+            int col3D = int(floor(float(x * int(scale) + int(dx)) * float(scale3D) / float(scale)));
             uint rendered = RenderedPixel(line, x, int2(col3D, row3D));
             if ((rendered >> 24) == 0u && hasFlat)
             {
