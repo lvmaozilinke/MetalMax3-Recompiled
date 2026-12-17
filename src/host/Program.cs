@@ -141,6 +141,12 @@ internal static unsafe class Program
     /// <summary>即时存档槽位元数据的递增版本号；每次保存/删除/切换槽位后通知 UI 重建卡片。</summary>
     private static int s_saveSlotsRevision;
 
+    /// <summary>原生 UI（mm3_ui.dll）是否已经初始化成功；无 UI 的无人守模式保持 false。</summary>
+    private static bool _uiReady;
+
+    /// <summary>最近一次推送给 UI 的自定义金手指文本/状态版本，避免每帧重复拷贝。</summary>
+    private static long s_customCheatsUiVersion = -1;
+
     /// <summary>自动回归输入:为 true 时 PollSdlInputs 不再覆盖脚本设置的按键。</summary>
     private static bool s_autoNewGame;
 
@@ -572,6 +578,9 @@ internal static unsafe class Program
         s_pendingLoadState = loadState;
         _settingsPath = Path.Combine(_dataFolder, "settings.ini");
         _settings = HostSettings.Load(_settingsPath);
+        // 自定义金手指：文件位于 data/cheats/custom.txt，不存在时自动生成模板。
+        // 必须在 UI 初始化前加载，这样「设置 → 金手指」页打开即可看到状态与分组列表。
+        CustomCheats.Initialize(_dataFolder);
         // 广域网服务器 / UDP 端口:命令行显式传入时同步覆盖 _settings(本次运行生效),
         // 否则反过来以 mm3.ini 里持久化的配置为准,保证 UI 面板与实际连接参数始终一致。
         if (wanServerOverride)
@@ -691,6 +700,7 @@ internal static unsafe class Program
             }
             else
             {
+                _uiReady = true;
                 var synced = new UiBridge.Mm3UiSettings();
                 UiBridge.mm3_ui_get_settings(&synced);
                 _settings.FromNative(in synced);
@@ -705,6 +715,7 @@ internal static unsafe class Program
                 var initTelemetry = BuildTelemetry(0.0f);
                 UiBridge.mm3_ui_update(&initTelemetry);
                 PublishSaveSlots();
+                SyncCustomCheatsUi(force: true);
             }
 
             _audioOut = new SdlAudioOut(Sound.SampleRate);
@@ -747,6 +758,9 @@ internal static unsafe class Program
             WanMultiplayer.Poll();
             // 金手指每帧即时生效:联机激活时 IsActive=true,Cheats.ApplyFrame 内部直接 return(联机零执行)。
             Cheats.ApplyFrame((CheatFlags)(_settings.CheatFlags | s_forcedCheats), WanMultiplayer.IsActive);
+            // 自定义金手指（文件驱动 / AR 码）同样每帧执行；内部会按半秒节流检查文件热重载，
+            // 联机激活时整体跳过，不影响内置金手指的联机零执行保证。
+            CustomCheats.Apply();
             ApplyDebugPokes();
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
@@ -1078,6 +1092,7 @@ internal static unsafe class Program
                 }
 
                 var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
+                SyncCustomCheatsUi(force: false);
                 UiBridge.mm3_ui_update(&telemetry);
                 Sdl3Native.SDL_GetWindowSizeInPixels(_sdlWindow, out _width, out _height);
                 _renderer?.Present(_width, _height);
@@ -2343,6 +2358,28 @@ internal static unsafe class Program
         }
     }
 
+    /// <summary>
+    /// 把自定义金手指的正文/状态同步给原生 UI（只在版本变化或强制时拷贝，避免每帧分配）。
+    /// 必须在 UI 线程调用；<see cref="CustomCheats.Version"/> 在文件热重载、保存、开关分组后自增。
+    /// </summary>
+    private static void SyncCustomCheatsUi(bool force)
+    {
+        if (!_uiReady)
+        {
+            return;
+        }
+
+        long version = CustomCheats.Version;
+        if (!force && version == s_customCheatsUiVersion)
+        {
+            return;
+        }
+
+        s_customCheatsUiVersion = version;
+        UiBridge.mm3_ui_set_custom_cheats_text(CustomCheats.CurrentText);
+        UiBridge.mm3_ui_set_custom_cheats_status(CustomCheats.Status);
+    }
+
     private static void InitDebugCapture(string? captureDir)
     {
         if (s_debugCaptureLoaded)
@@ -3463,6 +3500,60 @@ internal static unsafe class Program
                     UiBridge.mm3_ui_show_toast("info", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
                         Tr($"当前槽位 {_saveSlot}/{SaveSlots.Count}", $"目前槽位 {_saveSlot}/{SaveSlots.Count}",
                            $"Current slot {_saveSlot}/{SaveSlots.Count}", $"現在のスロット {_saveSlot}/{SaveSlots.Count}"), 1400);
+                    break;
+                }
+                case Mm3Action.CustomCheatsSave:
+                {
+                    // 菜单内编辑器点击保存：path 为整段 UTF-8 文本，由宿主落盘并立即重载生效。
+                    bool saved = CustomCheats.SaveText(item.Path ?? "", out string saveSummary);
+                    SyncCustomCheatsUi(force: true);
+                    UiBridge.mm3_ui_show_toast(saved ? "info" : "warning", "自定义金手指", saveSummary, 4500);
+                    break;
+                }
+                case Mm3Action.CustomCheatsReload:
+                {
+                    CustomCheats.ReloadNow(out string reloadSummary);
+                    SyncCustomCheatsUi(force: true);
+                    UiBridge.mm3_ui_show_toast("info", "自定义金手指", reloadSummary, 4500);
+                    break;
+                }
+                case Mm3Action.CustomCheatsOpen:
+                {
+                    string openPath = CustomCheats.EnsureFile();
+                    if (string.IsNullOrEmpty(openPath))
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "自定义金手指", "自定义金手指文件尚未初始化。", 3500);
+                        break;
+                    }
+
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(openPath) { UseShellExecute = true });
+                    }
+                    catch (Exception ex)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "自定义金手指", "打开文件失败：" + ex.Message, 4500);
+                    }
+                    break;
+                }
+                case Mm3Action.CustomCheatsToggle:
+                {
+                    int sectionIndex = item.Arg >> 1;
+                    bool enabled = (item.Arg & 1) != 0;
+                    bool toggled = CustomCheats.SetSectionEnabled(
+                        sectionIndex, item.Path ?? "", enabled, out string toggleSummary);
+                    SyncCustomCheatsUi(force: true);
+                    if (!toggled)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "自定义金手指", toggleSummary, 4500);
+                    }
+                    break;
+                }
+                case Mm3Action.CustomCheatsDisableAll:
+                {
+                    bool disabled = CustomCheats.DisableAllSections(out string disableSummary);
+                    SyncCustomCheatsUi(force: true);
+                    UiBridge.mm3_ui_show_toast(disabled ? "info" : "warning", "自定义金手指", disableSummary, 4500);
                     break;
                 }
                 case Mm3Action.NextSlot:
