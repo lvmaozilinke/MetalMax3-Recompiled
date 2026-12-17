@@ -14,7 +14,8 @@
 
 
   <ItemGroup>
-    <EmbeddedResource Include="TankMenu.zh.4bpp" LogicalName="TankMenu.zh.4bpp" WithCulture="false" />
+    <InternalsVisibleTo Include="Experimental.Tests" />
+    <EmbeddedResource Include="Experimental/TankMenu/Resources/*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
     <ProjectReference Include="..\recompiled_lib\mm3_recompiled.csproj" />
     <ProjectReference Include="..\recompiled_lib_arm7\mm3_recompiled_arm7.csproj" />
     <ProjectReference Include="..\..\runtime\NTRModern\NTRModern.csproj" />

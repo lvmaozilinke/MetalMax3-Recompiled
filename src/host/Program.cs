@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using LibRecomp;
+using MetalMax3.Experimental;
 using NDSRenderer;
 using NTRModern;
 
@@ -14,10 +15,6 @@ namespace MetalMax3;
 internal static unsafe class Program
 {
     private const string GameId = "mm3";
-    private const string RomSha1 = "BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0";
-
-    /// <summary>基础底包（联机对战修复版）的 SHA-1；与合并版并存，两者都允许启动。</summary>
-    private const string RomSha1Base = "7D3208918257332B6B3C20E0CEB5FC94644DADC6";
     private const string Title = "Metal Max 3";
 
     /// <summary>SDL3 的 F9 scancode(66)。Sdl3Native 未定义它,这里本地声明以免改动该文件。</summary>
@@ -31,9 +28,6 @@ internal static unsafe class Program
     /// <summary>战斗场景开场函数 <c>FUN_02095720</c> 的代码范围(0x02095720..0x02097110,长度 0x19F0)。</summary>
     private const uint BattleSceneStart = 0x02095720u;
     private const uint BattleSceneEnd = 0x02097110u;
-    /// <summary>功能3:遇敌率优化开关(宿主侧挂载点,默认关闭)。</summary>
-    private static volatile bool s_encounterRateOpt;
-
     /// <summary>
     /// 当前是否处于战斗(宽屏边距 / 战斗镜头 / 下屏拆分 / 战斗高清素材都以此为准)。
     /// <para>
@@ -572,8 +566,6 @@ internal static unsafe class Program
         s_pendingLoadState = loadState;
         _settingsPath = Path.Combine(_dataFolder, "settings.ini");
         _settings = HostSettings.Load(_settingsPath);
-        // 在启动器显示前锁定本次设置，选择“稍后重启”不会中途切换补丁。
-        bool tankMenuY = _settings.TankMenuYSwitch;
         // 广域网服务器 / UDP 端口:命令行显式传入时同步覆盖 _settings(本次运行生效),
         // 否则反过来以 mm3.ini 里持久化的配置为准,保证 UI 面板与实际连接参数始终一致。
         if (wanServerOverride)
@@ -606,7 +598,7 @@ internal static unsafe class Program
         }
 
         Game.RegisterConfigPath(_dataFolder);
-        Game.Register(new GameEntry(GameId, "METALMAX3", RomSha1, SaveType.EEPROM64K, RomSha1Base));
+        Game.Register(new GameEntry(GameId, "METALMAX3", RomVersions.ChineseMerged, SaveType.EEPROM64K, RomVersions.ChineseBase));
 
         LibRecomp.ARM9.Recomp.RegisterSections(
             RecompiledFuncs.ARM9.Funcs.Sections, RecompiledFuncs.ARM9.Funcs.OverlaySections);
@@ -620,6 +612,7 @@ internal static unsafe class Program
         NTRModern.Video.VBlank += LibRecomp.Savestate.OnVBlank;
 
         InstallCleanPatches();
+        var experiments = new ExperimentalFeatures(_settings);
 
         // 方案 A 回放校验:MM3_GX_VERIFY=1 为调试开关(默认关闭),
         // 开启后每帧把 GX 命令流重放一遍与真实几何引擎产物逐字段比对。必须在
@@ -906,8 +899,7 @@ internal static unsafe class Program
             }
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
             Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
-            if (tankMenuY)
-                TankMenuSwitch.Install(Path.Combine(_dataFolder, GameId + ".nds"));
+            experiments.Install(Game.GetValidatedRomHash(GameId));
             byte[]? startState = s_pendingLoadState;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
@@ -1768,54 +1760,9 @@ internal static unsafe class Program
             finally { Volatile.Write(ref s_suppressBattleHud, false); }
         };
 
-        // 遇敌曲线已固化进生成代码;默认关闭时旁路曲线并恢复原始 r4 计算。
-        var origEncounterCurve = RecompiledFuncs.ARM9.Funcs.Original.EXT_FUN_01F20400;
-        RecompiledFuncs.ARM9.Funcs.Patches.EXT_FUN_01F20400 = ctx =>
-        {
-            if (Volatile.Read(ref s_encounterRateOpt))
-            {
-                origEncounterCurve(ctx);
-                return;
-            }
-            uint steps = ctx.R0;
-            ctx.R4 = steps;
-            ctx.C = false;
-            ctx.V = false;
-            ctx.N = (int)steps < 0;
-            ctx.Z = steps == 0;
-            ctx.R0 = 0xFFu;
-            ctx.N = false;
-            ctx.Z = false;
-        };
-
         // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。默认开启;
         // MM3_DISABLE_FAST_PATCHES=1 可整体回退到原版重编译函数做 A/B 对比。
         NativeFastPatches.Install();
-
-        // 功能3:遇敌率优化开关(默认关闭)。目前只在宿主侧记录/挂载,
-        // 具体 ARM9 遇敌曲线补丁见 ApplyEncounterRateOpt 注释。
-        ApplyEncounterRateOpt(_settings.EncounterRateOpt);
-    }
-
-    /// <summary>
-    /// 功能3:遇敌率优化(低遇敌)开关的宿主侧挂载点。
-    /// <para>
-    /// 仓库检索结论:当前<b>没有</b>宿主侧的遇敌率 patch 代码。已知的低遇敌曲线只存在于
-    /// 离线 ROM 补丁链里(<c>tools/MergeRom/merge_rom.py</c> 的 <c>EXT_FUN_01F20400</c>,
-    /// 对应原始 ARM9 <c>0x0200AFE0</c> 处注入的 32 字节低遇敌例程;曲线为
-    /// <c>r &lt;= 4</c> 不变、<c>r &gt; 4</c> 时收敛到 <c>4 + (r - 4) / 8</c>)。
-    /// </para>
-    /// <para>
-    /// 因此这里先完整打通 UI 开关 → settings.ini → 宿主设置 → 本挂载点。
-    /// 后续把 <c>Settings.EncounterRateOpt</c> 接到对应的 ARM9 遇敌判定函数
-    /// (候选:重编译侧 <c>FUN_0200AFD8</c> 附近的 <c>0x0200AFE0</c> 段)时,只需在此处
-    /// 安装/卸载 patch,无需再改 UI 与持久化层。
-    /// </para>
-    /// </summary>
-    private static void ApplyEncounterRateOpt(bool enabled)
-    {
-        Volatile.Write(ref s_encounterRateOpt, enabled);
-        Console.Error.WriteLine($"[ENCOUNTER] EncounterRateOpt={(enabled ? 1 : 0)} (runtime curve patch wired)");
     }
 
     /// <summary>
@@ -3529,7 +3476,7 @@ internal static unsafe class Program
                         : _settings.WanServerUrl.Trim();
                     _settings.WanUdpPort = Math.Clamp(_settings.WanUdpPort, 1, 65535);
                     s_wanUdpPort = (ushort)_settings.WanUdpPort;
-                    ApplyEncounterRateOpt(_settings.EncounterRateOpt);
+                    ExperimentalFeatures.ApplyLiveSettings(_settings);
                     ApplyWindowSettings(forceResize: oldScale != _settings.Scale || oldLayout != _settings.Layout || oldMargin != _settings.MarginWidth);
                     _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
                     // 需要重启才生效的项(渲染分辨率 / 高清材质包)不再弹 Toast:
