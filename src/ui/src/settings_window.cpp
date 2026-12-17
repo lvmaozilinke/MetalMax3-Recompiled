@@ -3,6 +3,7 @@
 #include "app.hpp"
 #include "bool_button.hpp"
 #include "button.hpp"
+#include "custom_cheats_window.hpp"
 #include "modal.hpp"
 #include "number_button.hpp"
 #include "pane.hpp"
@@ -15,11 +16,14 @@
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_timer.h>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <format>
 #include <functional>
 #include <iterator>
+#include <string>
+#include <vector>
 
 namespace ui {
 namespace {
@@ -105,6 +109,7 @@ const char* control_action_name(::input::Action a) {
     case A::Start: return "START";
     case A::OpenMenu: return i18n::pick("打开菜单", "開啟選單", "Open Menu", "メニューを開く");
     case A::Fullscreen: return i18n::pick("切换全屏", "切換全螢幕", "Fullscreen", "フルスクリーン");
+    case A::OpenCheats: return i18n::pick("打开金手指面板", "開啟金手指面板", "Open Cheats", "チート画面を開く");
     case A::FastForward: return i18n::pick("快进 / 加速", "快進 / 加速", "Fast Forward", "早送り");
     case A::SlotSave: return i18n::pick("即时存档：保存", "即時存檔：保存", "Save State: Save", "ステート保存");
     case A::SlotLoad: return i18n::pick("即时存档：读取", "即時存檔：讀取", "Save State: Load", "ステート読込");
@@ -240,14 +245,16 @@ void overlay_flag_row(Pane& left, Pane& right, Rml::String key, int32_t bit, Rml
     row.listen(Rml::EventId::Mouseover, onFocus);
 }
 
-// ---- 金手指(共 42 项,bit0..bit41 开关 + bit42..bit49 多档倍率) ----
-// bit0..bit31 存放在 Mm3UiSettings::cheat_flags,bit32..bit49 存放在 cheat_flags_hi 的低 18 位:
+// ---- 金手指(共 48 项,bit0..bit41 与 bit50..bit54 开关 + bit42..bit49 多档倍率) ----
+// bit0..bit31 存放在 Mm3UiSettings::cheat_flags,bit32..bit54 存放在 cheat_flags_hi 的低 23 位:
 //   hi bit0..bit8  <=> 全局 bit32..bit40(既有布尔开关)
 //   hi bit9        <=> 全局 bit41(按住 B 键行走立刻遇敌)
 //   hi bit10..bit12<=> 全局 bit42..bit44(战斗结算经验倍率,0..7)
 //   hi bit13..bit15<=> 全局 bit45..bit47(战斗结算金钱倍率,0..5)
 //   hi bit16..bit17<=> 全局 bit48..bit49(移动速度倍率,0..3)
-constexpr uint32_t kCheatFlagHiMask = 0x3FFFFu;
+//   hi bit18       <=> 全局 bit50(战后敌人全物品掉落)
+//   hi bit19..bit22<=> 全局 bit51..bit54(恢复/战斗/特殊道具/装备首格数量锁定 99)
+constexpr uint32_t kCheatFlagHiMask = 0x7FFFFFu;
 
 // 多档倍率位字段(全部复用既有 cheat_flags / cheat_flags_hi,不新增结构体字段)。
 constexpr int kCheatExpShift = 10;
@@ -266,7 +273,7 @@ bool cheat_bit(int bit) {
     return (cfg().cheat_flags_hi & (uint32_t{1} << (bit - 32))) != 0;
 }
 
-// 写单个 bit 后立即通知宿主;高 32 位始终保持只有 bit32..bit49 有效。
+// 写单个 bit 后立即通知宿主;高 32 位始终保持只有 bit32..bit54 有效。
 void set_cheat_bit(int bit, bool on) {
     if (bit < 32) {
         const uint32_t mask = uint32_t{1} << bit;
@@ -345,7 +352,7 @@ struct CheatEntry {
     const char* help;
 };
 
-// 分类 1:战斗辅助(bit 0..9;bit8 已迁移为「战斗结算金钱倍率」多档位,不再作为布尔开关)。
+// 分类 1:战斗辅助(bit 0..9 与 bit50;bit8 已迁移为「战斗结算金钱倍率」多档位,不再作为布尔开关)。
 const CheatEntry kCheatCombat[] = {
     {0, "战斗中 HP/SP 不减", "战斗中我方全员 HP 与 SP 都不会减少，可放心连续使用高消耗特技。"},
     {1, "战斗中全员无异常状态", "战斗中我方全员免疫中毒、麻痹、睡眠等一切异常状态。"},
@@ -357,6 +364,7 @@ const CheatEntry kCheatCombat[] = {
     {6, "敌人 HP 为 1", "所有敌人进入战斗时 HP 按 1 结算，一击即可击破。"},
     {7, "敌人道具必掉（战车装备必3星）", "敌人必定掉落携带道具，且战车装备掉落必为 3 星品质。"},
     {9, "闪光敌人必出", "野外随机遇敌时必定出现闪光（稀有）敌人。"},
+    {50, "战后敌人全物品掉落", "战斗胜利后，每个敌人会掉落其掉落表中的全部物品（原版每只敌人通常只掉其中 1 件，不要跟敌人道具必掉（战车三星）一起开）。"},
 };
 
 // 分类 2:探索与遇敌(bit 11..18、41;bit10 已迁移为「移动速度倍率」多档位)。
@@ -386,7 +394,7 @@ const CheatEntry kCheatTank[] = {
     {26, "改造可改到最大（满级后循环重来）", "改造等级可直接拉到上限，满级后继续改造会循环重新计算。"},
 };
 
-// 分类 4:商店、道具与角色(bit 27..40)。
+// 分类 4:商店、道具与角色(bit 27..40、51..54)。
 const CheatEntry kCheatShop[] = {
     {27, "金钱与印章最大", "金钱与印章数量直接拉满到上限。"},
     {28, "道具使用后不减", "消耗类道具使用后数量不会减少。"},
@@ -404,6 +412,10 @@ const CheatEntry kCheatShop[] = {
     {39, "背包全装备 x95", "背包内全部装备数量变为 95。"},
     {40, "背包全道具 x95（含特殊/任务道具）",
      "背包内全部道具（含特殊道具与任务道具）数量变为 95。"},
+    {51, "恢复道具首格数量锁定 99", "恢复道具页第一个格子有物品时，其数量每帧固定为 99；空槽不处理。"},
+    {52, "战斗道具首格数量锁定 99", "战斗道具页第一个格子有物品时，其数量每帧固定为 99；空槽不处理。"},
+    {53, "特殊道具首格数量锁定 99", "特殊道具页第一个格子有物品时，其数量每帧固定为 99；空槽不处理。"},
+    {54, "装备首格数量锁定 99", "装备页第一个格子有物品时，其数量每帧固定为 99；空槽不处理。"},
 };
 
 // 金手指单项:左侧 BoolButton(标题即中文金手指名),右栏显示该项详细说明。
@@ -430,6 +442,88 @@ void add_cheat_section(
     for (const auto& entry : entries) {
         cheat_row(left, right, entry);
     }
+}
+
+struct CustomCheatGroupView {
+    std::string title;
+    bool enabled = true;
+};
+
+std::string trim_space(const std::string& text) {
+    std::size_t begin = 0;
+    while (begin < text.size() && std::isspace(static_cast<unsigned char>(text[begin])) != 0) {
+        ++begin;
+    }
+    std::size_t end = text.size();
+    while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1])) != 0) {
+        --end;
+    }
+    return text.substr(begin, end - begin);
+}
+
+bool starts_with_off_marker(const std::string& text) {
+    if (text.size() < 4) {
+        return false;
+    }
+    const auto lower = [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    };
+    return lower(static_cast<unsigned char>(text[0])) == 'o'
+        && lower(static_cast<unsigned char>(text[1])) == 'f'
+        && lower(static_cast<unsigned char>(text[2])) == 'f'
+        && text[3] == ' ';
+}
+
+// 只解析界面需要的分组标题/开关状态；执行引擎在宿主侧解析同一份文本。
+// 规则必须与 CustomCheats.cs 的 ParseSectionTitles 保持一致。
+std::vector<CustomCheatGroupView> parse_custom_cheat_groups(const std::string& text) {
+    std::vector<CustomCheatGroupView> groups;
+    std::size_t position = 0;
+    while (position <= text.size()) {
+        std::size_t end = text.find('\n', position);
+        std::string raw = text.substr(position, end == std::string::npos ? std::string::npos : end - position);
+        if (!raw.empty() && raw.back() == '\r') {
+            raw.pop_back();
+        }
+        if (position == 0 && raw.size() >= 3
+            && static_cast<unsigned char>(raw[0]) == 0xEF
+            && static_cast<unsigned char>(raw[1]) == 0xBB
+            && static_cast<unsigned char>(raw[2]) == 0xBF) {
+            raw.erase(0, 3);
+        }
+
+        const std::string line = trim_space(raw);
+        if (!line.empty() && line[0] != '#' && line[0] != ';'
+            && !(line.size() >= 2 && line[0] == '/' && line[1] == '/')) {
+            std::string name;
+            if (line[0] == ':') {
+                std::string rest = line;
+                while (!rest.empty() && rest[0] == ':') {
+                    rest.erase(0, 1);
+                }
+                name = trim_space(rest);
+            } else if (line.front() == '[' && line.back() == ']') {
+                name = trim_space(line.substr(1, line.size() - 2));
+            }
+
+            if (!name.empty()) {
+                bool enabled = true;
+                if (starts_with_off_marker(name)) {
+                    enabled = false;
+                    name = trim_space(name.substr(4));
+                }
+                if (!name.empty()) {
+                    groups.push_back(CustomCheatGroupView{name, enabled});
+                }
+            }
+        }
+
+        if (end == std::string::npos) {
+            break;
+        }
+        position = end + 1;
+    }
+    return groups;
 }
 
 // 多档倍率的档位文字(顺序即写入 cheat_flags_hi 位字段的数值 0..N-1)。
@@ -485,21 +579,21 @@ Rml::String cheats_help_text() {
             "オンライン中のため全てのチートが自動的に無効です。切断すると再び操作できます。");
     }
     return i18n::pick(
-        "单人金手指:共 42 项功能（含经验 / 金钱 / 移速多档倍率），按「战斗辅助 / 探索与遇敌 / 战车与改造 / "
+        "单人金手指:共 48 项功能（含经验 / 金钱 / 移速多档倍率），按「战斗辅助 / 探索与遇敌 / 战车与改造 / "
         "商店、道具与角色」四类分组。"
-        "每项切换后立即写入 cheat_flags（低 32 位）与 cheat_flags_hi（bit32..bit49）并通知宿主生效。"
+        "每项切换后立即写入 cheat_flags（低 32 位）与 cheat_flags_hi（bit32..bit54）并通知宿主生效。"
         "联机模式会自动禁用这里的所有开关。",
-        "單人金手指:共 42 項功能（含經驗 / 金錢 / 移速多檔倍率），依「戰鬥輔助 / 探索與遇敵 / 戰車與改造 / "
+        "單人金手指:共 48 項功能（含經驗 / 金錢 / 移速多檔倍率），依「戰鬥輔助 / 探索與遇敵 / 戰車與改造 / "
         "商店、道具與角色」四類分組。"
-        "每項切換後立即寫入 cheat_flags（低 32 位）與 cheat_flags_hi（bit32..bit49）並通知宿主生效。"
+        "每項切換後立即寫入 cheat_flags（低 32 位）與 cheat_flags_hi（bit32..bit54）並通知宿主生效。"
         "連線模式會自動停用這裡的所有開關。",
-        "Single-player cheats: 42 features (including multi-step EXP / money / movement-speed multipliers), "
+        "Single-player cheats: 48 features (including multi-step EXP / money / movement-speed multipliers), "
         "grouped into Combat, Exploration & Encounters, Tanks & Upgrades, and Shops/Items/Party. "
-        "Each change is written to cheat_flags (bits 0-31) and cheat_flags_hi (bits 32-49) and applied immediately. "
+        "Each change is written to cheat_flags (bits 0-31) and cheat_flags_hi (bits 32-54) and applied immediately. "
         "Everything here is disabled while online.",
-        "シングルのチートです。全42項目（経験値 / 所持金 / 移動速度の多段倍率を含む）を"
+        "シングルのチートです。全48項目（経験値 / 所持金 / 移動速度の多段倍率を含む）を"
         "「戦闘補助 / 探索・エンカウント / 戦車・改造 / ショップ・アイテム・仲間」の4分類で表示します。"
-        "切り替えると即座に cheat_flags（下位32ビット）と cheat_flags_hi（bit32〜49）へ"
+        "切り替えると即座に cheat_flags（下位32ビット）と cheat_flags_hi（bit32〜54）へ"
         "書き込まれます。オンライン中はすべて無効になります。");
 }
 
@@ -527,6 +621,8 @@ void SettingsWindow::hide(bool close) {
     cancel_capture();
     mControlsPane = nullptr;
     mDebugText = nullptr;
+    mCheatLeftPane = nullptr;
+    mCheatRightPane = nullptr;
 
     const bool needsRestart = close &&
         (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg ||
@@ -564,11 +660,51 @@ void SettingsWindow::update() {
     if (activeTab != kDebugTabIndex) {
         mDebugText = nullptr;
     }
-    if (activeTab == kCheatsTabIndex && app().telemetry.wan_active != mCheatWanState) {
-        // 联机/单人状态在页签打开期间发生变化:重建该页签,刷新禁用状态与右侧
-        // 「当前处于联机模式，金手指已自动禁用」提示。
-        mCheatWanState = app().telemetry.wan_active;
-        refresh_active_tab();
+    if (activeTab != kCheatsTabIndex) {
+        mCheatLeftPane = nullptr;
+        mCheatRightPane = nullptr;
+    }
+    if (activeTab == kCheatsTabIndex) {
+        bool refreshPage = false;
+        if (app().telemetry.wan_active != mCheatWanState) {
+            // 联机/单人状态变化:整页重建,刷新禁用状态与右侧帮助。
+            mCheatWanState = app().telemetry.wan_active;
+            refreshPage = true;
+        }
+
+        if (app().custom_cheats_revision != mCustomCheatsRevision) {
+            mCustomCheatsRevision = app().custom_cheats_revision;
+            const std::vector<CustomCheatGroupView> groups =
+                parse_custom_cheat_groups(app().custom_cheats_text);
+            bool sameLayout = groups.size() == mCustomCheatTitles.size();
+            if (sameLayout) {
+                for (std::size_t i = 0; i < groups.size(); ++i) {
+                    if (groups[i].title != mCustomCheatTitles[i]) {
+                        sameLayout = false;
+                        break;
+                    }
+                }
+            }
+
+            if (sameLayout) {
+                // 只有分组开关状态变化(例如点了列表里的开关)时原地更新,不重建整页,
+                // 这样左侧滚动位置和当前焦点都不会被重置。
+                for (std::size_t i = 0; i < groups.size(); ++i) {
+                    mCustomCheatEnabled[i] = groups[i].enabled ? 1 : 0;
+                }
+            } else {
+                refreshPage = true;
+            }
+        }
+
+        if (refreshPage) {
+            // 记录当前滚动位置，重建后恢复，避免联机状态/分组结构变化时列表跳回顶部。
+            const float leftScroll = mCheatLeftPane != nullptr ? mCheatLeftPane->root()->GetScrollTop() : 0.0f;
+            const float rightScroll = mCheatRightPane != nullptr ? mCheatRightPane->root()->GetScrollTop() : 0.0f;
+            refresh_active_tab();
+            mPendingCheatLeftScroll = leftScroll;
+            mPendingCheatRightScroll = rightScroll;
+        }
     }
 
     // 「调试」页签:定时刷新实时遥测文本(FPS / 帧耗时 / PC / DISPCNT / 多边形 / VRAM ...)。
@@ -578,6 +714,17 @@ void SettingsWindow::update() {
     }
 
     Window::update();
+
+    if (activeTab == kCheatsTabIndex) {
+        if (mPendingCheatLeftScroll >= 0.0f && mCheatLeftPane != nullptr) {
+            mCheatLeftPane->root()->SetScrollTop(mPendingCheatLeftScroll);
+            mPendingCheatLeftScroll = -1.0f;
+        }
+        if (mPendingCheatRightScroll >= 0.0f && mCheatRightPane != nullptr) {
+            mCheatRightPane->root()->SetScrollTop(mPendingCheatRightScroll);
+            mPendingCheatRightScroll = -1.0f;
+        }
+    }
 
     if (mLanguageRebuildPending) {
         mLanguageRebuildPending = false;
@@ -637,6 +784,10 @@ void SettingsWindow::rebuild_for_language() {
     if (mTabBar) {
         mTabBar->set_active_tab(prevTab);
     }
+}
+
+void SettingsWindow::open_cheats_tab() {
+    set_active_tab(kCheatsTabIndex);
 }
 
 void SettingsWindow::build_tabs() {
@@ -1202,7 +1353,7 @@ void SettingsWindow::render_controls_page(Pane& pane, ControlsPage page) {
     }
 
     pane.add_section(i18n::pick("系统快捷键", "系統快捷鍵", "Shortcuts", "ショートカット"));
-    for (A a : {A::OpenMenu, A::Fullscreen, A::FastForward}) {
+    for (A a : {A::OpenMenu, A::Fullscreen, A::FastForward, A::OpenCheats}) {
         add_binding_row(a);
     }
 
@@ -1512,21 +1663,23 @@ void SettingsWindow::build_general_tab(Rml::Element* content) {
 void SettingsWindow::build_cheats_tab(Rml::Element* content) {
     auto& left = add_child<Pane>(content, Pane::Type::Controlled);
     auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
+    mCheatLeftPane = &left;
+    mCheatRightPane = &right;
 
     // 顶部说明:所有开关都只在单人游戏里生效,联机时整体禁用。
     left.add_text(i18n::pick(
         "仅在单人游戏中生效；进入联机模式后金手指会自动关闭并禁用，避免破坏联机平衡。"
-        "42 项功能按「战斗辅助 / 探索与遇敌 / 战车与改造 / 商店、道具与角色」四类分组，"
+        "48 项功能按「战斗辅助 / 探索与遇敌 / 战车与改造 / 商店、道具与角色」四类分组，"
         "其中经验 / 金钱 / 移动速度为多档倍率选择，切换后立即写入 cheat_flags 与 cheat_flags_hi 并通知宿主生效。",
         "僅在單人遊戲中生效；進入連線模式後金手指會自動關閉並停用，避免破壞連線平衡。"
-        "42 項功能依「戰鬥輔助 / 探索與遇敵 / 戰車與改造 / 商店、道具與角色」四類分組，"
+        "48 項功能依「戰鬥輔助 / 探索與遇敵 / 戰車與改造 / 商店、道具與角色」四類分組，"
         "其中經驗 / 金錢 / 移動速度為多檔倍率選擇，切換後立即寫入 cheat_flags 與 cheat_flags_hi 並通知宿主生效。",
         "Single-player only. All cheats are turned off and disabled while playing online. "
-        "The 42 features are grouped into Combat, Exploration & Encounters, Tanks & Upgrades, and "
+        "The 48 features are grouped into Combat, Exploration & Encounters, Tanks & Upgrades, and "
         "Shops/Items/Party; EXP, money and movement speed are multi-step multipliers, and every change is "
         "written to cheat_flags / cheat_flags_hi and applied immediately.",
         "シングルプレイ専用です。オンライン中はすべて自動的にオフ・無効化されます。"
-        "42項目は4分類で表示され、経験値・所持金・移動速度は多段倍率で選択できます。"
+        "48項目は4分類で表示され、経験値・所持金・移動速度は多段倍率で選択できます。"
         "切り替えると即座に cheat_flags / cheat_flags_hi へ書き込まれます。"));
 
     // 实时状态行:联机中显示「金手指已自动禁用」,单人时显示可用。
@@ -1539,10 +1692,10 @@ void SettingsWindow::build_cheats_tab(Rml::Element* content) {
                                               "Online: cheats are disabled automatically",
                                               "オンライン中のためチートは自動的に無効です"));
             }
-            return Rml::String(i18n::pick("单人模式 · 金手指可用（42 项功能）",
-                                          "單人模式 · 金手指可用（42 項功能）",
-                                          "Single player: cheats available (42 features)",
-                                          "シングル: チート利用可（42項目）"));
+            return Rml::String(i18n::pick("单人模式 · 金手指可用（48 项功能）",
+                                          "單人模式 · 金手指可用（48 項功能）",
+                                          "Single player: cheats available (48 features)",
+                                          "シングル: チート利用可（48項目）"));
         },
         .submit = false,
     });
@@ -1550,8 +1703,8 @@ void SettingsWindow::build_cheats_tab(Rml::Element* content) {
     // 四大分类:严格按 bit 升序排列,便于和 cheat_flags / cheat_flags_hi 的位定义一一对应。
     // 其中「经验 / 金钱 / 移动速度」三项为多档倍率选择控件,紧随所属分类之后。
     add_cheat_section(left, right,
-                      i18n::pick("① 战斗辅助（bit 0 - 9）", "① 戰鬥輔助（bit 0 - 9）",
-                                 "1) Combat (bits 0-9)", "① 戦闘補助（bit 0-9）"),
+                      i18n::pick("① 战斗辅助（bit 0 - 9、50）", "① 戰鬥輔助（bit 0 - 9、50）",
+                                 "1) Combat (bits 0-9, 50)", "① 戦闘補助（bit 0-9・50）"),
                       kCheatCombat);
 
     // 战斗辅助下的两个多档倍率(复用 cheat_flags_hi bit10..bit12 / bit13..bit15)。
@@ -1580,14 +1733,16 @@ void SettingsWindow::build_cheats_tab(Rml::Element* content) {
                                  "3) Tanks & Upgrades (bits 19-26)", "③ 戦車・改造（bit 19-26）"),
                       kCheatTank);
     add_cheat_section(left, right,
-                      i18n::pick("④ 商店、道具与角色（bit 27 - 40）",
-                                 "④ 商店、道具與角色（bit 27 - 40）",
-                                 "4) Shops, Items & Party (bits 27-40)",
-                                 "④ ショップ・アイテム・仲間（bit 27-40）"),
+                      i18n::pick("④ 商店、道具与角色（bit 27 - 40、51 - 54）",
+                                 "④ 商店、道具與角色（bit 27 - 40、51 - 54）",
+                                 "4) Shops, Items & Party (bits 27-40, 51-54)",
+                                 "④ ショップ・アイテム・仲間（bit 27-40・51-54）"),
                       kCheatShop);
 
-    // 快捷操作:一键全关(低 32 位与高 32 位同时清零,含多档倍率位字段),方便临时恢复原版体验。
-    auto& resetBtn = left.add_button(i18n::pick("全部关闭", "全部關閉", "Turn All Off", "すべてオフ"));
+    // 快捷操作:仅一键关闭原生金手指(低 32 位与高 32 位同时清零,含多档倍率位字段),
+    // 不会改动下面「⑤ 自定义金手指」的文件与分组开关。
+    auto& resetBtn = left.add_button(i18n::pick(
+        "关闭全部原生金手指", "關閉全部原生金手指", "Turn All Native Cheats Off", "ネイティブチートをすべてオフ"));
     resetBtn.on_pressed([] {
         play_sound(kSoundClick);
         cfg().cheat_flags = 0;
@@ -1596,7 +1751,100 @@ void SettingsWindow::build_cheats_tab(Rml::Element* content) {
         // 各开关在下一帧由 update() 自动回读最新位掩码,多档倍率也会回显「关闭 (1×)」。
     });
 
+    // ⑤ 自定义金手指：文件驱动（data/cheats/custom.txt），一个 [标题] 加后面多行代码为一组。
+    // 保存后宿主会把正文同步过来，这里按组分列并给出每组开关。
+    left.add_section(i18n::pick("⑤ 自定义金手指", "⑤ 自訂金手指", "5) Custom Cheats", "⑤ カスタムチート"));
+    left.add_select_button({
+        .key = i18n::pick("自定义金手指状态", "自訂金手指狀態", "Custom Cheat Status", "カスタムチート状態"),
+        .getValue = [] {
+            if (app().custom_cheats_status.empty()) {
+                return Rml::String(i18n::pick("尚未加载", "尚未載入", "Not loaded", "未読み込み"));
+            }
+            return Rml::String(app().custom_cheats_status);
+        },
+        .submit = false,
+    });
+    auto& editCheatsBtn = left.add_button(
+        i18n::pick("编辑自定义金手指", "編輯自訂金手指", "Edit Custom Cheats", "カスタムチートを編集"));
+    editCheatsBtn.on_pressed([] {
+        play_sound(kSoundClick);
+        show_custom_cheats_editor();
+    });
+    auto& openCheatsBtn = left.add_button(
+        i18n::pick("用系统编辑器打开 custom.txt", "用系統編輯器開啟 custom.txt",
+                   "Open custom.txt in system editor", "custom.txt を既定のエディタで開く"));
+    openCheatsBtn.on_pressed([] {
+        play_sound(kSoundClick);
+        app().emit(MM3_ACT_CUSTOM_CHEATS_OPEN);
+    });
+    auto& reloadCheatsBtn = left.add_button(
+        i18n::pick("重新加载自定义金手指", "重新載入自訂金手指",
+                   "Reload Custom Cheats", "カスタムチートを再読み込み"));
+    reloadCheatsBtn.on_pressed([] {
+        play_sound(kSoundClick);
+        app().emit(MM3_ACT_CUSTOM_CHEATS_RELOAD);
+    });
+
+    const std::vector<CustomCheatGroupView> customGroups = parse_custom_cheat_groups(app().custom_cheats_text);
+    mCustomCheatTitles.clear();
+    mCustomCheatEnabled.clear();
+    mCustomCheatTitles.reserve(customGroups.size());
+    mCustomCheatEnabled.reserve(customGroups.size());
+    for (const auto& group : customGroups) {
+        mCustomCheatTitles.push_back(group.title);
+        mCustomCheatEnabled.push_back(group.enabled ? 1 : 0);
+    }
+
+    if (customGroups.empty()) {
+        left.add_text(i18n::pick(
+            "还没有保存的自定义金手指。点击“编辑自定义金手指”，用 [标题] 开始一组，后面的多行代码都属于该组。",
+            "還沒有儲存的自訂金手指。點擊「編輯自訂金手指」，用 [標題] 開始一組，後面的多行程式碼都屬於該組。",
+            "No custom cheats saved yet. Click \"Edit Custom Cheats\", start a group with [Title], and the following code lines belong to that group.",
+            "保存されたカスタムチートはまだありません。「カスタムチートを編集」を押し、[タイトル] でグループを開始すると、後続のコード行がそのグループに属します。"));
+    } else {
+        for (std::size_t i = 0; i < customGroups.size(); ++i) {
+            auto& row = left.add_child<BoolButton>(BoolButton::Props{
+                .key = Rml::String(mCustomCheatTitles[i]),
+                .getValue = [this, i] {
+                    return i < mCustomCheatEnabled.size() && mCustomCheatEnabled[i] != 0;
+                },
+                .setValue = [this, i](bool newValue) {
+                    if (i >= mCustomCheatTitles.size()) {
+                        return;
+                    }
+                    if (i < mCustomCheatEnabled.size()) {
+                        mCustomCheatEnabled[i] = newValue ? 1 : 0;
+                    }
+                    app().emit(MM3_ACT_CUSTOM_CHEATS_TOGGLE,
+                               static_cast<int32_t>(i) * 2 + (newValue ? 1 : 0),
+                               mCustomCheatTitles[i].c_str());
+                },
+                .isDisabled = [] { return cheats_disabled(); },
+                .isModified = [] { return false; },
+            });
+            Rml::String help = i18n::pick("自定义金手指：", "自訂金手指：", "Custom cheat: ", "カスタムチート：");
+            help += mCustomCheatTitles[i];
+            help += i18n::pick(
+                "。按确认切换整组启用状态；联机时整组会被跳过。",
+                "。按確認切換整組啟用狀態；連線時整組會被略過。",
+                ". Press Confirm to toggle the whole group; all groups are skipped while online.",
+                "。決定でグループ全体の有効/無効を切り替えます。オンライン中はスキップされます。");
+            auto onFocus = [&right, help](Rml::Event&) { show_help(right, help); };
+            row.listen(Rml::EventId::Focus, onFocus);
+            row.listen(Rml::EventId::Mouseover, onFocus);
+        }
+    }
+
+    // 快捷操作:一键关闭全部自定义金手指分组(写回 off 标记并重载),不触碰原生金手指。
+    auto& resetCustomBtn = left.add_button(i18n::pick(
+        "关闭全部自定义金手指", "關閉全部自訂金手指", "Turn All Custom Cheats Off", "カスタムチートをすべてオフ"));
+    resetCustomBtn.on_pressed([] {
+        play_sound(kSoundClick);
+        app().emit(MM3_ACT_CUSTOM_CHEATS_DISABLE_ALL);
+    });
+
     mCheatWanState = app().telemetry.wan_active;
+    mCustomCheatsRevision = app().custom_cheats_revision;
     show_help(right, cheats_help_text());
 }
 

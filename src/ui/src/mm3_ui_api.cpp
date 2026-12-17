@@ -20,7 +20,7 @@ bool sUiReady = false;
 constexpr const char* kDefaultWanServerUrl = "http://ffzsws.top:8787";
 constexpr const char* kDefaultWanNickname = "猎人";
 constexpr int32_t kDefaultWanUdpPort = 8788;
-constexpr uint32_t kCheatFlagHiMask = 0x1FFu;  // bit32..bit40(高 32 位只用低 9 位)
+constexpr uint32_t kCheatFlagHiMask = 0x7FFFFFu;  // bit32..bit54(高 32 位只用低 23 位)
 
 void write_fixed_string(char* dest, std::size_t capacity, const char* value) noexcept {
     if (dest == nullptr || capacity == 0) {
@@ -44,7 +44,7 @@ void write_fixed_string(char* dest, std::size_t capacity, const char* value) noe
 // 归一化追加字段:掩码裁剪到合法位宽,端口/服务器/昵称留空时回填默认值。
 void normalize_extended_settings(Mm3UiSettings& settings) noexcept {
     settings.overlay_flags &= 0x0F;
-    // 低 32 位全部有效(bit0..bit31),高 32 位只有 bit32..bit40 生效。
+    // 低 32 位全部有效(bit0..bit31),高 32 位只有 bit32..bit54 生效。
     settings.cheat_flags_hi &= kCheatFlagHiMask;
     if (settings.wan_udp_port < 1 || settings.wan_udp_port > 65535) {
         settings.wan_udp_port = kDefaultWanUdpPort;
@@ -171,6 +171,15 @@ MM3_UI_API void mm3_ui_open_menu_bar() {
     } else {
         ui::push_document(std::make_unique<ui::MenuBar>(), true);
     }
+}
+
+MM3_UI_API void mm3_ui_set_custom_cheats_text(const char* text) {
+    ui::app().custom_cheats_text = text != nullptr ? text : "";
+    ++ui::app().custom_cheats_revision;
+}
+
+MM3_UI_API void mm3_ui_set_custom_cheats_status(const char* status) {
+    ui::app().custom_cheats_status = status != nullptr ? status : "";
 }
 
 MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily) {
