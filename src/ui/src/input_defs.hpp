@@ -28,6 +28,7 @@ enum class Action {
     SlotLoad = MM3_CTRL_SLOT_LOAD,
     SlotPrev = MM3_CTRL_SLOT_PREV,
     SlotNext = MM3_CTRL_SLOT_NEXT,
+    OpenCheats = MM3_CTRL_OPEN_CHEATS,
     Count = MM3_CTRL_COUNT
 };
 constexpr int kActionCount = int(Action::Count);
