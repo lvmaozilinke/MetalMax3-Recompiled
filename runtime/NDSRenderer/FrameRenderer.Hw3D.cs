@@ -920,7 +920,8 @@ public sealed unsafe partial class FrameRenderer
 
     private bool CanUseHw3D(DrawParameters parameters, bool force = false)
     {
-        return _hw3dAvailable && (Hw3DEnabled || force) && Scale3D >= 1 && Scale3D <= 4 &&
+        // Hw3D 仅支持 256px 原生主屏；开启 16:9 等边距扩展视野时回落 Compute 3D（才能渲染 LeftWindow/RightWindow）。
+        return parameters.Margin == 0 && _hw3dAvailable && (Hw3DEnabled || force) && Scale3D >= 1 && Scale3D <= 4 &&
                (DebugFlags & 16u) == 0 && (DebugSkipMask & 96) == 0;
     }
 

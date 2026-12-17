@@ -252,8 +252,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly int[] _bgPlaneReadyVersion = new int[BgPlaneStagingCount];
     private int _bgPlaneVersionCounter;
     private int _bgPlaneLastPublishedSlot = -1;
-    private int _bgPlaneUploadedSlot = -1;
-    private bool _bgPlaneBusy;
+    private readonly int[] _bgPlaneSlotInFlight = [-1, -1];
     private bool _bgPlaneStagingNeedsFlush;
     private bool _hasBgPlaneBuffer;
 
@@ -2173,7 +2172,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
         }
 
-        bool useFast2D = Fast2DEnabled && _hasFastPipeline && _hasObjPipeline && _submittedFastEligible &&
+        bool useFast2D = parameters.Margin == 0 && Fast2DEnabled && _hasFastPipeline && _hasObjPipeline && _submittedFastEligible &&
                          (DebugFlags & 8u) != 0 && (DebugFlags & 2u) == 0 &&
                          parameters.Scale >= 1 && parameters.Scale <= 4 && _hasBgPlaneBuffer && _bgPlaneUploadedOnce && _hasObjPlaneBuffer && MemoryMarshal.Read<uint>(_frame.AsSpan(InsetsOffset)) == 0;
         PushParameters(parameters);
@@ -2623,8 +2622,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
             _bgPlaneVersionCounter = 0;
             _bgPlaneLastPublishedSlot = -1;
-            _bgPlaneUploadedSlot = -1;
-            _bgPlaneBusy = false;
+            Array.Fill(_bgPlaneSlotInFlight, -1);
         }
 
         BindStorageBuffer(4, _bgPlaneBuffer);
@@ -2789,8 +2787,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
 
             _bgPlaneLastPublishedSlot = -1;
-            _bgPlaneUploadedSlot = -1;
-            _bgPlaneBusy = false;
+            Array.Fill(_bgPlaneSlotInFlight, -1);
         }
 
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _bgPlaneBuffer, null);
@@ -2814,7 +2811,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             for (int s = 0; s < BgPlaneStagingCount; s++)
             {
-                if (_bgPlaneReady[s] || (_bgPlaneBusy && _bgPlaneUploadedSlot == s))
+                if (_bgPlaneReady[s] || _bgPlaneSlotInFlight[0] == s || _bgPlaneSlotInFlight[1] == s)
                 {
                     continue;
                 }
@@ -2864,7 +2861,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         lock (_bgPlaneLock)
         {
-            int slot = _bgPlaneLastPublishedSlot >= 0 ? _bgPlaneLastPublishedSlot : _bgPlaneUploadedSlot;
+            int inFlight = _bgPlaneSlotInFlight[_flightIndex];
+            int slot = _bgPlaneLastPublishedSlot >= 0 ? _bgPlaneLastPublishedSlot : (inFlight >= 0 ? inFlight : _bgPlaneSlotInFlight[1 - _flightIndex]);
             if (slot < 0 || _bgPlaneStagingPtrs[slot] == 0)
             {
                 return false;
@@ -2885,11 +2883,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         lock (_bgPlaneLock)
         {
-            if (_bgPlaneBusy)
-            {
-                _bgPlaneBusy = false;
-                _bgPlaneUploadedSlot = -1;
-            }
+            _bgPlaneSlotInFlight[_flightIndex] = -1;
         }
     }
 
@@ -2925,8 +2919,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 _bgPlaneReady[s] = false;
             }
 
-            _bgPlaneBusy = true;
-            _bgPlaneUploadedSlot = slot;
+            _bgPlaneSlotInFlight[_flightIndex] = slot;
             _bgPlaneUploadedOnce = true;
             if (_bgPlaneStagingNeedsFlush)
             {

@@ -1150,6 +1150,10 @@ internal static unsafe class AndroidHost
             _rendererBusy = true;
             Margins.Clear();
             Margins.Width = Settings.MarginWidth;
+            if (Margins.Width > 0)
+            {
+                PopulateWidescreenBackgroundMargins(frame, Margins);
+            }
             renderer.Submit(frame, EffectiveSizing(), Margins, 0, null, ViewOptions());
             RecordSubmitTiming(submitStart);
             Interlocked.Increment(ref _frameCount);
@@ -1373,6 +1377,68 @@ internal static unsafe class AndroidHost
     }
 
     // ------------------------------------------------------------- config
+
+    private static void PopulateWidescreenBackgroundMargins(VideoFrame frame, FrameMargins margins)
+    {
+        int engineWords = (VideoFrame.WordsPerLine - 4) / 2;
+        var words = frame.Lines.AsSpan(96 * VideoFrame.WordsPerLine, engineWords);
+        uint dispcnt = words[0];
+        if ((dispcnt & 0x30000u) != 0x10000u) return;
+        if ((dispcnt & 0x100u) == 0) return;
+
+        ushort bg0Cnt = (ushort)(words[2] & 0xFFFFu);
+        uint bg0Priority = bg0Cnt & 3u;
+        uint bgMode = dispcnt & 7u;
+        uint screenBaseStep = ((dispcnt >> 27) & 7u) * 0x10000u;
+
+        int cols = Math.Min(margins.ColumnsShown, FrameMargins.ColumnsPerSide);
+        for (int bg = 1; bg <= 3; bg++)
+        {
+            if ((dispcnt & (0x100u << bg)) == 0) continue;
+            bool isText = bgMode == 0 || (bgMode == 1 && bg <= 2) || (bgMode == 2 && bg == 1);
+            if (!isText) continue;
+
+            uint bgCnt = (bg % 2 == 0) ? (words[2 + (bg / 2)] & 0xFFFFu) : (words[2 + (bg / 2)] >> 16);
+            if ((bgCnt & 3u) < bg0Priority) continue;
+
+            uint screenBaseBlock = (bgCnt >> 8) & 0x1Fu;
+            uint mapBaseAddr = 0x06000000u + screenBaseStep + (screenBaseBlock * 0x800u);
+
+            uint hv = words[4 + bg];
+            int hofs = (int)(hv & 0x3FFu);
+            int vofs = (int)((hv >> 16) & 0x3FFu);
+            int sizeMode = (int)((bgCnt >> 14) & 3u);
+            int wTiles = (sizeMode & 1) != 0 ? 64 : 32;
+            int hTiles = (sizeMode & 2) != 0 ? 64 : 32;
+
+            uint TileOffset(int tx, int ty)
+            {
+                int block = (tx >= 32 ? 1 : 0) + (ty >= 32 ? ((sizeMode & 1) != 0 ? 2 : 1) : 0);
+                return (uint)((block * 0x800) + (((ty & 31) * 32 + (tx & 31)) * 2));
+            }
+
+            static int WrapMod(int value, int modulus)
+            {
+                int remainder = value % modulus;
+                return remainder < 0 ? remainder + modulus : remainder;
+            }
+
+            int firstTile = hofs >> 3;
+            for (int c = 0; c < cols; c++)
+            {
+                int leftTx = WrapMod(firstTile - c, wTiles);
+                int rightTx = WrapMod(firstTile + 32 + c, wTiles);
+                var leftSpan = margins.Supply(0, bg, -c);
+                var rightSpan = margins.Supply(0, bg, 32 + c);
+                for (int r = 0; r < 24 && r < leftSpan.Length; r++)
+                {
+                    int ty = ((vofs >> 3) + r) % hTiles;
+                    leftSpan[r] = NTRModern.ARM9.Memory.Read16(mapBaseAddr + TileOffset(leftTx, ty));
+                    rightSpan[r] = NTRModern.ARM9.Memory.Read16(mapBaseAddr + TileOffset(rightTx, ty));
+                }
+            }
+        }
+    }
 
     private static ScreenSizing EffectiveSizing() => Settings.Layout switch
     {
