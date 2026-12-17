@@ -165,6 +165,15 @@ internal static class CpuAffinity
                     }
                 }
             }
+            else if (selfName == "mm3-cpu2d" && !s_primeBlocked && PrimeCores.Length > 0 && PerfBigCores.Length > 1)
+            {
+                // Prime 核心 [7] 正常可用时，PerfBigCores[^1]（[6]）处于空闲状态；专供 mm3-cpu2d 使用，避免与 [4,5] 上的 ARM7/mm3-present 抢核。
+                int[] dedicated = [PerfBigCores[^1]];
+                if (TrySet(dedicated, out finalMask, out targetMask))
+                {
+                    chosen = dedicated;
+                }
+            }
             else
             {
                 if (PerfBigCores.Length > 1)
