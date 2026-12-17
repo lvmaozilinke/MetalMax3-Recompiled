@@ -295,6 +295,7 @@ internal static unsafe class AndroidUi
         settings.PauseUnfocused = 0;
         settings.BattleHudSplit = current.BattleHudSplit ? 1 : 0;
         settings.RenderScale3D = Math.Clamp(current.RenderScale3D, 1, 4);
+        settings.Fps120Experimental = current.Fps120Experimental ? 1 : 0;
         // Android has no keyboard, so the player can never press the desktop FPS hotkey: show the HUD by default.
         settings.ShowPerfOverlay = 1;
         settings.OverlayFlags = 0x0F;
@@ -328,6 +329,7 @@ internal static unsafe class AndroidUi
             current.RenderScale3D = newScale3d;
             current.RenderScale = Math.Clamp(newScale3d, 1, 2);
         }
+        current.Fps120Experimental = native.Fps120Experimental != 0;
         AndroidHost.SaveAndApplySettings();
     }
 

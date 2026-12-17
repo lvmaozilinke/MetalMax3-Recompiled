@@ -52,6 +52,9 @@ internal sealed class AndroidSettings
     /// </summary>
     public int RenderScale3D { get; set; } = 1;
 
+    /// <summary>实验性 120FPS / 3D 帧间插值开关（将 MM3 原生 30Hz 3D 大世界插值补帧到 60/120Hz）。</summary>
+    public bool Fps120Experimental { get; set; } = true;
+
     public int Volume { get; set; } = 100;
 
     public bool Muted { get; set; }
@@ -118,6 +121,7 @@ internal sealed class AndroidSettings
                     case "muted": Muted = Bool(value, Muted); break;
                     case "render_scale": RenderScale = Int(value, RenderScale); break;
                     case "render_scale_3d": RenderScale3D = Int(value, RenderScale3D); break;
+                    case "fps_120_experimental": Fps120Experimental = Bool(value, Fps120Experimental); break;
                     case "pad_scale": PadScalePercent = Int(value, PadScalePercent); break;
                     case "pad_alpha": PadAlphaPercent = Int(value, PadAlphaPercent); break;
                     case "pad_anchor": PadAnchor = Int(value, PadAnchor); break;
@@ -149,6 +153,7 @@ internal sealed class AndroidSettings
                 $"muted={(Muted ? 1 : 0)}",
                 $"render_scale={RenderScale}",
                 $"render_scale_3d={RenderScale3D}",
+                $"fps_120_experimental={(Fps120Experimental ? 1 : 0)}",
                 $"pad_scale={PadScalePercent}",
                 $"pad_alpha={PadAlphaPercent}",
                 $"pad_anchor={PadAnchor}",

@@ -611,6 +611,7 @@ internal static unsafe class AndroidHost
             int scale3d = Math.Clamp(Settings.RenderScale3D, 1, 4);
             NTRModern.GeometryDebug.RenderScale3D = scale3d;
             renderer.SetScale3D(scale3d);
+            renderer.SetHighRefreshMode(Settings.Fps120Experimental);
             renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
 
             if (_initCancelled)
@@ -1878,6 +1879,7 @@ internal static unsafe class AndroidHost
                 int scale3d = Math.Clamp(Settings.RenderScale3D, 1, 4);
                 NTRModern.GeometryDebug.RenderScale3D = scale3d;
                 _renderer.SetScale3D(scale3d);
+                _renderer.SetHighRefreshMode(Settings.Fps120Experimental);
                 _renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
             }
         }
