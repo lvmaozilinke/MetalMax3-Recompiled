@@ -6,6 +6,7 @@
 #include "input.hpp"
 #include "menu_bar.hpp"
 #include "prelaunch.hpp"
+#include "settings_window.hpp"
 #include "ui_i18n.hpp"
 
 #include <RmlUi/Core.h>
@@ -21,6 +22,34 @@ namespace ui {
 namespace {
 
 bool sInitialized = false;
+bool sCheatsAxisHeld = false;
+
+bool cheats_pressed(const SDL_Event& event, const ::input::Bindings& bindings) noexcept {
+    constexpr int slot = int(::input::Action::OpenCheats);
+    const auto& pad = bindings.pad[slot];
+    using Kind = ::input::PadInput::Kind;
+    switch (event.type) {
+    case SDL_EVENT_KEY_DOWN:
+        return !event.key.repeat && bindings.key[slot] != SDL_SCANCODE_UNKNOWN &&
+               event.key.scancode == bindings.key[slot];
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        return pad.kind == Kind::Button && event.gbutton.button == pad.index;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (pad.kind == Kind::Axis && event.gaxis.axis == pad.index) {
+            const int value = pad.positive ? event.gaxis.value : -int(event.gaxis.value);
+            if (value < 12000) sCheatsAxisHeld = false;
+            if (value >= 16384 && !sCheatsAxisHeld) {
+                sCheatsAxisHeld = true;
+                return true;
+            }
+        }
+        break;
+    case SDL_EVENT_GAMEPAD_REMOVED:
+        sCheatsAxisHeld = false;
+        break;
+    }
+    return false;
+}
 std::vector<std::unique_ptr<Document>> sDocumentStack;
 std::vector<std::unique_ptr<Document>> sPassiveDocuments;
 EventCapture sEventCapture;
@@ -43,6 +72,7 @@ void shutdown() noexcept {
     sPassiveDocuments.clear();
     input::reset_input_state();
     input::release_input_block();
+    sCheatsAxisHeld = false;
     sInitialized = false;
 }
 
@@ -57,6 +87,13 @@ bool handle_event(const SDL_Event& event) noexcept {
         apply_scale();
     }
     if (sEventCapture && sEventCapture(event)) {
+        return true;
+    }
+
+    if (app().bindings && cheats_pressed(event, *app().bindings) &&
+        app().telemetry.game_running && !is_prelaunch_open() &&
+        (!any_document_visible() || dynamic_cast<MenuBar*>(top_document()))) {
+        pop_to_or_push<SettingsWindow>([](auto& w) { w.open_cheats_tab(); });
         return true;
     }
 
