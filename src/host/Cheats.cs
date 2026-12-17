@@ -5,11 +5,11 @@ using ARM9Memory = NTRModern.ARM9.Memory;
 namespace MetalMax3;
 
 /// <summary>
-/// 金手指 64 位位标志(实际只用到 bit0..bit49,共 50 项)。
+/// 金手指 64 位位标志(实际只用到 bit0..bit54,共 55 位)。
 /// <para>
 /// 位序固定且与 <c>src/ui/src/settings_window.cpp</c> 的 <c>kCheatCombat / kCheatExplore / kCheatTank / kCheatShop</c>
-/// 以及 <c>src/ui/src/mm3_ui_api.h</c> 的 <c>cheat_flags</c>(低 32 位)+ <c>cheat_flags_hi</c>(bit32..bit49)严格一致;
-/// 新增功能只能追加到 bit49 之后,禁止插位。
+/// 以及 <c>src/ui/src/mm3_ui_api.h</c> 的 <c>cheat_flags</c>(低 32 位)+ <c>cheat_flags_hi</c>(bit32..bit54)严格一致;
+/// 新增功能只能追加到 bit54 之后,禁止插位。
 /// </para>
 /// <para>
 /// 分类:RAM 数据类金手指由 <see cref="Cheats.ApplyFrame"/> 直接写主存;ARM9 代码补丁类只把位掩码同步到
@@ -177,6 +177,23 @@ internal enum CheatFlags : ulong
     /// 值为 0 但旧 <see cref="MoveSpeed2x"/>(bit10)为 1 时按 2(2x)处理,保持向后兼容。
     /// </summary>
     MoveSpeedMask = 0x3UL << 48,
+
+    /// <summary>bit50 · ARM9 补丁 · 战后敌人全物品掉落(每个敌人掉落其掉落表里的全部物品)。</summary>
+    AllEnemyDrops = 1UL << 50,
+
+    // ---------------------------------------------------------------- ⑥ 首格物品数量锁定(bit 51..54)
+
+    /// <summary>bit51 · RAM · 恢复道具页第一个槽位有物品时，其数量固定为 99。</summary>
+    RecoveryFirstItem99 = 1UL << 51,
+
+    /// <summary>bit52 · RAM · 战斗道具页第一个槽位有物品时，其数量固定为 99。</summary>
+    BattleFirstItem99 = 1UL << 52,
+
+    /// <summary>bit53 · RAM · 特殊道具页第一个槽位有物品时，其数量固定为 99。</summary>
+    SpecialFirstItem99 = 1UL << 53,
+
+    /// <summary>bit54 · RAM · 装备页第一个槽位有物品时，其数量固定为 99。</summary>
+    EquipFirstItem99 = 1UL << 54,
 }
 
 /// <summary>
@@ -241,7 +258,7 @@ internal static class Cheats
     /// <summary>
     /// 每帧调用一次:同步 ARM9 补丁位掩码,并把已勾选的 RAM 数据金手指写入主存。
     /// </summary>
-    /// <param name="flags">50 位位掩码;<see cref="CheatFlags.None"/> 表示不做任何事。</param>
+    /// <param name="flags">55 位位掩码;<see cref="CheatFlags.None"/> 表示不做任何事。</param>
     /// <param name="isMultiplayerActive">联机中(含局域网/广域网会话)必须为 true:此时位掩码清零、整体跳过。</param>
     public static void ApplyFrame(CheatFlags flags, bool isMultiplayerActive)
     {
@@ -359,6 +376,53 @@ internal static class Cheats
         if ((flags & CheatFlags.AllSpecialItems95) != 0)
         {
             ApplyAllSpecialItems95();
+        }
+
+        if ((flags & CheatFlags.RecoveryFirstItem99) != 0)
+        {
+            ApplyFirstSlot99(0x0219F918u, compactByteEntry: true);
+        }
+
+        if ((flags & CheatFlags.BattleFirstItem99) != 0)
+        {
+            ApplyFirstSlot99(0x0219F960u, compactByteEntry: true);
+        }
+
+        if ((flags & CheatFlags.SpecialFirstItem99) != 0)
+        {
+            ApplyFirstSlot99(0x0219FC78u, compactByteEntry: false);
+        }
+
+        if ((flags & CheatFlags.EquipFirstItem99) != 0)
+        {
+            ApplyFirstSlot99(0x0219FF6Cu, compactByteEntry: false);
+        }
+    }
+
+    /// <summary>
+    /// 页签内第一个槽位的物品数量锁定为 99。只在物品 ID 非 0 时写入数量，空槽不处理，
+    /// 避免凭空创建物品。恢复/战斗道具每项 2 字节(u8 ID + u8 数量)，特殊道具/装备每项
+    /// 4 字节(u16 ID + u16 数量)。
+    /// </summary>
+    private static void ApplyFirstSlot99(uint slotAddress, bool compactByteEntry)
+    {
+        if (compactByteEntry)
+        {
+            if ((ReadU16(slotAddress) & 0x00FFu) == 0u)
+            {
+                return;
+            }
+
+            WriteU8(slotAddress + 1u, 99);
+        }
+        else
+        {
+            if (ReadU16(slotAddress) == 0u)
+            {
+                return;
+            }
+
+            WriteU16(slotAddress + 2u, 99);
         }
     }
 

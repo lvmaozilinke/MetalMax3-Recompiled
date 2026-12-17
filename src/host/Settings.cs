@@ -43,6 +43,7 @@ internal enum ControlSlot
     SlotLoad = 16,
     SlotPrev = 17,
     SlotNext = 18,
+    OpenCheats = 19,
 }
 
 internal sealed unsafe class HostSettings
@@ -84,19 +85,19 @@ internal sealed unsafe class HostSettings
     /// <summary>性能叠加层位掩码(默认 0x0F:全部显示)。位序与 <c>mm3_ui_api.h</c> 的 <c>overlay_flags</c> 一致。</summary>
     public int OverlayFlags { get; set; } = 0x0F;
     /// <summary>
-    /// 金手指 64 位位掩码(默认全关,仅 bit0..bit49 有效)。持久化到 <c>cheats.flags</c>(十进制 ulong,
+    /// 金手指 64 位位掩码(默认全关,仅 bit0..bit54 有效)。持久化到 <c>cheats.flags</c>(十进制 ulong,
     /// 兼容旧版 uint 值),但联机激活时宿主绝不执行任何一条。
     /// </summary>
     public ulong CheatFlags { get; set; } = 0UL;
 
     /// <summary>
-    /// 金手指有效位掩码:bit0..bit49(共 50 项),与 <c>settings_window.cpp</c> / <c>mm3_ui_api.h</c> 严格一致。
+    /// 金手指有效位掩码:bit0..bit54(共 55 位),与 <c>settings_window.cpp</c> / <c>mm3_ui_api.h</c> 严格一致。
     /// bit41 = 按住 B 键行走立刻遇敌;bit42..44 = 经验倍率;bit45..47 = 金钱倍率;bit48..49 = 移动速度倍率。
     /// </summary>
-    public const ulong CheatFlagsMask = 0x3FFFF_FFFFFFFFUL;
+    public const ulong CheatFlagsMask = 0x7FFFFF_FFFFFFFFUL;
 
-    /// <summary>金手指高 32 位有效掩码(bit32..bit49 共 18 位)。</summary>
-    public const uint CheatFlagsHiMask = 0x3FFFFu;
+    /// <summary>金手指高 32 位有效掩码(bit32..bit54 共 23 位)。</summary>
+    public const uint CheatFlagsHiMask = 0x7FFFFFu;
     /// <summary>广域网中继服务器地址(默认 <see cref="WanMultiplayer.DefaultServerUrl"/>)。</summary>
     public string WanServerUrl { get; set; } = WanMultiplayer.DefaultServerUrl;
     /// <summary>广域网 UDP 端口(默认 <see cref="WanMultiplayer.DefaultUdpPort"/>)。</summary>
@@ -135,6 +136,7 @@ internal sealed unsafe class HostSettings
         Sdl3Native.SDL_SCANCODE_F8,  // SlotLoad
         Sdl3Native.SDL_SCANCODE_F6,  // SlotPrev
         Sdl3Native.SDL_SCANCODE_F7,  // SlotNext
+        0,                          // OpenCheats (unbound)
     ];
 
     public static Buttons ButtonForSlot(int slot) => (ControlSlot)slot switch
@@ -242,7 +244,7 @@ internal sealed unsafe class HostSettings
         if (!legacyWanBlock)
         {
             OverlayFlags = wan.OverlayFlags & 0x0F;
-            // 低 32 位来自 cheat_flags,高 18 位来自 cheat_flags_hi,合成 50 位 ulong 位掩码。
+            // 低 32 位来自 cheat_flags,高 23 位来自 cheat_flags_hi,合成 55 位 ulong 位掩码。
             CheatFlags = ((ulong)wan.CheatFlags) | (((ulong)(wan.CheatFlagsHi & CheatFlagsHiMask)) << 32);
             CheatFlags &= CheatFlagsMask;
             if (wan.WanUdpPort is >= 1 and <= 65535)
