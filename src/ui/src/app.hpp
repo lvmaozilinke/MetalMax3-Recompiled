@@ -3,6 +3,8 @@
 #include "input_defs.hpp"
 #include "mm3_ui_api.h"
 
+#include <string>
+
 namespace ui {
 
 constexpr int kSaveSlotCount = 8;
@@ -14,6 +16,10 @@ struct App {
     int save_slots_count = 0;
     int save_slots_revision = 0;
     int save_current_slot = 1;
+    // 宿主推送的自定义金手指文件正文、加载状态与正文版本（设置 → 金手指 页使用）。
+    std::string custom_cheats_text;
+    std::string custom_cheats_status;
+    int custom_cheats_revision = 0;
     ::input::Bindings bindingsData = ::input::Bindings::defaults();
     ::input::Bindings* bindings = &bindingsData;
     Mm3ActionCallback actionCallback = nullptr;
