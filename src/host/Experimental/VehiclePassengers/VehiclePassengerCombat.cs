@@ -62,6 +62,46 @@ internal static class VehiclePassengerCombat
             Memory.Poke<byte>(TargetBuffer + (uint)count) = 0;
         };
 
+        var drawEffects = Funcs.Original.FUN_0209A8B0;
+        Funcs.Patches.FUN_0209A8B0 = ctx =>
+        {
+            if (Active())
+                AlignVehicleFormation();
+            drawEffects(ctx);
+        };
+
+        var forceDismount = Funcs.Original.FUN_0208736C;
+        Funcs.Patches.FUN_0208736C = ctx =>
+        {
+            // These two callers eject a destroyed vehicle's occupant.
+            // The regular dismount command must still affect only its own actor.
+            uint slot = ctx.R0;
+            uint message = ctx.R1;
+            uint caller = ctx.R14;
+            int vehicle = Active() && !Recomp.HasPendingResume &&
+                caller is (0x0208753D or 0x02089D7D) &&
+                slot >= FirstVehicle && slot < FirstVehicle + VehicleSlots
+                ? HumanVehicle((int)slot - FirstVehicle)
+                : VehicleBattleTargets.OnFoot;
+            forceDismount(ctx);
+            if (vehicle < 0 || Recomp.IsUnwinding) return;
+
+            var registers = (ctx.R0, ctx.R1, ctx.R2, ctx.R3, ctx.R12, ctx.R14);
+            uint flags = ctx.CPSR;
+            for (int actor = 0; actor < VehicleSlots; actor++)
+            {
+                if ((uint)(actor + FirstVehicle) == slot || HumanVehicle(actor) != vehicle)
+                    continue;
+                ctx.R0 = (uint)(actor + FirstVehicle);
+                ctx.R1 = message;
+                ctx.R14 = caller;
+                forceDismount(ctx);
+                if (Recomp.IsUnwinding) return;
+            }
+            (ctx.R0, ctx.R1, ctx.R2, ctx.R3, ctx.R12, ctx.R14) = registers;
+            ctx.WriteCPSR(flags, 8);
+        };
+
         var findModel = Funcs.Original.FUN_02098988;
         Funcs.Patches.FUN_02098988 = ctx =>
         {
@@ -202,13 +242,53 @@ internal static class VehiclePassengerCombat
         return false;
     }
 
+    private static void AlignVehicleFormation()
+    {
+        for (int actor = 1; actor < VehicleSlots; actor++)
+        {
+            int vehicle = HumanVehicle(actor);
+            if (vehicle < 0) continue;
+            int anchor = 0;
+            while (anchor < actor && AllocatedVehicle(anchor) != vehicle)
+                anchor++;
+            if (anchor == actor) continue;
+
+            uint source = ReadBattleObject(anchor + FirstVehicle);
+            uint destination = ReadBattleObject(actor + FirstVehicle);
+            if (source == 0 || destination == 0) continue;
+
+            // The native controller stores both its rest point and the entry/exit
+            // point. Update the lane once and let the native action animate from it.
+            const uint restPosition = 0x118;
+            const uint entrancePosition = 0x11C;
+            uint rest = Memory.Peek<uint>(source + restPosition);
+            uint entrance = Memory.Peek<uint>(source + entrancePosition);
+            if (Memory.Peek<uint>(destination + restPosition) == rest &&
+                Memory.Peek<uint>(destination + entrancePosition) == entrance)
+                continue;
+
+            uint sourceModel = Memory.Peek<uint>(source + 0x38);
+            uint destinationModel = Memory.Peek<uint>(destination + 0x38);
+            if (sourceModel == 0 || destinationModel == 0) continue;
+
+            Memory.Poke<uint>(destination + restPosition) = rest;
+            Memory.Poke<uint>(destination + entrancePosition) = entrance;
+            for (uint axis = 0x54; axis <= 0x5C; axis += 4)
+                Memory.Poke<uint>(destinationModel + axis) = Memory.Peek<uint>(sourceModel + axis);
+        }
+    }
+
     private static uint ReadModel(int slot)
+    {
+        uint battleObject = ReadBattleObject(slot);
+        return battleObject == 0 ? 0 : Memory.Peek<uint>(battleObject + 0x38);
+    }
+
+    private static uint ReadBattleObject(int slot)
     {
         uint pool = Memory.Peek<uint>(0x021A7540);
         if (pool is < 0x02000000 or > 0x023FF000) return 0;
         uint battleObject = pool + (uint)(slot + 1) * 0x120;
-        return Memory.Peek<byte>(battleObject + 0x6D) == slot
-            ? Memory.Peek<uint>(battleObject + 0x38)
-            : 0;
+        return Memory.Peek<byte>(battleObject + 0x6D) == slot ? battleObject : 0;
     }
 }

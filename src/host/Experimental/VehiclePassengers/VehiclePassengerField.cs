@@ -1,4 +1,3 @@
-using LibRecomp;
 using NTRModern;
 using NTRModern.ARM9;
 using RecompiledFuncs.ARM9;
@@ -7,100 +6,104 @@ namespace MetalMax3.Experimental;
 
 internal static class VehiclePassengerField
 {
+    private const uint FirstPartyObject = 0x0219C9AC;
+    private const uint FirstVehicleObject = 0x0219CEAC;
+    private const uint ObjectSize = 0x140;
+    private const uint PartySize = 4;
+    private const uint VehicleAssignments = 0x0219F804;
+    private const uint FollowMode = 0x12C;
+    private const uint FollowDelay = 0x130;
+
     public static void Install(Func<bool> isInBattle)
     {
-        bool HiddenEntity(uint entity) =>
-            !isInBattle() && IsHiddenEntity(entity);
-
-        // The party refresh still updates movement, seats and the map queue
-        // for every member.  Only the visual pieces of a duplicate rider are
-        // switched off through the same setters the original inactive-row
-        // branch uses, so status/buff/effect attachments cannot stay behind.
-        var setSprite = Funcs.Original.FUN_0205DBB0;
-        Funcs.Patches.FUN_0205DBB0 = ctx =>
-        {
-            if (HiddenEntity(ctx.R0 - 0x44))
-            {
-                ctx.R1 = 0;
-                ctx.R2 = 0;
-            }
-            setSprite(ctx);
-        };
-
-        var setVisible = Funcs.Original.FUN_020BEF78;
-        Funcs.Patches.FUN_020BEF78 = ctx =>
-        {
-            if (HiddenEntity(ctx.R0))
-                ctx.R1 = 0;
-            setVisible(ctx);
-        };
-
-        var attach = Funcs.Original.FUN_020BF094;
-        Funcs.Patches.FUN_020BF094 = ctx =>
-        {
-            if (HiddenEntity(ctx.R0))
-            {
-                DetachAttached(ctx.R0);
-                return;
-            }
-            attach(ctx);
-        };
-
-        var setEntityVisible = Funcs.Original.FUN_020C368C;
-        Funcs.Patches.FUN_020C368C = ctx =>
-        {
-            if (HiddenEntity(ctx.R0))
-                ctx.R1 = 0;
-            setEntityVisible(ctx);
-        };
-
-        // The field renderer receives the sprite component, not the whole party object.
+        // Re-evaluate the render group from native seating and party order on every draw.
+        // Native transitions still initialize every entity and its attachments.
         Funcs.Patches.FUN_0202CDB0 = ctx =>
         {
-            const uint firstPartySprite = 0x0219C9AC + 0x44;
-            const uint partyObjectSize = 0x140;
-            uint offset = ctx.R0 - firstPartySprite;
-            if (!isInBattle() && offset < 3 * partyObjectSize &&
-                offset % partyObjectSize == 0 && IsSharedMapSprite((int)(offset / partyObjectSize)))
+            uint offset = ctx.R0 - (FirstPartyObject + 0x44);
+            if (!isInBattle() && offset < 3 * ObjectSize &&
+                offset % ObjectSize == 0 && IsSharedMapSprite(offset / ObjectSize))
                 return;
 
             Funcs.Original.FUN_0202CDB0(ctx);
         };
+
+        var followPath = Funcs.Original.FUN_020C2718;
+        Funcs.Patches.FUN_020C2718 = ctx =>
+        {
+            uint entity = ctx.R0;
+            if (isInBattle() || !TryGetFollowRow(entity, out uint row) ||
+                (Memory.Peek<ushort>(entity + FollowMode) & ~0x08) != 0 ||
+                Memory.Peek<uint>(entity + 0xE0) != 0)
+            {
+                followPath(ctx);
+                return;
+            }
+
+            uint hiddenRows = 0;
+            for (uint earlierRow = 1; earlierRow < row; earlierRow++)
+            {
+                if (IsSharedMapSprite(earlierRow))
+                    hiddenRows++;
+            }
+            if (hiddenRows == 0)
+            {
+                followPath(ctx);
+                return;
+            }
+
+            // Keep the stock distance for the formation slot, including the
+            // distance from the last party member to a towed vehicle.
+            uint lastPartyRow = Math.Min(row, PartySize - 1);
+            int skippedDelay = ReadFollowDelay(lastPartyRow) - ReadFollowDelay(lastPartyRow - hiddenRows);
+            ref ushort target = ref Memory.Poke<ushort>(entity + FollowDelay);
+            ushort originalTarget = target;
+            target = (ushort)Math.Clamp(originalTarget - skippedDelay, 0, originalTarget);
+            try
+            {
+                followPath(ctx);
+            }
+            finally
+            {
+                // The current delay continues to advance through the native path history.
+                // Only the goal is projected for this update.
+                target = originalTarget;
+            }
+        };
     }
 
-    private static void DetachAttached(uint entity)
+    private static ushort ReadFollowDelay(uint row) =>
+        Memory.Peek<ushort>(FirstPartyObject + row * ObjectSize + FollowDelay);
+
+    private static bool TryGetFollowRow(uint entity, out uint row)
     {
-        if (Memory.Peek<uint>(entity + 0xDC) == 0) return;
-        var ctx = new RecompContext(Processor.ARM9) { R0 = entity, R1 = 0, R14 = 0x02000000u };
-        Funcs.FUN_0205D8C8(ctx);
+        uint offset = entity - FirstPartyObject;
+        if (offset >= ObjectSize && offset < PartySize * ObjectSize && offset % ObjectSize == 0)
+        {
+            row = offset / ObjectSize;
+            return true;
+        }
+
+        uint towedVehicle = Memory.Peek<byte>(VehicleAssignments + 3);
+        row = PartySize;
+        return towedVehicle < 15 && entity == FirstVehicleObject + towedVehicle * ObjectSize;
     }
 
-    private static bool IsHiddenEntity(uint entity)
-    {
-        const uint firstPartyEntity = 0x0219C9AC;
-        const uint entitySize = 0x140;
-        if (entity < firstPartyEntity || entity >= firstPartyEntity + 4 * entitySize)
-            return false;
-        uint offset = entity - firstPartyEntity;
-        return offset % entitySize == 0 && IsSharedMapSprite((int)(offset / entitySize));
-    }
-
-    private static bool IsSharedMapSprite(int row)
+    private static bool IsSharedMapSprite(uint row)
     {
         const uint mapPartyOrder = 0x0219C12C;
-        const uint mapVehicleAssignments = 0x0219F804;
-        uint member = Memory.Peek<byte>(mapPartyOrder + (uint)row);
+        uint member = Memory.Peek<byte>(mapPartyOrder + row);
         if (member >= 3)
             return false;
 
-        byte vehicle = Memory.Peek<byte>(mapVehicleAssignments + member);
+        byte vehicle = Memory.Peek<byte>(VehicleAssignments + member);
         if (!VehiclePassengerHooks.CanShareNumberedVehicle(vehicle))
             return false;
 
         for (uint earlierRow = 0; earlierRow < row; earlierRow++)
         {
             uint earlierMember = Memory.Peek<byte>(mapPartyOrder + earlierRow);
-            if (earlierMember < 3 && Memory.Peek<byte>(mapVehicleAssignments + earlierMember) == vehicle)
+            if (earlierMember < 3 && Memory.Peek<byte>(VehicleAssignments + earlierMember) == vehicle)
                 return true;
         }
         return false;
