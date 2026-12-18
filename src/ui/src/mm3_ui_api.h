@@ -119,6 +119,10 @@ struct Mm3UiSettings {
     int32_t fps_120_experimental; // 0/1: 实验性 120FPS 模式(3D 帧间插值 + 高刷呈现), 默认 0
     int32_t tank_menu_y_switch;
     int32_t enemy_hp_scope, enemy_hp_style;
+    // 左右并排(横屏)的上/下屏比例偏移:1..301 = -150..150,151=均等;0=旧版宿主未写该字段。
+    int32_t horizontal_split_bias;
+    // 横屏小屏垂直位置偏移:1=居上,2=居中,3=居下;0=旧版宿主未写该字段。
+    int32_t horizontal_small_pos_bias;
 };
 
 struct Mm3DebugTelemetry {

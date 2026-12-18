@@ -2690,6 +2690,14 @@ internal static unsafe class Program
         int singleW = 256 + 2 * _settings.MarginWidth;
         int rawW = (_settings.Layout == ScreenLayoutMode.Horizontal ? singleW * 2 : singleW) * scale;
         int rawH = (_settings.Layout == ScreenLayoutMode.Stacked ? 384 : 192) * scale;
+        if (_settings.Layout == ScreenLayoutMode.Horizontal)
+        {
+            // 上屏保留 16:9 扩展视野、下屏为原版 256 列;初始窗口宽高匹配新的视图比例。
+            double topScale = 1.0 - Math.Clamp(_settings.HorizontalSplit, -150, 150) / 300.0;
+            double bottomScale = 2.0 - topScale;
+            rawW = (int)Math.Round((512 + 2.0 * _settings.MarginWidth * topScale) * scale);
+            rawH = (int)Math.Round(rawH * Math.Max(topScale, bottomScale));
+        }
 
         int dpW = Math.Max(rawW, 1024);
         int dpH = Math.Max(rawH, 576);
@@ -3211,7 +3219,7 @@ internal static unsafe class Program
     }
 
     private static ViewOptions GetViewOptions() =>
-        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit);
+        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit, _settings.HorizontalSplit, _settings.HorizontalSmallPos);
 
     /// <summary>
     /// 实验性 120FPS 模式的统一落地点:把「设置开关 / <c>MM3_INTERP</c> 环境变量」同步到
