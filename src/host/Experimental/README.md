@@ -4,6 +4,7 @@
 
 | 设置页功能 | 配置键 | 生效时机 | 实现 |
 | --- | --- | --- | --- |
+| 敌人血量 | `display.enemy_hp_scope`、`display.enemy_hp_style` | 即时 | [EnemyHp.cs](EnemyHp.cs) |
 | 遇敌率优化 | `gameplay.encounter_rate_opt` | 即时 | [EncounterRate.cs](EncounterRate.cs) |
 | 战车菜单：Y 切换，SELECT 整理 | `gameplay.tank_menu_y_switch` | 重启游戏后 | [TankMenuSwitch.cs](TankMenu/TankMenuSwitch.cs) |
 
@@ -61,6 +62,8 @@ dotnet run --project tools/LibRecomp.Tests -c Release
 ```
 
 两组测试成功时都会输出 `ALL PASS`。自动化测试覆盖 ROM 校验缓存、开关生效时机、遇敌曲线、战车列表切换、光标恢复及提示图块的重绘和清理。
+
+敌人血量仅在单体选敌时显示。范围按 0–3 对应关闭、全部、仅 Boss、仅小怪，样式按 0–2 对应血条和数值、仅血条、仅数值。按怪物类别的最低位区分 Boss，不按 HP 高低判断。每帧从光标读取目标槽位，切换或取消选择时不会沿用上一个目标。移植其他 ROM 时需要核对光标调用地址和战斗数据布局。
 
 实际游戏验收时，建议在独立存档目录中检查以下行为。
 
