@@ -2,6 +2,10 @@
 setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
+if exist "D:\dotnet\sdk\10.*" if exist "D:\dotnet\dotnet.exe" (
+    set "DOTNET_ROOT=D:\dotnet"
+    set "PATH=D:\dotnet;%PATH%"
+)
 echo ============================================================
 echo  Metal Max 3 - Build and update dist (one click)
 echo  Preserve: data\settings.ini, saves, cheats, texturepack, ROM
