@@ -1235,8 +1235,8 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
         &Mm3UiSettings::enemy_hp_scope,
         {i18n::pick("关闭","關閉","Off","オフ"), i18n::pick("全部敌人","全部敵人","All enemies","すべて"),
          i18n::pick("仅 Boss","僅 Boss","Bosses only","ボスのみ"), i18n::pick("仅小怪","僅小怪","Regular enemies only","通常の敵のみ")},
-        i18n::pick("战斗中选择攻击目标时，在敌人名称下方显示其剩余血量。", "戰鬥中選擇攻擊目標時，在敵人名稱下方顯示其剩餘血量。",
-                   "Shows remaining HP below the selected enemy’s name.", "攻撃対象を選ぶと、敵の名前の下に残りHPを表示します。"));
+        i18n::pick("当前角色拥有「猎人之眼」时，选择攻击目标可在敌人名称下方查看血量。默认显示全部敌人。", "目前角色擁有「獵人之眼」時，選擇攻擊目標可在敵人名稱下方查看血量。預設顯示全部敵人。",
+                   "Shows HP below the selected enemy’s name if the acting character has Hunter’s Eye. Defaults to all enemies.", "行動するキャラクターがハンターアイを習得していると、選択した敵の名前の下に残りHPを表示します。"));
     hp_row(i18n::pick("敌人血量 · 显示方式", "敵人血量 · 顯示方式", "Enemy HP · Format", "敵HP・表示形式"),
         &Mm3UiSettings::enemy_hp_style,
         {i18n::pick("血条和数值","血條和數值","Bar and numbers","ゲージと数値"),
@@ -1245,10 +1245,10 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "The bar shows remaining health. Numbers show current / maximum HP.", "ゲージは残りHPの割合、数値は現在HP / 最大HPを示します。"));
 
     show_help(right, i18n::pick(
-        "实验性功能：可能随版本调整或移除，默认全部关闭。",
-        "實驗性功能：可能隨版本調整或移除，預設全部關閉。",
-        "Experimental features that may change or be removed. All off by default.",
-        "実験的機能です。予告なく変更・削除される場合があります。既定はすべてオフです。"));
+        "实验性功能：可能随版本调整或移除。",
+        "實驗性功能：可能隨版本調整或移除。",
+        "Experimental features that may change or be removed.",
+        "実験的機能です。予告なく変更・削除される場合があります。"));
 }
 
 void SettingsWindow::build_audio_tab(Rml::Element* content) {

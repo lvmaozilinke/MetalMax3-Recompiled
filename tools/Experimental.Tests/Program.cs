@@ -189,6 +189,18 @@ static void TestEnemyHp()
         M.Poke<ushort>(entry + 0x48) = (ushort)(30 - 20 * i);
         M.Poke<ushort>(entry + 0x4A) = 30;
     }
+    Check(new HostSettings().EnemyHpScope == 1, "default to all enemies");
+    M.Poke<uint>(0x021A5CB0) = 0;
+    M.Poke<ushort>(0x021A5EEA) = 0;
+    M.Poke<ushort>(0x021A5EEA + 0xB0) = 2;
+    const uint eye = 0x021A0BCC + 0x3A + 5 * 2;
+    M.Poke<byte>(eye) = 0;
+    Check(Select(7, 1) == null, "requires Hunter's Eye");
+    M.Poke<byte>(eye) = 9;
+    Check(Select(7, 1) is { Width: 134, Pixels.Length: 134 * 9 }, "narrow Hunter's Eye HUD");
+    M.Poke<uint>(0x021A5CB0) = 1;
+    Check(Select(7, 1) == null, "other character without Hunter's Eye");
+    M.Poke<uint>(0x021A5CB0) = 0;
     Check(Select(7, 0) == null && Select(6, 1) == null, "disabled or friendly");
     Check(Select(7, 2) == null && Select(8, 3) == null, "enemy scope");
     var normal = Select(7, 3);

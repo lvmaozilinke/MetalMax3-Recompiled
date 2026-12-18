@@ -1,6 +1,6 @@
 # 实验性功能开发指南
 
-本目录管理由 PC 宿主挂载的游戏逻辑补丁。新增功能时，先看 [ExperimentalFeatures.cs](ExperimentalFeatures.cs)，再按生效时机选择参考实现。现有开关默认关闭，配置保存在运行目录的 `data/settings.ini`。
+本目录管理由 PC 宿主挂载的游戏逻辑补丁。新增功能时，先看 [ExperimentalFeatures.cs](ExperimentalFeatures.cs)，再按生效时机选择参考实现。配置保存在运行目录的 `data/settings.ini`。
 
 | 设置页功能 | 配置键 | 生效时机 | 实现 |
 | --- | --- | --- | --- |
@@ -42,7 +42,7 @@ UI 线程更新 `EncounterRate.Enabled`，ARM9 线程在下一次判定时读取
 3. **同步 C# 和 C++。** 在 [UiBridge.cs](../UiBridge.cs) 与 [mm3_ui_api.h](../../ui/src/mm3_ui_api.h) 的 `Mm3UiSettings` 末尾按相同顺序追加字段。布尔开关沿用 C# `int` 和 C++ `int32_t`，用 0、1 表示。重新构建原生 UI 和宿主，确保运行目录中的 `mm3_ui.dll` 与宿主匹配。
 4. **添加界面。** 在 [settings_window.cpp](../../ui/src/settings_window.cpp) 的 `build_experimental_tab` 中添加开关，使用 `i18n::pick` 提供简中、繁中、英文和日文说明。需要重启时，在 [settings_window.hpp](../../ui/src/settings_window.hpp) 增加初始值字段，并同步更新 `snapshot_restart_settings` 和 `hide` 中的 `needsRestart` 条件。
 5. **接入挂载入口。** 在 `ExperimentalFeatures.Install` 注册功能。即时开关通过 `ApplyLiveSettings` 更新，重启开关在构造时保存初始值。避免在每次设置变化时重复包装同一个函数。
-6. **补充测试。** 验证默认关闭、启用、再次关闭，以及对现有功能和存档的影响。将可重复验证的逻辑加入 [Experimental.Tests](../../../tools/Experimental.Tests/Program.cs)。
+6. **补充测试。** 验证默认状态、启用、关闭，以及对现有功能和存档的影响。将可重复验证的逻辑加入 [Experimental.Tests](../../../tools/Experimental.Tests/Program.cs)。
 
 ## ROM 适配与存档兼容
 
@@ -63,7 +63,7 @@ dotnet run --project tools/LibRecomp.Tests -c Release
 
 两组测试成功时都会输出 `ALL PASS`。自动化测试覆盖 ROM 校验缓存、开关生效时机、遇敌曲线、战车列表切换、光标恢复及提示图块的重绘和清理。
 
-敌人血量仅在单体选敌时显示。范围按 0–3 对应关闭、全部、仅 Boss、仅小怪，样式按 0–2 对应血条和数值、仅血条、仅数值。按怪物类别的最低位区分 Boss，不按 HP 高低判断。每帧从光标读取目标槽位，切换或取消选择时不会沿用上一个目标。移植其他 ROM 时需要核对光标调用地址和战斗数据布局。
+敌人血量默认开启（全部敌人、血条和数值），仅当前下指令的角色拥有「猎人之眼」并选择单体敌人时显示。只靠装备显示奖励信息不会触发血条。范围按 0–3 对应关闭、全部、仅 Boss、仅小怪，样式按 0–2 对应血条和数值、仅血条、仅数值。按怪物类别的最低位区分 Boss，不按 HP 高低判断。每帧从光标读取目标槽位，切换或取消选择时不会沿用上一个目标。移植其他 ROM 时需要核对光标调用地址和战斗数据布局。
 
 实际游戏验收时，建议在独立存档目录中检查以下行为。
 
