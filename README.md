@@ -136,6 +136,28 @@
 
 > 构建说明：`build.ps1` 在 `src\ui` 源文件比 `mm3_ui.dll` 新时会自动重新编译原生 UI，避免新宿主调用旧 `mm3_ui.dll` 缺少导出函数（如自定义金手指接口 `mm3_ui_set_custom_cheats_text`）导致启动崩溃。
 
+### 一键编译更新到 dist（保留配置/高清包/ROM/固件/存档）
+
+更新代码后，推荐直接**双击**仓库根目录的 `一键编译到dist.bat`（或命令行运行 `.\build_update_dist.ps1`）。脚本会自动：
+
+1. 等待正在运行的 `mm3.exe` 退出；
+2. 检查 `src\ui`，源文件更新/`mm3_ui.dll` 缺失或缺少导出时自动重编译原生 UI；
+3. 自动判断是否需要重编译 ARM9/ARM7（`recomp\`、金手指补丁、`tools\NDSRecomp`、`src\recompiled_lib*` 等比 `build\recompiled` 新时自动加 `-ForceRecomp`）；
+4. 调用 `build.ps1` 编译并发布到 `dist`，覆盖旧运行库/程序；
+5. **保留** `dist\data\settings.ini`、`saves`（固件/存档/即时存档槽）、`cheats`、`texturepack`（含 `battle_3d`）与 `data\mm3.nds`；
+6. 校验关键 DLL 与 `mm3_ui_set_custom_cheats_text` 导出。
+
+可选参数：
+
+```powershell
+.\build_update_dist.ps1            # 日常：自动判断，保留数据
+.\build_update_dist.ps1 -ForceRecomp   # 强制重跑 RomPrep + NDSRecomp
+.\build_update_dist.ps1 -SyncHd    # 先从工作区同步 battle_3d 再编译
+.\build_update_dist.ps1 -Run       # 编译完成后启动 dist\mm3.exe
+```
+
+说明：默认**不会**动现有高清包/配置/存档；只有 `-SyncHd` 才会从 `05_战斗场景_按场景分层` 重建 `dist\data\texturepack\battle_3d`。
+
 ---
 
 ## 默认按键映射
