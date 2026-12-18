@@ -171,4 +171,37 @@ M.Write16(0x062005AC, 0);
 M.Write16(0x06201D8E, 0x1234);
 Frame();
 Check(M.Read16(0x06201D8E) == 0x1234 && M.Read16(0x06201DAC) == 0x2D6, "clean only own tiles");
+// Two enemies with independent HP and class flags. Never reuse a cursor from a previous frame.
+static void TestEnemyHp()
+{
+    const uint target = 0x02200000, first = 0x021A63B8;
+    NDSRenderer.TopOverlay? Select(byte slot, int scope, int style = 0)
+    {
+        M.Poke<byte>(target + 0x6D) = slot;
+        EnemyHp.OnCursor(0x02097BD9, target);
+        return EnemyHp.TakeOverlay(true, scope, style);
+    }
+    for (uint i = 0; i < 2; i++)
+    {
+        uint entry = first + 0xB0 * i;
+        M.Poke<byte>(entry + 6) = 1;
+        M.Poke<byte>(entry + 0x44) = (byte)(2 + i);
+        M.Poke<ushort>(entry + 0x48) = (ushort)(30 - 20 * i);
+        M.Poke<ushort>(entry + 0x4A) = 30;
+    }
+    Check(Select(7, 0) == null && Select(6, 1) == null, "disabled or friendly");
+    Check(Select(7, 2) == null && Select(8, 3) == null, "enemy scope");
+    var normal = Select(7, 3);
+    var boss = Select(8, 2);
+    Check(normal != null && boss != null && !normal.Pixels.Span.SequenceEqual(boss.Pixels.Span), "switch target");
+    Check(EnemyHp.TakeOverlay(true, 1, 0) == null, "cancel selection");
+    Check(Select(7, 1, 1) != normal && Select(7, 1, 2)?.Width == 84, "HP styles");
+    M.Poke<ushort>(first + 0x4A) = 0;
+    Check(Select(7, 1) == null, "invalid max HP");
+    var config = new HostSettings { EnemyHpScope = 3, EnemyHpStyle = 2 };
+    var restored = new HostSettings();
+    restored.FromNative(config.ToNative());
+    Check(restored.EnemyHpScope == 3 && restored.EnemyHpStyle == 2, "HP UI settings");
+}
+TestEnemyHp();
 Console.WriteLine("Experimental features: ALL PASS");

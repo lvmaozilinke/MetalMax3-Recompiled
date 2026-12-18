@@ -1206,6 +1206,44 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
                    "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
 
+    auto hp_row = [&](const char* title, int32_t Mm3UiSettings::*field,
+                      std::vector<Rml::String> labels, Rml::String help) {
+        auto& btn = left.add_select_button({
+            .key = title,
+            .getValue = [field, labels] {
+                auto index = static_cast<size_t>(cfg().*field);
+                return labels[index < labels.size() ? index : 0];
+            },
+        });
+        left.register_control(btn, right, [field, labels, help](Pane& pane) {
+            for (int i = 0; i < static_cast<int>(labels.size()); ++i) {
+                auto& opt = pane.add_button({
+                    .text = labels[i],
+                    .isSelected = [field, i] { return cfg().*field == i; },
+                });
+                opt.on_pressed([field, i] {
+                    play_sound(kSoundClick);
+                    cfg().*field = i;
+                    commit();
+                });
+            }
+            pane.add_text(help);
+        });
+    };
+
+    hp_row(i18n::pick("敌人血量 · 显示范围", "敵人血量 · 顯示範圍", "Enemy HP · Targets", "敵HP・表示対象"),
+        &Mm3UiSettings::enemy_hp_scope,
+        {i18n::pick("关闭","關閉","Off","オフ"), i18n::pick("全部敌人","全部敵人","All enemies","すべて"),
+         i18n::pick("仅 Boss","僅 Boss","Bosses only","ボスのみ"), i18n::pick("仅小怪","僅小怪","Regular enemies only","通常の敵のみ")},
+        i18n::pick("战斗中选择攻击目标时，在敌人名称下方显示其剩余血量。", "戰鬥中選擇攻擊目標時，在敵人名稱下方顯示其剩餘血量。",
+                   "Shows remaining HP below the selected enemy’s name.", "攻撃対象を選ぶと、敵の名前の下に残りHPを表示します。"));
+    hp_row(i18n::pick("敌人血量 · 显示方式", "敵人血量 · 顯示方式", "Enemy HP · Format", "敵HP・表示形式"),
+        &Mm3UiSettings::enemy_hp_style,
+        {i18n::pick("血条和数值","血條和數值","Bar and numbers","ゲージと数値"),
+         i18n::pick("仅血条","僅血條","Bar only","ゲージのみ"), i18n::pick("仅数值","僅數值","Numbers only","数値のみ")},
+        i18n::pick("血条表示剩余生命比例，数值显示当前 HP / 最大 HP。", "血條表示剩餘生命比例，數值顯示目前 HP / 最大 HP。",
+                   "The bar shows remaining health. Numbers show current / maximum HP.", "ゲージは残りHPの割合、数値は現在HP / 最大HPを示します。"));
+
     show_help(right, i18n::pick(
         "实验性功能：可能随版本调整或移除，默认全部关闭。",
         "實驗性功能：可能隨版本調整或移除，預設全部關閉。",

@@ -789,7 +789,8 @@ internal static unsafe class Program
                     DumpBattle3DTextures(frame);
                 }
                 ScreenSizing sizing = GetEffectiveSizing();
-                _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions());
+                _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
+                    EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle));
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
             long n = Interlocked.Increment(ref s_frames);
