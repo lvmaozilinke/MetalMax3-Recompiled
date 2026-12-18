@@ -21,8 +21,8 @@ internal sealed class ExperimentalFeatures
             inBattle != null && romHash is (RomVersions.ChineseMerged or RomVersions.ChineseBase);
         if (NTRModern.VehiclePassengerHooks.Enabled && inBattle != null)
         {
-            VehicleDogSeat.Install();
             VehiclePassengerCombat.Install(inBattle);
+            VehiclePassengerField.Install(inBattle);
         }
         if (_tankMenuY) TankMenuSwitch.Install(romHash);
     }

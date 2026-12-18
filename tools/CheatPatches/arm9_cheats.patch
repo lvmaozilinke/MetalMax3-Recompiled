@@ -629,6 +629,24 @@ index 8bfe4ad..bfd01cc 100644
              {
                  uint rn = ctx.R0;
                  uint operand = 0x1u;
+@@ -13216,7 +13216,7 @@
+                 ctx.R2 = 0x0219F804u;
+             }
+             // 0207C5FE: ldrsb r6, [r2, r1]
+-            ctx.R6 = (uint)(sbyte)Memory.Read8(ctx.R2 + ctx.R1);
++            ctx.R6 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R2 + ctx.R1);
+             // 0207C600: cmp r6, r5
+             {
+                 uint result = ctx.R6 - ctx.R5;
+@@ -21701,7 +21701,7 @@
+             // 0207D51A: movs r4, r1, lsl #2
+             ctx.R4 = (ctx.R1 << 2);
+             // 0207D51C: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
+             // 0207D51E: adds r2, r2, r4
+             ctx.R2 = ctx.R2 + ctx.R4;
+             // 0207D520: str r0, [r2, #0x4]
 diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
 index 7267654..49e619a 100644
 --- a/ARM9/funcs_76.cs

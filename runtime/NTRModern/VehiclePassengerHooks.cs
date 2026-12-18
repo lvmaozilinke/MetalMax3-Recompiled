@@ -16,6 +16,23 @@ public static class VehiclePassengerHooks
         return ResolveArmorAddress?.Invoke(address) ?? address;
     }
 
+    // Field menus keep the character rows and give each occupied vehicle one selectable entry.
+    public static uint ReadMenuVehicle(uint address)
+    {
+        const uint assignments = 0x0219F804;
+        byte vehicle = ARM9.Memory.Read8(address);
+        uint member = address - assignments;
+        if (member < 3 && CanShareNumberedVehicle(vehicle))
+        {
+            for (uint earlierMember = 0; earlierMember < member; earlierMember++)
+            {
+                if (ARM9.Memory.Peek<byte>(assignments + earlierMember) == vehicle)
+                    return uint.MaxValue;
+            }
+        }
+        return (uint)(sbyte)vehicle;
+    }
+
     public static bool CanShareNumberedVehicle(int slot) =>
         Enabled && slot is >= 0 and < 12 && slot is not (0 or 2 or 8);
 }
