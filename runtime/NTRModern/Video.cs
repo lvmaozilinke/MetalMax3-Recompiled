@@ -99,6 +99,18 @@ public static class Video
     /// <summary>一整帧（<see cref="TotalLines"/> 行）在放大后时钟下的模拟周期总数,等于原版 <c>1120380 × scale</c>。</summary>
     public static long FrameCycleBudget => FrameCycles;
 
+    /// <summary>R8 pace diagnostics: is the VBlank pacer actually installed, and what does it target?</summary>
+    public static bool PacerActive => _pacer is not null;
+
+    public static float PacerSpeedMultiplier => FramePacer.SpeedMultiplier;
+
+    public static long ScaledCyclesPerSecond => SystemClock.ScaledCyclesPerSecond;
+
+    public static long HardwareCyclesPerSecond => SystemClock.CyclesPerSecond;
+
+    public static double PacerTargetMs =>
+        1000.0 * FrameCycles / Math.Max(1L, SystemClock.CyclesPerSecond) / Math.Max(0.01f, FramePacer.SpeedMultiplier);
+
     internal static ushort VCOUNT => (ushort)_line;
 
     internal static ushort ReadDISPSTAT(Processor processor)

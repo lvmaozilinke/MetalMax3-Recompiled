@@ -46,6 +46,10 @@ public sealed unsafe partial class FrameRenderer
     /// <summary>调试:最近一次重放的命令流条目数。</summary>
     public static int GxDebugLastEntryCount { get; private set; }
 
+    public static float GxDebugLastBuildMs { get; private set; }
+    public static float GxDebugLastReplayMs { get; private set; }
+    public static float GxDebugLastWriteMs { get; private set; }
+
     /// <summary>调试:最近一次重放结果的顶点指纹(用于判断不同 α 是否真的产生了不同几何)。</summary>
     public static ulong GxDebugLastVertexHash { get; private set; }
 
@@ -228,14 +232,19 @@ public sealed unsafe partial class FrameRenderer
     /// </summary>
     private bool PrepareGxInterpolatedFrame(float alpha)
     {
+        DbgWriteOk = false;
+        DbgWriteEnd = -1;
+        DbgWriteCap = -1;
         lock (_gxInterpolator.SyncRoot)
         {
+            long buildStart = Stopwatch.GetTimestamp();
             bool blended = _gxInterpolator.TryBuildBlended(
                 alpha,
                 out GxStartState? startState,
                 out ReadOnlySpan<GxEntry> entries,
                 out uint? swapParameters,
                 out bool hideFarBackground);
+            GxDebugLastBuildMs = (float)((Stopwatch.GetTimestamp() - buildStart) * 1000.0 / Stopwatch.Frequency);
             if (!blended || startState is null || entries.IsEmpty)
             {
                 // 没有可混合的命令流(切镜 / 首帧 / 矩阵完全没变):若缓冲区仍是混合结果就恢复实帧。
@@ -243,6 +252,8 @@ public sealed unsafe partial class FrameRenderer
                 GxDebugLastAlpha = alpha;
                 GxDebugLastPolygonCount = 0;
                 GxDebugLastEntryCount = entries.Length;
+                GxDebugLastReplayMs = 0f;
+                GxDebugLastWriteMs = 0f;
                 if (!_gxDirty)
                 {
                     _gxLastWrittenAlpha = -1f;
@@ -264,8 +275,18 @@ public sealed unsafe partial class FrameRenderer
                 out IReadOnlyList<GeometryEngine.Vertex> vertices,
                 out IReadOnlyList<GeometryEngine.Polygon> polygons,
                 out IReadOnlyList<GeometryEngine.Vertex> marginVertices,
-                out IReadOnlyList<GeometryEngine.Polygon> marginPolygons);
+                out IReadOnlyList<GeometryEngine.Polygon> marginPolygons,
+                skipMargin: _gxRealMarginPolygonCount <= 8);
+            if (_gxRealMarginPolygonCount <= 8 && marginPolygons.Count > 8)
+            {
+                // This area's real frames have no margin polygons (rmg=0), but the replayer still
+                // synthesises a large margin set (mgb~700) which the plausibility guard rejects,
+                // discarding every blend. Mirror the real frame and blend the main list only.
+                marginPolygons = Array.Empty<GeometryEngine.Polygon>();
+                marginVertices = Array.Empty<GeometryEngine.Vertex>();
+            }
             double replayMs = (Stopwatch.GetTimestamp() - interpStart) * 1000.0 / Stopwatch.Frequency;
+            GxDebugLastReplayMs = (float)replayMs;
             Interlocked.Increment(ref GxInterpPresents);
             Interlocked.Increment(ref GxInterpBlendedPresents);
             lock (_gxInterpPerfLock)
@@ -278,7 +299,11 @@ public sealed unsafe partial class FrameRenderer
             GxDebugLastPolygonCount = polygons.Count;
             GxDebugLastEntryCount = entries.Length;
             GxDebugLastVertexHash = HashVertices(vertices);
-            if (!WriteGxPolygons(polygons, vertices, marginPolygons, marginVertices, swapParameters))
+            long writeStart = Stopwatch.GetTimestamp();
+            bool writeOk = WriteGxPolygons(polygons, vertices, marginPolygons, marginVertices, swapParameters);
+            DbgWriteOk = writeOk;
+            GxDebugLastWriteMs = (float)((Stopwatch.GetTimestamp() - writeStart) * 1000.0 / Stopwatch.Frequency);
+            if (!writeOk)
             {
                 // 混合结果放不下(极端场景):恢复实帧,保持画面正确。
                 if (_gxDirty && RestoreRealGxPolygons())
@@ -308,6 +333,8 @@ public sealed unsafe partial class FrameRenderer
         IReadOnlyList<GeometryEngine.Vertex> marginVertices,
         uint? swapParameters)
     {
+        DbgWriteEnd = -1;
+        DbgWriteCap = -1;
         var sortedMain = SortPolygons(polygons, vertices, swapParameters, _gxPolygons);
         List<SortedPolygon> sortedMargin;
         if (marginPolygons.Count == 0)
@@ -323,6 +350,10 @@ public sealed unsafe partial class FrameRenderer
         // 合理性保护:混合重放出的多边形数应与实帧残留数相当(裁剪/背面剔除会有少量差异)。
         // 若数量相差过大(例如场景切换时错误对齐导致 3D 层整形消失),直接放弃本帧混合,回退到真帧,
         // 宁可少一帧插值也不能闪烁。
+        DbgMainBlend = sortedMain.Count;
+        DbgMarginBlend = sortedMargin.Count;
+        DbgRealMain = _gxRealMainPolygonCount;
+        DbgRealMargin = _gxRealMarginPolygonCount;
         if (!GxPolygonCountPlausible(sortedMain.Count, _gxRealMainPolygonCount)
             || !GxPolygonCountPlausible(sortedMargin.Count, _gxRealMarginPolygonCount))
         {
@@ -335,6 +366,8 @@ public sealed unsafe partial class FrameRenderer
         long marginBytes = (long)marginWords * sizeof(uint);
         long end = _polygonsOffset + mainBytes + marginBytes;
         int capacity = Math.Min(_frame.Length, _frameCapacity);
+        DbgWriteEnd = (int)Math.Min(end, int.MaxValue);
+        DbgWriteCap = capacity;
         if (end > capacity)
         {
             return false;
@@ -434,6 +467,45 @@ public sealed unsafe partial class FrameRenderer
 
     /// <summary>调试:当前 prev/curr 对在对齐区间内真实变化的矩阵参数条目数(&gt;0 = 3D 场景在动)。</summary>
     public int GxDebugChangedMatrixParams => _gxInterpolator.LastChangedMatrixParams;
+
+    /// <summary>
+    /// Cheap prediction used by the Android present loop: would a present right now run an
+    /// interpolated (blended) frame if InterpolationEnabled is on? Used to avoid presenting stale
+    /// frames (clear+blit+present) when the GX scene has no changed matrix params to blend.
+    /// </summary>
+    public bool WouldInterpolateNow()
+    {
+        if (!InterpolationEnabled || !_gxActive || !_hasSubmittedFrame)
+        {
+            return false;
+        }
+
+        if (!_gxInterpolator.CanInterpolate || _gxInterpolator.LastChangedMatrixParams <= 0)
+        {
+            return false;
+        }
+
+        double duration = _gxInterpolator.SceneDurationTicks;
+        if (duration < 1.0)
+        {
+            return false;
+        }
+
+        float alpha = float.IsNaN(GxDebugForcedAlpha)
+            ? (float)Math.Clamp((Stopwatch.GetTimestamp() - _gxInterpolator.CurrTimestamp) / duration, 0.0, 1.0)
+            : Math.Clamp(GxDebugForcedAlpha, 0.0f, 1.0f);
+        if (alpha >= 1.0f)
+        {
+            return false;
+        }
+
+        if (!_hasNewFrame && _gxDirty && Math.Abs(alpha - _gxLastWrittenAlpha) < AlphaStep)
+        {
+            return false;
+        }
+
+        return true;
+    }
 
     /// <summary>调试:一行描述当前 GX 插值会话状态(探针 / 日志用)。</summary>
     public string DescribeGxState()

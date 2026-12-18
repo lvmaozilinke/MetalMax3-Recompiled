@@ -44,6 +44,86 @@ internal static unsafe partial class Program
         RecompiledFuncs.ARM7.Funcs.Patches.FUN_037FCC18 =
             ctx => LibRecomp.ARM7.Recomp.SaveContext(ctx, RecompiledFuncs.ARM7.Funcs.Original.FUN_037FCC18);
 
+        // ARM7 0x037F819A..0x037F81AC 原为简单的半字填充循环，但 xmap 将其拆成 static_1_037F819A 与
+        // FUN_037F81A4 互递归且后接 TailJump（非合法尾调用），在 Android 4MB 栈下易触发 OOM/栈溢出。
+        // 原地改写为迭代循环并保持周期、事件与标志位语义完全一致。
+        RecompiledFuncs.ARM7.Funcs.Patches.FUN_037F81A4 = ctx =>
+        {
+            if (LibRecomp.ARM7.Recomp.HasPendingResume)
+            {
+                RecompiledFuncs.ARM7.Funcs.Original.FUN_037F81A4(ctx);
+                return;
+            }
+
+            while (true)
+            {
+                NTRModern.ARM7.Scheduler.Cycles += 12;
+                if (NTRModern.ARM7.Scheduler.Cycles >= NTRModern.ARM7.Scheduler.NextEvent)
+                {
+                    LibRecomp.ARM7.Recomp.HandleEvents(ctx, 0x037F81A4u);
+                }
+
+                ctx.R4 = NTRModern.ARM7.Memory.Read8(ctx.R2 - 0xB0u);
+                {
+                    uint rn = ctx.R3;
+                    uint operand = ctx.R4;
+                    uint result = rn - operand;
+                    ctx.N = (int)result < 0;
+                    ctx.Z = result == 0;
+                    ctx.C = rn >= operand;
+                    ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+                }
+
+                if (ctx.Z || ctx.N != ctx.V)
+                {
+                    break;
+                }
+
+                NTRModern.ARM7.Scheduler.Cycles += 14; // bgt(4) + static_1_037F819A(10)
+                if (NTRModern.ARM7.Scheduler.Cycles >= NTRModern.ARM7.Scheduler.NextEvent)
+                {
+                    LibRecomp.ARM7.Recomp.HandleEvents(ctx, 0x037F819Au);
+                }
+
+                ctx.R4 = (ctx.R2 + (ctx.R3 << 1)) - 0xE6u;
+                NTRModern.ARM7.Memory.Write16(ctx.R4, (ushort)ctx.R0);
+                {
+                    uint rn = ctx.R3;
+                    uint result = rn - 1u;
+                    ctx.N = (int)result < 0;
+                    ctx.Z = result == 0;
+                    ctx.C = rn >= 1u;
+                    ctx.V = (int)((rn ^ 1u) & (rn ^ result)) < 0;
+                    ctx.R3 = result;
+                }
+            }
+
+            RecompiledFuncs.ARM7.Funcs.Original.static_1_037F81AE(ctx);
+        };
+
+        RecompiledFuncs.ARM7.Funcs.Patches.static_1_037F819A = ctx =>
+        {
+            NTRModern.ARM7.Scheduler.Cycles += 10;
+            if (NTRModern.ARM7.Scheduler.Cycles >= NTRModern.ARM7.Scheduler.NextEvent)
+            {
+                LibRecomp.ARM7.Recomp.HandleEvents(ctx, 0x037F819Au);
+            }
+
+            ctx.R4 = (ctx.R2 + (ctx.R3 << 1)) - 0xE6u;
+            NTRModern.ARM7.Memory.Write16(ctx.R4, (ushort)ctx.R0);
+            {
+                uint rn = ctx.R3;
+                uint result = rn - 1u;
+                ctx.N = (int)result < 0;
+                ctx.Z = result == 0;
+                ctx.C = rn >= 1u;
+                ctx.V = (int)((rn ^ 1u) & (rn ^ result)) < 0;
+                ctx.R3 = result;
+            }
+
+            RecompiledFuncs.ARM7.Funcs.Patches.FUN_037F81A4(ctx);
+        };
+
         // ITCM __fill_mem (r0 = dst, r1 = byteVal, r2 = len)
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF997C = ctx =>
         {
@@ -101,6 +181,43 @@ internal static unsafe partial class Program
             ctx.R0 = srcEnd;
             ctx.R1 = dstEnd;
             ctx.R2 = 0;
+        };
+
+        // ITCM MI_SendGXCommand (r0 = src, r1 = dst, r2 = byteLen): batch MainMemory -> GXFIFO transfers
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF97FC = ctx =>
+        {
+            if (LibRecomp.ARM9.Recomp.HasPendingResume)
+            {
+                RecompiledFuncs.ARM9.Funcs.Original.FUN_01FF97FC(ctx);
+                return;
+            }
+
+            uint src = ctx.R0;
+            uint dst = ctx.R1;
+            uint end = src + ctx.R2;
+            if (dst >= 0x04000400u && dst < 0x04000440u
+                && (dst & 3u) == 0 && (src & 3u) == 0 && (end & 3u) == 0
+                && (int)src < (int)end
+                && src >= 0x02000000u && end <= 0x02400000u)
+            {
+                int words = (int)((end - src) >> 2);
+                uint lastWord = GeometryEngine.WriteGXFIFOFromMainMemory(src, words);
+                ctx.R0 = end;
+                ctx.R12 = end;
+                ctx.R2 = lastWord;
+                ctx.N = false;
+                ctx.Z = true;
+                ctx.C = true;
+                ctx.V = false;
+                NTRModern.ARM9.Scheduler.Cycles += 1L + ((long)words * 11L) + 5L;
+                if (NTRModern.ARM9.Scheduler.Cycles >= NTRModern.ARM9.Scheduler.NextEvent)
+                {
+                    LibRecomp.ARM9.Recomp.HandleEvents(ctx, 0x01FF9800u);
+                }
+                return;
+            }
+
+            RecompiledFuncs.ARM9.Funcs.Original.FUN_01FF97FC(ctx);
         };
 
         // Dynamic ARM9 overlay loading on FS_StartOverlay (FUN_02007110)

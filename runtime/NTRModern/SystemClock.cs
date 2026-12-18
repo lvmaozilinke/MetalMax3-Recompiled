@@ -1,5 +1,8 @@
+using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace NTRModern;
 
@@ -67,7 +70,30 @@ internal static class SystemClock
     /// frame time on Android. <see cref="Video.SyncLeadLines"/> scales it; raise it to trade inter-CPU timing
     /// precision for speed.
     /// </summary>
-    public static long MaxLead => Video.CyclesPerLine * Math.Max(1L, Video.SyncLeadLines);
+    public static long MaxLead => Video.LineCycles * Math.Max(1L, Video.SyncLeadLines);
+
+    [DllImport("libc")]
+    private static extern int sched_getcpu();
+
+    private static bool s_schedGetCpuBroken;
+
+    private static int GetCurrentCpu()
+    {
+        if (s_schedGetCpuBroken || (!OperatingSystem.IsAndroid() && !OperatingSystem.IsLinux()))
+        {
+            return -1;
+        }
+
+        try
+        {
+            return sched_getcpu();
+        }
+        catch
+        {
+            s_schedGetCpuBroken = true;
+            return -1;
+        }
+    }
 
     // Each emulated CPU (and each guest thread) is a real host thread with an explicit stack. The recompiled
     // code passes its state through RecompContext and dispatches iteratively (Functions.RunFrom/TailJump), so it
@@ -75,6 +101,9 @@ internal static class SystemClock
     // guest threads and address space is tighter (docs/ANDROID_PORT_PLAN.md §9.1).
     // NTRModern 目标框架为 net10.0（不会定义 #if ANDROID），必须用运行时 OperatingSystem.IsAndroid() 判断；
     // 否则安卓端会按桌面 64MB 分配每个 guest 线程栈，导致 bionic pthread_create 偶发 OOM。
+    // Android: 4 MB default. ARM7 needs the full 4 MB (its recompiled recursion overflows at
+    // 2 MB -> Stack overflow / abort); ARM9 may fall back to 2 MB / 1 MB when pthread_create
+    // fails under MIUI's restricted cgroup (2 MB succeeded after five 4 MB OOM attempts).
     private static readonly int StackSize = OperatingSystem.IsAndroid() ? 4 * 1024 * 1024 : 64 * 1024 * 1024;
 
     private static readonly List<Event> Events = [];
@@ -153,13 +182,13 @@ internal static class SystemClock
         _runningCPUs = runningCPUs;
         Current[(int)Processor.ARM9] = CreateThread(Processor.ARM9, arm9);
         Current[(int)Processor.ARM7] = CreateThread(Processor.ARM7, arm7);
-        Current[(int)Processor.ARM9]!.Running.Release();
+        Current[(int)Processor.ARM9]!.SignalTurn();
         runningCPUs.Wait();
 
         _isFinished = true;
         foreach (var thread in Threads)
         {
-            thread.Running.Release();
+            thread.SignalTurn();
             if ((thread.Thread.ThreadState & System.Threading.ThreadState.Unstarted) == 0)
             {
                 thread.Thread.Join();
@@ -181,22 +210,171 @@ internal static class SystemClock
     internal static void ParkForSnapshot(Processor processor)
     {
         IsStopped[(int)processor] = true;
-        Current[(int)Other(processor)]!.Running.Release();
+        Current[(int)Other(processor)]!.SignalTurn();
     }
 
     /// <summary>即时存档完成后恢复被 ParkForSnapshot 停下的 CPU,重新参与调度。</summary>
     internal static void ResumeFromSnapshot(Processor processor)
     {
         IsStopped[(int)processor] = false;
-        Current[(int)processor]!.Running.Wait();
+        Current[(int)processor]!.WaitForTurn(spin: false);
     }
 
+    private sealed class SpareHost
+    {
+        public Processor Processor;
+        public HostThread Thread = null!;
+        public readonly ManualResetEventSlim Gate = new(false);
+        public Action<HostThread>? Runner;
+    }
+
+    private static readonly List<SpareHost> s_spares = new();
+    private static readonly object s_sparesLock = new();
+    private static bool s_prewarmTried;
+
+    /// <summary>
+    /// Title-stage prewarm: create the two emulation host threads (4 MB stack) while the app is
+    /// idle, so Game start only wakes them instead of calling pthread_create during MIUI's cgroup
+    /// migration window (which intermittently failed with clone OOM after pm clear).
+    /// </summary>
+    public static void PrewarmHostThreads()
+    {
+        if (!OperatingSystem.IsAndroid() || s_prewarmTried)
+        {
+            return;
+        }
+        s_prewarmTried = true;
+        foreach (var proc in new[] { Processor.ARM9, Processor.ARM7 })
+        {
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                SpareHost? sp = null;
+                try
+                {
+                    sp = new SpareHost { Processor = proc };
+                    var captured = sp;
+                    sp.Thread = new HostThread(proc, self => { captured.Gate.Wait(); captured.Runner?.Invoke(self); }, StackSize);
+                    sp.Thread.Thread.Start();
+                    lock (s_sparesLock) { s_spares.Add(sp); }
+                    Console.Error.WriteLine($"[SystemClock] prewarm ok: processor={proc} attempt={attempt + 1} cgroup={ReadTaskCgroupForDiag()}");
+                    break;
+                }
+                catch (Exception ex) when (ex is OutOfMemoryException or ThreadStartException)
+                {
+                    try { sp?.Gate.Dispose(); } catch { }
+                    Console.Error.WriteLine($"[SystemClock] prewarm OOM: processor={proc} attempt={attempt + 1}/12 msg={ex.Message}");
+                    try { GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true); } catch { }
+                    try { Thread.Sleep(attempt < 3 ? 100 : 250); } catch { }
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"[SystemClock] prewarm failed: processor={proc} msg={ex.Message}");
+                    break;
+                }
+            }
+        }
+    }
+
+    private static bool s_firstThreadSettled;
     public static HostThread CreateThread(Processor processor, Action code)
     {
-        var thread = new HostThread(processor, self => Run(processor, code, self));
-        Threads.Add(thread);
-        thread.Thread.Start();
-        return thread;
+        lock (s_sparesLock)
+        {
+            for (int i = 0; i < s_spares.Count; i++)
+            {
+                if (s_spares[i].Processor == processor)
+                {
+                    var sp = s_spares[i];
+                    s_spares.RemoveAt(i);
+                    Threads.Add(sp.Thread);
+                    sp.Runner = self => Run(processor, code, self);
+                    sp.Gate.Set();
+                    Console.Error.WriteLine($"[SystemClock] using prewarmed thread: processor={processor} cgroup={ReadTaskCgroupForDiag()}");
+                    return sp.Thread;
+                }
+            }
+        }
+        if (OperatingSystem.IsAndroid() && !s_firstThreadSettled)
+        {
+            // The first ARM9/ARM7 pthread_create right after Game start intermittently failed
+            // with clone OOM while MIUI migrated cgroups (totalThreads 3..12, plenty MemAvailable).
+            // Give the migration a moment and drop managed memory before the first clone.
+            s_firstThreadSettled = true;
+            try { GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true); } catch { }
+            try { Thread.Sleep(1500); } catch { }
+        }
+        // MIUI may transiently fail pthread_create under a restricted cgroup even with plenty of
+        // MemAvailable (seen after pm clear: ARM9 thread, totalThreads 3..10, cgroup uid/pid).
+        // Retry longer, force a blocking compacting GC between attempts so per-process memory
+        // pressure can drain, and fall back to smaller stacks when the 4 MB attempt keeps failing.
+        int maxAttempts = OperatingSystem.IsAndroid() ? 15 : 8;
+        for (int attempt = 0; ; attempt++)
+        {
+            int stackSize = StackSize;
+            if (OperatingSystem.IsAndroid() && processor == Processor.ARM9)
+            {
+                // ARM7 must keep 4 MB (2 MB overflows its recompiled recursion); ARM9 tolerates less.
+                if (attempt >= 8) stackSize = 512 * 1024;
+                else if (attempt >= 4) stackSize = 1024 * 1024;
+                else stackSize = 2 * 1024 * 1024;
+            }
+            var thread = new HostThread(processor, self => Run(processor, code, self), stackSize);
+            try
+            {
+                thread.Thread.Start();
+                Threads.Add(thread);
+                return thread;
+            }
+            catch (Exception ex) when (ex is OutOfMemoryException or ThreadStartException)
+            {
+                int alive = 0;
+                for (int i = 0; i < Threads.Count; i++)
+                {
+                    if (Threads[i].Thread.IsAlive)
+                    {
+                        alive++;
+                    }
+                }
+                long gcBytes = -1;
+                try { gcBytes = GC.GetTotalMemory(false); } catch { }
+                Console.Error.WriteLine($"[SystemClock] CreateThread OOM attempt={attempt + 1}/{maxAttempts}: processor={processor} totalThreads={Threads.Count} alive={alive} stackSize={stackSize} gc={gcBytes / 1048576}MB cgroup={ReadTaskCgroupForDiag()} msg={ex.Message}");
+                if (attempt + 1 >= maxAttempts)
+                {
+                    throw;
+                }
+                if (attempt >= 1)
+                {
+                    try { GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true); } catch { }
+                }
+                // total ~8 s on Android: 20,40,60,80,200,330,460,...,1370 ms
+                int delayMs = attempt < 4 ? 20 * (attempt + 1) : 200 + 130 * (attempt - 4);
+                if (OperatingSystem.IsAndroid() && delayMs > 1370) delayMs = 1370;
+                try { Thread.Sleep(delayMs); } catch { }
+            }
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern int gettid();
+
+    private static string ReadTaskCgroupForDiag()
+    {
+        try
+        {
+            string[] lines = System.IO.File.ReadAllLines($"/proc/self/task/{gettid()}/cgroup");
+            for (int i = lines.Length - 1; i >= 0; i--)
+            {
+                if (!string.IsNullOrWhiteSpace(lines[i]))
+                {
+                    return lines[i].Trim();
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return "?";
     }
 
     public static void ResumeThreadAndWait(Processor processor, HostThread thread)
@@ -211,10 +389,10 @@ internal static class SystemClock
         }
 
         Current[(int)processor] = thread;
-        thread.Running.Release();
+        thread.SignalTurn();
         // 同一 CPU 上的 guest 线程切换：current 在被切回前不可能恢复运行，
         // 若走 WaitForTurn() 空转 HandoffSpin(1500*30) 会白烧数十微秒并阻塞新线程抢占本核。
-        current.Running.Wait();
+        current.WaitForTurn(spin: false);
         s_turnStart[(int)processor] = System.Diagnostics.Stopwatch.GetTimestamp();
         ThrowIfStopping(current);
     }
@@ -228,7 +406,7 @@ internal static class SystemClock
     public static void DestroyThread(HostThread thread)
     {
         thread.IsDestroyed = true;
-        thread.Running.Release();
+        thread.SignalTurn();
         thread.Thread.Join();
     }
 
@@ -254,7 +432,7 @@ internal static class SystemClock
 
     public static void Synchronize(Processor self)
     {
-        Interlocked.Increment(ref s_syncs[(int)self]);
+        s_syncs[(int)self]++;
         if (_untimedDepth > 0)
         {
             return;
@@ -281,16 +459,14 @@ internal static class SystemClock
             if (!IsStopped[(int)other] && otherWake is not null && !otherWake())
             {
                 long next = self == Processor.ARM9 ? EarliestSharedEvent() : EarliestEvent();
-                if (next <= CyclesOf(self))
+                long target = Math.Min(next, CyclesOf(self));
+                ref long otherCycles = ref CyclesOf(other);
+                if (target > otherCycles)
                 {
-                    ref long otherCycles = ref CyclesOf(other);
-                    if (next > otherCycles)
-                    {
-                        Interlocked.Add(ref s_haltCycles[(int)other], next - otherCycles);
-                        otherCycles = next;
-                    }
-
-                    if (self == Processor.ARM7 && EarliestArm9OnlyEvent() <= CyclesOf(other))
+                    Interlocked.Add(ref s_haltCycles[(int)other], target - otherCycles);
+                    otherCycles = target;
+                    RunDueEvents();
+                    if (otherWake() || (self == Processor.ARM7 && EarliestArm9OnlyEvent() <= CyclesOf(other)))
                     {
                         HandOff(self, ClassifyHandoff(self));
                     }
@@ -331,6 +507,11 @@ internal static class SystemClock
                 }
 
                 RunDueEvents();
+                if (self == Processor.ARM7 && EarliestArm9OnlyEvent() <= CyclesOf(other))
+                {
+                    HandOff(self, HandoffCatchUp);
+                    continue;
+                }
                 if (CyclesOf(other) >= CyclesOf(self))
                 {
                     break;
@@ -355,9 +536,9 @@ internal static class SystemClock
         {
             while (!isInterrupted())
             {
-                long next = self == Processor.ARM9 ? EarliestEvent() : EarliestSharedEvent();
                 var otherWakeCondition = WakeConditions[(int)other];
                 bool otherWaits = IsStopped[(int)other] || (otherWakeCondition is not null && !otherWakeCondition());
+                long next = self == Processor.ARM9 || otherWaits ? EarliestEvent() : EarliestSharedEvent();
                 if (otherWaits && next == long.MaxValue)
                 {
                     throw new InvalidOperationException($"The {self} is waiting for an interrupt that will never come.");
@@ -384,9 +565,12 @@ internal static class SystemClock
                 var otherNowWakeCondition = WakeConditions[(int)other];
                 bool otherNowWaits = IsStopped[(int)other] ||
                                      (otherNowWakeCondition is not null && !otherNowWakeCondition());
+                bool arm9HasDuePrivateEvent = self == Processor.ARM7 &&
+                                              !IsStopped[(int)other] &&
+                                              EarliestArm9OnlyEvent() <= CyclesOf(other);
                 // 对端本身也处于 Halt（或已停止）时不要为每个事件做一次信号量乒乓；
                 // 本核继续在 Halt 循环里推进事件，等对端真正可唤醒再交还控制权。
-                if (!isInterrupted() && !IsStopped[(int)other] && !otherNowWaits)
+                if (!isInterrupted() && !IsStopped[(int)other] && (!otherNowWaits || arm9HasDuePrivateEvent))
                 {
                     HandOff(self, self == Processor.ARM9 ? HandoffHaltArm9 : HandoffHaltArm7);
                 }
@@ -489,16 +673,19 @@ internal static class SystemClock
         {
             if (next is not null)
             {
-                next.Running.Release();
+                next.SignalTurn();
             }
             else if (Current[(int)processor] == thread && !IsStopped[(int)processor])
             {
                 IsStopped[(int)processor] = true;
-                Current[(int)Other(processor)]!.Running.Release();
+                Current[(int)Other(processor)]!.SignalTurn();
                 _runningCPUs!.Signal();
             }
         }
     }
+
+    private static int s_lastArm9Cpu = -1;
+    public static int LastArm9Cpu => Volatile.Read(ref s_lastArm9Cpu);
 
     private static void HandOff(Processor self, int reason)
     {
@@ -511,8 +698,16 @@ internal static class SystemClock
 
         Interlocked.Increment(ref Video.SyncHandOffs);
         Interlocked.Increment(ref HandoffReasons[reason]);
-        Current[(int)Other(self)]!.Running.Release();
-        current.WaitForTurn();
+        int selfCpu = GetCurrentCpu();
+        Volatile.Write(ref current.LastCpu, selfCpu);
+        if (self == Processor.ARM9 && selfCpu >= 0)
+        {
+            Volatile.Write(ref s_lastArm9Cpu, selfCpu);
+        }
+        var otherThread = Current[(int)Other(self)]!;
+        bool sameCore = selfCpu >= 0 && Volatile.Read(ref otherThread.LastCpu) == selfCpu;
+        otherThread.SignalTurn();
+        current.WaitForTurn(spin: !sameCore);
         s_turnStart[(int)self] = System.Diagnostics.Stopwatch.GetTimestamp();
         Interlocked.Add(ref s_handoffTicks, System.Diagnostics.Stopwatch.GetTimestamp() - start);
         ThrowIfStopping(current);
@@ -536,7 +731,7 @@ internal static class SystemClock
         var other = Other(self);
         var otherWakeCondition = WakeConditions[(int)other];
         bool otherHalted = otherWakeCondition is not null && !otherWakeCondition();
-        long earliest = self == Processor.ARM9
+        long earliest = (self == Processor.ARM9 || otherHalted)
             ? Math.Min(EarliestSharedEvent(), EarliestArm9OnlyEvent())
             : EarliestSharedEvent();
         // 对端 Halt 时不需要为 MaxLead 交还控制权；只有事件窗口或对端仍活跃时才用 MaxLead 截断。
@@ -565,7 +760,10 @@ internal static class SystemClock
                 }
 
                 Event earliest = Events[earliestIndex];
-                earliest.When = long.MaxValue;
+                if (!earliest.TryClaim(dueAt))
+                {
+                    continue;
+                }
                 earliest.Callback(dueAt);
             }
         }
@@ -597,7 +795,10 @@ internal static class SystemClock
                 }
 
                 Event earliest = Events[earliestIndex];
-                earliest.When = long.MaxValue;
+                if (!earliest.TryClaim(dueAt))
+                {
+                    continue;
+                }
                 earliest.Callback(dueAt);
             }
         }
@@ -645,8 +846,10 @@ internal static class SystemClock
         int sharedIdx = -1;
         long arm9Only = long.MaxValue;
         int arm9OnlyIdx = -1;
-        foreach (var scheduledEvent in Events)
+        var span = CollectionsMarshal.AsSpan(Events);
+        for (int i = 0; i < span.Length; i++)
         {
+            var scheduledEvent = span[i];
             long when = scheduledEvent.When;
             if (scheduledEvent.Arm9Only)
             {
@@ -780,6 +983,22 @@ internal static class SystemClock
             }
         }
 
+        /// <summary>
+        /// 原子认领一次到期事件：仅当一个线程把 _when 从 dueAt 改成 MaxValue 时才返回 true。
+        /// ARM9/ARM7 两个调度线程可能同时进入 RunDueEvents，必须保证共享事件（如 Video.StartLine）
+        /// 只在一个线程上执行，避免并发进入 OnFrameFinished/FrameRenderer.Submit 撕裂提交快照。
+        /// </summary>
+        public bool TryClaim(long dueAt)
+        {
+            if (Interlocked.CompareExchange(ref _when, long.MaxValue, dueAt) != dueAt)
+            {
+                return false;
+            }
+
+            Interlocked.Increment(ref s_earliestVersion);
+            return true;
+        }
+
         public void ScheduleAt(long when)
         {
             When = when;
@@ -825,39 +1044,83 @@ internal static class SystemClock
     public sealed class HostThread
     {
         internal readonly Thread Thread;
-        internal readonly SemaphoreSlim Running = new(0);
+        private readonly SemaphoreSlim Running = new(0);
+        private int _permits;
+        private int _waiters;
+        internal int LastCpu = -1;
         internal bool IsDestroyed;
 
-        internal HostThread(Processor processor, Action<HostThread> run)
+        internal HostThread(Processor processor, Action<HostThread> run, int stackSize = -1)
         {
-            Thread = new Thread(() => run(this), StackSize) { Name = processor.ToString(), IsBackground = true };
+            int size = stackSize > 0 ? stackSize : StackSize;
+            Thread = new Thread(() => run(this), size) { Name = processor.ToString(), IsBackground = true };
+        }
+
+        internal void SignalTurn()
+        {
+            Interlocked.Increment(ref _permits);
+            if (Volatile.Read(ref _waiters) > 0)
+            {
+                Running.Release();
+            }
+        }
+
+        private bool TryAcquirePermit()
+        {
+            while (true)
+            {
+                int p = Volatile.Read(ref _permits);
+                if (p <= 0)
+                {
+                    return false;
+                }
+
+                if (Interlocked.CompareExchange(ref _permits, p - 1, p) == p)
+                {
+                    return true;
+                }
+            }
         }
 
         /// <summary>
-        /// 等一次运行许可。先自旋若干次（<c>Wait(0)</c> 不阻塞、不进内核），命中就返回；耗尽后才真阻塞。
-        /// <para>
-        /// 正确性:信号量始终是唯一真值来源——自旋期间若对端已 <c>Release</c>，<c>Wait(0)</c> 必成功；
-        /// 否则最后的阻塞 <c>Wait()</c> 会接住它。两条路径都不会丢失许可，不需要额外握手。
-        /// </para>
+        /// 等一次运行许可。先尝试用户态原子许可（零内核调用），未命中时按 <see cref="HandoffSpin"/> 自旋，
+        /// 耗尽后才登记 waiter 并阻塞等待信号量（Dekker 顺序保证零丢失唤醒）。
         /// </summary>
-        internal void WaitForTurn()
+        internal void WaitForTurn(bool spin = true)
         {
-            if (HandoffSpin > 0)
+            if (TryAcquirePermit())
             {
-                for (int i = 0; i < HandoffSpin; i++)
+                return;
+            }
+
+            if (spin)
+            {
+                int spinBudget = HandoffSpin;
+                for (int i = 0; i < spinBudget; i++)
                 {
-                    if (Running.Wait(0))
+                    if (Volatile.Read(ref _permits) > 0 && TryAcquirePermit())
                     {
                         return;
                     }
 
                     // 纯忙等:不进内核也不退让。不能用 SpinWait.SpinOnce——
                     // 它十几次之后会升级成 Thread.Yield/Sleep(1)，一次交接就变成毫秒级（实测慢 18 倍）。
-                    Thread.SpinWait(30);
+                    Thread.SpinWait(16);
                 }
             }
 
-            Running.Wait();
+            Interlocked.Increment(ref _waiters);
+            try
+            {
+                while (!TryAcquirePermit())
+                {
+                    Running.Wait();
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _waiters);
+            }
         }
     }
 

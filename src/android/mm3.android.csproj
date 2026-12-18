@@ -4,6 +4,7 @@
     <TargetFramework>net10.0-android</TargetFramework>
     <SupportedOSPlatformVersion>28</SupportedOSPlatformVersion>
     <OutputType>Exe</OutputType>
+    <!-- Mono JIT 无 LLVM 时 ARM7 性能退化约 10 倍且栈溢出；保留 CoreCLR，并继续 PublishReadyToRun=false 禁用实验性 R2R。 -->
     <UseMonoRuntime>false</UseMonoRuntime>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -27,17 +28,23 @@
          compiled. Keep AOT off. -->
     <RunAOTCompilation>false</RunAOTCompilation>
     <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
-    <TieredQuickJit>true</TieredQuickJit>
+    <!-- 关闭 TieredQuickJit 以避免 Android ARM64 CoreCLR 在 Tier0→Tier1 切换时触发 PreStubWorker SIGSEGV，同时保留 TieredCompilation 优化性能。 -->
+    <TieredQuickJit>false</TieredQuickJit>
+    <!-- 禁用 .NET 10 Android CoreCLR 实验性 R2R 镜像，避免假 OOM 与 PreStubWorker SIGSEGV。 -->
+    <PublishReadyToRun>false</PublishReadyToRun>
   </PropertyGroup>
 
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
     <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimitPercent" Value="75" />
+    <!-- 必须显式写入 runtimeconfig，否则 .NET 10 Android 会忽略 MSBuild <TieredQuickJit> 属性，导致 Tier0→Tier1 热修补触发 PreStubWorker SIGSEGV 与 ThreadPool OOM。 -->
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredQuickJit" Value="false" />
   </ItemGroup>
 
   <!-- The platform-neutral half of the desktop host: the game-specific recompiled-code patches.
        Shared rather than duplicated (see docs/ANDROID_PORT_PLAN.md §6.3). -->
   <ItemGroup>
+    <AndroidEnvironment Include="AndroidEnvironment.txt" />
     <Compile Include="..\host\Program.Patches.cs" Link="Program.Patches.cs" />
     <!-- ARM9 hot-path native patches (ITCM memcpy/fill). Platform-neutral C# over NTRModern.ARM9.Memory,
          so Android gets the same speedups as the desktop host (see docs/ANDROID_PORT_PLAN.md). -->
@@ -45,6 +52,8 @@
     <!-- The UI bridge is platform-neutral (P/Invoke into mm3_ui + a Vulkan IRenderHooks), so Android reuses it
          instead of keeping a second copy of the struct layouts in sync. -->
     <Compile Include="..\host\UiBridge.cs" Link="UiBridge.cs" />
+    <!-- F9 一键性能录制器：桌面和 Android 共用同一套逐帧采样和报告生成。 -->
+    <Compile Include="..\host\PerfRecorder.cs" Link="PerfRecorder.cs" />
   </ItemGroup>
 
   <ItemGroup>

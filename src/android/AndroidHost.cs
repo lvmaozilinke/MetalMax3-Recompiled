@@ -5,11 +5,12 @@ using Android.Views;
 using LibRecomp;
 using NDSRenderer;
 using NTRModern;
+using System.Runtime.InteropServices;
 
 namespace MetalMax3.Android;
 
 /// <summary>
-/// Android game host (plan §7.4, §9). Owns the renderer, the frame submission hook, the present loop and the
+/// Android game host (plan 搂7.4, 搂9). Owns the renderer, the frame submission hook, the present loop and the
 /// Android lifecycle state machine.
 /// <para>
 /// The desktop host in <c>src/host/Program.cs</c> keeps its SDL pipeline; this class only reuses the
@@ -19,26 +20,68 @@ namespace MetalMax3.Android;
 /// </summary>
 internal static unsafe class AndroidHost
 {
+    private const int PR_SET_NAME = 15;
     private const string GameId = "mm3";
     private const string RomSha1 = "BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0";
     private const string InternalName = "METALMAX3";
 
+    [DllImport("libc", EntryPoint = "prctl")]
+    private static extern int prctl(int option, byte* arg2, nuint arg3, nuint arg4, nuint arg5);
+
+    /// <summary>璁剧疆褰撳墠 Linux 绾跨▼鐨勫師鐢熷悕绉帮紙鏈€闀?15 瀛楄妭锛夛紱浠呯敤浜庤瘖鏂紝澶辫触涓嶅奖鍝嶈繍琛屻€?/summary>
+    private static void SetNativeThreadName(string name)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return;
+            }
+
+            byte* buffer = stackalloc byte[16];
+            int length = Math.Min(name.Length, 15);
+            for (int i = 0; i < length; i++)
+            {
+                buffer[i] = (byte)name[i];
+            }
+
+            buffer[length] = 0;
+            prctl(PR_SET_NAME, buffer, 0, 0, 0);
+        }
+        catch
+        {
+        }
+    }
+
     /// <summary>
-    /// 出厂默认的渲染开关：混合 2D(bit3=8，BG 平面由 CPU 线程预合成) + 对应的 CPU 合成线程。
-    /// 实测画面与 GPU 原路径差异 0.1~0.2%(噪声)，BG 重的场景 gpuWait 约减半。
-    /// 需要对照基线时用广播关掉：`--ei debugflags 0 --ez cpu2d false`。
+    /// 鍑哄巶榛樿鐨勬覆鏌撳紑鍏筹細娣峰悎 2D(bit3=8锛孊G 平面由?CPU 线程预合成? + 对应的?CPU 合成线程。?
+    /// 实测画面与?GPU 原路径差异?0.1~0.2%(鍣０)锛孊G 重的场景 gpuWait 绾﹀噺鍗娿€?
+    /// 闇€瑕佸鐓у熀绾挎椂鐢ㄥ箍鎾叧鎺夛細`--ei debugflags 0 --ez cpu2d false`銆?
     /// </summary>
     static AndroidHost()
     {
         NDSRenderer.FrameRenderer.DebugFlags = 8u;
         NDSRenderer.FrameRenderer.UseCpuComposition = true;
-        // 硬件 3D 默认开启（阶段 2 已在小米平板 5 通过 97.34% IoU 与 60 秒稳定性验收）；可通过 `--ez hw3d false` 回退 Compute 3D。
+        // 纭欢 3D 榛樿寮€鍚紙闃舵 2 已在小米平板 5 通过 97.34% IoU 涓?60 绉掔ǔ瀹氭€ч獙鏀讹級锛涘彲通过 `--ez hw3d false` 鍥為€€ Compute 3D銆?
         NDSRenderer.FrameRenderer.Hw3DEnabled = true;
-        // 解锁几何引擎 FIFO 周期阻塞与 GXSTAT 忙等，避免每帧在 0x0201E51C 处空转自旋。
+        // 解锁几何引擎 FIFO 鍛ㄦ湡闃诲涓?GXSTAT 忙等，避免每帧在 0x0201E51C 澶勭┖杞嚜鏃嬨€?
         NTRModern.GeometryDebug.UnlockGeometryCycles = true;
-        // 每个模拟线程(Game/ARM9/ARM7/客体内线程)启动时自动把全部模拟线程钉到大核 4~7，
-        // 不再依赖 DiagReceiver 广播触发。
-        NTRModern.HostTuning.OnEmulationThreadStarted = () => ApplyCpuAffinity();
+        // 每个模拟线程(Game/ARM9/ARM7/瀹綋鍐呯嚎绋?鍚姩鏃惰嚜鍔ㄦ妸鍏ㄩ儴妯℃嫙绾跨▼閽夊埌澶ф牳 4~7锛?
+        // 不再依赖 DiagReceiver 广播触发。?
+        NTRModern.HostTuning.OnEmulationThreadStarted = () =>
+        {
+            string? threadName = Thread.CurrentThread.Name;
+            if (threadName == "Game")
+            {
+                SetNativeThreadName("mm3-game");
+            }
+            else if (!string.IsNullOrEmpty(threadName))
+            {
+                SetNativeThreadName(threadName);
+            }
+
+            ApplyCpuAffinity();
+        };
     }
 
     private static readonly FrameMargins Margins = new();
@@ -56,11 +99,13 @@ internal static unsafe class AndroidHost
     private static volatile bool _rendererBusy;
     private static volatile bool _initializing;
     private static volatile bool _initCancelled;
+    private static long _gameStartedAtMs;
+    private static volatile bool _boostDelayedDone;
 
     /// <summary>True once the Vulkan renderer and the native UI are up; the progress view hides then.</summary>
     public static bool RendererReady => _surfaceReady && _renderer is not null;
 
-    /// <summary>启动遮罩上展示的实时初始化/热编译进度提示。</summary>
+    /// <summary>鍚姩閬僵涓婂睍绀虹殑瀹炴椂鍒濆鍖?鐑紪璇戣繘搴︽彁绀恒€?/summary>
     public static volatile string StartupStatusText = "正在初始化渲染器…\n\n首次启动需要编译着色器与预热引擎\n之后启动会复用缓存，快很多";
 
     private static Thread? _presentThread;
@@ -130,12 +175,14 @@ internal static unsafe class AndroidHost
     public static void RequestQuit()
     {
         // Android cannot re-launch the process; quitting means ending it (the save is flushed first).
+        PerfRecorder.Stop();
         SaveNow();
         System.Environment.Exit(0);
     }
 
     public static void RequestRestart()
     {
+        PerfRecorder.Stop();
         SaveNow();
         var ctx = _context;
         if (ctx is not null)
@@ -166,7 +213,12 @@ internal static unsafe class AndroidHost
     {
         _context = context;
         AndroidPaths.Initialize(context);
-        AndroidLog.Initialize();
+        AndroidLog.Initialize(context);
+        string? perfDir = Path.GetDirectoryName(AndroidLog.FlightRecorderPath);
+        if (!string.IsNullOrEmpty(perfDir))
+        {
+            PerfRecorder.OutputDirectory = perfDir;
+        }
         if (s_initialized)
         {
             AndroidLog.Info("Android host init: already initialised, reusing the process-wide state");
@@ -174,15 +226,38 @@ internal static unsafe class AndroidHost
         }
 
         s_initialized = true;
-        AndroidLog.Info($"Android host init: data={AndroidPaths.DataDir}");
+
+        // 涓?PC 绔?Program.cs 搂InjectSettingsEnvDefaults 瀵归綈锛氬繀椤诲湪棣栨瑙﹀彂 SystemClock/Video 闈欐€佹瀯閫犱箣鍓?
+        // 娉ㄥ叆 2.0x 姣忓抚妯℃嫙鍛ㄦ湡棰勭畻 + 瑙ｉ櫎鍑犱綍寮曟搸鍛ㄦ湡闄愬埗锛岄伩鍏?67MHz 瀹綋 ARM9 鍦ㄥ煄闀?澶т笘鐣?鎴樻枟涓?
+        // 璺岃嚦 7~20 swapFps 鍛堢幇鎱㈠姩浣滐紙瀹炴満 flight_recorder 宸茶瘉瀹炲涓?pacerWaitMs=10~16ms 鏋佸害绌洪棽锛夈€?
+        // R9: BudgetScale=2.0 doubles the DS cycles per VBlank (FrameCycles=2,240,760) so the
+        // host's fixed per-frame overhead (Video.StartLine/OnFrameFinished/Submit/cpu2d) is
+        // amortised over 2x guest work. FramePacer now divides by the ORIGINAL 67,027,964
+        // cycles/s (not ScaledCyclesPerSecond), targeting 33.43ms/VBlank = 67.03M cycles/s =
+        // 100% hardware clock (old combination allowed 134.06M = 200%: EB 129.7% pacerWait=0).
+        if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MM3_CPU_BUDGET_SCALE")))
+        {
+            System.Environment.SetEnvironmentVariable("MM3_CPU_BUDGET_SCALE", "2.0");
+        }
+
+        if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MM3_UNLOCK_GE_CYCLES")))
+        {
+            System.Environment.SetEnvironmentVariable("MM3_UNLOCK_GE_CYCLES", "1");
+        }
+
+        NTRModern.GeometryDebug.UnlockGeometryCycles = true;
+        AndroidLog.Info($"Android host init: data={AndroidPaths.DataDir} flight={AndroidLog.FlightRecorderPath} budget={Video.CpuBudgetScale:0.##}x unlockGe={NTRModern.GeometryDebug.UnlockGeometryCycles}");
 
         Settings.Load(Path.Combine(AndroidPaths.DataDir, "android.ini"));
 
         // Thread handoffs are a futex round trip on Android; the desktop default of one scanline of lead costs tens
         // of thousands of handoffs per emulated second. Four scanlines cuts that several-fold while keeping the two
         // CPUs within ~1/65 of a frame of each other.
-        Video.SyncLeadLines = 8;
-        NTRModern.HostTuning.HandoffSpin = 1500;
+        Video.SyncLeadLines = 48;
+        // R12 tested same-core ARM9+ARM7 (CPU6) with HandoffSpin=0: it was ~10% slower
+        // (cycles 55.1M->48.8M, submit 1.9->8.3ms) due to same-core scheduler/semaphore contention
+        // and downclock (c6 2419->1056MHz). Reverted to R11c: cross-core ARM7=CPU4, spin=1500.
+        NTRModern.HostTuning.HandoffSpin = 12000;
         AndroidLog.Info($"sync lead: {Video.SyncLeadLines} line(s), handoff spin: {NTRModern.HostTuning.HandoffSpin}");
 
         FrameRenderer.LogSink = AndroidLog.Info;
@@ -216,7 +291,7 @@ internal static unsafe class AndroidHost
     /// </summary>
     public static bool HasStoredRom => File.Exists(Path.Combine(AndroidPaths.DataDir, $"{GameId}.nds"));
 
-    /// <summary>Copies a SAF-selected ROM into app-private storage and validates it (plan §8.2).</summary>
+    /// <summary>Copies a SAF-selected ROM into app-private storage and validates it (plan 搂8.2).</summary>
     public static (bool Ok, string Message) ImportRom(Stream input, string displayName)
     {
         string temp = Path.Combine(AndroidPaths.RomDir, "incoming.nds");
@@ -238,20 +313,20 @@ internal static unsafe class AndroidHost
                     ROMValidationError.NotAROM => "这不是一个 NDS ROM 文件。",
                     ROMValidationError.IncorrectROM => "这不是《重装机兵3》的 ROM。",
                     ROMValidationError.IncorrectVersion => "ROM 版本不匹配（必须是本项目重编译所用的那个版本）。",
-                    _ => "ROM 校验失败。",
+                    _ => "ROM 校验失败。?",
                 });
             }
 
             // Game.SelectROM already stored the authoritative copy at filesDir/mm3.nds.
             TryDelete(temp);
             AndroidLog.Info($"ROM imported: {displayName} (sha1={RomSha1})");
-            return (true, "ROM 导入成功。");
+            return (true, "ROM 导入成功。?");
         }
         catch (Exception e)
         {
             AndroidLog.Error("ROM import failed", e);
             TryDelete(temp);
-            return (false, $"导入失败：{e.Message}");
+            return (false, $"ROM import failed: {e.Message}");
         }
     }
 
@@ -360,7 +435,7 @@ internal static unsafe class AndroidHost
         catch (Exception e)
         {
             AndroidLog.Error("Export saves failed", e);
-            return (false, "导出失败：" + e.Message);
+            return (false, "导出失败：?" + e.Message);
         }
     }
 
@@ -510,7 +585,7 @@ internal static unsafe class AndroidHost
         catch (Exception e)
         {
             AndroidLog.Error("Export logs failed", e);
-            return (false, "导出失败：" + e.Message);
+            return (false, "导出失败：?" + e.Message);
         }
     }
 
@@ -551,6 +626,18 @@ internal static unsafe class AndroidHost
         bool ok = Game.Start(GameId, model, userSettings, message =>
         {
             AndroidLog.Error("GAME ERROR: " + message);
+            try
+            {
+                var gi = GC.GetGCMemoryInfo();
+                AndroidLog.Error(
+                    $"OOM-DIAG: totalMem={GC.GetTotalMemory(false) / (1024 * 1024)}MB " +
+                    $"heapSize={gi.HeapSizeBytes / (1024 * 1024)}MB committed={gi.TotalCommittedBytes / (1024 * 1024)}MB " +
+                    $"avail={gi.TotalAvailableMemoryBytes / (1024 * 1024)}MB highLoad={gi.HighMemoryLoadThresholdBytes / (1024 * 1024)}MB " +
+                    $"frag={gi.FragmentedBytes / (1024 * 1024)}MB {FormatProcMemoryDiag()}");
+            }
+            catch
+            {
+            }
             onError(message);
         });
 
@@ -558,7 +645,9 @@ internal static unsafe class AndroidHost
         {
             _gameStarted = true;
             _paused = false;
-            // 在 UI 线程预创建（继承主线程宽掩码），随后线程自己钉小核；避免从已钉大核的模拟线程创建后继承大核掩码。
+            _gameStartedAtMs = System.Environment.TickCount64;
+            _boostDelayedDone = false;
+            // 鍦?UI 绾跨▼棰勫垱寤猴紙缁ф壙涓荤嚎绋嬪鎺╃爜锛夛紝闅忓悗绾跨▼鑷繁閽夊皬鏍革紱閬垮厤浠庡凡閽夊ぇ鏍哥殑妯℃嫙绾跨▼鍒涘缓鍚庣户鎵垮ぇ鏍告帺鐮併€?
             EnsureCpu2dWorker();
             AndroidLog.Info("Game started.");
         }
@@ -568,6 +657,37 @@ internal static unsafe class AndroidHost
         }
 
         return ok;
+    }
+
+    /// <summary>
+    /// Called from the activity's dedicated overlay-poll thread (NOT ThreadPool). After the startup
+    /// SystemClock/guest thread burst has settled for ~6 s, start the DVFS boost threads. Keeping
+    /// this off ThreadPool avoids worker injection right after game start (a ThreadPool worker
+    /// creation OOM aborts the CoreCLR process because it is unhandled).
+    /// </summary>
+    public static void PollDelayedBoost()
+    {
+        if (!_running || !_surfaceReady || _paused || _boostDelayedDone)
+        {
+            return;
+        }
+        if (System.Environment.GetEnvironmentVariable("MM3_CPU_BOOST") != "1")
+        {
+            return;
+        }
+
+        try
+        {
+            if (!CpuAffinity.IsBoostRunning)
+            {
+                AndroidLog.Info(CpuAffinity.StartDvfsBoost());
+            }
+            _boostDelayedDone = true;
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("delayed boost start failed (will retry): " + e.Message);
+        }
     }
 
     // ------------------------------------------------------------- surface
@@ -597,6 +717,7 @@ internal static unsafe class AndroidHost
 
     private static void InitializeRenderer()
     {
+        SetNativeThreadName("mm3-vk-init");
         try
         {
             var createSurface = AndroidVulkan.CreateSurfaceFactory(_nativeWindow, (w, h) =>
@@ -748,6 +869,8 @@ internal static unsafe class AndroidHost
     public static void OnPause()
     {
         _paused = true;
+        AndroidLog.Info(CpuAffinity.StopDvfsBoost());
+        _boostDelayedDone = false;
         _audio?.Pause();
         SaveNow();
         AndroidLog.Info("Paused.");
@@ -759,6 +882,11 @@ internal static unsafe class AndroidHost
         if (_surfaceReady)
         {
             _paused = false;
+            _boostDelayedDone = false;
+            if (System.Environment.GetEnvironmentVariable("MM3_CPU_BOOST") == "1")
+            {
+                AndroidLog.Info(CpuAffinity.StartDvfsBoost());
+            }
         }
 
         AndroidLog.Info("Resumed.");
@@ -781,7 +909,9 @@ internal static unsafe class AndroidHost
 
     public static void Shutdown()
     {
+        PerfRecorder.Stop();
         _paused = true;
+        AndroidLog.Info(CpuAffinity.StopDvfsBoost());
         _running = false;
         AndroidUi.Shutdown();
         SaveNow();
@@ -821,6 +951,28 @@ internal static unsafe class AndroidHost
     private static long _lastPerfPresents;
     private static volatile float _lastFps;
 
+    // F9 性能录制器（Android 通过 diag broadcast --es perf start|stop|toggle 驱动）。
+    private static long _perfLastFrameTs;
+    private static int _perfLastGc0;
+    private static int _perfLastGc1;
+    private static int _perfLastGc2;
+
+    public static void StartPerfRecording()
+    {
+        _perfLastFrameTs = 0;
+        _perfLastGc0 = GC.CollectionCount(0);
+        _perfLastGc1 = GC.CollectionCount(1);
+        _perfLastGc2 = GC.CollectionCount(2);
+        PerfRecorder.Start();
+        AndroidLog.Info($"perf-recorder: start dir={PerfRecorder.OutputDirectory}");
+    }
+
+    public static void StopPerfRecording()
+    {
+        PerfRecorder.Stop();
+        AndroidLog.Info($"perf-recorder: stop saved={PerfRecorder.LastReportPath ?? "(none)"}");
+    }
+
     private static volatile bool _frozen;
 
     /// <summary>
@@ -829,13 +981,13 @@ internal static unsafe class AndroidHost
     /// same build measured 66 ms and 140 ms in different scenes).
     /// </summary>
     /// <summary>
-    /// 把本轮调试期间可能打开的开关全部复位（渲染阶段关断 / 渲染调试位 / 强制重绘 / 模拟丢包 / FIFO 录制）。
-    /// 方便在"调过参之后"一键回到出厂状态，避免把调试状态当成 bug。
+    /// 鎶婃湰杞皟璇曟湡闂村彲鑳芥墦寮€鐨勫紑鍏冲叏閮ㄥ浣嶏紙娓叉煋闃舵鍏虫柇 / 渲染调试位?/ 强制重绘 / 模拟丢包 / FIFO 褰曞埗锛夈€?
+    /// 方便在?调过参之后?涓€閿洖鍒板嚭鍘傜姸鎬侊紝閬垮厤鎶婅皟璇曠姸鎬佸綋鎴?bug銆?
     /// </summary>
     public static void ResetDebugSwitches()
     {
         NDSRenderer.FrameRenderer.DebugSkipMask = 0;
-        // bit3(8) = 混合 2D 平面快速路径，现在是默认开启的优化，复位时保留它。
+        // bit3(8) = 混合 2D 骞抽潰蹇€熻矾寰勶紝鐜板湪鏄粯璁ゅ紑鍚殑浼樺寲锛屽浣嶆椂淇濈暀瀹冦€?
         NDSRenderer.FrameRenderer.DebugFlags = 8u;
         NDSRenderer.FrameRenderer.DebugForceRender = false;
         NTRModern.Wireless.UdpWirelessLink.SimulatedLossPercent = 0;
@@ -851,10 +1003,10 @@ internal static unsafe class AndroidHost
     }
 
     /// <summary>
-    /// 诊断:把一帧合成 WM 命令从 ARM9 侧塞进 IPC FIFO，用来验证"IPC 钩子 → WM 解码器"整条链路。
-    /// 只写 FIFO，不碰游戏逻辑（配合 --ez wanwm 使用）。
+    /// 诊断:把一帧合成?WM 命令从?ARM9 渚у杩?IPC FIFO，用来验证?IPC 钩子 鈫?WM 解码器?整条链路。?
+    /// 鍙啓 FIFO锛屼笉纰版父鎴忛€昏緫锛堥厤鍚?--ez wanwm 浣跨敤锛夈€?
     /// </summary>
-    /// <summary>解除模拟线程的核绑定（A/B 对照用）。</summary>
+    /// <summary>瑙ｉ櫎妯℃嫙绾跨▼鐨勬牳缁戝畾锛圓/B 瀵圭収鐢級銆?/summary>
     public static string ClearCpuAffinity()
     {
         string report = CpuAffinity.Clear();
@@ -867,10 +1019,10 @@ internal static unsafe class AndroidHost
     private static int _benchSeconds;
 
     /// <summary>
-    /// 模拟吞吐基准：关掉渲染，测量"每真实秒模拟了多少 ARM9 周期"。
+    /// 模拟吞吐基准：关掉渲染，测量"姣忕湡瀹炵妯℃嫙浜嗗灏?ARM9 周期"銆?
     /// <para>
-    /// 这个指标直接反映模拟器核心的速度，不受帧 pacing、场景复杂度、渲染负载影响，
-    /// 是做性能优化时唯一可靠的对照组（fps 在本机会因降频抖动 2 倍以上）。
+    /// 这个指标直接反映模拟器核心的速度，不受帧 pacing銆佸満鏅鏉傚害銆佹覆鏌撹礋杞藉奖鍝嶏紝
+    /// 鏄仛鎬ц兘浼樺寲鏃跺敮涓€鍙潬鐨勫鐓х粍锛坒ps 在本机会因降频抖动?2 倍以上）。?
     /// </para>
     /// </summary>
     public static void StartEmulationBenchmark(int seconds)
@@ -880,14 +1032,14 @@ internal static unsafe class AndroidHost
             return;
         }
 
-        NDSRenderer.FrameRenderer.DebugSkipMask |= 15;   // 关掉 2D 扫描/Blit/hooks/clear
+        NDSRenderer.FrameRenderer.DebugSkipMask |= 15;   // 关掉 2D 鎵弿/Blit/hooks/clear
         _benchSeconds = seconds;
         _benchStartCycles = NTRModern.ARM9.Scheduler.Cycles;
         _benchStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
         AndroidLog.Info($"emubench: start ({seconds}s, rendering skipped)");
     }
 
-    /// <summary>在帧回调里检查是否到点；到点打印吞吐并结束。</summary>
+    /// <summary>鍦ㄥ抚鍥炶皟閲屾鏌ユ槸鍚﹀埌鐐癸紱鍒扮偣鎵撳嵃鍚炲悙骞剁粨鏉熴€?/summary>
     private static void PollEmulationBenchmark()
     {
         if (_benchSeconds <= 0)
@@ -904,20 +1056,20 @@ internal static unsafe class AndroidHost
 
         long cycles = NTRModern.ARM9.Scheduler.Cycles - _benchStartCycles;
         double perSecond = cycles / elapsed;
-        double realTime = perSecond / 67027964.0;   // DS 的 67.03MHz
+        double realTime = perSecond / 67027964.0;   // DS 鐨?67.03MHz
 
         AndroidLog.Info($"emubench: {cycles} cycles in {elapsed:F2}s = {perSecond / 1e6:F1}M cycles/s " +
                         $"({realTime:F2}x real-time)");
         _benchSeconds = 0;
     }
-    /// <summary>把模拟线程钉到大核（由 MainActivity 在游戏启动后调用，可重复调用）。</summary>
+    /// <summary>把模拟线程钉到大核（由?MainActivity 鍦ㄦ父鎴忓惎鍔ㄥ悗璋冪敤锛屽彲閲嶅璋冪敤锛夈€?/summary>
     public static string ApplyCpuAffinity()
     {
         string report = CpuAffinity.Apply();
         AndroidLog.Info(report);
         return report;
     }
-    /// <summary>诊断:扫主存找疑似 WMStatus。</summary>
+    /// <summary>诊断:鎵富瀛樻壘鐤戜技 WMStatus銆?/summary>
     public static void DumpWmStatusCandidates()
     {
         byte[] ram = NTRModern.WanHooks.MainRam;
@@ -941,7 +1093,7 @@ internal static unsafe class AndroidHost
 
         AndroidLog.Info($"wan: injected synthetic WM frame ({frame.Length} words) into ARM9 FIFO");
     }
-    /// <summary>诊断/UI:调整音量与静音（立即应用到音频输出）。</summary>
+    /// <summary>诊断/UI:调整音量与静音（立即应用到音频输出）。?/summary>
     public static void SetAudio(int volume, bool muted)
     {
         Settings.Volume = Math.Clamp(volume, 0, 100);
@@ -1003,15 +1155,249 @@ internal static unsafe class AndroidHost
     private static long _cpu2dTicks;
     private static int _cpu2dFrames;
     private static long _cpu2dLastLog;
+    private static int _cpu2dDropped;
+    private static int _cpu2dSlotWaits;
+    private static double _cpu2dLastAvgMs;
+    private static int _cpu2dLastSecFrames;
+    private static readonly ManualResetEventSlim _cpu2dDone = new(true);
+
+    // ---- 鑷姩椋炶璁板綍浠紙姣忓抚闂撮殧鐩存柟鍥?+ 鍗￠】灏栧嘲 + 3D SwapFps + GC/RSS + 杈撳叆鐘舵€侊級 ----
+    private const int DtRingCap = 128;
+    private static readonly double[] _gameDtRing = new double[DtRingCap];
+    private static int _gameDtCount;
+    private static long _lastGameFrameTs;
+    private static bool _paceDiagLogged;
+    private static int _gameSpike22;
+    private static int _gameSpike33;
+    private static readonly double[] _presDtRing = new double[DtRingCap];
+    private static int _presDtCount;
+    private static long _lastPresFrameTs;
+    private static int _presSpike22;
+    private static int _presSpike33;
+    private static long _lastSwapCount;
+    private static int _lastGc0;
+    private static int _lastGc1;
+    private static int _lastGc2;
+    private static int _heldButtonsMask;
+    private static long _lastCpuFreqReadMs;
+    private static string _lastCpuFreqText = "n/a";
+    private static int _memDiagTick;
+
+    private static string FormatProcMemoryDiag()
+    {
+        try
+        {
+            long vmPeakKb = 0, vmSizeKb = 0, vmRssKb = 0, vmDataKb = 0, threads = 0;
+            foreach (var line in System.IO.File.ReadLines("/proc/self/status"))
+            {
+                if (line.StartsWith("VmPeak:", StringComparison.Ordinal)) vmPeakKb = ParseStatusKb(line);
+                else if (line.StartsWith("VmSize:", StringComparison.Ordinal)) vmSizeKb = ParseStatusKb(line);
+                else if (line.StartsWith("VmRSS:", StringComparison.Ordinal)) vmRssKb = ParseStatusKb(line);
+                else if (line.StartsWith("VmData:", StringComparison.Ordinal)) vmDataKb = ParseStatusKb(line);
+                else if (line.StartsWith("Threads:", StringComparison.Ordinal)) threads = ParseStatusKb(line);
+            }
+
+            int mapsCount = 0, dmCount = 0, rwxCount = 0, rxCount = 0;
+            long rwxBytes = 0, rxBytes = 0, anonBytes = 0, kgslBytes = 0;
+            var bigMaps = new System.Collections.Generic.List<(long Size, string Label)>();
+            foreach (var line in System.IO.File.ReadLines("/proc/self/maps"))
+            {
+                mapsCount++;
+                int dash = line.IndexOf('-');
+                int space = line.IndexOf(' ', dash + 1);
+                if (dash <= 0 || space <= dash) continue;
+                if (!ulong.TryParse(line.AsSpan(0, dash), System.Globalization.NumberStyles.HexNumber, null, out ulong start) ||
+                    !ulong.TryParse(line.AsSpan(dash + 1, space - dash - 1), System.Globalization.NumberStyles.HexNumber, null, out ulong end) ||
+                    end <= start)
+                {
+                    continue;
+                }
+                long size = (long)(end - start);
+                if (size >= 128L * 1024 * 1024)
+                {
+                    int lastSpace = line.LastIndexOf(' ');
+                    string label = lastSpace > 0 ? line[(lastSpace + 1)..].Trim() : "[anon]";
+                    if (label.Length > 44) label = label[^44..];
+                    bigMaps.Add((size, label));
+                }
+                int permsEnd = line.IndexOf(' ', space + 1);
+                if (permsEnd <= space + 1) continue;
+                var perms = line.AsSpan(space + 1, permsEnd - space - 1);
+                if (line.Contains("doublemapper", StringComparison.Ordinal)) dmCount++;
+                if (perms.Contains("rwx", StringComparison.Ordinal)) { rwxCount++; rwxBytes += size; }
+                else if (perms.Contains("r-x", StringComparison.Ordinal)) { rxCount++; rxBytes += size; }
+                if (line.Contains("kgsl", StringComparison.Ordinal) || line.Contains("dmabuf", StringComparison.Ordinal) || line.Contains("ashmem", StringComparison.Ordinal))
+                {
+                    kgslBytes += size;
+                }
+                else if (perms.SequenceEqual("rw-p") && line.TrimEnd().EndsWith(" 0", StringComparison.Ordinal))
+                {
+                    anonBytes += size;
+                }
+            }
+
+            long jitM = System.Runtime.JitInfo.GetCompiledMethodCount();
+            long jitIlKb = System.Runtime.JitInfo.GetCompiledILBytes() / 1024;
+            bigMaps.Sort((a, b) => b.Size.CompareTo(a.Size));
+            var bigBuilder = new System.Text.StringBuilder("big=");
+            int bigShown = 0;
+            foreach (var (bigSize, bigLabel) in bigMaps)
+            {
+                if (bigShown++ > 0) bigBuilder.Append('|');
+                bigBuilder.Append(bigSize / (1024 * 1024)).Append("MB:").Append(bigLabel);
+                if (bigShown >= 5) break;
+            }
+            return $"vmPeak={vmPeakKb / 1024}MB vmSize={vmSizeKb / 1024}MB rss={vmRssKb / 1024}MB vmData={vmDataKb / 1024}MB thr={threads} " +
+                   $"maps={mapsCount} dm={dmCount} rwx={rwxCount}({rwxBytes / (1024 * 1024)}MB) rx={rxCount}({rxBytes / (1024 * 1024)}MB) " +
+                   $"anon={anonBytes / (1024 * 1024)}MB kgsl={kgslBytes / (1024 * 1024)}MB jitM={jitM} jitIL={jitIlKb}KB {FormatLimitDiag()} {bigBuilder}";
+        }
+        catch (Exception ex)
+        {
+            return $"rss={ReadRssMb()}MB diagErr={ex.GetType().Name}";
+        }
+    }
+
+    private static long ParseStatusKb(string line)
+    {
+        int colon = line.IndexOf(':');
+        if (colon < 0) return 0;
+        var span = line.AsSpan(colon + 1).Trim();
+        int sp = span.IndexOf(' ');
+        if (sp > 0) span = span[..sp];
+        return long.TryParse(span, out long val) ? val : 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RLimit
+    {
+        public ulong Cur;
+        public ulong Max;
+    }
+
+    [DllImport("libc", EntryPoint = "sysconf")]
+    private static extern long Sysconf(int name);
+
+    [DllImport("libc", EntryPoint = "getrlimit")]
+    private static extern int Getrlimit(int resource, out RLimit limit);
+
+    private static string FormatLimitDiag()
+    {
+        try
+        {
+            long pages = Sysconf(98);   // bionic _SC_PHYS_PAGES
+            long pageSize = Sysconf(40); // bionic _SC_PAGE_SIZE
+            string fsize = "?";
+            string asLimit = "?";
+            if (Getrlimit(1, out RLimit rf) == 0) fsize = (rf.Cur / (1024 * 1024)).ToString();
+            if (Getrlimit(9, out RLimit ra) == 0) asLimit = (ra.Cur / (1024 * 1024)).ToString();
+            return $"physMB={pages * pageSize / (1024 * 1024)} fsizeMB={fsize} asMB={asLimit}";
+        }
+        catch (Exception ex)
+        {
+            return $"limitsErr={ex.GetType().Name}";
+        }
+    }
+
+    private static long _lastGameSpikeLogTs;
+    private static long _lastPresSpikeLogTs;
+
+    private static void RecordFrameInterval(long nowTs, ref long lastTs, double[] ring, ref int count, ref int spike22, ref int spike33, string kind)
+    {
+        if (lastTs != 0)
+        {
+            double dtMs = (nowTs - lastTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            if (dtMs > 0.0 && dtMs < 5000.0)
+            {
+                int idx = Interlocked.Increment(ref count) - 1;
+                if (idx < DtRingCap) ring[idx] = dtMs;
+                if (dtMs > 22.0) Interlocked.Increment(ref spike22);
+                if (dtMs > 33.0) Interlocked.Increment(ref spike33);
+                if (dtMs > 50.0 && _gameStarted)
+                {
+                    ref long lastLogTs = ref kind == "game" ? ref _lastGameSpikeLogTs : ref _lastPresSpikeLogTs;
+                    long prevLogTs = Volatile.Read(ref lastLogTs);
+                    long minInterval = System.Diagnostics.Stopwatch.Frequency / 4;
+                    if (prevLogTs == 0 || nowTs - prevLogTs >= minInterval)
+                    {
+                        Volatile.Write(ref lastLogTs, nowTs);
+                        AndroidLog.Telemetry(
+                            $"spike({kind}): dt={dtMs:F1}ms polys={NDSRenderer.FrameRenderer.SubmitPolygons} " +
+                            $"lay={NDSRenderer.FrameRenderer.SubmitLayoutsCount} stL={NDSRenderer.FrameRenderer.SubmitLockWaitTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
+                            $"gc={GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)} " +
+                            $"in=0x{Volatile.Read(ref _heldButtonsMask):X4} arm9=0x{LibRecomp.ARM9.Recomp.LastPC:X8}");
+                    }
+                }
+            }
+        }
+        lastTs = nowTs;
+    }
+
+    private static string SummarizeDtRing(double[] ring, ref int count, ref int spike22, ref int spike33)
+    {
+        int n = Math.Min(Interlocked.Exchange(ref count, 0), DtRingCap);
+        int s22 = Interlocked.Exchange(ref spike22, 0);
+        int s33 = Interlocked.Exchange(ref spike33, 0);
+        if (n <= 0) return "0/0/0(0,0)";
+        Span<double> tmp = stackalloc double[n];
+        ring.AsSpan(0, n).CopyTo(tmp);
+        tmp.Sort();
+        double min = tmp[0];
+        double p95 = tmp[(int)((n - 1) * 0.95)];
+        double max = tmp[n - 1];
+        return $"{min:F1}/{p95:F1}/{max:F1}({s22},{s33})";
+    }
+
+    private static string ReadRssMb()
+    {
+        try
+        {
+            string[] parts = File.ReadAllText("/proc/self/statm").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 && long.TryParse(parts[1], out long pages))
+            {
+                return $"{pages * 4 / 1024}";
+            }
+        }
+        catch { }
+        return "?";
+    }
+
+    private static string ReadCpuFreqs(long nowMs)
+    {
+        if (nowMs - _lastCpuFreqReadMs < 5000) return _lastCpuFreqText;
+        _lastCpuFreqReadMs = nowMs;
+        static string ReadMhz(int cpu)
+        {
+            try
+            {
+                string raw = File.ReadAllText($"/sys/devices/system/cpu/cpu{cpu}/cpufreq/scaling_cur_freq").Trim();
+                return long.TryParse(raw, out long khz) ? $"{khz / 1000}" : "?";
+            }
+            catch { return "?"; }
+        }
+        _lastCpuFreqText = $"c7={ReadMhz(7)}/c6={ReadMhz(6)}/c5={ReadMhz(5)}/c4={ReadMhz(4)}MHz";
+        return _lastCpuFreqText;
+    }
     private static readonly object _cpu2dLock = new();
     private static readonly System.Threading.AutoResetEvent _cpu2dSignal = new(false);
     private static VideoFrame? _cpu2dPending;
+    // R10: dedicated reusable snapshot for mm3-cpu2d (double-buffered 2D snapshot). The live
+    // Video.Frame keeps being written by the emulation thread while cpu2d reads this copy.
+    private static VideoFrame? _cpu2dSnapshot;
+    private static long _cpu2dPendingSeq;
+    private static long _cpu2dSubmitSeq;
+    private static long _cpu2dCompletedSeq;
+    private static long _lastFrameSeq;
+    // R11 hidden-cost instrumentation (stats only): snapshot copy, wait-for-previous-cpu2d, and
+    // PresentLoop skips caused by completedSeq < _lastFrameSeq.
+    private static long _c2dCopyTicks, _c2dWaitTicks;
+    private static int _c2dCopyCount, _c2dWaitCount;
+    private static int _presentC2dSkips;
     private static Thread? _cpu2dWorker;
-    // 合成线程先写普通托管数组（完全命中 L1/L2），整帧完成后一次性连续拷到 staging 槽位。
+    // 鍚堟垚绾跨▼鍏堝啓鏅€氭墭绠℃暟缁勶紙瀹屽叏鍛戒腑 L1/L2锛夛紝鏁村抚瀹屾垚鍚庝竴娆℃€ц繛缁嫹鍒?staging 槽位。?
     private static readonly uint[] _cpu2dScratch =
         new uint[NTRModern.CpuScanline.BgPlaneWidth * NTRModern.CpuScanline.BgPlaneHeight];
 
-    /// <summary>按需启动 CPU 2D 合成线程（§7.8）。</summary>
+    /// <summary>鎸夐渶鍚姩 CPU 2D 合成线程（§?.8锛夈€?/summary>
     private static void EnsureCpu2dWorker()
     {
         if (_cpu2dWorker is not null)
@@ -1022,61 +1408,88 @@ internal static unsafe class AndroidHost
         _cpu2dWorker.Start();
     }
 
-    /// <summary>独立合成线程:取最新发布的帧、单线程顺序合成双引擎（避免 CpuScanline 静态缓存竞态）、统计耗时。</summary>
+    /// <summary>鐙珛鍚堟垚绾跨▼:鍙栨渶鏂板彂甯冪殑甯с€佸崟绾跨▼椤哄簭鍚堟垚鍙屽紩鎿庯紙閬垮厤 CpuScanline 闈欐€佺紦瀛樼珵鎬侊級銆佺粺璁¤€楁椂銆?/summary>
     private static void Cpu2dWorkerLoop()
     {
-        // 钉到大核 [4,5]（与 ARM9 的独享核心隔离），避免小核 20ms+ 拖慢 2D 合成。
+        SetNativeThreadName("mm3-cpu2d");
+        // 钉到大核 [4,5]（与 ARM9 鐨勭嫭浜牳蹇冮殧绂伙級锛岄伩鍏嶅皬鏍?20ms+ 拖慢 2D 合成。?
         AndroidLog.Info(CpuAffinity.Apply(raisePriority: false));
         var clock = System.Diagnostics.Stopwatch.StartNew();
         while (_running)
         {
             _cpu2dSignal.WaitOne(100);
             VideoFrame? frame;
+            long jobSeq;
             lock (_cpu2dLock)
             {
                 frame = _cpu2dPending;
+                jobSeq = _cpu2dPendingSeq;
                 _cpu2dPending = null;
             }
             if (frame is null)
             {
+                _cpu2dDone.Set();
                 continue;
             }
             var renderer = _renderer;
             if (renderer is null)
             {
+                _cpu2dDone.Set();
                 Thread.Sleep(1);
                 continue;
             }
 
-            int slot = -1;
-            while (_running && !renderer.TryAcquireBgPlaneSlot(out slot))
+            try
             {
-                Thread.Sleep(1);
+                int slot = -1;
+                while (_running && !renderer.TryAcquireBgPlaneSlot(out slot))
+                {
+                    Interlocked.Increment(ref _cpu2dSlotWaits);
+                    Thread.Sleep(1);
+                }
+                if (!_running)
+                {
+                    break;
+                }
+
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                // 椤哄簭鍚堟垚鍙屽紩鎿庡埌鎵樼鏁扮粍锛堝畬鍏ㄥ懡涓?L1/L2 涓旀棤闈欐€佺紦瀛樼珵鎬侊級锛屾暣甯у畬鎴愬悗涓€娆℃€ц繛缁嫹鍏ョ┖闂?staging 槽位。?
+                NTRModern.CpuScanline.ComposeBgPlanes(frame, _cpu2dScratch);
+                Span<uint> target = renderer.GetBgPlaneSlotSpan(slot);
+                if (target.Length < _cpu2dScratch.Length)
+                {
+                    Thread.Sleep(1);
+                    continue;
+                }
+
+                _cpu2dScratch.AsSpan().CopyTo(target);
+                renderer.PublishBgPlaneSlot(slot);
+                // R10: mark the frame's 2D planes ready only after publish so PresentLoop never
+                // pairs this frame's 3D with the previous frame's bg planes.
+                Interlocked.Exchange(ref _cpu2dCompletedSeq, jobSeq);
+
+                long jobElapsed = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+                _cpu2dTicks += jobElapsed;
+                _cpu2dFrames++;
+                // R11 ADPF: report actual cpu2d work for this job (non-blocking best effort).
+                try
+                {
+                    AndroidAdpf.ReportCpu2dWork(jobElapsed * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+                }
+                catch
+                {
+                }
             }
-            if (!_running)
+            finally
             {
-                break;
+                _cpu2dDone.Set();
             }
-
-            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            // 顺序合成双引擎到托管数组（完全命中 L1/L2 且无静态缓存竞态），整帧完成后一次性连续拷入空闲 staging 槽位。
-            NTRModern.CpuScanline.ComposeBgPlanes(frame, _cpu2dScratch);
-            Span<uint> target = renderer.GetBgPlaneSlotSpan(slot);
-            if (target.Length < _cpu2dScratch.Length)
-            {
-                Thread.Sleep(1);
-                continue;
-            }
-
-            _cpu2dScratch.AsSpan().CopyTo(target);
-            renderer.PublishBgPlaneSlot(slot);
-
-            _cpu2dTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
-            _cpu2dFrames++;
             long now = System.Environment.TickCount64;
             if (now - _cpu2dLastLog >= 1000 && _cpu2dFrames > 0)
             {
                 double ms = _cpu2dTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _cpu2dFrames;
+                _cpu2dLastAvgMs = ms;
+                _cpu2dLastSecFrames = _cpu2dFrames;
                 var kinds = NTRModern.CpuScanline.LastKinds;
                 var disp = NTRModern.CpuScanline.LastDispControl;
                 AndroidLog.Info($"cpu2d(thread): {ms:F2} ms/frame ({_cpu2dFrames} frames, both engines) " +
@@ -1085,7 +1498,7 @@ internal static unsafe class AndroidHost
                                 $"kindsB={kinds[4]}/{kinds[5]}/{kinds[6]}/{kinds[7]} (1=text 2=affine 3=ext 4=large 5=3D)");
                 if (NTRModern.CpuScanline.LastLineFallbacks > 0)
                 {
-                    AndroidLog.Warn($"cpu2d: {NTRModern.CpuScanline.LastLineFallbacks} 行/层没有 CPU 结果，已回落 VRAM");
+                    AndroidLog.Warn($"cpu2d: {NTRModern.CpuScanline.LastLineFallbacks} 琛?层没有?CPU 结果，已回落 VRAM");
                 }
                 _cpu2dTicks = 0;
                 _cpu2dFrames = 0;
@@ -1098,6 +1511,17 @@ internal static unsafe class AndroidHost
     {
         // Kept for the CPU-scanline 2D experiment (needs the same per-line register/VRAM snapshot the shader reads).
         _lastFrame = frame;
+        long frameSeq = Interlocked.Increment(ref _cpu2dSubmitSeq);
+        if (!_paceDiagLogged)
+        {
+            _paceDiagLogged = true;
+            AndroidLog.Info(
+                $"pace-diag: paced={NTRModern.Video.PacerActive} speedMul={NTRModern.Video.PacerSpeedMultiplier:0.00} " +
+                $"budgetScale={NTRModern.Video.CpuBudgetScale:0.00} frameCycles={NTRModern.Video.FrameCycleBudget} " +
+                $"cyclesPerSec={NTRModern.Video.HardwareCyclesPerSecond} scaledCps={NTRModern.Video.ScaledCyclesPerSecond} " +
+                $"targetMs={NTRModern.Video.PacerTargetMs:F2} " +
+                $"pacerWaitMs={NTRModern.GeometryDebug.LastPacerWaitMs:F2}");
+        }
 
         PollEmulationBenchmark();
 
@@ -1123,17 +1547,56 @@ internal static unsafe class AndroidHost
             _parked = false;
         }
 
-        // §7.3 第 2 步（仅测时）:开关打开时在模拟线程上跑一次 CPU 合成，量它和模拟并行时的真实成本。
-        // 不接渲染路径（画面仍由 GPU 出），只统计耗时。
-        // 只有 debugFlags bit3 真正用平面时才需要 CPU 合成，避免白烧一个线程。
-        if (NDSRenderer.FrameRenderer.UseCpuComposition && (NDSRenderer.FrameRenderer.DebugFlags & 8u) != 0)
+        // 搂7.3 绗?2 步（仅测时）:寮€鍏虫墦寮€鏃跺湪妯℃嫙绾跨▼涓婅窇涓€娆?CPU 鍚堟垚锛岄噺瀹冨拰妯℃嫙骞惰鏃剁殑鐪熷疄鎴愭湰銆?
+        // 涓嶆帴娓叉煋璺緞锛堢敾闈粛鐢?GPU 鍑猴級锛屽彧缁熻鑰楁椂銆?
+        // 鍙湁 debugFlags bit3 鐪熸鐢ㄥ钩闈㈡椂鎵嶉渶瑕?CPU 鍚堟垚锛岄伩鍏嶇櫧鐑т竴涓嚎绋嬨€?
+        // R10 double-buffered 2D snapshot: wait ONLY for the PREVIOUS cpu2d job before reusing
+        // the single snapshot buffer. In steady state it already finished during the last frame
+        // interval, so this wait is ~0; ARM9 no longer waits for the CURRENT frame's cpu2d.
+        // If the surface is being torn down, never touch the snapshot while the worker reads it.
+        bool cpu2dWanted = NDSRenderer.FrameRenderer.UseCpuComposition && (NDSRenderer.FrameRenderer.DebugFlags & 8u) != 0;
+        if (cpu2dWanted && _cpu2dWorker is not null)
         {
-            // §7.8 第 1 步:模拟线程只"发布最新帧"（几乎零成本），合成放到独立线程。
-            // 这样 CPU 2D 的成本与模拟重叠，而不是叠加（§7.7 的测量结论）。
+            if (_surfaceReady)
+            {
+                // R11 instrumentation: measure the actual blocking time of waiting for the
+                // PREVIOUS cpu2d job (expected ~0 in steady state).
+                long c2dWaitStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                _cpu2dDone.Wait();
+                long c2dWaitTicks = System.Diagnostics.Stopwatch.GetTimestamp() - c2dWaitStart;
+                Interlocked.Add(ref _c2dWaitTicks, c2dWaitTicks);
+                Interlocked.Increment(ref _c2dWaitCount);
+            }
+            else
+            {
+                cpu2dWanted = false;
+            }
+        }
+        if (cpu2dWanted)
+        {
+            // 鍦ㄧ嫭绔嬪ぇ鏍哥嚎绋嬩笂涓?Submit 骞惰鍚堟垚 2D BG 骞抽潰锛屼絾鍦?OnFrameFinished 杩斿洖鍓嶇瓑寰呭畬鎴愶細
+            // 1) 閬垮厤 VideoFrame 鍗曚緥琚笅涓€甯ф壂鎻忕嚎杈瑰啓杈硅瀵艰嚧婊氬姩鎾曡/榛戝潡锛?
+            // 2) 淇濊瘉 2D BG 平面与逐像素精确版逐点对比（纯?3D Hw3D 涓ユ牸鍚屽抚鍙戝竷锛岄浂涓㈠抚銆?
             EnsureCpu2dWorker();
+            // Copy the live frame into the dedicated snapshot (no per-frame allocations once warm).
+            // Video.Frame can now be overwritten by the next emulated frame while cpu2d composes
+            // this snapshot on its own thread.
+            var snapshot = _cpu2dSnapshot ??= new VideoFrame();
+            // R11 instrumentation: measure the double-buffer snapshot copy cost on the ARM9 thread.
+            long c2dCopyStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            snapshot.CopySnapshotFrom(frame);
+            long c2dCopyTicks = System.Diagnostics.Stopwatch.GetTimestamp() - c2dCopyStart;
+            Interlocked.Add(ref _c2dCopyTicks, c2dCopyTicks);
+            Interlocked.Increment(ref _c2dCopyCount);
             lock (_cpu2dLock)
             {
-                _cpu2dPending = frame;
+                if (_cpu2dPending is not null)
+                {
+                    Interlocked.Increment(ref _cpu2dDropped);
+                }
+                _cpu2dPending = snapshot;
+                _cpu2dPendingSeq = frameSeq;
+                _cpu2dDone.Reset();
             }
 
             _cpu2dSignal.Set();
@@ -1155,9 +1618,37 @@ internal static unsafe class AndroidHost
                 PopulateWidescreenBackgroundMargins(frame, Margins);
             }
             renderer.Submit(frame, EffectiveSizing(), Margins, 0, null, ViewOptions());
+            // R10: NO wait for this frame's cpu2d here. Submit returns immediately; the snapshot
+            // copy + cpu2d run in parallel with the next emulated frame. submitMs no longer
+            // includes the ~7-10ms _cpu2dDone.Wait(50).
             RecordSubmitTiming(submitStart);
+            RecordFrameInterval(submitStart, ref _lastGameFrameTs, _gameDtRing, ref _gameDtCount, ref _gameSpike22, ref _gameSpike33, "game");
+            Volatile.Write(ref _lastFrameSeq, frameSeq);
             Interlocked.Increment(ref _frameCount);
             _frameAvailable.Set();
+            if (PerfRecorder.IsRecording)
+            {
+                long perfNow = System.Diagnostics.Stopwatch.GetTimestamp();
+                double perfDtMs = _perfLastFrameTs == 0
+                    ? 16.6667
+                    : (perfNow - _perfLastFrameTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                _perfLastFrameTs = perfNow;
+                int gc0 = GC.CollectionCount(0), gc1 = GC.CollectionCount(1), gc2 = GC.CollectionCount(2);
+                PerfRecorder.OnFrame(frameSeq, perfDtMs,
+                    (perfNow - submitStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency,
+                    gc0 - _perfLastGc0, gc1 - _perfLastGc1, gc2 - _perfLastGc2);
+                _perfLastGc0 = gc0;
+                _perfLastGc1 = gc1;
+                _perfLastGc2 = gc2;
+            }
+            // R11 ADPF: report actual ARM9 frame interval (target 33.43ms = 67.03M cycles/s).
+            try
+            {
+                AndroidAdpf.ReportArm9Frame();
+            }
+            catch
+            {
+            }
         }
         catch (Exception e)
         {
@@ -1202,8 +1693,11 @@ internal static unsafe class AndroidHost
 
     private static void PresentLoop()
     {
+        SetNativeThreadName("mm3-present");
         ApplyCpuAffinity();
-        long lastIdlePresentMs = 0;
+        long lastPresentTs = 0;
+        double recentGameFps = 0;
+        long nextAffinityAuditTs = 0;
         while (_running && _surfaceReady)
         {
             PollInput();
@@ -1221,20 +1715,76 @@ internal static unsafe class AndroidHost
                 continue;
             }
 
-            // 无新游戏帧时：若 UI 打开或尚未进游戏，将纯 UI 呈现限频到 ~60Hz（避免 700+ FPS 空转引发发热降频与核7屏蔽）；
-            // 若 UI 也未打开，则等待新帧信号（100ms 兜底刷新）。
+            // 无新游戏帧时：若 UI 鎵撳紑鎴栧皻鏈繘娓告垙锛屽皢绾?UI 鍛堢幇闄愰鍒?~60Hz（避免?700+ FPS 绌鸿浆寮曞彂鍙戠儹闄嶉涓庢牳7屏蔽）；
+            // 鑻?UI 也未打开，则等待新帧信号（?00ms 鍏滃簳鍒锋柊锛夈€?
             long submittedNow = Interlocked.Read(ref _frameCount);
-            long tickNow = System.Environment.TickCount64;
+            long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
+            // R11: guarantee mm3-present stays on CPU4 in both 1X and 4X runs. On 4X launches the
+            // inherited mask can transiently exclude CPU4 (allowed=0x6A) and the initial Apply
+            // falls back to little CPU1; re-widen + re-pin once per second until it sticks.
+            if (nowTs >= nextAffinityAuditTs)
+            {
+                nextAffinityAuditTs = nowTs + System.Diagnostics.Stopwatch.Frequency;
+                bool wasPinned = CpuAffinity.PresentPinnedToCpu4;
+                bool pinnedNow = CpuAffinity.RetryPinPresentToCpu4();
+                if (pinnedNow && !wasPinned)
+                {
+                    AndroidLog.Info("present-repin: mm3-present pinned to CPU4 (1s affinity audit)");
+                }
+
+                // R11: re-assert ARM9 on CPU7/CPU6 once per second (transient allowed masks can
+                // leave it on the fallback [4,5,6] at launch).
+                CpuAffinity.RetryPinArm9ToBestCore();
+                CpuAffinity.RetryPinArm7SameCore();
+                // R17: only cpu2d is audited onto prime CPU7; ARM7 back on CPU5.
+                CpuAffinity.RetryPinCpu2dToCpu7();
+            }
             bool hasNewGameFrame = submittedNow != _lastPresentedFrame;
             bool uiActive = !_gameStarted || AndroidUi.IsUiOpen;
-            long sinceLastPresent = tickNow - lastIdlePresentMs;
-            bool needPresent = hasNewGameFrame ||
+            double sinceLastPresent = lastPresentTs == 0
+                ? 1000.0
+                : (nowTs - lastPresentTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            // R10: when a new 3D frame has been submitted but its 2D bg planes are not published
+            // yet, do NOT call Present (the packed _frame already holds the new 3D; presenting
+            // now would pair it with the previous frame's bg planes). ARM9 keeps running; we
+            // simply retry 1ms later. In practice cpu2d finishes well within one frame.
+            if (hasNewGameFrame
+                && NDSRenderer.FrameRenderer.UseCpuComposition
+                && (NDSRenderer.FrameRenderer.DebugFlags & 8u) != 0
+                && Interlocked.Read(ref _cpu2dCompletedSeq) < Volatile.Read(ref _lastFrameSeq))
+            {
+                Interlocked.Increment(ref _presentC2dSkips);
+                _frameAvailable.WaitOne(1);
+                continue;
+            }
+            bool interpActive = NDSRenderer.FrameRenderer.InterpolationEnabled;
+            // Short-term convergence sweet spot (sub-ms Stopwatch timing): heavy/slow scenes
+            // (gameFps<34) use 15ms (66.7Hz target), light/fast scenes use 14ms (71.4Hz) --
+            // enough present/GPU margin to hold display >=60 without DU's 70-79Hz waste.
+            const int interpIntervalMs = 10;
+            // With cpu2d moved to CPU6 (g-top2) submitMs drops ~7ms and heavy guest rises to ~116%;
+            // spend that headroom on display: tighter 12ms always-cadence (~83Hz target) should keep
+            // display >=60 while heavy guest stays >=100%.
+            int cadenceMs = 12;
+            bool inGameInterp = interpActive && !uiActive;
+            bool canBlendNow = interpActive && renderer.WouldInterpolateNow();
+            bool interpDue = canBlendNow && sinceLastPresent >= interpIntervalMs;
+            bool staticDue = inGameInterp && sinceLastPresent >= cadenceMs;
+            bool newFrameDue = hasNewGameFrame && (!inGameInterp || canBlendNow || sinceLastPresent >= cadenceMs);
+            // Any present without a new game frame must run the GPU shader (redraw the latest
+            // output) so displayFps counts it; cached-frame skips previously wasted present cycles
+            // (light scenes: present 62.5 vs display 56.3 in DY4).
+            NDSRenderer.FrameRenderer.ForceRedrawPresent = inGameInterp && !hasNewGameFrame && sinceLastPresent >= cadenceMs;
+            bool needPresent = newFrameDue ||
                                _screenshotPending ||
                                NDSRenderer.FrameRenderer.DebugForceRender ||
+                               interpDue || staticDue ||
                                (uiActive ? sinceLastPresent >= 16 : sinceLastPresent >= 100);
             if (!needPresent)
             {
-                int waitMs = uiActive ? (int)Math.Clamp(16 - sinceLastPresent, 1, 16) : 16;
+                int waitMs = interpActive && !uiActive
+                    ? (int)Math.Clamp(interpIntervalMs - sinceLastPresent, 1.0, 8.0)
+                    : (uiActive ? (int)Math.Clamp(16.0 - sinceLastPresent, 1.0, 16.0) : 16);
                 _frameAvailable.WaitOne(waitMs);
                 continue;
             }
@@ -1242,8 +1792,13 @@ internal static unsafe class AndroidHost
             try
             {
                 _lastPresentedFrame = submittedNow;
-                lastIdlePresentMs = tickNow;
+                lastPresentTs = nowTs;
                 renderer.Present(_width, _height);
+                NDSRenderer.FrameRenderer.ForceRedrawPresent = false;
+                if (hasNewGameFrame)
+                {
+                    RecordFrameInterval(System.Diagnostics.Stopwatch.GetTimestamp(), ref _lastPresFrameTs, _presDtRing, ref _presDtCount, ref _presSpike22, ref _presSpike33, "pres");
+                }
 
                 if (_screenshotPending)
                 {
@@ -1251,7 +1806,7 @@ internal static unsafe class AndroidHost
                     SaveRendererScreenshot(renderer);
                 }
                 // Telemetry once per second (time based, not present based: a stalled loop must still report).
-                // gameFps = 模拟器逻辑帧率；displayFps = GPU 实际新帧渲染率；presentFps = swapchain 提交率。
+                // gameFps = 妯℃嫙鍣ㄩ€昏緫甯х巼锛沝isplayFps = GPU 实际新帧渲染率；presentFps = swapchain 鎻愪氦鐜囥€?
                 ++_presentCount;
                 long now = System.Environment.TickCount64;
                 if (_lastPerfMs != 0 && now - _lastPerfMs >= 1000)
@@ -1261,6 +1816,7 @@ internal static unsafe class AndroidHost
                     double dt = (now - _lastPerfMs) / 1000.0;
                     double gameFps = (submits - _lastPerfSubmits) / dt;
                     double presentFps = (presents - _lastPerfPresents) / dt;
+                    recentGameFps = gameFps;
                     double frameMs = gameFps > 0.01 ? 1000.0 / gameFps : 0.0;
                     (double submitMs, double intervalMs, long measured) = TakeSubmitTiming();
                     double bgCopyMs = TakeBgCopyTiming();
@@ -1296,14 +1852,20 @@ internal static unsafe class AndroidHost
                     double arm9HaltPerFrame = arm9HaltRaw / perFrameDivisor;
                     double arm7HaltPerFrame = arm7HaltRaw / perFrameDivisor;
                     (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) = (now, submits, presents);
-                    // 对齐 AGENTS.md §4 口径：叠加层 FPS 取 min(VBlank FPS, GPU Present FPS)，避免 SkipUnchangedFrame 导致显示虚低。
+                    // 对齐 AGENTS.md 搂4 口径：叠加层 FPS 鍙?min(VBlank FPS, GPU Present FPS)，避免?SkipUnchangedFrame 导致显示虚低。?
                     _lastFps = (float)(_gameStarted
                         ? Math.Min(gameFps, presentFps)
                         : presentFps);
                     AndroidLog.Info($"perf: gameFps={gameFps:F1} displayFps={displayFps:F1} presentFps={presentFps:F1} frameMs={frameMs:F1} " +
                                     $"gpuWaitMs={NDSRenderer.FrameRenderer.LastWaitGpuMs:F1} " +
-                    $"presentCallMs={NDSRenderer.FrameRenderer.LastPresentCallMs:F1} " +
+                                    $"presentCallMs={NDSRenderer.FrameRenderer.LastPresentCallMs:F1} " +
                                     $"presentMs={NDSRenderer.FrameRenderer.LastPresentMs:F1} " +
+                                    $"presParts(acq={NDSRenderer.FrameRenderer.LastTryAcquireMs:F1},prep={NDSRenderer.FrameRenderer.LastPrepareMs:F1},up={NDSRenderer.FrameRenderer.LastUploadMs:F1},rsh={NDSRenderer.FrameRenderer.LastShaderMs:F1},rf={NDSRenderer.FrameRenderer.LastRenderFrameMs:F1}) " +
+                                    $"rfWait={NDSRenderer.FrameRenderer.LastRenderWaitFenceMs:F1} upParts(lock={NDSRenderer.FrameRenderer.LastUploadLockMs:F1},c1={NDSRenderer.FrameRenderer.LastUploadCopy1Ms:F1},c2={NDSRenderer.FrameRenderer.LastUploadCopy2Ms:F1},crc={NDSRenderer.FrameRenderer.LastUploadCrcMs:F1},cmd={NDSRenderer.FrameRenderer.LastUploadCmdMs:F1},kb={NDSRenderer.FrameRenderer.LastUploadBytes / 1024}) " +
+                                    $"gx(mix={NDSRenderer.FrameRenderer.GxDebugLastBlended},poly={NDSRenderer.FrameRenderer.GxDebugLastPolygonCount},ent={NDSRenderer.FrameRenderer.GxDebugLastEntryCount},a={NDSRenderer.FrameRenderer.GxDebugLastAlpha:F2},build={NDSRenderer.FrameRenderer.GxDebugLastBuildMs:F1},replay={NDSRenderer.FrameRenderer.GxDebugLastReplayMs:F1},write={NDSRenderer.FrameRenderer.GxDebugLastWriteMs:F1}) " +
+                                    $"dbg(interp={NDSRenderer.FrameRenderer.DbgInterp},early={renderer.DbgEarlyReused},tryup={NDSRenderer.FrameRenderer.DbgTryUpload},gxup={NDSRenderer.FrameRenderer.DbgGxUploadedPath},wok={NDSRenderer.FrameRenderer.DbgWriteOk},wend={NDSRenderer.FrameRenderer.DbgWriteEnd},wcap={NDSRenderer.FrameRenderer.DbgWriteCap},ran={renderer.DbgLastRanShader},skip={NDSRenderer.FrameRenderer.DbgSkipEverything},mb={NDSRenderer.FrameRenderer.DbgMainBlend},mgb={NDSRenderer.FrameRenderer.DbgMarginBlend},rm={NDSRenderer.FrameRenderer.DbgRealMain},rmg={NDSRenderer.FrameRenderer.DbgRealMargin}) " +
+                                    $"gxstate({renderer.DescribeGxState()}) " +
+                                    $"{NDSRenderer.FrameRenderer.GxPerfReport()} " +
                                     $"sortMs={NDSRenderer.FrameRenderer.SubmitSortTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} polys={NDSRenderer.FrameRenderer.SubmitPolygons} " +
                                     $"st1={NDSRenderer.FrameRenderer.SubmitLinesTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
                                     $"st2={NDSRenderer.FrameRenderer.SubmitObjectLinesTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} " +
@@ -1327,6 +1889,60 @@ internal static unsafe class AndroidHost
                         AndroidLog.Info($"handoff-causes: {handoffReport}");
                     }
                     AndroidLog.Info($"hot-pc: {LibRecomp.HotPc.TakeReport()}");
+                    long swapNow = NTRModern.GeometryDebug.SwapCount;
+                    double swapFps = (swapNow - _lastSwapCount) / dt;
+                    _lastSwapCount = swapNow;
+                    int gc0 = GC.CollectionCount(0);
+                    int gc1 = GC.CollectionCount(1);
+                    int gc2 = GC.CollectionCount(2);
+                    int dGc0 = gc0 - _lastGc0;
+                    int dGc1 = gc1 - _lastGc1;
+                    int dGc2 = gc2 - _lastGc2;
+                    (_lastGc0, _lastGc1, _lastGc2) = (gc0, gc1, gc2);
+                    renderer.TakeHw3DDiagStats(
+                        out long atlasResets, out long atlasMisses,
+                        out long yNegVerts, out long yOverVerts, out long wNonPosVerts,
+                        out int mainPolys, out int marginPolys, out int winPasses);
+                    string gDt = SummarizeDtRing(_gameDtRing, ref _gameDtCount, ref _gameSpike22, ref _gameSpike33);
+                    string pDt = SummarizeDtRing(_presDtRing, ref _presDtCount, ref _presSpike22, ref _presSpike33);
+                    int c2dDrop = Interlocked.Exchange(ref _cpu2dDropped, 0);
+                    int c2dWait = Interlocked.Exchange(ref _cpu2dSlotWaits, 0);
+                    int heldMask = Interlocked.Exchange(ref _heldButtonsMask, 0);
+                    var kinds = NTRModern.CpuScanline.LastKinds;
+                    var disp = NTRModern.CpuScanline.LastDispControl;
+                    long audUr = 0, audDr = 0;
+                    int audBuf = 0;
+                    _audio?.TakeStats(out audUr, out audDr, out audBuf);
+                    long c2dCopyTicks = Interlocked.Exchange(ref _c2dCopyTicks, 0);
+                    int c2dCopyN = Interlocked.Exchange(ref _c2dCopyCount, 0);
+                    long c2dWaitTicks = Interlocked.Exchange(ref _c2dWaitTicks, 0);
+                    int c2dWaitN = Interlocked.Exchange(ref _c2dWaitCount, 0);
+                    int c2dSkips = Interlocked.Exchange(ref _presentC2dSkips, 0);
+                    double c2dCopyAvgMs = c2dCopyN > 0
+                        ? c2dCopyTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / c2dCopyN
+                        : 0.0;
+                    double c2dWaitAvgMs = c2dWaitN > 0
+                        ? c2dWaitTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / c2dWaitN
+                        : 0.0;
+                    AndroidLog.Telemetry(
+                        $"flight: gameFps={gameFps:F1} swapFps={swapFps:F1} dispFps={displayFps:F1} presFps={presentFps:F1} " +
+                        $"pacerWaitMs={NTRModern.GeometryDebug.LastPacerWaitMs:F1} gDt={gDt} pDt={pDt} " +
+                        $"arm9Ms={arm9ExecMs:F1} arm7Ms={arm7ExecMs:F1} evMs={simEventsNetMs:F1} swMs={simSwitchMs:F1} " +
+                        $"subMs={submitMs:F1} stL={NDSRenderer.FrameRenderer.SubmitLockWaitTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} presMs={NDSRenderer.FrameRenderer.LastPresentMs:F1} " +
+                        $"a9Sync={arm9SyncsPerFrame:F0} a9Cyc={arm9CyclesPerFrame:F0} a9Halt={arm9HaltPerFrame:F0} a9Cpu={NTRModern.SystemClock.LastArm9Cpu} " +
+                        $"cpu2d={_cpu2dLastAvgMs:F2}ms({_cpu2dLastSecFrames}f,drop={c2dDrop},wait={c2dWait}) " +
+                        $"aud(ur={audUr},dr={audDr},buf={audBuf}) " +
+                        $"c2dpipe(copyMs={c2dCopyAvgMs:F2},copyN={c2dCopyN},waitMs={c2dWaitAvgMs:F2},waitN={c2dWaitN},skips={c2dSkips}) {AndroidAdpf.Stats()} " +
+                        $"polys={mainPolys}+{marginPolys}(wp={winPasses}) lay={NDSRenderer.FrameRenderer.SubmitLayoutsCount} cp={NDSRenderer.FrameRenderer.SubmitCopiesBytes / 1024}KB " +
+                        $"hw3dDiag(rst={atlasResets},miss={atlasMisses},yNeg={yNegVerts},yOver={yOverVerts},wBad={wNonPosVerts}) " +
+                        $"bg(dA=0x{disp[0]:X2},dB=0x{disp[1]:X2},kA={kinds[0]}{kinds[1]}{kinds[2]}{kinds[3]},kB={kinds[4]}{kinds[5]}{kinds[6]}{kinds[7]}) " +
+                        $"gc={dGc0}/{dGc1}/{dGc2} mem={GC.GetTotalMemory(false) / (1024 * 1024)}MB rss={ReadRssMb()}MB " +
+                        $"in=0x{heldMask:X4} {ReadCpuFreqs(now)}",
+                        flush: true);
+                    if ((++_memDiagTick % 15) == 0)
+                    {
+                        AndroidLog.Telemetry($"mem-diag: {FormatProcMemoryDiag()}", flush: true);
+                    }
                 }
                 else if (_lastPerfMs == 0)
                 {
@@ -1360,6 +1976,10 @@ internal static unsafe class AndroidHost
         // Visibility of the on-screen pad is owned by MainActivity's UI-thread poller (a View must not be touched
         // from this thread, and it also has to hide while the RmlUi UI is open).
         Keypad.Pressed = buttons;
+        if (buttons != 0)
+        {
+            Interlocked.Or(ref _heldButtonsMask, (int)buttons);
+        }
     }
 
     private static void OnSamplesReady(ReadOnlySpan<short> samples, int sampleRate)
@@ -1432,7 +2052,7 @@ internal static unsafe class AndroidHost
                 int rightTx = WrapMod(firstTile + 32 + c, wTiles);
                 var leftSpan = margins.Supply(0, bg, -c);
                 var rightSpan = margins.Supply(0, bg, 32 + c);
-                for (int r = 0; r < 24 && r < leftSpan.Length; r++)
+                for (int r = 0; r < leftSpan.Length; r++)
                 {
                     int ty = ((vofs >> 3) + r) % hTiles;
                     leftSpan[r] = NTRModern.ARM9.Memory.Read16(mapBaseAddr + TileOffset(leftTx, ty));
@@ -1460,7 +2080,7 @@ internal static unsafe class AndroidHost
         Program.IsInBattleNow,
         Settings.BattleHudSplit);
 
-    /// <summary>Touch on the game surface: map to an NDS stylus position (plan §8.4).</summary>
+    /// <summary>Touch on the game surface: map to an NDS stylus position (plan 搂8.4).</summary>
     /// <summary>
     /// Touch on the game surface. The RmlUi layer gets first refusal (so menus, sliders and scrolling work with a
     /// finger); whatever it does not consume becomes NDS stylus input on the bottom screen.
@@ -1501,7 +2121,7 @@ internal static unsafe class AndroidHost
         }
     }
 
-    /// <summary>诊断:读回着色器记录的"BG 快速路径 vs 原路径"不一致样本（`--ez bgdump true`）。</summary>
+    /// <summary>诊断:璇诲洖鐫€鑹插櫒璁板綍鐨?BG 蹇€熻矾寰?vs 原路径差异?涓嶄竴鑷存牱鏈紙`--ez bgdump true`锛夈€?/summary>
     public static void DumpBgDiag()
     {
         var renderer = _renderer;
@@ -1525,11 +2145,11 @@ internal static unsafe class AndroidHost
         AndroidLog.Info(text.ToString());
     }
 
-    /// <summary>清空诊断记录。</summary>
+    /// <summary>清空诊断记录。?/summary>
     public static void ClearBgDiag() => _renderer?.ClearDiag();
     /// <summary>
-    /// 诊断:把已发布的 BG 平面与逐像素精确版逐点对比（纯 CPU 自比对）。
-    /// `am broadcast -a io.github.mm3recomp.diag --ez cpudump true` 触发。
+    /// 诊断:把已发布的?BG 骞抽潰涓庨€愬儚绱犵簿纭増閫愮偣瀵规瘮锛堢函 CPU 鑷瘮瀵癸級銆?
+    /// `am broadcast -a io.github.mm3recomp.diag --ez cpudump true` 触发。?
     /// </summary>
     public static void DumpBgPlaneComparison()
     {
@@ -1616,7 +2236,7 @@ internal static unsafe class AndroidHost
     /// Diagnostics: start/stop a cross-platform wireless session. `host` listens, `guest` dials.
     /// Example: `--ez wanhost true --ei wanport 7777 --es wanroom ABC123`.
     /// </summary>
-    /// <summary>把文本放进系统剪贴板（房号一键复制）。</summary>
+    /// <summary>鎶婃枃鏈斁杩涚郴缁熷壀璐存澘锛堟埧鍙蜂竴閿鍒讹級銆?/summary>
     public static bool CopyToClipboard(string text)
     {
         try
@@ -1638,7 +2258,7 @@ internal static unsafe class AndroidHost
         }
     }
 
-    /// <summary>读系统剪贴板（供将来"从剪贴板加入"使用）。</summary>
+    /// <summary>读系统剪贴板（供将来"从剪贴板加入"浣跨敤锛夈€?/summary>
     public static string ReadClipboard()
     {
         try
@@ -1683,7 +2303,7 @@ internal static unsafe class AndroidHost
         AndroidLog.Info($"wan: start host={isHost} addr={hostAddress}:{port} room={roomCode} ok={ok} err={error}");
     }
 
-    /// <summary>把本机存档发给对端（共享存档）。对端只会落盘成新文件，不会覆盖自己的存档。</summary>
+    /// <summary>鎶婃湰鏈哄瓨妗ｅ彂缁欏绔紙鍏变韩瀛樻。锛夈€傚绔彧浼氳惤鐩樻垚鏂版枃浠讹紝涓嶄細瑕嗙洊鑷繁鐨勫瓨妗ｃ€?/summary>
     public static (bool Ok, string Message) SendSaveToPeer()
     {
         try
@@ -1691,13 +2311,13 @@ internal static unsafe class AndroidHost
             string save = Path.Combine(AndroidPaths.SavesDir, "mm3.sav");
             if (!File.Exists(save))
             {
-                return (false, "本机还没有存档文件");
+                return (false, "还没有收到过存档");
             }
 
             byte[] data = File.ReadAllBytes(save);
             bool ok = NTRModern.Wireless.WirelessSession.SendFile(data);
             AndroidLog.Info($"wan: send save bytes={data.Length} ok={ok}");
-            return (ok, ok ? $"已发送存档（{data.Length} 字节）" : "未连接，无法发送");
+            return (ok, ok ? $"sent save bytes={data.Length}" : "send save failed");
         }
         catch (Exception e)
         {
@@ -1707,7 +2327,7 @@ internal static unsafe class AndroidHost
     }
 
     /// <summary>
-    /// 把收到的存档导入为当前存档。导入前先把现有存档备份成 .bak，任何一步失败都保持原位。
+    /// 鎶婃敹鍒扮殑瀛樻。瀵煎叆涓哄綋鍓嶅瓨妗ｃ€傚鍏ュ墠鍏堟妸鐜版湁瀛樻。澶囦唤鎴?.bak，任何一步失败都保持原位。?
     /// </summary>
     public static (bool Ok, string Message) ImportReceivedSave()
     {
@@ -1730,7 +2350,7 @@ internal static unsafe class AndroidHost
             File.Copy(newest, save, overwrite: true);
             long size = new FileInfo(save).Length;
             AndroidLog.Info($"wan: imported received save {Path.GetFileName(newest)} -> mm3.sav ({size} bytes)");
-            return (true, $"已导入 {Path.GetFileName(newest)}（{size} 字节），重启游戏生效；原存档已备份为 .bak");
+            return (true, $"imported {Path.GetFileName(newest)} ({size} bytes) as .bak");
         }
         catch (Exception e)
         {
@@ -1738,7 +2358,7 @@ internal static unsafe class AndroidHost
             return (false, "导入失败");
         }
     }
-    /// <summary>收到对端存档:落盘为带时间戳的新文件，绝不覆盖本机存档。</summary>
+    /// <summary>鏀跺埌瀵圭瀛樻。:钀界洏涓哄甫鏃堕棿鎴崇殑鏂版枃浠讹紝缁濅笉瑕嗙洊鏈満瀛樻。銆?/summary>
     private static void OnPeerFileReceived(byte[] data)
     {
         try
@@ -1759,7 +2379,7 @@ internal static unsafe class AndroidHost
     {
         bool ok = NTRModern.Wireless.WirelessSession.SendChat(text);
         AndroidLog.Info($"wan: chat send ok={ok} text={text}");
-        return (ok, ok ? "已发送" : "未连接，无法发送");
+        return (ok, ok ? "chat sent" : "chat failed");
     }
     private static bool s_fifoTapRecording;
 
@@ -1828,7 +2448,7 @@ internal static unsafe class AndroidHost
         string input = (code ?? "").Trim();
         if (input.Length == 0)
         {
-            // 面板的"从剪贴板加入"在安卓上没有原生剪贴板桥，会传空串进来——这里直接读系统剪贴板。
+            // 面板的?从剪贴板加入"鍦ㄥ畨鍗撲笂娌℃湁鍘熺敓鍓创鏉挎ˉ锛屼細浼犵┖涓茶繘鏉モ€斺€旇繖閲岀洿鎺ヨ绯荤粺鍓创鏉裤€?
             input = ReadClipboard().Trim();
             AndroidLog.Info($"wan: join with empty code, clipboard=[{input}]");
         }
@@ -1864,7 +2484,7 @@ internal static unsafe class AndroidHost
         AndroidLog.Info($"wan: joining address={connectTo}:{port} room='{room}' " +
                         $"({(looksLikeAddress ? "explicit address" : "LAN discovery")})");
         return (true, looksLikeAddress
-            ? $"正在连接 {connectTo}:{port}…"
+            ? $"正在连接 {connectTo}:{port}鈥?"
             : $"正在加入 {room}（同一局域网）…");
     }
 

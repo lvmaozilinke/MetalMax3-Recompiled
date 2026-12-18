@@ -23,14 +23,18 @@ internal sealed class AndroidAudioOut : IDisposable
     private readonly object _gate = new();
     private readonly Thread? _pump;
     private readonly ManualResetEventSlim _stop = new(false);
+    private readonly AutoResetEvent _dataReady = new(false);
 
     private int _head;
     private int _tail;
     private int _count;
     private volatile bool _disposed;
     private volatile bool _running;
+    private volatile bool _primed;
     private volatile int _volume = 100;   // 0..100
     private volatile bool _muted;
+    private int _lastTrackUnderruns;
+    private long _dropCount;
 
     /// <summary>Host-side volume, applied when samples enter the ring buffer (same model as the desktop host).</summary>
     public void SetVolume(int volume, bool muted)
@@ -88,6 +92,7 @@ internal sealed class AndroidAudioOut : IDisposable
         {
             if (_count > HighWaterSamples)
             {
+                System.Threading.Interlocked.Increment(ref _dropCount);
                 return; // device is behind: drop this chunk rather than grow latency
             }
 
@@ -117,6 +122,8 @@ internal sealed class AndroidAudioOut : IDisposable
                 }
             }
         }
+
+        _dataReady.Set();
     }
 
     public void Pause()
@@ -124,6 +131,7 @@ internal sealed class AndroidAudioOut : IDisposable
         if (_track is null) return;
         AndroidLog.Info("audio: pause (background)");
         _running = false;
+        _primed = false;
         try { _track.Pause(); } catch (Java.Lang.IllegalStateException) { }
     }
 
@@ -141,9 +149,42 @@ internal sealed class AndroidAudioOut : IDisposable
 
     private void Pump()
     {
+        try
+        {
+            // AndroidHost.SetNativeThreadName 为 private（本任务不允许修改 AndroidHost.cs），通过反射调用。
+            typeof(AndroidHost).GetMethod("SetNativeThreadName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
+                ?.Invoke(null, new object[] { "mm3-audio" });
+        }
+        catch
+        {
+        }
+
         var chunk = new short[1024];
         while (!_stop.IsSet && !_disposed)
         {
+            if (!_primed)
+            {
+                if (!_running)
+                {
+                    _stop.Wait(15);
+                    continue;
+                }
+
+                int buffered;
+                lock (_gate)
+                {
+                    buffered = _count;
+                }
+
+                if (buffered < 2048)
+                {
+                    _dataReady.WaitOne(15);
+                    continue;
+                }
+
+                _primed = true;
+            }
+
             int take;
             lock (_gate)
             {
@@ -158,7 +199,7 @@ internal sealed class AndroidAudioOut : IDisposable
 
             if (take == 0)
             {
-                Thread.Sleep(3);
+                _dataReady.WaitOne(20);
                 continue;
             }
 
@@ -174,16 +215,39 @@ internal sealed class AndroidAudioOut : IDisposable
         }
     }
 
+    /// <summary>R8 audio diagnostics: reset and return per-interval underrun/drop counts + buffered samples.</summary>
+    public void TakeStats(out long underruns, out long drops, out int bufferedSamples)
+    {
+        if (_track is not null && OperatingSystem.IsAndroidVersionAtLeast(24))
+        {
+            int cur = _track.UnderrunCount;
+            underruns = Math.Max(0, cur - _lastTrackUnderruns);
+            _lastTrackUnderruns = cur;
+        }
+        else
+        {
+            underruns = 0;
+        }
+
+        drops = System.Threading.Interlocked.Exchange(ref _dropCount, 0);
+        lock (_gate)
+        {
+            bufferedSamples = _count;
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         _stop.Set();
+        _dataReady.Set();
         _pump?.Join(250);
         try { _track?.Stop(); } catch (Java.Lang.IllegalStateException) { }
         _track?.Release();
         _track?.Dispose();
         _stop.Dispose();
+        _dataReady.Dispose();
 
         lock (_gate)
         {

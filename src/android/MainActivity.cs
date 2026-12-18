@@ -34,16 +34,49 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private VirtualPadView? _pad;
     private TextView? _status;
     private LinearLayout? _bar;
-    private System.Threading.Timer? _overlayPoller;
+    private System.Threading.Thread? _overlayPollThread;
+    private volatile bool _overlayPollStop;
     private bool _overlaysHidden;
     private DiagReceiver? _diagReceiver;
     private LinearLayout? _startOverlay;
     private FrameLayout? _progress;
     private TextView? _progressText;
+    private static int s_firstChanceLogCount;
+    private static int s_firstOomStackCount;
+
+    private static void OnFirstChanceException(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e)
+    {
+        try
+        {
+            int n = System.Threading.Interlocked.Increment(ref s_firstChanceLogCount);
+            if (n <= 300)
+            {
+                var ex = e.Exception;
+                AndroidLog.Warn($"FIRSTCHANCE#{n}: {ex.GetType().FullName} hr=0x{ex.HResult:X8} msg={ex.Message}");
+                if (ex is System.OutOfMemoryException && System.Threading.Interlocked.Increment(ref s_firstOomStackCount) <= 3)
+                {
+                    try
+                    {
+                        string stack = ex.StackTrace ?? string.Empty;
+                        if (stack.Length > 2500) stack = stack[..2500];
+                        AndroidLog.Warn($"FIRSTCHANCE_OOM_STACK: {stack.Replace('\r', ' ').Replace('\n', '|')}");
+                    }
+                    catch (Exception stackEx)
+                    {
+                        AndroidLog.Warn($"FIRSTCHANCE_OOM_STACK_FAIL: {stackEx.GetType().Name}");
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+    }
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
+        System.AppDomain.CurrentDomain.FirstChanceException += OnFirstChanceException;
         Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
         ApplyDebugExtras(Intent);
         RegisterDiagReceiver();
@@ -125,9 +158,40 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     /// </summary>
     private void StartOverlayPolling()
     {
-        _overlayPoller = new System.Threading.Timer(_ =>
+        // Dedicated thread instead of System.Threading.Timer: Timer callbacks run on the .NET
+        // ThreadPool, and IsUiOpen() can block on the native RmlUi mutex while the presenter is
+        // drawing. That made the ThreadPool inject workers during startup, where a Thread.Start
+        // OOM from CreateWorkerThread is unhandled and aborts the process. This loop also drives
+        // the delayed DVFS boost start, so no Task.Delay/ContinueWith (ThreadPool) is needed.
+        _overlayPollStop = false;
+        _overlayPollThread = new System.Threading.Thread(() =>
         {
+            try { System.Threading.Thread.Sleep(400); } catch { }
+            while (!_overlayPollStop)
+            {
+                try
+                {
+                    PollOverlayOnce();
+                    AndroidHost.PollDelayedBoost();
+                }
+                catch
+                {
+                    // Keep polling even if one UI query fails transiently.
+                }
+                try { System.Threading.Thread.Sleep(250); } catch { }
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "mm3-overlay-poller",
+        };
+        _overlayPollThread.Start();
+    }
+
+    private void PollOverlayOnce()
+    {
             bool uiOpen = AndroidUi.IsUiOpen;
+            if (uiOpen) NTRModern.SystemClock.PrewarmHostThreads();
             bool hidePad = uiOpen || AndroidGamepad.LastInputWasPhysical || _pad?.Anchor == PadAnchor.Hidden;
             if (uiOpen != _overlaysHidden)
             {
@@ -179,8 +243,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                         _progressText.Text = AndroidHost.StartupStatusText;
                     }
                 }
-            });
-        }, null, 400, 250);
+        });
     }
 
     /// <summary>
@@ -610,8 +673,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
     protected override void OnDestroy()
     {
-        _overlayPoller?.Dispose();
-        _overlayPoller = null;
+        _overlayPollStop = true;
+        var pollThread = _overlayPollThread;
+        _overlayPollThread = null;
+        if (pollThread is not null && pollThread.IsAlive)
+        {
+            try { pollThread.Join(500); } catch { }
+        }
         if (_diagReceiver is not null)
         {
             try { UnregisterReceiver(_diagReceiver); } catch { /* already gone */ }
@@ -692,6 +760,40 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidLog.Info($"diag: 3D render scale -> {scale3d}x");
             }
 
+            // `--ez fps120 false`: toggle experimental 120Hz/GX interpolation at runtime for A/B.
+            if (intent?.HasExtra("fps120") == true)
+            {
+                bool fps120 = intent.GetBooleanExtra("fps120", false);
+                AndroidHost.Settings.Fps120Experimental = fps120;
+                AndroidHost.SaveAndApplySettings();
+                AndroidLog.Info($"diag: fps120 -> {fps120}");
+            }
+
+            // `--es perf start|stop|toggle`: F9 性能录制器（桌面 Program.cs 的 F9 等价入口）。
+            string? perfAction = intent?.GetStringExtra("perf");
+            if (!string.IsNullOrEmpty(perfAction))
+            {
+                switch (perfAction.ToLowerInvariant())
+                {
+                    case "start":
+                        AndroidHost.StartPerfRecording();
+                        break;
+                    case "stop":
+                        AndroidHost.StopPerfRecording();
+                        break;
+                    case "toggle":
+                        MetalMax3.PerfRecorder.Toggle();
+                        break;
+                }
+                AndroidLog.Info($"diag: perf -> {perfAction}");
+            }
+
+            if (intent?.GetBooleanExtra("quit", false) == true)
+            {
+                AndroidLog.Info("diag: quit requested");
+                AndroidHost.RequestQuit();
+            }
+
             // `--ei cpubench 20`: time the CPU scanline 2D compositor on the latest frame (architecture probe).
             // `--ei debugflags N`: runtime render diagnostics (bit0 = disable VRAM reads) for frozen-scene A/B.
             int debugFlags = intent?.GetIntExtra("debugflags", -1) ?? -1;
@@ -742,6 +844,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             {
                 NDSRenderer.FrameRenderer.Hw3DDebugMode = intent.GetIntExtra("hw3dmode", 0);
                 AndroidLog.Info($"diag: hw3dmode -> {NDSRenderer.FrameRenderer.Hw3DDebugMode}");
+            }
+
+            if (intent?.GetBooleanExtra("startgame", false) == true && !AndroidHost.IsGameStarted && AndroidHost.HasStoredRom)
+            {
+                AndroidHost.EnsureAudio();
+                AndroidHost.StartGame(msg => AndroidLog.Error("GAME ERROR (diag startgame): " + msg));
+                AndroidLog.Info("diag: startgame triggered");
             }
 
             if (intent?.HasExtra("hw3dcheck") == true)

@@ -306,6 +306,15 @@ internal static partial class GeometryEngine
         }
     }
 
+    public static uint WriteGXFIFOFromMainMemory(uint src, int wordCount)
+    {
+        int offset = (int)(src & MainMemory.Mask);
+        var words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(
+            MainMemory.Data.AsSpan(offset, wordCount * 4));
+        WriteGXFIFOBatch(words);
+        return words[wordCount - 1];
+    }
+
     private static void DecodePacked()
     {
         while (_packedLeft > 0)

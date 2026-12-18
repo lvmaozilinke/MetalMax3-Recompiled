@@ -8,6 +8,7 @@
 #include <SDL3/SDL_gamepad.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <format>
@@ -186,12 +187,32 @@ void Overlay::update() {
 void Overlay::update_perf_hud() {
     if (!mPerfHudElement) return;
 
+    static std::chrono::steady_clock::time_point s_lastHudUpdate{};
+    static bool s_hudWasShown = false;
     const int32_t flags = app().settings.overlay_flags & 0x0F;
     // 叠加层总开关关掉、游戏没在跑、或 4 个显示项全部取消勾选时,连空框都不留。
     const bool show =
         app().settings.show_perf_overlay && app().telemetry.game_running && flags != 0;
     mPerfHudElement->SetClass("visible", show);
-    if (!show) return;
+    if (!show)
+    {
+        s_hudWasShown = false;
+        s_lastHudUpdate = {};
+        return;
+    }
+
+    // Android: rebuild the HUD text at ~5 Hz instead of every present. The HUD element stays
+    // visible every frame; only the numeric readout lags by <=200 ms. Calling SetInnerRML every
+    // frame forced RmlUi to re-layout and re-rasterize the text on every present (the UI draw was
+    // measured at ~7 ms/present; skipping it entirely would hide the HUD, this keeps the HUD).
+    const auto now = std::chrono::steady_clock::now();
+    if (s_hudWasShown && s_lastHudUpdate.time_since_epoch().count() != 0 &&
+        now - s_lastHudUpdate < std::chrono::milliseconds(200))
+    {
+        return;
+    }
+    s_hudWasShown = true;
+    s_lastHudUpdate = now;
 
     const auto& t = app().telemetry;
     std::string hud;

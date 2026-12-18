@@ -62,6 +62,7 @@
 | --- | --- |
 | [`ANDROID_PORT_PLAN.md`](ANDROID_PORT_PLAN.md) | ★ **方案书**：仓库审计、.NET for Android 评估、BYOR 形态、依赖交叉编译清单、桌面专属 API 清单、渲染器移动端适配、**实施状态与未验证项** |
 | [`BUILDING_ANDROID.md`](BUILDING_ANDROID.md) | **构建与部署**：环境要求、一键构建、手动分步、真机部署、`adb logcat` 排错 |
+| [`ANDROID_PERF_STATUS_20261218.md`](ANDROID_PERF_STATUS_20261218.md) | ★ **当前 Android 性能现状与优化记录（2026-12-18，最新）**：当前配置/实测、历史优化与失败尝试、F9 PerfRecorder 用法、卡点与下一步 |
 
 ---
 

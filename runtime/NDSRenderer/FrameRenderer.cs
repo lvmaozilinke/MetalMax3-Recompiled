@@ -65,6 +65,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private const uint ScreenWindow = 0;
     private const uint LeftWindow = 1;
     private const uint RightWindow = 2;
+    private static readonly uint[] WindowsSingle = [ScreenWindow];
+    private static readonly uint[] WindowsAll = [ScreenWindow, LeftWindow, RightWindow];
     private const int RenderingWindows = 3;
     private static int RenderingSize(int scale3D) => RenderingWindows * RenderingLayers * (Width * scale3D) * (Video.VisibleLines * scale3D) * sizeof(uint);
 
@@ -117,6 +119,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     /// <summary>Diagnostics: the offscreen composite size the last frame rendered into, and the scale it used.</summary>
     public static string LastRenderTarget = "(none)";
+    private uint _lastRenderTargetW;
+    private uint _lastRenderTargetH;
+    private uint _lastRenderTargetScale;
+    private uint _lastRenderTargetScale3D;
+    private uint _lastRenderTargetMaxScale;
 
     /// <summary>
     /// Upper bound for the internal supersampling scale. The renderer rasterizes into an offscreen image at
@@ -205,6 +212,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     // 复用多边形排序结果（零每帧分配）：Submit(模拟线程)与 GX 插值(present 线程)各用一套。
     private readonly List<SortedPolygon> _submitPolygons = new();
     private readonly List<SortedPolygon> _submitMarginPolygons = new();
+    private readonly object _submitGate = new();
+    private int _submitActiveThread;
+    private int _submitDiagCount;
+    private long _submitRevision;
     private readonly List<SortedPolygon> _gxPolygons = new();
     private readonly List<SortedPolygon> _gxMarginPolygons = new();
 
@@ -243,7 +254,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private Buffer _bgPlaneBuffer;
     private DeviceMemory _bgPlaneBufferMemory;
-    private const int BgPlaneStagingCount = 2;
+    // 4 个 staging 槽位 = 2 个 GPU in-flight + 1 个最新已发布 + 1 个永远可写，消除 cpu2d 睡等槽位与丢帧。
+    private const int BgPlaneStagingCount = 4;
     private Buffer[] _bgPlaneStagingBuffers = new Buffer[BgPlaneStagingCount];
     private DeviceMemory[] _bgPlaneStagingMemories = new DeviceMemory[BgPlaneStagingCount];
     private nint[] _bgPlaneStagingPtrs = new nint[BgPlaneStagingCount];
@@ -294,6 +306,15 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private int _polygonsOffset;
     /// <summary>3D 多边形区(主 + 边距,连续)的字节长度。</summary>
     private int _polygonBytes;
+    /// <summary>TryUpload 在锁内拍下的冻结帧快照（供 Hw3D 与 staging 上传无竞争读取，避免与 Submit 写 _frame 并发撕裂）。</summary>
+    private byte[] _renderFrame = [];
+    private int _uploadedMainPolygonCount;
+    private int _uploadedPolygonsOffset;
+    private uint _uploadedInsets;
+    private int _uploadedMarginPolygonCount;
+    private uint _uploadedMarginPolygonCrc;
+    private int _uploadDiagnosticSerial;
+    private int _uploadedMarginDiagSerial;
     private ScreenSizing _submittedSizing;
     private ViewMargins _submittedMargins;
     private float _submittedScroll;
@@ -471,6 +492,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
         BindStorageBuffer(2, _renderingBuffer);
         RecreateHw3DTargets(scale);
+        _outputValid = false;
+        _frameUnchanged = false;
         Log($"3D render scale -> {scale}x ({RenderingSizeBytes / (1024 * 1024)} MB)");
     }
 
@@ -508,7 +531,24 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// </summary>
     public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null)
     {
+        // ARM9/ARM7 的共享 VBlank 事件可能竞争；即使事件层已原子认领，这里再串行化整个提交，
+        // 保护 _submitPolygons/_submitMarginPolygons/_frameBack，防止 header 与 size/counts 来自不同提交。
+        lock (_submitGate)
         {
+            SubmitCore(frame, sizing, margins, scroll, insets, options);
+        }
+    }
+
+    private void SubmitCore(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null)
+    {
+        {
+            int submitTid = Environment.CurrentManagedThreadId;
+            int activeBefore = Interlocked.Exchange(ref _submitActiveThread, submitTid);
+            if (activeBefore != 0)
+            {
+                Log($"diag: Submit concurrent/reentrant entry: thread={submitTid} activeThread={activeBefore}");
+            }
+
             long sortStart = Stopwatch.GetTimestamp();
             var rendering = frame.Rendering;
             LastFrameHasFarBackground = ContainsFarBackground(rendering.Polygons);
@@ -523,6 +563,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             {
                 marginPolygons = SortPolygons(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters, _submitMarginPolygons);
             }
+            int sortedMain = polygons.Count;
+            int sortedMargin = marginPolygons.Count;
             int copiesOffset = LayoutsOffset + (frame.LayoutCount * LayoutSize);
             SubmitSortTicks = Stopwatch.GetTimestamp() - sortStart;
             SubmitPolygons = polygons.Count;
@@ -533,7 +575,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             byte[] back = _frameBack;
             if (back.Length < size)
             {
-                back = new byte[size];
+                int newLen = Math.Max(size, Math.Max(_frame.Length, _frameBack.Length * 2));
+                back = new byte[newLen];
                 _frameBack = back;
             }
 
@@ -588,6 +631,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             header[3] = (uint)marginPolygons.Count;
             header[4] = (uint)(marginPolygonsOffset / sizeof(uint));
             rendering.ControlRegisters.CopyTo(block[ControlRegistersOffset..]);
+            int headerMainSeen = polygons.Count;
+            int headerMarginSeen = marginPolygons.Count;
 
             BinaryPrimitives.WriteUInt32LittleEndian(block[CopiesStartOffset..], (uint)(copiesOffset / sizeof(uint)));
             MemoryMarshal.AsBytes(frame.Layouts.AsSpan(0, frame.LayoutCount * VideoFrame.VideoMemoryKilobytes)).CopyTo(block[LayoutsOffset..]);
@@ -605,11 +650,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             lock (_submittedLock)
             {
                 SubmitLockWaitTicks = Stopwatch.GetTimestamp() - lockStart;
+                int commitMain = polygons.Count;
+                int commitMargin = marginPolygons.Count;
+                if (activeBefore != 0 || sortedMain != commitMain || sortedMargin != commitMargin ||
+                    sortedMain != headerMainSeen || sortedMargin != headerMarginSeen)
+                {
+                    Log($"diag: Submit-inconsistency serial={Interlocked.Increment(ref _submitDiagCount)} thread={submitTid} activeBefore={activeBefore} sorted={sortedMain}/{sortedMargin} header={headerMainSeen}/{headerMarginSeen} commit={commitMain}/{commitMargin} size={size} mainOff={polygonsOffset} marginOff={marginPolygonsOffset}");
+                }
                 _frameBack = _frame;
                 _frame = back;
                 _frameSize = size;
                 _hasSubmittedFrame = true;
                 _hasNewFrame = true;
+                _submitRevision++;
                 _submittedFastEligible = fastEligible;
                 // 路线 1 Phase 3:记下 3D 多边形区(主 + 边距,两者连续)的位置。
                 _polygonsOffset = polygonsOffset;
@@ -623,6 +676,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 // 方案 A:GX 命令流矩阵插值钩子(内部要求持有 _submittedLock)。
                 OnGxSubmit(rendering);
             }
+            Volatile.Write(ref _submitActiveThread, 0);
         }
     }
 
@@ -640,6 +694,20 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// 包含等待 GPU、采集交换链图像、录制命令、提交与呈现。
     /// </summary>
     public static float LastPresentMs;
+
+    // Per-present breakdown (diagnostics for interpolation/present pacing on Android).
+    public static float LastTryAcquireMs;
+    public static float LastRenderFrameMs;
+    public static float LastPrepareMs;
+    public static float LastUploadMs;
+    public static float LastShaderMs;
+    public static float LastUploadLockMs;
+    public static float LastUploadCopy1Ms;
+    public static float LastUploadCopy2Ms;
+    public static float LastUploadCrcMs;
+    public static float LastUploadCmdMs;
+    public static int LastUploadBytes;
+    public static float LastRenderWaitFenceMs;
 
     // ---- 每秒统计：只统计"上一次 Present 实际执行了 RunShader（没有整帧跳过）"的 GPU 等待 ----
     // gpuWaitMs 是单次瞬时值；这里按 present 线程本地采样，避免被大量 0.0ms（去重/未渲染 Present）掩盖。
@@ -739,10 +807,18 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         _lastPresentRanShader = false;
         _thisPresentRanShader = false;
+        LastTryAcquireMs = 0f;
+        LastRenderFrameMs = 0f;
+        LastPrepareMs = 0f;
+        LastUploadMs = 0f;
+        LastShaderMs = 0f;
+        long acquireStart = Stopwatch.GetTimestamp();
         if (!_swapchain.TryAcquire((uint)width, (uint)height, acquired, out uint index))
         {
+            LastTryAcquireMs = (float)((Stopwatch.GetTimestamp() - acquireStart) * 1000.0 / Stopwatch.Frequency);
             return;
         }
+        LastTryAcquireMs = (float)((Stopwatch.GetTimestamp() - acquireStart) * 1000.0 / Stopwatch.Frequency);
 
         var target = _swapchain.ImageAt(index);
         BeginRecording();
@@ -754,7 +830,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         Rect2D destination = default;
         if (_hasSubmittedFrame && (DebugSkipMask & 1) == 0)
         {
+            long renderStart = Stopwatch.GetTimestamp();
             destination = RenderFrame(_swapchain.Width, _swapchain.Height, otherFence);
+            LastRenderFrameMs = (float)((Stopwatch.GetTimestamp() - renderStart) * 1000.0 / Stopwatch.Frequency);
         }
 
         if (_hasSubmittedFrame && (DebugSkipMask & 2) == 0)
@@ -1292,13 +1370,32 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // 在拿 _submittedLock 之前先等待上一帧 Fence，避免持锁等 GPU 期间阻塞 ARM9 线程的 Submit（stL 抖动）。
         // 仅 present 线程会提交/重置 otherFence，因此在锁外等待完成后，整个 RenderFrame 期间 otherFence 均保持 signaled。
         bool waitedOtherFence;
+        double waitFenceMs = 0;
         lock (_submittedLock)
         {
             waitedOtherFence = _hasNewFrame || !_outputValid || _hasDisplayOverride || DebugForceRender || InterpolationEnabled;
         }
+
+        // Overlap CPU GX replay with the previous frame's GPU fence wait: prepare the blended
+        // frame first (under the submit lock, CPU-only), release the lock, then wait for
+        // otherFence. If no new Submit arrives during the wait, the prepared _frame can be
+        // uploaded directly below; if one does, we re-prepare on the new frame (original path).
+        bool earlyPrepared = false;
+        long earlyRevision = 0;
+        if (waitedOtherFence && InterpolationEnabled && !s_earlyPrepareDisabled
+            && (!s_earlyPrepareMovingOnly || WouldInterpolateNow()))
+        {
+            lock (_submittedLock)
+            {
+                earlyPrepared = PrepareInterpolatedFrame();
+                earlyRevision = _submitRevision;
+            }
+        }
         if (waitedOtherFence)
         {
+            long waitFenceStart = Stopwatch.GetTimestamp();
             WaitForFence(otherFence);
+            waitFenceMs += (Stopwatch.GetTimestamp() - waitFenceStart) * 1000.0 / Stopwatch.Frequency;
         }
 
         // 整个渲染线程的 _frame 读取/插值/Hw3D打包都在锁内，Submit 只在交换引用的一瞬间拿锁。
@@ -1307,16 +1404,35 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             if (!waitedOtherFence && (_hasNewFrame || !_outputValid || _hasDisplayOverride || DebugForceRender || InterpolationEnabled))
             {
+                long waitFenceStart = Stopwatch.GetTimestamp();
                 WaitForFence(otherFence);
+                waitFenceMs += (Stopwatch.GetTimestamp() - waitFenceStart) * 1000.0 / Stopwatch.Frequency;
                 waitedOtherFence = true;
             }
 
             // 方案 A:先按当前时刻的混合系数重放 GX 命令流并把结果写回 _frame,
             // 这样有新帧时 TryUpload 的整帧上传就已经包含混合结果;没有新帧时新路径已在 Prepare 里补传渲染头 + 多边形区。
-            bool interpolated = PrepareInterpolatedFrame();
+            LastPrepareMs = 0f;
+            LastUploadMs = 0f;
+            LastShaderMs = 0f;
+            long prepareStart = Stopwatch.GetTimestamp();
+            bool interpolated;
+            if (earlyPrepared && _submitRevision == earlyRevision)
+            {
+                // _frame already holds the blended frame prepared before the GPU fence wait.
+                interpolated = true;
+            }
+            else
+            {
+                interpolated = PrepareInterpolatedFrame();
+            }
+            LastPrepareMs = (float)((Stopwatch.GetTimestamp() - prepareStart) * 1000.0 / Stopwatch.Frequency);
             bool gxUploaded = _gxUploadedRegions;
             _gxUploadedRegions = false;
-            bool uploaded = (DebugSkipMask & 16) == 0 && TryUpload();
+            long uploadStart = Stopwatch.GetTimestamp();
+            bool uploaded = (DebugSkipMask & 16) == 0 && TryUpload(interpolated);
+            bool dbgTryUpload = uploaded;
+            LastUploadMs = (float)((Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / Stopwatch.Frequency);
             if (interpolated && !uploaded)
             {
                 if (!gxUploaded)
@@ -1326,6 +1442,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
                 uploaded = true;
             }
+            DbgInterp = interpolated;
+            DbgEarlyReused = earlyPrepared && _submitRevision == earlyRevision;
+            DbgTryUpload = dbgTryUpload;
+            DbgGxUploadedPath = interpolated && !dbgTryUpload;
 
             var shaderSizing = (IsHorizontal(_sizing) || IsCornerOverlay(_sizing)) ? ScreenSizing.Even : _sizing;
             var (shaderViewW, shaderViewH) = ViewSize(shaderSizing, _margins);
@@ -1333,18 +1453,39 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             var destination = Fit(targetWidth, targetHeight, presentViewW, presentViewH);
             uint scale = Math.Clamp(destination.Extent.Height / presentViewH, 1, _maxRenderScale);
             bool outputChanged = EnsureOutput(shaderViewW * scale, shaderViewH * scale);
-            LastRenderTarget = $"{_outputWidth}x{_outputHeight}@x{scale}(cap{_maxRenderScale},scale3D={Scale3D})";
+            uint scale3DValue = (uint)Scale3D;
+            if (_lastRenderTargetW != _outputWidth ||
+                _lastRenderTargetH != _outputHeight ||
+                _lastRenderTargetScale != scale ||
+                _lastRenderTargetScale3D != scale3DValue ||
+                _lastRenderTargetMaxScale != _maxRenderScale)
+            {
+                LastRenderTarget = $"{_outputWidth}x{_outputHeight}@x{scale}(cap{_maxRenderScale},scale3D={Scale3D})";
+                _lastRenderTargetW = _outputWidth;
+                _lastRenderTargetH = _outputHeight;
+                _lastRenderTargetScale = scale;
+                _lastRenderTargetScale3D = scale3DValue;
+                _lastRenderTargetMaxScale = _maxRenderScale;
+            }
 
-            if (uploaded || outputChanged || DebugForceRender)
+            // 每帧都必须消费 cpu2d 已发布的 BG 平面槽位。即使本帧 upload 被去重、无需重跑 shader，
+            // 也不能让 _bgPlaneReady 累积：4 个槽位耗尽后 cpu2d 会卡在 TryAcquireBgPlaneSlot，
+            // _cpu2dDone 不再置位，ARM9 下一帧卡在 _cpu2dDone.Wait()，整条帧循环死锁。
+            UploadBgPlanes();
+
+            if (uploaded || outputChanged || DebugForceRender || ForceRedrawPresent)
             {
                 if (!waitedOtherFence)
                 {
                     WaitForFence(otherFence);
                 }
                 uint scale3D = (uint)Scale3D;
+                long shaderStart = Stopwatch.GetTimestamp();
                 RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale), Scale3D = scale3D }, outputChanged);
+                LastShaderMs = (float)((Stopwatch.GetTimestamp() - shaderStart) * 1000.0 / Stopwatch.Frequency);
             }
 
+            LastRenderWaitFenceMs = (float)waitFenceMs;
             return destination;
         }
     }
@@ -1943,6 +2084,17 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     public static bool SkipUnchanged3D;
     /// <summary>实验:整帧去重(输入与绘制参数都没变时连 DrawFrame 一起跳过)。默认关（避免漏掉异步 cpu2d 平面更新导致掉帧）。</summary>
     public static bool SkipUnchangedFrame = false;
+    // ---- present/GX diagnostics (read by the Android perf logger; approximate across threads) ----
+    public static bool DbgInterp, DbgTryUpload, DbgGxUploadedPath, DbgWriteOk, DbgSkipEverything;
+    public static bool ForceRedrawPresent;
+    public static int DbgWriteEnd = -1, DbgWriteCap = -1;
+    public static int DbgMainBlend = -1, DbgMarginBlend = -1, DbgRealMain = -1, DbgRealMargin = -1;
+    public bool DbgLastRanShader => _lastPresentRanShader;
+    public bool DbgEarlyReused;
+    private static readonly bool s_earlyPrepareDisabled =
+        System.Environment.GetEnvironmentVariable("MM3_NO_EARLY_PREPARE") == "1";
+    private static readonly bool s_earlyPrepareMovingOnly =
+        System.Environment.GetEnvironmentVariable("MM3_EARLY_MOVING_ONLY") == "1";
     private bool _outputValid;
     private DrawParameters _lastDrawParameters;
 
@@ -2012,12 +2164,41 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         _diffPrev = current;
     }
-    private bool TryUpload()
+    private static uint ComputeCrc32(ReadOnlySpan<byte> data)
+    {
+        uint crc = 0xFFFFFFFFu;
+        for (int i = 0; i < data.Length; i++)
+        {
+            crc ^= data[i];
+            for (int bit = 0; bit < 8; bit++)
+            {
+                crc = (crc >> 1) ^ (0xEDB88320u & (uint)-(int)(crc & 1u));
+            }
+        }
+        return ~crc;
+    }
+
+    private bool TryUpload(bool frameReadyForUpload = false)
     {
         int size;
+        int uploadedMainCount = 0;
+        int uploadedMainOffset = 0;
+        int uploadedMarginCount = 0;
+        int uploadedMarginOffset = 0;
+        int fieldMainCount = 0;
+        int fieldMarginCount = 0;
+        bool uploadMarginInRange = false;
+        LastUploadLockMs = 0f;
+        LastUploadCopy1Ms = 0f;
+        LastUploadCopy2Ms = 0f;
+        LastUploadCrcMs = 0f;
+        LastUploadCmdMs = 0f;
+        LastUploadBytes = 0;
+        long uploadEntry = Stopwatch.GetTimestamp();
         lock (_submittedLock)
         {
-            if (!_hasNewFrame)
+            LastUploadLockMs = (float)((Stopwatch.GetTimestamp() - uploadEntry) * 1000.0 / Stopwatch.Frequency);
+            if (!_hasNewFrame && !frameReadyForUpload)
             {
                 if (_hasDisplayOverride)
                 {
@@ -2036,7 +2217,48 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 CreateBuffers(size * 2);
             }
 
-            _frame.AsSpan(0, size).CopyTo(new Span<byte>(_staging, _frameCapacity));
+            // GX 插值帧在 Submit 之后改写了 _frame 的 header/Polygon 区（数量与实帧略有差异）；
+            // header 才是 Compute 与 Hw3D 共同消费的布局，必须按 header 推导上传长度，而不是只用 _frameSize。
+            fieldMainCount = _mainPolygonCount;
+            fieldMarginCount = _marginPolygonCount;
+            uploadedMainCount = (int)MemoryMarshal.Read<uint>(_frame.AsSpan(RenderingOffset + sizeof(uint)));
+            uploadedMainOffset = (int)MemoryMarshal.Read<uint>(_frame.AsSpan(RenderingOffset + 2 * sizeof(uint))) * sizeof(uint);
+            uploadedMarginCount = (int)MemoryMarshal.Read<uint>(_frame.AsSpan(RenderingOffset + 3 * sizeof(uint)));
+            uploadedMarginOffset = (int)MemoryMarshal.Read<uint>(_frame.AsSpan(RenderingOffset + 4 * sizeof(uint))) * sizeof(uint);
+            long mainEnd = (long)uploadedMainOffset + (long)uploadedMainCount * PolygonWords * sizeof(uint);
+            int uploadedMarginBytesInLock = uploadedMarginCount * PolygonWords * sizeof(uint);
+            long declaredEnd = (long)uploadedMarginOffset + uploadedMarginBytesInLock;
+            bool headerShapeOk = uploadedMainCount >= 0 && uploadedMarginCount >= 0 &&
+                uploadedMainOffset >= 0 && uploadedMarginOffset >= 0 &&
+                mainEnd <= declaredEnd && uploadedMarginOffset == mainEnd;
+            bool countsMatchFields = uploadedMainCount == fieldMainCount && uploadedMarginCount == fieldMarginCount;
+            bool interpolatedCountsOk = InterpolationEnabled && _gxActive &&
+                GxPolygonCountPlausible(uploadedMainCount, fieldMainCount) &&
+                GxPolygonCountPlausible(uploadedMarginCount, fieldMarginCount);
+            bool rangesOk = declaredEnd <= _frame.Length && declaredEnd <= _frameCapacity && declaredEnd <= int.MaxValue;
+            int uploadSize = rangesOk ? Math.Max(_frameSize, (int)declaredEnd) : 0;
+            uploadMarginInRange = rangesOk && declaredEnd <= uploadSize;
+            if (!headerShapeOk || !rangesOk || uploadSize > _frameCapacity || uploadSize > _frame.Length ||
+                (!countsMatchFields && !interpolatedCountsOk))
+            {
+                _hasNewFrame = false;
+                Log($"diag: TryUpload rejected corrupted frame: thread={Environment.CurrentManagedThreadId} size={size} headerMain={uploadedMainCount} fieldMain={fieldMainCount} headerMargin={uploadedMarginCount} fieldMargin={fieldMarginCount} mainOffset={uploadedMainOffset} marginOffset={uploadedMarginOffset} marginBytes={uploadedMarginBytesInLock} marginEnd={declaredEnd} inRange={(uploadMarginInRange ? 1 : 0)} interp={(InterpolationEnabled ? 1 : 0)} gxActive={(_gxActive ? 1 : 0)}");
+                return false;
+            }
+
+            size = uploadSize;
+            if (_renderFrame.Length < size)
+            {
+                _renderFrame = new byte[Math.Max(size, _frame.Length)];
+            }
+            LastUploadBytes = size;
+            long copy1Start = Stopwatch.GetTimestamp();
+            _frame.AsSpan(0, size).CopyTo(_renderFrame);
+            LastUploadCopy1Ms = (float)((Stopwatch.GetTimestamp() - copy1Start) * 1000.0 / Stopwatch.Frequency);
+            // 计数与偏移全部取自同一份 header，确保 Hw3D 和 Compute 的帧视图一致。
+            _uploadedMainPolygonCount = uploadedMainCount;
+            _uploadedPolygonsOffset = uploadedMainOffset;
+            _uploadedInsets = MemoryMarshal.Read<uint>(_renderFrame.AsSpan(InsetsOffset));
             _hasNewFrame = false;
             Update3DChangeState(size);
             if (DumpFrameDiffOnce)
@@ -2053,6 +2275,24 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
         }
 
+        long copy2Start = Stopwatch.GetTimestamp();
+        _renderFrame.AsSpan(0, size).CopyTo(new Span<byte>(_staging, _frameCapacity));
+        LastUploadCopy2Ms = (float)((Stopwatch.GetTimestamp() - copy2Start) * 1000.0 / Stopwatch.Frequency);
+        _uploadedMarginPolygonCount = uploadedMarginCount;
+        int uploadedMarginBytes = uploadedMarginCount * PolygonWords * sizeof(uint);
+        bool needMarginCrc = uploadMarginInRange && (Hw3DCheckRemaining > 0 || Hw3DCheckRequested);
+        long crcStart = Stopwatch.GetTimestamp();
+        _uploadedMarginPolygonCrc = needMarginCrc
+            ? ComputeCrc32(new ReadOnlySpan<byte>(_staging + uploadedMarginOffset, uploadedMarginBytes))
+            : 0u;
+        LastUploadCrcMs = (float)((Stopwatch.GetTimestamp() - crcStart) * 1000.0 / Stopwatch.Frequency);
+        _uploadedMarginDiagSerial = ++_uploadDiagnosticSerial;
+        if (Hw3DCheckRemaining > 0 || Hw3DCheckRequested)
+        {
+            Log($"hw3dcheck-up: serial={_uploadedMarginDiagSerial} size={size} cap={_frameCapacity} headerMain={uploadedMainCount} fieldMain={fieldMainCount} headerMargin={uploadedMarginCount} fieldMargin={fieldMarginCount} marginOffset={uploadedMarginOffset} marginBytes={uploadedMarginBytes} marginEnd={(long)uploadedMarginOffset + uploadedMarginBytes} inRange={(uploadMarginInRange ? 1 : 0)} uploadCrc=0x{_uploadedMarginPolygonCrc:X8} interp={(InterpolationEnabled ? 1 : 0)} gxActive={(_gxActive ? 1 : 0)}");
+        }
+
+        long cmdStart = Stopwatch.GetTimestamp();
         var copy = new BufferCopy(0, 0, (ulong)size);
         _vulkan.Api.CmdCopyBuffer(_commandBuffer, _stagingBuffer, _frameBuffer, 1, &copy);
         var barrier = new BufferMemoryBarrier
@@ -2066,19 +2306,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             Size = Vk.WholeSize,
         };
         _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &barrier, 0, null);
+        LastUploadCmdMs = (float)((Stopwatch.GetTimestamp() - cmdStart) * 1000.0 / Stopwatch.Frequency);
         return true;
     }
 
     private void RunShader(DrawParameters parameters, bool isNewOutput)
     {
-        UploadBgPlanes();
         ApplyPendingHdTextures();
         var oldLayout = isNewOutput ? ImageLayout.Undefined : ImageLayout.TransferSrcOptimal;
         Barrier(_output, oldLayout, ImageLayout.General, AccessFlags.TransferReadBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
 
         var descriptorSet = _descriptorSet;
         _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Compute, _pipelineLayout, 0, 1, &descriptorSet, 0, null);
-        uint[] windows = parameters.Margin == 0 ? [ScreenWindow] : [ScreenWindow, LeftWindow, RightWindow];
+        uint[] windows = parameters.Margin == 0 ? WindowsSingle : WindowsAll;
 
         // 3D 内部渲染网格:宽 256*scale3D、高 192*scale3D。
         // Rasterize 用 numthreads(256,1,1),所以每行按 256 列切一组,共 scale3D 组 x 192*scale3D 行。
@@ -2092,6 +2332,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // 同输入同参数 => 同输出，所以这跟 skip3D 是同一个论证。
         // 注意:不依赖 skip3D —— 整帧跳过本身就包含 3D。
         bool skipEverything = SkipUnchangedFrame && _frameUnchanged && _outputValid && _lastDrawParameters.Equals(parameters);
+        DbgSkipEverything = skipEverything;
         if (skipEverything)
         {
             Barrier(_output, ImageLayout.General, ImageLayout.TransferSrcOptimal,
@@ -2102,7 +2343,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         _lastDrawParameters = parameters;
         _thisPresentRanShader = true;
-        bool hw3dCheck = !skip3D && Hw3DCheckRequested && Scale3D == 1 && CanUseHw3D(parameters, true);
+        if (Hw3DCheckRequested)
+        {
+            Hw3DCheckRequested = false;
+            Hw3DCheckRemaining = Math.Max(Hw3DCheckRemaining, 5);
+        }
+
+        bool hw3dCheck = Hw3DCheckRemaining > 0 && !skip3D && Scale3D <= 2 && CanUseHw3D(parameters, true);
         bool hw3dRan = false;
         if (!skip3D && !hw3dCheck && Hw3DEnabled && CanUseHw3D(parameters))
         {
@@ -2142,7 +2389,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         if (hw3dCheck)
         {
-            Hw3DCheckRequested = false;
             var computeToTransfer = new BufferMemoryBarrier
             {
                 SType = StructureType.BufferMemoryBarrier,
@@ -2183,11 +2429,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 CopyOutput3DToStaging(_hw3dCheckHwBuffer);
                 _hw3dCheckAwaitingReadback = true;
             }
+
+            Hw3DCheckRemaining--;
         }
 
         bool useFast2D = Fast2DEnabled && _hasFastPipeline && _hasObjPipeline && _submittedFastEligible &&
                          (DebugFlags & 8u) != 0 && (DebugFlags & 2u) == 0 &&
-                         parameters.Scale >= 1 && parameters.Scale <= 4 && _hasBgPlaneBuffer && _bgPlaneUploadedOnce && _hasObjPlaneBuffer && MemoryMarshal.Read<uint>(_frame.AsSpan(InsetsOffset)) == 0;
+                         parameters.Scale >= 1 && parameters.Scale <= 4 && _hasBgPlaneBuffer && _bgPlaneUploadedOnce && _hasObjPlaneBuffer && _uploadedInsets == 0;
         PushParameters(parameters);
         if (useFast2D)
         {
@@ -2447,8 +2695,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private static bool ContainsFarBackground(IReadOnlyList<GeometryEngine.Polygon> polygons)
     {
-        foreach (var polygon in polygons)
+        for (int i = 0; i < polygons.Count; i++)
         {
+            var polygon = polygons[i];
             if (polygon.Depths.Length > 0 && polygon.Depths[0] >= FarBackgroundDepth)
             {
                 return true;
@@ -2556,6 +2805,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _outputWidth = width;
         _outputValid = false;
         _outputHeight = height;
+        Log($"output target resized -> {width}x{height} (scale3D={Scale3D})");
         return true;
     }
 
@@ -2830,6 +3080,27 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 }
 
                 slot = s;
+                return true;
+            }
+
+            // 四个槽位全在 ready/in-flight 时，复用最旧的 ready 槽位。UploadBgPlanes 只上传最新版本，
+            // 旧 ready 本来就会被丢弃；否则 cpu2d 会永远等不到空闲槽位，导致 _cpu2dDone 永不置位。
+            int oldestReady = -1;
+            int oldestVersion = int.MaxValue;
+            for (int s = 0; s < BgPlaneStagingCount; s++)
+            {
+                if (_bgPlaneReady[s] && _bgPlaneSlotInFlight[0] != s && _bgPlaneSlotInFlight[1] != s &&
+                    _bgPlaneReadyVersion[s] < oldestVersion)
+                {
+                    oldestVersion = _bgPlaneReadyVersion[s];
+                    oldestReady = s;
+                }
+            }
+
+            if (oldestReady >= 0)
+            {
+                _bgPlaneReady[oldestReady] = false;
+                slot = oldestReady;
                 return true;
             }
         }

@@ -215,6 +215,7 @@ internal static class GameCard
             long now = SystemClock.CyclesOf(processor);
             if (now >= _nextWordAt)
             {
+                _lazyWordActive = false;
                 MaterializeWord(_nextWordAt);
             }
         }
@@ -306,12 +307,7 @@ internal static class GameCard
 
     private static void MaterializeWord(long dueAt)
     {
-        _word = 0;
-        for (int index = 0; index < 4; index++)
-        {
-            _word |= (uint)DataByte(_position + index) << (index * 8);
-        }
-
+        LoadCurrentWord();
         _readyAt = dueAt;
         _isWordReady = true;
     }
@@ -319,7 +315,43 @@ internal static class GameCard
     private static void OnWordReady(long dueAt)
     {
         MaterializeWord(dueAt);
-        Hardware.DMAOf(_transferOwner).OnCardWordReady();
+        var dma = Hardware.DMAOf(_transferOwner);
+        while (_isWordReady && dma.HasCardDMA)
+        {
+            int prevPos = _position;
+            dma.OnCardWordReady();
+            if (_position == prevPos)
+            {
+                break;
+            }
+        }
+    }
+
+    private static void LoadCurrentWord()
+    {
+        if (Command[0] == GetChipID)
+        {
+            _word = ChipID;
+            return;
+        }
+
+        uint address = (_address & ~(BlockWrap - 1)) | ((_address + (uint)_position) & (BlockWrap - 1));
+        if ((uint)_rom.Length <= _capacity)
+        {
+            address &= _capacity - 1;
+        }
+
+        if (address >= FirstDataAddress && (address & (BlockWrap - 1)) <= BlockWrap - 4 && address + 4 <= (uint)_rom.Length)
+        {
+            _word = BinaryPrimitives.ReadUInt32LittleEndian(_rom.AsSpan((int)address, 4));
+            return;
+        }
+
+        _word = 0;
+        for (int index = 0; index < 4; index++)
+        {
+            _word |= (uint)DataByte(_position + index) << (index * 8);
+        }
     }
 
     private static byte DataByte(int offset)
@@ -351,22 +383,16 @@ internal static class GameCard
             throw new NotSupportedException($"The {processor} read the game card data port with no word ready.");
         }
 
-        _isWordReady = false;
+        uint word = _word;
         _position += 4;
         if (_position < _length)
         {
-            long nextAt = Math.Max(SystemClock.CyclesOf(processor), _readyAt) + (4 * _cyclesPerByte);
-            if (_lazyWordActive)
-            {
-                _nextWordAt = nextAt;
-            }
-            else
-            {
-                ActiveWordReady.ScheduleAt(nextAt);
-            }
+            LoadCurrentWord();
+            _isWordReady = true;
         }
         else
         {
+            _isWordReady = false;
             _lazyWordActive = false;
             ROMControls[(int)_transferOwner] &= ~BlockStart;
             if ((_control & TransferReadyIRQ) != 0)
@@ -375,7 +401,7 @@ internal static class GameCard
             }
         }
 
-        return _word;
+        return word;
     }
 
     private static void CheckAccess(Processor processor)
