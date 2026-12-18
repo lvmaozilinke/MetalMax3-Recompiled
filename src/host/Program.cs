@@ -210,6 +210,8 @@ internal static unsafe class Program
     private static readonly object s_hdTextureLoadLock = new();
     private static bool s_hdTextureLoadRunning;
     private static List<FrameRenderer.HdTexture>? s_pendingHdTextures;
+    private static bool s_hashHdDone;
+    private static bool s_hashHdBattleActive;
     private static volatile bool s_battleTextureDumpRunning;
     private static SdlAudioOut? _audioOut;
     private static HostSettings _settings = new();
@@ -773,9 +775,29 @@ internal static unsafe class Program
                 bool reloadBattle3D = BattleBackdropPack.OnFrame(IsInBattle(), margins.Width, FrameRenderer.LastFrameHasFarBackground);
                 FrameRenderer.MarginBackdropEnabled = !BattleBackdropPack.Enabled;
                 NTRModern.GeometryDebug.HideFarBackground = false;
+                bool inBattleNow = IsInBattle();
+                if (inBattleNow != s_hashHdBattleActive)
+                {
+                    s_hashHdBattleActive = inBattleNow;
+                    s_hashHdDone = false;
+                    if (BattleBackdropPack.Enabled && BattleBackdropPack.HasHashManifest)
+                    {
+                        // 进出战斗时清掉上一场绑定，避免新战斗前几帧误用旧场景高清图。
+                        _renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+                    }
+                }
                 if (reloadBattle3D)
                 {
-                    ApplyBattle3DTextures();
+                    s_hashHdDone = false;
+                    if (BattleBackdropPack.Enabled && BattleBackdropPack.HasHashManifest)
+                    {
+                        // 哈希模式：先清掉上一场残留，等当前场景的远景贴图出现后按内容匹配。
+                        _renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+                    }
+                    else
+                    {
+                        ApplyBattle3DTextures();
+                    }
                 }
 
                 // 后台解码完成的高清贴图只在帧线程上绑定,绝不在后台线程直接改渲染器状态。
@@ -783,6 +805,14 @@ internal static unsafe class Program
                 if (pendingHdTextures is not null && _renderer is not null)
                 {
                     _renderer.SetHdTextures(pendingHdTextures);
+                }
+                if (BattleBackdropPack.Enabled && BattleBackdropPack.HasHashManifest
+                    && IsInBattle() && !s_hashHdDone && FrameRenderer.LastFrameHasFarBackground)
+                {
+                    if (TryBeginBattleHashHdLoad(frame))
+                    {
+                        s_hashHdDone = true;
+                    }
                 }
                 if (BattleBackdropPack.TakeTextureDumpRequest())
                 {
@@ -2806,6 +2836,116 @@ internal static unsafe class Program
                 s_battleTextureDumpRunning = false;
             }
         });
+    }
+
+    /// <summary>
+    /// 背景贴图内容哈希：alpha 类格式用 RGBA8；索引格式 2/4/8bpp 用 RGB，
+    /// 因为运行时 index0 的 alpha0 取决于 TEXIMAGE_PARAM，可能为全透明或不透明。
+    /// </summary>
+    private static string ComputeBackgroundHash(byte[] rgba, int format)
+    {
+        if (format is 2 or 3 or 4)
+        {
+            int pixels = rgba.Length / 4;
+            byte[] rgb = new byte[pixels * 3];
+            for (int i = 0, j = 0; i < pixels; i++, j += 3)
+            {
+                int src = i * 4;
+                rgb[j] = rgba[src];
+                rgb[j + 1] = rgba[src + 1];
+                rgb[j + 2] = rgba[src + 2];
+            }
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rgb)).ToLowerInvariant();
+        }
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rgba)).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// A2-HASH:当前场战斗的远景背景贴图按内容哈希匹配 battle_3d/manifest.json，
+    /// 并把高清文件绑定到这些贴图在本场运行时的真实 (vramOfs,w,h) 上。
+    /// 不依赖 VRAM 地址，因此 117 个场景可以同时共存，无需逐个进入场景 dump。
+    /// </summary>
+    private static bool TryBeginBattleHashHdLoad(VideoFrame frame)
+    {
+        if (_renderer is null)
+        {
+            return false;
+        }
+
+        List<VramTextureDumper.DumpedTexture> backgrounds;
+        try
+        {
+            // 必须在帧线程读取本帧 VRAM 快照；随后只把哈希值交给后台线程。
+            backgrounds = VramTextureDumper.DecodeBackgroundTextures(frame);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[A2-HASH] 读取当前背景贴图失败: {ex.Message}");
+            return false;
+        }
+
+        if (backgrounds.Count == 0)
+        {
+            return false;
+        }
+
+        var keys = new List<(string Hash, VramTextureDumper.DumpedTexture Texture)>(backgrounds.Count);
+        foreach (var bg in backgrounds)
+        {
+            string hash = ComputeBackgroundHash(bg.Rgba, bg.Format);
+            keys.Add((hash, bg));
+        }
+
+        lock (s_hdTextureLoadLock)
+        {
+            if (s_hdTextureLoadRunning)
+            {
+                return false;
+            }
+            s_hdTextureLoadRunning = true;
+        }
+
+        Task.Run(() =>
+        {
+            try
+            {
+                var manifest = BattleBackdropPack.LoadHashManifest();
+                var textures = new List<FrameRenderer.HdTexture>();
+                foreach (var (hash, bg) in keys)
+                {
+                    if (!manifest.TryGetValue(hash, out var entry))
+                    {
+                        continue;
+                    }
+                    if (!TryDecodePngRgba(entry.FullPath, out int hdW, out int hdH, out byte[] rgba))
+                    {
+                        Console.Error.WriteLine($"[A2-HASH] 跳过无法解码的 HD 文件: {entry.FullPath}");
+                        continue;
+                    }
+                    // 战斗背景 HD 在着色器中仅允许远景背景多边形采样，避免敌人/前景复用同一 VRAM 地址/尺寸时串图。
+                    textures.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba));
+                    Console.Error.WriteLine(
+                        $"[A2-HASH] 匹配 {entry.Tex}: 当前 vramOfs=0x{bg.VramOfs:X} {bg.Width}x{bg.Height} " +
+                        $"<- HD {hdW}x{hdH} ({Path.GetFileName(entry.FullPath)})");
+                }
+                s_pendingHdTextures = textures;
+                Console.Error.WriteLine($"[A2-HASH] 当前背景 {backgrounds.Count} 张，匹配到 {textures.Count} 张 HD；其余走原 VRAM");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[A2-HASH] 加载 HD 失败: {ex.Message}");
+                s_pendingHdTextures = new List<FrameRenderer.HdTexture>();
+            }
+            finally
+            {
+                lock (s_hdTextureLoadLock)
+                {
+                    s_hdTextureLoadRunning = false;
+                }
+            }
+        });
+
+        return true;
     }
 
     /// <summary>

@@ -194,6 +194,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private FrameRenderer(VulkanDevice vulkan)
     {
         _vulkan = vulkan;
+        ConfigureHdTextureBudget(vulkan);
         _descriptorSetLayout = CreateDescriptorSetLayout();
         _pipelineLayout = CreatePipelineLayout();
         _rasterize = CreatePipeline("Rasterize");
@@ -816,7 +817,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _lastRenderedAlpha = -1f;
             return false;
         }
-
         lock (_submittedLock)
         {
             if (!_gxActive || !_hasSubmittedFrame)
@@ -1503,7 +1503,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     // ---- A2:外部 3D 高清贴图表(binding 3) ----
     // 布局(uint 字数):[0]=条目数 n;随后 n 个条目各 HdTextureEntryWords 字
-    // (vramOfs, w, h, 像素基址字偏移, 保留, 保留);像素区每像素 1 字: R | G<<8 | B<<16 | A<<24。
+    // (vramOfs, w, h, 像素基址字偏移, hdW, hdH);像素区每像素 1 字: R | G<<8 | B<<16 | A<<24。
+    // 所有条目只允许远景背景多边形采样(见 Rasterize.slang HdTextureLookup)。
     private const int HdTextureEntryWords = 6;
     private const int HdTextureHeaderWords = 1;
 
@@ -1519,10 +1520,51 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// <param name="OrigHeight">原版贴图高(匹配键)。</param>
     /// <param name="HdWidth">外部高清贴图实际宽,可与 <paramref name="OrigWidth"/> 不同。</param>
     /// <param name="HdHeight">外部高清贴图实际高,可与 <paramref name="OrigHeight"/> 不同。</param>
-    public readonly record struct HdTexture(uint VramOfs, int OrigWidth, int OrigHeight, int HdWidth, int HdHeight, byte[] Rgba);
+    public readonly record struct HdTexture(
+        uint VramOfs, int OrigWidth, int OrigHeight, int HdWidth, int HdHeight, byte[] Rgba);
 
-    /// <summary>A2:贴图表总字节上限(约 64MB,可容纳 2720x1530 RGBA8 等大图)。</summary>
-    private const int HdTexturesMaxBytes = 64 * 1024 * 1024;
+    /// <summary>
+    /// A2:贴图表总字节上限。默认 512 MiB（按需分配：只有当前场景实际用到的 HD 图才会占用）。
+    /// 可用环境变量 <c>MM3_HD_BUDGET_MB</c> 调整（如 1024），并在启动时自动夹到 Vulkan
+    /// <c>maxStorageBufferRange</c> 以内，避免超出设备单缓冲上限。
+    /// </summary>
+    public static int HdTexturesMaxBytes { get; private set; } = 512 * 1024 * 1024;
+
+    private static void ConfigureHdTextureBudget(VulkanDevice vulkan)
+    {
+        const int defaultMb = 512;
+        const long minBytes = 16L * 1024 * 1024;
+        int requestedMb = defaultMb;
+        string? raw = Environment.GetEnvironmentVariable("MM3_HD_BUDGET_MB");
+        if (int.TryParse(raw, out int envMb) && envMb > 0)
+        {
+            requestedMb = envMb;
+        }
+        long requested = (long)requestedMb * 1024 * 1024;
+
+        long deviceMax = long.MaxValue;
+        try
+        {
+            vulkan.Api.GetPhysicalDeviceProperties(vulkan.PhysicalDevice, out var properties);
+            deviceMax = properties.Limits.MaxStorageBufferRange;
+        }
+        catch
+        {
+            // 查询失败时按调用方请求值；后续分配失败会按原逻辑抛错。
+        }
+
+        long cappedByDevice = deviceMax == long.MaxValue ? requested : Math.Max(0, deviceMax - 1024 * 1024);
+        long effective = Math.Min(Math.Max(requested, minBytes), cappedByDevice);
+        if (effective < 1024 * 1024)
+        {
+            effective = requested;
+        }
+        HdTexturesMaxBytes = (int)Math.Min(effective, int.MaxValue - 16);
+        Console.Error.WriteLine(
+            $"[A2] HD 贴图表预算: request={requestedMb} MiB (env MM3_HD_BUDGET_MB) " +
+            $"deviceMaxStorageRange={(deviceMax == long.MaxValue ? -1 : deviceMax / 1048576)} MiB " +
+            $"effective={HdTexturesMaxBytes / 1048576} MiB");
+    }
 
     /// <summary>
     /// A2:提交外部 3D 贴图集合(下一帧渲染前上传)。传 null 或空集合表示全部回落原 VRAM 采样路径。

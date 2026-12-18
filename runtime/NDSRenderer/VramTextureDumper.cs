@@ -52,15 +52,36 @@ public static class VramTextureDumper
     /// </summary>
     public static List<DumpedTexture> DecodeBackgroundTextures(VideoFrame frame)
     {
+        return DecodeTextures(frame, farBackgroundOnly: true);
+    }
+
+    private static List<DumpedTexture> DecodeTextures(VideoFrame frame, bool farBackgroundOnly)
+    {
         var results = new List<DumpedTexture>();
         var seen = new HashSet<(uint VramOfs, int Width, int Height, int Format, uint PaletteBase)>();
         var vram = new VramReader(frame);
 
         foreach (var polygon in frame.Rendering.Polygons)
         {
-            if (polygon.Depths.Length == 0 || polygon.Depths[0] < FarBackgroundDepth)
+            if (farBackgroundOnly)
             {
-                continue;
+                if (polygon.Depths.Length == 0)
+                {
+                    continue;
+                }
+                bool isFarBackground = true;
+                foreach (int depth in polygon.Depths)
+                {
+                    if (depth < FarBackgroundDepth)
+                    {
+                        isFarBackground = false;
+                        break;
+                    }
+                }
+                if (!isFarBackground)
+                {
+                    continue;
+                }
             }
 
             uint parameters = polygon.TextureParameters;
