@@ -9,6 +9,8 @@ public static class CP15
     private const int InstructionCacheSize = 0x2000;
     private const int DataCacheSize = 0x1000;
 
+    private static readonly Func<bool> IsInterrupted = static () => IO.Interrupts.IsPending;
+
     private const uint MainID = 0x41059461;
     private const uint CacheType = 0x0F0D2112;
     private const uint TCMSizes = 0x00140180;
@@ -124,7 +126,7 @@ public static class CP15
                 UpdateCaching();
                 break;
             case (0, 7, 0, 4) or (0, 7, 8, 2):
-                SystemClock.Halt(Processor.ARM9, () => IO.Interrupts.IsPending);
+                SystemClock.Halt(Processor.ARM9, IsInterrupted);
                 break;
             case (0, 7, 5, 0):
                 InstructionCache.InvalidateAll();
