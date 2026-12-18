@@ -34,8 +34,8 @@ UI 里勾选金手指后 `cheats.flags` 正常写入，`ActiveCheatFlags` 也正
 
 ## 使用
 
-`build.ps1` 在 NDSRecomp 生成 ARM9 后会自动应用（检测到 `ActiveCheatFlags` 已存在则跳过，
-重复构建不会重复打补丁）。也可以手动应用：
+`build.ps1` 会检查整个补丁是否已经应用，包括载具共乘用的乘车确认和菜单列表改动。
+缓存只有部分补丁时，请使用与 ROM 匹配的符号表运行 `build.ps1 -ForceRecomp`。也可以手动应用：
 
 ```powershell
 # 在仓库根目录执行（等价于 build.ps1 里的做法）
