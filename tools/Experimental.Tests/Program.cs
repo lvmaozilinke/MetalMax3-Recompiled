@@ -216,4 +216,60 @@ static void TestEnemyHp()
     Check(restored.EnemyHpScope == 3 && restored.EnemyHpStyle == 2, "HP UI settings");
 }
 TestEnemyHp();
+static void TestVehicleBattleTargets()
+{
+    const int tank = 1, motorcycle = 2;
+    VehicleBattleTargets.Rider[] party =
+    [
+        new(true, tank), new(true, tank), new(true, motorcycle), new(true, tank)
+    ];
+    Span<VehicleBattleTargets.Target> targets = stackalloc VehicleBattleTargets.Target[VehicleBattleTargets.PartySize];
+    ReadOnlySpan<short> allocatedVehicles = [tank, tank, motorcycle];
+    Span<ushort> armor = [200, 0, 200];
+    int secondRiderArmor = VehicleBattleTargets.ResolveVehicleBackingSlot(allocatedVehicles, 1);
+    armor[secondRiderArmor] -= 17;
+    Check(armor[VehicleBattleTargets.ResolveVehicleBackingSlot(allocatedVehicles, 0)] == 183,
+        "both riders read and write one armor value");
+    Check(armor[VehicleBattleTargets.ResolveVehicleBackingSlot(allocatedVehicles, 2)] == 200,
+        "motorcycle armor is independent");
+    Check(VehicleBattleTargets.Collect(party, targets) == 2, "one target per occupied vehicle");
+    Check(targets[0].VehicleNumber == tank && targets[1].VehicleNumber == motorcycle, "both vehicles are targets");
+    Check(VehicleBattleTargets.Resolve(party, 1) == targets[0], "second rider shares the tank target");
+    Check(VehicleBattleTargets.Resolve(party, 3) == targets[0], "dog shares the tank target");
+    Check(!VehicleBattleTargets.DrawRider(party, 3), "mounted dog uses the tank model");
+    Check(VehicleBattleTargets.DrawVehicleForRider(party, 0) &&
+          !VehicleBattleTargets.DrawVehicleForRider(party, 1) &&
+          VehicleBattleTargets.DrawVehicleForRider(party, 2) &&
+          !VehicleBattleTargets.DrawVehicleForRider(party, 3), "one model per occupied vehicle");
+
+    party[0] = new(true, VehicleBattleTargets.OnFoot);
+    Check(VehicleBattleTargets.Collect(party, targets) == 3, "dismounted rider is a separate target");
+    Check(targets[1] == new VehicleBattleTargets.Target(tank, 1), "tank identity survives a change of representative");
+    Check(VehicleBattleTargets.Resolve(party, 3) == targets[1], "dog stays in the tank");
+    Check(VehicleBattleTargets.DrawRider(party, 0), "show the dismounted rider");
+    Check(armor[VehicleBattleTargets.ResolveVehicleBackingSlot(allocatedVehicles, 1)] == 183,
+        "dismount preserves shared armor");
+    Check(VehicleBattleTargets.DrawVehicleForRider(party, 1), "other rider keeps the tank visible");
+    party[0] = new(true, tank);
+    Check(VehicleBattleTargets.Collect(party, targets) == 2, "remount rejoins the existing target");
+
+    party[0] = new(false, tank);
+    Check(VehicleBattleTargets.Collect(party, targets) == 2, "an inactive actor cannot represent the tank");
+    Check(targets[0] == new VehicleBattleTargets.Target(tank, 1), "next active rider represents the tank");
+}
+TestVehicleBattleTargets();
+Check(!VehiclePassengerHooks.CanShareNumberedVehicle(1), "stock boarding stays single-seat by default");
+VehiclePassengerHooks.Enabled = true;
+try
+{
+    Check(VehiclePassengerHooks.CanShareNumberedVehicle(1), "numbered tank can be shared");
+    foreach (int motorcycle in new[] { 0, 2, 8 })
+        Check(!VehiclePassengerHooks.CanShareNumberedVehicle(motorcycle), "motorcycles stay single-seat");
+    Check(!VehiclePassengerHooks.CanShareNumberedVehicle(-1) &&
+          !VehiclePassengerHooks.CanShareNumberedVehicle(12), "reject unknown slots");
+}
+finally
+{
+    VehiclePassengerHooks.Enabled = false;
+}
 Console.WriteLine("Experimental features: ALL PASS");
