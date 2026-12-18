@@ -106,6 +106,7 @@ internal static unsafe class UiBridge
         public int Fps120Experimental; // 0/1: 实验性 120FPS 模式(3D帧间插值+高刷呈现), 默认 0
         public int TankMenuYSwitch;
         public int EnemyHpScope, EnemyHpStyle;
+        public int VehiclePassengers;
     }
 
     [StructLayout(LayoutKind.Sequential)]

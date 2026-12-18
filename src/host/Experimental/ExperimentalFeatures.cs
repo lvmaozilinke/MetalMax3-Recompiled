@@ -4,17 +4,26 @@ namespace MetalMax3.Experimental;
 internal sealed class ExperimentalFeatures
 {
     private readonly bool _tankMenuY;
+    private readonly bool _vehiclePassengers;
 
     public ExperimentalFeatures(HostSettings settings)
     {
         _tankMenuY = settings.TankMenuYSwitch;
+        _vehiclePassengers = settings.VehiclePassengers;
         ApplyLiveSettings(settings);
     }
 
-    public void Install(string? romHash)
+    public void Install(string? romHash, Func<bool>? inBattle = null)
     {
         EncounterRate.Install();
         EnemyHp.Install();
+        NTRModern.VehiclePassengerHooks.Enabled = _vehiclePassengers &&
+            inBattle != null && romHash is (RomVersions.ChineseMerged or RomVersions.ChineseBase);
+        if (NTRModern.VehiclePassengerHooks.Enabled && inBattle != null)
+        {
+            VehicleDogSeat.Install();
+            VehiclePassengerCombat.Install(inBattle);
+        }
         if (_tankMenuY) TankMenuSwitch.Install(romHash);
     }
 

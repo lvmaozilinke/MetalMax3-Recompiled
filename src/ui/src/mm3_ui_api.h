@@ -119,6 +119,7 @@ struct Mm3UiSettings {
     int32_t fps_120_experimental; // 0/1: 实验性 120FPS 模式(3D 帧间插值 + 高刷呈现), 默认 0
     int32_t tank_menu_y_switch;
     int32_t enemy_hp_scope, enemy_hp_style;
+    int32_t vehicle_passengers;
 };
 
 struct Mm3DebugTelemetry {
