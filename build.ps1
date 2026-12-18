@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds Metal Max 3 Static Recompilation from your own .nds ROM into dist\mm3.exe.
 #>
@@ -12,10 +12,32 @@ $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
     # 1. Locate .NET 10 SDK
-    $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
-    if (-not $dotnet) {
-        throw ".NET 10 SDK was not found on PATH. Install .NET 10 SDK first."
+    # 机器上可能同时存在多个 dotnet：系统目录只有运行时，真正带 10.x SDK 的安装在
+    # 别的目录（例如 D:\dotnet）。必须挑真正带 10.x SDK 的那一个，并同步设置
+    # DOTNET_ROOT/PATH，否则子进程（RomPrep 等）仍会解析到没有 SDK 的 dotnet。
+    $dotnet = $null
+    $dotnetRoots = @()
+    if ($env:DOTNET_ROOT) { $dotnetRoots += $env:DOTNET_ROOT }
+    $dotnetRoots += 'D:\dotnet'
+    $dotnetCmd = Get-Command dotnet -ErrorAction SilentlyContinue
+    if ($dotnetCmd -and $dotnetCmd.Source) {
+        $dotnetRoots += (Split-Path $dotnetCmd.Source -Parent)
     }
+    foreach ($root in ($dotnetRoots | Where-Object { $_ } | Select-Object -Unique)) {
+        $candidate = Join-Path $root 'dotnet.exe'
+        if (-not (Test-Path $candidate)) { continue }
+        $sdks = @(& $candidate --list-sdks 2>$null)
+        if ($sdks | Where-Object { $_ -match '^10\.' }) {
+            $dotnet = $candidate
+            $env:DOTNET_ROOT = $root
+            if (($env:PATH -split ';') -notcontains $root) { $env:PATH = "$root;$env:PATH" }
+            break
+        }
+    }
+    if (-not $dotnet) {
+        throw ".NET 10 SDK was not found. Install .NET 10 SDK first, or set DOTNET_ROOT to the directory containing the 10.x SDK."
+    }
+    Write-Host "Using .NET SDK: $dotnet"
 
     # 2. Locate user's .nds ROM
     if ([string]::IsNullOrWhiteSpace($RomPath)) {
@@ -40,11 +62,11 @@ try {
     $arm7Sentinel = Join-Path $recompOut 'ARM7\func_table.cs'
     if ($ForceRecomp -or -not (Test-Path $arm9Sentinel) -or -not (Test-Path $arm7Sentinel)) {
         Write-Host "[2/4] Preparing ROM overlays (BLZ decompression)..."
-        & dotnet run --project (Join-Path $PSScriptRoot 'tools\RomPrep\RomPrep.csproj') -c Release -- "$RomPath" "$romForRecomp"
+        & $dotnet run --project (Join-Path $PSScriptRoot 'tools\RomPrep\RomPrep.csproj') -c Release -- "$RomPath" "$romForRecomp"
         if ($LASTEXITCODE -ne 0) { throw "RomPrep failed." }
 
         Write-Host "[3/4] Running NDSRecomp for ARM9 & ARM7..."
-        & dotnet build (Join-Path $PSScriptRoot 'tools\NDSRecomp\NDSRecomp.csproj') -c Release
+        & $dotnet build (Join-Path $PSScriptRoot 'tools\NDSRecomp\NDSRecomp.csproj') -c Release
         if ($LASTEXITCODE -ne 0) { throw "Building NDSRecomp failed." }
         $recompDll = Join-Path $PSScriptRoot 'tools\NDSRecomp\bin\Release\net10.0\NDSRecomp.dll'
 
@@ -190,9 +212,9 @@ ignored = [
 
         Push-Location $buildDir
         try {
-            & dotnet exec $recompDll arm9.toml
+            & $dotnet exec $recompDll arm9.toml
             if ($LASTEXITCODE -ne 0) { throw "NDSRecomp ARM9 failed." }
-            & dotnet exec $recompDll arm7.toml
+            & $dotnet exec $recompDll arm7.toml
             if ($LASTEXITCODE -ne 0) { throw "NDSRecomp ARM7 failed." }
         } finally {
             Pop-Location
@@ -290,7 +312,7 @@ ignored = [
     $distDir = Join-Path $PSScriptRoot 'dist'
     $distData = Join-Path $distDir 'data'
     New-Item -ItemType Directory -Force -Path $distDir, $distData | Out-Null
-    & dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir
+    & $dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir
     if ($LASTEXITCODE -ne 0) { throw "Host publish (ReadyToRun) failed." }
     Copy-Item $RomPath (Join-Path $distData 'mm3.nds') -Force
 

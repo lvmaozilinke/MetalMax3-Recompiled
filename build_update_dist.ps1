@@ -327,7 +327,7 @@ if (-not (Test-Path (Join-Path $dataDir 'texturepack\battle_3d\manifest.json')))
 Write-Step "校验关键产物"
 $required = @(
     'mm3.exe', 'mm3.dll', 'NDSRenderer.dll', 'NTRModern.dll', 'LibRecomp.dll',
-    'mm3_recompiled.dll', 'mm3_recompiled_arm7.dll', 'mm3_ui.dll', 'SDL3.dll', 'dswan.dll'
+    'mm3_recompiled.dll', 'mm3_recompiled_arm7.dll', 'mm3_ui.dll', 'SDL3.dll'
 )
 $missing = @()
 foreach ($f in $required) {
