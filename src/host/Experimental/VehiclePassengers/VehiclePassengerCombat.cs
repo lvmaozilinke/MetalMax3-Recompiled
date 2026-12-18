@@ -69,12 +69,13 @@ internal static class VehiclePassengerCombat
             {
                 byte tag = (byte)ctx.R0;
                 uint caller = ctx.R14;
+                byte visualTag = ResolveVisualTag(tag);
                 if (caller == 0x02098AF5)
                 {
                     // Forward/back animation when the command changes actors.
-                    ctx.R0 = ResolveTargetTag(tag);
+                    ctx.R0 = visualTag;
                 }
-                else if (caller == 0x0209A8C1 && ResolveTargetTag(tag) != tag)
+                else if (IsVisualEffectCaller(caller) && visualTag != tag)
                 {
                     // The effect pass adds smoke for each object it finds here.
                     ctx.R0 = 0;
@@ -150,6 +151,40 @@ internal static class VehiclePassengerCombat
         }
         return tag;
     }
+
+    // Visual model lookups use two tags for a mounted rider: the character's
+    // own slot and the vehicle slot.  Both must resolve to the vehicle's
+    // visible representative, otherwise status/buff icons and effect sprites
+    // keep drawing at the hidden rider's position.
+    private static byte ResolveVisualTag(byte tag)
+    {
+        if (tag == 0) return tag;
+        Span<VehicleBattleTargets.Rider> party = stackalloc VehicleBattleTargets.Rider[4];
+        ReadParty(party);
+        for (int actor = 0; actor < party.Length; actor++)
+        {
+            if (!party[actor].Active || party[actor].VehicleNumber < 0) continue;
+            var target = VehicleBattleTargets.Resolve(party, actor);
+            if (target.Representative == actor) continue;
+
+            int visualSlot = actor == Dog ? Dog : actor;
+            int representativeSlot = target.Representative == Dog ? Dog : target.Representative;
+            if (Tag(visualSlot) == tag)
+                return Tag(representativeSlot);
+
+            if (actor == Dog || target.Representative == Dog) continue;
+            int vehicleSlot = actor + FirstVehicle;
+            int representativeVehicleSlot = target.Representative + FirstVehicle;
+            if (Tag(vehicleSlot) == tag)
+                return Tag(representativeVehicleSlot);
+        }
+        return tag;
+    }
+
+    // The battle effect/status-icon pass obtains unit models through the
+    // shared lookup helper.  Other callers (target resolution, action logic and
+    // the tag-to-slot helper) must keep their original lookup semantics.
+    private static bool IsVisualEffectCaller(uint caller) => caller == 0x0209A8C1;
 
     // These targeting modes return just the explicit target. For area attacks,
     // retain the original center and merge the actual collision results instead.
