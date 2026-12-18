@@ -28,6 +28,7 @@ UI 线程更新 `EncounterRate.Enabled`，ARM9 线程在下一次判定时读取
 
 启动时开关为开启状态，且 ROM 和图块资源匹配时，才安装战车菜单钩子。Y 在战车装备和道具列表之间切换，SELECT 整理道具。选择“稍后重启”时，本进程继续沿用启动时的状态，即使此时仍停留在启动器。
 
+| 载具乘坐调整 | `gameplay.vehicle_passengers` | 重启游戏后 | [载具共乘交接](VehiclePassengers/README.md) |
 | 文件 | 职责 |
 | --- | --- |
 | [TankMenuLayout.cs](TankMenu/TankMenuLayout.cs) | 按 ROM 哈希选择菜单地址、调用点返回地址、显存位置和资源名 |

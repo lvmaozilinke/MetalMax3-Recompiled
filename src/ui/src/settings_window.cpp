@@ -1211,10 +1211,10 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
     bool_row(left, right,
         i18n::pick("载具乘坐调整", "載具乘坐調整", "Vehicle Passengers", "車両の同乗"),
         [](auto& s) -> int32_t& { return s.vehicle_passengers; },
-        i18n::pick("允许同乘战车。地图上按 Y 打开乘车菜单，再按 X 给狗选座。摩托仍限一人。支持中文版，重启后生效。",
-                   "允許同乘戰車。在地圖上按 Y 開啟乘車選單，再按 X 給狗選座。摩托車仍限一人。支援中文版，重新啟動後生效。",
-                   "Share a tank. Open the riding menu with Y, then press X to select the dog's seat. Motorcycles seat one. Chinese ROM. Requires restart.",
-                   "戦車に同乗できます。マップでYを押し、乗降メニューでXを押すと犬の乗車先を選べます。バイクは一人乗りです。中国語版ROM対応。再起動後に反映されます。"));
+        i18n::pick("允许同乘战车。地图上按 Y 可打开乘车菜单。摩托仍限一人。支持中文版，重启后生效。",
+                   "允許同乘戰車。在地圖上按 Y 可開啟乘車選單。摩托車仍限一人。支援中文版，重新啟動後生效。",
+                   "Share a tank. Open the riding menu with Y. Motorcycles seat one. Chinese ROM. Requires restart.",
+                   "戦車に同乗できます。マップでYを押すと乗降メニューが開きます。バイクは一人乗りです。中国語版ROM対応。再起動後に反映されます。"));
 
     auto hp_row = [&](const char* title, int32_t Mm3UiSettings::*field,
                       std::vector<Rml::String> labels, Rml::String help) {

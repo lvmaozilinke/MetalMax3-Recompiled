@@ -758,7 +758,6 @@ internal static unsafe class Program
             // 联机激活时整体跳过，不影响内置金手指的联机零执行保证。
             CustomCheats.Apply();
             ApplyDebugPokes();
-            var dogSeatOverlay = VehicleDogSeat.UpdateMenu();
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
@@ -821,8 +820,7 @@ internal static unsafe class Program
                 }
                 ScreenSizing sizing = GetEffectiveSizing();
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
-                    EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle)
-                    ?? dogSeatOverlay);
+                    EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle));
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
             long n = Interlocked.Increment(ref s_frames);

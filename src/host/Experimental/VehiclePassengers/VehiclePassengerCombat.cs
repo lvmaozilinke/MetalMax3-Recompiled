@@ -62,6 +62,28 @@ internal static class VehiclePassengerCombat
             Memory.Poke<byte>(TargetBuffer + (uint)count) = 0;
         };
 
+        var findModel = Funcs.Original.FUN_02098988;
+        Funcs.Patches.FUN_02098988 = ctx =>
+        {
+            if (Active())
+            {
+                byte tag = (byte)ctx.R0;
+                uint caller = ctx.R14;
+                if (caller == 0x02098AF5)
+                {
+                    // Forward/back animation when the command changes actors.
+                    ctx.R0 = ResolveTargetTag(tag);
+                }
+                else if (caller == 0x0209A8C1 && ResolveTargetTag(tag) != tag)
+                {
+                    // The effect pass adds smoke for each object it finds here.
+                    ctx.R0 = 0;
+                    return;
+                }
+            }
+            findModel(ctx);
+        };
+
         var drawTank = Funcs.Original.FUN_0206E260;
         Funcs.Patches.FUN_0206E260 = ctx =>
         {
