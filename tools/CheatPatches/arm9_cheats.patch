@@ -633,6 +633,15 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
 index 7267654..49e619a 100644
 --- a/ARM9/funcs_76.cs
 +++ b/ARM9/funcs_76.cs
+@@ -32450,7 +32450,7 @@ public static partial class Funcs
+             }
+         L_020815D0:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x020815C0u, 2, true);
+             // 020815D0: movs r3, #0x34
+-            ctx.R3 = 0x34u;
++            ctx.R3 = NTRModern.VehiclePassengerHooks.CanShareNumberedVehicle((int)ctx.R5) ? ctx.R3 : 0x34u;
+             // 020815D2: b 0x020815da
+             {
 @@ -40396,7 +40396,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
