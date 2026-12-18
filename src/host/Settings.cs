@@ -50,6 +50,13 @@ internal sealed unsafe class HostSettings
 {
     public AppLanguage Language { get; set; } = AppLanguage.ZhCn;
     public ScreenLayoutMode Layout { get; set; } = ScreenLayoutMode.Horizontal;
+    /// <summary>
+    /// 左右并排（横屏）模式下上下屏比例偏移：-150=上屏最大（3:1），0=两屏等大，150=下屏最大（1:3）。
+    /// 仅对 <see cref="ScreenLayoutMode.Horizontal"/> 生效；持久化在 <c>[display]</c> 段的 <c>horizontal_split</c>。
+    /// </summary>
+    public int HorizontalSplit { get; set; } = 0;
+    /// <summary>横屏时较小那块屏幕的垂直位置：0=居上，1=居中（默认），2=居下。</summary>
+    public int HorizontalSmallPos { get; set; } = 1;
     public bool SwapScreens { get; set; } = false;
     public int Scale { get; set; } = 2;
     public bool Fullscreen { get; set; } = false;
@@ -185,6 +192,9 @@ internal sealed unsafe class HostSettings
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
             EnemyHpScope = EnemyHpScope,
             EnemyHpStyle = EnemyHpStyle,
+            // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),151 表示两屏等大。
+            HorizontalSplitBias = Math.Clamp(HorizontalSplit + 151, 1, 301),
+            HorizontalSmallPosBias = Math.Clamp(HorizontalSmallPos + 1, 1, 3),
             EncounterRateOpt = EncounterRateOpt ? 1 : 0,
             ShowPerfOverlay = ShowPerfOverlay ? 1 : 0,
             RenderScale3D = RenderScale3D,
@@ -232,6 +242,15 @@ internal sealed unsafe class HostSettings
         TankMenuYSwitch = n.TankMenuYSwitch != 0;
         EnemyHpScope = Math.Clamp(n.EnemyHpScope, 0, 3);
         EnemyHpStyle = Math.Clamp(n.EnemyHpStyle, 0, 2);
+        // 0 = 旧版 mm3_ui.dll 没有该字段,保留 settings.ini 里已加载的比例,避免被清零。
+        if (n.HorizontalSplitBias is >= 1 and <= 301)
+        {
+            HorizontalSplit = n.HorizontalSplitBias - 151;
+        }
+        if (n.HorizontalSmallPosBias is >= 1 and <= 3)
+        {
+            HorizontalSmallPos = n.HorizontalSmallPosBias - 1;
+        }
         EncounterRateOpt = n.EncounterRateOpt != 0;
         ShowPerfOverlay = n.ShowPerfOverlay != 0;
         RenderScale3D = TryNormalizeRenderScale3D(n.RenderScale3D, out int renderScale) ? renderScale : 4;
@@ -455,6 +474,12 @@ internal sealed unsafe class HostSettings
                         _ => s.Layout,
                     };
                     break;
+                case "display.horizontal_split":
+                    if (int.TryParse(val, out int hsplit)) s.HorizontalSplit = Math.Clamp(hsplit, -150, 150);
+                    break;
+                case "display.horizontal_small_pos":
+                    if (int.TryParse(val, out int hpos)) s.HorizontalSmallPos = Math.Clamp(hpos, 0, 2);
+                    break;
                 case "display.pip_corner":
                     s.PipCorner = val switch
                     {
@@ -607,6 +632,8 @@ internal sealed unsafe class HostSettings
             $"ui.skip_launcher = {(SkipLauncher ? "true" : "false")}",
             $"ui.scale = {UiScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
             $"display.layout = {Layout switch { ScreenLayoutMode.Stacked => "stacked", ScreenLayoutMode.TopOnly => "top", ScreenLayoutMode.BottomOnly => "bottom", ScreenLayoutMode.Auto3D => "auto", ScreenLayoutMode.Horizontal => "horizontal", ScreenLayoutMode.CornerOverlay => "corner", _ => "horizontal" }}",
+            $"display.horizontal_split = {Math.Clamp(HorizontalSplit, -150, 150)}",
+            $"display.horizontal_small_pos = {Math.Clamp(HorizontalSmallPos, 0, 2)}",
             $"display.pip_corner = {PipCorner switch { PipCorner.TopRight => "topright", PipCorner.BottomLeft => "bottomleft", PipCorner.BottomRight => "bottomright", _ => "topleft" }}",
             $"display.pip_size = {PipSize switch { 6 => "tiny", 7 => "xsmall", 8 => "mini", 0 => "small", 2 => "large", 3 => "xlarge", 4 => "2xlarge", 5 => "max", _ => "medium" }}",
             $"display.pip_prefer_outside = {(PipPreferOutside ? "true" : "false")}",

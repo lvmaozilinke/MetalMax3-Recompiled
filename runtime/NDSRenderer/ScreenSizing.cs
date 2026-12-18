@@ -70,4 +70,17 @@ public readonly record struct ViewOptions(
     GraphicsFilter Filter = GraphicsFilter.Auto,
     bool PipPreferOutside = true,
     bool InBattle = false,
-    bool BattleHudSplit = false);
+    bool BattleHudSplit = false,
+    int HorizontalSplit = 0,
+    int HorizontalSmallPos = 1)
+{
+    /// <summary>
+    /// 左右并排(横屏)时上屏/下屏的相对缩放系数：<c>HorizontalSplit</c>=-150 时上屏 3/2、下屏 1/2；
+    /// 0 时两屏均等(与原行为一致)；150 时上屏 1/2、下屏 3/2。两屏均保持 256:192 的原始宽高比。
+    /// </summary>
+    public (double Top, double Bottom) HorizontalScales()
+    {
+        int split = Math.Clamp(HorizontalSplit, -150, 150);
+        return (1.0 - split / 300.0, 1.0 + split / 300.0);
+    }
+}

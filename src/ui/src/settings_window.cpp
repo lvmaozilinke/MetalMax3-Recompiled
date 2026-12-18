@@ -131,6 +131,15 @@ const char* layout_label(int layout) {
     }
 }
 
+const char* small_pos_label(int pos) {
+    switch (pos) {
+    case 0: return i18n::pick("居上", "居上", "Top", "上側");
+    case 1: return i18n::pick("居中", "居中", "Center", "中央");
+    case 2: return i18n::pick("居下", "居下", "Bottom", "下側");
+    default: return i18n::pick("居中", "居中", "Center", "中央");
+    }
+}
+
 const char* pip_corner_label(int corner) {
     switch (corner) {
     case 0: return i18n::pick("左上角 (默认)", "左上角 (預設)", "Top-Left", "左上");
@@ -836,6 +845,56 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
                     play_sound(kSoundClick);
                     cfg().screen_layout = mode;
                     commit();
+                });
+            }
+            pane.add_text(help);
+        });
+    }
+
+    // Horizontal Split Ratio + small-screen vertical position (Side-by-Side only).
+    // Stored with a +151 / +1 bias so 0 means "field absent" for old hosts.
+    {
+        auto help = Rml::String(i18n::pick(
+            "左右并排（横屏）时按滑条比例缩放上屏和下屏：-150~150，0 为两屏等大，往左滑上屏变大、下屏变小（最大 3:1），往右滑相反。下方选择较小那块屏幕的垂直位置，贴边可减少黑边占用。仅在横屏布局下生效。",
+            "左右並排（橫屏）時按滑條比例縮放上螢幕和下螢幕：-150~150，0 為兩屏等大，往左滑上螢幕變大、下螢幕變小（最大 3:1），往右滑相反。下方選擇較小那塊螢幕的垂直位置，貼邊可減少黑邊佔用。僅在橫屏配置下生效。",
+            "In Side-by-Side (Landscape) mode, scale the top and bottom screens: -150..150, 0 is equal, slider left makes the top screen larger (up to 3:1), slider right does the opposite. Pick the vertical position of the smaller screen below; edge alignment reduces unused black space. Only applies to the Side-by-Side layout.",
+            "左右並び（横画面）では上下画面の表示比率を調整します。-150〜150、0は同等、左へスライドすると上画面が大きく（最大3:1）、右へスライドするとその逆です。下で小さい画面の垂直位置を選べます。横画面レイアウトのみ有効です。"));
+
+        auto& splitRow = left.add_child<NumberButton>(NumberButton::Props{
+            .key = i18n::pick("横屏双屏比例", "橫屏雙屏比例", "Side-by-Side Ratio", "横画面の比率"),
+            .getValue = [] { return std::clamp(cfg().horizontal_split_bias, 1, 301) - 151; },
+            .setValue = [](int v) {
+                cfg().horizontal_split_bias = std::clamp(v + 151, 1, 301);
+                commit();
+            },
+            .isDisabled = [] { return cfg().screen_layout != 4; },
+            .min = -150,
+            .max = 150,
+            .step = 5,
+        });
+        left.register_control(splitRow, right, [help](Pane& pane) {
+            pane.add_child<Slider>(Slider::Props{
+                .min = -150,
+                .max = 150,
+                .step = 1,
+                .getValue = [] { return std::clamp(cfg().horizontal_split_bias, 1, 301) - 151; },
+                .setValue = [](int v) {
+                    cfg().horizontal_split_bias = std::clamp(v + 151, 1, 301);
+                    apply_live();
+                },
+                .commit = [] { commit(); },
+                .isDisabled = [] { return cfg().screen_layout != 4; },
+            });
+            pane.add_text(i18n::pick("小屏位置", "小螢幕位置", "Small screen position", "小画面の位置"));
+            for (int pos : {0, 1, 2}) {
+                auto& opt = pane.add_button({
+                    .text = small_pos_label(pos),
+                    .isSelected = [pos] { return std::clamp(cfg().horizontal_small_pos_bias, 1, 3) - 1 == pos; },
+                });
+                opt.on_pressed([pos] {
+                    play_sound(kSoundClick);
+                    cfg().horizontal_small_pos_bias = pos + 1;
+                    apply_live();
                 });
             }
             pane.add_text(help);

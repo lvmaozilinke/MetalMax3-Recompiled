@@ -496,7 +496,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     internal static bool FindPixel(float windowX, float windowY, int windowWidth, int windowHeight, ScreenSizing sizing, ViewMargins margins, float scroll, ViewOptions options, out int x, out int y)
     {
         (x, y) = (0, 0);
-        var (viewWidth, viewHeight) = ViewSize(sizing, margins);
+        var (viewWidth, viewHeight) = ViewSize(sizing, margins, options);
         var picture = Fit((uint)Math.Max(windowWidth, 0), (uint)Math.Max(windowHeight, 0), viewWidth, viewHeight);
         if (picture.Extent.Width == 0 || picture.Extent.Height == 0)
         {
@@ -532,21 +532,33 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         if (IsHorizontal(sizing))
         {
-            uint singleW = Width + (2 * margins.Width);
+            uint topW = Width + (2 * margins.Width); // 上屏保留 16:9 扩展;下屏始终用原始 256 像素
             float viewX = (windowX - picture.Offset.X) * viewWidth / picture.Extent.Width;
             float viewY = (windowY - picture.Offset.Y) * viewHeight / picture.Extent.Height;
             if (viewX < 0 || viewX >= viewWidth || viewY < 0 || viewY >= viewHeight)
             {
                 return false;
             }
-            bool onRight = viewX >= singleW;
-            float col = (onRight ? viewX - singleW : viewX) - margins.Width;
-            if (col < 0 || col >= Width)
+
+            // 每块屏按自己的比例系数渲染;这里做 Blit 的逆映射,保证触摸点仍落在正确的 NDS 像素上。
+            var (topScale, bottomScale) = options.HorizontalScales();
+            double topWidth = topW * topScale;
+            bool onRight = viewX >= topWidth;
+            double scale = onRight ? bottomScale : topScale;
+            double localX = onRight ? viewX - topWidth : viewX;
+            double screenHeight = Video.VisibleLines * scale;
+            double otherScale = onRight ? topScale : bottomScale;
+            int smallPos = scale < otherScale ? Math.Clamp(options.HorizontalSmallPos, 0, 2) : 1;
+            double screenTop = HorizontalScreenTop(viewHeight, screenHeight, smallPos);
+            bool isBottom = sizing == ScreenSizing.Horizontal ? onRight : !onRight;
+            // 上屏按含扩展宽度换算并扣掉边距;下屏源区已裁掉扩展像素,直接按原始 256 列换算。
+            float col = (float)(localX / scale) - (isBottom ? 0 : margins.Width);
+            float screenRow = (float)((viewY - screenTop) / scale);
+            if (col < 0 || col >= Width || screenRow < 0 || screenRow >= Video.VisibleLines)
             {
                 return false;
             }
-            bool isBottom = sizing == ScreenSizing.Horizontal ? onRight : !onRight;
-            (x, y) = ((int)col, (int)viewY + (isBottom ? Video.VisibleLines : 0));
+            (x, y) = ((int)col, (int)screenRow + (isBottom ? Video.VisibleLines : 0));
             return true;
         }
 
@@ -794,9 +806,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         var shaderSizing = (IsHorizontal(_sizing) || IsCornerOverlay(_sizing)) ? ScreenSizing.Even : _sizing;
         var (shaderViewW, shaderViewH) = ViewSize(shaderSizing, _margins);
-        var (presentViewW, presentViewH) = ViewSize(_sizing, _margins);
+        var (presentViewW, presentViewH) = ViewSize(_sizing, _margins, _options);
         var destination = Fit(targetWidth, targetHeight, presentViewW, presentViewH);
-        uint scale = Math.Clamp(destination.Extent.Height / presentViewH, 1, MaxScale);
+        // 横屏时视图高度包含放大系数,渲染分辨率必须按单屏 192 行算,避免放大后的屏幕被低分辨率拉伸。
+        uint scaleRefH = IsHorizontal(_sizing) ? Video.VisibleLines : presentViewH;
+        uint scale = Math.Clamp(destination.Extent.Height / scaleRefH, 1, MaxScale);
         bool outputChanged = EnsureOutput(shaderViewW * scale, shaderViewH * scale);
 
         if (uploaded || outputChanged)
@@ -964,18 +978,43 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         return new Rect2D(new Offset2D(x, y), new Extent2D((uint)pipW, (uint)pipH));
     }
 
-    private static (uint Width, uint Height) ViewSize(ScreenSizing sizing, ViewMargins margins)
+    /// <summary>横屏时较小屏幕在自身列中的垂直起点：0=居上，1=居中，2=居下。大屏满高，位置无影响。</summary>
+    private static double HorizontalScreenTop(double viewHeight, double screenHeight, int pos) => pos switch
+    {
+        0 => 0.0,
+        2 => viewHeight - screenHeight,
+        _ => (viewHeight - screenHeight) / 2.0,
+    };
+
+    private static (uint Width, uint Height) ViewSize(ScreenSizing sizing, ViewMargins margins) => ViewSize(sizing, margins, default);
+
+    private static (uint Width, uint Height) HorizontalViewSize(ViewMargins margins, ViewOptions options)
+    {
+        var (topScale, bottomScale) = options.HorizontalScales();
+        return ((uint)Math.Round(2.0 * Width + 2.0 * margins.Width * topScale),
+                (uint)Math.Round(Video.VisibleLines * Math.Max(topScale, bottomScale)));
+    }
+
+    private static (uint Width, uint Height) ViewSize(ScreenSizing sizing, ViewMargins margins, ViewOptions options)
     {
         return sizing switch
         {
             ScreenSizing.Even => (Width + (2 * margins.Width), Height),
-            ScreenSizing.Horizontal or ScreenSizing.HorizontalSwapped => (2 * (Width + (2 * margins.Width)), Video.VisibleLines),
+            // 左右并排:上屏保留 16:9 扩展视野,下屏始终用原版 256 列;总宽 = 2*256 + 2*margin*上屏缩放。
+            ScreenSizing.Horizontal or ScreenSizing.HorizontalSwapped => HorizontalViewSize(margins, options),
             ScreenSizing.Cropped => (Width + (2 * margins.Cropped), (uint)FrameMargins.LinesCroppedFor((int)margins.Width, (int)margins.Cropped)),
+            // 仅下屏:下屏不应用 16:9 扩展,回到原始 256:192。
+            ScreenSizing.BottomOnly => (Width, Video.VisibleLines),
             _ => (Width + (2 * margins.Width), Video.VisibleLines),
         };
     }
 
-    private static uint ShownMargin(ScreenSizing sizing, ViewMargins margins) => sizing == ScreenSizing.Cropped ? margins.Cropped : margins.Width;
+    private static uint ShownMargin(ScreenSizing sizing, ViewMargins margins) => sizing switch
+    {
+        ScreenSizing.Cropped => margins.Cropped,
+        ScreenSizing.BottomOnly => 0, // 仅下屏时不应用 16:9 扩展
+        _ => margins.Width,
+    };
 
     private static Rect2D Fit(uint targetWidth, uint targetHeight, uint viewWidth, uint viewHeight)
     {
@@ -1125,15 +1164,59 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             return;
         }
 
+        if (_sizing == ScreenSizing.Even)
+        {
+            // 上下并排:上屏保留扩展视野;下屏裁掉两侧扩展像素,按原版 256:192 居中显示。
+            int srcHalfH = (int)_outputHeight / 2;
+            uint topW = Width + (2 * _margins.Width);
+            int marginPx = _margins.Width > 0 ? (int)((ulong)_margins.Width * _outputWidth / topW) : 0;
+            int bottomW = Math.Clamp((int)Math.Round(destination.Extent.Width * Width / (double)topW), 1, (int)destination.Extent.Width);
+            int bottomX = destination.Offset.X + ((int)destination.Extent.Width - bottomW) / 2;
+            int topHalfH = (int)destination.Extent.Height / 2;
+            int bottomH = (int)destination.Extent.Height - topHalfH;
+
+            var blits = stackalloc ImageBlit[2];
+            for (int i = 0; i < 2; i++)
+            {
+                blits[i] = new ImageBlit
+                {
+                    SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                    DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                };
+            }
+            blits[0].SrcOffsets[0] = new Offset3D(0, 0, 0);
+            blits[0].SrcOffsets[1] = new Offset3D((int)_outputWidth, srcHalfH, 1);
+            blits[0].DstOffsets[0] = new Offset3D(destination.Offset.X, destination.Offset.Y, 0);
+            blits[0].DstOffsets[1] = new Offset3D(destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + topHalfH, 1);
+            blits[1].SrcOffsets[0] = new Offset3D(marginPx, srcHalfH, 0);
+            blits[1].SrcOffsets[1] = new Offset3D(Math.Max(marginPx + 1, (int)_outputWidth - marginPx), (int)_outputHeight, 1);
+            blits[1].DstOffsets[0] = new Offset3D(bottomX, destination.Offset.Y + topHalfH, 0);
+            blits[1].DstOffsets[1] = new Offset3D(bottomX + bottomW, destination.Offset.Y + topHalfH + bottomH, 1);
+            _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 2, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
+            return;
+        }
+
         if (IsHorizontal(_sizing))
         {
             int srcHalfH = (int)_outputHeight / 2;
-            int dstHalfW = (int)destination.Extent.Width / 2;
-            int dstRightW = (int)destination.Extent.Width - dstHalfW;
+            bool swapped = _sizing == ScreenSizing.HorizontalSwapped;
+            var (topScale, bottomScale) = _options.HorizontalScales();
+            uint topW = Width + (2 * _margins.Width);
+            double viewWidth = (2.0 * Width) + (2.0 * _margins.Width * topScale);
+            double pixelsPerUnit = destination.Extent.Width / viewWidth;
+
+            // 上屏保留扩展视野、下屏裁成原版 256:192;大屏占满视图高度,小屏按设置贴紧上/中/下。
+            int dstTopW = Math.Max(1, (int)Math.Round(topW * topScale * pixelsPerUnit));
+            int dstBottomW = Math.Max(1, (int)destination.Extent.Width - dstTopW);
+            int dstTopH = Math.Max(1, (int)Math.Round(Video.VisibleLines * topScale * pixelsPerUnit));
+            int dstBottomH = Math.Max(1, (int)Math.Round(Video.VisibleLines * bottomScale * pixelsPerUnit));
             int dstX = destination.Offset.X;
             int dstY = destination.Offset.Y;
-            int dstY2 = dstY + (int)destination.Extent.Height;
-            bool swapped = _sizing == ScreenSizing.HorizontalSwapped;
+            int topX = swapped ? dstX + dstBottomW : dstX;
+            int bottomX = swapped ? dstX : dstX + dstTopW;
+            int smallPos = Math.Clamp(_options.HorizontalSmallPos, 0, 2);
+            int topY = dstY + (int)Math.Round(HorizontalScreenTop(destination.Extent.Height, dstTopH, topScale < bottomScale ? smallPos : 1));
+            int bottomY = dstY + (int)Math.Round(HorizontalScreenTop(destination.Extent.Height, dstBottomH, bottomScale < topScale ? smallPos : 1));
 
             var blits = stackalloc ImageBlit[2];
             for (int i = 0; i < 2; i++)
@@ -1148,14 +1231,15 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             // Screen 0 (top half of _output) -> left (or right if swapped)
             blits[0].SrcOffsets[0] = new Offset3D(0, 0, 0);
             blits[0].SrcOffsets[1] = new Offset3D((int)_outputWidth, srcHalfH, 1);
-            blits[0].DstOffsets[0] = new Offset3D(swapped ? dstX + dstHalfW : dstX, dstY, 0);
-            blits[0].DstOffsets[1] = new Offset3D(swapped ? dstX + (int)destination.Extent.Width : dstX + dstHalfW, dstY2, 1);
+            blits[0].DstOffsets[0] = new Offset3D(topX, topY, 0);
+            blits[0].DstOffsets[1] = new Offset3D(topX + dstTopW, topY + dstTopH, 1);
 
-            // Screen 1 (bottom half of _output) -> right (or left if swapped)
-            blits[1].SrcOffsets[0] = new Offset3D(0, srcHalfH, 0);
-            blits[1].SrcOffsets[1] = new Offset3D((int)_outputWidth, (int)_outputHeight, 1);
-            blits[1].DstOffsets[0] = new Offset3D(swapped ? dstX : dstX + dstHalfW, dstY, 0);
-            blits[1].DstOffsets[1] = new Offset3D(swapped ? dstX + dstHalfW : dstX + dstHalfW + dstRightW, dstY2, 1);
+            // Screen 1 (bottom half of _output) -> right (or left if swapped);裁掉两侧扩展列,只取原版 256 像素。
+            int marginPx = _margins.Width > 0 ? (int)((ulong)_margins.Width * _outputWidth / topW) : 0;
+            blits[1].SrcOffsets[0] = new Offset3D(marginPx, srcHalfH, 0);
+            blits[1].SrcOffsets[1] = new Offset3D(Math.Max(marginPx + 1, (int)_outputWidth - marginPx), (int)_outputHeight, 1);
+            blits[1].DstOffsets[0] = new Offset3D(bottomX, bottomY, 0);
+            blits[1].DstOffsets[1] = new Offset3D(bottomX + dstBottomW, bottomY + dstBottomH, 1);
 
             _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 2, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
             return;
