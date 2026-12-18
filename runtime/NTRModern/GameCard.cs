@@ -261,15 +261,46 @@ internal static class GameCard
 
     private static void OnWordReady(long dueAt)
     {
+        LoadCurrentWord();
+        _readyAt = dueAt;
+        _isWordReady = true;
+        var dma = Hardware.DMAOf(_transferOwner);
+        while (_isWordReady && dma.HasCardChannel)
+        {
+            int prevPos = _position;
+            dma.OnCardWordReady();
+            if (_position == prevPos)
+            {
+                break;
+            }
+        }
+    }
+
+    private static void LoadCurrentWord()
+    {
+        if (Command[0] == GetChipID)
+        {
+            _word = ChipID;
+            return;
+        }
+
+        uint address = (_address & ~(BlockWrap - 1)) | ((_address + (uint)_position) & (BlockWrap - 1));
+        if ((uint)_rom.Length <= _capacity)
+        {
+            address &= _capacity - 1;
+        }
+
+        if (address >= FirstDataAddress && (address & (BlockWrap - 1)) <= BlockWrap - 4 && address + 4 <= (uint)_rom.Length)
+        {
+            _word = BinaryPrimitives.ReadUInt32LittleEndian(_rom.AsSpan((int)address, 4));
+            return;
+        }
+
         _word = 0;
         for (int index = 0; index < 4; index++)
         {
             _word |= (uint)DataByte(_position + index) << (index * 8);
         }
-
-        _readyAt = dueAt;
-        _isWordReady = true;
-        Hardware.DMAOf(_transferOwner).OnCardWordReady();
     }
 
     private static byte DataByte(int offset)
@@ -301,14 +332,16 @@ internal static class GameCard
             throw new NotSupportedException($"The {processor} read the game card data port with no word ready.");
         }
 
-        _isWordReady = false;
+        uint word = _word;
         _position += 4;
         if (_position < _length)
         {
-            WordReady.ScheduleAt(Math.Max(SystemClock.CyclesOf(processor), _readyAt) + (4 * _cyclesPerByte));
+            LoadCurrentWord();
+            _isWordReady = true;
         }
         else
         {
+            _isWordReady = false;
             ROMControls[(int)_transferOwner] &= ~BlockStart;
             if ((_control & TransferReadyIRQ) != 0)
             {
@@ -316,7 +349,7 @@ internal static class GameCard
             }
         }
 
-        return _word;
+        return word;
     }
 
     private static void CheckAccess(Processor processor)
