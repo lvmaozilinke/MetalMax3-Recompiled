@@ -247,12 +247,33 @@ ignored = [
     $uiDir = Join-Path $PSScriptRoot 'src\ui'
     $uiBuild = Join-Path $uiDir 'build'
     $uiDll = Join-Path $uiBuild 'out\mm3_ui.dll'
-    if (-not (Test-Path $uiDll)) {
+    $uiSourceFiles = @()
+    foreach ($d in @('src', 'cmake', 'res')) {
+        $p = Join-Path $uiDir $d
+        if (Test-Path $p) {
+            $uiSourceFiles += @(Get-ChildItem $p -Recurse -File -ErrorAction SilentlyContinue)
+        }
+    }
+    $uiCmake = Join-Path $uiDir 'CMakeLists.txt'
+    if (Test-Path $uiCmake) { $uiSourceFiles += @(Get-Item $uiCmake) }
+    $uiNewest = if ($uiSourceFiles.Count -gt 0) {
+        ($uiSourceFiles | Measure-Object -Property LastWriteTime -Maximum).Maximum
+    } else { [datetime]::MinValue }
+    # 原生 UI 必须先于宿主打包：源文件比 DLL 新时也要重建，避免新宿主调用旧 mm3_ui.dll 缺少的导出函数
+    # （例如自定义金手指的 mm3_ui_set_custom_cheats_text）。
+    $needUiBuild = (-not (Test-Path $uiDll)) -or ($uiNewest -gt (Get-Item $uiDll).LastWriteTime)
+    if ($needUiBuild) {
         $cmakeCmd = Get-Command cmake -ErrorAction SilentlyContinue
+        if (-not $cmakeCmd) {
+            $vsCmake = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio' -Recurse -File -Filter 'cmake.exe' -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match 'CMake\\bin\\cmake.exe$' } | Select-Object -First 1
+            if ($vsCmake) { $cmakeCmd = $vsCmake.FullName }
+        }
         if ($cmakeCmd) {
             $oldCC = $env:CC; $oldCXX = $env:CXX
             $env:CC = $null; $env:CXX = $null
             try {
+                Write-Host "       Rebuilding native UI (mm3_ui.dll is missing or older than src/ui)..."
                 & cmake -S $uiDir -B $uiBuild -DCMAKE_BUILD_TYPE=Release
                 if ($LASTEXITCODE -ne 0) { throw "UI CMake configure failed." }
                 & cmake --build $uiBuild --config Release -j 8
@@ -260,6 +281,8 @@ ignored = [
             } finally {
                 $env:CC = $oldCC; $env:CXX = $oldCXX
             }
+        } else {
+            Write-Warning "mm3_ui.dll is missing or older than src/ui, but cmake was not found; native UI may be stale."
         }
     }
 

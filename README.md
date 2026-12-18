@@ -48,6 +48,8 @@
 | **实验性功能模块化 + 测试** | 统一注册/挂载入口；拆分 `EncounterRate` 与 `TankMenu`；复用 ROM 校验缓存；优化菜单提示图块渲染；新增 `tools/Experimental.Tests` 自动回归测试 |
 | **文档与多语言** | 重构简中/日/英三语 README，补充 ROM 校验与功能支持矩阵，更新 v1.7.7 实测结果与 v1.8.0 高清包文档 |
 
+> **整合包默认配置**：`data/settings.ini` 默认开启三项实验性功能——战斗场景玩家信息布局优化（`display.battle_hud_split=true`）、战车菜单 Y 切换（`gameplay.tank_menu_y_switch=true`）、遇敌率优化（`gameplay.encounter_rate_opt=true`）；同时默认开启 `video.hd_battle_bg=true`、`video.fps_120_experimental=true`。整合包不包含任何个人存档与即时存档槽位。
+
 ### 战斗场景高清材质包（v1.8.0，main 分支）
 
 - **战斗场景 16:9 高清材质包**：按原版背景贴图内容哈希匹配 `data/texturepack/battle_3d/manifest.json`；当前 19 条（16 个 256×256 图层为 2720×1530 的 16:9 AI 重绘/高清图，另含 BGB001 的 SKY/远山层），不再依赖 VRAM 地址平铺。
@@ -131,6 +133,8 @@
    ```powershell
    .\dist\mm3.exe --seconds 30
    ```
+
+> 构建说明：`build.ps1` 在 `src\ui` 源文件比 `mm3_ui.dll` 新时会自动重新编译原生 UI，避免新宿主调用旧 `mm3_ui.dll` 缺少导出函数（如自定义金手指接口 `mm3_ui_set_custom_cheats_text`）导致启动崩溃。
 
 ---
 
