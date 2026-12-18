@@ -47,7 +47,7 @@ data/texturepack/battle_3d_dump/
 ```
 
 ### 2. 放入高清替换贴图
-将高清化后的**标准 8-bit RGBA PNG**（支持任意分辨率，如 `2048×2048`、`4096×512`，总显存预算上限 64 MB）保持上述原文件名，放入：
+将高清化后的**标准 8-bit RGBA PNG**（支持任意分辨率，如 `2048×2048`、`4096×512`；HD 贴图表预算默认 512 MiB、按需分配，可用 `MM3_HD_BUDGET_MB` 调整并会自动夹到 Vulkan `maxStorageBufferRange` 以内）保持上述原文件名，放入：
 ```text
 data/texturepack/battle_3d/
 ```
