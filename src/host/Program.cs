@@ -758,6 +758,7 @@ internal static unsafe class Program
             // 联机激活时整体跳过，不影响内置金手指的联机零执行保证。
             CustomCheats.Apply();
             ApplyDebugPokes();
+            var dogSeatOverlay = VehicleDogSeat.UpdateMenu();
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
@@ -820,7 +821,8 @@ internal static unsafe class Program
                 }
                 ScreenSizing sizing = GetEffectiveSizing();
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
-                    EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle));
+                    EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle)
+                    ?? dogSeatOverlay);
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             }
             long n = Interlocked.Increment(ref s_frames);
@@ -856,6 +858,7 @@ internal static unsafe class Program
                 bool ok = isSlotSave
                     ? SaveSlots.Save(_dataFolder, GameId, slot, out slotMessage)
                     : SaveSlots.Load(_dataFolder, GameId, slot, out slotMessage);
+                if (ok && !isSlotSave) VehicleDogSeat.Reset();
                 Console.Error.WriteLine($"[SLOT] {(isSlotSave ? "save" : "load")} slot={slot} ok={ok} msg={slotMessage}");
             }
             // 低频 16:9 寄存器诊断:每 300 帧(约 5 秒)只打 1 行,便于定位任何残留色差。
@@ -943,7 +946,7 @@ internal static unsafe class Program
             }
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
             Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
-            experiments.Install(Game.GetValidatedRomHash(GameId));
+            experiments.Install(Game.GetValidatedRomHash(GameId), IsInBattle);
             byte[]? startState = s_pendingLoadState;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {

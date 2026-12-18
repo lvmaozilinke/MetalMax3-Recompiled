@@ -263,6 +263,15 @@ VehiclePassengerHooks.Enabled = true;
 try
 {
     Check(VehiclePassengerHooks.CanShareNumberedVehicle(1), "numbered tank can be shared");
+    ReadOnlySpan<sbyte> pending = [1, 1, 2];
+    Check(VehicleDogSeat.Next(-1, pending) == 1, "dog can choose the tank used by two humans");
+    Check(VehicleDogSeat.Next(1, pending) == -1, "dog cycles past the motorcycle to on foot");
+    Check(VehicleDogSeat.Validate(1, [-1, -1, 2]) == -1,
+        "dog seat clears if nobody confirms the selected tank");
+    var nativeSettings = new HostSettings { VehiclePassengers = true }.ToNative();
+    var restoredSettings = new HostSettings();
+    restoredSettings.FromNative(nativeSettings);
+    Check(restoredSettings.VehiclePassengers, "vehicle settings survive the native UI bridge");
     foreach (int motorcycle in new[] { 0, 2, 8 })
         Check(!VehiclePassengerHooks.CanShareNumberedVehicle(motorcycle), "motorcycles stay single-seat");
     Check(!VehiclePassengerHooks.CanShareNumberedVehicle(-1) &&

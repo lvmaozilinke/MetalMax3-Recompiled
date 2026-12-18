@@ -68,6 +68,7 @@ internal sealed unsafe class HostSettings
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
     public bool TankMenuYSwitch { get; set; }
+    public bool VehiclePassengers { get; set; }
     public int EnemyHpScope { get; set; } = 1;
     public int EnemyHpStyle { get; set; }
     /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
@@ -183,6 +184,7 @@ internal sealed unsafe class HostSettings
             BattleCameraZoom = BattleCameraZoom,
             BattleHudSplit = BattleHudSplit ? 1 : 0,
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
+            VehiclePassengers = VehiclePassengers ? 1 : 0,
             EnemyHpScope = EnemyHpScope,
             EnemyHpStyle = EnemyHpStyle,
             EncounterRateOpt = EncounterRateOpt ? 1 : 0,
@@ -230,6 +232,7 @@ internal sealed unsafe class HostSettings
         BattleCameraZoom = Math.Clamp(n.BattleCameraZoom, 0, 3);
         BattleHudSplit = n.BattleHudSplit != 0;
         TankMenuYSwitch = n.TankMenuYSwitch != 0;
+        VehiclePassengers = n.VehiclePassengers != 0;
         EnemyHpScope = Math.Clamp(n.EnemyHpScope, 0, 3);
         EnemyHpStyle = Math.Clamp(n.EnemyHpStyle, 0, 2);
         EncounterRateOpt = n.EncounterRateOpt != 0;
@@ -519,6 +522,9 @@ internal sealed unsafe class HostSettings
                 case "display.enemy_hp_style":
                     if (int.TryParse(val, out int style) && style is >= 0 and <= 2) s.EnemyHpStyle = style;
                     break;
+                case "gameplay.vehicle_passengers":
+                    if (bool.TryParse(val, out bool passengers)) s.VehiclePassengers = passengers;
+                    break;
                 case "gameplay.tank_menu_y_switch":
                     if (bool.TryParse(val, out bool tankY)) s.TankMenuYSwitch = tankY;
                     break;
@@ -620,6 +626,7 @@ internal sealed unsafe class HostSettings
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
             $"display.enemy_hp_scope = {EnemyHpScope}",
             $"display.enemy_hp_style = {EnemyHpStyle}",
+            $"gameplay.vehicle_passengers = {(VehiclePassengers ? "true" : "false")}",
             $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",

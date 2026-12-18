@@ -60,6 +60,7 @@ private:
     int32_t mInitialRenderScale3D = 0;
     int32_t mInitialHdBattleBg = 0;
     int32_t mInitialTankMenuY = 0;
+    int32_t mInitialVehiclePassengers = 0;
 
     ControlsPage mControlsPage = ControlsPage::Keyboard;
     std::optional<CaptureState> mCapture;

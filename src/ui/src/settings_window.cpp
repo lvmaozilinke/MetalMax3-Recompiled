@@ -608,6 +608,7 @@ void SettingsWindow::snapshot_restart_settings() {
     mInitialRenderScale3D = cfg().render_scale_3d;
     mInitialHdBattleBg = cfg().hd_battle_bg;
     mInitialTankMenuY = cfg().tank_menu_y_switch;
+    mInitialVehiclePassengers = cfg().vehicle_passengers;
 }
 
 void SettingsWindow::show() {
@@ -626,7 +627,8 @@ void SettingsWindow::hide(bool close) {
 
     const bool needsRestart = close &&
         (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg ||
-         cfg().tank_menu_y_switch != mInitialTankMenuY);
+         cfg().tank_menu_y_switch != mInitialTankMenuY ||
+         cfg().vehicle_passengers != mInitialVehiclePassengers);
     if (needsRestart) {
         // 先更新初值,避免同一批改动重复弹窗。
         snapshot_restart_settings();
@@ -1205,6 +1207,14 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "開啟後，可像《重裝機兵2R》一樣，按 Y 在戰車裝備清單和道具清單之間快速切換。整理道具的按鍵由 Y 改為 SELECT。重新啟動遊戲後生效，僅支援中文版 ROM。",
                    "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
                    "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
+
+    bool_row(left, right,
+        i18n::pick("载具乘坐调整", "載具乘坐調整", "Vehicle Passengers", "車両の同乗"),
+        [](auto& s) -> int32_t& { return s.vehicle_passengers; },
+        i18n::pick("允许同乘战车。地图上按 Y 打开乘车菜单，再按 X 给狗选座。摩托仍限一人。支持中文版，重启后生效。",
+                   "允許同乘戰車。在地圖上按 Y 開啟乘車選單，再按 X 給狗選座。摩托車仍限一人。支援中文版，重新啟動後生效。",
+                   "Share a tank. Open the riding menu with Y, then press X to select the dog's seat. Motorcycles seat one. Chinese ROM. Requires restart.",
+                   "戦車に同乗できます。マップでYを押し、乗降メニューでXを押すと犬の乗車先を選べます。バイクは一人乗りです。中国語版ROM対応。再起動後に反映されます。"));
 
     auto hp_row = [&](const char* title, int32_t Mm3UiSettings::*field,
                       std::vector<Rml::String> labels, Rml::String help) {
