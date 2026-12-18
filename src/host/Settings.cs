@@ -68,7 +68,7 @@ internal sealed unsafe class HostSettings
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
     public bool TankMenuYSwitch { get; set; }
-    public int EnemyHpScope { get; set; }
+    public int EnemyHpScope { get; set; } = 1;
     public int EnemyHpStyle { get; set; }
     /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
     public bool EncounterRateOpt { get; set; } = false;

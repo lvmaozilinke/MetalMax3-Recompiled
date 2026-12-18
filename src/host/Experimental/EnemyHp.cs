@@ -26,12 +26,26 @@ internal static class EnemyHp
             s_target = target;
     }
 
+    // FUN_02079D04 (02079E44..02079E8E) checks the acting character's nine
+    // skill slots. Equipment can also reveal rewards, but does not grant this HUD.
+    private static bool HasHuntersEye()
+    {
+        uint actor = Memory.Peek<uint>(0x021A5CB0);
+        if (actor >= 4) return false;
+        uint character = Memory.Peek<ushort>(0x021A5EEA + actor * 0xB0);
+        if (character >= 10) return false;
+        uint skills = 0x021A0BCC + character * 0x70 + 0x3A;
+        for (uint i = 0; i < 9; i++)
+            if (Memory.Peek<byte>(skills + i * 2) == 9) return true;
+        return false;
+    }
+
     public static TopOverlay? TakeOverlay(bool inBattle, int scope, int style)
     {
         // Consume once per emulated frame, including while disabled, so cancel clears the HUD.
         uint target = s_target;
         s_target = 0;
-        if (!inBattle || scope == 0 || target is < 0x02000000 or > 0x023FFF92)
+        if (!inBattle || scope == 0 || target is < 0x02000000 or > 0x023FFF92 || !HasHuntersEye())
             return null;
 
         // FUN_020A3BC8 maps battle objects to combatants. Slots 0..6 belong to the party.
@@ -65,20 +79,20 @@ internal static class EnemyHp
 
     private static TopOverlay Draw(int current, int maximum, int style)
     {
-        int width = style == 2 ? 84 : 144;
+        // The Hunter’s Eye nameplate leaves room for rewards and resistances.
+        int width = style == 2 ? 84 : 134;
+        const int height = 9;
         const uint black = 0xFF13100F;
-        var pixels = new uint[width * 13];
+        var pixels = new uint[width * height];
         Array.Fill(pixels, black);
         int percent = Math.Clamp(current * 100 / maximum, 1, 100);
         int fill = style == 2 ? 0 : Math.Clamp(current * (width - 4) / maximum, 1, width - 4);
         uint color = percent <= 20 ? 0xFF3833C2u : percent <= 50 ? 0xFF167CC5u : 0xFF4C8820u;
-        for (int y = 1; y < 12; y++)
+        for (int y = 1; y < height - 1; y++)
         {
             var line = pixels.AsSpan(y * width + 1, width - 2);
-            line.Fill(0xFF9A9284);
-            if (y is 1 or 11) continue;
-            line[1..^1].Fill(0xFF34302E);
-            line.Slice(1, fill).Fill(y == 2 ? color + 0x00202020 : color);
+            line.Fill(0xFF34302E);
+            line.Slice(1, fill).Fill(y == 1 ? color + 0x00202020 : color);
         }
 
         string text = style switch
@@ -96,7 +110,7 @@ internal static class EnemyHp
             for (int x = 0; x < 5; x++)
             {
                 if ((glyph[y] & (16 >> x)) == 0) continue;
-                int index = (y + 3) * width + start + i * 6 + x;
+                int index = (y + 1) * width + start + i * 6 + x;
                 pixels[index + width + 1] = black;
                 pixels[index] = 0xFFFFFFFF;
             }
