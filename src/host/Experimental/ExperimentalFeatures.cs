@@ -14,6 +14,7 @@ internal sealed class ExperimentalFeatures
     public void Install(string? romHash)
     {
         EncounterRate.Install();
+        EnemyHp.Install();
         if (_tankMenuY) TankMenuSwitch.Install(romHash);
     }
 

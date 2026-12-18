@@ -11,6 +11,9 @@ namespace NDSRenderer;
 /// <summary>A picture that the renderer drew, as RGBA bytes from the top row down.</summary>
 public sealed record Screenshot(int Width, int Height, byte[] Pixels);
 
+/// <summary>Opaque, centered RGBA overlay in top-screen pixels. Pixels must remain immutable after submission.</summary>
+public sealed record TopOverlay(int Width, int Y, ReadOnlyMemory<uint> Pixels);
+
 /// <summary>
 /// <c>FrameRenderer</c> draws DS frames with Vulkan, with the top screen above the bottom one unless you only show one
 /// of them. Please note that <see cref="Submit"/> has to be called from <see cref="Video.FrameFinished"/>, and
@@ -164,6 +167,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private ViewMargins _submittedMargins;
     private float _submittedScroll;
     private ViewOptions _submittedOptions;
+    private TopOverlay? _submittedOverlay, _overlay;
+    private int _overlayCapacity;
+    private const int OverlayBytes = 256 * 16 * sizeof(uint) * (int)(MaxScale * MaxScale);
     private bool _hasDisplayOverride;
     private ScreenSizing _overrideSizing;
     private ViewOptions _overrideOptions;
@@ -302,7 +308,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// smoothly in a big window. <paramref name="insets"/> are drawn on top of the picture.
     /// </para>
     /// </summary>
-    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null)
+    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null)
     {
         lock (_submittedLock)
         {
@@ -363,6 +369,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             WritePolygons(marginPolygons, rendering.MarginVertices, MemoryMarshal.Cast<byte, uint>(block[marginPolygonsOffset..]));
 
             _frameSize = size;
+            _submittedOverlay = overlay;
             _hasSubmittedFrame = true;
             _hasNewFrame = true;
 
@@ -1401,13 +1408,15 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
 
             size = _frameSize;
-            if (size > _frameCapacity)
+            if (size > _frameCapacity || (_submittedOverlay != null && _overlayCapacity == 0))
             {
                 DestroyBuffers();
-                CreateBuffers(size * 2);
+                if (_submittedOverlay != null) _overlayCapacity = OverlayBytes;
+                CreateBuffers(size > _frameCapacity ? size * 2 : _frameCapacity);
             }
 
             _frame.AsSpan(0, size).CopyTo(new Span<byte>(_staging, _frameCapacity));
+            _overlay = _submittedOverlay;
             _hasNewFrame = false;
             (_sizing, _margins, _scroll, _options) = (_submittedSizing, _submittedMargins, _submittedScroll, _submittedOptions);
             if (_hasDisplayOverride)
@@ -1487,7 +1496,48 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _vulkan.Api.CmdDispatch(_commandBuffer, (_outputWidth + 15) / 16, (_outputHeight + 15) / 16, 1);
         }
 
-        Barrier(_output, ImageLayout.General, ImageLayout.TransferSrcOptimal, AccessFlags.ShaderWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+        if (!DrawTopOverlay(parameters))
+            Barrier(_output, ImageLayout.General, ImageLayout.TransferSrcOptimal, AccessFlags.ShaderWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+    }
+
+    // Composite before layout blits so screenshots, PiP and horizontal layouts use the same pixels.
+    private bool DrawTopOverlay(DrawParameters parameters)
+    {
+        if (_overlay is not { } hud || parameters.Sizing == (uint)ScreenSizing.BottomOnly ||
+            hud.Width is < 1 or > 256 || hud.Pixels.Length % hud.Width != 0)
+            return false;
+
+        int height = hud.Pixels.Length / hud.Width;
+        int scale = (int)parameters.Scale;
+        int y = hud.Y * scale;
+        if (parameters.Sizing is (uint)ScreenSizing.Scrolled or (uint)ScreenSizing.Cropped)
+            y -= (int)parameters.Scroll;
+        if (height is < 1 or > 16 || hud.Y is < 0 or > 191 || y < 0 || y + height * scale > _outputHeight)
+            return false;
+
+        int width = hud.Width * scale;
+        var pixels = new Span<uint>(_staging + _frameCapacity, width * height * scale);
+        for (int row = 0; row < height; row++)
+        {
+            var line = pixels.Slice(row * scale * width, width);
+            var source = hud.Pixels.Span.Slice(row * hud.Width, hud.Width);
+            for (int x = 0; x < source.Length; x++)
+                line.Slice(x * scale, scale).Fill(source[x]);
+            for (int repeat = 1; repeat < scale; repeat++)
+                line.CopyTo(pixels.Slice((row * scale + repeat) * width, width));
+        }
+
+        var region = new BufferImageCopy
+        {
+            BufferOffset = (ulong)_frameCapacity,
+            ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            ImageOffset = new Offset3D(((int)_outputWidth - width) / 2, y, 0),
+            ImageExtent = new Extent3D((uint)width, (uint)(height * scale), 1),
+        };
+        Barrier(_output, ImageLayout.General, ImageLayout.TransferDstOptimal, AccessFlags.ShaderWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+        _vulkan.Api.CmdCopyBufferToImage(_commandBuffer, _stagingBuffer, _output, ImageLayout.TransferDstOptimal, 1, &region);
+        Barrier(_output, ImageLayout.TransferDstOptimal, ImageLayout.TransferSrcOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+        return true;
     }
 
     /// <summary>材质包调试:背板覆盖整个窗口的纯黑像素(而不仅是两侧边缘)。</summary>
@@ -1774,7 +1824,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             ArrayLayers = 1,
             Samples = SampleCountFlags.Count1Bit,
             Tiling = ImageTiling.Optimal,
-            Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferSrcBit,
+            Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit,
             SharingMode = SharingMode.Exclusive,
             InitialLayout = ImageLayout.Undefined,
         };
@@ -1842,10 +1892,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private void CreateBuffers(int frameCapacity)
     {
         _frameBuffer = CreateBuffer(frameCapacity, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.DeviceLocalBit, out _frameMemory);
-        _stagingBuffer = CreateBuffer(frameCapacity, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, out _stagingMemory);
+        _stagingBuffer = CreateBuffer(frameCapacity + _overlayCapacity, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, out _stagingMemory);
 
         void* staging;
-        VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _stagingMemory, 0, (ulong)frameCapacity, 0, &staging), "vkMapMemory");
+        VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _stagingMemory, 0, (ulong)(frameCapacity + _overlayCapacity), 0, &staging), "vkMapMemory");
         _staging = (byte*)staging;
         _frameCapacity = frameCapacity;
         BindStorageBuffer(0, _frameBuffer);
