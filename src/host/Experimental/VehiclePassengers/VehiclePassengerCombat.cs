@@ -20,7 +20,7 @@ internal static class VehiclePassengerCombat
     private const uint BattleModel = 0x38;
     private const uint MotionFrames = 0xF0;
     private const uint ManualRideCommand = 0x02088E13;
-    private static readonly Transfer?[] Transfers = new Transfer?[12];
+    private static readonly Transfer?[] Transfers = new Transfer?[NTRModern.VehiclePassengerHooks.MaxVehicleSlots];
 
     private readonly record struct Transfer(int Leaving, int Boarding, byte BoardingTag);
 

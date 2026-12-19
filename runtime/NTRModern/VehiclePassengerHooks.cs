@@ -72,10 +72,16 @@ public static class VehiclePassengerHooks
     }
 
     /// <summary>
+    /// 地图载具对象表（<c>0x0219CEAC</c>，步长 <c>0x140</c>）共 15 项，
+    /// 车辆槽位下标为 0~14。其中 0~11 是普通战车，12~14 是出租车等特殊载具。
+    /// </summary>
+    public const int MaxVehicleSlots = 15;
+
+    /// <summary>
     /// 该车辆槽位是否允许人类共乘（同时用于过滤座位表中的重复车辆）。
     /// 槽位 0、2、8 对应 01、03、09 号车，是原版固定单座的摩托，不参与共乘；
-    /// 其余 0~11 号车在开关打开时允许保留重复的乘员座位记录。
+    /// 其余槽位（含 12~14 的出租车）在开关打开时允许保留重复的乘员座位记录。
     /// </summary>
     public static bool CanShareNumberedVehicle(int slot) =>
-        Enabled && slot is >= 0 and < 12 && slot is not (0 or 2 or 8);
+        Enabled && slot is >= 0 and < MaxVehicleSlots && slot is not (0 or 2 or 8);
 }

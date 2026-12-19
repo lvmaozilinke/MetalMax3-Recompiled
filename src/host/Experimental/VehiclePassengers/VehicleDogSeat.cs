@@ -105,7 +105,7 @@ internal static class VehicleDogSeat
 
     internal static int Next(int vehicle, ReadOnlySpan<sbyte> humans)
     {
-        for (int candidate = vehicle + 1; candidate < 12; candidate++)
+        for (int candidate = vehicle + 1; candidate < VehiclePassengerHooks.MaxVehicleSlots; candidate++)
             if (Validate(candidate, humans) == candidate) return candidate;
         return OnFoot;
     }
