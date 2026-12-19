@@ -236,7 +236,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
         BindStorageBuffer(2, _renderingBuffer);
         CreateBuffers(SmallestFrameSize);
-        CreateHdTextureBuffer(HdTextureHeaderWords * sizeof(uint));
+        CreateHdTextureBuffer(Math.Min(HdTexturesMaxBytes, 64 * 1024));
         BindStorageBuffer(3, _hdTexturesBuffer);
         // 方案 A:读取 MM3_GX_VERIFY 等调试开关,并同步“是否需要录制 GX 命令流”。
         EnsureGxConfiguration();
@@ -1712,6 +1712,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     // 所有条目只允许远景背景多边形采样(见 Rasterize.slang HdTextureLookup)。
     private const int HdTextureEntryWords = 6;
     private const int HdTextureHeaderWords = 1;
+    // HD 贴图表在首次收到实际数据时按预算上限一次性分配，之后只写入不重建。
+    // 若从 header 的 4 字节起分配，首次加载战斗背景大贴图（约 30 MiB）必然在运行中
+    // 销毁并重建 storage buffer + 更新描述符；此时上一帧命令可能仍在 GPU 执行，
+    // vkQueueSubmit 会返回 ErrorDeviceLost。延迟到有数据时才分配，可让不开高清包的用户零开销。
 
     private Buffer _hdTexturesBuffer;
     private DeviceMemory _hdTexturesMemory;
@@ -1879,8 +1883,14 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         int bytes = words.Length * sizeof(uint);
         if (_hdTexturesBuffer.Handle == 0 || bytes > _hdTexturesBytes)
         {
+            // 首次收到真实贴图（或超出当前容量）时重建 buffer。销毁 + 更新描述符会改变 GPU 正在
+            // 引用的资源，120FPS 下上一帧命令可能仍在执行，直接销毁会导致 vkQueueSubmit
+            // ErrorDeviceLost。此处在命令录制中途调用，不能用 WaitForGPU（它等的 fence 要到
+            // SubmitCommands 才 signal，会死锁），只能用 DeviceWaitIdle 等待所有在飞行的命令完成。
+            VulkanDevice.Check(_vulkan.Api.DeviceWaitIdle(_vulkan.Device), "vkDeviceWaitIdle(hdTextures resize)");
             DestroyHdTextureBuffer();
-            CreateHdTextureBuffer(Math.Max(bytes, 64));
+            // 一次性扩到预算上限：后续贴图变化只写入、不再重建。SetHdTextures 已按该预算裁剪。
+            CreateHdTextureBuffer(HdTexturesMaxBytes);
             BindStorageBuffer(3, _hdTexturesBuffer);
         }
 
