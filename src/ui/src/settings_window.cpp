@@ -192,6 +192,7 @@ const char* filter_label(int filter) {
     case 3: return i18n::pick("锐化 (Sharp)", "銳化 (Sharp)", "Sharp", "シャープ");
     case 4: return i18n::pick("扫描线 (CRT)", "掃描線 (CRT)", "Scanline (CRT)", "スキャンライン");
     case 5: return i18n::pick("LCD 子像素", "LCD 子畫素", "LCD Subpixel", "LCD サブピクセル");
+    case 6: return i18n::pick("NDS 色彩校正", "NDS 色彩校正", "NDS Color", "NDS 色補正");
     default: return i18n::pick("自动", "自動", "Auto", "自動");
     }
 }
@@ -976,20 +977,20 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
                    "Swap top and bottom screens across Horizontal, Stacked, Single, and PiP modes (shortcut F3).",
                    "上画面と下画面の表示位置を入れ替えます (F3)。"));
 
-    // Filter
+    // Filter（上屏）
     {
         auto help = Rml::String(i18n::pick(
-            "选择画面滤镜（快捷键 F4）：自动、像素点对点、平滑线性，以及锐化 / 扫描线 / LCD 子像素三种后处理滤镜。后处理滤镜作用于游戏画面，菜单 UI 不受影响。",
-            "選擇畫面濾鏡（快捷鍵 F4）：自動、像素點對點、平滑線性，以及銳化 / 掃描線 / LCD 子畫素三種後處理濾鏡。後處理濾鏡作用於遊戲畫面，選單 UI 不受影響。",
-            "Filter for Vulkan presentation (shortcut F4): Auto, Pixel, Smooth, plus Sharp / Scanline / LCD post-processing. Post filters affect the game image only; menus stay untouched.",
-            "画面フィルタを選択します (F4)：自動、ドット絵、スムース、シャープ / スキャンライン / LCD。後処理はゲーム画面のみに適用され、メニュー UI には影響しません。"));
+            "选择上屏画面滤镜（快捷键 F4）：自动、像素点对点、平滑线性，以及锐化 / 扫描线 / LCD 子像素 / NDS 色彩校正。后处理滤镜只作用于游戏画面，菜单 UI 不受影响。",
+            "選擇上螢幕畫面濾鏡（快捷鍵 F4）：自動、像素點對點、平滑線性，以及銳化 / 掃描線 / LCD 子畫素 / NDS 色彩校正。後處理濾鏡只作用於遊戲畫面，選單 UI 不受影響。",
+            "Top screen filter (shortcut F4): Auto, Pixel, Smooth, plus Sharp / Scanline / LCD / NDS Color post-processing. Post filters affect the game image only; menus stay untouched.",
+            "上画面のフィルタを選択します (F4)：自動、ドット絵、スムース、シャープ / スキャンライン / LCD / NDS 色補正。後処理はゲーム画面のみ、メニュー UI には影響しません。"));
 
         auto& btn = left.add_select_button({
-            .key = i18n::pick("滤镜 (F4)", "濾鏡 (F4)", "Filter (F4)", "フィルタ (F4)"),
+            .key = i18n::pick("滤镜 (上屏, F4)", "濾鏡 (上螢幕, F4)", "Filter (Top, F4)", "フィルタ (上画面, F4)"),
             .getValue = [] { return Rml::String(filter_label(cfg().graphics_filter)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
-            for (int flt : {0, 1, 2, 3, 4, 5}) {
+            for (int flt : {0, 1, 2, 3, 4, 5, 6}) {
                 auto& opt = pane.add_button({
                     .text = filter_label(flt),
                     .isSelected = [flt] { return cfg().graphics_filter == flt; },
@@ -1013,6 +1014,48 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
                 },
                 .commit = [] { commit(); },
                 .isDisabled = [] { return cfg().graphics_filter < 3; },
+            });
+            pane.add_text(help);
+        });
+    }
+
+    // Filter（下屏独立）
+    {
+        auto help = Rml::String(i18n::pick(
+            "下屏独立滤镜：默认自动（不额外处理）。可与上屏设置不同，例如上屏用锐化、下屏用 NDS 色彩校正。自动 / 像素 / 平滑不参与后处理。",
+            "下螢幕獨立濾鏡：預設自動（不額外處理）。可與上螢幕設定不同，例如上螢幕用銳化、下螢幕用 NDS 色彩校正。自動 / 像素 / 平滑不參與後處理。",
+            "Independent bottom screen filter: Auto by default. Can differ from the top screen, e.g. Sharp on top and NDS Color on bottom. Auto / Pixel / Smooth are not post-processed.",
+            "下画面の独立フィルタ：既定は自動。上画面と異なる設定が可能です。自動 / ドット絵 / スムースは後処理対象外です。"));
+
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("滤镜 (下屏)", "濾鏡 (下螢幕)", "Filter (Bottom)", "フィルタ (下画面)"),
+            .getValue = [] { return Rml::String(filter_label(cfg().bottom_filter)); },
+        });
+        left.register_control(btn, right, [help](Pane& pane) {
+            for (int flt : {0, 1, 2, 3, 4, 5, 6}) {
+                auto& opt = pane.add_button({
+                    .text = filter_label(flt),
+                    .isSelected = [flt] { return cfg().bottom_filter == flt; },
+                });
+                opt.on_pressed([flt] {
+                    play_sound(kSoundClick);
+                    cfg().bottom_filter = flt;
+                    commit();
+                });
+            }
+            pane.add_text(i18n::pick("下屏滤镜强度", "下螢幕濾鏡強度", "Bottom filter strength", "下画面フィルタ強度"));
+            pane.add_child<Slider>(Slider::Props{
+                .min = 0,
+                .max = 100,
+                .step = 5,
+                .suffix = "%",
+                .getValue = [] { return cfg().bottom_filter_strength; },
+                .setValue = [](int v) {
+                    cfg().bottom_filter_strength = std::clamp(v, 0, 100);
+                    apply_live();
+                },
+                .commit = [] { commit(); },
+                .isDisabled = [] { return cfg().bottom_filter < 3; },
             });
             pane.add_text(help);
         });

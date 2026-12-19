@@ -125,6 +125,10 @@ struct Mm3UiSettings {
     int32_t horizontal_small_pos_bias;
     // 后处理滤镜强度:0..100;0=旧版宿主未写该字段时使用默认 100。
     int32_t filter_strength;
+    // 下屏独立滤镜:0=Auto,1=Pixel,2=Smooth,3=Sharp,4=Scanline,5=Lcd,6=NdsColor;0=旧版未写。
+    int32_t bottom_filter;
+    // 下屏滤镜强度:0..100;0=旧版未写时使用默认 100。
+    int32_t bottom_filter_strength;
 };
 
 struct Mm3DebugTelemetry {

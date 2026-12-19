@@ -112,6 +112,10 @@ internal static unsafe class UiBridge
         public int HorizontalSmallPosBias;
         // 后处理滤镜强度:0..100;0=旧版 mm3_ui.dll 未写该字段时使用默认 100。
         public int FilterStrength;
+        // 下屏独立滤镜:0=Auto,1=Pixel,2=Smooth,3=Sharp,4=Scanline,5=Lcd,6=NdsColor;0=旧版未写。
+        public int BottomFilter;
+        // 下屏滤镜强度:0..100;0=旧版未写时使用默认 100。
+        public int BottomFilterStrength;
     }
 
     [StructLayout(LayoutKind.Sequential)]
