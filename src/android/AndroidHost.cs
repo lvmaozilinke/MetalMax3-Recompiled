@@ -238,7 +238,8 @@ internal static unsafe class AndroidHost
         // 100% hardware clock (old combination allowed 134.06M = 200%: EB 129.7% pacerWait=0).
         if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MM3_CPU_BUDGET_SCALE")))
         {
-            System.Environment.SetEnvironmentVariable("MM3_CPU_BUDGET_SCALE", "2.0");
+            // A/B test: bump 2.0 -> 2.5 to check if room-entry 30-40 FPS windows are guest cycle-budget bound.
+            System.Environment.SetEnvironmentVariable("MM3_CPU_BUDGET_SCALE", "2.5");
         }
 
         if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MM3_UNLOCK_GE_CYCLES")))
