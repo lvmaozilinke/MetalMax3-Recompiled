@@ -242,13 +242,13 @@ internal sealed unsafe class HostSettings
         PipCorner = (PipCorner)Math.Clamp(n.PipCorner, 0, 3);
         PipSize = Math.Clamp(n.PipSize, 0, 8);
         PipPreferOutside = n.PipPreferOutside != 0;
-        Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 6);
+        Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 12);
         // 0 = 旧版 mm3_ui.dll 未写该字段，保留 settings.ini 已加载值。
         if (n.FilterStrength is >= 1 and <= 100)
         {
             FilterStrength = n.FilterStrength;
         }
-        BottomFilter = (GraphicsFilter)Math.Clamp(n.BottomFilter, 0, 6);
+        BottomFilter = (GraphicsFilter)Math.Clamp(n.BottomFilter, 0, 12);
         if (n.BottomFilterStrength is >= 1 and <= 100)
         {
             BottomFilterStrength = n.BottomFilterStrength;
@@ -536,6 +536,12 @@ internal sealed unsafe class HostSettings
                         "scanline" => GraphicsFilter.Scanline,
                         "lcd" => GraphicsFilter.Lcd,
                         "nds" => GraphicsFilter.NdsColor,
+                        "brightness" => GraphicsFilter.Brightness,
+                        "saturation" => GraphicsFilter.Saturation,
+                        "ntsc" => GraphicsFilter.Ntsc,
+                        "ultrasharp" => GraphicsFilter.UltraSharp,
+                        "dmg" => GraphicsFilter.Dmg,
+                        "hd" => GraphicsFilter.HdEnhance,
                         "auto" => GraphicsFilter.Auto,
                         _ => s.Filter,
                     };
@@ -552,6 +558,12 @@ internal sealed unsafe class HostSettings
                         "scanline" => GraphicsFilter.Scanline,
                         "lcd" => GraphicsFilter.Lcd,
                         "nds" => GraphicsFilter.NdsColor,
+                        "brightness" => GraphicsFilter.Brightness,
+                        "saturation" => GraphicsFilter.Saturation,
+                        "ntsc" => GraphicsFilter.Ntsc,
+                        "ultrasharp" => GraphicsFilter.UltraSharp,
+                        "dmg" => GraphicsFilter.Dmg,
+                        "hd" => GraphicsFilter.HdEnhance,
                         "auto" => GraphicsFilter.Auto,
                         _ => s.BottomFilter,
                     };
@@ -664,6 +676,23 @@ internal sealed unsafe class HostSettings
         return s;
     }
 
+    private static string FilterName(GraphicsFilter filter) => filter switch
+    {
+        GraphicsFilter.Pixel => "pixel",
+        GraphicsFilter.Smooth => "smooth",
+        GraphicsFilter.Sharp => "sharp",
+        GraphicsFilter.Scanline => "scanline",
+        GraphicsFilter.Lcd => "lcd",
+        GraphicsFilter.NdsColor => "nds",
+        GraphicsFilter.Brightness => "brightness",
+        GraphicsFilter.Saturation => "saturation",
+        GraphicsFilter.Ntsc => "ntsc",
+        GraphicsFilter.UltraSharp => "ultrasharp",
+        GraphicsFilter.Dmg => "dmg",
+        GraphicsFilter.HdEnhance => "hd",
+        _ => "auto",
+    };
+
     public void Save(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -679,9 +708,9 @@ internal sealed unsafe class HostSettings
             $"display.pip_corner = {PipCorner switch { PipCorner.TopRight => "topright", PipCorner.BottomLeft => "bottomleft", PipCorner.BottomRight => "bottomright", _ => "topleft" }}",
             $"display.pip_size = {PipSize switch { 6 => "tiny", 7 => "xsmall", 8 => "mini", 0 => "small", 2 => "large", 3 => "xlarge", 4 => "2xlarge", 5 => "max", _ => "medium" }}",
             $"display.pip_prefer_outside = {(PipPreferOutside ? "true" : "false")}",
-            $"display.filter = {Filter switch { GraphicsFilter.Pixel => "pixel", GraphicsFilter.Smooth => "smooth", GraphicsFilter.Sharp => "sharp", GraphicsFilter.Scanline => "scanline", GraphicsFilter.Lcd => "lcd", GraphicsFilter.NdsColor => "nds", _ => "auto" }}",
+            $"display.filter = {FilterName(Filter)}",
             $"display.filter_strength = {Math.Clamp(FilterStrength, 0, 100)}",
-            $"display.bottom_filter = {BottomFilter switch { GraphicsFilter.Pixel => "pixel", GraphicsFilter.Smooth => "smooth", GraphicsFilter.Sharp => "sharp", GraphicsFilter.Scanline => "scanline", GraphicsFilter.Lcd => "lcd", GraphicsFilter.NdsColor => "nds", _ => "auto" }}",
+            $"display.bottom_filter = {FilterName(BottomFilter)}",
             $"display.bottom_filter_strength = {Math.Clamp(BottomFilterStrength, 0, 100)}",
             $"display.swap = {(SwapScreens ? "true" : "false")}",
             $"display.scale = {Scale}",

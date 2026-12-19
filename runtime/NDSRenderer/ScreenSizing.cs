@@ -69,6 +69,18 @@ public enum GraphicsFilter
     Lcd = 5,
     /// <summary>NDS LCD 色彩校正：模拟真实 NDS 屏幕偏冷色温与略低对比度。</summary>
     NdsColor = 6,
+    /// <summary>亮度/对比度：滑条 50 为中性，左暗右亮。</summary>
+    Brightness = 7,
+    /// <summary>饱和度：滑条 50 为原始，0 灰度，100 双倍饱和。</summary>
+    Saturation = 8,
+    /// <summary>NTSC 渗色：模拟复合视频信号的色度渗色。</summary>
+    Ntsc = 9,
+    /// <summary>强锐化：8 邻域非锐化掩模。</summary>
+    UltraSharp = 10,
+    /// <summary>DMG 绿屏：初代 Game Boy 四阶绿色映射。</summary>
+    Dmg = 11,
+    /// <summary>高清增强：对比度自适应锐化（CAS 思路）。</summary>
+    HdEnhance = 12,
 }
 
 /// <summary>Presentation options for Picture-in-Picture corner overlay and texture filtering.</summary>
