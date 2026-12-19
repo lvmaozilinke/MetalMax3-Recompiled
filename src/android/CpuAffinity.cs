@@ -1196,6 +1196,16 @@ internal static class CpuAffinity
             return $"cpu-affinity: clear failed ({e.Message})";
         }
     }
+    /// <summary>Populates <see cref="PrimeCores"/> / <see cref="PerfBigCores"/> if not yet detected and returns the Prime core count.</summary>
+    public static int EnsureTopology()
+    {
+        if (PrimeCores.Length == 0 && PerfBigCores.Length == 0)
+        {
+            _ = FindBigCores();
+        }
+        return PrimeCores.Length;
+    }
+
     /// <summary>按 <c>cpu_capacity</c> 找性能核；读不到就退回"最大频率 ≥ 85% 最高频"的判断。</summary>
     private static int[] FindBigCores()
     {

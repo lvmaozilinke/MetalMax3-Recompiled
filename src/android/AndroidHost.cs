@@ -238,8 +238,10 @@ internal static unsafe class AndroidHost
         // 100% hardware clock (old combination allowed 134.06M = 200%: EB 129.7% pacerWait=0).
         if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MM3_CPU_BUDGET_SCALE")))
         {
-            // A/B test: bump 2.0 -> 2.5 to check if room-entry 30-40 FPS windows are guest cycle-budget bound.
-            System.Environment.SetEnvironmentVariable("MM3_CPU_BUDGET_SCALE", "2.5");
+            // 2+ Prime cores (e.g. OnePlus 13 SD8 Elite): 2.5x eliminates room-entry slow motion.
+            // 1 Prime core (e.g. Xiaomi Pad 5 SD860): stay at 2.0x to avoid VBlank overflow & audio underruns.
+            int primeCount = CpuAffinity.EnsureTopology();
+            System.Environment.SetEnvironmentVariable("MM3_CPU_BUDGET_SCALE", primeCount >= 2 ? "2.5" : "2.0");
         }
 
         if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MM3_UNLOCK_GE_CYCLES")))
