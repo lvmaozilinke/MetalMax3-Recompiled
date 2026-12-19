@@ -2291,7 +2291,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         (_bottomRectX0, _bottomRectY0, _bottomRectX1, _bottomRectY1) = ((uint)Math.Max(0, bottomX0), (uint)Math.Max(0, bottomY0), (uint)Math.Max(0, bottomX1), (uint)Math.Max(0, bottomY1));
     }
 
-    private static bool IsPostFilter(GraphicsFilter filter) => filter is GraphicsFilter.Sharp or GraphicsFilter.Scanline or GraphicsFilter.Lcd or GraphicsFilter.NdsColor;
+    private static bool IsPostFilter(GraphicsFilter filter) => filter >= GraphicsFilter.Sharp;
 
     private static uint FilterMode(GraphicsFilter filter) => filter switch
     {
@@ -2299,6 +2299,12 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         GraphicsFilter.Scanline => 2,
         GraphicsFilter.Lcd => 3,
         GraphicsFilter.NdsColor => 4,
+        GraphicsFilter.Brightness => 5,
+        GraphicsFilter.Saturation => 6,
+        GraphicsFilter.Ntsc => 7,
+        GraphicsFilter.UltraSharp => 8,
+        GraphicsFilter.Dmg => 9,
+        GraphicsFilter.HdEnhance => 10,
         _ => 0,
     };
 

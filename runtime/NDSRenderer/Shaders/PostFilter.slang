@@ -1,6 +1,8 @@
 // 画面后处理滤镜：在交换链尺寸的中间纹理上原地处理，UI 在滤镜之后绘制，不受影响。
 // 上下屏可独立设置滤镜：着色器根据像素落在上屏/下屏矩形内选择对应模式与强度。
-// 模式：0=直通，1=锐化(Sharp)，2=扫描线(Scanline)，3=LCD 子像素，4=NDS LCD 色彩校正。
+// 模式：0=直通，1=锐化，2=扫描线，3=LCD 子像素，4=NDS 色彩校正，5=亮度对比度，6=饱和度，
+//       7=NTSC 渗色，8=强锐化，9=DMG 绿屏，10=高清增强。
+// 强度滑条语义：50 为中性（亮度/对比度/饱和度），其余滤镜 0=关闭、100=最强。
 
 struct FilterParameters
 {
@@ -83,13 +85,82 @@ float3 ApplyFilter(uint mode, float3 color, uint2 pos, float strength, uint scal
         // NDS LCD 色彩校正：模拟真实 NDS 屏幕的偏冷色温 + 略低对比度特性。
         // 参考掌机色彩空间思路：轻微提升蓝绿、降低红、压一点对比度，还原掌机屏幕观感。
         float3 lcd = color;
-        // 色温：偏冷（蓝绿略升、红略降）
         lcd *= float3(1.0 - 0.06 * strength, 1.0 + 0.01 * strength, 1.0 + 0.07 * strength);
-        // 对比度：NDS 屏幕灰阶偏软，轻微压缩动态范围
         lcd = (lcd - 0.5) * (1.0 - 0.10 * strength) + 0.5;
-        // 亮度：略微提亮暗部
         lcd = lcd + float3(0.02 * strength);
         return clamp(lcd, float3(0, 0, 0), float3(1, 1, 1));
+    }
+    else if (mode == 5)
+    {
+        // 亮度/对比度：strength 0..1 映射到 -0.15..+0.15 亮度、0.8..1.3 对比度（50 为中性）。
+        float t = strength * 2.0 - 1.0;
+        float brightness = t * 0.15;
+        float contrast = 1.0 + t * 0.3;
+        return clamp((color - 0.5) * contrast + 0.5 + brightness, float3(0, 0, 0), float3(1, 1, 1));
+    }
+    else if (mode == 6)
+    {
+        // 饱和度：strength 0..1 映射到 0..2 倍（50 为原始，0 灰度，100 双倍饱和）。
+        float sat = strength * 2.0;
+        float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
+        return clamp(float3(luma) + (color - float3(luma)) * sat, float3(0, 0, 0), float3(1, 1, 1));
+    }
+    else if (mode == 7)
+    {
+        // NTSC 渗色：水平方向色度混合 + 相邻行轻微渗色，模拟复合视频信号。
+        int2 p = int2(pos);
+        float3 left = LoadClamped(p + int2(-int(scale), 0));
+        float3 right = LoadClamped(p + int2(int(scale), 0));
+        float3 above = LoadClamped(p + int2(0, -int(scale)));
+        float3 chroma = (left + right + above) / 3.0;
+        float lumaC = dot(color, float3(0.299, 0.587, 0.114));
+        float lumaOther = dot(chroma, float3(0.299, 0.587, 0.114));
+        // 只混合色度，保留亮度，避免画面整体糊掉。
+        float3 bled = color + ((chroma - float3(lumaOther)) - (color - float3(lumaC))) * strength * 0.4;
+        return clamp(bled, float3(0, 0, 0), float3(1, 1, 1));
+    }
+    else if (mode == 8)
+    {
+        // 强锐化：8 邻域非锐化掩模，比基础锐化更强，用于低分辨率贴图增强。
+        int2 p = int2(pos);
+        int step = max(int(scale) / 2, 1);
+        float3 sum = float3(0, 0, 0);
+        sum += LoadClamped(p + int2(-step, 0));
+        sum += LoadClamped(p + int2(step, 0));
+        sum += LoadClamped(p + int2(0, -step));
+        sum += LoadClamped(p + int2(0, step));
+        sum += LoadClamped(p + int2(-step, -step)) * 0.5;
+        sum += LoadClamped(p + int2(step, -step)) * 0.5;
+        sum += LoadClamped(p + int2(-step, step)) * 0.5;
+        sum += LoadClamped(p + int2(step, step)) * 0.5;
+        float3 blur = sum / 6.0;
+        return clamp(color + (color - blur) * strength * 2.0, float3(0, 0, 0), float3(1, 1, 1));
+    }
+    else if (mode == 9)
+    {
+        // DMG 绿屏：初代 Game Boy 四阶绿色映射，strength 控制与原色的混合比例。
+        float luma = dot(color, float3(0.299, 0.587, 0.114));
+        float3 dmg;
+        if (luma > 0.75) dmg = float3(0.61, 0.74, 0.06);
+        else if (luma > 0.5) dmg = float3(0.35, 0.53, 0.04);
+        else if (luma > 0.25) dmg = float3(0.18, 0.34, 0.03);
+        else dmg = float3(0.05, 0.11, 0.02);
+        return lerp(color, dmg, strength);
+    }
+    else if (mode == 10)
+    {
+        // 高清增强：对比度自适应锐化（CAS 思路）——平坦区增强细节，强边缘处收敛避免光晕。
+        int2 p = int2(pos);
+        int step = max(int(scale) / 2, 1);
+        float3 n = LoadClamped(p + int2(0, -step));
+        float3 s = LoadClamped(p + int2(0, step));
+        float3 e = LoadClamped(p + int2(step, 0));
+        float3 w = LoadClamped(p + int2(-step, 0));
+        float3 blur = (n + s + e + w) * 0.25;
+        float3 diff = color - blur;
+        float localContrast = max(max(abs(diff.r), abs(diff.g)), abs(diff.b));
+        float adaptive = 1.0 - clamp(localContrast * 1.5, 0.0, 0.75);
+        return clamp(color + diff * strength * 1.8 * adaptive, float3(0, 0, 0), float3(1, 1, 1));
     }
     return color;
 }

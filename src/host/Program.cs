@@ -3757,7 +3757,7 @@ internal static unsafe class Program
                     break;
                 case Mm3Action.CycleFilter:
                 {
-                    _settings.Filter = (GraphicsFilter)(((int)_settings.Filter + 1) % 7);
+                    _settings.Filter = (GraphicsFilter)(((int)_settings.Filter + 1) % 13);
                     SyncAndApplyDisplay(resizeWindow: false);
                     string flt = _settings.Filter switch
                     {
@@ -3767,6 +3767,12 @@ internal static unsafe class Program
                         GraphicsFilter.Scanline => "扫描线 (CRT)",
                         GraphicsFilter.Lcd => "LCD 子像素",
                         GraphicsFilter.NdsColor => "NDS 色彩校正",
+                        GraphicsFilter.Brightness => "亮度/对比度",
+                        GraphicsFilter.Saturation => "饱和度",
+                        GraphicsFilter.Ntsc => "NTSC 渗色",
+                        GraphicsFilter.UltraSharp => "强锐化",
+                        GraphicsFilter.Dmg => "DMG 绿屏",
+                        GraphicsFilter.HdEnhance => "高清增强",
                         _ => "自动",
                     };
                     UiBridge.mm3_ui_show_toast("info", "滤镜", flt, 1400);
