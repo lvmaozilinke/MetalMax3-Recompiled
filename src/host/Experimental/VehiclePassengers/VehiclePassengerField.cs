@@ -112,7 +112,8 @@ internal static class VehiclePassengerField
 
         uint towedVehicle = Memory.Peek<byte>(VehicleAssignments + 3);
         row = PartySize;
-        return towedVehicle < 15 && entity == FirstVehicleObject + towedVehicle * ObjectSize;
+        return towedVehicle < VehiclePassengerHooks.MaxVehicleSlots &&
+            entity == FirstVehicleObject + towedVehicle * ObjectSize;
     }
 
     private static bool IsSharedMapSprite(uint row) => FindVisibleRow(row) != row;
