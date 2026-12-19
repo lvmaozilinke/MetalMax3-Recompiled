@@ -123,6 +123,8 @@ struct Mm3UiSettings {
     int32_t horizontal_split_bias;
     // 横屏小屏垂直位置偏移:1=居上,2=居中,3=居下;0=旧版宿主未写该字段。
     int32_t horizontal_small_pos_bias;
+    // 后处理滤镜强度:0..100;0=旧版宿主未写该字段时使用默认 100。
+    int32_t filter_strength;
 };
 
 struct Mm3DebugTelemetry {

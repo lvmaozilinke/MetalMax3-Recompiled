@@ -69,6 +69,8 @@ internal sealed unsafe class HostSettings
     public int PipSize { get; set; } = 1; // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%, 6=12%, 7=16%, 8=20%
     public bool PipPreferOutside { get; set; } = true;
     public GraphicsFilter Filter { get; set; } = GraphicsFilter.Auto;
+    /// <summary>后处理滤镜强度（0..100），仅对锐化/扫描线/LCD 生效；默认 100。</summary>
+    public int FilterStrength { get; set; } = 100;
     public int FastForwardSpeed { get; set; } = 0; // 0=2x, 1=4x, 2=Unlimited
     public bool PauseUnfocused { get; set; } = false;
     public int FieldCameraDist { get; set; } = 0; // 0=100%, 1=115%, 2=130%, 3=145%
@@ -184,6 +186,7 @@ internal sealed unsafe class HostSettings
             PipSize = PipSize,
             PipPreferOutside = PipPreferOutside ? 1 : 0,
             GraphicsFilter = (int)Filter,
+            FilterStrength = Math.Clamp(FilterStrength, 0, 100),
             FastForwardSpeed = FastForwardSpeed,
             PauseUnfocused = PauseUnfocused ? 1 : 0,
             FieldCameraDist = FieldCameraDist,
@@ -233,7 +236,12 @@ internal sealed unsafe class HostSettings
         PipCorner = (PipCorner)Math.Clamp(n.PipCorner, 0, 3);
         PipSize = Math.Clamp(n.PipSize, 0, 8);
         PipPreferOutside = n.PipPreferOutside != 0;
-        Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 2);
+        Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 5);
+        // 0 = 旧版 mm3_ui.dll 未写该字段，保留 settings.ini 已加载值。
+        if (n.FilterStrength is >= 1 and <= 100)
+        {
+            FilterStrength = n.FilterStrength;
+        }
         FastForwardSpeed = Math.Clamp(n.FastForwardSpeed, 0, 2);
         PauseUnfocused = n.PauseUnfocused != 0;
         FieldCameraDist = Math.Clamp(n.FieldCameraDist, 0, 3);
@@ -513,9 +521,15 @@ internal sealed unsafe class HostSettings
                     {
                         "pixel" => GraphicsFilter.Pixel,
                         "smooth" => GraphicsFilter.Smooth,
+                        "sharp" => GraphicsFilter.Sharp,
+                        "scanline" => GraphicsFilter.Scanline,
+                        "lcd" => GraphicsFilter.Lcd,
                         "auto" => GraphicsFilter.Auto,
                         _ => s.Filter,
                     };
+                    break;
+                case "display.filter_strength":
+                    if (int.TryParse(val, out int fstrength)) s.FilterStrength = Math.Clamp(fstrength, 0, 100);
                     break;
                 case "display.swap":
                     if (bool.TryParse(val, out bool swap)) s.SwapScreens = swap;
@@ -637,7 +651,8 @@ internal sealed unsafe class HostSettings
             $"display.pip_corner = {PipCorner switch { PipCorner.TopRight => "topright", PipCorner.BottomLeft => "bottomleft", PipCorner.BottomRight => "bottomright", _ => "topleft" }}",
             $"display.pip_size = {PipSize switch { 6 => "tiny", 7 => "xsmall", 8 => "mini", 0 => "small", 2 => "large", 3 => "xlarge", 4 => "2xlarge", 5 => "max", _ => "medium" }}",
             $"display.pip_prefer_outside = {(PipPreferOutside ? "true" : "false")}",
-            $"display.filter = {Filter switch { GraphicsFilter.Pixel => "pixel", GraphicsFilter.Smooth => "smooth", _ => "auto" }}",
+            $"display.filter = {Filter switch { GraphicsFilter.Pixel => "pixel", GraphicsFilter.Smooth => "smooth", GraphicsFilter.Sharp => "sharp", GraphicsFilter.Scanline => "scanline", GraphicsFilter.Lcd => "lcd", _ => "auto" }}",
+            $"display.filter_strength = {Math.Clamp(FilterStrength, 0, 100)}",
             $"display.swap = {(SwapScreens ? "true" : "false")}",
             $"display.scale = {Scale}",
             $"display.fullscreen = {(Fullscreen ? "true" : "false")}",

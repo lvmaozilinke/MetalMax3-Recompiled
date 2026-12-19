@@ -104,6 +104,18 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly Pipeline _fillMargins;
     private readonly DescriptorPool _marginDescriptorPool;
     private readonly DescriptorSet _marginDescriptorSet;
+
+    // ---- 画面后处理滤镜：中间纹理 + compute pass，UI 在其后绘制不受影响 ----
+    private readonly DescriptorSetLayout _filterDescriptorSetLayout;
+    private readonly PipelineLayout _filterPipelineLayout;
+    private readonly Pipeline _filterPipeline;
+    private readonly DescriptorPool _filterDescriptorPool;
+    private readonly DescriptorSet _filterDescriptorSet;
+    private Image _filterImage;
+    private DeviceMemory _filterMemory;
+    private ImageView _filterView;
+    private uint _filterWidth;
+    private uint _filterHeight;
     private Buffer _renderingBuffer;
     private DeviceMemory _renderingMemory;
     private DescriptorPool _descriptorPool;
@@ -211,6 +223,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _fillMargins = CreatePipeline("FillMargins", _marginPipelineLayout);
         _marginDescriptorPool = CreateMarginDescriptorPool();
         _marginDescriptorSet = AllocateDescriptorSet(_marginDescriptorPool, _marginDescriptorSetLayout);
+        _filterDescriptorSetLayout = CreateFilterDescriptorSetLayout();
+        _filterPipelineLayout = CreateFilterPipelineLayout();
+        _filterPipeline = CreatePipeline("PostFilter", _filterPipelineLayout);
+        _filterDescriptorPool = CreateFilterDescriptorPool();
+        _filterDescriptorSet = AllocateDescriptorSet(_filterDescriptorPool, _filterDescriptorSetLayout);
         _descriptorPool = CreateDescriptorPool();
         _descriptorSet = AllocateMainDescriptorSet();
         _commandPool = CreateCommandPool();
@@ -424,10 +441,25 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         var target = _swapchain.ImageAt(index);
         BeginRecording();
-        ClearTarget(target);
+        bool usePostFilter = _options.Filter is GraphicsFilter.Sharp or GraphicsFilter.Scanline or GraphicsFilter.Lcd;
+        if (usePostFilter)
+        {
+            EnsureFilterImage(_swapchain.Width, _swapchain.Height);
+            ClearTarget(_filterImage);
+        }
+        else
+        {
+            ClearTarget(target);
+        }
+
         if (_hasSubmittedFrame)
         {
-            Blit(target, RenderFrame(_swapchain.Width, _swapchain.Height));
+            Blit(usePostFilter ? _filterImage : target, RenderFrame(_swapchain.Width, _swapchain.Height));
+        }
+
+        if (usePostFilter)
+        {
+            ApplyPostFilter(target);
         }
 
         if (_hooks is null)
@@ -631,20 +663,25 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         DestroyPipBorder();
         DestroyBackdrop();
         DestroyOutput();
+        DestroyFilterImage();
         DestroyBuffers();
         _vulkan.Api.DestroyFence(_vulkan.Device, _fence, null);
         _vulkan.Api.DestroyCommandPool(_vulkan.Device, _commandPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _marginDescriptorPool, null);
+        _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _filterDescriptorPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _descriptorPool, null);
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _renderingBuffer, null);
         _vulkan.Api.FreeMemory(_vulkan.Device, _renderingMemory, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _fillMargins, null);
+        _vulkan.Api.DestroyPipeline(_vulkan.Device, _filterPipeline, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _rasterize, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _finishRendering, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawFrame, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _marginPipelineLayout, null);
+        _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _filterPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _pipelineLayout, null);
         _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _marginDescriptorSetLayout, null);
+        _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _filterDescriptorSetLayout, null);
         _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _descriptorSetLayout, null);
         _vulkan.Dispose();
     }
@@ -2188,6 +2225,174 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         };
         VulkanDevice.Check(_vulkan.Api.CreateDescriptorPool(_vulkan.Device, in info, null, out var pool), "vkCreateDescriptorPool");
         return pool;
+    }
+
+    // ---- 画面后处理滤镜 ----
+    private struct FilterParameters
+    {
+        public uint Mode;
+        public uint Width;
+        public uint Height;
+        public uint Strength;
+        public uint PixelScale;
+    }
+
+    private DescriptorSetLayout CreateFilterDescriptorSetLayout()
+    {
+        var binding = new DescriptorSetLayoutBinding
+        {
+            Binding = 0,
+            DescriptorType = DescriptorType.StorageImage,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.ComputeBit,
+        };
+        var info = new DescriptorSetLayoutCreateInfo
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo,
+            BindingCount = 1,
+            PBindings = &binding,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateDescriptorSetLayout(_vulkan.Device, in info, null, out var layout), "vkCreateDescriptorSetLayout(filter)");
+        return layout;
+    }
+
+    private PipelineLayout CreateFilterPipelineLayout()
+    {
+        var descriptorSetLayout = _filterDescriptorSetLayout;
+        var pushConstants = new PushConstantRange(ShaderStageFlags.ComputeBit, 0, (uint)sizeof(FilterParameters));
+        var info = new PipelineLayoutCreateInfo
+        {
+            SType = StructureType.PipelineLayoutCreateInfo,
+            SetLayoutCount = 1,
+            PSetLayouts = &descriptorSetLayout,
+            PushConstantRangeCount = 1,
+            PPushConstantRanges = &pushConstants,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreatePipelineLayout(_vulkan.Device, in info, null, out var layout), "vkCreatePipelineLayout(filter)");
+        return layout;
+    }
+
+    private DescriptorPool CreateFilterDescriptorPool()
+    {
+        var size = new DescriptorPoolSize(DescriptorType.StorageImage, 1);
+        var info = new DescriptorPoolCreateInfo
+        {
+            SType = StructureType.DescriptorPoolCreateInfo,
+            MaxSets = 1,
+            PoolSizeCount = 1,
+            PPoolSizes = &size,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateDescriptorPool(_vulkan.Device, in info, null, out var pool), "vkCreateDescriptorPool(filter)");
+        return pool;
+    }
+
+    private void EnsureFilterImage(uint width, uint height)
+    {
+        if (_filterImage.Handle != 0 && _filterWidth == width && _filterHeight == height)
+        {
+            return;
+        }
+
+        DestroyFilterImage();
+        var info = new ImageCreateInfo
+        {
+            SType = StructureType.ImageCreateInfo,
+            ImageType = ImageType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            Extent = new Extent3D(width, height, 1),
+            MipLevels = 1,
+            ArrayLayers = 1,
+            Samples = SampleCountFlags.Count1Bit,
+            Tiling = ImageTiling.Optimal,
+            Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit,
+            SharingMode = SharingMode.Exclusive,
+            InitialLayout = ImageLayout.Undefined,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImage(_vulkan.Device, in info, null, out _filterImage), "vkCreateImage(filter)");
+        _vulkan.Api.GetImageMemoryRequirements(_vulkan.Device, _filterImage, out var requirements);
+        var allocation = new MemoryAllocateInfo
+        {
+            SType = StructureType.MemoryAllocateInfo,
+            AllocationSize = requirements.Size,
+            MemoryTypeIndex = _vulkan.FindMemoryType(requirements.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit),
+        };
+        VulkanDevice.Check(_vulkan.Api.AllocateMemory(_vulkan.Device, in allocation, null, out _filterMemory), "vkAllocateMemory(filter)");
+        VulkanDevice.Check(_vulkan.Api.BindImageMemory(_vulkan.Device, _filterImage, _filterMemory, 0), "vkBindImageMemory(filter)");
+
+        var viewInfo = new ImageViewCreateInfo
+        {
+            SType = StructureType.ImageViewCreateInfo,
+            Image = _filterImage,
+            ViewType = ImageViewType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImageView(_vulkan.Device, in viewInfo, null, out _filterView), "vkCreateImageView(filter)");
+
+        var imageInfo = new DescriptorImageInfo { ImageView = _filterView, ImageLayout = ImageLayout.General };
+        var write = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _filterDescriptorSet,
+            DstBinding = 0,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageImage,
+            PImageInfo = &imageInfo,
+        };
+        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &write, 0, null);
+        (_filterWidth, _filterHeight) = (width, height);
+    }
+
+    private void DestroyFilterImage()
+    {
+        if (_filterView.Handle != 0) _vulkan.Api.DestroyImageView(_vulkan.Device, _filterView, null);
+        if (_filterImage.Handle != 0) _vulkan.Api.DestroyImage(_vulkan.Device, _filterImage, null);
+        if (_filterMemory.Handle != 0) _vulkan.Api.FreeMemory(_vulkan.Device, _filterMemory, null);
+        (_filterView, _filterImage, _filterMemory) = (default, default, default);
+        (_filterWidth, _filterHeight) = (0, 0);
+    }
+
+    private void ApplyPostFilter(Image target)
+    {
+        Barrier(_filterImage, ImageLayout.TransferDstOptimal, ImageLayout.General, AccessFlags.TransferWriteBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+
+        uint mode = _options.Filter switch
+        {
+            GraphicsFilter.Sharp => 1,
+            GraphicsFilter.Scanline => 2,
+            GraphicsFilter.Lcd => 3,
+            _ => 0,
+        };
+        uint pixelScale = Math.Max(1, (uint)Math.Round((double)_filterWidth / Math.Max(1.0, 2.0 * Width)));
+        var parameters = new FilterParameters
+        {
+            Mode = mode,
+            Width = _filterWidth,
+            Height = _filterHeight,
+            Strength = (uint)Math.Clamp(_options.FilterStrength, 0, 100),
+            PixelScale = pixelScale,
+        };
+
+        var descriptorSet = _filterDescriptorSet;
+        _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Compute, _filterPipelineLayout, 0, 1, &descriptorSet, 0, null);
+        _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _filterPipeline);
+        _vulkan.Api.CmdPushConstants(_commandBuffer, _filterPipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(FilterParameters), &parameters);
+        _vulkan.Api.CmdDispatch(_commandBuffer, (_filterWidth + 7) / 8, (_filterHeight + 7) / 8, 1);
+
+        // 滤镜处理完拷贝回交换链目标（1:1 blit，Nearest，不做二次缩放）。
+        Barrier(_filterImage, ImageLayout.General, ImageLayout.TransferSrcOptimal, AccessFlags.ShaderWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+        // 启用滤镜时 target 未走 ClearTarget，需先把 Undefined 转换到 TransferDstOptimal 才能作为 blit 目标。
+        ClearTarget(target);
+        var blit = new ImageBlit
+        {
+            SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+        };
+        blit.SrcOffsets[0] = new Offset3D(0, 0, 0);
+        blit.SrcOffsets[1] = new Offset3D((int)_filterWidth, (int)_filterHeight, 1);
+        blit.DstOffsets[0] = new Offset3D(0, 0, 0);
+        blit.DstOffsets[1] = new Offset3D((int)_filterWidth, (int)_filterHeight, 1);
+        _vulkan.Api.CmdBlitImage(_commandBuffer, _filterImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, Filter.Nearest);
     }
 
     private DescriptorSetLayout CreateMarginDescriptorSetLayout()
