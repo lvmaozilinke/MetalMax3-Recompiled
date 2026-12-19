@@ -126,6 +126,30 @@ index 6bafbaa..9be2f32 100644
              ctx.R1 = ctx.R13 + 0x38u;
              // 020CD1D6: strh r2, [r1, r0]
              Memory.Write16(ctx.R1 + ctx.R0, (ushort)ctx.R2);
+diff --git a/ARM9/funcs_45.cs b/ARM9/funcs_45.cs
+index 8a7dd5e..eb1724f 100644
+--- a/ARM9/funcs_45.cs
++++ b/ARM9/funcs_45.cs
+@@ -3600,7 +3600,8 @@ public static partial class Funcs
+             // 0203D4C0: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 0203D4C2: ldrsb r0, [r0, r4]
++            // 共乘去重：全满服务合计费用时同一辆车只算一次，避免三人同车被报价三遍。
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R4);
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R4);
+             // 0203D4C4: cmp r0, r1
+             {
+                 uint result = ctx.R0 - ctx.R1;
+@@ -4569,7 +4569,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0203D600u, 5, true);
+             Recomp.NoteBlock(ctx, 0x0203D612u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0203D612u);
+             // 0203D612: ldrsb r0, [r7, r4]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R7 + ctx.R4);
++            // 共乘去重：按车统计受损部件，同一辆车只由首位乘员代表计数。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R7 + ctx.R4);
+             // 0203D614: movs r1, #0x0
+             ctx.R1 = 0x0u;
+             // 0203D616: mvns r1, r1
 diff --git a/ARM9/funcs_46.cs b/ARM9/funcs_46.cs
 index 1e9b8d2..0278ef3 100644
 --- a/ARM9/funcs_46.cs
@@ -142,7 +166,7 @@ index 1e9b8d2..0278ef3 100644
              {
                  uint result = ctx.R1 - 0x6u;
 diff --git a/ARM9/funcs_47.cs b/ARM9/funcs_47.cs
-index 0c3c872..02c08f1 100644
+index 0c3c872..445b7a3 100644
 --- a/ARM9/funcs_47.cs
 +++ b/ARM9/funcs_47.cs
 @@ -4078,13 +4078,17 @@ public static partial class Funcs
@@ -165,7 +189,37 @@ index 0c3c872..02c08f1 100644
              // 020401AE: adds r7, r2, #0x0
              {
                  uint rn = ctx.R2;
-@@ -23799,6 +23803,14 @@ public static partial class Funcs
+@@ -9466,7 +9470,8 @@ public static partial class Funcs
+                 ctx.R0 = 0x0219F804u;
+             }
+             // 02040B2C: ldrsb r3, [r0, r4]
+-            ctx.R3 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R4);
++            // 共乘去重：生成修理条目时同一辆车只列一次，后续同车乘员读取为 -1 后跳过。
++            ctx.R3 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R4);
+             // 02040B2E: adds r5, r0, r4
+             ctx.R5 = ctx.R0 + ctx.R4;
+             // 02040B30: movs r0, #0x0
+@@ -11484,7 +11489,8 @@ public static partial class Funcs
+             // 02040EE4: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 02040EE6: ldrsb r0, [r0, r4]
++            // 共乘去重：全满服务按车生成补给条目时同一辆车只列一次。
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R4);
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R4);
+             // 02040EE8: cmp r0, r1
+             {
+                 uint result = ctx.R0 - ctx.R1;
+@@ -11864,7 +11869,8 @@ public static partial class Funcs
+             // 02040FA2: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 02040FA4: ldrsb r0, [r0, r4]
++            // 共乘去重：全满服务逐车写入补给数量时同一辆车只处理一次。
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R4);
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R4);
+             // 02040FA6: cmp r0, r1
+             {
+                 uint result = ctx.R0 - ctx.R1;
+@@ -23799,6 +23804,14 @@ public static partial class Funcs
              // 020424CA: ldr r1, [sp, #0x4]
              ctx.R1 = Loads.Word(ctx.R13 + 0x4u);
              // 020424CC: blx 0x020185e8
@@ -180,7 +234,7 @@ index 0c3c872..02c08f1 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x020185E8u, false);
                  ctx.R14 = 0x020424D1u;
-@@ -23942,6 +23954,14 @@ public static partial class Funcs
+@@ -23942,6 +23955,14 @@ public static partial class Funcs
                  ctx.R7 = result;
              }
              // 020424F6: blx 0x020185e8
@@ -195,7 +249,7 @@ index 0c3c872..02c08f1 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x020185E8u, false);
                  ctx.R14 = 0x020424FBu;
-@@ -29997,7 +30017,9 @@ public static partial class Funcs
+@@ -29997,7 +30018,9 @@ public static partial class Funcs
          L_02042F6A:
              Scheduler.Cycles += CPUTiming.FetchCycles(0x02042F60u, 4, true);
              // 02042F6A: ldr r1, [r0, #0x24]
@@ -206,7 +260,7 @@ index 0c3c872..02c08f1 100644
              // 02042F6C: ldr r0, [r0, #0x30]
              ctx.R0 = Loads.Word(ctx.R0 + 0x30u);
              // 02042F6E: cmp r1, r0
-@@ -30053,7 +30075,9 @@ public static partial class Funcs
+@@ -30053,7 +30076,9 @@ public static partial class Funcs
              // 02042F86: adds r1, r6, r0
              ctx.R1 = ctx.R6 + ctx.R0;
              // 02042F88: ldr r0, [r1, #0x24]
@@ -217,7 +271,7 @@ index 0c3c872..02c08f1 100644
              // 02042F8A: b 0x02042fbc
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02042FBCu, true);
-@@ -30447,6 +30471,12 @@ public static partial class Funcs
+@@ -30447,6 +30472,12 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02043064: bne 0x02043068
@@ -230,7 +284,7 @@ index 0c3c872..02c08f1 100644
              if (!ctx.Z)
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02043068u, true);
-@@ -40924,7 +40954,8 @@ public static partial class Funcs
+@@ -40924,7 +40955,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 020442F0: ble 0x02044304
@@ -299,7 +353,7 @@ index d9291a6..0463d0b 100644
                  Scheduler.Cycles += CPUTiming.ReadWordCycles(0x020485ACu);
                  ctx.R0 = 0x020FCDECu;
 diff --git a/ARM9/funcs_49.cs b/ARM9/funcs_49.cs
-index 9d56214..540d2c6 100644
+index 9d56214..7d7fa17 100644
 --- a/ARM9/funcs_49.cs
 +++ b/ARM9/funcs_49.cs
 @@ -31303,6 +31303,32 @@ public static partial class Funcs
@@ -355,7 +409,137 @@ index 9d56214..540d2c6 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x0204E61Eu, true);
                  goto L_0204E61E;
-@@ -63536,7 +63564,8 @@ public static partial class Funcs
+@@ -46900,7 +46928,8 @@ public static partial class Funcs
+             // 0204F78A: movs r1, #0x0
+             ctx.R1 = 0x0u;
+             // 0204F78C: ldrsb r0, [r0, r4]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R4);
++            // 共乘去重：逐车累计修理费用，同一辆车只累加一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R4);
+             // 0204F78E: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 0204F790: cmp r0, r1
+@@ -47252,7 +47281,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0204F800u, 3, true);
+             Recomp.NoteBlock(ctx, 0x0204F816u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0204F816u);
+             // 0204F816: ldrsb r4, [r6, r3]
+-            ctx.R4 = (uint)(sbyte)Memory.Read8(ctx.R6 + ctx.R3);
++            // 共乘去重：清零部件损坏标记时同一辆车只处理一次。
++            ctx.R4 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R6 + ctx.R3);
+             // 0204F818: cmp r4, #0x0
+             {
+                 uint rn = ctx.R4;
+@@ -48372,7 +48402,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0204F9C0u, 3, true);
+             Recomp.NoteBlock(ctx, 0x0204F9D2u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0204F9D2u);
+             // 0204F9D2: ldrsb r2, [r0, r1]
+-            ctx.R2 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R1);
++            // 共乘去重：统计损坏部件时同一辆车只统计一次，避免同车多人导致分支和费用重复。
++            ctx.R2 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R1);
+             // 0204F9D4: cmp r2, #0x0
+             {
+                 uint rn = ctx.R2;
+@@ -48546,7 +48577,8 @@ public static partial class Funcs
+                 ctx.R0 = 0x0219F804u;
+             }
+             // 0204FA12: ldrsb r3, [r0, r1]
+-            ctx.R3 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R1);
++            // 共乘去重：逐车处理单个损坏部件，同一辆车只报价并修理一次。
++            ctx.R3 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R1);
+             // 0204FA14: cmp r3, #0x0
+             {
+                 uint rn = ctx.R3;
+@@ -49063,7 +49095,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0204FAC0u, 3, true);
+             Recomp.NoteBlock(ctx, 0x0204FACCu); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0204FACCu);
+             // 0204FACC: ldrsb r5, [r0, r1]
+-            ctx.R5 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R1);
++            // 共乘去重：合计全部修理费用时同一辆车只算一次。
++            ctx.R5 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R1);
+             // 0204FACE: cmp r5, #0x0
+             {
+                 uint rn = ctx.R5;
+@@ -49599,7 +49632,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0204FB80u, 3, true);
+             Recomp.NoteBlock(ctx, 0x0204FB86u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0204FB86u);
+             // 0204FB86: ldrsb r2, [r1, r5]
+-            ctx.R2 = (uint)(sbyte)Memory.Read8(ctx.R1 + ctx.R5);
++            // 共乘去重：全部修理写回时同一辆车只清一次损坏。
++            ctx.R2 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R1 + ctx.R5);
+             // 0204FB88: cmp r2, #0x0
+             {
+                 uint rn = ctx.R2;
+@@ -50438,7 +50472,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0204FD00u, 3, true);
+             Recomp.NoteBlock(ctx, 0x0204FD16u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0204FD16u);
+             // 0204FD16: ldrsb r0, [r1, r2]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R1 + ctx.R2);
++            // 共乘去重：洗车按车辆数收费，同一辆车只计一次（每辆 55 元）。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R1 + ctx.R2);
+             // 0204FD18: cmp r0, #0x0
+             {
+                 uint rn = ctx.R0;
+@@ -50636,7 +50671,8 @@ public static partial class Funcs
+             // 0204FD54: movs r5, #0x0
+             ctx.R5 = 0x0u;
+             // 0204FD56: ldrsb r2, [r4, r5]
+-            ctx.R2 = (uint)(sbyte)Memory.Read8(ctx.R4 + ctx.R5);
++            // 共乘去重：洗车对话中同一辆车只列一次。
++            ctx.R2 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R4 + ctx.R5);
+             // 0204FD58: ldr r1, [pc, #0x17c]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x0204FED8u);
+@@ -51126,7 +51162,8 @@ public static partial class Funcs
+             // 0204FE10: adds r6, r0, r5
+             ctx.R6 = ctx.R0 + ctx.R5;
+             // 0204FE12: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 共乘去重：清洗车辆时同一辆车只处理一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
+             // 0204FE14: cmp r0, #0x0
+             {
+                 uint rn = ctx.R0;
+@@ -59585,7 +59622,8 @@ public static partial class Funcs
+             // 02050BF2: adds r4, r0, r7
+             ctx.R4 = ctx.R0 + ctx.R7;
+             // 02050BF4: ldrsb r0, [r0, r7]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R7);
++            // 共乘去重：按车查找只有一处损坏的车辆，同一辆车只处理一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R7);
+             // 02050BF6: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 02050BF8: cmp r0, r1
+@@ -60031,7 +60069,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02050CA0u, 6, true);
+             Recomp.NoteBlock(ctx, 0x02050CAEu); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x02050CAEu);
+             // 02050CAE: ldrsb r0, [r7, r4]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R7 + ctx.R4);
++            // 共乘去重：合计修理费用时同一辆车只算一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R7 + ctx.R4);
+             // 02050CB0: movs r1, #0x0
+             ctx.R1 = 0x0u;
+             // 02050CB2: mvns r1, r1
+@@ -60470,7 +60509,8 @@ public static partial class Funcs
+                 ctx.R0 = 0x0219F804u;
+             }
+             // 02050D68: ldrsb r2, [r0, r4]
+-            ctx.R2 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R4);
++            // 共乘去重：按车扫描后备箱物品，同一辆车只扫描一次。
++            ctx.R2 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R4);
+             // 02050D6A: movs r0, #0x0
+             ctx.R0 = 0x0u;
+             // 02050D6C: mvns r0, r0
+@@ -60827,7 +60867,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02050E00u, 5, true);
+             Recomp.NoteBlock(ctx, 0x02050E00u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x02050E00u);
+             // 02050E00: ldrsb r0, [r7, r2]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R7 + ctx.R2);
++            // 共乘去重：统计后备箱物品数量时同一辆车只算一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R7 + ctx.R2);
+             // 02050E02: movs r1, #0x0
+             ctx.R1 = 0x0u;
+             // 02050E04: mvns r1, r1
+@@ -63536,7 +63577,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02051206: bne 0x02051220
@@ -365,7 +549,7 @@ index 9d56214..540d2c6 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02051220u, true);
                  goto L_02051220;
-@@ -64283,6 +64312,12 @@ public static partial class Funcs
+@@ -64283,6 +64325,12 @@ public static partial class Funcs
              // 02051354: movs r0, #0xee
              ctx.R0 = 0xEEu;
              // 02051356: movs r1, #0x1
@@ -378,7 +562,7 @@ index 9d56214..540d2c6 100644
              {
                  uint result = 0x1u;
                  ctx.N = (int)result < 0;
-@@ -69734,6 +69769,8 @@ public static partial class Funcs
+@@ -69734,6 +69782,8 @@ public static partial class Funcs
                  ctx.R5 = result;
              }
              // 02051CD2: ldrh r0, [r5, #0x2]
@@ -387,7 +571,7 @@ index 9d56214..540d2c6 100644
              ctx.R0 = Loads.Halfword(ctx.R5 + 0x2u);
              // 02051CD4: movs r2, #0x0
              {
-@@ -69763,7 +69800,8 @@ public static partial class Funcs
+@@ -69763,7 +69813,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02051CDC: beq 0x02051d10
@@ -397,7 +581,7 @@ index 9d56214..540d2c6 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02051D10u, true);
                  goto L_02051D10;
-@@ -69804,7 +69842,8 @@ public static partial class Funcs
+@@ -69804,7 +69855,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02051CEC: beq 0x02051d10
@@ -407,7 +591,7 @@ index 9d56214..540d2c6 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02051D10u, true);
                  goto L_02051D10;
-@@ -69845,7 +69884,8 @@ public static partial class Funcs
+@@ -69845,7 +69897,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02051CFC: beq 0x02051d10
@@ -417,7 +601,7 @@ index 9d56214..540d2c6 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02051D10u, true);
                  goto L_02051D10;
-@@ -70825,6 +70865,12 @@ public static partial class Funcs
+@@ -70825,6 +70878,12 @@ public static partial class Funcs
          L_02051EC2:
              Scheduler.Cycles += CPUTiming.FetchCycles(0x02051EC0u, 4, true);
              // 02051EC2: ldrh r0, [r5, #0x2]
@@ -430,6 +614,20 @@ index 9d56214..540d2c6 100644
              ctx.R0 = Loads.Halfword(ctx.R5 + 0x2u);
              // 02051EC4: movs r1, #0x1
              {
+diff --git a/ARM9/funcs_58.cs b/ARM9/funcs_58.cs
+index 56d4e77..e7e0573 100644
+--- a/ARM9/funcs_58.cs
++++ b/ARM9/funcs_58.cs
+@@ -23278,7 +23278,8 @@ public static partial class Funcs
+                 ctx.R1 = 0x0219F804u;
+             }
+             // 020647F6: ldrsb r0, [r1, r0]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R1 + ctx.R0);
++            // 共乘去重：脚本条件按车累计时同一辆车只计一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R1 + ctx.R0);
+             // 020647F8: cmp r0, #0x0
+             {
+                 uint rn = ctx.R0;
 diff --git a/ARM9/funcs_68.cs b/ARM9/funcs_68.cs
 index def2e25..fe845de 100644
 --- a/ARM9/funcs_68.cs
@@ -559,7 +757,7 @@ index 159bf8e..d4da796 100644
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02086B18u, true);
                  ctx.R14 = 0x020773B5u;
 diff --git a/ARM9/funcs_75.cs b/ARM9/funcs_75.cs
-index 8bfe4ad..bfd01cc 100644
+index 8bfe4ad..a390144 100644
 --- a/ARM9/funcs_75.cs
 +++ b/ARM9/funcs_75.cs
 @@ -6772,7 +6772,8 @@ public static partial class Funcs
@@ -629,24 +827,76 @@ index 8bfe4ad..bfd01cc 100644
              {
                  uint rn = ctx.R0;
                  uint operand = 0x1u;
-@@ -13216,7 +13216,7 @@
+@@ -13196,7 +13216,8 @@ public static partial class Funcs
                  ctx.R2 = 0x0219F804u;
              }
              // 0207C5FE: ldrsb r6, [r2, r1]
++            // 共乘去重：地图菜单列出可乘车时同一辆车只给首位乘员一个条目。
 -            ctx.R6 = (uint)(sbyte)Memory.Read8(ctx.R2 + ctx.R1);
 +            ctx.R6 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R2 + ctx.R1);
              // 0207C600: cmp r6, r5
              {
                  uint result = ctx.R6 - ctx.R5;
-@@ -21701,7 +21701,7 @@
+@@ -18113,7 +18133,8 @@ public static partial class Funcs
+                 ctx.R0 = 0x0219F804u;
+             }
+             // 0207CE88: ldrsb r1, [r0, r6]
++            // 共乘去重：便利列表按车扫描物品时同一辆车只计一次，避免车载库存重复累计。
+-            ctx.R1 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R6);
++            ctx.R1 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R6);
+             // 0207CE8A: movs r0, #0x0
+             ctx.R0 = 0x0u;
+             // 0207CE8C: mvns r0, r0
+@@ -21681,7 +21701,8 @@ public static partial class Funcs
              // 0207D51A: movs r4, r1, lsl #2
              ctx.R4 = (ctx.R1 << 2);
              // 0207D51C: ldrsb r0, [r0, r5]
++            // 共乘去重：地图菜单车辆列表写入时同一辆车只保留首位乘员一个条目。
 -            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
 +            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
              // 0207D51E: adds r2, r2, r4
              ctx.R2 = ctx.R2 + ctx.R4;
              // 0207D520: str r0, [r2, #0x4]
+@@ -29355,7 +29375,8 @@ public static partial class Funcs
+             // 0207E290: adds r7, r0, r5
+             ctx.R7 = ctx.R0 + ctx.R5;
+             // 0207E292: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 共乘去重：在车辆后备箱查找便利物品时同一辆车只查一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
+             // 0207E294: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 0207E296: cmp r0, r1
+@@ -29513,7 +29534,8 @@ public static partial class Funcs
+             // 0207E2D4: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 0207E2D6: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 共乘去重：统计持有该物品的车辆数时同一辆车只算一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
+             // 0207E2D8: cmp r0, r1
+             {
+                 uint result = ctx.R0 - ctx.R1;
+@@ -29667,7 +29689,8 @@ public static partial class Funcs
+             // 0207E31C: adds r7, r0, r5
+             ctx.R7 = ctx.R0 + ctx.R5;
+             // 0207E31E: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 共乘去重：按物品分类查找车辆时同一辆车只查一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
+             // 0207E320: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 0207E322: cmp r0, r1
+@@ -29811,7 +29834,8 @@ public static partial class Funcs
+             // 0207E35A: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 0207E35C: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 共乘去重：按另一物品分类统计车辆时同一辆车只算一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
+             // 0207E35E: cmp r0, r1
+             {
+                 uint result = ctx.R0 - ctx.R1;
 diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
 index 7267654..49e619a 100644
 --- a/ARM9/funcs_76.cs
