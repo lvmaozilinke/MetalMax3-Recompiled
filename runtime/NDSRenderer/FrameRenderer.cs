@@ -441,7 +441,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         var target = _swapchain.ImageAt(index);
         BeginRecording();
-        bool usePostFilter = _options.Filter is GraphicsFilter.Sharp or GraphicsFilter.Scanline or GraphicsFilter.Lcd;
+        bool usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter);
         if (usePostFilter)
         {
             EnsureFilterImage(_swapchain.Width, _swapchain.Height);
@@ -1164,10 +1164,27 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                     BlitCrop(s.nmX0, s.nmY0, s.nmX1, s.nmY1, cardX + portW, cy, cardX + cardW, cy + nameH);
                     BlitCrop(s.stX0, s.stY0, s.stX1, s.stY1, cardX + portW, cy + nameH, cardX + cardW, cy + cardH);
                 }
+                // 主屏为主区域，下屏 HUD 卡片分布在右侧，滤镜矩形按主屏覆盖整块画面处理。
+                SetScreenRects(destination.Offset.X, destination.Offset.Y,
+                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                    0, 0, 0, 0);
                 return;
             }
 
             var pip = ComputePipRect(destination, _swapchain!.Width, _swapchain!.Height, _options);
+            // 主屏矩形 = 整个画面；副屏矩形 = PiP 小块（swapped 时二者对调）。
+            if (!swapped)
+            {
+                SetScreenRects(destination.Offset.X, destination.Offset.Y,
+                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                    pip.Offset.X, pip.Offset.Y, pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height);
+            }
+            else
+            {
+                SetScreenRects(pip.Offset.X, pip.Offset.Y, pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height,
+                    destination.Offset.X, destination.Offset.Y,
+                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height);
+            }
             int border = Math.Clamp(Math.Min((int)pip.Extent.Width, (int)pip.Extent.Height) / 64, 2, 4);
             int bx0 = Math.Max(0, pip.Offset.X - border);
             int by0 = Math.Max(0, pip.Offset.Y - border);
@@ -1229,6 +1246,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             blits[1].SrcOffsets[1] = new Offset3D(Math.Max(marginPx + 1, (int)_outputWidth - marginPx), (int)_outputHeight, 1);
             blits[1].DstOffsets[0] = new Offset3D(bottomX, destination.Offset.Y + topHalfH, 0);
             blits[1].DstOffsets[1] = new Offset3D(bottomX + bottomW, destination.Offset.Y + topHalfH + bottomH, 1);
+            SetScreenRects(destination.Offset.X, destination.Offset.Y, destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + topHalfH,
+                bottomX, destination.Offset.Y + topHalfH, bottomX + bottomW, destination.Offset.Y + topHalfH + bottomH);
             _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 2, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
             return;
         }
@@ -1278,6 +1297,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             blits[1].DstOffsets[0] = new Offset3D(bottomX, bottomY, 0);
             blits[1].DstOffsets[1] = new Offset3D(bottomX + dstBottomW, bottomY + dstBottomH, 1);
 
+            SetScreenRects(topX, topY, topX + dstTopW, topY + dstTopH,
+                bottomX, bottomY, bottomX + dstBottomW, bottomY + dstBottomH);
             _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 2, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
             return;
         }
@@ -1291,6 +1312,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         blit.DstOffsets[0] = new Offset3D(destination.Offset.X, destination.Offset.Y, 0);
         blit.DstOffsets[1] = new Offset3D(destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height, 1);
 
+        // 单屏模式：整块画面归属上屏或下屏（BottomOnly 显示下屏），另一块矩形置空。
+        if (_sizing == ScreenSizing.BottomOnly)
+        {
+            SetScreenRects(0, 0, 0, 0,
+                destination.Offset.X, destination.Offset.Y,
+                destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height);
+        }
+        else
+        {
+            SetScreenRects(destination.Offset.X, destination.Offset.Y,
+                destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                0, 0, 0, 0);
+        }
         _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, ResolveFilter(destination.Extent.Height, _outputHeight));
     }
 
@@ -2230,12 +2264,43 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     // ---- 画面后处理滤镜 ----
     private struct FilterParameters
     {
-        public uint Mode;
+        public uint TopMode;
+        public uint BottomMode;
         public uint Width;
         public uint Height;
-        public uint Strength;
+        public uint TopStrength;
+        public uint BottomStrength;
         public uint PixelScale;
+        public uint TopX0;
+        public uint TopY0;
+        public uint TopX1;
+        public uint TopY1;
+        public uint BottomX0;
+        public uint BottomY0;
+        public uint BottomX1;
+        public uint BottomY1;
     }
+
+    // Blit 各分支记录的上/下屏目标矩形（中间纹理像素坐标），供滤镜按像素位置区分两块屏。
+    private uint _topRectX0, _topRectY0, _topRectX1, _topRectY1;
+    private uint _bottomRectX0, _bottomRectY0, _bottomRectX1, _bottomRectY1;
+
+    private void SetScreenRects(int topX0, int topY0, int topX1, int topY1, int bottomX0, int bottomY0, int bottomX1, int bottomY1)
+    {
+        (_topRectX0, _topRectY0, _topRectX1, _topRectY1) = ((uint)Math.Max(0, topX0), (uint)Math.Max(0, topY0), (uint)Math.Max(0, topX1), (uint)Math.Max(0, topY1));
+        (_bottomRectX0, _bottomRectY0, _bottomRectX1, _bottomRectY1) = ((uint)Math.Max(0, bottomX0), (uint)Math.Max(0, bottomY0), (uint)Math.Max(0, bottomX1), (uint)Math.Max(0, bottomY1));
+    }
+
+    private static bool IsPostFilter(GraphicsFilter filter) => filter is GraphicsFilter.Sharp or GraphicsFilter.Scanline or GraphicsFilter.Lcd or GraphicsFilter.NdsColor;
+
+    private static uint FilterMode(GraphicsFilter filter) => filter switch
+    {
+        GraphicsFilter.Sharp => 1,
+        GraphicsFilter.Scanline => 2,
+        GraphicsFilter.Lcd => 3,
+        GraphicsFilter.NdsColor => 4,
+        _ => 0,
+    };
 
     private DescriptorSetLayout CreateFilterDescriptorSetLayout()
     {
@@ -2356,21 +2421,24 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     {
         Barrier(_filterImage, ImageLayout.TransferDstOptimal, ImageLayout.General, AccessFlags.TransferWriteBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
 
-        uint mode = _options.Filter switch
-        {
-            GraphicsFilter.Sharp => 1,
-            GraphicsFilter.Scanline => 2,
-            GraphicsFilter.Lcd => 3,
-            _ => 0,
-        };
         uint pixelScale = Math.Max(1, (uint)Math.Round((double)_filterWidth / Math.Max(1.0, 2.0 * Width)));
         var parameters = new FilterParameters
         {
-            Mode = mode,
+            TopMode = FilterMode(_options.Filter),
+            BottomMode = FilterMode(_options.BottomFilter),
             Width = _filterWidth,
             Height = _filterHeight,
-            Strength = (uint)Math.Clamp(_options.FilterStrength, 0, 100),
+            TopStrength = (uint)Math.Clamp(_options.FilterStrength, 0, 100),
+            BottomStrength = (uint)Math.Clamp(_options.BottomFilterStrength, 0, 100),
             PixelScale = pixelScale,
+            TopX0 = _topRectX0,
+            TopY0 = _topRectY0,
+            TopX1 = _topRectX1,
+            TopY1 = _topRectY1,
+            BottomX0 = _bottomRectX0,
+            BottomY0 = _bottomRectY0,
+            BottomX1 = _bottomRectX1,
+            BottomY1 = _bottomRectY1,
         };
 
         var descriptorSet = _filterDescriptorSet;

@@ -67,6 +67,8 @@ public enum GraphicsFilter
     Scanline = 4,
     /// <summary>LCD 子像素：模拟液晶 RGB 条纹掩码。</summary>
     Lcd = 5,
+    /// <summary>NDS LCD 色彩校正：模拟真实 NDS 屏幕偏冷色温与略低对比度。</summary>
+    NdsColor = 6,
 }
 
 /// <summary>Presentation options for Picture-in-Picture corner overlay and texture filtering.</summary>
@@ -79,7 +81,9 @@ public readonly record struct ViewOptions(
     bool BattleHudSplit = false,
     int HorizontalSplit = 0,
     int HorizontalSmallPos = 1,
-    int FilterStrength = 100)
+    int FilterStrength = 100,
+    GraphicsFilter BottomFilter = GraphicsFilter.Auto,
+    int BottomFilterStrength = 100)
 {
     /// <summary>
     /// 左右并排(横屏)时上屏/下屏的相对缩放系数：<c>HorizontalSplit</c>=-150 时上屏 3/2、下屏 1/2；
