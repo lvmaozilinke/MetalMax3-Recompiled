@@ -196,6 +196,9 @@ internal static class SystemClock
         }
     }
 
+    // Halt 对端快速路径默认启用;MM3_FAST_HALT=0 可回退为 1.8.0 的双核同步行为。
+    private static readonly bool FastHalt = Environment.GetEnvironmentVariable("MM3_FAST_HALT") != "0";
+
     public static void Synchronize(Processor self)
     {
         if (_untimedDepth > 0)
@@ -215,7 +218,7 @@ internal static class SystemClock
             if (!IsStopped[(int)other])
             {
                 var otherWake = WakeConditions[(int)other];
-                if (otherWake is not null && !otherWake())
+                if (FastHalt && otherWake is not null && !otherWake())
                 {
                     long target = Math.Min(EarliestEvent(), CyclesOf(self));
                     if (target > CyclesOf(other))
@@ -248,7 +251,7 @@ internal static class SystemClock
         while (!IsStopped[(int)other] && CyclesOf(other) < CyclesOf(self))
         {
             var otherWake = WakeConditions[(int)other];
-            if (otherWake is not null && !otherWake())
+            if (FastHalt && otherWake is not null && !otherWake())
             {
                 long target = Math.Min(EarliestEvent(), CyclesOf(self));
                 if (target > CyclesOf(other))
@@ -291,7 +294,7 @@ internal static class SystemClock
                 }
 
                 RunDueEvents();
-                if (!isInterrupted() && !IsStopped[(int)other] && (otherWakeCondition is null || otherWakeCondition()))
+                if (!isInterrupted() && !IsStopped[(int)other] && (!FastHalt || otherWakeCondition is null || otherWakeCondition()))
                 {
                     HandOff(self);
                 }
