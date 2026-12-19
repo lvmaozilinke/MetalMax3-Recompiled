@@ -1,27 +1,27 @@
 # Android 性能现状与优化记录（2026-12-18）
 
 > 设备：小米平板 5（21051182G / SD860 / Adreno 640 / Android 13），2560×1564 横屏，Wi‑Fi ADB `192.168.1.8:34645`。
-> 当前 APK：**R31**（2026-12-19 00:05，另一个 AI 的 23:48–00:00 多文件改动后重建），SHA-256 `087C0A004AE65B6A80BD902DCC450AC9997B3397E428605ADCA05EEA2E70A8FA`（81,340,822 bytes）。
-> R31 已在 **小米平板 5** 与 **OnePlus PJZ110（Android 17，USB）** 两台设备验收，详细见 `dist/android-acceptance-r31-20261219/R31_REPORT.md`；此前 R25–R30 结果见对应目录，未覆盖。
+> 当前 APK：**R36**（2026-12-19 09:49 的 `CpuAffinity.cs` OnlineCpuMask 缓存后重建；继续**只测小米平板**），SHA-256 `EEBE76C103408A739A63C705F6A53351C2F224417C9199C1D6499039A71C7412`（81,340,822 bytes）。
+> R36 详细见 `dist/android-acceptance-r36-20261219/R36_REPORT.md`；R35 见 `dist/android-acceptance-r35-20261219/R35_REPORT.md`；最近的 R34 基线见 `dist/android-acceptance-r34-20261219/R34_REPORT.md`。R25–R33 见对应目录，均未覆盖。
 > 更早的逐轮记录见仓库根 `ANDROID_OPTIMIZATION_PROGRESS.md` 与 `dist/android-acceptance-r*/` 报告。
 
 ## 1. 当前结论（先看这里）
 
 - **120Hz 插值已关闭**：`fps_120_experimental=0`，`InterpolationEnabled=False`。关闭后 `displayFps == gameFps`，不再生成中间插值帧；重场景下不再有启用时的 `display≈62fps / game≈21fps`。
 - **关闭 120Hz 后暴露的 BG 平面槽位卡死已修**：`FrameRenderer.RenderFrame()` 每帧无条件 `UploadBgPlanes()`，且 4 个 ready 槽位耗尽时 `TryAcquireBgPlaneSlot()` 可复用最旧的 ready 槽位。`fps120=false` 已能连续通过 GATE1 + 12 段 + 4X/回切。
-- **CPU 调度**：`MM3_CPU_BOOST=1`（R22 A/B 后从 0 改回 1）。空闲不触摸时大核被 schedutil/MIUI 降到约 **710MHz**，加 boost 后维持约 **2227–2419MHz**；12 段重场景 gameFps 中位 **21.4 → 36.95**（R21 → R22）。这是当前 **空闲掉帧/触摸才升频** 问题的主要对策。
-- **当前仍打折**：R31 重场景 12 段 gameFps 中位 **平板44.65 / OnePlus59.8**；平板恢复至目前最佳（R30 29.0），本轮 handoff spin 12000、boost 1线程且 **0 OOM**；仍未全程60。
-- **新场景加载卡顿仍在**：表现为进新场景/加载/首次执行新代码时短暂大幅掉帧，之后恢复。现在用 PerfRecorder 能把这段精确记录下来，下一步需要针对该时间段定位（JIT / GC / GPU / 场景 polys / 3D Atlas）。
-- **音频欠载显著改善**：`aud(ur)` 由 R11c 约 305/s 降到约 **20–24/s**（dr=0，buf=0），仍未到 0。
-- **4X 切换可正常呈现**：R27 两台设备都切换 `scale3D=4` 后回切 1X 成功，截图均非黑屏（平板 mean121.2/dark8.3%；OnePlus mean88.3/dark15.1%）。
-- **未做**：1X 重场景 **90 段 full**（约 3 分钟）；4X 长稳；启动期 `CreateThread OOM` 仍偶发 attempt1 但能重试恢复。
+- **CPU 调度**：`MM3_CPU_BOOST=1` 仍保留。R36 中 CPU7 boost repin 两遍都是 `pin_rc=0 got=0x80` **0 次**、失败 17/14 次（主要是 `got=0x10`，线程实际落在 CPU4），c7=825MHz 占 **44/44、28/38**；R35 为 0/1 次成功、c7 65.8–71.4%，R34 为 43 次有效含0x80、c7 12.8%。**CPU7 绑定和 c7 降频没有修复**，见 §18。
+- **R36 Gen0 目标达成**：只把 `OnlineCpuMask()` 缓存 10 秒后，Perf GC G0 从 R35 的 **6622/6455** 回落到 **126/89**（R34 159），flight 12段窗口 G0 sum 从 3514/3127 降到 **77/35**；G1/G2 run2偏高（20/13）主要含启动OOM等待，长跑窗口仅3/0。上一轮“热路径反复读sysfs/split分配”的判断得到强A/B支持，建议保留缓存，见 §18。
+- **R36 FPS 只部分回升，未达 R33 目标**：两遍 gameFps 中位 **48.0 / 33.05**（mean45.50 / 35.98、min8.9 / 17.3；R33目标58.8 / 54.09 / 34.7）；PerfRecorder VBlank **43.77 / 35.22**（R34 49.89）、3D Swap **33.35 / 30.01**（R34 38.65）；run2 flight polys中位1739明显更重，不能直接同负载横比。当前仍不建议宣称达到60fps/可发布，见 §18。
+- **新场景/重场景卡顿仍在**：R36 run1 09:54:32–38 fps24–27.6、polys1138、arm9 24.6–26.3ms、sw5.5–11.7ms，GC仅0–1/s；run2 09:59:02–09:59:08 fps17.3–20.6、polys1716–2082、arm9 23.3–29.5ms、sw17.2–19.6ms、GC0–2/s、c7=825/c6 1286–1920。**已没有R35的Gen0风暴，低帧仍出现在重几何场景与ARM9/调度耗时上**；仍未单独打点JIT。
+- **音频/渲染回归检查**：R36 `aud(ur)` 中位9/s、22/s（max26，dr=0、buf=0），未见音频相关回归；`hw3dDiag` 的 `rst/miss` 均为0，`yOver` 计数非零但本轮未归因。4X→1X 两遍均成功、截图非黑屏。
+- **未做/风险**：1X 重场景 **90 段 full**（约 3 分钟）和4X长稳仍未做；R36 run2 启动时 ARM7 `CreateThread OOM` 重试到 **attempt 12/15** 才恢复（造成 dt max7722ms），启动稳定性仍需看；`--ez quit` 后进程 SIGABRT 属测试完成后的退出路径，不计为游戏内崩溃，也未确认已修。**OnePlus 继续未测**。
 
 ## 2. 当前生效配置
 
 | 项 | 值 |
 |---|---|
 | 设备设置 | `layout=5`、`render_scale=2`、`render_scale_3d=1`、`fps_120_experimental=0` |
-| `AndroidEnvironment.txt` | `DOTNET_TieredPGO=0`、`DOTNET_ReadyToRun=0`、`DOTNET_TieredQuickJit=0`、`DOTNET_TC_BackgroundWorkerTimeoutMs=600000`、`MM3_CPU_BOOST=1`、`MM3_CPU_BOOST_CPUS=4`（R25 起）、`MM3_ADPF=1`、`MM3_ARM9_CPU6=0`、`MM3_SPLIT_PRESENT_GAME=1` |
+| `AndroidEnvironment.txt` | `DOTNET_TieredPGO=0`、`DOTNET_ReadyToRun=0`、`DOTNET_TieredQuickJit=0`、`DOTNET_TC_BackgroundWorkerTimeoutMs=600000`、`MM3_CPU_BOOST=1`、`MM3_CPU_BOOST_CPUS=4,6,7`（R33 起）、`MM3_ADPF=1`、`MM3_ARM9_CPU6=0`、`MM3_SPLIT_PRESENT_GAME=1` |
 | cpu 预算 | `Video.CpuBudgetScale=2.0`、`FrameCycles=2,240,760`、`ScaledCyclesPerSecond=134,055,928` |
 | 时钟 | `FramePacer.TicksPerFrame` 与 `Sound.SoundCyclesPerSecond` 均用 `ScaledCyclesPerSecond` |
 | 音频 | `AndroidAudioOut`: AutoResetEvent 预缓冲(2048 short)、`AudioTrack.UnderrunCount`、drop=0 |
@@ -104,6 +104,74 @@ R25（22:15 构建，另一个 AI 又改了 `SystemClock.cs`、`AndroidHost.cs`�
 - **OnePlus R31**：GATE1 PASS taps158/30.32s/555，PID963；12段39.17s ERROR=0；4X/回切 mean88.1/88.6 dark15.4%；quit自动保存。12段(39行) gameFps中位 **59.8**（mean59.59/min54.8/max60.0）、arm9Ms13.2、arm7Ms1.6、subMs0.2、cpu2d2.02ms、c6中位1689MHz、polys中位561、aud ur中位0/s（max7）、dr0、buf0。PerfReport 86.06s/4935帧 VBlank **57.34**、3D51.66、noSwap9.93%、覆盖率90.09%、dtAvg17.31/P9521.69/Max1621.71、submitAvg0.24、present1.63、GC G0=123/G1=10/G2=3。与 R29/R30 的60fps档持平。
 - 仍：平板min26.4、OnePlusmin54.8，非全程60；启动加载尖峰1.6–1.85s；90段full未做。报告：`dist/android-acceptance-r31-20261219/R31_REPORT.md`，状态文档 §13。
 
+## 14. R32：仅小米平板，CPU_BOOST_CPUS=4,6（2026-12-19 08:33–08:41）
+
+- 改动：`AndroidEnvironment.txt`（`MM3_CPU_BOOST_CPUS=4,6`）、`AndroidHost.cs`、`CpuAffinity.cs`；host 0错误12warning，Android 0错误51warning；APK 81,340,822B，SHA-256 `84E95C13B7DD1AC1BB4C3B7A976744CEB576C245E4D297A80BB625247EE70CA4`。本轮**只测小米平板**（不测 OnePlus）。
+- 启动/运行日志：`handoff spin: 12000`、`cpu-boost: started 2 thread(s) on [4,6]`、`arm9-repin→CPU6`；**OOM=0、GAMEERROR=0**。恢复candA；UI READY+3.81s，GAME STARTED+10.27s；GATE1 PASS taps130/29.22s/539，PID13590；12段38.57s ERROR=0。
+- 12段 flight（38行，08:40:38.147–08:41:16.999）：gameFps中位 **54.5**（mean47.57、min22.7、max60.5）、dispFps54.0、arm9Ms12.45、arm7Ms1.8、subMs0.3、cpu2d2.75ms、c6中位2323MHz、polys中位354.5（mean291.76、min0、max829）、aud ur中位6.0/s（mean10.5）、dr0、buf0。
+- PerfRecorder 82.28s/3741帧：VBlank **45.47**、3D Swap34.49、无Swap24.19%、覆盖率75.86%、dtAvg21.66/P9543.77/Max1818.39、submitAvg0.35、waitGpuAvg0.09/Max136.93、presentAvg2.70、polysAvg92.3/Max541、GC G0=177/G1=11/G2=3。4X/回切 mean121.7/121.7 dark8.3/8.4%。
+- R31→R32：12段gameFps中位44.65→54.5，VBlank44.11→45.47，但polys中位826.5→354.5、3D Swap37.72→34.49、覆盖率85.51→75.86%；**负载不同，54.5不能当同负载提升**。仍非全程60（min22.7），90段full未做。报告：`dist/android-acceptance-r32-20261219/R32_REPORT.md`，状态文档 §14。
+
+## 15. R33：仅小米平板，CPU_BOOST_CPUS=4,6,7（2026-12-19 08:45–08:51）
+
+- 改动：`AndroidEnvironment.txt`（`MM3_CPU_BOOST_CPUS=4,6,7`）、`CpuAffinity.cs`；host 0错误0warning，Android 0错误51warning；APK 81,340,822B，SHA-256 `BB02E9368995035909CBBFACB4744903337F5D3F59760D1D60B38D576501BD70`。**仅测小米平板**，OnePlus 未测。
+- 日志：`handoff spin: 12000`、`cpu-boost: started 3 thread(s) on [4,6,7]`、`arm9-repin→CPU6`，OOM=0/GAMEERROR=0。恢复candA，UI READY+3.38s，GAME STARTED+14.49s；GATE1 PASS taps104/25.12s/540，PID23353；12段38.25s ERROR=0。
+- 12段(39行)：gameFps中位 **58.8**（mean54.09、min34.7、max60.3）、dispFps58.8、arm9Ms12.2、arm7Ms1.7、subMs0.3、cpu2d2.6ms、c6中位2419MHz、polys中位335（mean312.13、min0、max829）、aud ur中位4.0/s、dr0、bufmax1024。
+- PerfRecorder 78.13s/4037帧：VBlank **51.67**、3D Swap **40.00**、无Swap22.69%、覆盖率77.41%、dtAvg19.04/P9529.68/Max1771.62、submitAvg0.33、waitGpuAvg0.02/Max43.63、presentAvg2.50、polysAvg92.4/Max541、GC G0=167/G1=10/G2=3。4X/回切 mean122.4/122.7 dark8.3/8.4%。
+- R32→R33：gameFps中位54.5→58.8（mean47.57→54.09、min22.7→34.7），VBlank45.47→51.67，3D Swap34.49→40.00，dtAvg21.66→19.04；polys中位354.5→335相近，**本轮提升较可信**。仍非全程60，90段full未做。报告：`dist/android-acceptance-r33-20261219/R33_REPORT.md`，状态文档 §15。
+
+## 16. R34：仅小米平板，cpu2d→CPU7 / ARM7→CPU5 / ARM9→CPU6（2026-12-19 08:53–09:12）
+
+- 改动：仅 `CpuAffinity.cs`（单Prime拓扑下 `PreferredCpu2dCpu` 返回Prime CPU7，`PreferredArm7Cpu`→PerfBigCores[1]=CPU5，`PreferredArm9Cpu`→CPU6）；host 0错误0warning，Android 0错误51warning；APK 81,340,822B，SHA-256 `233C813CE5D746F89983FAF8B6A6D0717AD5A5E67E8EDFE02B64EE1CAB25DE0F`。**仅测小米平板**，OnePlus未测。
+- 绑定已确认（logcat）：`cpu-affinity: [7] <- mm3-cpu2d#25883 ... final=0x80` 与 `cpu2d-repin: ... CPU7`；`arm7-repin ... CPU5`；`arm9-repin ... CPU6`。但 `cpu-boost: started 3 thread(s) on [4,6,7]`，boost线程仍占6/7，非严格物理独占。
+- 测试：恢复candA；UI READY+3.4s，GAME STARTED+9.79s；GATE1 PASS taps112/27.86s/539，PID23364；12段38.91s ERROR=0；OOM=0。4X/回切 mean121.4/121.7 dark8.3/8.4%；quit自动保存（6059B）。
+- 12段(39行，09:11:08.383–09:11:47.999)：gameFps中位 **57.8**、mean **53.45**、min **30.4**、max60.5；arm9Ms13.0、arm7Ms1.7、subMs0.3；**swMs mean0.82/p955.5/max6.1，≥5ms 3/39**（R33 mean1.60/p957.0/max7.9，≥5ms 7/39）；cpu2d中位 **2.73ms**/mean2.70/p953.02（R33 2.60/2.57/2.79，未下降略升）；c2d skips中位8/mean10.82（R33 124/126.79）；c6中位2419MHz；polys中位316/mean282.74；aud ur中位3/s=max25，dr0/buf0。
+- PerfRecorder 81.96s/4089帧：VBlank **49.89**（R33 51.67）、3D Swap **38.65**（R33 40.00）、无Swap22.57%、覆盖率77.48%、dtAvg19.75/P9535.33/Max1767.93、submitAvg0.36/Max14.10、waitGpuAvg0.02/Max52.85、presentAvg2.62/Max57.81、polysAvg83.2/Max541、GC G0=159/G1=10/G2=4。
+- 结论：CPU绑定目标达成；swMs明显改善但未完全消除（仍有3个≥5ms样本，max6.1）；cpu2d耗时未继续下降，c2d skips大幅下降；FPS/PerfRecorder较R33略低（负载略低），未继续逼近60。90段full未做。报告：`dist/android-acceptance-r34-20261219/R34_REPORT.md`，状态文档 §16。
+
+## 17. R35：仅小米平板，CpuAffinity 更新后（2026-12-19 09:15–09:27）
+
+- 本轮相对 R34 新改的是 `src/android/CpuAffinity.cs`（09:15:13，54,582 bytes）；其余运行配置沿用 R34。Host Release 0错误0warning；Android 0错误51warning；APK `mm3-android-arm64-v8a-r35.apk`，81,340,822B，SHA-256 `432E194566389A5BA63C4100CC296E9ADF27882DEA5EAF2181F17028AF024FB9`。**仅测小米平板**，OnePlus未测，未重启。
+- 恢复candA后连续跑两遍完整流程，均 GATE1 PASS、12段存活、4X/回切成功、quit保存PerfRecorder、OOM=0、GAMEERROR=0：run1 PID17267，UI READY+3.24s，GAME STARTED+10.6s，GATE1 taps74/27.26s/539，12段41.78s；run2 PID17276，UI READY+2.94s，GAME STARTED+8.93s，GATE1 taps106/25.87s/540，12段39.69s。原run1目录保留并复跑至`...-run2`，未覆盖旧轮次。
+- **CPU7 boost repin：旧签名消失但绑定失败没有修好。** 用户点名的`cpu7 repin ... pin_rc=-1 got=0x40 fb=True`在R34出现3次，R35两遍合计0次；但失败变为`got=0x7F fb=False`（run1 15次、run2 12次）及0x30/0x5D/0x77/0x7D/0x7E。仅统计boost repin日志（约5s节流，是可见次数非全部重试）：R34合计78行、cpu7 `pin_rc=0` 44/失败4（其中1行rc0却got0x5F不含7，实际有效mask含7为43）；R35 run1合计49行、cpu7 rc0 0/失败17；run2合计49行、cpu7 rc0 1（仅初始09:25:38.612 got0x80）/失败16。run1 cpu7失败全部无7；run2仅初始1次有效含7、随后持续失败。`fb=True`在R35仅在run1 cpu6、run2 cpu4各1次，cpu7全False。设备测试后`/sys/devices/system/cpu/online`=0-7、offline为空，说明CPU7在线但有效亲和性被运行时拒绝。
+- **c7仍掉频，且更频繁。** flight逐秒读scaling_cur_freq：c7=825MHz由R34的5/39（12.8%）升至run1 25/38（65.8%）、run2 25/35（71.4%）；c7中位由1497降到825/825，均值1694.59→1304.03/1211.71。并非c7低就必然低帧：run1 09:21:11–15 c7=825仍有57–60fps；但run1 09:21:17–25 c4–c7同时825时fps约15–28、arm9Ms32–36、sw9–22ms、Gen0 174–203/s。
+- **a9Cpu实际迁移仍存在。** 当前`PreferredArm9Cpu()`（MM3_ARM9_CPU6=0/ADPF未激活）返回CPU6，日志仍有`arm9-repin ... pinned to CPU6 (affinity audit)`（run1 8次、run2 6次）；但flight `a9Cpu`来自ARM9在`HandOff`中的`GetCurrentCpu()`：R34为6×34、7×5；run1为6×18、7×12、4×1、5×7；run2为6×23、7×7、0×1、3×2、4×1、5×1。run2严重停顿段出现3/0/4/6。审计时刻的绑定日志与逐秒实际值不矛盾，但仅靠审计日志不足以证明全程驻留CPU6，下一步需记录实际mask与迁移时序。
+- **FPS/PerfRecorder两遍同步大幅回退：**
+
+| 指标 | R34基线 | R35 run1 | R35 run2 |
+|---|---:|---:|---:|
+| flight gameFps中位 / mean / min | 57.8 / 53.45 / 30.4 | **25.5 / 34.58 / 0.7** | **40.0 / 33.72 / 0.2** |
+| flight arm9Ms中位 / mean | 13.0 / 14.38 | 18.45 / 21.55 | 20.7 / 27.28 |
+| flight swMs mean / max | 0.82 / 6.1 | 51.46 / 1352.0 | 157.55 / 4354.2 |
+| flight cpu2d中位 | 2.73ms | 3.46ms | 3.41ms |
+| PerfRecorder VBlank / 3D Swap | 49.89 / 38.65 | **33.00 / 24.73** | **32.92 / 24.94** |
+| 无Swap占比 / 3D覆盖率 | 22.57% / 77.48% | 25.10% / 74.94% | 24.29% / 75.78% |
+| dtAvg / P95 / Max (ms) | 19.75 / 35.33 / 1767.93 | 29.71 / 67.45 / 2705.62 | 30.05 / 73.08 / 4270.08 |
+| Perf polysAvg / Max | 83.2 / 541 | 189.6 / 578 | 122 / 541 |
+| **GC G0 / G1 / G2** | **159 / 10 / 4** | **6622 / 13 / 3** | **6455 / 12 / 2** |
+
+- Perf录制时长/帧数run1 84.39s/2785帧、run2 79.42s/2614帧；3D无Swap帧占比升高，VBlank/3DSwap约为R34的66%/64%。flight polys中位run1 930、run2 140（R34 316），负载未固定，run1不能直接作同负载对比；但run2的polys中位140、Perf polysAvg122仍比R34更差，且两遍独立同向，属于明确回退。
+- run2典型停顿09:26:22–34：09:26:22–30 fps4.5–7.6、polys0、sw75–155ms、arm9约33–78ms、Gen0 129–208/s；09:26:34.891 fps0.2/sw4354.2ms；随后09:26:35.902恢复57.5fps。Perf记录单帧dt4270.08ms（frame1872，arm9PC0x0200A50C，swap0，polys0，GC7/0/0），另有加载期dt1902.67ms（frame14，GC240/1/1）。两遍秒级停顿均出现在场景切换/扫描行进中，符合“进新场景加载就卡、稳下来才恢复”的用户现象；本轮未单独打点JIT，不能全归因于GC或JIT。
+- **回退最可疑路径：** boost pin失败重试路径每5–10ms反复调用`OnlineCpuMask()`；该函数约54–83行每次`File.ReadAllText(...).Trim()`读online后多次`Split`/`TryParse`，产生字符串/数组等短命分配。boost外层628–635行、自旋每64轮725–768行均调用；绑定失败且不能fallback时665–674/757–761行`needSpin=false; Thread.Sleep(10); continue;`，下一轮又重复。与R34相比同步出现：cpu7失败持续（4→33次/两轮）、Gen0从159→6622/6455、flight窗口G0 sum106→3514/3127；时间上run1首个cpu7失败09:20:21.998后，09:20:23.689秒统计G0=124。**相关性强，但尚未用allocator profiler或移除该调用做A/B，因果未定。**
+- 结论：R35没有解决cpu7 repin/c7掉频/a9Cpu迁移，反而出现Gen0暴涨和周期性能回退，不能当改善版发布。下一步优先做最小A/B：缓存或移除热路径的`OnlineCpuMask()`分配/还原重试路径改动，同时验证ARM9实际affinity；用同脚本复测并观察G0、cpu7失败、c7=825、gameFps min、PerfRecorder VBlank/3DSwap。详细报告：`dist/android-acceptance-r35-20261219/R35_REPORT.md`，状态文档 §17。
+
+## 18. R36：仅小米平板，OnlineCpuMask 10 秒缓存后（2026-12-19 09:49–09:59）
+
+- 本轮相对 R35 只改 `src/android/CpuAffinity.cs`（09:49:05，54,714 bytes）：`OnlineCpuMask()`（57–99行）缓存 mask 10秒，命中时直接返回；54–55行新增缓存字段，异常回退缓存。其余配置沿用R35（CPU_BOOST=1、boost 4,6,7、cpu2d→7、ARM7→5、ARM9→6）。Host Release 0错误0warning；Android 0错误51warning；APK 81,340,822B，SHA-256 `EEBE76C103408A739A63C705F6A53351C2F224417C9199C1D6499039A71C7412`。**仅测小米平板，OnePlus未测，未重启。**
+- 恢复candA后连续两遍：均 GATE1 PASS、12段存活、4X→1X成功（63MB→3MB）、quit保存PerfRecorder、GAME ERROR=0。run1 PID17281，UI READY+3.57s，GAME STARTED+9.74s，GATE1 taps120/29.09s/539，12段44.07s；run2 PID12945，UI READY+3.13s，GAME STARTED+9.25s，GATE1 taps156/36.92s/539，12段38.70s。run2启动期 ARM7 `CreateThread OOM attempt=1/15…12/15` 后于09:58:06恢复，`ERROR_LINE_COUNT=24`（OOM+FIRSTCHANCE，不是GAME ERROR），并推高Perf dtMax；`--ez quit` 后09:59:28 SIGABRT是测试结束后的退出路径，不是游戏内崩溃。
+- **Gen0目标达成**：Perf GC由R35的6622/6455降到 **126/89**（R34=159）；flight 12段窗口 G0 sum由3514/3127降到 **77/35**（R34=106），每秒中位1.5/1、max9/3。run2 Perf G1/G2=20/13高于run1 10/4，但长跑窗口仅G1=3/G2=0，且最慢启动帧frame14 GC=13/12/12、dt7722.31ms，主要来自启动OOM/初始阶段。只改缓存后风暴消失，支持上一轮“在线mask热路径分配”判断；无allocation profiler，仍属强观察性A/B。
+- **CPU7 pin目标未达成**：repin可见行run1/run2各72；cpu7合计17/14、rc0=0/0、有效含0x80为0/0、失败17/14；R34为48/44/43/4，R35为17/0/0/17与17/1/1/16。旧签名`rc=-1 got=0x40 fb=True`两遍0（R34=3），但失败换成 **`got=0x10`（CPU4）14/13次**及少量0x20/0xFF等；`fb=True` 3/2次来自cpu4/6，不是恢复。c7=825MHz为 **44/44、28/38**（R34 5/39；R35 25/38、25/35），c7中位825（R34 1497）；a9Cpu分布run1为6×32/7×7/4×3/3×1/5×1，run2为6×18/7×15/5×3/4×2，ARM9审计仍记CPU6（8/10次）但实际采样仍有迁移。
+- **FPS只部分回升，未达R33目标**：
+
+| 指标 | R33目标 | R34 | R35 run1/run2 | R36 run1 | R36 run2 |
+|---|---:|---:|---:|---:|---:|
+| gameFps中位 / mean / min | 58.8 / 54.09 / 34.7 | 57.8 / 53.45 / 30.4 | 25.5 / 34.58 / 0.7；40.0 / 33.72 / 0.2 | **48.0 / 45.50 / 8.9** | **33.05 / 35.98 / 17.3** |
+| Perf VBlank / 3D Swap FPS | 51.67 / 40.00 | 49.89 / 38.65 | 33.00 / 24.73；32.92 / 24.94 | **43.77 / 33.35** | **35.22 / 30.01** |
+| Perf dt Avg / P95 / Max ms | 19.04 / 29.68 / 1771.62 | 19.75 / 35.33 / 1767.93 | 29.71/67.45/2705.62；30.05/73.08/4270.08 | 22.61 / 48.03 / 1843.20 | 28.08 / 54.86 / 7722.31 |
+
+- R36 run1/run2的flight polys中位665/1739（mean575/1714），run2明显更重，Perf polysAvg145/244.6；不能把两轮当同负载。run1 09:54:32–38 fps24–27.6、polys1138、arm9 24.6–26.3ms、sw5.5–11.7ms、GC0–1/s；run2 09:59:02–09:59:08 fps17.3–20.6、polys1716–2082、arm9 23.3–29.5ms、sw17.2–19.6ms、GC0–2/s、c7=825/c6 1286–1920。**无Gen0风暴时重场景仍低帧，剩因在ARM9/绘制工作量和调度（含CPU7未绑、c6降频），不是继续只盯GC。**
+- 其他：`hw3dDiag rst/miss=0`；aud ur中位9/22/s、max26、dr=0、buf=0；4X截图非黑屏（mean106.0/99.7，dark8.7/8.9%）。下一轮优先保留缓存并定位CPU7有效mask/cgroup cpuset（在线0-7已知，非CPU7离线）；在更固定重场景对比并排查启动OOM。详细报告：`dist/android-acceptance-r36-20261219/R36_REPORT.md`，状态文档 §18。
+
 ## 4. 已定位的问题与结论
 
 ### 4.1 0.5x 慢放/变调（已修）
@@ -125,7 +193,9 @@ R25（22:15 构建，另一个 AI 又改了 `SystemClock.cs`、`AndroidHost.cs`�
 ### 4.5 新场景加载卡顿 / 重场景帧率
 - 进入高 polys 场景或首次执行新区域/新代码时会短暂掉帧，之后恢复；可能来源包括 JIT 首次编译、GC、3D Atlas/资源加载、GPU 降频，或场景 polys 自身。
 - R23 PerfRecorder 已能记录每秒趋势和 Top20 最慢帧（含 arm9PC/gc）；`perf_report` 的启动期 Max dt 1909ms 说明录制包含加载尖峰。尚未按“某次新场景卡顿的时间点”把原因拆开验证。
-- 重场景 gameFps 仍 25–37，没到 60；当前最大限制是 CPU 调度（已用 boost 缓解）+ GPU（257↔427 摆动）+ 场景 polys。
+- R23–R34 阶段重场景从25–37逐步提升到R34中位57.8，但没有全程60。
+- **R35（2026-12-19 09:15–09:27）复现明显回退**：两遍12段中出现秒级停顿、gameFps中位25.5/40.0、min0.7/0.2，VBlank33.00/32.92、3DSwap24.73/24.94；Gen0 GC159→6622/6455，且cpu7 boost repin持续失败（R34 4次→R35两轮17+16次）。同脚本、同candA流程、无OOM/GAMEERROR，说明不是单纯加载慢，而是本轮CpuAffinity更新后的性能回退；当前最可疑为pin失败重试中`OnlineCpuMask()`的大量短命分配，待最小A/B确认。详见§17。
+- **R36（2026-12-19 09:49–09:59）把 `OnlineCpuMask()` 缓存10秒后，Gen0先恢复**：两遍Perf G0=126/89（R35 6622/6455，R34 159）、flight窗口G0 sum=77/35；这支持上一轮热路径短命分配推断。但CPU7 boost pin仍0/0次成功（`got=0x10`=实际CPU4为主）、c7=825占100%/73.7%，两遍gameFps中位48.0/33.05、VBlank43.77/35.22、3DSwap33.35/30.01，未达R33目标；run2为更重场景（polys中位1739）且启动ARM7 OOM重试12次。无Gen0风暴时重场景仍慢（ARM9约24–30ms、sw最高约20ms），下一步转向CPU7/cpuset与重场景ARM9/绘制工作量。详见§18。
 
 ### 4.6 启动期线程 OOM
 CoreCLR `SystemClock.CreateThread` 建 ARM9 guest 线程时偶发 `OutOfMemoryException`（重试 15 次内通常第 2 次成功）。R19/R21 曾全 15/15 失败并 SIGABRT（需重启干净状态）；R22/R23 多为 attempt1 后恢复。仍未根除。

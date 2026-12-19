@@ -43,12 +43,20 @@ internal enum ControlSlot
     SlotLoad = 16,
     SlotPrev = 17,
     SlotNext = 18,
+    OpenCheats = 19,
 }
 
 internal sealed unsafe class HostSettings
 {
     public AppLanguage Language { get; set; } = AppLanguage.ZhCn;
     public ScreenLayoutMode Layout { get; set; } = ScreenLayoutMode.Horizontal;
+    /// <summary>
+    /// 左右并排（横屏）模式下上下屏比例偏移：-150=上屏最大（3:1），0=两屏等大，150=下屏最大（1:3）。
+    /// 仅对 <see cref="ScreenLayoutMode.Horizontal"/> 生效；持久化在 <c>[display]</c> 段的 <c>horizontal_split</c>。
+    /// </summary>
+    public int HorizontalSplit { get; set; } = 0;
+    /// <summary>横屏时较小那块屏幕的垂直位置：0=居上，1=居中（默认），2=居下。</summary>
+    public int HorizontalSmallPos { get; set; } = 1;
     public bool SwapScreens { get; set; } = false;
     public int Scale { get; set; } = 2;
     public bool Fullscreen { get; set; } = false;
@@ -61,11 +69,20 @@ internal sealed unsafe class HostSettings
     public int PipSize { get; set; } = 1; // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%, 6=12%, 7=16%, 8=20%
     public bool PipPreferOutside { get; set; } = true;
     public GraphicsFilter Filter { get; set; } = GraphicsFilter.Auto;
+    /// <summary>后处理滤镜强度（0..100），仅对锐化/扫描线/LCD/NDS 色彩校正生效；默认 100。</summary>
+    public int FilterStrength { get; set; } = 100;
+    /// <summary>下屏独立滤镜（默认自动，即与上屏一致地不额外处理）。</summary>
+    public GraphicsFilter BottomFilter { get; set; } = GraphicsFilter.Auto;
+    /// <summary>下屏滤镜强度（0..100），默认 100。</summary>
+    public int BottomFilterStrength { get; set; } = 100;
     public int FastForwardSpeed { get; set; } = 0; // 0=2x, 1=4x, 2=Unlimited
     public bool PauseUnfocused { get; set; } = false;
     public int FieldCameraDist { get; set; } = 0; // 0=100%, 1=115%, 2=130%, 3=145%
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
+    public bool TankMenuYSwitch { get; set; }
+    public int EnemyHpScope { get; set; } = 1;
+    public int EnemyHpStyle { get; set; }
     /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
     public bool EncounterRateOpt { get; set; } = false;
     public bool ShowPerfOverlay { get; set; } = false;
@@ -84,19 +101,19 @@ internal sealed unsafe class HostSettings
     /// <summary>性能叠加层位掩码(默认 0x0F:全部显示)。位序与 <c>mm3_ui_api.h</c> 的 <c>overlay_flags</c> 一致。</summary>
     public int OverlayFlags { get; set; } = 0x0F;
     /// <summary>
-    /// 金手指 64 位位掩码(默认全关,仅 bit0..bit49 有效)。持久化到 <c>cheats.flags</c>(十进制 ulong,
+    /// 金手指 64 位位掩码(默认全关,仅 bit0..bit54 有效)。持久化到 <c>cheats.flags</c>(十进制 ulong,
     /// 兼容旧版 uint 值),但联机激活时宿主绝不执行任何一条。
     /// </summary>
     public ulong CheatFlags { get; set; } = 0UL;
 
     /// <summary>
-    /// 金手指有效位掩码:bit0..bit49(共 50 项),与 <c>settings_window.cpp</c> / <c>mm3_ui_api.h</c> 严格一致。
+    /// 金手指有效位掩码:bit0..bit54(共 55 位),与 <c>settings_window.cpp</c> / <c>mm3_ui_api.h</c> 严格一致。
     /// bit41 = 按住 B 键行走立刻遇敌;bit42..44 = 经验倍率;bit45..47 = 金钱倍率;bit48..49 = 移动速度倍率。
     /// </summary>
-    public const ulong CheatFlagsMask = 0x3FFFF_FFFFFFFFUL;
+    public const ulong CheatFlagsMask = 0x7FFFFF_FFFFFFFFUL;
 
-    /// <summary>金手指高 32 位有效掩码(bit32..bit49 共 18 位)。</summary>
-    public const uint CheatFlagsHiMask = 0x3FFFFu;
+    /// <summary>金手指高 32 位有效掩码(bit32..bit54 共 23 位)。</summary>
+    public const uint CheatFlagsHiMask = 0x7FFFFFu;
     /// <summary>广域网中继服务器地址(默认 <see cref="WanMultiplayer.DefaultServerUrl"/>)。</summary>
     public string WanServerUrl { get; set; } = WanMultiplayer.DefaultServerUrl;
     /// <summary>广域网 UDP 端口(默认 <see cref="WanMultiplayer.DefaultUdpPort"/>)。</summary>
@@ -135,6 +152,7 @@ internal sealed unsafe class HostSettings
         Sdl3Native.SDL_SCANCODE_F8,  // SlotLoad
         Sdl3Native.SDL_SCANCODE_F6,  // SlotPrev
         Sdl3Native.SDL_SCANCODE_F7,  // SlotNext
+        0,                          // OpenCheats (unbound)
     ];
 
     public static Buttons ButtonForSlot(int slot) => (ControlSlot)slot switch
@@ -172,11 +190,20 @@ internal sealed unsafe class HostSettings
             PipSize = PipSize,
             PipPreferOutside = PipPreferOutside ? 1 : 0,
             GraphicsFilter = (int)Filter,
+            FilterStrength = Math.Clamp(FilterStrength, 0, 100),
+            BottomFilter = (int)BottomFilter,
+            BottomFilterStrength = Math.Clamp(BottomFilterStrength, 0, 100),
             FastForwardSpeed = FastForwardSpeed,
             PauseUnfocused = PauseUnfocused ? 1 : 0,
             FieldCameraDist = FieldCameraDist,
             BattleCameraZoom = BattleCameraZoom,
             BattleHudSplit = BattleHudSplit ? 1 : 0,
+            TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
+            EnemyHpScope = EnemyHpScope,
+            EnemyHpStyle = EnemyHpStyle,
+            // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),151 表示两屏等大。
+            HorizontalSplitBias = Math.Clamp(HorizontalSplit + 151, 1, 301),
+            HorizontalSmallPosBias = Math.Clamp(HorizontalSmallPos + 1, 1, 3),
             EncounterRateOpt = EncounterRateOpt ? 1 : 0,
             ShowPerfOverlay = ShowPerfOverlay ? 1 : 0,
             RenderScale3D = RenderScale3D,
@@ -215,12 +242,34 @@ internal sealed unsafe class HostSettings
         PipCorner = (PipCorner)Math.Clamp(n.PipCorner, 0, 3);
         PipSize = Math.Clamp(n.PipSize, 0, 8);
         PipPreferOutside = n.PipPreferOutside != 0;
-        Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 2);
+        Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 12);
+        // 0 = 旧版 mm3_ui.dll 未写该字段，保留 settings.ini 已加载值。
+        if (n.FilterStrength is >= 1 and <= 100)
+        {
+            FilterStrength = n.FilterStrength;
+        }
+        BottomFilter = (GraphicsFilter)Math.Clamp(n.BottomFilter, 0, 12);
+        if (n.BottomFilterStrength is >= 1 and <= 100)
+        {
+            BottomFilterStrength = n.BottomFilterStrength;
+        }
         FastForwardSpeed = Math.Clamp(n.FastForwardSpeed, 0, 2);
         PauseUnfocused = n.PauseUnfocused != 0;
         FieldCameraDist = Math.Clamp(n.FieldCameraDist, 0, 3);
         BattleCameraZoom = Math.Clamp(n.BattleCameraZoom, 0, 3);
         BattleHudSplit = n.BattleHudSplit != 0;
+        TankMenuYSwitch = n.TankMenuYSwitch != 0;
+        EnemyHpScope = Math.Clamp(n.EnemyHpScope, 0, 3);
+        EnemyHpStyle = Math.Clamp(n.EnemyHpStyle, 0, 2);
+        // 0 = 旧版 mm3_ui.dll 没有该字段,保留 settings.ini 里已加载的比例,避免被清零。
+        if (n.HorizontalSplitBias is >= 1 and <= 301)
+        {
+            HorizontalSplit = n.HorizontalSplitBias - 151;
+        }
+        if (n.HorizontalSmallPosBias is >= 1 and <= 3)
+        {
+            HorizontalSmallPos = n.HorizontalSmallPosBias - 1;
+        }
         EncounterRateOpt = n.EncounterRateOpt != 0;
         ShowPerfOverlay = n.ShowPerfOverlay != 0;
         RenderScale3D = TryNormalizeRenderScale3D(n.RenderScale3D, out int renderScale) ? renderScale : 4;
@@ -242,7 +291,7 @@ internal sealed unsafe class HostSettings
         if (!legacyWanBlock)
         {
             OverlayFlags = wan.OverlayFlags & 0x0F;
-            // 低 32 位来自 cheat_flags,高 18 位来自 cheat_flags_hi,合成 50 位 ulong 位掩码。
+            // 低 32 位来自 cheat_flags,高 23 位来自 cheat_flags_hi,合成 55 位 ulong 位掩码。
             CheatFlags = ((ulong)wan.CheatFlags) | (((ulong)(wan.CheatFlagsHi & CheatFlagsHiMask)) << 32);
             CheatFlags &= CheatFlagsMask;
             if (wan.WanUdpPort is >= 1 and <= 65535)
@@ -444,6 +493,12 @@ internal sealed unsafe class HostSettings
                         _ => s.Layout,
                     };
                     break;
+                case "display.horizontal_split":
+                    if (int.TryParse(val, out int hsplit)) s.HorizontalSplit = Math.Clamp(hsplit, -150, 150);
+                    break;
+                case "display.horizontal_small_pos":
+                    if (int.TryParse(val, out int hpos)) s.HorizontalSmallPos = Math.Clamp(hpos, 0, 2);
+                    break;
                 case "display.pip_corner":
                     s.PipCorner = val switch
                     {
@@ -477,9 +532,44 @@ internal sealed unsafe class HostSettings
                     {
                         "pixel" => GraphicsFilter.Pixel,
                         "smooth" => GraphicsFilter.Smooth,
+                        "sharp" => GraphicsFilter.Sharp,
+                        "scanline" => GraphicsFilter.Scanline,
+                        "lcd" => GraphicsFilter.Lcd,
+                        "nds" => GraphicsFilter.NdsColor,
+                        "brightness" => GraphicsFilter.Brightness,
+                        "saturation" => GraphicsFilter.Saturation,
+                        "ntsc" => GraphicsFilter.Ntsc,
+                        "ultrasharp" => GraphicsFilter.UltraSharp,
+                        "dmg" => GraphicsFilter.Dmg,
+                        "hd" => GraphicsFilter.HdEnhance,
                         "auto" => GraphicsFilter.Auto,
                         _ => s.Filter,
                     };
+                    break;
+                case "display.filter_strength":
+                    if (int.TryParse(val, out int fstrength)) s.FilterStrength = Math.Clamp(fstrength, 0, 100);
+                    break;
+                case "display.bottom_filter":
+                    s.BottomFilter = val switch
+                    {
+                        "pixel" => GraphicsFilter.Pixel,
+                        "smooth" => GraphicsFilter.Smooth,
+                        "sharp" => GraphicsFilter.Sharp,
+                        "scanline" => GraphicsFilter.Scanline,
+                        "lcd" => GraphicsFilter.Lcd,
+                        "nds" => GraphicsFilter.NdsColor,
+                        "brightness" => GraphicsFilter.Brightness,
+                        "saturation" => GraphicsFilter.Saturation,
+                        "ntsc" => GraphicsFilter.Ntsc,
+                        "ultrasharp" => GraphicsFilter.UltraSharp,
+                        "dmg" => GraphicsFilter.Dmg,
+                        "hd" => GraphicsFilter.HdEnhance,
+                        "auto" => GraphicsFilter.Auto,
+                        _ => s.BottomFilter,
+                    };
+                    break;
+                case "display.bottom_filter_strength":
+                    if (int.TryParse(val, out int bstrength)) s.BottomFilterStrength = Math.Clamp(bstrength, 0, 100);
                     break;
                 case "display.swap":
                     if (bool.TryParse(val, out bool swap)) s.SwapScreens = swap;
@@ -501,6 +591,15 @@ internal sealed unsafe class HostSettings
                     break;
                 case "display.battle_hud_split":
                     if (bool.TryParse(val, out bool bhs)) s.BattleHudSplit = bhs;
+                    break;
+                case "display.enemy_hp_scope":
+                    if (int.TryParse(val, out int scope) && scope is >= 0 and <= 3) s.EnemyHpScope = scope;
+                    break;
+                case "display.enemy_hp_style":
+                    if (int.TryParse(val, out int style) && style is >= 0 and <= 2) s.EnemyHpStyle = style;
+                    break;
+                case "gameplay.tank_menu_y_switch":
+                    if (bool.TryParse(val, out bool tankY)) s.TankMenuYSwitch = tankY;
                     break;
                 case "gameplay.encounter_rate_opt":
                     if (bool.TryParse(val, out bool ero)) s.EncounterRateOpt = ero;
@@ -577,6 +676,23 @@ internal sealed unsafe class HostSettings
         return s;
     }
 
+    private static string FilterName(GraphicsFilter filter) => filter switch
+    {
+        GraphicsFilter.Pixel => "pixel",
+        GraphicsFilter.Smooth => "smooth",
+        GraphicsFilter.Sharp => "sharp",
+        GraphicsFilter.Scanline => "scanline",
+        GraphicsFilter.Lcd => "lcd",
+        GraphicsFilter.NdsColor => "nds",
+        GraphicsFilter.Brightness => "brightness",
+        GraphicsFilter.Saturation => "saturation",
+        GraphicsFilter.Ntsc => "ntsc",
+        GraphicsFilter.UltraSharp => "ultrasharp",
+        GraphicsFilter.Dmg => "dmg",
+        GraphicsFilter.HdEnhance => "hd",
+        _ => "auto",
+    };
+
     public void Save(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -587,10 +703,15 @@ internal sealed unsafe class HostSettings
             $"ui.skip_launcher = {(SkipLauncher ? "true" : "false")}",
             $"ui.scale = {UiScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
             $"display.layout = {Layout switch { ScreenLayoutMode.Stacked => "stacked", ScreenLayoutMode.TopOnly => "top", ScreenLayoutMode.BottomOnly => "bottom", ScreenLayoutMode.Auto3D => "auto", ScreenLayoutMode.Horizontal => "horizontal", ScreenLayoutMode.CornerOverlay => "corner", _ => "horizontal" }}",
+            $"display.horizontal_split = {Math.Clamp(HorizontalSplit, -150, 150)}",
+            $"display.horizontal_small_pos = {Math.Clamp(HorizontalSmallPos, 0, 2)}",
             $"display.pip_corner = {PipCorner switch { PipCorner.TopRight => "topright", PipCorner.BottomLeft => "bottomleft", PipCorner.BottomRight => "bottomright", _ => "topleft" }}",
             $"display.pip_size = {PipSize switch { 6 => "tiny", 7 => "xsmall", 8 => "mini", 0 => "small", 2 => "large", 3 => "xlarge", 4 => "2xlarge", 5 => "max", _ => "medium" }}",
             $"display.pip_prefer_outside = {(PipPreferOutside ? "true" : "false")}",
-            $"display.filter = {Filter switch { GraphicsFilter.Pixel => "pixel", GraphicsFilter.Smooth => "smooth", _ => "auto" }}",
+            $"display.filter = {FilterName(Filter)}",
+            $"display.filter_strength = {Math.Clamp(FilterStrength, 0, 100)}",
+            $"display.bottom_filter = {FilterName(BottomFilter)}",
+            $"display.bottom_filter_strength = {Math.Clamp(BottomFilterStrength, 0, 100)}",
             $"display.swap = {(SwapScreens ? "true" : "false")}",
             $"display.scale = {Scale}",
             $"display.fullscreen = {(Fullscreen ? "true" : "false")}",
@@ -598,6 +719,9 @@ internal sealed unsafe class HostSettings
             $"display.field_camera_dist = {FieldCameraDist}",
             $"display.battle_camera_zoom = {BattleCameraZoom}",
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
+            $"display.enemy_hp_scope = {EnemyHpScope}",
+            $"display.enemy_hp_style = {EnemyHpStyle}",
+            $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
             $"video.render_scale_3d = {RenderScale3D}",

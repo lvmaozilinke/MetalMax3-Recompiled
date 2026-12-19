@@ -70,6 +70,8 @@ internal static unsafe class AndroidUi
         return handled;
     }
 
+    public static bool Scroll(float dy) => Ready && UiBridgeAndroid.mm3_ui_android_scroll(dy);
+
     public static bool Key(int scancode, bool down) => Ready && UiBridgeAndroid.mm3_ui_android_key(scancode, down);
 
     /// <summary>
@@ -290,12 +292,24 @@ internal static unsafe class AndroidUi
         settings.PipCorner = current.PipCorner;
         settings.PipSize = current.PipSize;
         settings.PipPreferOutside = current.PipPreferOutside ? 1 : 0;
-        settings.GraphicsFilter = current.Filter;
+        settings.GraphicsFilter = Math.Clamp(current.Filter, 0, 12);
+        settings.FilterStrength = Math.Clamp(current.FilterStrength, 0, 100);
+        settings.BottomFilter = Math.Clamp(current.BottomFilter, 0, 12);
+        settings.BottomFilterStrength = Math.Clamp(current.BottomFilterStrength, 0, 100);
         settings.FastForwardSpeed = 0;
         settings.PauseUnfocused = 0;
         settings.BattleHudSplit = current.BattleHudSplit ? 1 : 0;
+        settings.HorizontalSplitBias = Math.Clamp(current.HorizontalSplit + 151, 1, 301);
+        settings.HorizontalSmallPosBias = Math.Clamp(current.HorizontalSmallPos + 1, 1, 3);
         settings.RenderScale3D = Math.Clamp(current.RenderScale3D, 1, 4);
+        settings.HdBattleBg = current.HdBattleBg ? 1 : 0;
         settings.Fps120Experimental = current.Fps120Experimental ? 1 : 0;
+        settings.FieldCameraDist = Math.Clamp(current.FieldCameraDist, 0, 3);
+        settings.BattleCameraZoom = Math.Clamp(current.BattleCameraZoom, 0, 3);
+        settings.TankMenuYSwitch = current.TankMenuYSwitch ? 1 : 0;
+        settings.EnemyHpScope = Math.Clamp(current.EnemyHpScope, 0, 3);
+        settings.EnemyHpStyle = Math.Clamp(current.EnemyHpStyle, 0, 2);
+        settings.EncounterRateOpt = current.EncounterRateOpt ? 1 : 0;
         // Android has no keyboard, so the player can never press the desktop FPS hotkey: show the HUD by default.
         settings.ShowPerfOverlay = 1;
         settings.OverlayFlags = 0x0F;
@@ -321,15 +335,39 @@ internal static unsafe class AndroidUi
         current.PipCorner = native.PipCorner;
         current.PipSize = native.PipSize;
         current.PipPreferOutside = native.PipPreferOutside != 0;
-        current.Filter = native.GraphicsFilter;
+        current.Filter = Math.Clamp(native.GraphicsFilter, 0, 12);
+        if (native.FilterStrength is >= 1 and <= 100)
+        {
+            current.FilterStrength = native.FilterStrength;
+        }
+        current.BottomFilter = Math.Clamp(native.BottomFilter, 0, 12);
+        if (native.BottomFilterStrength is >= 1 and <= 100)
+        {
+            current.BottomFilterStrength = native.BottomFilterStrength;
+        }
         current.BattleHudSplit = native.BattleHudSplit != 0;
+        if (native.HorizontalSplitBias is >= 1 and <= 301)
+        {
+            current.HorizontalSplit = native.HorizontalSplitBias - 151;
+        }
+        if (native.HorizontalSmallPosBias is >= 1 and <= 3)
+        {
+            current.HorizontalSmallPos = native.HorizontalSmallPosBias - 1;
+        }
         int newScale3d = Math.Clamp(native.RenderScale3D, 1, 4);
         if (newScale3d != current.RenderScale3D)
         {
             current.RenderScale3D = newScale3d;
             current.RenderScale = Math.Clamp(newScale3d, 1, 2);
         }
+        current.HdBattleBg = native.HdBattleBg != 0;
         current.Fps120Experimental = native.Fps120Experimental != 0;
+        current.FieldCameraDist = Math.Clamp(native.FieldCameraDist, 0, 3);
+        current.BattleCameraZoom = Math.Clamp(native.BattleCameraZoom, 0, 3);
+        current.TankMenuYSwitch = native.TankMenuYSwitch != 0;
+        current.EnemyHpScope = Math.Clamp(native.EnemyHpScope, 0, 3);
+        current.EnemyHpStyle = Math.Clamp(native.EnemyHpStyle, 0, 2);
+        current.EncounterRateOpt = native.EncounterRateOpt != 0;
         AndroidHost.SaveAndApplySettings();
     }
 

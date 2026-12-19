@@ -24,8 +24,17 @@ internal sealed class AndroidSettings
 
     public int MarginWidth { get; set; }
 
-    /// <summary>0=auto, 1=nearest, 2=linear (matches NDSRenderer.GraphicsFilter).</summary>
+    /// <summary>0..12 (matches NDSRenderer.GraphicsFilter).</summary>
     public int Filter { get; set; }
+
+    /// <summary>Top-screen post-filter strength (0..100).</summary>
+    public int FilterStrength { get; set; } = 100;
+
+    /// <summary>Bottom-screen independent filter (0..12, matches NDSRenderer.GraphicsFilter).</summary>
+    public int BottomFilter { get; set; }
+
+    /// <summary>Bottom-screen post-filter strength (0..100).</summary>
+    public int BottomFilterStrength { get; set; } = 100;
 
     /// <summary>0=top-left, 1=top-right, 2=bottom-left, 3=bottom-right.</summary>
     public int PipCorner { get; set; }
@@ -36,6 +45,12 @@ internal sealed class AndroidSettings
     public bool PipPreferOutside { get; set; } = true;
 
     public bool BattleHudSplit { get; set; }
+
+    /// <summary>Horizontal side-by-side split ratio (-150..150; 0 = equal, &lt;0 larger top, &gt;0 larger bottom).</summary>
+    public int HorizontalSplit { get; set; }
+
+    /// <summary>Vertical position of the smaller screen in horizontal split mode (0=top, 1=center, 2=bottom).</summary>
+    public int HorizontalSmallPos { get; set; } = 1;
 
     /// <summary>
     /// Internal supersampling factor for the GPU rasterizer (1 = DS-native 256x192 per screen, 2 = 2x).
@@ -55,6 +70,17 @@ internal sealed class AndroidSettings
     /// <summary>实验性 120FPS / 3D 帧间插值开关（默认关闭；某些场景会产生果冻感/黑块闪烁，可在设置中手动开启）。</summary>
     public bool Fps120Experimental { get; set; } = false;
 
+    /// <summary>战斗 3D 高清背景材质包开关（重启后生效）。</summary>
+    public bool HdBattleBg { get; set; } = false;
+
+    // ---- experimental features (persisted to android.ini so UI toggles survive restart) ------------------------
+    public int FieldCameraDist { get; set; }
+    public int BattleCameraZoom { get; set; }
+    public bool TankMenuYSwitch { get; set; }
+    public int EnemyHpScope { get; set; }
+    public int EnemyHpStyle { get; set; }
+    public bool EncounterRateOpt { get; set; }
+
     public int Volume { get; set; } = 100;
 
     public bool Muted { get; set; }
@@ -73,6 +99,60 @@ internal sealed class AndroidSettings
 
     /// <summary>Vertical position: 100 = bottom edge (default), 0 = top edge.</summary>
     public int PadVerticalPercent { get; set; } = 100;
+
+    // ---- per-group free-drag offsets (in dp relative to default layout) ----------------------------------------
+    public int PadDpadOffsetX { get; set; }
+    public int PadDpadOffsetY { get; set; }
+    public int PadFaceOffsetX { get; set; }
+    public int PadFaceOffsetY { get; set; }
+    public int PadLOffsetX { get; set; }
+    public int PadLOffsetY { get; set; }
+    public int PadROffsetX { get; set; }
+    public int PadROffsetY { get; set; }
+    public int PadPillOffsetX { get; set; }
+    public int PadPillOffsetY { get; set; }
+
+    // ---- per-group scale (60..180%, relative to global PadScalePercent) ----------------------------------------
+    public int PadDpadScalePercent { get; set; } = 100;
+    public int PadFaceScalePercent { get; set; } = 100;
+    public int PadLScalePercent { get; set; } = 100;
+    public int PadRScalePercent { get; set; } = 100;
+    public int PadPillScalePercent { get; set; } = 100;
+
+    // ---- per-group opacity (20..100%, relative to global PadAlphaPercent) --------------------------------------
+    public int PadDpadAlphaPercent { get; set; } = 100;
+    public int PadFaceAlphaPercent { get; set; } = 100;
+    public int PadLAlphaPercent { get; set; } = 100;
+    public int PadRAlphaPercent { get; set; } = 100;
+    public int PadPillAlphaPercent { get; set; } = 100;
+
+    public void ResetPadOffsets()
+    {
+        PadDpadOffsetX = 0;
+        PadDpadOffsetY = 0;
+        PadFaceOffsetX = 0;
+        PadFaceOffsetY = 0;
+        PadLOffsetX = 0;
+        PadLOffsetY = 0;
+        PadROffsetX = 0;
+        PadROffsetY = 0;
+        PadPillOffsetX = 0;
+        PadPillOffsetY = 0;
+    }
+
+    public void ResetPadGroupStyles()
+    {
+        PadDpadScalePercent = 100;
+        PadFaceScalePercent = 100;
+        PadLScalePercent = 100;
+        PadRScalePercent = 100;
+        PadPillScalePercent = 100;
+        PadDpadAlphaPercent = 100;
+        PadFaceAlphaPercent = 100;
+        PadLAlphaPercent = 100;
+        PadRAlphaPercent = 100;
+        PadPillAlphaPercent = 100;
+    }
 
     public int PipPercent => PipSize switch
     {
@@ -112,20 +192,52 @@ internal sealed class AndroidSettings
                     case "layout": Layout = Int(value, Layout); break;
                     case "swap_screens": SwapScreens = Bool(value, SwapScreens); break;
                     case "margin_width": MarginWidth = Int(value, MarginWidth); break;
-                    case "filter": Filter = Int(value, Filter); break;
+                    case "filter": Filter = Math.Clamp(Int(value, Filter), 0, 12); break;
+                    case "filter_strength": FilterStrength = Math.Clamp(Int(value, FilterStrength), 0, 100); break;
+                    case "bottom_filter": BottomFilter = Math.Clamp(Int(value, BottomFilter), 0, 12); break;
+                    case "bottom_filter_strength": BottomFilterStrength = Math.Clamp(Int(value, BottomFilterStrength), 0, 100); break;
                     case "pip_corner": PipCorner = Int(value, PipCorner); break;
                     case "pip_size": PipSize = Int(value, PipSize); break;
                     case "pip_prefer_outside": PipPreferOutside = Bool(value, PipPreferOutside); break;
                     case "battle_hud_split": BattleHudSplit = Bool(value, BattleHudSplit); break;
+                    case "horizontal_split": HorizontalSplit = Math.Clamp(Int(value, HorizontalSplit), -150, 150); break;
+                    case "horizontal_small_pos": HorizontalSmallPos = Math.Clamp(Int(value, HorizontalSmallPos), 0, 2); break;
                     case "volume": Volume = Int(value, Volume); break;
                     case "muted": Muted = Bool(value, Muted); break;
                     case "render_scale": RenderScale = Int(value, RenderScale); break;
                     case "render_scale_3d": RenderScale3D = Int(value, RenderScale3D); break;
                     case "fps_120_experimental": Fps120Experimental = Bool(value, Fps120Experimental); break;
+                    case "hd_battle_bg": HdBattleBg = Bool(value, HdBattleBg); break;
+                    case "field_camera_dist": FieldCameraDist = Math.Clamp(Int(value, FieldCameraDist), 0, 3); break;
+                    case "battle_camera_zoom": BattleCameraZoom = Math.Clamp(Int(value, BattleCameraZoom), 0, 3); break;
+                    case "tank_menu_y_switch": TankMenuYSwitch = Bool(value, TankMenuYSwitch); break;
+                    case "enemy_hp_scope": EnemyHpScope = Math.Clamp(Int(value, EnemyHpScope), 0, 3); break;
+                    case "enemy_hp_style": EnemyHpStyle = Math.Clamp(Int(value, EnemyHpStyle), 0, 2); break;
+                    case "encounter_rate_opt": EncounterRateOpt = Bool(value, EncounterRateOpt); break;
                     case "pad_scale": PadScalePercent = Int(value, PadScalePercent); break;
                     case "pad_alpha": PadAlphaPercent = Int(value, PadAlphaPercent); break;
                     case "pad_anchor": PadAnchor = Int(value, PadAnchor); break;
                     case "pad_vertical": PadVerticalPercent = Int(value, PadVerticalPercent); break;
+                    case "pad_dpad_ox": PadDpadOffsetX = Int(value, PadDpadOffsetX); break;
+                    case "pad_dpad_oy": PadDpadOffsetY = Int(value, PadDpadOffsetY); break;
+                    case "pad_face_ox": PadFaceOffsetX = Int(value, PadFaceOffsetX); break;
+                    case "pad_face_oy": PadFaceOffsetY = Int(value, PadFaceOffsetY); break;
+                    case "pad_l_ox": PadLOffsetX = Int(value, PadLOffsetX); break;
+                    case "pad_l_oy": PadLOffsetY = Int(value, PadLOffsetY); break;
+                    case "pad_r_ox": PadROffsetX = Int(value, PadROffsetX); break;
+                    case "pad_r_oy": PadROffsetY = Int(value, PadROffsetY); break;
+                    case "pad_pill_ox": PadPillOffsetX = Int(value, PadPillOffsetX); break;
+                    case "pad_pill_oy": PadPillOffsetY = Int(value, PadPillOffsetY); break;
+                    case "pad_dpad_scale": PadDpadScalePercent = Int(value, PadDpadScalePercent); break;
+                    case "pad_face_scale": PadFaceScalePercent = Int(value, PadFaceScalePercent); break;
+                    case "pad_l_scale": PadLScalePercent = Int(value, PadLScalePercent); break;
+                    case "pad_r_scale": PadRScalePercent = Int(value, PadRScalePercent); break;
+                    case "pad_pill_scale": PadPillScalePercent = Int(value, PadPillScalePercent); break;
+                    case "pad_dpad_alpha": PadDpadAlphaPercent = Int(value, PadDpadAlphaPercent); break;
+                    case "pad_face_alpha": PadFaceAlphaPercent = Int(value, PadFaceAlphaPercent); break;
+                    case "pad_l_alpha": PadLAlphaPercent = Int(value, PadLAlphaPercent); break;
+                    case "pad_r_alpha": PadRAlphaPercent = Int(value, PadRAlphaPercent); break;
+                    case "pad_pill_alpha": PadPillAlphaPercent = Int(value, PadPillAlphaPercent); break;
                 }
             }
         }
@@ -144,20 +256,52 @@ internal sealed class AndroidSettings
                 $"layout={Layout}",
                 $"swap_screens={(SwapScreens ? 1 : 0)}",
                 $"margin_width={MarginWidth}",
-                $"filter={Filter}",
+                $"filter={Math.Clamp(Filter, 0, 12)}",
+                $"filter_strength={Math.Clamp(FilterStrength, 0, 100)}",
+                $"bottom_filter={Math.Clamp(BottomFilter, 0, 12)}",
+                $"bottom_filter_strength={Math.Clamp(BottomFilterStrength, 0, 100)}",
                 $"pip_corner={PipCorner}",
                 $"pip_size={PipSize}",
                 $"pip_prefer_outside={(PipPreferOutside ? 1 : 0)}",
                 $"battle_hud_split={(BattleHudSplit ? 1 : 0)}",
+                $"horizontal_split={Math.Clamp(HorizontalSplit, -150, 150)}",
+                $"horizontal_small_pos={Math.Clamp(HorizontalSmallPos, 0, 2)}",
                 $"volume={Volume}",
                 $"muted={(Muted ? 1 : 0)}",
                 $"render_scale={RenderScale}",
                 $"render_scale_3d={RenderScale3D}",
                 $"fps_120_experimental={(Fps120Experimental ? 1 : 0)}",
+                $"hd_battle_bg={(HdBattleBg ? 1 : 0)}",
+                $"field_camera_dist={Math.Clamp(FieldCameraDist, 0, 3)}",
+                $"battle_camera_zoom={Math.Clamp(BattleCameraZoom, 0, 3)}",
+                $"tank_menu_y_switch={(TankMenuYSwitch ? 1 : 0)}",
+                $"enemy_hp_scope={Math.Clamp(EnemyHpScope, 0, 3)}",
+                $"enemy_hp_style={Math.Clamp(EnemyHpStyle, 0, 2)}",
+                $"encounter_rate_opt={(EncounterRateOpt ? 1 : 0)}",
                 $"pad_scale={PadScalePercent}",
                 $"pad_alpha={PadAlphaPercent}",
                 $"pad_anchor={PadAnchor}",
                 $"pad_vertical={PadVerticalPercent}",
+                $"pad_dpad_ox={PadDpadOffsetX}",
+                $"pad_dpad_oy={PadDpadOffsetY}",
+                $"pad_face_ox={PadFaceOffsetX}",
+                $"pad_face_oy={PadFaceOffsetY}",
+                $"pad_l_ox={PadLOffsetX}",
+                $"pad_l_oy={PadLOffsetY}",
+                $"pad_r_ox={PadROffsetX}",
+                $"pad_r_oy={PadROffsetY}",
+                $"pad_pill_ox={PadPillOffsetX}",
+                $"pad_pill_oy={PadPillOffsetY}",
+                $"pad_dpad_scale={PadDpadScalePercent}",
+                $"pad_face_scale={PadFaceScalePercent}",
+                $"pad_l_scale={PadLScalePercent}",
+                $"pad_r_scale={PadRScalePercent}",
+                $"pad_pill_scale={PadPillScalePercent}",
+                $"pad_dpad_alpha={PadDpadAlphaPercent}",
+                $"pad_face_alpha={PadFaceAlphaPercent}",
+                $"pad_l_alpha={PadLAlphaPercent}",
+                $"pad_r_alpha={PadRAlphaPercent}",
+                $"pad_pill_alpha={PadPillAlphaPercent}",
             ]);
         }
         catch (IOException)

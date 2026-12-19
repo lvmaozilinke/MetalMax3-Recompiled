@@ -51,8 +51,18 @@ internal static class CpuAffinity
         return sched_getaffinity(0, (IntPtr)sizeof(ulong), out ulong mask) == 0 ? mask : 0;
     }
 
+    private static ulong s_cachedOnlineMask;
+    private static long s_cachedOnlineMaskNextMs;
+
     private static ulong OnlineCpuMask()
     {
+        long nowMs = Environment.TickCount64;
+        ulong cached = Volatile.Read(ref s_cachedOnlineMask);
+        if (cached != 0 && nowMs < Volatile.Read(ref s_cachedOnlineMaskNextMs))
+        {
+            return cached;
+        }
+
         try
         {
             string text = File.ReadAllText("/sys/devices/system/cpu/online").Trim();
@@ -73,11 +83,18 @@ internal static class CpuAffinity
                 }
             }
 
-            return mask != 0 ? mask : GetCurrentAffinityMask();
+            if (mask != 0)
+            {
+                Volatile.Write(ref s_cachedOnlineMask, mask);
+                Volatile.Write(ref s_cachedOnlineMaskNextMs, nowMs + 10_000);
+                return mask;
+            }
+
+            return GetCurrentAffinityMask();
         }
         catch
         {
-            return GetCurrentAffinityMask();
+            return cached != 0 ? cached : GetCurrentAffinityMask();
         }
     }
 
@@ -114,6 +131,7 @@ internal static class CpuAffinity
     private static volatile bool s_hasArm9Threads;
     private static volatile bool s_arm9PinnedBest;
     public static bool Arm9PinnedToBestCore => s_arm9PinnedBest;
+    private static long s_nextArm9RepinLogMs;
 
     // R12: ARM7 (and ARM7 guest threads) share ARM9's physical core (CPU6 on this device) to
     // eliminate cross-core HandOff IPIs/L1-L2 bounce (swMs 2.8-14ms/frame, a9Sync 379-920).
@@ -122,6 +140,7 @@ internal static class CpuAffinity
     private static volatile int s_arm9BestCpu = 6;
     private static volatile bool s_arm7PinnedSameCore;
     public static bool Arm7PinnedSameCore => s_arm7PinnedSameCore;
+    private static long s_nextArm7RepinLogMs;
     private static volatile int s_cpu2dTid;
     private static volatile bool s_cpu2dPinnedPrime;
     public static bool Cpu2dPinnedPrime => s_cpu2dPinnedPrime;
@@ -278,7 +297,12 @@ internal static class CpuAffinity
             s_arm7PinnedSameCore = any && all;
             if (any && !was)
             {
-                AndroidLog.Info($"arm7-repin: ARM7 tids=[{string.Join(",", tids)}] pinned to CPU{cpu} (cpu5 audit)");
+                long nowMs = Environment.TickCount64;
+                if (nowMs >= s_nextArm7RepinLogMs)
+                {
+                    s_nextArm7RepinLogMs = nowMs + 5000;
+                    AndroidLog.Info($"arm7-repin: ARM7 tids=[{string.Join(",", tids)}] pinned to CPU{cpu} (cpu5 audit)");
+                }
             }
 
             return s_arm7PinnedSameCore;
@@ -406,7 +430,12 @@ internal static class CpuAffinity
             s_arm9PinnedBest = any && all;
             if (any && !was)
             {
-                AndroidLog.Info($"arm9-repin: ARM9 tids=[{string.Join(",", tids)}] pinned to CPU{lastBest} (1s affinity audit)");
+                long nowMs = Environment.TickCount64;
+                if (nowMs >= s_nextArm9RepinLogMs)
+                {
+                    s_nextArm9RepinLogMs = nowMs + 5000;
+                    AndroidLog.Info($"arm9-repin: ARM9 tids=[{string.Join(",", tids)}] pinned to CPU{lastBest} (affinity audit)");
+                }
             }
 
             return s_arm9PinnedBest;
@@ -612,6 +641,7 @@ internal static class CpuAffinity
                 if (nowMs >= nextFreqCheckMs)
                 {
                     nextFreqCheckMs = nowMs + 5;
+                    bool forcedPrimeSpin = false;
                     if (sched_getaffinity(0, (IntPtr)sizeof(ulong), out ulong curMask) == 0 && (curMask & targetMask) == 0)
                     {
                         if (sched_setaffinity(0, (IntPtr)sizeof(ulong), ref targetMask) != 0)
@@ -634,19 +664,32 @@ internal static class CpuAffinity
 
                             if (!pinnedFallback)
                             {
-                                if (nowMs >= nextRepinLogMs)
+                                bool arm9OnPrime = PrimeCores.Length > 0
+                                                   && Array.IndexOf(PrimeCores, arm9Cpu) >= 0
+                                                   && (curMask & (1UL << arm9Cpu)) != 0;
+                                if (arm9OnPrime)
                                 {
-                                    nextRepinLogMs = nowMs + 5000;
-                                    AndroidLog.Info($"cpu-boost: cpu{cpu} evicted off target (got=0x{curMask:X}); sleeping 50ms");
+                                    // MIUI Auto CpuSet forced both ARM9 and boost onto the Prime core;
+                                    // keep spinning there so the Prime core doesn't sit at 825MHz.
+                                    needSpin = true;
+                                    forcedPrimeSpin = true;
                                 }
-                                needSpin = false;
-                                Thread.Sleep(50);
-                                continue;
+                                else
+                                {
+                                    if (nowMs >= nextRepinLogMs)
+                                    {
+                                        nextRepinLogMs = nowMs + 5000;
+                                        AndroidLog.Info($"cpu-boost: cpu{cpu} evicted off target (got=0x{curMask:X}); sleeping 50ms");
+                                    }
+                                    needSpin = false;
+                                    Thread.Sleep(50);
+                                    continue;
+                                }
                             }
                         }
                     }
 
-                    if (freqHandle is not null)
+                    if (!forcedPrimeSpin && freqHandle is not null)
                     {
                         try
                         {
@@ -697,18 +740,35 @@ internal static class CpuAffinity
                     setpriority(ProcessPriority, 0, nice);
                     if (repinRc != 0)
                     {
+                        sched_getaffinity(0, (IntPtr)sizeof(ulong), out ulong repinGot);
+                        bool keepSpinningOnFallback = false;
+                        int arm9Cpu = NTRModern.SystemClock.LastArm9Cpu;
+                        if (PrimeCores.Length > 0)
+                        {
+                            ulong primeMask = 1UL << arm9Cpu;
+                            if (Array.IndexOf(PrimeCores, arm9Cpu) >= 0 && (repinGot & primeMask) != 0)
+                            {
+                                // Only spin on a non-target core if MIUI forced both ARM9 and boost
+                                // onto the Prime core (prevents 825MHz Prime stalls).
+                                keepSpinningOnFallback = true;
+                            }
+                        }
+
                         long errNowMs = Environment.TickCount64;
                         if (errNowMs >= nextRepinLogMs)
                         {
                             nextRepinLogMs = errNowMs + 5000;
-                            sched_getaffinity(0, (IntPtr)sizeof(ulong), out ulong repinGot);
-                            AndroidLog.Info($"cpu-boost: cpu{cpu} repin tid={tid} pin_rc={repinRc} got=0x{repinGot:X}");
+                            AndroidLog.Info($"cpu-boost: cpu{cpu} repin tid={tid} pin_rc={repinRc} got=0x{repinGot:X} fb={keepSpinningOnFallback}");
                         }
-                        needSpin = false;
-                        Thread.Sleep(50);
-                        continue;
+
+                        if (!keepSpinningOnFallback)
+                        {
+                            needSpin = false;
+                            Thread.Sleep(50);
+                            continue;
+                        }
                     }
-                    if (rounds == 64 || (rounds & 0x3FFFF) == 0)
+                    else if (rounds == 64 || (rounds & 0x3FFFF) == 0)
                     {
                         sched_getaffinity(0, (IntPtr)sizeof(ulong), out ulong repinGot);
                         AndroidLog.Info($"cpu-boost: cpu{cpu} repin tid={tid} pin_rc={repinRc} got=0x{repinGot:X}");

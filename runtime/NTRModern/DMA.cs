@@ -94,6 +94,8 @@ internal sealed class DMA
         }
     }
 
+    public bool HasCardChannel => HasCardDMA;
+
     internal bool HasGeometryFIFODMA
     {
         get
@@ -109,7 +111,6 @@ internal sealed class DMA
             return false;
         }
     }
-
     public void OnGeometryFIFOLessThanHalfFull() => Run(Timing.GeometryFIFO);
 
     private void Run(Timing timing)

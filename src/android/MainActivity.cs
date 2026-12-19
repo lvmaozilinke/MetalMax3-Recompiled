@@ -20,6 +20,8 @@ namespace MetalMax3.Android;
 /// </summary>
 [Activity(
     Label = "@string/app_name",
+    Icon = "@mipmap/ic_launcher",
+    RoundIcon = "@mipmap/ic_launcher_round",
     MainLauncher = true,
     ScreenOrientation = ScreenOrientation.SensorLandscape,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode
@@ -33,12 +35,29 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private GameSurfaceView? _gameSurface;
     private VirtualPadView? _pad;
     private TextView? _status;
-    private LinearLayout? _bar;
+    private FrameLayout? _drawerOverlay;
+    private LinearLayout? _drawerPanel;
+    private LinearLayout? _drawerContent;
+    private LinearLayout? _padEditBar;
+    private TextView? _padEditTitle;
+    private TextView? _padEditScaleText;
+    private TextView? _padEditAlphaText;
+    private bool _drawerOpen;
+    private bool _padEditMode;
+    private bool _perfOverlay = true;
+    private bool _romImporting;
+    private int _safeLeft;
+    private int _safeTop;
+    private int _safeRight;
+    private int _safeBottom;
     private System.Threading.Thread? _overlayPollThread;
     private volatile bool _overlayPollStop;
     private bool _overlaysHidden;
     private DiagReceiver? _diagReceiver;
+    private global::Android.Window.IOnBackInvokedCallback? _backCallback;
     private LinearLayout? _startOverlay;
+    private Button? _startButton;
+    private TextView? _startHint;
     private FrameLayout? _progress;
     private TextView? _progressText;
     private static int s_firstChanceLogCount;
@@ -95,32 +114,61 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         root.AddView(_pad, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
-        // Big, unmissable start affordance. Android 15+ forces edge-to-edge, so small top-left controls can sit
-        // under the status bar / camera cutout; the centre of the screen is always safe.
+        // Big, unmissable start/import affordance centered on the screen (clear of cutouts/system bars).
         _startOverlay = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _startOverlay.SetGravity(GravityFlags.Center);
-        var startBig = MakeButton("▶  开始游戏");
-        startBig.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 20f);
-        startBig.SetPadding(Dp(28), Dp(12), Dp(28), Dp(12));
-        startBig.Click += (_, _) => StartGame();
-        _startOverlay.AddView(startBig);
+        _startButton = MakeAccentButton("▶  开始游戏");
+        _startButton.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 18f);
+        _startButton.SetPadding(Dp(32), Dp(14), Dp(32), Dp(14));
+        _startButton.Click += (_, _) =>
+        {
+            if (_romImporting)
+            {
+                return;
+            }
+            if (AndroidHost.HasStoredRom)
+            {
+                StartGame();
+            }
+            else
+            {
+                PickRom();
+            }
+        };
+        _startOverlay.AddView(_startButton);
+
+        _startHint = new TextView(this)
+        {
+            Text = "按返回键可打开左侧设置菜单",
+            TextSize = 12f,
+        };
+        _startHint.SetTextColor(Color.Argb(205, 225, 232, 238));
+        _startHint.SetShadowLayer(3f, 0f, 1f, Color.Black);
+        _startHint.Gravity = GravityFlags.Center;
+        var hintLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
+        hintLp.TopMargin = Dp(10);
+        _startOverlay.AddView(_startHint, hintLp);
+
         root.AddView(_startOverlay, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Center));
 
-        _bar = BuildToolbar();
-        root.AddView(_bar, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent,
-            GravityFlags.Top | GravityFlags.Left) { LeftMargin = Dp(8), TopMargin = Dp(8) });
-
+        // Top native buttons are intentionally removed; pressing Back opens the left side drawer.
         _status = new TextView(this)
         {
-            TextSize = 12f,
+            TextSize = 11f,
         };
-        _status.SetTextColor(Color.Argb(220, 255, 255, 255));
+        _status.SetTextColor(Color.Argb(200, 235, 240, 244));
         _status.SetShadowLayer(3f, 1f, 1f, Color.Black);
         root.AddView(_status, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent,
-            GravityFlags.Bottom | GravityFlags.Left) { LeftMargin = Dp(8), BottomMargin = Dp(8) });
+            GravityFlags.Bottom | GravityFlags.Left) { LeftMargin = Dp(10), BottomMargin = Dp(8) });
+
+        // Left-side slide-in drawer (toggled by pressing the Back key).
+        BuildSideDrawer(root);
+
+        // Floating top-center bar shown only while freely dragging virtual pad buttons.
+        BuildPadEditBar(root);
 
         SetContentView(root);
 
@@ -143,12 +191,22 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
         // Keep the controls out of the system bars / cutout, but leave the game surface full-bleed.
-        root.SetOnApplyWindowInsetsListener(new ControlInsetsListener(this, root, _bar, _status));
+        root.SetOnApplyWindowInsetsListener(new ControlInsetsListener(this, _status));
         root.RequestApplyInsets();
 
         RefreshStatus();
         PrepareEmbeddedContent();
         StartOverlayPolling();
+
+        // Android 13+ (mandatory for targetSdk 36 on Android 16/17): register predictive-back callback
+        // so edge-swipe / back gestures route to HandleBack() instead of finishing the Activity.
+        if (Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu)
+        {
+            _backCallback = new BackCallback(HandleBack);
+            OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(
+                global::Android.Window.IOnBackInvokedDispatcher.PriorityDefault,
+                _backCallback);
+        }
     }
 
     /// <summary>
@@ -192,7 +250,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     {
             bool uiOpen = AndroidUi.IsUiOpen;
             if (uiOpen) NTRModern.SystemClock.PrewarmHostThreads();
-            bool hidePad = uiOpen || AndroidGamepad.LastInputWasPhysical || _pad?.Anchor == PadAnchor.Hidden;
+            bool hidePad = uiOpen || _drawerOpen || (!_padEditMode && (AndroidGamepad.LastInputWasPhysical || _pad?.Anchor == PadAnchor.Hidden));
             if (uiOpen != _overlaysHidden)
             {
                 _overlaysHidden = uiOpen;
@@ -200,18 +258,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 if (uiOpen)
                 {
                     // One layout dump per open (queued: the element tree may only be walked from the presenter thread).
-                    // This is the only way to inspect the layout here - the native toolbar is hidden while the UI is up.
+                    // This is the only way to inspect the layout here - native overlays are hidden while the UI is up.
                     AndroidUi.RequestLayoutDump();
                 }
             }
 
             RunOnUiThread(() =>
             {
-                if (_bar is not null)
-                {
-                    _bar.Visibility = uiOpen ? ViewStates.Gone : ViewStates.Visible;
-                }
-
                 if (_pad is not null)
                 {
                     var desired = hidePad ? ViewStates.Gone : ViewStates.Visible;
@@ -225,11 +278,17 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                     }
                 }
 
-                // The big centred start button must disappear once the game runs (it can now be started from the
-                // RmlUi launcher too, which does not go through RefreshStatus) and while a UI document covers it.
+                // Hide the centred start/import button once the game runs or an overlay covers it.
                 if (_startOverlay is not null)
                 {
-                    _startOverlay.Visibility = (AndroidHost.IsGameStarted || uiOpen)
+                    _startOverlay.Visibility = (AndroidHost.IsGameStarted || uiOpen || _drawerOpen || _padEditMode)
+                        ? ViewStates.Gone
+                        : ViewStates.Visible;
+                }
+
+                if (_status is not null)
+                {
+                    _status.Visibility = (AndroidHost.IsGameStarted || uiOpen || _drawerOpen || _padEditMode)
                         ? ViewStates.Gone
                         : ViewStates.Visible;
                 }
@@ -246,26 +305,168 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         });
     }
 
-    /// <summary>
-    /// Android-native settings sheet. This is the mobile equivalent of the desktop RmlUi menus: the RmlUi C++ UI is
-    /// still desktop-only (it needs a windowing/eventing backend), so the settings that matter on a phone are
-    /// exposed here instead. See docs/ANDROID_PORT_PLAN.md §8.3 for the RmlUi backend plan.
-    /// </summary>
-    private void ShowSettings()
+    /// <summary>Builds the left slide-in control drawer opened with the Back key.</summary>
+    private void BuildSideDrawer(FrameLayout root)
     {
-        var list = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        var scroll = new ScrollView(this);
-        scroll.AddView(list);
-
-        Button AddRow(string label)
+        var overlay = new FrameLayout(this)
         {
-            var button = MakeButton("");
-            button.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 14f);
+            Visibility = ViewStates.Gone,
+            Clickable = true,
+            Focusable = true,
+        };
+        overlay.SetBackgroundColor(Color.Argb(140, 0, 0, 0));
+        overlay.Click += (_, _) => CloseDrawer();
+
+        var panel = new LinearLayout(this)
+        {
+            Orientation = Orientation.Vertical,
+            Clickable = true,
+        };
+        panel.SetBackgroundColor(Color.Argb(245, 20, 24, 28));
+        var panelBg = new global::Android.Graphics.Drawables.GradientDrawable();
+        panelBg.SetColor(Color.Argb(245, 20, 24, 28));
+        panelBg.SetStroke(Dp(1), Color.Argb(90, 210, 220, 230));
+        panel.Background = panelBg;
+
+        var scroll = new ScrollView(this);
+        var content = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        content.SetPadding(Dp(14), Dp(14), Dp(14), Dp(18));
+        scroll.AddView(content);
+        panel.AddView(scroll, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, 0, 1f));
+
+        // Pinned footer with Exit Game button
+        var footer = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        footer.SetPadding(Dp(14), Dp(8), Dp(14), Dp(14));
+        var divider = new View(this);
+        divider.SetBackgroundColor(Color.Argb(45, 255, 255, 255));
+        footer.AddView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Math.Max(1, Dp(1)))
+        {
+            BottomMargin = Dp(8),
+        });
+        var exitBtn = MakeDangerButton("退出游戏");
+        exitBtn.Click += (_, _) => ConfirmExitGame();
+        footer.AddView(exitBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        panel.AddView(footer, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
+        var panelParams = new FrameLayout.LayoutParams(Dp(300), ViewGroup.LayoutParams.MatchParent, GravityFlags.Left);
+        overlay.AddView(panel, panelParams);
+
+        root.AddView(overlay, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
+        _drawerOverlay = overlay;
+        _drawerPanel = panel;
+        _drawerContent = content;
+    }
+
+    private void OpenDrawer()
+    {
+        if (_drawerOpen || _drawerOverlay is null || _drawerPanel is null)
+        {
+            return;
+        }
+
+        PopulateDrawer();
+        _drawerOpen = true;
+        _drawerOverlay.Visibility = ViewStates.Visible;
+        _drawerOverlay.Alpha = 0f;
+        _drawerPanel.TranslationX = -Dp(320);
+        _drawerOverlay.Animate()?.Alpha(1f).SetDuration(160).Start();
+        _drawerPanel.Animate()?.TranslationX(0f).SetDuration(200)
+            .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator()).Start();
+        if (_pad is not null)
+        {
+            _pad.Visibility = ViewStates.Gone;
+        }
+        if (_startOverlay is not null)
+        {
+            _startOverlay.Visibility = ViewStates.Gone;
+        }
+        if (_status is not null)
+        {
+            _status.Visibility = ViewStates.Gone;
+        }
+    }
+
+    private void CloseDrawer()
+    {
+        if (!_drawerOpen || _drawerOverlay is null || _drawerPanel is null)
+        {
+            return;
+        }
+
+        _drawerOpen = false;
+        _drawerPanel.Animate()?.TranslationX(-Dp(320)).SetDuration(160).Start();
+        _drawerOverlay.Animate()?.Alpha(0f).SetDuration(160).WithEndAction(new Java.Lang.Runnable(() =>
+        {
+            if (!_drawerOpen && _drawerOverlay is not null)
+            {
+                _drawerOverlay.Visibility = ViewStates.Gone;
+            }
+            if (!_padEditMode)
+            {
+                RefreshStatus();
+                ApplyPadPreferences();
+            }
+        })).Start();
+    }
+
+    private void ShowSettings() => OpenDrawer();
+
+    private void PopulateDrawer()
+    {
+        if (_drawerContent is null)
+        {
+            return;
+        }
+
+        _drawerContent.RemoveAllViews();
+        _drawerContent.SetPadding(Dp(14) + _safeLeft, Dp(14) + _safeTop, Dp(14), Dp(16) + _safeBottom);
+
+        // Header
+        var title = new TextView(this)
+        {
+            Text = "重装机兵3",
+            TextSize = 19f,
+        };
+        title.SetTextColor(Color.Rgb(240, 198, 102));
+        title.SetTypeface(title.Typeface, TypefaceStyle.Bold);
+        _drawerContent.AddView(title);
+
+        var sub = new TextView(this)
+        {
+            Text = $"{(AndroidHost.HasStoredRom ? "ROM 已就绪" : "未导入 ROM")} · {(AndroidHost.IsGameStarted ? "运行中" : "待启动")}",
+            TextSize = 12f,
+        };
+        sub.SetTextColor(Color.Argb(190, 205, 215, 224));
+        var subLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        subLp.BottomMargin = Dp(10);
+        _drawerContent.AddView(sub, subLp);
+
+        void AddSection(string name)
+        {
+            var header = new TextView(this)
+            {
+                Text = name,
+                TextSize = 11f,
+            };
+            header.SetTextColor(Color.Argb(170, 224, 184, 96));
+            header.SetTypeface(header.Typeface, TypefaceStyle.Bold);
+            var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+            lp.SetMargins(Dp(2), Dp(10), Dp(2), Dp(4));
+            _drawerContent.AddView(header, lp);
+        }
+
+        Button AddRow(string label, bool accent = false)
+        {
+            var button = accent ? MakeAccentButton(label) : MakeDrawerRowButton(label);
             var lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
-            lp.SetMargins(Dp(6), Dp(3), Dp(6), Dp(3));
-            list.AddView(button, lp);
-            button.Text = label;
+            lp.SetMargins(0, Dp(2), 0, Dp(2));
+            _drawerContent.AddView(button, lp);
             return button;
         }
 
@@ -282,12 +483,36 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             };
         }
 
-        void AddAction(string label, Action action)
+        void AddAction(string label, Action action, bool accent = false)
         {
-            var button = AddRow(label);
+            var button = AddRow(label, accent);
             button.Click += (_, _) => action();
         }
 
+        // Quick actions
+        AddSection("快捷操作");
+        AddAction("继续游戏", CloseDrawer, accent: true);
+        if (!AndroidHost.IsGameStarted && AndroidHost.HasStoredRom)
+        {
+            AddAction("启动游戏", () =>
+            {
+                CloseDrawer();
+                StartGame();
+            });
+        }
+        AddAction("打开游戏内菜单", () =>
+        {
+            CloseDrawer();
+            AndroidUi.ToggleMenu();
+        });
+        AddAction(AndroidHost.HasStoredRom ? "更换 ROM 文件" : "导入 ROM 文件", () =>
+        {
+            CloseDrawer();
+            PickRom();
+        });
+
+        // Display & Graphics
+        AddSection("画面与布局");
         AddSetting("布局", () => AndroidHost.Settings.Layout switch
         {
             0 => "上下分屏",
@@ -299,24 +524,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         }, AndroidHost.CycleLayout);
 
         AddSetting("交换上下屏", () => AndroidHost.Settings.SwapScreens ? "开" : "关", AndroidHost.ToggleSwapScreens);
-        AddSetting("内部画质", () => $"{AndroidHost.Settings.RenderScale}x（越高越清晰越慢）", AndroidHost.CycleRenderScale);
 
-        AddSetting("3D 分辨率", () => AndroidHost.Settings.RenderScale3D switch
-        {
-            1 => "1x (256x192)",
-            2 => "2x (512x384)",
-            3 => "3x (768x576)",
-            _ => "4x (1024x768)",
-        }, () =>
-        {
-            AndroidHost.Settings.RenderScale3D = AndroidHost.Settings.RenderScale3D >= 4
-                ? 1
-                : AndroidHost.Settings.RenderScale3D + 1;
-            AndroidHost.SaveAndApplySettings();
-        });
-
-        // One-tap presets: the two scales are independent, and measured cost is ~67ms for the 2D composite at 1x
-        // plus ~35ms extra for 3D at 4x, so "sharp 3D" is affordable while "2D supersampling" is not.
         static string PresetName(int composite, int scale3d) => (composite, scale3d) switch
         {
             (1, 1) => "流畅",
@@ -324,34 +532,6 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             (1, 4) => "清晰",
             _ => "自定义",
         };
-
-        AddSetting("共享存档", () => "点此把本机存档发给对端",
-            () =>
-            {
-                var (ok, message) = AndroidHost.SendSaveToPeer();
-                Toast.MakeText(this, message, ToastLength.Long)?.Show();
-                AndroidLog.Info($"ui: send save ok={ok} {message}");
-            });
-
-        AddSetting("导入收到的存档", () => "把最近收到的存档设为当前存档（原存档自动备份）",
-            () =>
-            {
-                var (ok, message) = AndroidHost.ImportReceivedSave();
-                Toast.MakeText(this, message, ToastLength.Long)?.Show();
-                AndroidLog.Info($"ui: import save ok={ok} {message}");
-            });
-
-        AddSetting("联机抓包（M1）", () => AndroidHost.FifoTapRecording
-                ? $"录制中 ↑{NTRModern.FifoWireTap.UpstreamWords} ↓{NTRModern.FifoWireTap.DownstreamWords}"
-                    + (NTRModern.FifoWireTap.UpstreamWords == 0 ? "（还没进联机菜单）" : "（已抓到上行！）")
-                : "点此开始录制 IPC 流量",
-            () =>
-            {
-                var (ok, message) = AndroidHost.ToggleFifoTap();
-                Toast.MakeText(this, message, ToastLength.Long)?.Show();
-                AndroidLog.Info($"ui: fifo tap toggle ok={ok} {message}");
-            });
-
 
         AddSetting("画质预设", () =>
         {
@@ -368,24 +548,35 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             };
             AndroidHost.SaveAndApplySettings();
         });
-        AddSetting("虚拟键盘大小", () => $"{AndroidHost.Settings.PadScalePercent}%", () =>
+
+        AddSetting("3D 分辨率", () => AndroidHost.Settings.RenderScale3D switch
         {
-            AndroidHost.Settings.PadScalePercent =
-                NextStep([60, 80, 100, 120, 140, 160, 180], AndroidHost.Settings.PadScalePercent);
-            SavePad();
+            1 => "1x (256x192)",
+            2 => "2x (512x384)",
+            3 => "3x (768x576)",
+            _ => "4x (1024x768)",
+        }, () =>
+        {
+            AndroidHost.Settings.RenderScale3D = AndroidHost.Settings.RenderScale3D >= 4
+                ? 1
+                : AndroidHost.Settings.RenderScale3D + 1;
+            AndroidHost.SaveAndApplySettings();
         });
 
-        AddSetting("虚拟键盘透明度", () => $"{AndroidHost.Settings.PadAlphaPercent}%", () =>
+        AddSetting("2D 内部画质", () => $"{AndroidHost.Settings.RenderScale}x", AndroidHost.CycleRenderScale);
+
+        AddSetting("帧率叠加层", () => _perfOverlay ? "开" : "关", () =>
         {
-            AndroidHost.Settings.PadAlphaPercent =
-                NextStep([30, 50, 70, 85, 100], AndroidHost.Settings.PadAlphaPercent);
-            SavePad();
+            _perfOverlay = !_perfOverlay;
+            AndroidUi.SetPerfOverlay(_perfOverlay);
         });
 
-        AddSetting("虚拟键盘位置", () => AndroidHost.Settings.PadAnchor switch
+        // Virtual Pad
+        AddSection("虚拟按键");
+        AddSetting("显示位置", () => AndroidHost.Settings.PadAnchor switch
         {
             0 => "两侧",
-            1 => "仅左侧摇杆",
+            1 => "仅左侧方向键",
             2 => "仅右侧按键",
             _ => "隐藏",
         }, () =>
@@ -394,35 +585,110 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             SavePad();
         });
 
-        AddSetting("虚拟键盘高度", () => $"距底 {100 - AndroidHost.Settings.PadVerticalPercent}%", () =>
+        AddSetting("按键大小", () => $"{AndroidHost.Settings.PadScalePercent}%", () =>
+        {
+            AndroidHost.Settings.PadScalePercent =
+                NextStep([60, 80, 100, 120, 140, 160, 180], AndroidHost.Settings.PadScalePercent);
+            SavePad();
+        });
+
+        AddSetting("透明度", () => $"{AndroidHost.Settings.PadAlphaPercent}%", () =>
+        {
+            AndroidHost.Settings.PadAlphaPercent =
+                NextStep([30, 50, 70, 85, 100], AndroidHost.Settings.PadAlphaPercent);
+            SavePad();
+        });
+
+        AddSetting("垂直高度", () => $"距底 {100 - AndroidHost.Settings.PadVerticalPercent}%", () =>
         {
             AndroidHost.Settings.PadVerticalPercent =
                 NextStep([100, 80, 60, 40, 20, 0], AndroidHost.Settings.PadVerticalPercent);
             SavePad();
         });
 
-        // Android has no keyboard, so the desktop FPS hotkey cannot be pressed: the HUD needs this toggle.
-        bool perfOverlay = true;
-        var perfButton = AddRow("");
-        void SyncPerf() => perfButton.Text = $"帧率叠加层：{(perfOverlay ? "开" : "关")}";
-        SyncPerf();
-        perfButton.Click += (_, _) =>
+        AddAction("自由拖动调整按键位置", () =>
         {
-            perfOverlay = !perfOverlay;
-            AndroidUi.SetPerfOverlay(perfOverlay);
-            SyncPerf();
-        };
+            if (AndroidHost.Settings.PadAnchor == (int)PadAnchor.Hidden)
+            {
+                AndroidHost.Settings.PadAnchor = (int)PadAnchor.Both;
+                SavePad();
+            }
+            CloseDrawer();
+            EnterPadEditMode();
+        }, accent: true);
 
+        AddAction("重置按键位置与单键样式", () =>
+        {
+            AndroidHost.Settings.ResetPadOffsets();
+            AndroidHost.Settings.ResetPadGroupStyles();
+            SavePad();
+            Toast.MakeText(this, "虚拟按键位置、大小与透明度已重置。", ToastLength.Short)?.Show();
+        });
+
+        // Saves & Multiplayer
+        AddSection("存档与联机");
+        AddAction("导出存档", ExportSave);
+        AddAction("共享存档给对端", () =>
+        {
+            var (ok, message) = AndroidHost.SendSaveToPeer();
+            Toast.MakeText(this, message, ToastLength.Long)?.Show();
+            AndroidLog.Info($"ui: send save ok={ok} {message}");
+        });
+        AddAction("导入收到的存档", () =>
+        {
+            var (ok, message) = AndroidHost.ImportReceivedSave();
+            Toast.MakeText(this, message, ToastLength.Long)?.Show();
+            AndroidLog.Info($"ui: import save ok={ok} {message}");
+        });
+        AddAction("导出日志", ExportLogs);
+        AddSetting("性能报告录制（F9）", () => PerfRecorder.IsRecording
+                ? "录制中（点此结束）"
+                : "关闭（点此开始）",
+            () =>
+            {
+                if (PerfRecorder.IsRecording)
+                {
+                    PerfRecorder.Stop();
+                    string saved = PerfRecorder.LastReportPath ?? "(无)";
+                    AndroidLog.Info($"perf-recorder: stop saved={saved}");
+                    Toast.MakeText(this, $"性能报告已保存：{saved}", ToastLength.Long)?.Show();
+                }
+                else
+                {
+                    PerfRecorder.Start();
+                    AndroidLog.Info($"perf-recorder: start dir={PerfRecorder.OutputDirectory}");
+                    Toast.MakeText(this, "已开始 F9 性能报告录制，复现卡顿后再次点击结束。", ToastLength.Long)?.Show();
+                }
+            });
+        AddSetting("联机抓包（M1）", () => AndroidHost.FifoTapRecording
+                ? $"录制中 ↑{NTRModern.FifoWireTap.UpstreamWords} ↓{NTRModern.FifoWireTap.DownstreamWords}"
+                : "关闭",
+            () =>
+            {
+                var (ok, message) = AndroidHost.ToggleFifoTap();
+                Toast.MakeText(this, message, ToastLength.Long)?.Show();
+                AndroidLog.Info($"ui: fifo tap toggle ok={ok} {message}");
+            });
+    }
+
+    private void ConfirmExitGame()
+    {
         var dialog = new AlertDialog.Builder(this)
-            .SetTitle("设置")
-            .SetView(scroll)
-            .SetNegativeButton("关闭", (_, _) => { })
+            .SetTitle("退出游戏")
+            .SetMessage("确定要保存并退出《重装机兵3》吗？")
+            .SetPositiveButton("退出", (_, _) =>
+            {
+                CloseDrawer();
+                AndroidHost.RequestQuit();
+                Finish();
+            })
+            .SetNegativeButton("取消", (_, _) => { })
             .Create();
         dialog.Show();
     }
 
-    /// <summary>Pads the overlay controls by the system bars + display cutout, leaving the surface edge-to-edge.</summary>
-    private sealed class ControlInsetsListener(MainActivity owner, View root, View bar, View status)
+    /// <summary>Pads overlay controls and virtual pad by the system bars + display cutout, leaving the surface edge-to-edge.</summary>
+    private sealed class ControlInsetsListener(MainActivity owner, View status)
         : Java.Lang.Object, View.IOnApplyWindowInsetsListener
     {
         public WindowInsets? OnApplyWindowInsets(View? v, WindowInsets? insets)
@@ -444,16 +710,15 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                     insets.SystemWindowInsetRight, insets.SystemWindowInsetBottom);
             }
 
-            if (bar.LayoutParameters is FrameLayout.LayoutParams barParams)
-            {
-                barParams.LeftMargin = owner.Dp(8) + left;
-                barParams.TopMargin = owner.Dp(8) + top;
-                bar.LayoutParameters = barParams;
-            }
+            owner._safeLeft = left;
+            owner._safeTop = top;
+            owner._safeRight = right;
+            owner._safeBottom = bottom;
+            owner._pad?.SetSafeInsets(left, top, right, bottom);
 
             if (status.LayoutParameters is FrameLayout.LayoutParams statusParams)
             {
-                statusParams.LeftMargin = owner.Dp(8) + left;
+                statusParams.LeftMargin = owner.Dp(10) + left;
                 statusParams.BottomMargin = owner.Dp(8) + bottom;
                 status.LayoutParameters = statusParams;
             }
@@ -505,27 +770,184 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         ApplyPadPreferences();
     }
 
+    private void BuildPadEditBar(FrameLayout root)
+    {
+        var bar = new LinearLayout(this)
+        {
+            Orientation = Orientation.Vertical,
+            Visibility = ViewStates.Gone,
+        };
+        bar.SetGravity(GravityFlags.CenterHorizontal);
+        bar.Background = MakeRoundedBg(Color.Argb(232, 20, 24, 28), Color.Argb(185, 240, 198, 102), 10);
+        bar.SetPadding(Dp(12), Dp(6), Dp(10), Dp(8));
+
+        // Row 1: selected group title + reset + done
+        var topRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        topRow.SetGravity(GravityFlags.CenterVertical);
+
+        var title = new TextView(this)
+        {
+            Text = "点选或拖动按键",
+            TextSize = 13f,
+        };
+        title.SetTextColor(Color.Rgb(240, 198, 102));
+        title.SetTypeface(title.Typeface, TypefaceStyle.Bold);
+        var titleLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
+        titleLp.RightMargin = Dp(12);
+        topRow.AddView(title, titleLp);
+
+        var resetBtn = MakeButton("全部重置");
+        resetBtn.Click += (_, _) =>
+        {
+            AndroidHost.Settings.ResetPadOffsets();
+            AndroidHost.Settings.ResetPadGroupStyles();
+            _pad?.ApplyOffsets(AndroidHost.Settings);
+            AndroidHost.SaveAndApplySettings();
+        };
+        var resetLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
+        resetLp.RightMargin = Dp(6);
+        topRow.AddView(resetBtn, resetLp);
+
+        var doneBtn = MakeAccentButton("完成");
+        doneBtn.SetPadding(Dp(16), Dp(5), Dp(16), Dp(5));
+        doneBtn.Click += (_, _) => ExitPadEditMode();
+        topRow.AddView(doneBtn);
+        bar.AddView(topRow);
+
+        // Row 2: per-group scale & opacity controls
+        var tuneRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        tuneRow.SetGravity(GravityFlags.CenterVertical);
+        var tuneRowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
+        tuneRowLp.TopMargin = Dp(6);
+
+        TextView MakeLabel(string text, int rightMarginDp = 4)
+        {
+            var tv = new TextView(this) { Text = text, TextSize = 12f };
+            tv.SetTextColor(Color.Rgb(225, 232, 238));
+            var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
+            lp.RightMargin = Dp(rightMarginDp);
+            tuneRow.AddView(tv, lp);
+            return tv;
+        }
+
+        Button MakeMiniBtn(string text, Action onClick, int rightMarginDp = 4)
+        {
+            var b = MakeButton(text);
+            b.SetPadding(Dp(10), Dp(2), Dp(10), Dp(2));
+            b.SetMinWidth(Dp(34));
+            b.SetMinimumWidth(Dp(34));
+            b.SetMinHeight(Dp(28));
+            b.SetMinimumHeight(Dp(28));
+            b.Click += (_, _) => onClick();
+            var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
+            lp.RightMargin = Dp(rightMarginDp);
+            tuneRow.AddView(b, lp);
+            return b;
+        }
+
+        MakeLabel("大小");
+        MakeMiniBtn("－", () => _pad?.AdjustSelectedScale(-10));
+        var scaleVal = MakeLabel("100%", 4);
+        scaleVal.SetMinWidth(Dp(40));
+        scaleVal.Gravity = GravityFlags.Center;
+        MakeMiniBtn("＋", () => _pad?.AdjustSelectedScale(10), 12);
+
+        MakeLabel("透明度");
+        MakeMiniBtn("－", () => _pad?.AdjustSelectedAlpha(-10));
+        var alphaVal = MakeLabel("100%", 4);
+        alphaVal.SetMinWidth(Dp(40));
+        alphaVal.Gravity = GravityFlags.Center;
+        MakeMiniBtn("＋", () => _pad?.AdjustSelectedAlpha(10), 0);
+
+        bar.AddView(tuneRow, tuneRowLp);
+
+        root.AddView(bar, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent,
+            GravityFlags.Top | GravityFlags.CenterHorizontal) { TopMargin = Dp(12) });
+
+        _padEditBar = bar;
+        _padEditTitle = title;
+        _padEditScaleText = scaleVal;
+        _padEditAlphaText = alphaVal;
+
+        if (_pad is not null)
+        {
+            _pad.EditSelectionChanged += (name, scalePct, alphaPct) => RunOnUiThread(() =>
+            {
+                if (_padEditTitle is not null)
+                {
+                    _padEditTitle.Text = string.IsNullOrEmpty(name) ? "点选或拖动按键" : $"当前选中：{name}";
+                }
+                if (_padEditScaleText is not null)
+                {
+                    _padEditScaleText.Text = $"{scalePct}%";
+                }
+                if (_padEditAlphaText is not null)
+                {
+                    _padEditAlphaText.Text = $"{alphaPct}%";
+                }
+            });
+        }
+    }
+
+    private void EnterPadEditMode()
+    {
+        if (_padEditMode || _pad is null)
+        {
+            return;
+        }
+
+        _padEditMode = true;
+        AndroidGamepad.LastInputWasPhysical = false;
+        _pad.ApplyOffsets(AndroidHost.Settings);
+        _pad.SetEditMode(true);
+        if (_padEditBar is not null)
+        {
+            if (_padEditBar.LayoutParameters is FrameLayout.LayoutParams lp)
+            {
+                lp.TopMargin = Dp(12) + _safeTop;
+                _padEditBar.LayoutParameters = lp;
+            }
+            _padEditBar.Visibility = ViewStates.Visible;
+        }
+        if (_startOverlay is not null)
+        {
+            _startOverlay.Visibility = ViewStates.Gone;
+        }
+        if (_status is not null)
+        {
+            _status.Visibility = ViewStates.Gone;
+        }
+    }
+
+    private void ExitPadEditMode()
+    {
+        if (!_padEditMode)
+        {
+            return;
+        }
+
+        _padEditMode = false;
+        if (_pad is not null)
+        {
+            _pad.SaveOffsetsTo(AndroidHost.Settings);
+            _pad.SetEditMode(false);
+        }
+        AndroidHost.SaveAndApplySettings();
+        if (_padEditBar is not null)
+        {
+            _padEditBar.Visibility = ViewStates.Gone;
+        }
+        RefreshStatus();
+        ApplyPadPreferences();
+        Toast.MakeText(this, "已保存虚拟按键位置。", ToastLength.Short)?.Show();
+    }
+
     private void ApplyPadPreferences()
     {
         var s = AndroidHost.Settings;
         _pad?.ApplyPreferences(s.PadScalePercent, s.PadAlphaPercent, s.PadAnchor, s.PadVerticalPercent);
-    }
-
-    private LinearLayout BuildToolbar()
-    {
-        // Only two native controls on purpose: everything else lives inside the RmlUi UI (or, as a stopgap, inside
-        // the native settings sheet). Fewer overlays also means fewer touches stolen from the game surface.
-        var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-
-        var settings = MakeButton("设置");
-        settings.Click += (_, _) => ShowSettings();
-        bar.AddView(settings);
-
-        var menu = MakeButton("菜单");
-        menu.Click += (_, _) => AndroidUi.ToggleMenu();
-        bar.AddView(menu);
-
-        return bar;
+        _pad?.ApplyOffsets(s);
     }
 
     /// <summary>Copies the save into the app's external files dir, which <c>adb pull</c> can read.</summary>
@@ -543,13 +965,59 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         AndroidLog.Info($"Export logs ok={ok}: {message}");
     }
 
+    private global::Android.Graphics.Drawables.GradientDrawable MakeRoundedBg(Color fill, Color stroke, int radiusDp = 8)
+    {
+        var bg = new global::Android.Graphics.Drawables.GradientDrawable();
+        bg.SetShape(global::Android.Graphics.Drawables.ShapeType.Rectangle);
+        bg.SetCornerRadius(Dp(radiusDp));
+        bg.SetColor(fill);
+        bg.SetStroke(Math.Max(1, Dp(1)), stroke);
+        return bg;
+    }
+
+    private Button MakeDrawerRowButton(string text)
+    {
+        var button = new Button(this) { Text = text };
+        button.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 13.5f);
+        button.SetTextColor(Color.Rgb(234, 240, 245));
+        button.Gravity = GravityFlags.Left | GravityFlags.CenterVertical;
+        button.Background = MakeRoundedBg(Color.Argb(215, 36, 44, 52), Color.Argb(90, 145, 162, 178), 8);
+        button.SetPadding(Dp(12), Dp(9), Dp(12), Dp(9));
+        button.SetAllCaps(false);
+        return button;
+    }
+
+    private Button MakeAccentButton(string text)
+    {
+        var button = new Button(this) { Text = text };
+        button.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 14f);
+        button.SetTextColor(Color.Rgb(28, 22, 10));
+        button.SetTypeface(button.Typeface, TypefaceStyle.Bold);
+        button.Background = MakeRoundedBg(Color.Rgb(234, 184, 82), Color.Rgb(255, 224, 148), 10);
+        button.SetPadding(Dp(14), Dp(10), Dp(14), Dp(10));
+        button.SetAllCaps(false);
+        return button;
+    }
+
+    private Button MakeDangerButton(string text)
+    {
+        var button = new Button(this) { Text = text };
+        button.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 14f);
+        button.SetTextColor(Color.Rgb(255, 232, 230));
+        button.SetTypeface(button.Typeface, TypefaceStyle.Bold);
+        button.Background = MakeRoundedBg(Color.Argb(225, 146, 44, 42), Color.Argb(180, 228, 108, 102), 8);
+        button.SetPadding(Dp(14), Dp(10), Dp(14), Dp(10));
+        button.SetAllCaps(false);
+        return button;
+    }
+
     private Button MakeButton(string text)
     {
         var button = new Button(this) { Text = text };
         button.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 12f);
         button.SetTextColor(Color.White);
-        button.SetBackgroundColor(Color.Argb(120, 0, 0, 0));
-        button.SetPadding(Dp(10), Dp(2), Dp(10), Dp(2));
+        button.Background = MakeRoundedBg(Color.Argb(150, 24, 30, 36), Color.Argb(110, 210, 222, 232), 8);
+        button.SetPadding(Dp(10), Dp(4), Dp(10), Dp(4));
         button.SetAllCaps(false); // Android upper-cases button text by default, which mangles CJK/URLs
         return button;
     }
@@ -558,28 +1026,67 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
     private void RefreshStatus()
     {
-        if (_status is null)
+        bool hasRom = AndroidHost.HasStoredRom;
+        bool running = AndroidHost.IsGameStarted;
+
+        if (_status is not null)
         {
-            return;
+            string rom = _romImporting ? "正在导入 ROM…" : (hasRom ? "ROM 已就绪" : "未导入 ROM");
+            string game = running ? "运行中" : "待启动";
+            _status.Text = $"{rom} · {game} · 按返回键打开菜单";
+            _status.Visibility = (running || AndroidUi.IsUiOpen || _drawerOpen || _padEditMode) ? ViewStates.Gone : ViewStates.Visible;
         }
 
-        string rom = AndroidHost.HasStoredRom ? "ROM 已导入" : "未导入 ROM";
-        string game = AndroidHost.IsGameStarted ? "运行中" : "未启动";
-        _status.Text = $"{rom} · {game} · 布局={AndroidHost.Settings.Layout} · 画质={AndroidHost.Settings.RenderScale}x";
+        if (_startButton is not null)
+        {
+            _startButton.Enabled = !_romImporting;
+            _startButton.Text = _romImporting
+                ? "正在导入 ROM…"
+                : (hasRom ? "▶  开始游戏" : "导入 ROM 文件");
+        }
 
         if (_startOverlay is not null)
         {
-            _startOverlay.Visibility = AndroidHost.IsGameStarted ? ViewStates.Gone : ViewStates.Visible;
+            _startOverlay.Visibility = (running || AndroidUi.IsUiOpen || _drawerOpen || _padEditMode)
+                ? ViewStates.Gone
+                : ViewStates.Visible;
         }
     }
 
     // ------------------------------------------------------------------ ROM
+
+    private string ResolveDisplayName(global::Android.Net.Uri uri)
+    {
+        try
+        {
+            using var cursor = ContentResolver?.Query(
+                uri,
+                [global::Android.Provider.OpenableColumns.DisplayName],
+                null, null, null);
+            if (cursor is not null && cursor.MoveToFirst())
+            {
+                string? name = cursor.GetString(0);
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    return name;
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        string fallback = uri.LastPathSegment ?? "rom.nds";
+        int slash = fallback.LastIndexOf('/');
+        return slash >= 0 && slash + 1 < fallback.Length ? fallback[(slash + 1)..] : fallback;
+    }
 
     private void PickRom()
     {
         var intent = new Intent(Intent.ActionOpenDocument);
         intent.AddCategory(Intent.CategoryOpenable);
         intent.SetType("*/*");
+        intent.PutExtra(Intent.ExtraMimeTypes, new[] { "application/octet-stream", "application/x-nintendo-ds-rom", "*/*" });
         try
         {
             StartActivityForResult(intent, RomPickRequest);
@@ -598,34 +1105,60 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             return;
         }
 
-        // The read grant dies with this Activity, so the bytes are copied immediately (plan §8.2).
-        try
+        if (_romImporting)
         {
-            using var stream = ContentResolver?.OpenInputStream(uri);
-            if (stream is null)
+            Toast.MakeText(this, "正在导入中，请稍候…", ToastLength.Short)?.Show();
+            return;
+        }
+
+        string displayName = ResolveDisplayName(uri);
+        _romImporting = true;
+        RefreshStatus();
+        Toast.MakeText(this, $"正在导入并校验：{displayName}", ToastLength.Short)?.Show();
+
+        // Copy & validate on a background thread so large NDS ROMs never block the UI thread (no ANR).
+        var thread = new Thread(() =>
+        {
+            bool ok = false;
+            string message;
+            try
             {
-                Toast.MakeText(this, "无法读取所选文件。", ToastLength.Long)?.Show();
-                return;
+                using var stream = ContentResolver?.OpenInputStream(uri);
+                if (stream is null)
+                {
+                    message = "无法读取所选文件。";
+                }
+                else
+                {
+                    (ok, message) = AndroidHost.ImportRom(stream, displayName);
+                    AndroidLog.Info($"SAF import ok={ok} name={displayName} uri={uri}");
+                }
+            }
+            catch (Exception e)
+            {
+                AndroidLog.Error("SAF read failed", e);
+                message = "导入失败：" + e.Message;
             }
 
-            var (ok, message) = AndroidHost.ImportRom(stream, uri.LastPathSegment ?? "rom.nds");
-            Toast.MakeText(this, message, ToastLength.Long)?.Show();
-            AndroidLog.Info($"SAF import ok={ok} uri={uri}");
-        }
-        catch (Exception e)
+            RunOnUiThread(() =>
+            {
+                _romImporting = false;
+                RefreshStatus();
+                Toast.MakeText(this, message, ToastLength.Long)?.Show();
+            });
+        })
         {
-            AndroidLog.Error("SAF read failed", e);
-            Toast.MakeText(this, "导入失败：" + e.Message, ToastLength.Long)?.Show();
-        }
-
-        RefreshStatus();
+            IsBackground = true,
+            Name = "mm3-rom-import",
+        };
+        thread.Start();
     }
 
     private void StartGame()
     {
         if (!AndroidHost.HasStoredRom)
         {
-            Toast.MakeText(this, "请先导入 ROM。", ToastLength.Short)?.Show();
+            PickRom();
             return;
         }
 
@@ -679,6 +1212,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         if (pollThread is not null && pollThread.IsAlive)
         {
             try { pollThread.Join(500); } catch { }
+        }
+        if (Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu && _backCallback is not null)
+        {
+            try { OnBackInvokedDispatcher.UnregisterOnBackInvokedCallback(_backCallback); } catch { }
+            _backCallback = null;
         }
         if (_diagReceiver is not null)
         {
@@ -1108,20 +1646,52 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         ApplyDebugExtras(intent);
     }
 
+    private sealed class BackCallback(Action onBack) : Java.Lang.Object, global::Android.Window.IOnBackInvokedCallback
+    {
+        public void OnBackInvoked() => onBack();
+    }
+
+    private void HandleBack()
+    {
+        // 0) If currently dragging virtual pad buttons, Back exits edit mode and saves positions.
+        if (_padEditMode)
+        {
+            ExitPadEditMode();
+            return;
+        }
+
+        // 1) If the left drawer is already open, Back closes it.
+        if (_drawerOpen)
+        {
+            CloseDrawer();
+            return;
+        }
+
+        // 2) If a native RmlUi document is open, Back closes it first.
+        if (AndroidUi.IsUiOpen)
+        {
+            bool closed = AndroidUi.Back();
+            if (!closed)
+            {
+                AndroidLog.Info("UI: back ignored, UI still open");
+            }
+
+            return;
+        }
+
+        // 3) Otherwise, open the left slide-in settings / exit drawer.
+        OpenDrawer();
+    }
+
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
         if (e is not null)
         {
-            // Back closes whatever RmlUi document covers the game, so the player is never trapped behind the UI.
-            // (Synthesizing Escape never worked: documents do not handle it - the native close path does the work.)
-            if (e.KeyCode == Keycode.Back && e.Action == KeyEventActions.Down && AndroidUi.IsUiOpen)
+            if (e.KeyCode == Keycode.Back)
             {
-                bool closed = AndroidUi.Back();
-                if (!closed)
+                if (e.Action == KeyEventActions.Down)
                 {
-                    // Still covered by something the back path will not dismiss (e.g. the launcher): swallow the key
-                    // instead of letting Android exit the app by surprise.
-                    AndroidLog.Info("UI: back ignored, UI still open");
+                    HandleBack();
                 }
 
                 return true;

@@ -16,6 +16,7 @@ internal static class NativeFastPatches
     private static RecompFunc? s_cpuSend32Original;
     private static RecompFunc? s_restoreIrqOriginal;
     private static RecompFunc? s_disableIrqOriginal;
+    private static RecompFunc? s_rangeTest3Original;
     private static bool s_installed;
 
     public static void Install()
@@ -38,7 +39,9 @@ internal static class NativeFastPatches
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_02004998 = RestoreInterruptsFast;
         s_disableIrqOriginal = RecompiledFuncs.ARM9.Funcs.Patches.FUN_020049B0;
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_020049B0 = DisableInterruptsFast;
-        Console.Error.WriteLine("[FASTPATCH] installed: FUN_01FF9A60 (VRAM-safe memcpy), FUN_01FF97FC (MI_CpuSend32), FUN_02004998/B0 (OS_Restore/DisableInterrupts)");
+        s_rangeTest3Original = RecompiledFuncs.ARM9.Funcs.Patches.FUN_020322F4;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020322F4 = RangeTest3Fast;
+        Console.Error.WriteLine("[FASTPATCH] installed: FUN_01FF9A60 (VRAM-safe memcpy), FUN_01FF97FC (MI_CpuSend32), FUN_02004998/B0 (OS_Restore/DisableInterrupts), FUN_020322F4 (RangeTest3)");
     }
 
     // ITCM FUN_01FF9A60 (r0 = src, r1 = dst, r2 = len, NitroSDK 参数顺序).
@@ -274,6 +277,37 @@ internal static class NativeFastPatches
         if (ARM9Scheduler.Cycles >= ARM9Scheduler.NextEvent)
         {
             ARM9Recomp.HandleEvents(ctx, 0x020049C0u);
+        }
+    }
+
+    // FUN_020322F4: signed 3-value range test (sorts r1, r2, r3 ascending; returns 1 if r0 < min || r0 > max, else 0).
+    // Dominant ARM9 hotspot in 3D town/room culling (accounted for 6–10 of the top 20 slowest frames in F9 reports).
+    private static void RangeTest3Fast(RecompContext ctx)
+    {
+        if (ARM9Recomp.IsUnwinding || ARM9Recomp.HasPendingResume)
+        {
+            s_rangeTest3Original?.Invoke(ctx);
+            return;
+        }
+
+        int x = (int)ctx.R0;
+        int a = (int)ctx.R1;
+        int b = (int)ctx.R2;
+        int c = (int)ctx.R3;
+        if (b < a) (a, b) = (b, a);
+        if (c < a) (a, c) = (c, a);
+        if (c < b) (b, c) = (c, b);
+
+        ctx.R12 = (uint)x;
+        ctx.R1 = (uint)a;
+        ctx.R2 = (uint)b;
+        ctx.R3 = (uint)c;
+        ctx.R0 = (x < a || x > c) ? 1u : 0u;
+        ARM9Scheduler.Cycles += 20;
+        ctx.WriteCPSR((ctx.CPSR & ~0x20u) | ((ctx.R14 & 1u) << 5), 0xFF);
+        if (ARM9Scheduler.Cycles >= ARM9Scheduler.NextEvent)
+        {
+            ARM9Recomp.HandleEvents(ctx, 0x020322F4u);
         }
     }
 }

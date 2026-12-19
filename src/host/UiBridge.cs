@@ -46,11 +46,21 @@ internal enum Mm3Action : int
     DeleteSlot = 29,
     /// <summary>把指定槽位设为当前槽位（arg 为槽位号 1..8，供 F5/F8 使用）。</summary>
     SetSlot = 30,
+    /// <summary>保存菜单编辑器里的自定义金手指全文（path 为 UTF-8 文本）。</summary>
+    CustomCheatsSave = 31,
+    /// <summary>强制重新读取自定义金手指文件。</summary>
+    CustomCheatsReload = 32,
+    /// <summary>用系统默认编辑器打开自定义金手指文件。</summary>
+    CustomCheatsOpen = 33,
+    /// <summary>切换某个自定义金手指分组：arg=(分组索引&lt;&lt;1)|目标启用状态，path=分组标题。</summary>
+    CustomCheatsToggle = 34,
+    /// <summary>一键关闭所有自定义金手指分组：把每个分组标题写成 off 标记并重载。</summary>
+    CustomCheatsDisableAll = 35,
 }
 
 internal static unsafe class UiBridge
 {
-    public const int ControlCount = 19;
+    public const int ControlCount = 20;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Mm3UiSettings
@@ -90,10 +100,22 @@ internal static unsafe class UiBridge
         public int WanUdpPort;               // 广域网 UDP 端口,默认 8788
         public fixed byte WanServerUrl[128]; // UTF-8 NUL 结尾,默认 "http://ffzsws.top:8787"
         public fixed byte WanNickname[32];   // UTF-8 NUL 结尾,默认 "猎人"
-        public uint CheatFlagsHi;            // 金手指位掩码高 32 位(bit32..bit40),默认 0;联机期间宿主强制零执行
+        public uint CheatFlagsHi;            // 金手指位掩码高 32 位(bit32..bit54),默认 0;联机期间宿主强制零执行
 
         // 实验性 120FPS:必须与 src/ui/src/mm3_ui_api.h 末尾的 int32_t fps_120_experimental; 严格一致。
         public int Fps120Experimental; // 0/1: 实验性 120FPS 模式(3D帧间插值+高刷呈现), 默认 0
+        public int TankMenuYSwitch;
+        public int EnemyHpScope, EnemyHpStyle;
+        // 左右并排(横屏)的上/下屏比例偏移:1..301 = -150..150,151=均等;0=旧版 mm3_ui.dll 未写该字段。
+        public int HorizontalSplitBias;
+        // 横屏小屏垂直位置偏移:1=居上,2=居中,3=居下;0=旧版 mm3_ui.dll 未写该字段。
+        public int HorizontalSmallPosBias;
+        // 后处理滤镜强度:0..100;0=旧版 mm3_ui.dll 未写该字段时使用默认 100。
+        public int FilterStrength;
+        // 下屏独立滤镜:0=Auto,1=Pixel,2=Smooth,3=Sharp,4=Scanline,5=Lcd,6=NdsColor;0=旧版未写。
+        public int BottomFilter;
+        // 下屏滤镜强度:0..100;0=旧版未写时使用默认 100。
+        public int BottomFilterStrength;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -198,6 +220,14 @@ internal static unsafe class UiBridge
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_open_menu_bar();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_custom_cheats_text(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_custom_cheats_status(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string status);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]

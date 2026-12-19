@@ -15,7 +15,9 @@ namespace MetalMax3.Android;
 /// </summary>
 internal static class AndroidAdpf
 {
-    public const long TargetWorkDurationNanos = 16_670_000L;
+    // Tighter than 16.67ms so Android 16/17 ADPF (e.g. OnePlus 13 SD8 Elite) keeps big cores above ~2.2GHz
+    // across brief black-screen room loads instead of dropping c6/c7 to 1.0–1.2GHz and causing slow movement.
+    public const long TargetWorkDurationNanos = 11_500_000L;
 
     public static bool IsArm9SessionActive => Volatile.Read(ref s_arm9Session) is not null;
 

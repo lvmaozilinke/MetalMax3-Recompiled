@@ -1,0 +1,72 @@
+# 实验性功能开发指南
+
+本目录管理由 PC 宿主挂载的游戏逻辑补丁。新增功能时，先看 [ExperimentalFeatures.cs](ExperimentalFeatures.cs)，再按生效时机选择参考实现。配置保存在运行目录的 `data/settings.ini`。
+
+| 设置页功能 | 配置键 | 生效时机 | 实现 |
+| --- | --- | --- | --- |
+| 敌人血量 | `display.enemy_hp_scope`、`display.enemy_hp_style` | 即时 | [EnemyHp.cs](EnemyHp.cs) |
+| 遇敌率优化 | `gameplay.encounter_rate_opt` | 即时 | [EncounterRate.cs](EncounterRate.cs) |
+| 战车菜单：Y 切换，SELECT 整理 | `gameplay.tank_menu_y_switch` | 重启游戏后 | [TankMenuSwitch.cs](TankMenu/TankMenuSwitch.cs) |
+
+同一设置页中的“战斗场景玩家信息布局优化”使用 `display.battle_hud_split`，由 [FrameRenderer.cs](../../../runtime/NDSRenderer/FrameRenderer.cs) 处理。纯显示功能可以沿用渲染器的设置流程。
+
+## 开关何时生效
+
+[Program.cs](../Program.cs) 负责调用以下三个入口。
+
+1. **启动器显示前**，`new ExperimentalFeatures(_settings)` 保存需要重启的开关值，并初始化即时设置。
+2. **游戏启动前**，宿主确认 ROM 有效后调用 `experiments.Install(Game.GetValidatedRomHash(GameId))`，根据实际 ROM 选择地址和资源。挂载完成后才调用 `Game.Start`。
+3. **用户修改设置时**，宿主从原生 UI 读回设置、写入配置文件，再调用 `ExperimentalFeatures.ApplyLiveSettings`。这里只更新允许即时生效的选项。
+
+### 即时生效：遇敌率优化
+
+合并版已包含低遇敌曲线，所以即使开关关闭，宿主也需要挂载 `EXT_FUN_01F20400`。关闭时直接传递原始判定值，开启时调用合并版内置函数。判定值不超过 4 时保持原值，超过 4 时按 `4 + (原值 - 4) / 8` 计算，除法向下取整。这个开关不改变遇敌判定间隔。
+
+UI 线程更新 `EncounterRate.Enabled`，ARM9 线程在下一次判定时读取该值。切换开关无需重新注册函数。
+
+### 重启生效：战车菜单
+
+启动时开关为开启状态，且 ROM 和图块资源匹配时，才安装战车菜单钩子。Y 在战车装备和道具列表之间切换，SELECT 整理道具。选择“稍后重启”时，本进程继续沿用启动时的状态，即使此时仍停留在启动器。
+
+| 文件 | 职责 |
+| --- | --- |
+| [TankMenuLayout.cs](TankMenu/TankMenuLayout.cs) | 按 ROM 哈希选择菜单地址、调用点返回地址、显存位置和资源名 |
+| [TankMenuSwitch.cs](TankMenu/TankMenuSwitch.cs) | 安装钩子、处理按键、恢复战车和光标位置 |
+| [TankMenuPrompts.cs](TankMenu/TankMenuPrompts.cs) | 加载提示图块，更新下屏提示，清理本功能占用的格子 |
+| [Resources](TankMenu/Resources/) | 存放游戏内提示图块，由 [mm3.csproj](../mm3.csproj) 嵌入宿主程序集 |
+
+## 新增一个实验性开关
+
+1. **实现功能。** 简单功能可直接放在本目录。涉及多组地址、资源或多个钩子时，参考 `TankMenu/` 拆分。重新编译 ROM 会覆盖 `build/recompiled/` 下的生成代码，避免直接在其中修改。
+2. **保存配置。** 在 [Settings.cs](../Settings.cs) 增加属性和默认值，补齐 `Load`、`Save`、`ToNative` 和 `FromNative`。确认旧配置缺少新字段时仍能启动。
+3. **同步 C# 和 C++。** 在 [UiBridge.cs](../UiBridge.cs) 与 [mm3_ui_api.h](../../ui/src/mm3_ui_api.h) 的 `Mm3UiSettings` 末尾按相同顺序追加字段。布尔开关沿用 C# `int` 和 C++ `int32_t`，用 0、1 表示。重新构建原生 UI 和宿主，确保运行目录中的 `mm3_ui.dll` 与宿主匹配。
+4. **添加界面。** 在 [settings_window.cpp](../../ui/src/settings_window.cpp) 的 `build_experimental_tab` 中添加开关，使用 `i18n::pick` 提供简中、繁中、英文和日文说明。需要重启时，在 [settings_window.hpp](../../ui/src/settings_window.hpp) 增加初始值字段，并同步更新 `snapshot_restart_settings` 和 `hide` 中的 `needsRestart` 条件。
+5. **接入挂载入口。** 在 `ExperimentalFeatures.Install` 注册功能。即时开关通过 `ApplyLiveSettings` 更新，重启开关在构造时保存初始值。避免在每次设置变化时重复包装同一个函数。
+6. **补充测试。** 验证默认状态、启用、关闭，以及对现有功能和存档的影响。将可重复验证的逻辑加入 [Experimental.Tests](../../../tools/Experimental.Tests/Program.cs)。
+
+## ROM 适配与存档兼容
+
+- **以游戏数据识别版本。** [RomVersions.cs](../RomVersions.cs) 集中定义已知哈希，[Game.cs](../../../runtime/LibRecomp/Game.cs) 缓存校验结果。切换 UI 语言不会改变 ROM 地址。战车菜单目前只匹配中文合并版和中文联机修复底包，未知版本跳过挂载。
+- **新增英文或日文 ROM 支持时**，先确认对应版本可正常重编译并启动，再核对生成函数、Thumb 返回地址最低位、菜单状态编号和显存映射。补齐对应布局和提示资源后再加入 `ForRom`。当前图块格式为两行，每行 25 块，每块 32 字节，共 1600 字节。
+- **保护调用上下文。** 共享函数要核对具体调用点。原函数可能改变 `R14`，应在调用前记录匹配结果。原函数返回后，若 `Recomp.IsUnwinding` 为真，跳过额外的菜单处理。
+- **检查内存占用。** 中文战车菜单使用 `0x020F0D68–0x020F0D6F` 保存切换中的光标和战车状态，这些字节会随即时存档恢复。新增功能或适配其他 ROM 时，先确认暂存区没有重叠。
+- **按需刷新提示。** `Memory.PeekVramPage` 返回当前映射页的只读视图，不要跨帧保存它。写入仍使用模拟器的显存写接口，以便渲染器追踪变化。读档或游戏重绘后应能恢复被覆盖的提示。
+
+## 验证
+
+在仓库根目录使用 .NET 10 SDK 运行。首次构建先按[项目说明](../../../README.md)准备与 ROM 匹配的 ARM9、ARM7 重编译代码。实验性功能测试引用宿主工程，运行时使用合成数据，不读取玩家存档。
+
+```powershell
+dotnet run --project tools/Experimental.Tests -c Release
+dotnet run --project tools/LibRecomp.Tests -c Release
+```
+
+两组测试成功时都会输出 `ALL PASS`。自动化测试覆盖 ROM 校验缓存、开关生效时机、遇敌曲线、战车列表切换、光标恢复及提示图块的重绘和清理。
+
+敌人血量默认开启（全部敌人、血条和数值），仅当前下指令的角色拥有「猎人之眼」并选择单体敌人时显示。只靠装备显示奖励信息不会触发血条。范围按 0–3 对应关闭、全部、仅 Boss、仅小怪，样式按 0–2 对应血条和数值、仅血条、仅数值。按怪物类别的最低位区分 Boss，不按 HP 高低判断。每帧从光标读取目标槽位，切换或取消选择时不会沿用上一个目标。移植其他 ROM 时需要核对光标调用地址和战斗数据布局。
+
+实际游戏验收时，建议在独立存档目录中检查以下行为。
+
+- 在启动器中修改战车菜单开关并选择稍后重启，当次游戏保持原行为。重启后确认配置生效，再关闭并重启确认恢复。
+- 在战车装备、道具和背包入口分别验证 Y、SELECT 和光标位置。角色道具页不应误切换到战车菜单。
+- 在菜单中即时保存、读取并离开页面，检查提示是否恢复、退出后是否残留。

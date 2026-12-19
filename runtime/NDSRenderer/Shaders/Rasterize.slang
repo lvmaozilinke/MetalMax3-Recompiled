@@ -689,7 +689,7 @@ uint Mix(uint color0, uint color1, uint weight0, uint weight1, uint shift)
 /// 因此 2x/4x 内部渲染时高清贴图能真正按子纹素采样,而不是每个 NDS 纹素吸附成一整块。
 /// 采样走 2x2 双线性,输出 BGR555 + 5bit alpha。
 /// </para>
-bool HdTextureLookup(uint vramOfsByte, uint origWidth, uint origHeight, int s, int t, int sFrac, int tFrac, out uint color, out uint alpha)
+bool HdTextureLookup(uint vramOfsByte, uint origWidth, uint origHeight, int s, int t, int sFrac, int tFrac, bool isFarBackground, out uint color, out uint alpha)
 {
     color = 0;
     alpha = 31;
@@ -716,6 +716,12 @@ bool HdTextureLookup(uint vramOfsByte, uint origWidth, uint origHeight, int s, i
         uint pixelOffset = hdTextures[entry + 3];
         uint hdW = hdTextures[entry + 4];
         uint hdH = hdTextures[entry + 5];
+        // 高清贴图只允许远景背景多边形采样：敌人/前景可能复用同一个
+        // (vramOfs, w, h)，如果只按地址+尺寸匹配，会把场景贴图错误套到敌人身上。
+        if (!isFarBackground)
+        {
+            continue;
+        }
         if (origW == 0 || origH == 0 || hdW == 0 || hdH == 0)
         {
             return false;
@@ -759,7 +765,7 @@ bool HdTextureLookup(uint vramOfsByte, uint origWidth, uint origHeight, int s, i
     return false;
 }
 
-void TextureLookup(uint parameters, uint paletteBase, int s, int t, out uint color, out uint alpha)
+void TextureLookup(uint parameters, uint paletteBase, int s, int t, bool isFarBackground, out uint color, out uint alpha)
 {
     uint address = (parameters & 0xFFFF) << 3;
     int width = 8 << ((parameters >> 20) & 7);
@@ -792,7 +798,7 @@ void TextureLookup(uint parameters, uint paletteBase, int s, int t, out uint col
 
     // A2:命中外部高清贴图则直接返回,未命中回落原 VRAM 路径。
     // 注意单位:TEXIMAGE_PARAM 的低 16 位是 8 字节为单位,<<3 后才是字节地址。
-    if (HdTextureLookup((parameters & 0xFFFF) << 3, uint(width), uint(height), s, t, sFrac, tFrac, color, alpha))
+    if (HdTextureLookup((parameters & 0xFFFF) << 3, uint(width), uint(height), s, t, sFrac, tFrac, isFarBackground, color, alpha))
     {
         return;
     }
@@ -900,6 +906,24 @@ uint Pack(uint3 color, uint alpha)
     return color.x | (color.y << 8) | (color.z << 16) | (alpha << 24);
 }
 
+bool IsFarBackgroundPolygon(uint polygon)
+{
+    uint flags = PolygonWord(polygon, 3);
+    uint count = flags & 0xFu;
+    if (count == 0u)
+    {
+        return false;
+    }
+    for (uint v = 0u; v < count; v++)
+    {
+        if (VertexDepth(polygon, v) < 16000000)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 uint PolygonPixel(uint polygon, uint3 vertexColor, int s, int t)
 {
     uint attributes = PolygonWord(polygon, 0);
@@ -932,7 +956,8 @@ uint PolygonPixel(uint polygon, uint3 vertexColor, int s, int t)
 
     uint textureColor;
     uint textureAlpha;
-    TextureLookup(parameters, PolygonWord(polygon, 2), s, t, textureColor, textureAlpha);
+    bool farBackground = hdTextures[0] != 0 && IsFarBackgroundPolygon(polygon);
+    TextureLookup(parameters, PolygonWord(polygon, 2), s, t, farBackground, textureColor, textureAlpha);
     uint3 texture = Unpack(ExpandColor(textureColor));
     uint textureAlpha6 = Expand(textureAlpha);
     uint modulatedAlpha = (((textureAlpha6 + 1) * (Expand(polygonAlpha) + 1) - 1) / 64) >> 1;

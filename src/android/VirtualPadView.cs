@@ -15,28 +15,33 @@ internal enum PadAnchor
 }
 
 /// <summary>
-/// Semi-transparent on-screen controls (plan §8.4): a floating d-pad stick on the left, A/B/X/Y on the right,
-/// plus L/R/SELECT/START. Sizes are in dp so they feel the same across densities, and the whole overlay is
-/// hidden once a physical gamepad/keyboard is used.
-/// <para>
-/// Geometry is configurable (scale / opacity / which side / vertical position) because the fixed layout was
-/// uncomfortable on a 11" tablet: one layout function feeds both drawing and hit-testing, so a resized pad always
-/// stays tappable.
-/// </para>
+/// Semi-transparent on-screen controls styled for Metal Max 3: dark smoky glass caps with crisp metallic rims,
+/// subtle per-button accent rings, real press-state feedback (highlight + slight scale-down), capsule L/R shoulders
+/// and compact bottom-center SELECT/START pills. Respects display cutout / system-bar safe insets and auto-hides
+/// when a physical gamepad or native RmlUi overlay is active.
 /// </summary>
 internal sealed class VirtualPadView : View
 {
-    private const float UnitDp = 58f;          // ~9 mm; same ballpark as the reference ports
-    private const float StickRadiusDp = 78f;
+    private const float UnitDp = 56f;
+    private const float StickRadiusDp = 74f;
 
     private readonly float _density;
-    private readonly Paint _fill = new(PaintFlags.AntiAlias) { Color = Color.Argb(90, 255, 255, 255) };
+
+    // Base paints (re-tinted whenever _alpha changes)
+    private readonly Paint _baseFill = new(PaintFlags.AntiAlias);
+    private readonly Paint _wellFill = new(PaintFlags.AntiAlias);
+    private readonly Paint _capFill = new(PaintFlags.AntiAlias);
     private readonly Paint _activeFill = new(PaintFlags.AntiAlias);
-    private readonly Paint _stroke = new(PaintFlags.AntiAlias) { StrokeWidth = 3f };
-    private readonly Paint _text = new(PaintFlags.AntiAlias)
-    {
-        TextAlign = Paint.Align.Center,
-    };
+    private readonly Paint _rimStroke = new(PaintFlags.AntiAlias);
+    private readonly Paint _innerHighlight = new(PaintFlags.AntiAlias);
+    private readonly Paint _shadowFill = new(PaintFlags.AntiAlias);
+    private readonly Paint _accentStroke = new(PaintFlags.AntiAlias);
+    private readonly Paint _editOutline = new(PaintFlags.AntiAlias);
+    private readonly Paint _editActiveOutline = new(PaintFlags.AntiAlias);
+    private readonly Paint _text = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
+    private readonly Paint _smallText = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
+    private readonly Paint _arrowText = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
+    private readonly Paint _arrowActiveText = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
 
     private readonly Dictionary<int, Buttons> _pointerButtons = new();
     private readonly Dictionary<int, PointF> _pointerOrigins = new();
@@ -44,19 +49,84 @@ internal sealed class VirtualPadView : View
     private float _stickY;
     private bool _stickActive;
     private int _stickPointer = -1;
+    private Buttons _stickButtons = Buttons.None;
 
     private float _scale = 1f;
-    private float _alpha = 1f;
-    private float _verticalBias = 1f;   // 1 = bottom of the screen (default), 0 = top
+    private float _alpha = 0.85f;
+    private float _verticalBias = 1f;   // 1 = bottom edge (default), 0 = raised
     private PadAnchor _anchor = PadAnchor.Both;
+
+    // Safe-area insets (px) populated by ControlInsetsListener so controls never sit under cutouts / nav bars.
+    private int _safeLeft;
+    private int _safeTop;
+    private int _safeRight;
+    private int _safeBottom;
+
+    // Free-drag layout offsets (in dp relative to default anchor position).
+    private float _dpadOxDp;
+    private float _dpadOyDp;
+    private float _faceOxDp;
+    private float _faceOyDp;
+    private float _lOxDp;
+    private float _lOyDp;
+    private float _rOxDp;
+    private float _rOyDp;
+    private float _pillOxDp;
+    private float _pillOyDp;
+
+    // Per-group scale & opacity multipliers (applied on top of global _scale / _alpha).
+    private int _dpadScalePct = 100;
+    private int _faceScalePct = 100;
+    private int _lScalePct = 100;
+    private int _rScalePct = 100;
+    private int _pillScalePct = 100;
+    private int _dpadAlphaPct = 100;
+    private int _faceAlphaPct = 100;
+    private int _lAlphaPct = 100;
+    private int _rAlphaPct = 100;
+    private int _pillAlphaPct = 100;
+
+    internal enum PadGroup { None, Dpad, Face, L, R, Pill }
+    private bool _editMode;
+    private PadGroup _dragging = PadGroup.None;
+    private PadGroup _selected = PadGroup.None;
+    private int _dragPointer = -1;
+    private float _dragLastX;
+    private float _dragLastY;
+
+    /// <summary>Raised when the selected group changes in edit mode (name, scalePct, alphaPct).</summary>
+    public event Action<string?, int, int>? EditSelectionChanged;
 
     public VirtualPadView(Context context) : base(context)
     {
         _density = Resources?.DisplayMetrics?.Density ?? 1f;
-        _fill.SetStyle(Paint.Style.Fill);
+        _baseFill.SetStyle(Paint.Style.Fill);
+        _wellFill.SetStyle(Paint.Style.Fill);
+        _capFill.SetStyle(Paint.Style.Fill);
         _activeFill.SetStyle(Paint.Style.Fill);
-        _stroke.SetStyle(Paint.Style.Stroke);
-        _stroke.StrokeWidth = 2f * _density;
+        _shadowFill.SetStyle(Paint.Style.Fill);
+
+        _rimStroke.SetStyle(Paint.Style.Stroke);
+        _rimStroke.StrokeWidth = 1.6f * _density;
+        _innerHighlight.SetStyle(Paint.Style.Stroke);
+        _innerHighlight.StrokeWidth = 1.0f * _density;
+        _accentStroke.SetStyle(Paint.Style.Stroke);
+        _accentStroke.StrokeWidth = 2.0f * _density;
+
+        _editOutline.SetStyle(Paint.Style.Stroke);
+        _editOutline.StrokeWidth = 1.6f * _density;
+        _editOutline.Color = Color.Argb(200, 120, 210, 255);
+        _editOutline.SetPathEffect(new DashPathEffect([6f * _density, 4f * _density], 0f));
+
+        _editActiveOutline.SetStyle(Paint.Style.Stroke);
+        _editActiveOutline.StrokeWidth = 2.4f * _density;
+        _editActiveOutline.Color = Color.Argb(245, 245, 198, 86);
+
+        _text.FakeBoldText = true;
+        _smallText.FakeBoldText = true;
+        _arrowText.FakeBoldText = true;
+        _arrowActiveText.FakeBoldText = true;
+
         SetWillNotDraw(false);
         Focusable = false;
         Clickable = true;
@@ -68,18 +138,209 @@ internal sealed class VirtualPadView : View
 
     public void SetVisible(bool visible) => Visibility = visible ? ViewStates.Visible : ViewStates.Invisible;
 
-    /// <summary>0.6x … 1.8x multiplier applied to every control.</summary>
     public float PadScale => _scale;
-
-    /// <summary>0.2 … 1.0 opacity of the pad artwork.</summary>
     public float PadAlpha => _alpha;
-
     public PadAnchor Anchor => _anchor;
-
-    /// <summary>1 = bottom edge, 0 = top edge.</summary>
     public float VerticalBias => _verticalBias;
+    public bool EditMode => _editMode;
 
-    /// <summary>Applies the user's pad preferences (percent values come straight from the settings file).</summary>
+    /// <summary>Enables or disables free-drag editing of button group positions.</summary>
+    public void SetEditMode(bool enabled)
+    {
+        if (_editMode == enabled)
+        {
+            return;
+        }
+
+        _editMode = enabled;
+        _dragging = PadGroup.None;
+        _selected = enabled ? (_anchor == PadAnchor.RightOnly ? PadGroup.Face : PadGroup.Dpad) : PadGroup.None;
+        _dragPointer = -1;
+        _stickPointer = -1;
+        _stickActive = false;
+        _stickX = _stickY = 0;
+        _stickButtons = Buttons.None;
+        _pointerButtons.Clear();
+        _pointerOrigins.Clear();
+        HeldButtons = Buttons.None;
+
+        if (enabled && _anchor != PadAnchor.Hidden)
+        {
+            Visibility = ViewStates.Visible;
+        }
+        else if (!enabled)
+        {
+            Visibility = (_anchor == PadAnchor.Hidden || AndroidUi.IsUiOpen || AndroidGamepad.LastInputWasPhysical)
+                ? ViewStates.Gone
+                : ViewStates.Visible;
+        }
+
+        NotifyEditSelection();
+        Invalidate();
+    }
+
+    private static string GroupDisplayName(PadGroup grp) => grp switch
+    {
+        PadGroup.Dpad => "方向键",
+        PadGroup.Face => "A/B/X/Y",
+        PadGroup.L => "L 肩键",
+        PadGroup.R => "R 肩键",
+        PadGroup.Pill => "SEL/STA",
+        _ => "",
+    };
+
+    private int GetGroupScale(PadGroup grp) => grp switch
+    {
+        PadGroup.Dpad => _dpadScalePct,
+        PadGroup.Face => _faceScalePct,
+        PadGroup.L => _lScalePct,
+        PadGroup.R => _rScalePct,
+        PadGroup.Pill => _pillScalePct,
+        _ => 100,
+    };
+
+    private void SetGroupScale(PadGroup grp, int pct)
+    {
+        int clamped = Math.Clamp(pct, 60, 180);
+        switch (grp)
+        {
+            case PadGroup.Dpad: _dpadScalePct = clamped; break;
+            case PadGroup.Face: _faceScalePct = clamped; break;
+            case PadGroup.L: _lScalePct = clamped; break;
+            case PadGroup.R: _rScalePct = clamped; break;
+            case PadGroup.Pill: _pillScalePct = clamped; break;
+        }
+    }
+
+    private int GetGroupAlpha(PadGroup grp) => grp switch
+    {
+        PadGroup.Dpad => _dpadAlphaPct,
+        PadGroup.Face => _faceAlphaPct,
+        PadGroup.L => _lAlphaPct,
+        PadGroup.R => _rAlphaPct,
+        PadGroup.Pill => _pillAlphaPct,
+        _ => 100,
+    };
+
+    private void SetGroupAlpha(PadGroup grp, int pct)
+    {
+        int clamped = Math.Clamp(pct, 20, 100);
+        switch (grp)
+        {
+            case PadGroup.Dpad: _dpadAlphaPct = clamped; break;
+            case PadGroup.Face: _faceAlphaPct = clamped; break;
+            case PadGroup.L: _lAlphaPct = clamped; break;
+            case PadGroup.R: _rAlphaPct = clamped; break;
+            case PadGroup.Pill: _pillAlphaPct = clamped; break;
+        }
+    }
+
+    private void NotifyEditSelection()
+    {
+        if (!_editMode || _selected == PadGroup.None)
+        {
+            EditSelectionChanged?.Invoke(null, 100, 100);
+            return;
+        }
+
+        EditSelectionChanged?.Invoke(GroupDisplayName(_selected), GetGroupScale(_selected), GetGroupAlpha(_selected));
+    }
+
+    /// <summary>Adjusts the currently selected button group's scale by <paramref name="deltaPercent"/>.</summary>
+    public void AdjustSelectedScale(int deltaPercent)
+    {
+        if (!_editMode || _selected == PadGroup.None)
+        {
+            return;
+        }
+
+        SetGroupScale(_selected, GetGroupScale(_selected) + deltaPercent);
+        NotifyEditSelection();
+        Invalidate();
+    }
+
+    /// <summary>Adjusts the currently selected button group's opacity by <paramref name="deltaPercent"/>.</summary>
+    public void AdjustSelectedAlpha(int deltaPercent)
+    {
+        if (!_editMode || _selected == PadGroup.None)
+        {
+            return;
+        }
+
+        SetGroupAlpha(_selected, GetGroupAlpha(_selected) + deltaPercent);
+        NotifyEditSelection();
+        Invalidate();
+    }
+
+    public void ApplyOffsets(AndroidSettings s)
+    {
+        _dpadOxDp = s.PadDpadOffsetX;
+        _dpadOyDp = s.PadDpadOffsetY;
+        _faceOxDp = s.PadFaceOffsetX;
+        _faceOyDp = s.PadFaceOffsetY;
+        _lOxDp = s.PadLOffsetX;
+        _lOyDp = s.PadLOffsetY;
+        _rOxDp = s.PadROffsetX;
+        _rOyDp = s.PadROffsetY;
+        _pillOxDp = s.PadPillOffsetX;
+        _pillOyDp = s.PadPillOffsetY;
+        _dpadScalePct = Math.Clamp(s.PadDpadScalePercent, 60, 180);
+        _faceScalePct = Math.Clamp(s.PadFaceScalePercent, 60, 180);
+        _lScalePct = Math.Clamp(s.PadLScalePercent, 60, 180);
+        _rScalePct = Math.Clamp(s.PadRScalePercent, 60, 180);
+        _pillScalePct = Math.Clamp(s.PadPillScalePercent, 60, 180);
+        _dpadAlphaPct = Math.Clamp(s.PadDpadAlphaPercent, 20, 100);
+        _faceAlphaPct = Math.Clamp(s.PadFaceAlphaPercent, 20, 100);
+        _lAlphaPct = Math.Clamp(s.PadLAlphaPercent, 20, 100);
+        _rAlphaPct = Math.Clamp(s.PadRAlphaPercent, 20, 100);
+        _pillAlphaPct = Math.Clamp(s.PadPillAlphaPercent, 20, 100);
+        if (_editMode)
+        {
+            NotifyEditSelection();
+        }
+        Invalidate();
+    }
+
+    public void SaveOffsetsTo(AndroidSettings s)
+    {
+        s.PadDpadOffsetX = (int)MathF.Round(_dpadOxDp);
+        s.PadDpadOffsetY = (int)MathF.Round(_dpadOyDp);
+        s.PadFaceOffsetX = (int)MathF.Round(_faceOxDp);
+        s.PadFaceOffsetY = (int)MathF.Round(_faceOyDp);
+        s.PadLOffsetX = (int)MathF.Round(_lOxDp);
+        s.PadLOffsetY = (int)MathF.Round(_lOyDp);
+        s.PadROffsetX = (int)MathF.Round(_rOxDp);
+        s.PadROffsetY = (int)MathF.Round(_rOyDp);
+        s.PadPillOffsetX = (int)MathF.Round(_pillOxDp);
+        s.PadPillOffsetY = (int)MathF.Round(_pillOyDp);
+        s.PadDpadScalePercent = _dpadScalePct;
+        s.PadFaceScalePercent = _faceScalePct;
+        s.PadLScalePercent = _lScalePct;
+        s.PadRScalePercent = _rScalePct;
+        s.PadPillScalePercent = _pillScalePct;
+        s.PadDpadAlphaPercent = _dpadAlphaPct;
+        s.PadFaceAlphaPercent = _faceAlphaPct;
+        s.PadLAlphaPercent = _lAlphaPct;
+        s.PadRAlphaPercent = _rAlphaPct;
+        s.PadPillAlphaPercent = _pillAlphaPct;
+    }
+
+    /// <summary>Updates safe-area insets (in px) so the virtual pad stays clear of cutouts and gesture bars.</summary>
+    public void SetSafeInsets(int left, int top, int right, int bottom)
+    {
+        if (_safeLeft == left && _safeTop == top && _safeRight == right && _safeBottom == bottom)
+        {
+            return;
+        }
+
+        _safeLeft = left;
+        _safeTop = top;
+        _safeRight = right;
+        _safeBottom = bottom;
+        Invalidate();
+    }
+
+    /// <summary>Applies the user's pad preferences (percent values come straight from settings).</summary>
     public void ApplyPreferences(int scalePercent, int alphaPercent, int anchor, int verticalPercent)
     {
         _scale = Math.Clamp(scalePercent, 60, 180) / 100f;
@@ -93,25 +354,46 @@ internal sealed class VirtualPadView : View
         Invalidate();
     }
 
-    private void ApplyPaints()
+    private void ApplyPaints() => ApplyGroupStyle(_scale, _alpha);
+
+    private void ApplyGroupStyle(float effScale, float effAlpha)
     {
-        int fillAlpha = (int)Math.Round(90 * _alpha);
-        int activeAlpha = (int)Math.Round(175 * _alpha);
-        int strokeAlpha = (int)Math.Round(150 * _alpha);
-        int textAlpha = (int)Math.Round(230 * _alpha);
-        _fill.Color = Color.Argb(fillAlpha, 255, 255, 255);
-        _activeFill.Color = Color.Argb(activeAlpha, 255, 255, 255);
-        _stroke.Color = Color.Argb(strokeAlpha, 255, 255, 255);
-        _text.Color = Color.Argb(textAlpha, 240, 246, 235);
-        // Glyphs shrink with the pad instead of staying at a fixed dp size.
-        _text.TextSize = 14f * _density * Math.Max(0.75f, _scale);
+        int A(int value) => Math.Clamp((int)Math.Round(value * effAlpha), 0, 255);
+
+        // Dark tactical glass palette with metallic rim highlights (high contrast on bright desert & dark caves).
+        _shadowFill.Color = Color.Argb(A(78), 0, 0, 0);
+        _wellFill.Color = Color.Argb(A(70), 10, 14, 18);
+        _baseFill.Color = Color.Argb(A(108), 22, 28, 34);
+        _capFill.Color = Color.Argb(A(128), 36, 44, 52);
+        _activeFill.Color = Color.Argb(A(195), 232, 178, 72);
+        _rimStroke.Color = Color.Argb(A(155), 210, 222, 232);
+        _innerHighlight.Color = Color.Argb(A(72), 255, 255, 255);
+        _accentStroke.Color = Color.Argb(A(190), 240, 188, 86);
+
+        _text.Color = Color.Argb(A(238), 244, 247, 250);
+        _text.TextSize = 15f * _density * Math.Max(0.60f, effScale);
+
+        _smallText.Color = Color.Argb(A(225), 230, 236, 242);
+        _smallText.TextSize = 11f * _density * Math.Max(0.60f, effScale);
+
+        _arrowText.Color = Color.Argb(A(210), 225, 233, 240);
+        _arrowText.TextSize = 13f * _density * Math.Max(0.60f, effScale);
+
+        _arrowActiveText.Color = Color.Argb(A(250), 28, 22, 10);
+        _arrowActiveText.TextSize = 13f * _density * Math.Max(0.60f, effScale);
     }
 
     /// <summary>All control positions for the current size/settings. Shared by drawing and hit-testing.</summary>
     private readonly struct PadGeometry
     {
-        public PadGeometry(float width, float height, float unit, float stickR, float stickCx, float stickCy,
-            float faceCx, float faceCy, float shoulderY, float selectX, float selectY, bool showStick, bool showFace)
+        public PadGeometry(
+            float width, float height, float unit, float stickR,
+            float stickCx, float stickCy,
+            float faceCx, float faceCy, float faceSpread, float faceBtnR,
+            float shoulderLW, float shoulderLH, float shoulderLcx, float shoulderLcy,
+            float shoulderRW, float shoulderRH, float shoulderRcx, float shoulderRcy,
+            float pillW, float pillH, float selectCx, float startCx, float pillCy,
+            bool showStick, bool showFace)
         {
             Width = width;
             Height = height;
@@ -121,9 +403,21 @@ internal sealed class VirtualPadView : View
             StickCy = stickCy;
             FaceCx = faceCx;
             FaceCy = faceCy;
-            ShoulderY = shoulderY;
-            SelectX = selectX;
-            SelectY = selectY;
+            FaceSpread = faceSpread;
+            FaceBtnR = faceBtnR;
+            ShoulderLW = shoulderLW;
+            ShoulderLH = shoulderLH;
+            ShoulderLcx = shoulderLcx;
+            ShoulderLcy = shoulderLcy;
+            ShoulderRW = shoulderRW;
+            ShoulderRH = shoulderRH;
+            ShoulderRcx = shoulderRcx;
+            ShoulderRcy = shoulderRcy;
+            PillW = pillW;
+            PillH = pillH;
+            SelectCx = selectCx;
+            StartCx = startCx;
+            PillCy = pillCy;
             ShowStick = showStick;
             ShowFace = showFace;
         }
@@ -136,116 +430,303 @@ internal sealed class VirtualPadView : View
         public float StickCy { get; }
         public float FaceCx { get; }
         public float FaceCy { get; }
-        public float ShoulderY { get; }
-        public float SelectX { get; }
-        public float SelectY { get; }
+        public float FaceSpread { get; }
+        public float FaceBtnR { get; }
+        public float ShoulderLW { get; }
+        public float ShoulderLH { get; }
+        public float ShoulderLcx { get; }
+        public float ShoulderLcy { get; }
+        public float ShoulderRW { get; }
+        public float ShoulderRH { get; }
+        public float ShoulderRcx { get; }
+        public float ShoulderRcy { get; }
+        public float PillW { get; }
+        public float PillH { get; }
+        public float SelectCx { get; }
+        public float StartCx { get; }
+        public float PillCy { get; }
         public bool ShowStick { get; }
         public bool ShowFace { get; }
-
-        public bool ShowShoulders => ShowStick || ShowFace;
     }
 
-    /// <summary>
-    /// 诊断:把计算出来的按键中心点吐成一行文本，便于外部脚本精确点击（盲操作/自动化测试用）。
-    /// </summary>
     public string DescribeGeometry()
     {
         var g = Geometry();
-        float u = g.Unit;
-        return $"pad view={Width}x{Height} vis={Visibility} lastPhys={AndroidGamepad.LastInputWasPhysical} uiOpen={AndroidUi.IsUiOpen} unit={u:F0} anchor={_anchor} stickShown={g.ShowStick} faceShown={g.ShowFace} " +
+        return $"pad view={Width}x{Height} vis={Visibility} lastPhys={AndroidGamepad.LastInputWasPhysical} uiOpen={AndroidUi.IsUiOpen} " +
+               $"unit={g.Unit:F0} anchor={_anchor} stickShown={g.ShowStick} faceShown={g.ShowFace} " +
                $"stick=({g.StickCx:F0},{g.StickCy:F0}) r={g.StickR:F0} " +
                $"face=({g.FaceCx:F0},{g.FaceCy:F0}) " +
-               $"A=({g.FaceCx + (u * 1.05f):F0},{g.FaceCy:F0}) " +
-               $"B=({g.FaceCx:F0},{g.FaceCy + (u * 1.05f):F0}) " +
-               $"select=({g.SelectX - (u * 0.7f):F0},{g.SelectY:F0}) " +
-               $"start=({g.SelectX + (u * 0.7f):F0},{g.SelectY:F0})";
+               $"A=({g.FaceCx + g.FaceSpread:F0},{g.FaceCy:F0}) " +
+               $"B=({g.FaceCx:F0},{g.FaceCy + g.FaceSpread:F0}) " +
+               $"select=({g.SelectCx:F0},{g.PillCy:F0}) " +
+               $"start=({g.StartCx:F0},{g.PillCy:F0})";
     }
+
     private PadGeometry Geometry()
     {
         float unit = UnitDp * _density * _scale;
-        float stickR = StickRadiusDp * _density * _scale;
+        float marginX = Math.Max(14f * _density, unit * 0.28f);
+        float marginBottom = Math.Max(16f * _density, unit * 0.30f);
+        float safeL = _safeLeft + marginX;
+        float safeR = _safeRight + marginX;
+        float safeT = _safeTop + Math.Max(12f * _density, unit * 0.22f);
+        float safeB = _safeBottom + marginBottom;
 
-        // Vertical placement: the pad sits at the bottom by default and moves up as the bias approaches 0.
-        float span = Height * 0.20f;
+        // Vertical placement: 100% = ergonomic bottom resting position, 0% = raised up to 22% of screen height.
+        float span = Math.Max(0f, Height - safeT - safeB) * 0.26f;
         float shift = (1f - _verticalBias) * span;
 
-        float stickCx = stickR + unit * 0.4f;
-        float stickCy = Height - stickR - unit * 0.4f - shift;
-        float faceCx = Width - unit * 2.1f;
-        float faceCy = Height - unit * 2.1f - shift;
-        float shoulderY = unit * 0.9f + shift * 0.35f;
-        float selectX = Width * 0.5f;
-        float selectY = Height - unit * 0.75f - shift;
+        // Slight inward padding on ultra-wide phones/tablets keeps thumbs relaxed without crowding the center screen.
+        float extraInward = Math.Clamp((Width - Height * 1.6f) * 0.06f, 0f, unit * 0.65f);
+
+        float ClampX(float x, float halfW) =>
+            Width > 0 ? Math.Clamp(x, _safeLeft + halfW, Math.Max(_safeLeft + halfW, Width - _safeRight - halfW)) : x;
+        float ClampY(float y, float halfH) =>
+            Height > 0 ? Math.Clamp(y, _safeTop + halfH, Math.Max(_safeTop + halfH, Height - _safeBottom - halfH)) : y;
+
+        float dpadScale = _dpadScalePct / 100f;
+        float faceScale = _faceScalePct / 100f;
+        float lScale = _lScalePct / 100f;
+        float rScale = _rScalePct / 100f;
+        float pillScale = _pillScalePct / 100f;
+
+        float stickR = StickRadiusDp * _density * _scale * dpadScale;
+        float stickCx = ClampX(safeL + extraInward + stickR * 1.05f + _dpadOxDp * _density, stickR * 1.06f);
+        float stickCy = ClampY(Height - safeB - stickR * 1.05f - shift + _dpadOyDp * _density, stickR * 1.06f);
+
+        float faceUnit = unit * faceScale;
+        float faceSpread = faceUnit * 1.06f;
+        float faceBtnR = faceUnit * 0.50f;
+        float faceHalf = faceSpread + faceBtnR;
+        float faceCx = ClampX(Width - safeR - extraInward - faceHalf + _faceOxDp * _density, faceHalf);
+        float faceCy = ClampY(Height - safeB - faceHalf - shift + _faceOyDp * _density, faceHalf);
+
+        // Shoulder pills sit comfortably above the thumb zones, clear of camera cutouts.
+        float baseStickR = StickRadiusDp * _density * _scale;
+        float shoulderLW = unit * 1.38f * lScale;
+        float shoulderLH = unit * 0.58f * lScale;
+        float shoulderRW = unit * 1.38f * rScale;
+        float shoulderRH = unit * 0.58f * rScale;
+        float baseShoulderH = unit * 0.58f;
+        float baseShoulderCy = Math.Max(safeT + baseShoulderH * 0.5f, Math.Min(Height - safeB - baseStickR * 2.1f - shift - baseShoulderH * 0.95f, safeT + unit * 1.15f));
+        float shoulderLcx = ClampX(safeL + extraInward + shoulderLW * 0.5f + _lOxDp * _density, shoulderLW * 0.5f);
+        float shoulderLcy = ClampY(baseShoulderCy + _lOyDp * _density, shoulderLH * 0.5f);
+        float shoulderRcx = ClampX(Width - safeR - extraInward - shoulderRW * 0.5f + _rOxDp * _density, shoulderRW * 0.5f);
+        float shoulderRcy = ClampY(baseShoulderCy + _rOyDp * _density, shoulderRH * 0.5f);
+
+        // Compact SELECT / START pills centered along the bottom edge.
+        float pillW = unit * 0.98f * pillScale;
+        float pillH = unit * 0.42f * pillScale;
+        float pillGap = unit * 0.28f * pillScale;
+        float pillGroupHalfW = pillW + pillGap * 0.5f;
+        float centerX = ClampX(Width * 0.5f + _pillOxDp * _density, pillGroupHalfW);
+        float selectCx = centerX - (pillW * 0.5f + pillGap * 0.5f);
+        float startCx = centerX + (pillW * 0.5f + pillGap * 0.5f);
+        float pillCy = ClampY(Height - safeB - pillH * 0.55f - shift * 0.25f + _pillOyDp * _density, pillH * 0.5f);
 
         bool showStick = _anchor is PadAnchor.Both or PadAnchor.LeftOnly;
         bool showFace = _anchor is PadAnchor.Both or PadAnchor.RightOnly;
-        return new PadGeometry(Width, Height, unit, stickR, stickCx, stickCy, faceCx, faceCy, shoulderY,
-            selectX, selectY, showStick, showFace);
+        return new PadGeometry(
+            Width, Height, unit, stickR,
+            stickCx, stickCy,
+            faceCx, faceCy, faceSpread, faceBtnR,
+            shoulderLW, shoulderLH, shoulderLcx, shoulderLcy,
+            shoulderRW, shoulderRH, shoulderRcx, shoulderRcy,
+            pillW, pillH, selectCx, startCx, pillCy,
+            showStick, showFace);
     }
 
     protected override void OnDraw(Canvas canvas)
     {
         base.OnDraw(canvas);
-        if (Visibility != ViewStates.Visible)
+        if (Visibility != ViewStates.Visible || Width <= 0 || Height <= 0)
         {
             return;
         }
 
         var g = Geometry();
-        float unit = g.Unit;
 
         if (g.ShowStick)
         {
-            // 8-way D-pad cross (supports simultaneous diagonals such as Up+Left).
-            float cx = g.StickCx;
-            float cy = g.StickCy;
-            float r = g.StickR;
-            float w = r * 0.34f;
-            float cr = w * 0.28f;
-
-            canvas.DrawRoundRect(cx - r, cy - w, cx + r, cy + w, cr, cr, _fill);
-            canvas.DrawRoundRect(cx - w, cy - r, cx + w, cy + r, cr, cr, _fill);
-            canvas.DrawRoundRect(cx - r, cy - w, cx + r, cy + w, cr, cr, _stroke);
-            canvas.DrawRoundRect(cx - w, cy - r, cx + w, cy + r, cr, cr, _stroke);
-
-            if ((_stickButtons & Buttons.Up) != 0)
-                canvas.DrawRoundRect(cx - w, cy - r, cx + w, cy - w * 0.55f, cr, cr, _activeFill);
-            if ((_stickButtons & Buttons.Down) != 0)
-                canvas.DrawRoundRect(cx - w, cy + w * 0.55f, cx + w, cy + r, cr, cr, _activeFill);
-            if ((_stickButtons & Buttons.Left) != 0)
-                canvas.DrawRoundRect(cx - r, cy - w, cx - w * 0.55f, cy + w, cr, cr, _activeFill);
-            if ((_stickButtons & Buttons.Right) != 0)
-                canvas.DrawRoundRect(cx + w * 0.55f, cy - w, cx + r, cy + w, cr, cr, _activeFill);
-
-            float textOff = _text.TextSize * 0.35f;
-            float armMid = (r + w * 0.55f) * 0.5f;
-            canvas.DrawText("▲", cx, cy - armMid + textOff, _text);
-            canvas.DrawText("▼", cx, cy + armMid + textOff, _text);
-            canvas.DrawText("◀", cx - armMid, cy + textOff, _text);
-            canvas.DrawText("▶", cx + armMid, cy + textOff, _text);
+            ApplyGroupStyle(_scale * (_dpadScalePct / 100f), _alpha * (_dpadAlphaPct / 100f));
+            DrawDpad(canvas, g);
         }
 
         if (g.ShowFace)
         {
-            // Face buttons.
-            DrawButton(canvas, g.FaceCx, g.FaceCy - unit * 1.05f, unit * 0.52f, "X");
-            DrawButton(canvas, g.FaceCx, g.FaceCy + unit * 1.05f, unit * 0.52f, "B");
-            DrawButton(canvas, g.FaceCx - unit * 1.05f, g.FaceCy, unit * 0.52f, "Y");
-            DrawButton(canvas, g.FaceCx + unit * 1.05f, g.FaceCy, unit * 0.52f, "A");
+            float faceEffAlpha = _alpha * (_faceAlphaPct / 100f);
+            ApplyGroupStyle(_scale * (_faceScalePct / 100f), faceEffAlpha);
+            DrawFaceButton(canvas, g.FaceCx, g.FaceCy - g.FaceSpread, g.FaceBtnR, "X", Buttons.X, Color.Rgb(96, 178, 245), faceEffAlpha);
+            DrawFaceButton(canvas, g.FaceCx, g.FaceCy + g.FaceSpread, g.FaceBtnR, "B", Buttons.B, Color.Rgb(242, 198, 72), faceEffAlpha);
+            DrawFaceButton(canvas, g.FaceCx - g.FaceSpread, g.FaceCy, g.FaceBtnR, "Y", Buttons.Y, Color.Rgb(108, 210, 148), faceEffAlpha);
+            DrawFaceButton(canvas, g.FaceCx + g.FaceSpread, g.FaceCy, g.FaceBtnR, "A", Buttons.A, Color.Rgb(236, 108, 92), faceEffAlpha);
         }
 
-        // Shoulders and menu stay available on both layouts.
-        DrawButton(canvas, unit * 0.9f, g.ShoulderY, unit * 0.45f, "L");
-        DrawButton(canvas, Width - unit * 0.9f, g.ShoulderY, unit * 0.45f, "R");
-        DrawButton(canvas, g.SelectX - unit * 0.7f, g.SelectY, unit * 0.38f, "SEL");
-        DrawButton(canvas, g.SelectX + unit * 0.7f, g.SelectY, unit * 0.38f, "STA");
+        float lEffAlpha = _alpha * (_lAlphaPct / 100f);
+        ApplyGroupStyle(_scale * (_lScalePct / 100f), lEffAlpha);
+        DrawPillButton(canvas, g.ShoulderLcx, g.ShoulderLcy, g.ShoulderLW, g.ShoulderLH, "L", Buttons.L, _text, lEffAlpha);
+
+        float rEffAlpha = _alpha * (_rAlphaPct / 100f);
+        ApplyGroupStyle(_scale * (_rScalePct / 100f), rEffAlpha);
+        DrawPillButton(canvas, g.ShoulderRcx, g.ShoulderRcy, g.ShoulderRW, g.ShoulderRH, "R", Buttons.R, _text, rEffAlpha);
+
+        float pillEffAlpha = _alpha * (_pillAlphaPct / 100f);
+        ApplyGroupStyle(_scale * (_pillScalePct / 100f), pillEffAlpha);
+        DrawPillButton(canvas, g.SelectCx, g.PillCy, g.PillW, g.PillH, "SEL", Buttons.Select, _smallText, pillEffAlpha);
+        DrawPillButton(canvas, g.StartCx, g.PillCy, g.PillW, g.PillH, "STA", Buttons.Start, _smallText, pillEffAlpha);
+
+        if (_editMode)
+        {
+            DrawEditHandles(canvas, g);
+        }
     }
 
-    private void DrawButton(Canvas canvas, float cx, float cy, float r, string label)
+    private void DrawEditHandles(Canvas canvas, PadGeometry g)
     {
-        canvas.DrawCircle(cx, cy, r, _fill);
-        canvas.DrawCircle(cx, cy, r, _stroke);
+        float pad = 6f * _density;
+        float cr = 10f * _density;
+        Paint P(PadGroup grp) => (_dragging == grp || _selected == grp) ? _editActiveOutline : _editOutline;
+
+        if (g.ShowStick)
+        {
+            canvas.DrawCircle(g.StickCx, g.StickCy, g.StickR * 1.10f, P(PadGroup.Dpad));
+        }
+
+        if (g.ShowFace)
+        {
+            float faceHalf = g.FaceSpread + g.FaceBtnR + pad;
+            canvas.DrawRoundRect(g.FaceCx - faceHalf, g.FaceCy - faceHalf, g.FaceCx + faceHalf, g.FaceCy + faceHalf, cr * 2, cr * 2, P(PadGroup.Face));
+        }
+
+        canvas.DrawRoundRect(g.ShoulderLcx - g.ShoulderLW * 0.5f - pad, g.ShoulderLcy - g.ShoulderLH * 0.5f - pad,
+            g.ShoulderLcx + g.ShoulderLW * 0.5f + pad, g.ShoulderLcy + g.ShoulderLH * 0.5f + pad, cr, cr, P(PadGroup.L));
+        canvas.DrawRoundRect(g.ShoulderRcx - g.ShoulderRW * 0.5f - pad, g.ShoulderRcy - g.ShoulderRH * 0.5f - pad,
+            g.ShoulderRcx + g.ShoulderRW * 0.5f + pad, g.ShoulderRcy + g.ShoulderRH * 0.5f + pad, cr, cr, P(PadGroup.R));
+
+        float pillLeft = g.SelectCx - g.PillW * 0.5f - pad;
+        float pillRight = g.StartCx + g.PillW * 0.5f + pad;
+        canvas.DrawRoundRect(pillLeft, g.PillCy - g.PillH * 0.5f - pad,
+            pillRight, g.PillCy + g.PillH * 0.5f + pad, cr, cr, P(PadGroup.Pill));
+    }
+
+    private void DrawDpad(Canvas canvas, PadGeometry g)
+    {
+        float cx = g.StickCx;
+        float cy = g.StickCy;
+        float r = g.StickR;
+        float shadowOff = 2.5f * _density;
+        float armHalfW = r * 0.33f;
+        float armCr = armHalfW * 0.34f;
+
+        // Soft circular housing well
+        canvas.DrawCircle(cx, cy + shadowOff, r * 1.06f, _shadowFill);
+        canvas.DrawCircle(cx, cy, r * 1.04f, _wellFill);
+        canvas.DrawCircle(cx, cy, r * 1.04f, _innerHighlight);
+
+        // Cross arms (filled then stroked cleanly)
+        canvas.DrawRoundRect(cx - r, cy - armHalfW, cx + r, cy + armHalfW, armCr, armCr, _baseFill);
+        canvas.DrawRoundRect(cx - armHalfW, cy - r, cx + armHalfW, cy + r, armCr, armCr, _baseFill);
+        canvas.DrawRoundRect(cx - r, cy - armHalfW, cx + r, cy + armHalfW, armCr, armCr, _rimStroke);
+        canvas.DrawRoundRect(cx - armHalfW, cy - r, cx + armHalfW, cy + r, armCr, armCr, _rimStroke);
+
+        // Inner mask covers seam lines at center intersection
+        float core = armHalfW * 0.96f;
+        canvas.DrawRect(cx - core, cy - core, cx + core, cy + core, _baseFill);
+
+        // Active directional highlight
+        bool up = (_stickButtons & Buttons.Up) != 0;
+        bool down = (_stickButtons & Buttons.Down) != 0;
+        bool left = (_stickButtons & Buttons.Left) != 0;
+        bool right = (_stickButtons & Buttons.Right) != 0;
+
+        float inset = armHalfW * 0.56f;
+        float padEdge = 2.5f * _density;
+        if (up)
+            canvas.DrawRoundRect(cx - armHalfW + padEdge, cy - r + padEdge, cx + armHalfW - padEdge, cy - inset, armCr * 0.7f, armCr * 0.7f, _activeFill);
+        if (down)
+            canvas.DrawRoundRect(cx - armHalfW + padEdge, cy + inset, cx + armHalfW - padEdge, cy + r - padEdge, armCr * 0.7f, armCr * 0.7f, _activeFill);
+        if (left)
+            canvas.DrawRoundRect(cx - r + padEdge, cy - armHalfW + padEdge, cx - inset, cy + armHalfW - padEdge, armCr * 0.7f, armCr * 0.7f, _activeFill);
+        if (right)
+            canvas.DrawRoundRect(cx + inset, cy - armHalfW + padEdge, cx + r - padEdge, cy + armHalfW - padEdge, armCr * 0.7f, armCr * 0.7f, _activeFill);
+
+        // Center thumb pivot dimple (shifts slightly toward stick direction for tactile feedback)
+        float knobShiftX = _stickX * 0.18f;
+        float knobShiftY = _stickY * 0.18f;
+        canvas.DrawCircle(cx + knobShiftX, cy + knobShiftY, armHalfW * 0.42f, _wellFill);
+        canvas.DrawCircle(cx + knobShiftX, cy + knobShiftY, armHalfW * 0.42f, _innerHighlight);
+
+        // Directional glyphs
+        float textOff = _arrowText.TextSize * 0.36f;
+        float armMid = (r + inset) * 0.5f;
+        canvas.DrawText("▲", cx, cy - armMid + textOff, up ? _arrowActiveText : _arrowText);
+        canvas.DrawText("▼", cx, cy + armMid + textOff, down ? _arrowActiveText : _arrowText);
+        canvas.DrawText("◀", cx - armMid, cy + textOff, left ? _arrowActiveText : _arrowText);
+        canvas.DrawText("▶", cx + armMid, cy + textOff, right ? _arrowActiveText : _arrowText);
+    }
+
+    private void DrawFaceButton(Canvas canvas, float cx, float cy, float r, string label, Buttons btn, Color accentRgb, float effAlpha)
+    {
+        bool pressed = (HeldButtons & btn) != 0;
+        float drawR = pressed ? r * 0.93f : r;
+        float shadowOff = pressed ? 1f * _density : 2.5f * _density;
+
+        int accentAlpha = Math.Clamp((int)Math.Round((pressed ? 235 : 165) * effAlpha), 0, 255);
+        _accentStroke.Color = Color.Argb(accentAlpha, accentRgb.R, accentRgb.G, accentRgb.B);
+
+        canvas.DrawCircle(cx, cy + shadowOff, drawR * 1.02f, _shadowFill);
+        if (pressed)
+        {
+            _activeFill.Color = Color.Argb(Math.Clamp((int)Math.Round(195 * effAlpha), 0, 255), accentRgb.R, accentRgb.G, accentRgb.B);
+            canvas.DrawCircle(cx, cy, drawR, _activeFill);
+            canvas.DrawCircle(cx, cy, drawR, _accentStroke);
+        }
+        else
+        {
+            canvas.DrawCircle(cx, cy, drawR, _capFill);
+            canvas.DrawCircle(cx, cy, drawR, _rimStroke);
+            canvas.DrawCircle(cx, cy, drawR * 0.84f, _accentStroke);
+        }
+
+        // Keep label crisp on both idle and pressed states
+        Color prevColor = _text.Color;
+        if (pressed)
+        {
+            _text.Color = Color.Argb(Math.Clamp((int)Math.Round(250 * effAlpha), 0, 255), 18, 22, 26);
+        }
         canvas.DrawText(label, cx, cy + _text.TextSize * 0.35f, _text);
+        _text.Color = prevColor;
+    }
+
+    private void DrawPillButton(Canvas canvas, float cx, float cy, float w, float h, string label, Buttons btn, Paint textPaint, float effAlpha)
+    {
+        bool pressed = (HeldButtons & btn) != 0;
+        float scale = pressed ? 0.94f : 1f;
+        float hw = w * 0.5f * scale;
+        float hh = h * 0.5f * scale;
+        float cr = hh;
+        float shadowOff = pressed ? 0.8f * _density : 2.0f * _density;
+
+        canvas.DrawRoundRect(cx - hw, cy - hh + shadowOff, cx + hw, cy + hh + shadowOff, cr, cr, _shadowFill);
+        if (pressed)
+        {
+            _activeFill.Color = Color.Argb(Math.Clamp((int)Math.Round(195 * effAlpha), 0, 255), 232, 178, 72);
+            canvas.DrawRoundRect(cx - hw, cy - hh, cx + hw, cy + hh, cr, cr, _activeFill);
+            canvas.DrawRoundRect(cx - hw, cy - hh, cx + hw, cy + hh, cr, cr, _accentStroke);
+        }
+        else
+        {
+            canvas.DrawRoundRect(cx - hw, cy - hh, cx + hw, cy + hh, cr, cr, _baseFill);
+            canvas.DrawRoundRect(cx - hw, cy - hh, cx + hw, cy + hh, cr, cr, _rimStroke);
+        }
+
+        Color prevColor = textPaint.Color;
+        if (pressed)
+        {
+            textPaint.Color = Color.Argb(Math.Clamp((int)Math.Round(250 * effAlpha), 0, 255), 24, 20, 10);
+        }
+        canvas.DrawText(label, cx, cy + textPaint.TextSize * 0.35f, textPaint);
+        textPaint.Color = prevColor;
     }
 
     public override bool OnTouchEvent(MotionEvent? e)
@@ -258,7 +739,11 @@ internal sealed class VirtualPadView : View
         int index = e.ActionIndex;
         int pointerId = e.GetPointerId(index);
         var g = Geometry();
-        float unit = g.Unit;
+
+        if (_editMode)
+        {
+            return HandleEditTouch(e, index, pointerId, g);
+        }
 
         switch (e.ActionMasked)
         {
@@ -267,21 +752,18 @@ internal sealed class VirtualPadView : View
             {
                 float x = e.GetX(index);
                 float y = e.GetY(index);
-                if (g.ShowStick &&
-                    MathF.Sqrt((x - g.StickCx) * (x - g.StickCx) + (y - g.StickCy) * (y - g.StickCy)) <= g.StickR * 1.25f)
+                if (g.ShowStick && Near(x, y, g.StickCx, g.StickCy, g.StickR * 1.25f))
                 {
                     _stickPointer = pointerId;
                     _pointerOrigins[pointerId] = new PointF(x, y);
                     _stickActive = true;
-                    UpdateStick(x - g.StickCx, y - g.StickCy);
+                    UpdateStick(x - g.StickCx, y - g.StickCy, g.StickR);
                 }
                 else
                 {
                     var button = HitButton(x, y, g);
                     if (button == Buttons.None)
                     {
-                        // Not one of our controls: pass the gesture through so the game surface underneath (which
-                        // also hosts the RmlUi UI) receives it.
                         return false;
                     }
 
@@ -305,7 +787,7 @@ internal sealed class VirtualPadView : View
                     int id = e.GetPointerId(i);
                     if (id == _stickPointer)
                     {
-                        UpdateStick(e.GetX(i) - g.StickCx, e.GetY(i) - g.StickCy);
+                        UpdateStick(e.GetX(i) - g.StickCx, e.GetY(i) - g.StickCy, g.StickR);
                     }
                 }
                 Invalidate();
@@ -354,9 +836,8 @@ internal sealed class VirtualPadView : View
         return base.OnTouchEvent(e);
     }
 
-    private void UpdateStick(float dx, float dy)
+    private void UpdateStick(float dx, float dy, float stickR)
     {
-        float stickR = StickRadiusDp * _density * _scale;
         float limit = stickR * 0.55f;
         float dead = stickR * 0.18f;
         float len = MathF.Sqrt(dx * dx + dy * dy);
@@ -389,23 +870,132 @@ internal sealed class VirtualPadView : View
         RebuildPressed();
     }
 
-    private Buttons _stickButtons = Buttons.None;
+    private bool HandleEditTouch(MotionEvent e, int index, int pointerId, PadGeometry g)
+    {
+        switch (e.ActionMasked)
+        {
+            case MotionEventActions.Down:
+            case MotionEventActions.PointerDown:
+            {
+                if (_dragPointer >= 0)
+                {
+                    return true;
+                }
+
+                float x = e.GetX(index);
+                float y = e.GetY(index);
+                var hit = HitDragGroup(x, y, g);
+                _dragging = hit;
+                if (hit != PadGroup.None)
+                {
+                    _selected = hit;
+                    _dragPointer = pointerId;
+                    _dragLastX = x;
+                    _dragLastY = y;
+                    NotifyEditSelection();
+                    Invalidate();
+                }
+                return true;
+            }
+            case MotionEventActions.Move:
+            {
+                if (_dragPointer < 0 || _dragging == PadGroup.None)
+                {
+                    return true;
+                }
+
+                int ptrIdx = e.FindPointerIndex(_dragPointer);
+                if (ptrIdx < 0)
+                {
+                    return true;
+                }
+
+                float x = e.GetX(ptrIdx);
+                float y = e.GetY(ptrIdx);
+                float dxDp = (x - _dragLastX) / _density;
+                float dyDp = (y - _dragLastY) / _density;
+                _dragLastX = x;
+                _dragLastY = y;
+
+                switch (_dragging)
+                {
+                    case PadGroup.Dpad:
+                        _dpadOxDp = Math.Clamp(_dpadOxDp + dxDp, -360f, 360f);
+                        _dpadOyDp = Math.Clamp(_dpadOyDp + dyDp, -360f, 220f);
+                        break;
+                    case PadGroup.Face:
+                        _faceOxDp = Math.Clamp(_faceOxDp + dxDp, -360f, 360f);
+                        _faceOyDp = Math.Clamp(_faceOyDp + dyDp, -360f, 220f);
+                        break;
+                    case PadGroup.L:
+                        _lOxDp = Math.Clamp(_lOxDp + dxDp, -360f, 360f);
+                        _lOyDp = Math.Clamp(_lOyDp + dyDp, -240f, 360f);
+                        break;
+                    case PadGroup.R:
+                        _rOxDp = Math.Clamp(_rOxDp + dxDp, -360f, 360f);
+                        _rOyDp = Math.Clamp(_rOyDp + dyDp, -240f, 360f);
+                        break;
+                    case PadGroup.Pill:
+                        _pillOxDp = Math.Clamp(_pillOxDp + dxDp, -320f, 320f);
+                        _pillOyDp = Math.Clamp(_pillOyDp + dyDp, -360f, 220f);
+                        break;
+                }
+
+                Invalidate();
+                return true;
+            }
+            case MotionEventActions.Up:
+            case MotionEventActions.PointerUp:
+            case MotionEventActions.Cancel:
+            {
+                if (pointerId == _dragPointer || e.ActionMasked == MotionEventActions.Cancel)
+                {
+                    _dragPointer = -1;
+                    _dragging = PadGroup.None;
+                    Invalidate();
+                }
+                return true;
+            }
+        }
+
+        return true;
+    }
+
+    private PadGroup HitDragGroup(float x, float y, PadGeometry g)
+    {
+        float pad = 12f * _density;
+        if (g.ShowStick && Near(x, y, g.StickCx, g.StickCy, g.StickR * 1.18f))
+            return PadGroup.Dpad;
+        if (g.ShowFace && InRect(x, y, g.FaceCx, g.FaceCy, (g.FaceSpread + g.FaceBtnR) * 2f + pad, (g.FaceSpread + g.FaceBtnR) * 2f + pad))
+            return PadGroup.Face;
+        if (InRect(x, y, g.ShoulderLcx, g.ShoulderLcy, g.ShoulderLW + pad * 2f, g.ShoulderLH + pad * 2f))
+            return PadGroup.L;
+        if (InRect(x, y, g.ShoulderRcx, g.ShoulderRcy, g.ShoulderRW + pad * 2f, g.ShoulderRH + pad * 2f))
+            return PadGroup.R;
+        float pillCx = (g.SelectCx + g.StartCx) * 0.5f;
+        float pillTotalW = (g.StartCx - g.SelectCx) + g.PillW + pad * 2f;
+        if (InRect(x, y, pillCx, g.PillCy, pillTotalW, g.PillH + pad * 2f))
+            return PadGroup.Pill;
+        return PadGroup.None;
+    }
 
     private Buttons HitButton(float x, float y, PadGeometry g)
     {
-        float unit = g.Unit;
         if (g.ShowFace)
         {
-            if (Near(x, y, g.FaceCx + unit * 1.05f, g.FaceCy, unit * 0.52f)) return Buttons.A;
-            if (Near(x, y, g.FaceCx, g.FaceCy + unit * 1.05f, unit * 0.52f)) return Buttons.B;
-            if (Near(x, y, g.FaceCx - unit * 1.05f, g.FaceCy, unit * 0.52f)) return Buttons.Y;
-            if (Near(x, y, g.FaceCx, g.FaceCy - unit * 1.05f, unit * 0.52f)) return Buttons.X;
+            // Slightly generous hit radii (1.12x) reduce missed taps during combat.
+            float hitR = g.FaceBtnR * 1.12f;
+            if (Near(x, y, g.FaceCx + g.FaceSpread, g.FaceCy, hitR)) return Buttons.A;
+            if (Near(x, y, g.FaceCx, g.FaceCy + g.FaceSpread, hitR)) return Buttons.B;
+            if (Near(x, y, g.FaceCx - g.FaceSpread, g.FaceCy, hitR)) return Buttons.Y;
+            if (Near(x, y, g.FaceCx, g.FaceCy - g.FaceSpread, hitR)) return Buttons.X;
         }
 
-        if (Near(x, y, unit * 0.9f, g.ShoulderY, unit * 0.45f)) return Buttons.L;
-        if (Near(x, y, Width - unit * 0.9f, g.ShoulderY, unit * 0.45f)) return Buttons.R;
-        if (Near(x, y, g.SelectX - unit * 0.7f, g.SelectY, unit * 0.38f)) return Buttons.Select;
-        if (Near(x, y, g.SelectX + unit * 0.7f, g.SelectY, unit * 0.38f)) return Buttons.Start;
+        float pad = 8f * _density;
+        if (InRect(x, y, g.ShoulderLcx, g.ShoulderLcy, g.ShoulderLW + pad, g.ShoulderLH + pad)) return Buttons.L;
+        if (InRect(x, y, g.ShoulderRcx, g.ShoulderRcy, g.ShoulderRW + pad, g.ShoulderRH + pad)) return Buttons.R;
+        if (InRect(x, y, g.SelectCx, g.PillCy, g.PillW + pad, g.PillH + pad)) return Buttons.Select;
+        if (InRect(x, y, g.StartCx, g.PillCy, g.PillW + pad, g.PillH + pad)) return Buttons.Start;
         return Buttons.None;
     }
 
@@ -414,6 +1004,11 @@ internal sealed class VirtualPadView : View
         float dx = x - cx;
         float dy = y - cy;
         return dx * dx + dy * dy <= r * r;
+    }
+
+    private static bool InRect(float x, float y, float cx, float cy, float w, float h)
+    {
+        return MathF.Abs(x - cx) <= w * 0.5f && MathF.Abs(y - cy) <= h * 0.5f;
     }
 
     private void RebuildPressed()

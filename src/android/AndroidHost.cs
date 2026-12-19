@@ -183,6 +183,7 @@ internal static unsafe class AndroidHost
     public static void RequestRestart()
     {
         PerfRecorder.Stop();
+        Settings.Save(Path.Combine(AndroidPaths.DataDir, "android.ini"));
         SaveNow();
         var ctx = _context;
         if (ctx is not null)
@@ -249,6 +250,10 @@ internal static unsafe class AndroidHost
         AndroidLog.Info($"Android host init: data={AndroidPaths.DataDir} flight={AndroidLog.FlightRecorderPath} budget={Video.CpuBudgetScale:0.##}x unlockGe={NTRModern.GeometryDebug.UnlockGeometryCycles}");
 
         Settings.Load(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+        if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MM3_HD_BATTLE_BG")))
+        {
+            System.Environment.SetEnvironmentVariable("MM3_HD_BATTLE_BG", Settings.HdBattleBg ? "1" : "0");
+        }
 
         // Thread handoffs are a futex round trip on Android; the desktop default of one scanline of lead costs tens
         // of thousands of handoffs per emulated second. Four scanlines cuts that several-fold while keeping the two
@@ -271,6 +276,17 @@ internal static unsafe class AndroidHost
         Program.RegisterRecompiledSections();
         Program.InstallCleanPatches();
 
+        // Shared battle HD backdrop pack & experimental features (same code as desktop host).
+        BattleBackdropPack.RootOverride = Path.Combine(AndroidPaths.DataDir, "texturepack");
+        BattleBackdropPack.Init();
+        MetalMax3.Experimental.EncounterRate.Enabled = Settings.EncounterRateOpt;
+        MetalMax3.Experimental.EncounterRate.Install();
+        MetalMax3.Experimental.EnemyHp.Install();
+        if (Settings.TankMenuYSwitch)
+        {
+            MetalMax3.Experimental.TankMenuSwitch.Install(RomSha1);
+        }
+
         LibRecomp.Game.OnMissingFunction = OnMissingFunction;
 
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
@@ -291,16 +307,38 @@ internal static unsafe class AndroidHost
     /// </summary>
     public static bool HasStoredRom => File.Exists(Path.Combine(AndroidPaths.DataDir, $"{GameId}.nds"));
 
-    /// <summary>Copies a SAF-selected ROM into app-private storage and validates it (plan 搂8.2).</summary>
+    /// <summary>Copies a SAF-selected ROM into app-private storage and validates it (plan §8.2).</summary>
     public static (bool Ok, string Message) ImportRom(Stream input, string displayName)
     {
+        if (!string.IsNullOrWhiteSpace(displayName))
+        {
+            string ext = Path.GetExtension(displayName);
+            if (!string.IsNullOrEmpty(ext) && !ext.Equals(".nds", StringComparison.OrdinalIgnoreCase))
+            {
+                return (false, $"请选择 .nds 格式的 ROM 文件（当前：{ext}）。");
+            }
+        }
+
         string temp = Path.Combine(AndroidPaths.RomDir, "incoming.nds");
         try
         {
             Directory.CreateDirectory(AndroidPaths.RomDir);
+            long totalBytes = 0;
             using (var output = File.Create(temp))
             {
-                input.CopyTo(output);
+                byte[] buffer = new byte[128 * 1024];
+                int read;
+                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    output.Write(buffer, 0, read);
+                    totalBytes += read;
+                }
+            }
+
+            if (totalBytes < 1024 * 1024)
+            {
+                TryDelete(temp);
+                return (false, "所选文件过小，不是有效的 NDS ROM。");
             }
 
             var error = Game.SelectROM(temp, GameId);
@@ -310,23 +348,23 @@ internal static unsafe class AndroidHost
                 return (false, error switch
                 {
                     ROMValidationError.FailedToOpen => "无法读取该文件。",
-                    ROMValidationError.NotAROM => "这不是一个 NDS ROM 文件。",
+                    ROMValidationError.NotAROM => "这不是一个有效的 NDS ROM 文件。",
                     ROMValidationError.IncorrectROM => "这不是《重装机兵3》的 ROM。",
-                    ROMValidationError.IncorrectVersion => "ROM 版本不匹配（必须是本项目重编译所用的那个版本）。",
-                    _ => "ROM 校验失败。?",
+                    ROMValidationError.IncorrectVersion => "ROM 版本不匹配（请使用本项目重编译对应的版本）。",
+                    _ => "ROM 校验失败。",
                 });
             }
 
             // Game.SelectROM already stored the authoritative copy at filesDir/mm3.nds.
             TryDelete(temp);
-            AndroidLog.Info($"ROM imported: {displayName} (sha1={RomSha1})");
-            return (true, "ROM 导入成功。?");
+            AndroidLog.Info($"ROM imported: {displayName} ({totalBytes / (1024 * 1024)} MB, sha1={RomSha1})");
+            return (true, $"ROM 导入成功：{displayName}");
         }
         catch (Exception e)
         {
             AndroidLog.Error("ROM import failed", e);
             TryDelete(temp);
-            return (false, $"ROM import failed: {e.Message}");
+            return (false, $"ROM 导入失败：{e.Message}");
         }
     }
 
@@ -1439,6 +1477,7 @@ internal static unsafe class AndroidHost
                 continue;
             }
 
+            bool doneSignaled = false;
             try
             {
                 int slot = -1;
@@ -1471,6 +1510,12 @@ internal static unsafe class AndroidHost
                 long jobElapsed = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
                 _cpu2dTicks += jobElapsed;
                 _cpu2dFrames++;
+
+                // Release ARM9 & PresentLoop BEFORE calling ADPF Binder IPC so a slow Power HAL
+                // round-trip can never hold _cpu2dDone unset and stall both threads in lockstep.
+                _cpu2dDone.Set();
+                doneSignaled = true;
+
                 // R11 ADPF: report actual cpu2d work for this job (non-blocking best effort).
                 try
                 {
@@ -1482,7 +1527,10 @@ internal static unsafe class AndroidHost
             }
             finally
             {
-                _cpu2dDone.Set();
+                if (!doneSignaled)
+                {
+                    _cpu2dDone.Set();
+                }
             }
             long now = System.Environment.TickCount64;
             if (now - _cpu2dLastLog >= 1000 && _cpu2dFrames > 0)
@@ -1617,7 +1665,44 @@ internal static unsafe class AndroidHost
             {
                 PopulateWidescreenBackgroundMargins(frame, Margins);
             }
-            renderer.Submit(frame, EffectiveSizing(), Margins, 0, null, ViewOptions());
+            bool inBattleNow = Program.IsInBattleNow;
+            bool reloadBattle3D = BattleBackdropPack.OnFrame(inBattleNow, Margins.Width, FrameRenderer.LastFrameHasFarBackground);
+            if (inBattleNow != s_prevBattleForHd)
+            {
+                s_prevBattleForHd = inBattleNow;
+                s_hashHdDone = false;
+                if (BattleBackdropPack.Enabled)
+                {
+                    renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+                }
+            }
+            if (reloadBattle3D)
+            {
+                s_hashHdDone = false;
+                if (BattleBackdropPack.Enabled && BattleBackdropPack.HasHashManifest)
+                {
+                    renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+                }
+                else
+                {
+                    ApplyBattle3DTexturesAndroid(renderer);
+                }
+            }
+            var pendingHd = Interlocked.Exchange(ref s_pendingHdTextures, null);
+            if (pendingHd is not null)
+            {
+                renderer.SetHdTextures(pendingHd);
+            }
+            if (BattleBackdropPack.Enabled && BattleBackdropPack.HasHashManifest
+                && inBattleNow && !s_hashHdDone && FrameRenderer.LastFrameHasFarBackground)
+            {
+                if (TryBeginBattleHashHdLoadAndroid(frame))
+                {
+                    s_hashHdDone = true;
+                }
+            }
+            renderer.Submit(frame, EffectiveSizing(), Margins, 0, null, ViewOptions(),
+                MetalMax3.Experimental.EnemyHp.TakeOverlay(inBattleNow, Settings.EnemyHpScope, Settings.EnemyHpStyle));
             // R10: NO wait for this frame's cpu2d here. Submit returns immediately; the snapshot
             // copy + cpu2d run in parallel with the next emulated frame. submitMs no longer
             // includes the ~7-10ms _cpu2dDone.Wait(50).
@@ -1626,13 +1711,13 @@ internal static unsafe class AndroidHost
             Volatile.Write(ref _lastFrameSeq, frameSeq);
             Interlocked.Increment(ref _frameCount);
             _frameAvailable.Set();
-            if (PerfRecorder.IsRecording)
-            {
-                long perfNow = System.Diagnostics.Stopwatch.GetTimestamp();
-                double perfDtMs = _perfLastFrameTs == 0
-                    ? 16.6667
-                    : (perfNow - _perfLastFrameTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-                _perfLastFrameTs = perfNow;
+                if (PerfRecorder.IsRecording)
+                {
+                    long perfNow = System.Diagnostics.Stopwatch.GetTimestamp();
+                    double perfDtMs = _perfLastFrameTs == 0 || (perfNow - _perfLastFrameTs) > System.Diagnostics.Stopwatch.Frequency * 2
+                        ? 16.6667
+                        : (perfNow - _perfLastFrameTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                    _perfLastFrameTs = perfNow;
                 int gc0 = GC.CollectionCount(0), gc1 = GC.CollectionCount(1), gc2 = GC.CollectionCount(2);
                 PerfRecorder.OnFrame(frameSeq, perfDtMs,
                     (perfNow - submitStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency,
@@ -1724,7 +1809,13 @@ internal static unsafe class AndroidHost
             // falls back to little CPU1; re-widen + re-pin once per second until it sticks.
             if (nowTs >= nextAffinityAuditTs)
             {
-                nextAffinityAuditTs = nowTs + System.Diagnostics.Stopwatch.Frequency;
+                // Devices without ADPF (e.g. Xiaomi Pad 5 / Android 13 MIUI Auto CpuSet) can
+                // evict ARM9 onto an unboosted 825MHz Prime core; audit every 200ms there so
+                // it snaps back quickly while keeping 1s audit cadence on ADPF devices.
+                long auditInterval = AndroidAdpf.IsArm9SessionActive
+                    ? System.Diagnostics.Stopwatch.Frequency
+                    : System.Diagnostics.Stopwatch.Frequency / 5;
+                nextAffinityAuditTs = nowTs + auditInterval;
                 bool wasPinned = CpuAffinity.PresentPinnedToCpu4;
                 bool pinnedNow = CpuAffinity.RetryPinPresentToCpu4();
                 if (pinnedNow && !wasPinned)
@@ -2075,10 +2166,15 @@ internal static unsafe class AndroidHost
     private static ViewOptions ViewOptions() => new(
         (PipCorner)Settings.PipCorner,
         Settings.PipPercent,
-        (GraphicsFilter)Settings.Filter,
+        (GraphicsFilter)Math.Clamp(Settings.Filter, 0, 12),
         Settings.PipPreferOutside,
         Program.IsInBattleNow,
-        Settings.BattleHudSplit);
+        Settings.BattleHudSplit,
+        Settings.HorizontalSplit,
+        Settings.HorizontalSmallPos,
+        Math.Clamp(Settings.FilterStrength, 0, 100),
+        (GraphicsFilter)Math.Clamp(Settings.BottomFilter, 0, 12),
+        Math.Clamp(Settings.BottomFilterStrength, 0, 100));
 
     /// <summary>Touch on the game surface: map to an NDS stylus position (plan 搂8.4).</summary>
     /// <summary>
@@ -2086,9 +2182,75 @@ internal static unsafe class AndroidHost
     /// finger); whatever it does not consume becomes NDS stylus input on the bottom screen.
     /// </summary>
     /// <param name="phase">0 = down, 1 = move, 2 = up/cancel.</param>
+    private static float s_uiDownX;
+    private static float s_uiDownY;
+    private static float s_uiLastY;
+    private static bool s_uiScrollActive;
+    private static bool s_uiTouchOwned;
+
     public static void HandleGameTouch(float x, float y, int phase)
     {
-        if (AndroidUi.Ready && AndroidUi.Pointer(phase, x, y))
+        if (AndroidUi.Ready && AndroidUi.IsUiOpen)
+        {
+            float density = Math.Max(1.0f, _context?.Resources?.DisplayMetrics?.Density ?? 1.0f);
+            float touchSlop = 14.0f * density;
+
+            if (phase == 0)
+            {
+                s_uiDownX = x;
+                s_uiDownY = y;
+                s_uiLastY = y;
+                s_uiScrollActive = false;
+                s_uiTouchOwned = AndroidUi.Pointer(0, x, y);
+                if (s_uiTouchOwned)
+                {
+                    return;
+                }
+            }
+            else if (phase == 1 && s_uiTouchOwned)
+            {
+                float dx = x - s_uiDownX;
+                float dy = y - s_uiDownY;
+                float stepY = y - s_uiLastY;
+                s_uiLastY = y;
+
+                if (!s_uiScrollActive && MathF.Abs(dy) > touchSlop && MathF.Abs(dy) > MathF.Abs(dx) * 1.25f)
+                {
+                    s_uiScrollActive = true;
+                    // Cancel the initial press so lifting the finger after scrolling never fires a click.
+                    AndroidUi.Pointer(3, -10000f, -10000f);
+                }
+
+                if (s_uiScrollActive)
+                {
+                    if (MathF.Abs(stepY) > 0.5f)
+                    {
+                        AndroidUi.Scroll(-stepY / (24.0f * density));
+                    }
+                    return;
+                }
+
+                AndroidUi.Pointer(1, x, y);
+                return;
+            }
+            else if (phase == 2 && s_uiTouchOwned)
+            {
+                bool wasScroll = s_uiScrollActive;
+                s_uiScrollActive = false;
+                s_uiTouchOwned = false;
+                if (wasScroll)
+                {
+                    AndroidUi.Pointer(3, -10000f, -10000f);
+                }
+                else
+                {
+                    AndroidUi.Pointer(2, x, y);
+                }
+                TouchScreen.Release();
+                return;
+            }
+        }
+        else if (AndroidUi.Ready && AndroidUi.Pointer(phase, x, y))
         {
             if (phase == 2)
             {
@@ -2632,9 +2794,160 @@ internal static unsafe class AndroidHost
         SaveAndApply();
     }
 
+    private static bool s_prevBattleForHd;
+    private static bool s_hashHdDone;
+    private static int s_hashHdLoading;
+    private static FrameRenderer.HdTexture[]? s_pendingHdTextures;
+
+    private static bool TryDecodePngRgbaAndroid(string path, out int width, out int height, out byte[] rgba)
+    {
+        width = 0;
+        height = 0;
+        rgba = [];
+        try
+        {
+            var opts = new global::Android.Graphics.BitmapFactory.Options
+            {
+                InPreferredConfig = global::Android.Graphics.Bitmap.Config.Argb8888,
+                InScaled = false,
+            };
+            using var bitmap = global::Android.Graphics.BitmapFactory.DecodeFile(path, opts);
+            if (bitmap is null || bitmap.Width <= 0 || bitmap.Height <= 0)
+            {
+                return false;
+            }
+            width = bitmap.Width;
+            height = bitmap.Height;
+            rgba = new byte[width * height * 4];
+            using var buffer = Java.Nio.ByteBuffer.Wrap(rgba);
+            bitmap.CopyPixelsToBuffer(buffer);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AndroidLog.Warn($"[A2] PNG decode failed ({path}): {ex.Message}");
+            return false;
+        }
+    }
+
+    private static void ApplyBattle3DTexturesAndroid(FrameRenderer renderer)
+    {
+        if (!BattleBackdropPack.Enabled)
+        {
+            renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+            return;
+        }
+
+        var files = BattleBackdropPack.ScanTextureFiles();
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var textures = new List<FrameRenderer.HdTexture>(files.Count);
+        foreach (var file in files)
+        {
+            if (TryDecodePngRgbaAndroid(file.Path, out int hdW, out int hdH, out byte[] rgba))
+            {
+                textures.Add(new FrameRenderer.HdTexture(file.VramOfs, file.OrigWidth, file.OrigHeight, hdW, hdH, rgba));
+            }
+        }
+        if (textures.Count > 0)
+        {
+            renderer.SetHdTextures(textures);
+            AndroidLog.Info($"[A2] Bound {textures.Count} battle HD texture(s) from {BattleBackdropPack.Battle3DRoot}");
+        }
+    }
+
+    private static string ComputeBackgroundHashAndroid(byte[] rgba, int format)
+    {
+        if (format is 2 or 3 or 4)
+        {
+            int pixels = rgba.Length / 4;
+            byte[] rgb = new byte[pixels * 3];
+            for (int i = 0, j = 0; i < pixels; i++, j += 3)
+            {
+                int src = i * 4;
+                rgb[j] = rgba[src];
+                rgb[j + 1] = rgba[src + 1];
+                rgb[j + 2] = rgba[src + 2];
+            }
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rgb)).ToLowerInvariant();
+        }
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rgba)).ToLowerInvariant();
+    }
+
+    private static bool TryBeginBattleHashHdLoadAndroid(VideoFrame frame)
+    {
+        List<NDSRenderer.VramTextureDumper.DumpedTexture> backgrounds;
+        try
+        {
+            backgrounds = NDSRenderer.VramTextureDumper.DecodeBackgroundTextures(frame);
+        }
+        catch (Exception ex)
+        {
+            AndroidLog.Warn($"[A2-HASH] DecodeBackgroundTextures failed: {ex.Message}");
+            return false;
+        }
+        if (backgrounds.Count == 0)
+        {
+            return false;
+        }
+
+        var keys = new List<(string Hash, NDSRenderer.VramTextureDumper.DumpedTexture Texture)>(backgrounds.Count);
+        foreach (var bg in backgrounds)
+        {
+            keys.Add((ComputeBackgroundHashAndroid(bg.Rgba, bg.Format), bg));
+        }
+
+        if (Interlocked.CompareExchange(ref s_hashHdLoading, 1, 0) != 0)
+        {
+            return false;
+        }
+
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                var manifest = BattleBackdropPack.LoadHashManifest();
+                var loaded = new List<FrameRenderer.HdTexture>();
+                foreach (var (hash, bg) in keys)
+                {
+                    if (!manifest.TryGetValue(hash, out var entry))
+                    {
+                        continue;
+                    }
+                    if (!TryDecodePngRgbaAndroid(entry.FullPath, out int hdW, out int hdH, out byte[] rgba))
+                    {
+                        AndroidLog.Warn($"[A2-HASH] PNG decode failed: {entry.FullPath}");
+                        continue;
+                    }
+                    loaded.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba));
+                }
+                Interlocked.Exchange(ref s_pendingHdTextures, [.. loaded]);
+                AndroidLog.Info($"[A2-HASH] backgrounds={backgrounds.Count} matched={loaded.Count}");
+            }
+            catch (Exception ex)
+            {
+                AndroidLog.Warn($"[A2-HASH] async load failed: {ex.Message}");
+            }
+            finally
+            {
+                Volatile.Write(ref s_hashHdLoading, 0);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "mm3-hd-tex",
+        };
+        worker.Start();
+        return true;
+    }
+
     private static void SaveAndApply()
     {
         Settings.Save(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+        MetalMax3.Experimental.EncounterRate.Enabled = Settings.EncounterRateOpt;
         ApplyDisplayOptions();
         _audio?.SetVolume(Settings.Volume, Settings.Muted);
     }

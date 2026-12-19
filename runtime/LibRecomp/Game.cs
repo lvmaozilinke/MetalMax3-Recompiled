@@ -34,7 +34,7 @@ public static class Game
     private const ushort LogoChecksum = 0xCF56;
 
     private static readonly Dictionary<string, GameEntry> Games = [];
-    private static (string GameId, byte[] ROM)? _storedROM;
+    private static (string GameId, byte[] ROM, string Sha1)? _storedROM;
 
     private static string? _configPath;
     private static SaveFile? _saveFile;
@@ -100,7 +100,7 @@ public static class Game
             return ROMValidationError.FailedToOpen;
         }
 
-        var error = Validate(rom, Games[gameId]);
+        var error = Validate(rom, Games[gameId], out string sha1);
         if (error != ROMValidationError.Good)
         {
             return error;
@@ -115,7 +115,7 @@ public static class Game
             return ROMValidationError.OtherError;
         }
 
-        _storedROM = (gameId, rom);
+        _storedROM = (gameId, rom, sha1);
         return ROMValidationError.Good;
     }
 
@@ -309,23 +309,28 @@ public static class Game
             return stored.ROM;
         }
 
-        if (!BackedUpFile.TryRead(StoredROMPath(gameId), contents => contents, out var rom) || Validate(rom, Games[gameId]) != ROMValidationError.Good)
+        if (!BackedUpFile.TryRead(StoredROMPath(gameId), contents => contents, out var rom) || Validate(rom, Games[gameId], out string sha1) != ROMValidationError.Good)
         {
             return null;
         }
 
-        _storedROM = (gameId, rom);
+        _storedROM = (gameId, rom, sha1);
         return rom;
     }
 
-    private static ROMValidationError Validate(byte[] rom, GameEntry game)
+    /// <summary>SHA-1 of the validated bytes waiting for Start, or null if none are cached for this game.</summary>
+    public static string? GetValidatedRomHash(string gameId) =>
+        _storedROM is { } stored && stored.GameId == gameId ? stored.Sha1 : null;
+
+    private static ROMValidationError Validate(byte[] rom, GameEntry game, out string sha1)
     {
+        sha1 = string.Empty;
         if (rom.Length < HeaderSize || BinaryPrimitives.ReadUInt16LittleEndian(rom.AsSpan(LogoChecksumOffset)) != LogoChecksum)
         {
             return ROMValidationError.NotAROM;
         }
 
-        string sha1 = Convert.ToHexString(SHA1.HashData(rom));
+        sha1 = Convert.ToHexString(SHA1.HashData(rom));
         if (sha1.Equals(game.ROMHash, StringComparison.OrdinalIgnoreCase))
         {
             return ROMValidationError.Good;

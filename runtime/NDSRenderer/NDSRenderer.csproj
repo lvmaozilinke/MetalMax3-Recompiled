@@ -28,6 +28,7 @@
     <ShaderEntry Include="Rasterize" Source="Rasterize.slang" />
     <ShaderEntry Include="FinishRendering" Source="Rasterize.slang" />
     <ShaderEntry Include="FillMargins" Source="FillMargins.comp" />
+    <ShaderEntry Include="PostFilter" Source="PostFilter.slang" />
     <!-- Fallback for GPUs without VkPhysicalDeviceFeatures::shaderInt64 (Adreno 6xx, older Mali).
          Built from the same sources with MM3_NO_INT64=1 and -O0: the aggressive default optimisation inlines the
          whole interpolation path, which makes Adreno's shader compiler run out of registers
