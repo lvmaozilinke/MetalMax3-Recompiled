@@ -134,12 +134,14 @@ internal static class VehiclePassengerCombat
                 byte tag = (byte)ctx.R0;
                 uint caller = ctx.R14;
                 byte visualTag = ResolveVisualTag(tag);
-                if (caller == 0x02098AF5)
-                {
-                    // Forward/back animation when the command changes actors.
-                    ctx.R0 = visualTag;
-                }
-                else if (IsVisualEffectCaller(caller) && visualTag != tag)
+                // 注意：这里不能处理 R14 = 0x02098AF5 的调用点。
+                // 该调用点位于 FUN_02098AD4 内，原版逻辑是「取该角色单位的模型，
+                // 然后让 FUN_0209B574 在这个模型上启动前进/归位动作」，属于带状态的动作触发，
+                // 不是纯视觉查找。共乘时若把隐藏乘员重定向到同车代表，2 号和 3 号的前进/归位
+                // 动作会落到同一个对象上互相覆盖，战斗状态机等不到自己那个对象的动作结束，
+                // 于是确认攻击目标后整个回合卡死（已用「禁用该分支后回合恢复推进」验证）。
+                // 因此这里保持原版查找；隐藏乘员自己的车体对象不绘制，播放动作不可见即可。
+                if (IsVisualEffectCaller(caller) && visualTag != tag)
                 {
                     // The effect pass adds smoke for each object it finds here.
                     ctx.R0 = 0;
@@ -160,10 +162,16 @@ internal static class VehiclePassengerCombat
                     if (vehicle < 0 || ctx.R0 != ReadModel(actor + FirstVehicle))
                         continue;
 
-                    int visible = VehiclePassengerHooks.CanShareNumberedVehicle(vehicle) &&
-                        Transfers[vehicle] is Transfer transfer
+                    bool shared = VehiclePassengerHooks.CanShareNumberedVehicle(vehicle);
+                    int visible = shared && Transfers[vehicle] is Transfer transfer
                         ? transfer.Leaving : FindRider(vehicle);
-                    if (visible >= 0 && visible != actor)
+                    // 共乘去重：同一辆车的 3 个战斗槽会各画一份车体。
+                    // 有代表乘员时只让代表那一份绘制；全员下车且驶出动画结束后
+                    // 一份都不画，避免超宽布局下屏幕右侧残留 3 辆一样的车。
+                    // 只对可共乘编号车生效，摩托等单座车保留原版行为。
+                    if (shared && (visible < 0 || visible != actor))
+                        return;
+                    if (!shared && visible >= 0 && visible != actor)
                         return;
                     break;
                 }
@@ -253,7 +261,11 @@ internal static class VehiclePassengerCombat
     // The battle effect/status-icon pass obtains unit models through the
     // shared lookup helper.  Other callers (target resolution, action logic and
     // the tag-to-slot helper) must keep their original lookup semantics.
-    private static bool IsVisualEffectCaller(uint caller) => caller == 0x0209A8C1;
+    // FUN_0209A8B0 的效果循环对同一单位连续调用 FUN_02098988 两次
+    // （返回地址 0x0209A8C1 和 0x0209A8CD），随后比较两次结果决定是否绘制效果。
+    // 两次必须一致地跳过重复乘员的模型，否则第二次会用原 tag 找到被隐藏的车体，
+    // 造成同车多人时车体/高亮重复显示。
+    private static bool IsVisualEffectCaller(uint caller) => caller is 0x0209A8C1 or 0x0209A8CD;
 
     // These targeting modes return just the explicit target. For area attacks,
     // retain the original center and merge the actual collision results instead.
