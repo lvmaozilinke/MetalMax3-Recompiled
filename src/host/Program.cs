@@ -3219,7 +3219,7 @@ internal static unsafe class Program
     }
 
     private static ViewOptions GetViewOptions() =>
-        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit, _settings.HorizontalSplit, _settings.HorizontalSmallPos);
+        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit, _settings.HorizontalSplit, _settings.HorizontalSmallPos, _settings.FilterStrength);
 
     /// <summary>
     /// 实验性 120FPS 模式的统一落地点:把「设置开关 / <c>MM3_INTERP</c> 环境变量」同步到
@@ -3757,15 +3757,18 @@ internal static unsafe class Program
                     break;
                 case Mm3Action.CycleFilter:
                 {
-                    _settings.Filter = (GraphicsFilter)(((int)_settings.Filter + 1) % 3);
+                    _settings.Filter = (GraphicsFilter)(((int)_settings.Filter + 1) % 6);
                     SyncAndApplyDisplay(resizeWindow: false);
                     string flt = _settings.Filter switch
                     {
                         GraphicsFilter.Pixel => "像素点对点 (Nearest)",
                         GraphicsFilter.Smooth => "平滑过滤 (Linear)",
+                        GraphicsFilter.Sharp => "锐化 (Sharp)",
+                        GraphicsFilter.Scanline => "扫描线 (CRT)",
+                        GraphicsFilter.Lcd => "LCD 子像素",
                         _ => "自动",
                     };
-                    UiBridge.mm3_ui_show_toast("info", "画面过滤", flt, 1400);
+                    UiBridge.mm3_ui_show_toast("info", "滤镜", flt, 1400);
                     break;
                 }
                 case Mm3Action.SelectRom:

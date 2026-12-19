@@ -189,6 +189,9 @@ const char* filter_label(int filter) {
     case 0: return i18n::pick("自动", "自動", "Auto", "自動");
     case 1: return i18n::pick("像素点对点 (最近邻)", "像素點對點 (最近鄰)", "Pixel (Nearest)", "ドット絵 (ニアレスト)");
     case 2: return i18n::pick("平滑过滤 (线性)", "平滑過濾 (線性)", "Smooth (Linear)", "スムース (リニア)");
+    case 3: return i18n::pick("锐化 (Sharp)", "銳化 (Sharp)", "Sharp", "シャープ");
+    case 4: return i18n::pick("扫描线 (CRT)", "掃描線 (CRT)", "Scanline (CRT)", "スキャンライン");
+    case 5: return i18n::pick("LCD 子像素", "LCD 子畫素", "LCD Subpixel", "LCD サブピクセル");
     default: return i18n::pick("自动", "自動", "Auto", "自動");
     }
 }
@@ -973,20 +976,20 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
                    "Swap top and bottom screens across Horizontal, Stacked, Single, and PiP modes (shortcut F3).",
                    "上画面と下画面の表示位置を入れ替えます (F3)。"));
 
-    // Graphics Filter
+    // Filter
     {
         auto help = Rml::String(i18n::pick(
-            "选择图像缩放过滤方式（快捷键 F4）：自动、像素最近邻（锐利像素网格）或平滑线性过滤。",
-            "選擇圖像縮放過濾方式（快捷鍵 F4）：自動、像素最近鄰或平滑線性過濾。",
-            "Scaling filter for Vulkan presentation (shortcut F4): Auto, Pixel (Nearest), or Smooth (Linear).",
-            "画面のスケーリングフィルタを選択します (F4)。"));
+            "选择画面滤镜（快捷键 F4）：自动、像素点对点、平滑线性，以及锐化 / 扫描线 / LCD 子像素三种后处理滤镜。后处理滤镜作用于游戏画面，菜单 UI 不受影响。",
+            "選擇畫面濾鏡（快捷鍵 F4）：自動、像素點對點、平滑線性，以及銳化 / 掃描線 / LCD 子畫素三種後處理濾鏡。後處理濾鏡作用於遊戲畫面，選單 UI 不受影響。",
+            "Filter for Vulkan presentation (shortcut F4): Auto, Pixel, Smooth, plus Sharp / Scanline / LCD post-processing. Post filters affect the game image only; menus stay untouched.",
+            "画面フィルタを選択します (F4)：自動、ドット絵、スムース、シャープ / スキャンライン / LCD。後処理はゲーム画面のみに適用され、メニュー UI には影響しません。"));
 
         auto& btn = left.add_select_button({
-            .key = i18n::pick("画面过滤 (F4)", "畫面過濾 (F4)", "Graphics Filter (F4)", "画面フィルタ (F4)"),
+            .key = i18n::pick("滤镜 (F4)", "濾鏡 (F4)", "Filter (F4)", "フィルタ (F4)"),
             .getValue = [] { return Rml::String(filter_label(cfg().graphics_filter)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
-            for (int flt : {0, 1, 2}) {
+            for (int flt : {0, 1, 2, 3, 4, 5}) {
                 auto& opt = pane.add_button({
                     .text = filter_label(flt),
                     .isSelected = [flt] { return cfg().graphics_filter == flt; },
@@ -997,6 +1000,20 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
                     commit();
                 });
             }
+            pane.add_text(i18n::pick("滤镜强度", "濾鏡強度", "Filter strength", "フィルタ強度"));
+            pane.add_child<Slider>(Slider::Props{
+                .min = 0,
+                .max = 100,
+                .step = 5,
+                .suffix = "%",
+                .getValue = [] { return cfg().filter_strength; },
+                .setValue = [](int v) {
+                    cfg().filter_strength = std::clamp(v, 0, 100);
+                    apply_live();
+                },
+                .commit = [] { commit(); },
+                .isDisabled = [] { return cfg().graphics_filter < 3; },
+            });
             pane.add_text(help);
         });
     }

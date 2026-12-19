@@ -110,6 +110,8 @@ internal static unsafe class UiBridge
         public int HorizontalSplitBias;
         // 横屏小屏垂直位置偏移:1=居上,2=居中,3=居下;0=旧版 mm3_ui.dll 未写该字段。
         public int HorizontalSmallPosBias;
+        // 后处理滤镜强度:0..100;0=旧版 mm3_ui.dll 未写该字段时使用默认 100。
+        public int FilterStrength;
     }
 
     [StructLayout(LayoutKind.Sequential)]
