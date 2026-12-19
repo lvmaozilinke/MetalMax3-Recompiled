@@ -1,3 +1,4 @@
+using LibRecomp.ARM9;
 using NTRModern;
 using NTRModern.ARM9;
 using RecompiledFuncs.ARM9;
@@ -9,6 +10,8 @@ internal static class VehiclePassengerField
     private const uint FirstPartyObject = 0x0219C9AC;
     private const uint FirstVehicleObject = 0x0219CEAC;
     private const uint ObjectSize = 0x140;
+    private const uint SpriteOffset = 0x44;
+    private const uint SpriteResource = 0x68;
     private const uint PartySize = 4;
     private const uint VehicleAssignments = 0x0219F804;
     private const uint FollowMode = 0x12C;
@@ -16,11 +19,34 @@ internal static class VehiclePassengerField
 
     public static void Install(Func<bool> isInBattle)
     {
+        var animateSprite = Funcs.Original.FUN_0202CC0C;
+        Funcs.Patches.FUN_0202CC0C = ctx =>
+        {
+            uint offset = ctx.R0 - (FirstPartyObject + SpriteOffset);
+            if (!Recomp.HasPendingResume && !isInBattle() && offset < 3 * ObjectSize &&
+                offset % ObjectSize == 0)
+            {
+                uint row = offset / ObjectSize;
+                uint visibleRow = FindVisibleRow(row);
+                if (visibleRow != row)
+                {
+                    uint visibleSprite = FirstPartyObject + visibleRow * ObjectSize + SpriteOffset;
+                    // Identical vehicles share mutable animation data. Only the visible
+                    // rider can update it, while every rider still follows the path.
+                    if (Memory.Peek<uint>(ctx.R0 + SpriteResource) ==
+                        Memory.Peek<uint>(visibleSprite + SpriteResource))
+                        return;
+                }
+            }
+
+            animateSprite(ctx);
+        };
+
         // Re-evaluate the render group from native seating and party order on every draw.
         // Native transitions still initialize every entity and its attachments.
         Funcs.Patches.FUN_0202CDB0 = ctx =>
         {
-            uint offset = ctx.R0 - (FirstPartyObject + 0x44);
+            uint offset = ctx.R0 - (FirstPartyObject + SpriteOffset);
             if (!isInBattle() && offset < 3 * ObjectSize &&
                 offset % ObjectSize == 0 && IsSharedMapSprite(offset / ObjectSize))
                 return;
@@ -89,23 +115,25 @@ internal static class VehiclePassengerField
         return towedVehicle < 15 && entity == FirstVehicleObject + towedVehicle * ObjectSize;
     }
 
-    private static bool IsSharedMapSprite(uint row)
+    private static bool IsSharedMapSprite(uint row) => FindVisibleRow(row) != row;
+
+    private static uint FindVisibleRow(uint row)
     {
         const uint mapPartyOrder = 0x0219C12C;
         uint member = Memory.Peek<byte>(mapPartyOrder + row);
         if (member >= 3)
-            return false;
+            return row;
 
         byte vehicle = Memory.Peek<byte>(VehicleAssignments + member);
         if (!VehiclePassengerHooks.CanShareNumberedVehicle(vehicle))
-            return false;
+            return row;
 
         for (uint earlierRow = 0; earlierRow < row; earlierRow++)
         {
             uint earlierMember = Memory.Peek<byte>(mapPartyOrder + earlierRow);
             if (earlierMember < 3 && Memory.Peek<byte>(VehicleAssignments + earlierMember) == vehicle)
-                return true;
+                return earlierRow;
         }
-        return false;
+        return row;
     }
 }

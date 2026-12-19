@@ -1,3 +1,4 @@
+using LibRecomp;
 using LibRecomp.ARM9;
 using NTRModern;
 using NTRModern.ARM9;
@@ -15,6 +16,15 @@ internal static class VehiclePassengerCombat
     private const uint TargetBuffer = 0x021A756C;
     private const int TargetLimit = 19;
     private const uint FirstArmor = Combatants + FirstVehicle * Stride + 0x48;
+
+    private const uint BattleModel = 0x38;
+    private const uint MotionFrames = 0xF0;
+    private const uint ManualRideCommand = 0x02088E13;
+    private static readonly Transfer?[] Transfers = new Transfer?[12];
+
+    private readonly record struct Transfer(int Leaving, int Boarding, byte BoardingTag);
+
+    public static void ResetTransfers() => Array.Clear(Transfers);
 
     public static void Install(Func<bool> isInBattle)
     {
@@ -62,11 +72,25 @@ internal static class VehiclePassengerCombat
             Memory.Poke<byte>(TargetBuffer + (uint)count) = 0;
         };
 
+        var ride = Funcs.Original.FUN_020987A4;
+        Funcs.Patches.FUN_020987A4 = ctx =>
+        {
+            if (Active() && !Recomp.HasPendingResume && ctx.R14 == ManualRideCommand &&
+                TryTransferVehicle(ctx))
+                return;
+
+            ride(ctx);
+        };
+
         var drawEffects = Funcs.Original.FUN_0209A8B0;
         Funcs.Patches.FUN_0209A8B0 = ctx =>
         {
-            if (Active())
-                AlignVehicleFormation();
+            if (Active() && !Recomp.HasPendingResume)
+            {
+                AdvanceTransfers(ctx);
+                if (Recomp.IsUnwinding) return;
+                ShareVehiclePose();
+            }
             drawEffects(ctx);
         };
 
@@ -130,13 +154,18 @@ internal static class VehiclePassengerCombat
         {
             if (Active() && ctx.R14 == 0x02028897 && ctx.R0 != 0)
             {
-                Span<VehicleBattleTargets.Rider> party = stackalloc VehicleBattleTargets.Rider[4];
-                ReadParty(party);
                 for (int actor = 0; actor < VehicleSlots; actor++)
                 {
-                    if (party[actor].VehicleNumber >= 0 && ctx.R0 == ReadModel(actor + FirstVehicle) &&
-                        !VehicleBattleTargets.DrawVehicleForRider(party, actor))
+                    int vehicle = AllocatedVehicle(actor);
+                    if (vehicle < 0 || ctx.R0 != ReadModel(actor + FirstVehicle))
+                        continue;
+
+                    int visible = VehiclePassengerHooks.CanShareNumberedVehicle(vehicle) &&
+                        Transfers[vehicle] is Transfer transfer
+                        ? transfer.Leaving : FindRider(vehicle);
+                    if (visible >= 0 && visible != actor)
                         return;
+                    break;
                 }
             }
             drawTank(ctx);
@@ -242,37 +271,109 @@ internal static class VehiclePassengerCombat
         return false;
     }
 
-    private static void AlignVehicleFormation()
+    private static int FindRider(int vehicle, int except = -1)
+    {
+        for (int actor = 0; actor < VehicleSlots; actor++)
+            if (actor != except && Exists(actor) && HumanVehicle(actor) == vehicle)
+                return actor;
+        return -1;
+    }
+
+    private static bool TryTransferVehicle(RecompContext ctx)
+    {
+        bool boarding = ctx.R0 == 2;
+        if (!boarding && ctx.R0 != 4) return false;
+
+        byte tag = (byte)ctx.R1;
+        for (int actor = 0; actor < VehicleSlots; actor++)
+        {
+            if (tag != Tag(boarding ? actor : actor + FirstVehicle)) continue;
+            int vehicle = AllocatedVehicle(actor);
+            if (!VehiclePassengerHooks.CanShareNumberedVehicle(vehicle)) return false;
+
+            if (Transfers[vehicle] is Transfer pending)
+            {
+                // A queued boarding can change while the old model is already leaving.
+                if (!boarding || FindRider(vehicle) != actor) return false;
+                Transfers[vehicle] = pending with { Boarding = actor, BoardingTag = tag };
+                return true;
+            }
+
+            int other = FindRider(vehicle, actor);
+            if (other < 0 || actor > other) return false;
+            uint otherVehicle = ReadBattleObject(other + FirstVehicle);
+            if (otherVehicle == 0) return false;
+
+            if (!boarding)
+            {
+                // The original dismount queues the departing car and the walking actor.
+                Transfers[vehicle] = new(actor, other, 0);
+                return false;
+            }
+
+            // Let the old representative drive out before playing the original
+            // boarding command for the new one.
+            Transfers[vehicle] = new(other, actor, tag);
+            PlayMotion(ctx, Funcs.Original.FUN_020A3040, otherVehicle, 0);
+            return true;
+        }
+        return false;
+    }
+
+    private static void AdvanceTransfers(RecompContext ctx)
+    {
+        for (int vehicle = 0; vehicle < Transfers.Length; vehicle++)
+        {
+            if (Transfers[vehicle] is not Transfer transfer) continue;
+            uint leaving = ReadBattleObject(transfer.Leaving + FirstVehicle);
+            if (leaving != 0 && Memory.Peek<uint>(leaving + MotionFrames) != 0)
+                continue;
+
+            Transfers[vehicle] = null;
+            int rider = FindRider(vehicle);
+            if (rider < 0) continue;
+            uint arriving = ReadBattleObject(rider + FirstVehicle);
+            if (arriving == 0) continue;
+
+            if (rider == transfer.Boarding && transfer.BoardingTag != 0)
+                PlayMotion(ctx, Funcs.Original.FUN_020987A4, 2, transfer.BoardingTag);
+            else
+                PlayMotion(ctx, Funcs.Original.FUN_020A2D68, arriving, 0x1E);
+            if (Recomp.IsUnwinding) return;
+        }
+    }
+
+    private static void PlayMotion(RecompContext ctx, RecompFunc func, uint first, uint second)
+    {
+        if (first == 0) return;
+        var registers = (ctx.R0, ctx.R1, ctx.R2, ctx.R3, ctx.R12, ctx.R14);
+        uint flags = ctx.CPSR;
+        (ctx.R0, ctx.R1, ctx.R2, ctx.R3) = (first, second, 0u, 0u);
+        func(ctx);
+        if (Recomp.IsUnwinding) return;
+        (ctx.R0, ctx.R1, ctx.R2, ctx.R3, ctx.R12, ctx.R14) = registers;
+        ctx.WriteCPSR(flags, 8);
+    }
+
+    private static void ShareVehiclePose()
     {
         for (int actor = 1; actor < VehicleSlots; actor++)
         {
             int vehicle = HumanVehicle(actor);
-            if (vehicle < 0) continue;
-            int anchor = 0;
-            while (anchor < actor && AllocatedVehicle(anchor) != vehicle)
-                anchor++;
-            if (anchor == actor) continue;
-
-            uint source = ReadBattleObject(anchor + FirstVehicle);
-            uint destination = ReadBattleObject(actor + FirstVehicle);
-            if (source == 0 || destination == 0) continue;
-
-            // The native controller stores both its rest point and the entry/exit
-            // point. Update the lane once and let the native action animate from it.
-            const uint restPosition = 0x118;
-            const uint entrancePosition = 0x11C;
-            uint rest = Memory.Peek<uint>(source + restPosition);
-            uint entrance = Memory.Peek<uint>(source + entrancePosition);
-            if (Memory.Peek<uint>(destination + restPosition) == rest &&
-                Memory.Peek<uint>(destination + entrancePosition) == entrance)
+            if (!VehiclePassengerHooks.CanShareNumberedVehicle(vehicle) || Transfers[vehicle].HasValue)
                 continue;
+            int owner = FindRider(vehicle);
+            if (owner < 0 || owner == actor) continue;
 
-            uint sourceModel = Memory.Peek<uint>(source + 0x38);
-            uint destinationModel = Memory.Peek<uint>(destination + 0x38);
-            if (sourceModel == 0 || destinationModel == 0) continue;
+            uint sourceModel = ReadModel(owner + FirstVehicle);
+            uint destination = ReadBattleObject(actor + FirstVehicle);
+            if (sourceModel == 0 || destination == 0 || Memory.Peek<uint>(destination + MotionFrames) != 0)
+                continue;
+            uint destinationModel = Memory.Peek<uint>(destination + BattleModel);
+            if (destinationModel == 0) continue;
 
-            Memory.Poke<uint>(destination + restPosition) = rest;
-            Memory.Poke<uint>(destination + entrancePosition) = entrance;
+            // Effects use the shared current pose. Leave the native rest and
+            // entry points intact so the vehicle can change lanes on boarding.
             for (uint axis = 0x54; axis <= 0x5C; axis += 4)
                 Memory.Poke<uint>(destinationModel + axis) = Memory.Peek<uint>(sourceModel + axis);
         }
@@ -281,7 +382,7 @@ internal static class VehiclePassengerCombat
     private static uint ReadModel(int slot)
     {
         uint battleObject = ReadBattleObject(slot);
-        return battleObject == 0 ? 0 : Memory.Peek<uint>(battleObject + 0x38);
+        return battleObject == 0 ? 0 : Memory.Peek<uint>(battleObject + BattleModel);
     }
 
     private static uint ReadBattleObject(int slot)
