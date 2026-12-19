@@ -259,12 +259,20 @@ internal static class GameCard
         WordReady.ScheduleAt(SystemClock.CyclesOf(processor) + (firstWord * _cyclesPerByte));
     }
 
+    // 0af135d 的卡带快速路径(整扇区瞬时搬运)默认启用;MM3_FAST_CARD=0 可回退为 1.8.0 的逐字时序。
+    private static readonly bool FastCard = Environment.GetEnvironmentVariable("MM3_FAST_CARD") != "0";
+
     private static void OnWordReady(long dueAt)
     {
         LoadCurrentWord();
         _readyAt = dueAt;
         _isWordReady = true;
         var dma = Hardware.DMAOf(_transferOwner);
+        if (!FastCard)
+        {
+            dma.OnCardWordReady();
+            return;
+        }
         while (_isWordReady && dma.HasCardChannel)
         {
             int prevPos = _position;
@@ -336,8 +344,16 @@ internal static class GameCard
         _position += 4;
         if (_position < _length)
         {
-            LoadCurrentWord();
-            _isWordReady = true;
+            if (FastCard)
+            {
+                LoadCurrentWord();
+                _isWordReady = true;
+            }
+            else
+            {
+                _isWordReady = false;
+                WordReady.ScheduleAt(Math.Max(SystemClock.CyclesOf(processor), _readyAt) + (4 * _cyclesPerByte));
+            }
         }
         else
         {
