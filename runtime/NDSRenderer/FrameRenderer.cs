@@ -440,7 +440,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
         BindStorageBuffer(2, _renderingBuffer);
         CreateBuffers(SmallestFrameSize);
-        CreateHdTextureBuffer(HdTextureHeaderWords * sizeof(uint));
+        // HD 贴图表先用小 buffer 占位，首次收到真实贴图时按预算上限扩容（见 ApplyPendingHdTextures）。
+        // 这样不开高清包的用户零开销；开高清包时只扩容一次，避免运行中反复重建引发 ErrorDeviceLost。
+        CreateHdTextureBuffer(Math.Min(HdTexturesMaxBytes, 64 * 1024));
         BindStorageBuffer(3, _hdTexturesBuffer);
         // 方案 A:读取 MM3_GX_VERIFY 等调试开关,并同步“是否需要录制 GX 命令流”。
         EnsureGxConfiguration();
@@ -2901,8 +2903,14 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         int bytes = words.Length * sizeof(uint);
         if (_hdTexturesBuffer.Handle == 0 || bytes > _hdTexturesBytes)
         {
+            // 首次收到真实贴图（或超出当前容量）时重建 buffer。销毁 + 更新描述符会改变 GPU 正在
+            // 引用的资源，120FPS 下上一帧命令可能仍在执行，直接销毁会导致 vkQueueSubmit
+            // ErrorDeviceLost。此处在命令录制中途调用，不能用 WaitForGPU（它等的 fence 要到
+            // SubmitCommands 才 signal，会死锁），只能用 DeviceWaitIdle 等待所有在飞行的命令完成。
+            VulkanDevice.Check(_vulkan.Api.DeviceWaitIdle(_vulkan.Device), "vkDeviceWaitIdle(hdTextures resize)");
             DestroyHdTextureBuffer();
-            CreateHdTextureBuffer(Math.Max(bytes, 64));
+            // 一次性扩到预算上限：后续贴图变化只写入、不再重建。SetHdTextures 已按该预算裁剪。
+            CreateHdTextureBuffer(HdTexturesMaxBytes);
             BindStorageBuffer(3, _hdTexturesBuffer);
         }
 
