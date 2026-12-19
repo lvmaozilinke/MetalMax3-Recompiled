@@ -856,7 +856,11 @@ internal static unsafe class Program
                 bool ok = isSlotSave
                     ? SaveSlots.Save(_dataFolder, GameId, slot, out slotMessage)
                     : SaveSlots.Load(_dataFolder, GameId, slot, out slotMessage);
-                if (ok && !isSlotSave) VehicleDogSeat.Reset();
+                if (ok && !isSlotSave)
+                {
+                    VehicleDogSeat.Reset();
+                    VehiclePassengerCombat.ResetTransfers();
+                }
                 Console.Error.WriteLine($"[SLOT] {(isSlotSave ? "save" : "load")} slot={slot} ok={ok} msg={slotMessage}");
             }
             // 低频 16:9 寄存器诊断:每 300 帧(约 5 秒)只打 1 行,便于定位任何残留色差。
@@ -1788,6 +1792,7 @@ internal static unsafe class Program
             if (!LibRecomp.ARM9.Recomp.IsUnwinding && Volatile.Read(ref s_inBattle))
             {
                 Volatile.Write(ref s_inBattle, false);
+                VehiclePassengerCombat.ResetTransfers();
                 Console.Error.WriteLine("[BATTLE] exit via FUN_020955B4");
             }
         };
