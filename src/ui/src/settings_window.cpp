@@ -1397,28 +1397,32 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
             };
             add_note("启动多人载具 / 编辑配置需重启后生效。",
                      "啟動多人載具 / 編輯配置需重啟後生效。",
-                     "Enabling Multi-person Vehicles or editing this config requires a restart.",
-                     "多人乗車の有効化・設定の編集は再起動後に反映されます。");
-            add_note("能像 MM2R 中一样多人共乘战车载具。",
-                     "能像 MM2R 中一樣多人共乘戰車載具。",
-                     "Lets several characters share a tank or vehicle, like in MM2R.",
-                     "MM2R のように複数人で戦車・載具に同乗できます。");
-            add_note("已超员存档若放到原版使用，则会出现重复加载战车，重新上下车即可恢复。",
-                     "已超員存檔若放到原版使用，則會出現重複載入戰車，重新上下車即可恢復。",
-                     "An over-capacity save used with the original game may load duplicate vehicles; getting on and off again restores it.",
-                     "超過したセーブデータを原作で使すと、戦車が重複して読み込まれることがあります。乗り降りし直すと解消します。");
-            add_note("注意：从战斗场景的即时存档切到其他存档，也会出现重复战车问题，需要重启解决。",
-                     "注意：從戰鬥場景的即時存檔切到其他存檔，也會出現重複戰車問題，需要重啟解決。",
-                     "Note: switching from a battle-scene quick save to another save can also cause duplicate vehicles; restart to fix.",
-                     "注意：戦闘場面のクイックセーブから別のセーブに切り替えると、戦車が重複する場合があります。再起動で解決します。");
-            add_note("注意：目前狗狗上车后，在战斗中无法主动下车，仅能靠战车损坏下车。",
-                     "注意：目前狗狗上車後，在戰鬥中無法主動下車，僅能靠戰車損壞下車。",
-                     "Note: once the dog is on board it cannot get off on its own during battle; the tank has to be destroyed.",
-                     "注意：現在、犬が乗車すると戦闘中に自ら降りることはできません。戦車の破損によってのみ降車できます。");
-            add_note("目前仅测试过汉化版。",
-                     "目前僅測試過漢化版。",
+                     "Enabling Multi-person Vehicles or editing this config requires a restart to take effect.",
+                     "多人乗車機能の有効化・設定編集は再起動後に反映されます。");
+            add_note("支持像 MM2R 一样多名角色共乘战车。",
+                     "支援像 MM2R 一樣多名角色共乘戰車。",
+                     "Allows multiple characters to ride together in a tank, just like in MM2R.",
+                     "MM2R のように複数キャラクターで戦車に同乗できます。");
+            add_note("超员存档在原版中加载会出现战车重复，重新上下车即可恢复正常。",
+                     "超員存檔在原版中載入會出現戰車重複，重新上下車即可恢復正常。",
+                     "Overloaded saves loaded in the original game may spawn duplicate tanks; reboarding fixes this.",
+                     "定員オーバーのセーブデータを原作で読み込むと戦車が重複することがあります。乗り降りし直せば正常に戻ります。");
+            add_note("注意：从战斗即时存档切换至其他存档也可能引发战车重复，需要重启修复。",
+                     "注意：從戰鬥即時存檔切換至其他存檔也可能引發戰車重複，需要重啟修復。",
+                     "Note: Switching from a battle quicksave to another save may also cause duplicate tanks; restart to resolve.",
+                     "注意：戦闘中のクイックセーブから別のセーブに切り替えた場合も戦車が重複することがあり、再起動で修復できます。");
+            add_note("注意：狗狗上车后，战斗中无法主动下车，只能在战车损毁时离开。",
+                     "注意：狗狗上車後，戰鬥中無法主動下車，只能在戰車損毀時離開。",
+                     "Note: Once the dog boards, it cannot disembark voluntarily in battle; it can only leave if the tank is destroyed.",
+                     "注意：犬が乗車すると戦闘中に自発的に降りることができず、戦車が破壊された場合のみ降車します。");
+            add_note("目前仅汉化版经过测试。",
+                     "目前僅漢化版經過測試。",
                      "Only the Chinese-translated ROM has been tested so far.",
-                     "現状は中国語版でのみテスト済みです。");
+                     "現状は中国語版のみ動作確認済みです。");
+            add_note("注意！！使用联机模式前，请先脱离多人载具再存档，关闭本功能后重启，否则会崩溃。",
+                     "注意！！使用連機模式前，請先脫離多人載具再存檔，關閉本功能後重啟，否則會崩潰。",
+                     "Warning!! Before using online mode, disembark from the multiplayer vehicle and save, then disable this function and restart, otherwise it will crash.",
+                     "注意！！オンラインモードを使用する前に、マルチプレイヤー乗り物から降りてセーブし、この機能を無効にして再起動してください。さもないとクラッシュします。");
 
             pane.add_text(i18n::pick("各车座位上限（1~4 席；01/03/09 为摩托，固定 1 席不可改；13、14、15 为出租车位置）",
                                      "各車座位上限（1~4 席；01/03/09 為摩托車，固定 1 席不可改；13、14、15 為出租車位置）",
