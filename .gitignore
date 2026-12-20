@@ -52,6 +52,7 @@ shot*.bin
 framemem*.bin
 log_*.txt
 /tmp/
+.workbuddy/
 
 # === 编辑器 ===
 .idea/

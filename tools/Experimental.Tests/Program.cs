@@ -274,8 +274,38 @@ try
     Check(restoredSettings.VehiclePassengers, "vehicle settings survive the native UI bridge");
     foreach (int motorcycle in new[] { 0, 2, 8 })
         Check(!VehiclePassengerHooks.CanShareNumberedVehicle(motorcycle), "motorcycles stay single-seat");
+    Check(VehiclePassengerHooks.CanShareNumberedVehicle(12), "taxi slots can be shared");
     Check(!VehiclePassengerHooks.CanShareNumberedVehicle(-1) &&
-          !VehiclePassengerHooks.CanShareNumberedVehicle(12), "reject unknown slots");
+          !VehiclePassengerHooks.CanShareNumberedVehicle(VehiclePassengerHooks.MaxVehicleSlots),
+          "reject unknown slots");
+    // 狗不会开车：只能坐在已经有人的可共乘车辆上。
+    Check(VehicleDogSeat.Validate(1, [1, 1, 2]) == 1, "dog may ride a tank that has a human");
+    Check(VehicleDogSeat.Validate(2, [-1, -1, -1]) == -1, "dog cannot ride an empty tank");
+    Check(VehicleDogSeat.Validate(0, [0, -1, -1]) == -1, "dog cannot ride a single-seat motorcycle");
+    // 直接改乘：提交时未改动(-2)的已乘车队员保留原座位；界面同步显示当前车辆。
+    VehicleDogRowHooks.Enabled = true;
+    Check(VehicleDogRowHooks.PreserveCommittedSeat(-2, 0), "untouched rider keeps committed seat");
+    Check(!VehicleDogRowHooks.PreserveCommittedSeat(-1, 0), "explicit off still disembarks");
+    Check(!VehicleDogRowHooks.PreserveCommittedSeat(-2, 3), "traction record is not preserved");
+    M.Poke<sbyte>(0x0219F804) = 4;
+    M.Poke<sbyte>(0x021A4830) = -2;
+    Check((sbyte)VehicleDogRowHooks.ReadPendingForPartyIndex(0) == 4,
+        "untouched rider displays current vehicle");
+    M.Poke<sbyte>(0x021A4830) = -1;
+    Check((sbyte)VehicleDogRowHooks.ReadPendingForPartyIndex(0) == -1,
+        "explicit not-riding stays off");
+    // 狗单独留在一辆没有人类的车上时阻止提交。
+    M.Poke<sbyte>(0x0219F808) = 4;
+    M.Poke<sbyte>(0x0219F804) = 4;
+    M.Poke<sbyte>(0x0219F805) = -1;
+    M.Poke<sbyte>(0x0219F806) = -1;
+    M.Poke<sbyte>(0x021A4830) = -1;
+    M.Poke<sbyte>(0x021A4831) = -2;
+    M.Poke<sbyte>(0x021A4832) = -2;
+    Check(VehicleDogRowHooks.DogLeftAloneAtSubmit(), "dog alone on vehicle blocks submit");
+    M.Poke<sbyte>(0x021A4830) = -2;
+    Check(!VehicleDogRowHooks.DogLeftAloneAtSubmit(), "untouched human still rides with dog");
+    VehicleDogRowHooks.Enabled = false;
 }
 finally
 {

@@ -758,6 +758,8 @@ internal static unsafe class Program
             // 联机激活时整体跳过，不影响内置金手指的联机零执行保证。
             CustomCheats.Apply();
             ApplyDebugPokes();
+            // 狗座位每帧复核：车上没人（或只剩摩托）时狗自动回到步行。
+            VehicleDogSeat.Update();
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;

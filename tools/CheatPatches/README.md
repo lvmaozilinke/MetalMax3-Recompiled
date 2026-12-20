@@ -24,7 +24,7 @@ UI 里勾选金手指后 `cheats.flags` 正常写入，`ActiveCheatFlags` 也正
 ## 内容
 
 - 目标：`build\recompiled\ARM9\*.cs`（生成器输出，LF 换行）
-- 规模： 17 个文件、63 个 hunk、60 处 `ActiveCheatFlags` 判断
+- 规模： 22 个文件、117 个 hunk、60 处 `ActiveCheatFlags` 判断
 - 覆盖的位（与 `Cheats.cs` 的 `CheatFlags` 一致）：
   - 战斗：bit2 常会心、bit3 特技/弹药不减、bit4 特殊炮弹、bit5 战车用人武器、bit7 必掉道具、bit9 闪光敌人必出、bit50 战后敌人全物品掉落
   - 探索：bit11 穿墙、bit13 不遇敌、bit14 必遇敌、bit15 低遇敌 64 步、bit17 再挑战通缉犯
