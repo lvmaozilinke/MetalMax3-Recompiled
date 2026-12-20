@@ -108,8 +108,8 @@ internal sealed class AndroidSettings
     /// <summary>战斗中在性能叠加小窗显示高清场景资产加载状态（video.hd_status_overlay，默认关闭）。</summary>
     public bool HdStatusOverlay { get; set; } = false;
     // ---- 载具共乘（与 PC 端 Settings.cs 同名同默认值，重启后生效） ----
-    /// <summary>允许同一辆战车乘坐多名人类乘员（gameplay.vehicle_passengers，默认关闭）。</summary>
-    public bool VehiclePassengers { get; set; } = false;
+    /// <summary>允许同一辆战车乘坐多名人类乘员（gameplay.vehicle_passengers，1.9.2 起默认开启）。</summary>
+    public bool VehiclePassengers { get; set; } = true;
 
     /// <summary>允许狗乘坐已有人类乘员的可共乘车辆（gameplay.allow_dog_vehicle，默认关闭）。</summary>
     public bool AllowDogVehicle { get; set; } = false;
