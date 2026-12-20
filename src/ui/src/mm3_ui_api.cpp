@@ -17,7 +17,7 @@ namespace {
 bool sUiReady = false;
 
 // 新增配置项的出厂默认值;宿主传入全 0(旧版 UiBridge / 首次运行)时用来兜底。
-constexpr const char* kDefaultWanServerUrl = "http://ffzsws.top:8787";
+constexpr const char* kDefaultWanServerUrl = "https://mm3.ffzsws.top:2053";
 constexpr const char* kDefaultWanNickname = "猎人";
 constexpr int32_t kDefaultWanUdpPort = 8788;
 constexpr uint32_t kCheatFlagHiMask = 0x7FFFFFu;  // bit32..bit54(高 32 位只用低 23 位)
