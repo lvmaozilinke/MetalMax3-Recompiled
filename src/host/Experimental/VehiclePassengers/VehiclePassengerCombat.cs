@@ -433,6 +433,17 @@ internal static class VehiclePassengerCombat
         return -1;
     }
 
+    /// <summary>战斗中某辆车当前的乘员数：三名人类（排除即将上车者）+ 狗占一席。</summary>
+    private static int BattleVehicleOccupants(int vehicle, int boardingActor)
+    {
+        int count = 0;
+        for (int actor = 0; actor < VehicleSlots; actor++)
+            if (actor != boardingActor && Exists(actor) && HumanVehicle(actor) == vehicle)
+                count++;
+        if (VehicleDogRowHooks.AllowDogVehicle && DogVehicle() == vehicle) count++;
+        return count;
+    }
+
     private static bool IsSharedWeaponOutOfAmmo(RecompContext ctx)
     {
         // FUN_0208F244 此时已解析战车和装备槽，但还未提示「发射」。
@@ -473,6 +484,20 @@ internal static class VehiclePassengerCombat
             if (tag != Tag(boarding ? actor : actor + FirstVehicle)) continue;
             int vehicle = AllocatedVehicle(actor);
             if (!VehiclePassengerHooks.CanShareNumberedVehicle(vehicle)) return false;
+
+            // 战斗换乘入口：目标车新增一名乘员后不能超过座位上限。狗占一席。
+            if (boarding && !VehiclePassengerHooks.CanAddPassenger(vehicle, BattleVehicleOccupants(vehicle, actor)))
+            {
+                try
+                {
+                    UiBridge.mm3_ui_show_toast("warning", "战车换乘", "该车座位已满，无法再上人！", 3000);
+                }
+                catch
+                {
+                    // 无界面模式静默忽略，仍然阻止换乘。
+                }
+                return true;
+            }
 
             if (Transfers[vehicle] is Transfer pending)
             {

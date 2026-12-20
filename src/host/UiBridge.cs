@@ -118,7 +118,11 @@ internal static unsafe class UiBridge
         // 下屏滤镜强度:0..100;0=旧版未写时使用默认 100。
         public int BottomFilterStrength;
 		// 车辆共乘
-		public int VehiclePassengers;    }
+		public int VehiclePassengers;
+        // 载具乘坐调整子项:顺序/类型必须与 src/ui/src/mm3_ui_api.h 末尾字段完全一致。
+        public int AllowDogVehicle;             // 0/1: 允许狗上车,旧配置默认 1
+        public fixed int VehicleSeatLimits[15]; // 各车座位上限 1..4,默认 4(按内部车辆槽位)
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Mm3DebugTelemetry

@@ -121,6 +121,19 @@ internal static class VehicleDogRow
                 }
                 return;
             }
+            if (ctx.R0 == VehicleDogRowHooks.SeatLimitWarningId)
+            {
+                Console.Error.WriteLine("[DOGROW] 已阻止提交：该车座位已满！");
+                try
+                {
+                    UiBridge.mm3_ui_show_toast("warning", "乘降", "该车座位已满，无法再上人！", 3500);
+                }
+                catch
+                {
+                    // 无界面/无人守模式没有原生 UI 模块时静默忽略，仍然阻止提交。
+                }
+                return;
+            }
             showMenuMessage(ctx);
         };
     }

@@ -1056,17 +1056,20 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              // 020815D2: b 0x020815da
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x020815DAu, true);
-@@ -32635,6 +32635,9 @@ public static partial class Funcs
+@@ -32635,6 +32635,12 @@ public static partial class Funcs
                  Scheduler.Cycles += CPUTiming.ReadWordCycles(0x0208182Cu);
                  ctx.R5 = 0x021A4830u;
              }
 +            // 狗单独留在车上（没有任何人类同车）时阻止提交并弹出原生警告。
 +            if (ctx.R3 == 0 && NTRModern.VehicleDogRowHooks.DogLeftAloneAtSubmit())
 +                ctx.R3 = NTRModern.VehicleDogRowHooks.DogAloneWarningId;
++            // 各车座位上限：新增乘员使车辆超过上限时阻止提交并提示。
++            if (ctx.R3 == 0 && NTRModern.VehicleDogRowHooks.SeatLimitExceededAtSubmit())
++                ctx.R3 = NTRModern.VehicleDogRowHooks.SeatLimitWarningId;
              // 02081618: cmp r3, #0x0
              {
                  uint rn = ctx.R3;
-@@ -32702,7 +32705,9 @@ public static partial class Funcs
+@@ -32702,7 +32708,9 @@ public static partial class Funcs
          L_02081632:
              Scheduler.Cycles += CPUTiming.FetchCycles(0x02081620u, 2, true);
              // 02081632: strb r3, [r6, r2]
@@ -1077,7 +1080,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              // 02081634: b 0x02081638
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02081638u, true);
-@@ -32925,12 +32930,10 @@ public static partial class Funcs
+@@ -32925,12 +32933,10 @@ public static partial class Funcs
                  ctx.C = rn >= operand;
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
@@ -1094,7 +1097,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
          L_0208168C:
              Scheduler.Cycles += CPUTiming.FetchCycles(0x02081680u, 2, true);
              // 0208168C: bl 0x02078d0c
-@@ -32962,15 +32965,23 @@ public static partial class Funcs
+@@ -32962,15 +32968,23 @@ public static partial class Funcs
              }
              // 02081694: bl 0x02060a1c
              {
@@ -1118,7 +1121,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              // 02081698: cmp r0, #0x0
              {
                  uint rn = ctx.R0;
-@@ -33267,7 +33278,8 @@ public static partial class Funcs
+@@ -33267,7 +33281,8 @@ public static partial class Funcs
                  ctx.R2 = result;
              }
              // 0208173C: beq 0x02081744
@@ -1128,7 +1131,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02081744u, true);
                  goto L_02081744;
-@@ -33307,7 +33319,8 @@ public static partial class Funcs
+@@ -33307,7 +33322,8 @@ public static partial class Funcs
              // 02081748: adds r0, r0, r1
              ctx.R0 = ctx.R0 + ctx.R1;
              // 0208174A: ldrsb r0, [r0, r6]
@@ -1138,7 +1141,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              // 0208174C: cmp r0, r6
              {
                  uint rn = ctx.R0;
-@@ -33319,7 +33332,8 @@ public static partial class Funcs
+@@ -33319,7 +33335,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 0208174E: bne 0x02081786
@@ -1148,7 +1151,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02081786u, true);
                  goto L_02081786;
-@@ -33363,13 +33377,33 @@ public static partial class Funcs
+@@ -33363,13 +33380,33 @@ public static partial class Funcs
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02060A1Cu, true);
                  ctx.R14 = 0x02081763u;
@@ -1186,7 +1189,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              // 02081762: cmp r0, #0x0
              {
                  uint rn = ctx.R0;
-@@ -33661,7 +33695,9 @@ public static partial class Funcs
+@@ -33661,7 +33698,9 @@ public static partial class Funcs
              // 020817EA: subs r1, r1, #0x1
              ctx.R1 = ctx.R1 - 0x1u;
              // 020817EC: strb r2, [r1]
@@ -1197,7 +1200,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              // 020817EE: ldr r2, [r0]
              ctx.R2 = Loads.Word(ctx.R0);
          L_020817F0:
-@@ -33784,15 +33820,19 @@ public static partial class Funcs
+@@ -33784,15 +33823,19 @@ public static partial class Funcs
              // 0208185A: mvns r2, r2
              ctx.R2 = ~ctx.R2;
              // 0208185C: ldrsb r2, [r3, r2]
@@ -1219,7 +1222,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
          L_02081864:
              Scheduler.Cycles += CPUTiming.FetchCycles(0x02081860u, 3, true);
              // 02081864: ldr r0, [pc, #0x2e8]
-@@ -34830,7 +34870,9 @@ public static partial class Funcs
+@@ -34830,7 +34873,9 @@ public static partial class Funcs
                  ctx.R1 = 0x021A4830u;
              }
              // 02081A22: strb r3, [r1, r0]
@@ -1230,7 +1233,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              // 02081A24: b 0x02081a2a
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02081A2Au, true);
-@@ -34865,6 +34907,8 @@ public static partial class Funcs
+@@ -34865,6 +34910,8 @@ public static partial class Funcs
              }
          L_02081A30:
              Scheduler.Cycles += CPUTiming.FetchCycles(0x02081A20u, 7, true);
@@ -1239,7 +1242,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              // 02081A30: ldr r1, [pc, #0x128]
              {
                  Scheduler.Cycles += CPUTiming.ReadWordCycles(0x02081B5Cu);
-@@ -40396,7 +40440,8 @@ public static partial class Funcs
+@@ -40396,7 +40443,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02082468: bne 0x02082478
@@ -1249,7 +1252,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02082478u, true);
                  goto L_02082478;
-@@ -56376,6 +56421,14 @@ public static partial class Funcs
+@@ -56376,6 +56424,14 @@ public static partial class Funcs
                  ctx.Z = result == 0;
              }
              // 0208425E: bne 0x020842ba
@@ -1264,7 +1267,7 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              if (!ctx.Z)
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x020842BAu, true);
-@@ -64928,7 +64981,8 @@ public static partial class Funcs
+@@ -64928,7 +64984,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02085374: beq 0x02085380

@@ -69,6 +69,12 @@ public static class VehicleDogRowHooks
     /// <summary>狗行总开关，由 <c>ExperimentalFeatures</c> 按配置与 ROM 哈希设置。</summary>
     public static bool Enabled { get; set; }
 
+    /// <summary>
+    /// 「允许狗上车」子开关。关闭后狗行不出现、狗的座位每帧复核回步行；
+    /// 旧配置默认 true，由 <c>ExperimentalFeatures</c> 按设置写入。
+    /// </summary>
+    public static bool AllowDogVehicle { get; set; } = true;
+
     private static bool s_latched;
 
     /// <summary>
@@ -84,7 +90,7 @@ public static class VehicleDogRowHooks
     {
         get
         {
-            if (!Enabled)
+            if (!Enabled || !AllowDogVehicle)
             {
                 s_latched = false;
                 return false;
@@ -247,6 +253,9 @@ public static class VehicleDogRowHooks
     /// 取一个远大于原版消息号表的值作为哨兵，避免与真实消息号冲突。
     /// </summary>
     public const uint DogAloneWarningId = 0x7F00D0EFu;
+
+    /// <summary>座位上限提交拦截：某辆车新增乘员后超过上限时的警告消息号。</summary>
+    public const uint SeatLimitWarningId = 0x7F00D0F0u;
 
     /// <summary>乘降行号 → 队伍成员下标的映射表（0x0219C12C，按 行号-1 索引）。</summary>
     public const uint RowMemberMap = 0x0219C12Cu;
@@ -603,6 +612,53 @@ public static class VehicleDogRowHooks
         if (dog < 0) return false;
         for (uint i = 0; i < 3; i++)
             if (EffectivePendingSeat(i) == dog) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// 提交前按各车座位上限复核：只拒绝「新增乘员使车辆超过上限」的提交。
+    /// 旧存档已超员时，只要没人再上车（车位没有新增），就保留现有座位放行。
+    /// 牵引记录单独存放，不占乘员席；狗占一席。
+    /// </summary>
+    public static bool SeatLimitExceededAtSubmit()
+    {
+        if (!VehiclePassengerHooks.Enabled) return false;
+        const int slots = VehiclePassengerHooks.MaxVehicleSlots;
+        Span<int> before = stackalloc int[slots];
+        Span<int> after = stackalloc int[slots];
+
+        // 提交前的实际座位（牵引记录 +3 不计入）。
+        for (uint i = 0; i < 3; i++)
+        {
+            int seat = LiveSeatForPartyIndex(i);
+            if (seat >= 0 && seat < slots) before[seat]++;
+        }
+        int dog = (sbyte)ARM9.Memory.Peek<sbyte>(DogSeat);
+        if (dog >= 0 && dog < slots) before[dog]++;
+
+        // 提交后的待定座位：狗仍随全员下车时不计入，-2 沿用当前座位。
+        bool dogOff = AllHumansDismount();
+        for (uint i = 0; i < 3; i++)
+        {
+            int seat = EffectivePendingSeat(i);
+            if (seat >= 0 && seat < slots) after[seat]++;
+        }
+        int dogAfter = dogOff ? -1 : dog;
+        if (dogAfter >= 0 && dogAfter < slots) after[dogAfter]++;
+
+        // 摩托固定一席；其余车辆由配置决定上限。新增超过上限才拦截。
+        for (int slot = 0; slot < slots; slot++)
+        {
+            if (before[slot] >= after[slot]) continue;
+            if (!VehiclePassengerHooks.CanAddPassenger(slot, after[slot] - 1)) return true;
+        }
+        return false;
+    }
+
+    private static bool AllHumansDismount()
+    {
+        for (uint i = 0; i < 3; i++)
+            if (ARM9.Memory.Peek<sbyte>(PendingSeats + i) != -1) return false;
         return true;
     }
 }

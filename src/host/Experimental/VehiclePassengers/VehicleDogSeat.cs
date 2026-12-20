@@ -52,8 +52,9 @@ internal static class VehicleDogSeat
         VehicleDogRowHooks.TraceTransition();
         VehicleDogRowHooks.ResetDirectReseatQuery();
         TraceBattleActor();
-        if (!VehiclePassengerHooks.Enabled)
+        if (!VehiclePassengerHooks.Enabled || !VehicleDogRowHooks.AllowDogVehicle)
         {
+            // 关闭「允许狗上车」后，下次回到地图即清除狗的乘车记录（战斗中由上面的分支跳过）。
             if (Vehicle != OnFoot) Reset();
             return;
         }
@@ -93,6 +94,7 @@ internal static class VehicleDogSeat
 
     /// <summary>狗只能坐在「已经有人的可共乘车辆」上，否则回步行。</summary>
     internal static int Validate(int vehicle, ReadOnlySpan<sbyte> humans) =>
+        VehicleDogRowHooks.AllowDogVehicle &&
         VehiclePassengerHooks.CanShareNumberedVehicle(vehicle) && humans.Contains((sbyte)vehicle)
             ? vehicle
             : OnFoot;

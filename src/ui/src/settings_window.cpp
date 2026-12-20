@@ -628,6 +628,10 @@ void SettingsWindow::snapshot_restart_settings() {
     mInitialHdBattleBg = cfg().hd_battle_bg;
     mInitialTankMenuY = cfg().tank_menu_y_switch;
     mInitialVehiclePassengers = cfg().vehicle_passengers;
+    mInitialAllowDogVehicle = cfg().allow_dog_vehicle;
+    for (size_t i = 0; i < mInitialVehicleSeatLimits.size(); ++i) {
+        mInitialVehicleSeatLimits[i] = cfg().vehicle_seat_limits[i];
+    }
 }
 
 void SettingsWindow::show() {
@@ -644,10 +648,18 @@ void SettingsWindow::hide(bool close) {
     mCheatLeftPane = nullptr;
     mCheatRightPane = nullptr;
 
+    bool vehicleLimitsChanged = false;
+    for (size_t i = 0; i < mInitialVehicleSeatLimits.size(); ++i) {
+        if (cfg().vehicle_seat_limits[i] != mInitialVehicleSeatLimits[i]) {
+            vehicleLimitsChanged = true;
+            break;
+        }
+    }
     const bool needsRestart = close &&
         (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg ||
          cfg().tank_menu_y_switch != mInitialTankMenuY ||
-         cfg().vehicle_passengers != mInitialVehiclePassengers);
+         cfg().vehicle_passengers != mInitialVehiclePassengers ||
+         cfg().allow_dog_vehicle != mInitialAllowDogVehicle || vehicleLimitsChanged);
     if (needsRestart) {
         // 先更新初值,避免同一批改动重复弹窗。
         snapshot_restart_settings();
@@ -1333,13 +1345,104 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
                    "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
 
-    bool_row(left, right,
-        i18n::pick("载具乘坐调整", "載具乘坐調整", "Vehicle Passengers", "車両の同乗"),
-        [](auto& s) -> int32_t& { return s.vehicle_passengers; },
-        i18n::pick("允许同乘战车。地图上按 Y 可打开乘车菜单。摩托仍限一人。支持中文版，重启后生效。",
-                   "允許同乘戰車。在地圖上按 Y 可開啟乘車選單。摩托車仍限一人。支援中文版，重新啟動後生效。",
-                   "Share a tank. Open the riding menu with Y. Motorcycles seat one. Chinese ROM. Requires restart.",
-                   "戦車に同乗できます。マップでYを押すと乗降メニューが開きます。バイクは一人乗りです。中国語版ROM対応。再起動後に反映されます。"));
+    {
+        // 左侧只保留入口，不再放开关本体，避免在列表里误按 A 把总开关切掉。
+        // 开关本体（多人载具 / 允许狗上车）都挪到右侧详情页，按 A 才切换。
+        auto& vehicleBtn = left.add_select_button({
+            .key = i18n::pick("多人载具", "多人載具", "Multi-person Vehicles", "多人乗車"),
+            .getValue = [] {
+                return Rml::String(cfg().vehicle_passengers
+                    ? i18n::pick("开启", "開啟", "On", "オン")
+                    : i18n::pick("关闭", "關閉", "Off", "オフ"));
+            },
+        });
+        left.register_control(vehicleBtn, right, [](Pane& pane) {
+            // 右侧详情页：总开关 + 允许狗上车 + 各车座位上限。
+            // 这里用 ControlledSelectButton 而不是 BoolButton：BoolButton 会吞掉左右方向键，
+            // 在右栏里按左右会误触发开关；用 SelectButton 则只有 A(Confirm) 才切换，
+            // 按 B 键可退回左栏。
+            auto& master = pane.add_select_button({
+                .key = i18n::pick("多人载具", "多人載具", "Multi-person Vehicles", "多人乗車"),
+                .getValue = [] {
+                    return Rml::String(cfg().vehicle_passengers
+                        ? i18n::pick("开启", "開啟", "On", "オン")
+                        : i18n::pick("关闭", "關閉", "Off", "オフ"));
+                },
+            });
+            master.on_pressed([] {
+                cfg().vehicle_passengers = cfg().vehicle_passengers != 0 ? 0 : 1;
+                commit();
+            });
+
+            auto& dogRow = pane.add_select_button({
+                .key = i18n::pick("允许狗上车", "允許狗上車", "Allow Dog Onboard", "犬の乗車を許可"),
+                .getValue = [] {
+                    return Rml::String(cfg().allow_dog_vehicle
+                        ? i18n::pick("开启", "開啟", "On", "オン")
+                        : i18n::pick("关闭", "關閉", "Off", "オフ"));
+                },
+            });
+            dogRow.on_pressed([] {
+                cfg().allow_dog_vehicle = cfg().allow_dog_vehicle != 0 ? 0 : 1;
+                commit();
+            });
+
+            // 备注分成一段一条的要点,紧跟在两个开关后面（座位上限列表之前）。
+            pane.add_section(i18n::pick("使用说明", "使用說明", "Notes", "注意事項"));
+            auto add_note = [&pane](const char* zh_cn, const char* zh_tw, const char* en,
+                                    const char* ja) {
+                Rml::String text(i18n::pick(zh_cn, zh_tw, en, ja));
+                auto* elem = pane.add_rml(Rml::String("<span class=\"note-dot\">•</span>") + text);
+                elem->SetClass("note-item", true);
+            };
+            add_note("启动多人载具 / 编辑配置需重启后生效。",
+                     "啟動多人載具 / 編輯配置需重啟後生效。",
+                     "Enabling Multi-person Vehicles or editing this config requires a restart.",
+                     "多人乗車の有効化・設定の編集は再起動後に反映されます。");
+            add_note("能像 MM2R 中一样多人共乘战车载具。",
+                     "能像 MM2R 中一樣多人共乘戰車載具。",
+                     "Lets several characters share a tank or vehicle, like in MM2R.",
+                     "MM2R のように複数人で戦車・載具に同乗できます。");
+            add_note("已超员存档若放到原版使用，则会出现重复加载战车，重新上下车即可恢复。",
+                     "已超員存檔若放到原版使用，則會出現重複載入戰車，重新上下車即可恢復。",
+                     "An over-capacity save used with the original game may load duplicate vehicles; getting on and off again restores it.",
+                     "超過したセーブデータを原作で使すと、戦車が重複して読み込まれることがあります。乗り降りし直すと解消します。");
+            add_note("注意：从战斗场景的即时存档切到其他存档，也会出现重复战车问题，需要重启解决。",
+                     "注意：從戰鬥場景的即時存檔切到其他存檔，也會出現重複戰車問題，需要重啟解決。",
+                     "Note: switching from a battle-scene quick save to another save can also cause duplicate vehicles; restart to fix.",
+                     "注意：戦闘場面のクイックセーブから別のセーブに切り替えると、戦車が重複する場合があります。再起動で解決します。");
+            add_note("注意：目前狗狗上车后，在战斗中无法主动下车，仅能靠战车损坏下车。",
+                     "注意：目前狗狗上車後，在戰鬥中無法主動下車，僅能靠戰車損壞下車。",
+                     "Note: once the dog is on board it cannot get off on its own during battle; the tank has to be destroyed.",
+                     "注意：現在、犬が乗車すると戦闘中に自ら降りることはできません。戦車の破損によってのみ降車できます。");
+            add_note("目前仅测试过汉化版。",
+                     "目前僅測試過漢化版。",
+                     "Only the Chinese-translated ROM has been tested so far.",
+                     "現状は中国語版でのみテスト済みです。");
+
+            pane.add_text(i18n::pick("各车座位上限（1~4 席；01/03/09 为摩托，固定 1 席不可改；13、14、15 为出租车位置）",
+                                     "各車座位上限（1~4 席；01/03/09 為摩托車，固定 1 席不可改；13、14、15 為出租車位置）",
+                                     "Seat limit per vehicle (1-4; No.1/3/9 are motorcycles, fixed at 1; No.13/14/15 are taxis)",
+                                     "車両ごとの乗員上限（1～4 席。01/03/09 はバイクで 1 席固定・変更不可。13/14/15 はタクシー）"));
+            for (int slot = 0; slot < 15; ++slot) {
+                const bool motorcycle = slot == 0 || slot == 2 || slot == 8;
+                pane.add_child<NumberButton>(NumberButton::Props{
+                    .key = Rml::String(std::format("{:02d} {}", slot + 1,
+                                                   i18n::pick("号车", "號車", "Car", "号車"))),
+                    .getValue = [slot] { return std::clamp(cfg().vehicle_seat_limits[slot], 1, 4); },
+                    .setValue = [slot](int v) {
+                        cfg().vehicle_seat_limits[slot] = std::clamp(v, 1, 4);
+                        commit();
+                    },
+                    .isDisabled = [motorcycle] { return motorcycle; },
+                    .isModified = [] { return false; },
+                    .min = 1,
+                    .max = 4,
+                    .step = 1,
+                });
+            }
+        });
+    }
 
     auto hp_row = [&](const char* title, int32_t Mm3UiSettings::*field,
                       std::vector<Rml::String> labels, Rml::String help) {
