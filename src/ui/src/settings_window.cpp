@@ -1339,6 +1339,32 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "Reduces back-to-back battles in areas with high encounter rates. Takes effect immediately.",
                    "敵の出現率が高い場所で、移動中の連戦を減らします。変更はすぐに反映されます。"));
 
+    // 战斗优化二级设置集中放在右栏，之后可以继续添加独立选项。
+    {
+        auto mode_label = [] {
+            switch (cfg().battle_attack_memory_mode) {
+            case 1: return i18n::pick("单场战斗记忆", "單場戰鬥記憶", "Current Battle", "戦闘ごと");
+            case 2: return i18n::pick("全局战斗记忆", "全域戰鬥記憶", "Across Battles", "戦闘をまたぐ");
+            default: return i18n::pick("关闭", "關閉", "Off", "オフ");
+            }
+        };
+        auto& battle = left.add_select_button({
+            .key = i18n::pick("战斗优化", "戰鬥最佳化", "Battle Optimizations", "戦闘の最適化"),
+            .getValue = [mode_label] { return Rml::String(mode_label()); },
+        });
+        left.register_control(battle, right, [mode_label](Pane& pane) {
+            auto& memory = pane.add_select_button({
+                .key = i18n::pick("战斗内回合光标记忆（连射装置）", "戰鬥內回合游標記憶（連射裝置）",
+                                  "Battle Cursor Memory (Rapid Fire)", "戦闘カーソル記憶（連射装置）"),
+                .getValue = [mode_label] { return Rml::String(mode_label()); },
+            });
+            memory.on_pressed([] {
+                cfg().battle_attack_memory_mode = (std::clamp(cfg().battle_attack_memory_mode, 0, 2) + 1) % 3;
+                commit();
+            });
+        });
+    }
+
     bool_row(left, right,
         i18n::pick("战车菜单：Y 切换，SELECT 整理", "戰車選單：Y 切換，SELECT 整理",
                    "Vehicle Menu: Y to Switch, SELECT to Sort", "戦車メニュー：Yで切替、SELECTで整理"),
