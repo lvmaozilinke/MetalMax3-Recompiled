@@ -61,6 +61,26 @@ public enum GraphicsFilter
     Auto = 0,
     Pixel = 1,
     Smooth = 2,
+    /// <summary>锐化：3x3 拉普拉斯增强，消除放大后的阶梯感。</summary>
+    Sharp = 3,
+    /// <summary>扫描线：模拟 CRT 水平扫描线。</summary>
+    Scanline = 4,
+    /// <summary>LCD 子像素：模拟液晶 RGB 条纹掩码。</summary>
+    Lcd = 5,
+    /// <summary>NDS LCD 色彩校正：模拟真实 NDS 屏幕偏冷色温与略低对比度。</summary>
+    NdsColor = 6,
+    /// <summary>亮度/对比度：滑条 50 为中性，左暗右亮。</summary>
+    Brightness = 7,
+    /// <summary>饱和度：滑条 50 为原始，0 灰度，100 双倍饱和。</summary>
+    Saturation = 8,
+    /// <summary>NTSC 渗色：模拟复合视频信号的色度渗色。</summary>
+    Ntsc = 9,
+    /// <summary>强锐化：8 邻域非锐化掩模。</summary>
+    UltraSharp = 10,
+    /// <summary>DMG 绿屏：初代 Game Boy 四阶绿色映射。</summary>
+    Dmg = 11,
+    /// <summary>高清增强：对比度自适应锐化（CAS 思路）。</summary>
+    HdEnhance = 12,
 }
 
 /// <summary>Presentation options for Picture-in-Picture corner overlay and texture filtering.</summary>
@@ -70,4 +90,20 @@ public readonly record struct ViewOptions(
     GraphicsFilter Filter = GraphicsFilter.Auto,
     bool PipPreferOutside = true,
     bool InBattle = false,
-    bool BattleHudSplit = false);
+    bool BattleHudSplit = false,
+    int HorizontalSplit = 0,
+    int HorizontalSmallPos = 1,
+    int FilterStrength = 100,
+    GraphicsFilter BottomFilter = GraphicsFilter.Auto,
+    int BottomFilterStrength = 100)
+{
+    /// <summary>
+    /// 左右并排(横屏)时上屏/下屏的相对缩放系数：<c>HorizontalSplit</c>=-150 时上屏 3/2、下屏 1/2；
+    /// 0 时两屏均等(与原行为一致)；150 时上屏 1/2、下屏 3/2。两屏均保持 256:192 的原始宽高比。
+    /// </summary>
+    public (double Top, double Bottom) HorizontalScales()
+    {
+        int split = Math.Clamp(HorizontalSplit, -150, 150);
+        return (1.0 - split / 300.0, 1.0 + split / 300.0);
+    }
+}

@@ -2698,6 +2698,14 @@ internal static unsafe class Program
         int singleW = 256 + 2 * _settings.MarginWidth;
         int rawW = (_settings.Layout == ScreenLayoutMode.Horizontal ? singleW * 2 : singleW) * scale;
         int rawH = (_settings.Layout == ScreenLayoutMode.Stacked ? 384 : 192) * scale;
+        if (_settings.Layout == ScreenLayoutMode.Horizontal)
+        {
+            // 上屏保留 16:9 扩展视野、下屏为原版 256 列;初始窗口宽高匹配新的视图比例。
+            double topScale = 1.0 - Math.Clamp(_settings.HorizontalSplit, -150, 150) / 300.0;
+            double bottomScale = 2.0 - topScale;
+            rawW = (int)Math.Round((512 + 2.0 * _settings.MarginWidth * topScale) * scale);
+            rawH = (int)Math.Round(rawH * Math.Max(topScale, bottomScale));
+        }
 
         int dpW = Math.Max(rawW, 1024);
         int dpH = Math.Max(rawH, 576);
@@ -3219,7 +3227,7 @@ internal static unsafe class Program
     }
 
     private static ViewOptions GetViewOptions() =>
-        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit);
+        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit, _settings.HorizontalSplit, _settings.HorizontalSmallPos, _settings.FilterStrength, _settings.BottomFilter, _settings.BottomFilterStrength);
 
     /// <summary>
     /// 实验性 120FPS 模式的统一落地点:把「设置开关 / <c>MM3_INTERP</c> 环境变量」同步到
@@ -3757,15 +3765,25 @@ internal static unsafe class Program
                     break;
                 case Mm3Action.CycleFilter:
                 {
-                    _settings.Filter = (GraphicsFilter)(((int)_settings.Filter + 1) % 3);
+                    _settings.Filter = (GraphicsFilter)(((int)_settings.Filter + 1) % 13);
                     SyncAndApplyDisplay(resizeWindow: false);
                     string flt = _settings.Filter switch
                     {
                         GraphicsFilter.Pixel => "像素点对点 (Nearest)",
                         GraphicsFilter.Smooth => "平滑过滤 (Linear)",
+                        GraphicsFilter.Sharp => "锐化 (Sharp)",
+                        GraphicsFilter.Scanline => "扫描线 (CRT)",
+                        GraphicsFilter.Lcd => "LCD 子像素",
+                        GraphicsFilter.NdsColor => "NDS 色彩校正",
+                        GraphicsFilter.Brightness => "亮度/对比度",
+                        GraphicsFilter.Saturation => "饱和度",
+                        GraphicsFilter.Ntsc => "NTSC 渗色",
+                        GraphicsFilter.UltraSharp => "强锐化",
+                        GraphicsFilter.Dmg => "DMG 绿屏",
+                        GraphicsFilter.HdEnhance => "高清增强",
                         _ => "自动",
                     };
-                    UiBridge.mm3_ui_show_toast("info", "画面过滤", flt, 1400);
+                    UiBridge.mm3_ui_show_toast("info", "滤镜", flt, 1400);
                     break;
                 }
                 case Mm3Action.SelectRom:

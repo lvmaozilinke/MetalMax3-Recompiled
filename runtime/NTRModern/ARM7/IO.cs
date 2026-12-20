@@ -162,6 +162,8 @@ internal static class IO
         return (ushort)((_rcnt & ~Lines) | (_rcnt & directions) | (Lines & ~directions));
     }
 
+    private static readonly Func<bool> IsInterrupted = static () => Interrupts.IsRequested;
+
     private static void WriteHALTCNT(byte value)
     {
         _haltcnt = (byte)(value & PowerDownMode);
@@ -170,7 +172,7 @@ internal static class IO
             case 0:
                 break;
             case HaltMode:
-                SystemClock.Halt(Processor.ARM7, () => Interrupts.IsRequested);
+                SystemClock.Halt(Processor.ARM7, IsInterrupted);
                 break;
             default:
                 throw new NotSupportedException($"HALTCNT 0x{value:X2} isn't supported.");

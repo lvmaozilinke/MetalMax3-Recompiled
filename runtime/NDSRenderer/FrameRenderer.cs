@@ -104,6 +104,18 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly Pipeline _fillMargins;
     private readonly DescriptorPool _marginDescriptorPool;
     private readonly DescriptorSet _marginDescriptorSet;
+
+    // ---- 画面后处理滤镜：中间纹理 + compute pass，UI 在其后绘制不受影响 ----
+    private readonly DescriptorSetLayout _filterDescriptorSetLayout;
+    private readonly PipelineLayout _filterPipelineLayout;
+    private readonly Pipeline _filterPipeline;
+    private readonly DescriptorPool _filterDescriptorPool;
+    private readonly DescriptorSet _filterDescriptorSet;
+    private Image _filterImage;
+    private DeviceMemory _filterMemory;
+    private ImageView _filterView;
+    private uint _filterWidth;
+    private uint _filterHeight;
     private Buffer _renderingBuffer;
     private DeviceMemory _renderingMemory;
     private DescriptorPool _descriptorPool;
@@ -211,6 +223,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _fillMargins = CreatePipeline("FillMargins", _marginPipelineLayout);
         _marginDescriptorPool = CreateMarginDescriptorPool();
         _marginDescriptorSet = AllocateDescriptorSet(_marginDescriptorPool, _marginDescriptorSetLayout);
+        _filterDescriptorSetLayout = CreateFilterDescriptorSetLayout();
+        _filterPipelineLayout = CreateFilterPipelineLayout();
+        _filterPipeline = CreatePipeline("PostFilter", _filterPipelineLayout);
+        _filterDescriptorPool = CreateFilterDescriptorPool();
+        _filterDescriptorSet = AllocateDescriptorSet(_filterDescriptorPool, _filterDescriptorSetLayout);
         _descriptorPool = CreateDescriptorPool();
         _descriptorSet = AllocateMainDescriptorSet();
         _commandPool = CreateCommandPool();
@@ -219,7 +236,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
         BindStorageBuffer(2, _renderingBuffer);
         CreateBuffers(SmallestFrameSize);
-        CreateHdTextureBuffer(HdTextureHeaderWords * sizeof(uint));
+        CreateHdTextureBuffer(Math.Min(HdTexturesMaxBytes, 64 * 1024));
         BindStorageBuffer(3, _hdTexturesBuffer);
         // 方案 A:读取 MM3_GX_VERIFY 等调试开关,并同步“是否需要录制 GX 命令流”。
         EnsureGxConfiguration();
@@ -424,10 +441,25 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         var target = _swapchain.ImageAt(index);
         BeginRecording();
-        ClearTarget(target);
+        bool usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter);
+        if (usePostFilter)
+        {
+            EnsureFilterImage(_swapchain.Width, _swapchain.Height);
+            ClearTarget(_filterImage);
+        }
+        else
+        {
+            ClearTarget(target);
+        }
+
         if (_hasSubmittedFrame)
         {
-            Blit(target, RenderFrame(_swapchain.Width, _swapchain.Height));
+            Blit(usePostFilter ? _filterImage : target, RenderFrame(_swapchain.Width, _swapchain.Height));
+        }
+
+        if (usePostFilter)
+        {
+            ApplyPostFilter(target);
         }
 
         if (_hooks is null)
@@ -496,7 +528,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     internal static bool FindPixel(float windowX, float windowY, int windowWidth, int windowHeight, ScreenSizing sizing, ViewMargins margins, float scroll, ViewOptions options, out int x, out int y)
     {
         (x, y) = (0, 0);
-        var (viewWidth, viewHeight) = ViewSize(sizing, margins);
+        var (viewWidth, viewHeight) = ViewSize(sizing, margins, options);
         var picture = Fit((uint)Math.Max(windowWidth, 0), (uint)Math.Max(windowHeight, 0), viewWidth, viewHeight);
         if (picture.Extent.Width == 0 || picture.Extent.Height == 0)
         {
@@ -532,21 +564,33 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         if (IsHorizontal(sizing))
         {
-            uint singleW = Width + (2 * margins.Width);
+            uint topW = Width + (2 * margins.Width); // 上屏保留 16:9 扩展;下屏始终用原始 256 像素
             float viewX = (windowX - picture.Offset.X) * viewWidth / picture.Extent.Width;
             float viewY = (windowY - picture.Offset.Y) * viewHeight / picture.Extent.Height;
             if (viewX < 0 || viewX >= viewWidth || viewY < 0 || viewY >= viewHeight)
             {
                 return false;
             }
-            bool onRight = viewX >= singleW;
-            float col = (onRight ? viewX - singleW : viewX) - margins.Width;
-            if (col < 0 || col >= Width)
+
+            // 每块屏按自己的比例系数渲染;这里做 Blit 的逆映射,保证触摸点仍落在正确的 NDS 像素上。
+            var (topScale, bottomScale) = options.HorizontalScales();
+            double topWidth = topW * topScale;
+            bool onRight = viewX >= topWidth;
+            double scale = onRight ? bottomScale : topScale;
+            double localX = onRight ? viewX - topWidth : viewX;
+            double screenHeight = Video.VisibleLines * scale;
+            double otherScale = onRight ? topScale : bottomScale;
+            int smallPos = scale < otherScale ? Math.Clamp(options.HorizontalSmallPos, 0, 2) : 1;
+            double screenTop = HorizontalScreenTop(viewHeight, screenHeight, smallPos);
+            bool isBottom = sizing == ScreenSizing.Horizontal ? onRight : !onRight;
+            // 上屏按含扩展宽度换算并扣掉边距;下屏源区已裁掉扩展像素,直接按原始 256 列换算。
+            float col = (float)(localX / scale) - (isBottom ? 0 : margins.Width);
+            float screenRow = (float)((viewY - screenTop) / scale);
+            if (col < 0 || col >= Width || screenRow < 0 || screenRow >= Video.VisibleLines)
             {
                 return false;
             }
-            bool isBottom = sizing == ScreenSizing.Horizontal ? onRight : !onRight;
-            (x, y) = ((int)col, (int)viewY + (isBottom ? Video.VisibleLines : 0));
+            (x, y) = ((int)col, (int)screenRow + (isBottom ? Video.VisibleLines : 0));
             return true;
         }
 
@@ -619,20 +663,25 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         DestroyPipBorder();
         DestroyBackdrop();
         DestroyOutput();
+        DestroyFilterImage();
         DestroyBuffers();
         _vulkan.Api.DestroyFence(_vulkan.Device, _fence, null);
         _vulkan.Api.DestroyCommandPool(_vulkan.Device, _commandPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _marginDescriptorPool, null);
+        _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _filterDescriptorPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _descriptorPool, null);
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _renderingBuffer, null);
         _vulkan.Api.FreeMemory(_vulkan.Device, _renderingMemory, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _fillMargins, null);
+        _vulkan.Api.DestroyPipeline(_vulkan.Device, _filterPipeline, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _rasterize, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _finishRendering, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawFrame, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _marginPipelineLayout, null);
+        _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _filterPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _pipelineLayout, null);
         _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _marginDescriptorSetLayout, null);
+        _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _filterDescriptorSetLayout, null);
         _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _descriptorSetLayout, null);
         _vulkan.Dispose();
     }
@@ -794,9 +843,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         var shaderSizing = (IsHorizontal(_sizing) || IsCornerOverlay(_sizing)) ? ScreenSizing.Even : _sizing;
         var (shaderViewW, shaderViewH) = ViewSize(shaderSizing, _margins);
-        var (presentViewW, presentViewH) = ViewSize(_sizing, _margins);
+        var (presentViewW, presentViewH) = ViewSize(_sizing, _margins, _options);
         var destination = Fit(targetWidth, targetHeight, presentViewW, presentViewH);
-        uint scale = Math.Clamp(destination.Extent.Height / presentViewH, 1, MaxScale);
+        // 横屏时视图高度包含放大系数,渲染分辨率必须按单屏 192 行算,避免放大后的屏幕被低分辨率拉伸。
+        uint scaleRefH = IsHorizontal(_sizing) ? Video.VisibleLines : presentViewH;
+        uint scale = Math.Clamp(destination.Extent.Height / scaleRefH, 1, MaxScale);
         bool outputChanged = EnsureOutput(shaderViewW * scale, shaderViewH * scale);
 
         if (uploaded || outputChanged)
@@ -964,18 +1015,43 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         return new Rect2D(new Offset2D(x, y), new Extent2D((uint)pipW, (uint)pipH));
     }
 
-    private static (uint Width, uint Height) ViewSize(ScreenSizing sizing, ViewMargins margins)
+    /// <summary>横屏时较小屏幕在自身列中的垂直起点：0=居上，1=居中，2=居下。大屏满高，位置无影响。</summary>
+    private static double HorizontalScreenTop(double viewHeight, double screenHeight, int pos) => pos switch
+    {
+        0 => 0.0,
+        2 => viewHeight - screenHeight,
+        _ => (viewHeight - screenHeight) / 2.0,
+    };
+
+    private static (uint Width, uint Height) ViewSize(ScreenSizing sizing, ViewMargins margins) => ViewSize(sizing, margins, default);
+
+    private static (uint Width, uint Height) HorizontalViewSize(ViewMargins margins, ViewOptions options)
+    {
+        var (topScale, bottomScale) = options.HorizontalScales();
+        return ((uint)Math.Round(2.0 * Width + 2.0 * margins.Width * topScale),
+                (uint)Math.Round(Video.VisibleLines * Math.Max(topScale, bottomScale)));
+    }
+
+    private static (uint Width, uint Height) ViewSize(ScreenSizing sizing, ViewMargins margins, ViewOptions options)
     {
         return sizing switch
         {
             ScreenSizing.Even => (Width + (2 * margins.Width), Height),
-            ScreenSizing.Horizontal or ScreenSizing.HorizontalSwapped => (2 * (Width + (2 * margins.Width)), Video.VisibleLines),
+            // 左右并排:上屏保留 16:9 扩展视野,下屏始终用原版 256 列;总宽 = 2*256 + 2*margin*上屏缩放。
+            ScreenSizing.Horizontal or ScreenSizing.HorizontalSwapped => HorizontalViewSize(margins, options),
             ScreenSizing.Cropped => (Width + (2 * margins.Cropped), (uint)FrameMargins.LinesCroppedFor((int)margins.Width, (int)margins.Cropped)),
+            // 仅下屏:下屏不应用 16:9 扩展,回到原始 256:192。
+            ScreenSizing.BottomOnly => (Width, Video.VisibleLines),
             _ => (Width + (2 * margins.Width), Video.VisibleLines),
         };
     }
 
-    private static uint ShownMargin(ScreenSizing sizing, ViewMargins margins) => sizing == ScreenSizing.Cropped ? margins.Cropped : margins.Width;
+    private static uint ShownMargin(ScreenSizing sizing, ViewMargins margins) => sizing switch
+    {
+        ScreenSizing.Cropped => margins.Cropped,
+        ScreenSizing.BottomOnly => 0, // 仅下屏时不应用 16:9 扩展
+        _ => margins.Width,
+    };
 
     private static Rect2D Fit(uint targetWidth, uint targetHeight, uint viewWidth, uint viewHeight)
     {
@@ -1088,10 +1164,27 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                     BlitCrop(s.nmX0, s.nmY0, s.nmX1, s.nmY1, cardX + portW, cy, cardX + cardW, cy + nameH);
                     BlitCrop(s.stX0, s.stY0, s.stX1, s.stY1, cardX + portW, cy + nameH, cardX + cardW, cy + cardH);
                 }
+                // 主屏为主区域，下屏 HUD 卡片分布在右侧，滤镜矩形按主屏覆盖整块画面处理。
+                SetScreenRects(destination.Offset.X, destination.Offset.Y,
+                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                    0, 0, 0, 0);
                 return;
             }
 
             var pip = ComputePipRect(destination, _swapchain!.Width, _swapchain!.Height, _options);
+            // 主屏矩形 = 整个画面；副屏矩形 = PiP 小块（swapped 时二者对调）。
+            if (!swapped)
+            {
+                SetScreenRects(destination.Offset.X, destination.Offset.Y,
+                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                    pip.Offset.X, pip.Offset.Y, pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height);
+            }
+            else
+            {
+                SetScreenRects(pip.Offset.X, pip.Offset.Y, pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height,
+                    destination.Offset.X, destination.Offset.Y,
+                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height);
+            }
             int border = Math.Clamp(Math.Min((int)pip.Extent.Width, (int)pip.Extent.Height) / 64, 2, 4);
             int bx0 = Math.Max(0, pip.Offset.X - border);
             int by0 = Math.Max(0, pip.Offset.Y - border);
@@ -1125,15 +1218,61 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             return;
         }
 
+        if (_sizing == ScreenSizing.Even)
+        {
+            // 上下并排:上屏保留扩展视野;下屏裁掉两侧扩展像素,按原版 256:192 居中显示。
+            int srcHalfH = (int)_outputHeight / 2;
+            uint topW = Width + (2 * _margins.Width);
+            int marginPx = _margins.Width > 0 ? (int)((ulong)_margins.Width * _outputWidth / topW) : 0;
+            int bottomW = Math.Clamp((int)Math.Round(destination.Extent.Width * Width / (double)topW), 1, (int)destination.Extent.Width);
+            int bottomX = destination.Offset.X + ((int)destination.Extent.Width - bottomW) / 2;
+            int topHalfH = (int)destination.Extent.Height / 2;
+            int bottomH = (int)destination.Extent.Height - topHalfH;
+
+            var blits = stackalloc ImageBlit[2];
+            for (int i = 0; i < 2; i++)
+            {
+                blits[i] = new ImageBlit
+                {
+                    SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                    DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                };
+            }
+            blits[0].SrcOffsets[0] = new Offset3D(0, 0, 0);
+            blits[0].SrcOffsets[1] = new Offset3D((int)_outputWidth, srcHalfH, 1);
+            blits[0].DstOffsets[0] = new Offset3D(destination.Offset.X, destination.Offset.Y, 0);
+            blits[0].DstOffsets[1] = new Offset3D(destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + topHalfH, 1);
+            blits[1].SrcOffsets[0] = new Offset3D(marginPx, srcHalfH, 0);
+            blits[1].SrcOffsets[1] = new Offset3D(Math.Max(marginPx + 1, (int)_outputWidth - marginPx), (int)_outputHeight, 1);
+            blits[1].DstOffsets[0] = new Offset3D(bottomX, destination.Offset.Y + topHalfH, 0);
+            blits[1].DstOffsets[1] = new Offset3D(bottomX + bottomW, destination.Offset.Y + topHalfH + bottomH, 1);
+            SetScreenRects(destination.Offset.X, destination.Offset.Y, destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + topHalfH,
+                bottomX, destination.Offset.Y + topHalfH, bottomX + bottomW, destination.Offset.Y + topHalfH + bottomH);
+            _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 2, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
+            return;
+        }
+
         if (IsHorizontal(_sizing))
         {
             int srcHalfH = (int)_outputHeight / 2;
-            int dstHalfW = (int)destination.Extent.Width / 2;
-            int dstRightW = (int)destination.Extent.Width - dstHalfW;
+            bool swapped = _sizing == ScreenSizing.HorizontalSwapped;
+            var (topScale, bottomScale) = _options.HorizontalScales();
+            uint topW = Width + (2 * _margins.Width);
+            double viewWidth = (2.0 * Width) + (2.0 * _margins.Width * topScale);
+            double pixelsPerUnit = destination.Extent.Width / viewWidth;
+
+            // 上屏保留扩展视野、下屏裁成原版 256:192;大屏占满视图高度,小屏按设置贴紧上/中/下。
+            int dstTopW = Math.Max(1, (int)Math.Round(topW * topScale * pixelsPerUnit));
+            int dstBottomW = Math.Max(1, (int)destination.Extent.Width - dstTopW);
+            int dstTopH = Math.Max(1, (int)Math.Round(Video.VisibleLines * topScale * pixelsPerUnit));
+            int dstBottomH = Math.Max(1, (int)Math.Round(Video.VisibleLines * bottomScale * pixelsPerUnit));
             int dstX = destination.Offset.X;
             int dstY = destination.Offset.Y;
-            int dstY2 = dstY + (int)destination.Extent.Height;
-            bool swapped = _sizing == ScreenSizing.HorizontalSwapped;
+            int topX = swapped ? dstX + dstBottomW : dstX;
+            int bottomX = swapped ? dstX : dstX + dstTopW;
+            int smallPos = Math.Clamp(_options.HorizontalSmallPos, 0, 2);
+            int topY = dstY + (int)Math.Round(HorizontalScreenTop(destination.Extent.Height, dstTopH, topScale < bottomScale ? smallPos : 1));
+            int bottomY = dstY + (int)Math.Round(HorizontalScreenTop(destination.Extent.Height, dstBottomH, bottomScale < topScale ? smallPos : 1));
 
             var blits = stackalloc ImageBlit[2];
             for (int i = 0; i < 2; i++)
@@ -1148,15 +1287,18 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             // Screen 0 (top half of _output) -> left (or right if swapped)
             blits[0].SrcOffsets[0] = new Offset3D(0, 0, 0);
             blits[0].SrcOffsets[1] = new Offset3D((int)_outputWidth, srcHalfH, 1);
-            blits[0].DstOffsets[0] = new Offset3D(swapped ? dstX + dstHalfW : dstX, dstY, 0);
-            blits[0].DstOffsets[1] = new Offset3D(swapped ? dstX + (int)destination.Extent.Width : dstX + dstHalfW, dstY2, 1);
+            blits[0].DstOffsets[0] = new Offset3D(topX, topY, 0);
+            blits[0].DstOffsets[1] = new Offset3D(topX + dstTopW, topY + dstTopH, 1);
 
-            // Screen 1 (bottom half of _output) -> right (or left if swapped)
-            blits[1].SrcOffsets[0] = new Offset3D(0, srcHalfH, 0);
-            blits[1].SrcOffsets[1] = new Offset3D((int)_outputWidth, (int)_outputHeight, 1);
-            blits[1].DstOffsets[0] = new Offset3D(swapped ? dstX : dstX + dstHalfW, dstY, 0);
-            blits[1].DstOffsets[1] = new Offset3D(swapped ? dstX + dstHalfW : dstX + dstHalfW + dstRightW, dstY2, 1);
+            // Screen 1 (bottom half of _output) -> right (or left if swapped);裁掉两侧扩展列,只取原版 256 像素。
+            int marginPx = _margins.Width > 0 ? (int)((ulong)_margins.Width * _outputWidth / topW) : 0;
+            blits[1].SrcOffsets[0] = new Offset3D(marginPx, srcHalfH, 0);
+            blits[1].SrcOffsets[1] = new Offset3D(Math.Max(marginPx + 1, (int)_outputWidth - marginPx), (int)_outputHeight, 1);
+            blits[1].DstOffsets[0] = new Offset3D(bottomX, bottomY, 0);
+            blits[1].DstOffsets[1] = new Offset3D(bottomX + dstBottomW, bottomY + dstBottomH, 1);
 
+            SetScreenRects(topX, topY, topX + dstTopW, topY + dstTopH,
+                bottomX, bottomY, bottomX + dstBottomW, bottomY + dstBottomH);
             _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 2, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
             return;
         }
@@ -1170,6 +1312,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         blit.DstOffsets[0] = new Offset3D(destination.Offset.X, destination.Offset.Y, 0);
         blit.DstOffsets[1] = new Offset3D(destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height, 1);
 
+        // 单屏模式：整块画面归属上屏或下屏（BottomOnly 显示下屏），另一块矩形置空。
+        if (_sizing == ScreenSizing.BottomOnly)
+        {
+            SetScreenRects(0, 0, 0, 0,
+                destination.Offset.X, destination.Offset.Y,
+                destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height);
+        }
+        else
+        {
+            SetScreenRects(destination.Offset.X, destination.Offset.Y,
+                destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                0, 0, 0, 0);
+        }
         _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, ResolveFilter(destination.Extent.Height, _outputHeight));
     }
 
@@ -1557,6 +1712,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     // 所有条目只允许远景背景多边形采样(见 Rasterize.slang HdTextureLookup)。
     private const int HdTextureEntryWords = 6;
     private const int HdTextureHeaderWords = 1;
+    // HD 贴图表在首次收到实际数据时按预算上限一次性分配，之后只写入不重建。
+    // 若从 header 的 4 字节起分配，首次加载战斗背景大贴图（约 30 MiB）必然在运行中
+    // 销毁并重建 storage buffer + 更新描述符；此时上一帧命令可能仍在 GPU 执行，
+    // vkQueueSubmit 会返回 ErrorDeviceLost。延迟到有数据时才分配，可让不开高清包的用户零开销。
 
     private Buffer _hdTexturesBuffer;
     private DeviceMemory _hdTexturesMemory;
@@ -1724,8 +1883,14 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         int bytes = words.Length * sizeof(uint);
         if (_hdTexturesBuffer.Handle == 0 || bytes > _hdTexturesBytes)
         {
+            // 首次收到真实贴图（或超出当前容量）时重建 buffer。销毁 + 更新描述符会改变 GPU 正在
+            // 引用的资源，120FPS 下上一帧命令可能仍在执行，直接销毁会导致 vkQueueSubmit
+            // ErrorDeviceLost。此处在命令录制中途调用，不能用 WaitForGPU（它等的 fence 要到
+            // SubmitCommands 才 signal，会死锁），只能用 DeviceWaitIdle 等待所有在飞行的命令完成。
+            VulkanDevice.Check(_vulkan.Api.DeviceWaitIdle(_vulkan.Device), "vkDeviceWaitIdle(hdTextures resize)");
             DestroyHdTextureBuffer();
-            CreateHdTextureBuffer(Math.Max(bytes, 64));
+            // 一次性扩到预算上限：后续贴图变化只写入、不再重建。SetHdTextures 已按该预算裁剪。
+            CreateHdTextureBuffer(HdTexturesMaxBytes);
             BindStorageBuffer(3, _hdTexturesBuffer);
         }
 
@@ -2104,6 +2269,214 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         };
         VulkanDevice.Check(_vulkan.Api.CreateDescriptorPool(_vulkan.Device, in info, null, out var pool), "vkCreateDescriptorPool");
         return pool;
+    }
+
+    // ---- 画面后处理滤镜 ----
+    private struct FilterParameters
+    {
+        public uint TopMode;
+        public uint BottomMode;
+        public uint Width;
+        public uint Height;
+        public uint TopStrength;
+        public uint BottomStrength;
+        public uint PixelScale;
+        public uint TopX0;
+        public uint TopY0;
+        public uint TopX1;
+        public uint TopY1;
+        public uint BottomX0;
+        public uint BottomY0;
+        public uint BottomX1;
+        public uint BottomY1;
+    }
+
+    // Blit 各分支记录的上/下屏目标矩形（中间纹理像素坐标），供滤镜按像素位置区分两块屏。
+    private uint _topRectX0, _topRectY0, _topRectX1, _topRectY1;
+    private uint _bottomRectX0, _bottomRectY0, _bottomRectX1, _bottomRectY1;
+
+    private void SetScreenRects(int topX0, int topY0, int topX1, int topY1, int bottomX0, int bottomY0, int bottomX1, int bottomY1)
+    {
+        (_topRectX0, _topRectY0, _topRectX1, _topRectY1) = ((uint)Math.Max(0, topX0), (uint)Math.Max(0, topY0), (uint)Math.Max(0, topX1), (uint)Math.Max(0, topY1));
+        (_bottomRectX0, _bottomRectY0, _bottomRectX1, _bottomRectY1) = ((uint)Math.Max(0, bottomX0), (uint)Math.Max(0, bottomY0), (uint)Math.Max(0, bottomX1), (uint)Math.Max(0, bottomY1));
+    }
+
+    private static bool IsPostFilter(GraphicsFilter filter) => filter >= GraphicsFilter.Sharp;
+
+    private static uint FilterMode(GraphicsFilter filter) => filter switch
+    {
+        GraphicsFilter.Sharp => 1,
+        GraphicsFilter.Scanline => 2,
+        GraphicsFilter.Lcd => 3,
+        GraphicsFilter.NdsColor => 4,
+        GraphicsFilter.Brightness => 5,
+        GraphicsFilter.Saturation => 6,
+        GraphicsFilter.Ntsc => 7,
+        GraphicsFilter.UltraSharp => 8,
+        GraphicsFilter.Dmg => 9,
+        GraphicsFilter.HdEnhance => 10,
+        _ => 0,
+    };
+
+    private DescriptorSetLayout CreateFilterDescriptorSetLayout()
+    {
+        var binding = new DescriptorSetLayoutBinding
+        {
+            Binding = 0,
+            DescriptorType = DescriptorType.StorageImage,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.ComputeBit,
+        };
+        var info = new DescriptorSetLayoutCreateInfo
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo,
+            BindingCount = 1,
+            PBindings = &binding,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateDescriptorSetLayout(_vulkan.Device, in info, null, out var layout), "vkCreateDescriptorSetLayout(filter)");
+        return layout;
+    }
+
+    private PipelineLayout CreateFilterPipelineLayout()
+    {
+        var descriptorSetLayout = _filterDescriptorSetLayout;
+        var pushConstants = new PushConstantRange(ShaderStageFlags.ComputeBit, 0, (uint)sizeof(FilterParameters));
+        var info = new PipelineLayoutCreateInfo
+        {
+            SType = StructureType.PipelineLayoutCreateInfo,
+            SetLayoutCount = 1,
+            PSetLayouts = &descriptorSetLayout,
+            PushConstantRangeCount = 1,
+            PPushConstantRanges = &pushConstants,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreatePipelineLayout(_vulkan.Device, in info, null, out var layout), "vkCreatePipelineLayout(filter)");
+        return layout;
+    }
+
+    private DescriptorPool CreateFilterDescriptorPool()
+    {
+        var size = new DescriptorPoolSize(DescriptorType.StorageImage, 1);
+        var info = new DescriptorPoolCreateInfo
+        {
+            SType = StructureType.DescriptorPoolCreateInfo,
+            MaxSets = 1,
+            PoolSizeCount = 1,
+            PPoolSizes = &size,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateDescriptorPool(_vulkan.Device, in info, null, out var pool), "vkCreateDescriptorPool(filter)");
+        return pool;
+    }
+
+    private void EnsureFilterImage(uint width, uint height)
+    {
+        if (_filterImage.Handle != 0 && _filterWidth == width && _filterHeight == height)
+        {
+            return;
+        }
+
+        DestroyFilterImage();
+        var info = new ImageCreateInfo
+        {
+            SType = StructureType.ImageCreateInfo,
+            ImageType = ImageType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            Extent = new Extent3D(width, height, 1),
+            MipLevels = 1,
+            ArrayLayers = 1,
+            Samples = SampleCountFlags.Count1Bit,
+            Tiling = ImageTiling.Optimal,
+            Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit,
+            SharingMode = SharingMode.Exclusive,
+            InitialLayout = ImageLayout.Undefined,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImage(_vulkan.Device, in info, null, out _filterImage), "vkCreateImage(filter)");
+        _vulkan.Api.GetImageMemoryRequirements(_vulkan.Device, _filterImage, out var requirements);
+        var allocation = new MemoryAllocateInfo
+        {
+            SType = StructureType.MemoryAllocateInfo,
+            AllocationSize = requirements.Size,
+            MemoryTypeIndex = _vulkan.FindMemoryType(requirements.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit),
+        };
+        VulkanDevice.Check(_vulkan.Api.AllocateMemory(_vulkan.Device, in allocation, null, out _filterMemory), "vkAllocateMemory(filter)");
+        VulkanDevice.Check(_vulkan.Api.BindImageMemory(_vulkan.Device, _filterImage, _filterMemory, 0), "vkBindImageMemory(filter)");
+
+        var viewInfo = new ImageViewCreateInfo
+        {
+            SType = StructureType.ImageViewCreateInfo,
+            Image = _filterImage,
+            ViewType = ImageViewType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImageView(_vulkan.Device, in viewInfo, null, out _filterView), "vkCreateImageView(filter)");
+
+        var imageInfo = new DescriptorImageInfo { ImageView = _filterView, ImageLayout = ImageLayout.General };
+        var write = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _filterDescriptorSet,
+            DstBinding = 0,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageImage,
+            PImageInfo = &imageInfo,
+        };
+        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &write, 0, null);
+        (_filterWidth, _filterHeight) = (width, height);
+    }
+
+    private void DestroyFilterImage()
+    {
+        if (_filterView.Handle != 0) _vulkan.Api.DestroyImageView(_vulkan.Device, _filterView, null);
+        if (_filterImage.Handle != 0) _vulkan.Api.DestroyImage(_vulkan.Device, _filterImage, null);
+        if (_filterMemory.Handle != 0) _vulkan.Api.FreeMemory(_vulkan.Device, _filterMemory, null);
+        (_filterView, _filterImage, _filterMemory) = (default, default, default);
+        (_filterWidth, _filterHeight) = (0, 0);
+    }
+
+    private void ApplyPostFilter(Image target)
+    {
+        Barrier(_filterImage, ImageLayout.TransferDstOptimal, ImageLayout.General, AccessFlags.TransferWriteBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+
+        uint pixelScale = Math.Max(1, (uint)Math.Round((double)_filterWidth / Math.Max(1.0, 2.0 * Width)));
+        var parameters = new FilterParameters
+        {
+            TopMode = FilterMode(_options.Filter),
+            BottomMode = FilterMode(_options.BottomFilter),
+            Width = _filterWidth,
+            Height = _filterHeight,
+            TopStrength = (uint)Math.Clamp(_options.FilterStrength, 0, 100),
+            BottomStrength = (uint)Math.Clamp(_options.BottomFilterStrength, 0, 100),
+            PixelScale = pixelScale,
+            TopX0 = _topRectX0,
+            TopY0 = _topRectY0,
+            TopX1 = _topRectX1,
+            TopY1 = _topRectY1,
+            BottomX0 = _bottomRectX0,
+            BottomY0 = _bottomRectY0,
+            BottomX1 = _bottomRectX1,
+            BottomY1 = _bottomRectY1,
+        };
+
+        var descriptorSet = _filterDescriptorSet;
+        _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Compute, _filterPipelineLayout, 0, 1, &descriptorSet, 0, null);
+        _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _filterPipeline);
+        _vulkan.Api.CmdPushConstants(_commandBuffer, _filterPipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(FilterParameters), &parameters);
+        _vulkan.Api.CmdDispatch(_commandBuffer, (_filterWidth + 7) / 8, (_filterHeight + 7) / 8, 1);
+
+        // 滤镜处理完拷贝回交换链目标（1:1 blit，Nearest，不做二次缩放）。
+        Barrier(_filterImage, ImageLayout.General, ImageLayout.TransferSrcOptimal, AccessFlags.ShaderWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+        // 启用滤镜时 target 未走 ClearTarget，需先把 Undefined 转换到 TransferDstOptimal 才能作为 blit 目标。
+        ClearTarget(target);
+        var blit = new ImageBlit
+        {
+            SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+        };
+        blit.SrcOffsets[0] = new Offset3D(0, 0, 0);
+        blit.SrcOffsets[1] = new Offset3D((int)_filterWidth, (int)_filterHeight, 1);
+        blit.DstOffsets[0] = new Offset3D(0, 0, 0);
+        blit.DstOffsets[1] = new Offset3D((int)_filterWidth, (int)_filterHeight, 1);
+        _vulkan.Api.CmdBlitImage(_commandBuffer, _filterImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, Filter.Nearest);
     }
 
     private DescriptorSetLayout CreateMarginDescriptorSetLayout()
