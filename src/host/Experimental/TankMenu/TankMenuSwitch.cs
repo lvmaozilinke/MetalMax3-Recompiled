@@ -17,6 +17,8 @@ internal sealed class TankMenuSwitch(TankMenuLayout layout, TankMenuPrompts prom
     private uint PendingVehicle => Cursor + 4;
     private uint WaitFrames => Cursor + 5;
     private const ushort Y = 0x800, Select = 4;
+    private const int MainMenuCommandCount = 12;
+    private const byte StrengthCommand = 5;
     private static bool installed;
 
     public static void Install(string? romHash)
@@ -121,13 +123,17 @@ internal sealed class TankMenuSwitch(TankMenuLayout layout, TankMenuPrompts prom
         if (!Vehicle(index) || cell >= 9) return;
         uint id = Memory.Peek<uint>(Vehicles + index * 4);
         if (id >= 20) return;
+        bool fromBag = mode == 0 && !toItems;
+        int strengthCell = fromBag ? FindStrengthMenuCell() : 0;
+        if (strengthCell < 0) return;
+
         Memory.Poke<uint>(Cursor) = cell + 1;
         byte tab = (byte)(toItems ? 1 : 0);
         Memory.Poke<byte>(layout.LastTab) = tab;
-        if (mode == 0 && !toItems)
+        if (fromBag)
         {
             Memory.Poke<uint>(PendingVehicle) = id + 1;
-            cell = 4;
+            cell = (uint)strengthCell;
             screen = 100;
         }
         else
@@ -137,6 +143,15 @@ internal sealed class TankMenuSwitch(TankMenuLayout layout, TankMenuPrompts prom
             screen = 0x11A;
         }
         ConsumeY(0);
+    }
+
+    private int FindStrengthMenuCell()
+    {
+        // 菜单状态 100 按当前布局读取命令表；同一个格子在不同布局下可能是「特技」。
+        uint commands = layout.MenuCommands + (uint)Memory.Peek<byte>(layout.MenuProfile) * MainMenuCommandCount;
+        for (int i = 0; i < MainMenuCommandCount; i++)
+            if (Memory.Peek<byte>(commands + (uint)i) == StrengthCommand) return i;
+        return -1;
     }
 
     private void Cancel()
