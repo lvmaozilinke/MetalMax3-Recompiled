@@ -98,7 +98,7 @@ internal static unsafe class UiBridge
         public int OverlayFlags;             // 叠加层位掩码,默认 0x0F
         public uint CheatFlags;              // 金手指位掩码,默认 0;联机期间宿主强制零执行
         public int WanUdpPort;               // 广域网 UDP 端口,默认 8788
-        public fixed byte WanServerUrl[128]; // UTF-8 NUL 结尾,默认 "http://ffzsws.top:8787"
+        public fixed byte WanServerUrl[128]; // UTF-8 NUL 结尾,默认 "https://mm3.ffzsws.top:2053"
         public fixed byte WanNickname[32];   // UTF-8 NUL 结尾,默认 "猎人"
         public uint CheatFlagsHi;            // 金手指位掩码高 32 位(bit32..bit54),默认 0;联机期间宿主强制零执行
 
