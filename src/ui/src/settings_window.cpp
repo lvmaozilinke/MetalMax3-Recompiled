@@ -1374,18 +1374,18 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                 commit();
             });
 
-            auto& dogRow = pane.add_select_button({
-                .key = i18n::pick("允许狗上车", "允許狗上車", "Allow Dog Onboard", "犬の乗車を許可"),
-                .getValue = [] {
-                    return Rml::String(cfg().allow_dog_vehicle
-                        ? i18n::pick("开启", "開啟", "On", "オン")
-                        : i18n::pick("关闭", "關閉", "Off", "オフ"));
-                },
-            });
-            dogRow.on_pressed([] {
-                cfg().allow_dog_vehicle = cfg().allow_dog_vehicle != 0 ? 0 : 1;
-                commit();
-            });
+            // auto& dogRow = pane.add_select_button({
+            //     .key = i18n::pick("允许狗上车", "允許狗上車", "Allow Dog Onboard", "犬の乗車を許可"),
+            //     .getValue = [] {
+            //         return Rml::String(cfg().allow_dog_vehicle
+            //             ? i18n::pick("开启", "開啟", "On", "オン")
+            //             : i18n::pick("关闭", "關閉", "Off", "オフ"));
+            //     },
+            // });
+            // dogRow.on_pressed([] {
+            //     cfg().allow_dog_vehicle = cfg().allow_dog_vehicle != 0 ? 0 : 1;
+            //     commit();
+            // });
 
             // 备注分成一段一条的要点,紧跟在两个开关后面（座位上限列表之前）。
             pane.add_section(i18n::pick("使用说明", "使用說明", "Notes", "注意事項"));
