@@ -180,6 +180,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private float _submittedScroll;
     private ViewOptions _submittedOptions;
     private TopOverlay? _submittedOverlay, _overlay;
+    private TopOverlay? _submittedOverlay2, _overlay2; // A2:第二层叠加(HD状态),与 EnemyHp 共存
     private int _overlayCapacity;
     private const int OverlayBytes = 256 * 16 * sizeof(uint) * (int)(MaxScale * MaxScale);
     private bool _hasDisplayOverride;
@@ -235,6 +236,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _fence = CreateFence();
         _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
         BindStorageBuffer(2, _renderingBuffer);
+        // 叠加层 staging 区一次性按 2 个槽分配(EnemyHp + HD 状态),约 4KB,开销可忽略。
+        // 绝不在进出战斗时销毁重建 buffer——DestroyBuffers 不等待在飞行的 GPU 命令,
+        // 反复重建会导致 vkQueueSubmit ErrorDeviceLost(第二次进战斗崩溃)。
+        _overlayCapacity = 2 * OverlayBytes;
         CreateBuffers(SmallestFrameSize);
         CreateHdTextureBuffer(Math.Min(HdTexturesMaxBytes, 64 * 1024));
         BindStorageBuffer(3, _hdTexturesBuffer);
@@ -325,7 +330,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// smoothly in a big window. <paramref name="insets"/> are drawn on top of the picture.
     /// </para>
     /// </summary>
-    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null)
+    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null)
     {
         lock (_submittedLock)
         {
@@ -387,6 +392,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
             _frameSize = size;
             _submittedOverlay = overlay;
+            _submittedOverlay2 = overlay2;
             _hasSubmittedFrame = true;
             _hasNewFrame = true;
 
@@ -1563,15 +1569,18 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
 
             size = _frameSize;
-            if (size > _frameCapacity || (_submittedOverlay != null && _overlayCapacity == 0))
+            // 叠加层容量已在初始化时固定为 2 槽,不再随进出战斗变化——避免 DestroyBuffers
+            // 在 GPU 仍引用旧 buffer 时重建,导致 vkQueueSubmit ErrorDeviceLost。
+            // 仅当帧本身变大时才重建(沿用原有逻辑)。
+            if (size > _frameCapacity)
             {
                 DestroyBuffers();
-                if (_submittedOverlay != null) _overlayCapacity = OverlayBytes;
-                CreateBuffers(size > _frameCapacity ? size * 2 : _frameCapacity);
+                CreateBuffers(size * 2);
             }
 
             _frame.AsSpan(0, size).CopyTo(new Span<byte>(_staging, _frameCapacity));
             _overlay = _submittedOverlay;
+            _overlay2 = _submittedOverlay2;
             _hasNewFrame = false;
             (_sizing, _margins, _scroll, _options) = (_submittedSizing, _submittedMargins, _submittedScroll, _submittedOptions);
             if (_hasDisplayOverride)
@@ -1656,43 +1665,55 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     }
 
     // Composite before layout blits so screenshots, PiP and horizontal layouts use the same pixels.
+    // 支持两层叠加:slot0 = EnemyHp HUD,slot1 = A2 HD 加载状态。各自用独立的 staging 区段。
     private bool DrawTopOverlay(DrawParameters parameters)
     {
-        if (_overlay is not { } hud || parameters.Sizing == (uint)ScreenSizing.BottomOnly ||
-            hud.Width is < 1 or > 256 || hud.Pixels.Length % hud.Width != 0)
+        if (parameters.Sizing == (uint)ScreenSizing.BottomOnly)
             return false;
 
-        int height = hud.Pixels.Length / hud.Width;
         int scale = (int)parameters.Scale;
-        int y = hud.Y * scale;
-        if (parameters.Sizing is (uint)ScreenSizing.Scrolled or (uint)ScreenSizing.Cropped)
-            y -= (int)parameters.Scroll;
-        if (height is < 1 or > 16 || hud.Y is < 0 or > 191 || y < 0 || y + height * scale > _outputHeight)
-            return false;
-
-        int width = hud.Width * scale;
-        var pixels = new Span<uint>(_staging + _frameCapacity, width * height * scale);
-        for (int row = 0; row < height; row++)
+        bool any = false;
+        for (int slot = 0; slot < 2; slot++)
         {
-            var line = pixels.Slice(row * scale * width, width);
-            var source = hud.Pixels.Span.Slice(row * hud.Width, hud.Width);
-            for (int x = 0; x < source.Length; x++)
-                line.Slice(x * scale, scale).Fill(source[x]);
-            for (int repeat = 1; repeat < scale; repeat++)
-                line.CopyTo(pixels.Slice((row * scale + repeat) * width, width));
+            var hud = slot == 0 ? _overlay : _overlay2;
+            if (hud is not { } overlay || overlay.Width is < 1 or > 256 || overlay.Pixels.Length % overlay.Width != 0)
+                continue;
+
+            int height = overlay.Pixels.Length / overlay.Width;
+            int y = overlay.Y * scale;
+            if (parameters.Sizing is (uint)ScreenSizing.Scrolled or (uint)ScreenSizing.Cropped)
+                y -= (int)parameters.Scroll;
+            if (height is < 1 or > 16 || overlay.Y is < 0 or > 191 || y < 0 || y + height * scale > _outputHeight)
+                continue;
+
+            int width = overlay.Width * scale;
+            int bufferOffset = _frameCapacity + (slot * OverlayBytes);
+            var pixels = new Span<uint>(_staging + bufferOffset, width * height * scale);
+            for (int row = 0; row < height; row++)
+            {
+                var line = pixels.Slice(row * scale * width, width);
+                var source = overlay.Pixels.Span.Slice(row * overlay.Width, overlay.Width);
+                for (int x = 0; x < source.Length; x++)
+                    line.Slice(x * scale, scale).Fill(source[x]);
+                for (int repeat = 1; repeat < scale; repeat++)
+                    line.CopyTo(pixels.Slice((row * scale + repeat) * width, width));
+            }
+
+            var region = new BufferImageCopy
+            {
+                BufferOffset = (ulong)bufferOffset,
+                ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                ImageOffset = new Offset3D(((int)_outputWidth - width) / 2, y, 0),
+                ImageExtent = new Extent3D((uint)width, (uint)(height * scale), 1),
+            };
+            if (!any)
+                Barrier(_output, ImageLayout.General, ImageLayout.TransferDstOptimal, AccessFlags.ShaderWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+            _vulkan.Api.CmdCopyBufferToImage(_commandBuffer, _stagingBuffer, _output, ImageLayout.TransferDstOptimal, 1, &region);
+            any = true;
         }
-
-        var region = new BufferImageCopy
-        {
-            BufferOffset = (ulong)_frameCapacity,
-            ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-            ImageOffset = new Offset3D(((int)_outputWidth - width) / 2, y, 0),
-            ImageExtent = new Extent3D((uint)width, (uint)(height * scale), 1),
-        };
-        Barrier(_output, ImageLayout.General, ImageLayout.TransferDstOptimal, AccessFlags.ShaderWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
-        _vulkan.Api.CmdCopyBufferToImage(_commandBuffer, _stagingBuffer, _output, ImageLayout.TransferDstOptimal, 1, &region);
-        Barrier(_output, ImageLayout.TransferDstOptimal, ImageLayout.TransferSrcOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
-        return true;
+        if (any)
+            Barrier(_output, ImageLayout.TransferDstOptimal, ImageLayout.TransferSrcOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+        return any;
     }
 
     /// <summary>材质包调试:背板覆盖整个窗口的纯黑像素(而不仅是两侧边缘)。</summary>
@@ -1776,10 +1797,12 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     }
 
     /// <summary>
-    /// A2:提交外部 3D 贴图集合(下一帧渲染前上传)。传 null 或空集合表示全部回落原 VRAM 采样路径。
-    /// 尺寸或像素数据不匹配的条目会被静默丢弃;总量超过 <see cref="HdTexturesMaxBytes"/> 的条目也会被丢弃。
+    /// A2:把 HdTexture 集合打包成可直接上传的 uint[] words。纯 CPU 计算,
+    /// 可在后台线程调用,避免逐像素转换占用帧线程(原先在 SetHdTextures 里同步执行,
+    /// 每张 2048x2048 约 400 万像素循环,是进战斗卡顿的主因)。
+    /// 尺寸/像素不匹配的条目会被静默丢弃;总量超过预算的条目也会被丢弃。
     /// </summary>
-    public void SetHdTextures(IReadOnlyList<HdTexture>? textures)
+    public static uint[] PackHdTextures(IReadOnlyList<HdTexture>? textures)
     {
         var valid = new List<HdTexture>();
         if (textures is not null)
@@ -1854,12 +1877,27 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
         }
 
+        return words;
+    }
+
+    /// <summary>
+    /// A2:提交已打包好的贴图表 words(帧线程只做一次 MapMemory 拷贝)。
+    /// </summary>
+    public void SetHdWords(uint[] words)
+    {
         lock (_submittedLock)
         {
             _pendingHdWords = words;
             _hdTexturesDirty = true;
         }
     }
+
+    /// <summary>
+    /// A2:提交外部 3D 贴图集合(下一帧渲染前上传)。传 null 或空集合表示全部回落原 VRAM 采样路径。
+    /// 兼容旧调用方:内部改为"后台可调用的 PackHdTextures + 帧线程 SetHdWords"。
+    /// </summary>
+    public void SetHdTextures(IReadOnlyList<HdTexture>? textures)
+        => SetHdWords(PackHdTextures(textures));
 
     private void ApplyPendingHdTextures()
     {
@@ -1889,8 +1927,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             // SubmitCommands 才 signal，会死锁），只能用 DeviceWaitIdle 等待所有在飞行的命令完成。
             VulkanDevice.Check(_vulkan.Api.DeviceWaitIdle(_vulkan.Device), "vkDeviceWaitIdle(hdTextures resize)");
             DestroyHdTextureBuffer();
-            // 一次性扩到预算上限：后续贴图变化只写入、不再重建。SetHdTextures 已按该预算裁剪。
-            CreateHdTextureBuffer(HdTexturesMaxBytes);
+            // 按需分配：按当前实际需要 + 增长余量，而不是一次性吃满 512 MiB 预算。
+            // 单场战斗通常只有 3~16 张 HD（约 46~250 MiB），固定吃满 512 MiB 会白白占用显存/内存。
+            // 上限仍夹在 HdTexturesMaxBytes（ApplyPendingHdTextures 的 bytes 已被裁剪到该预算内）。
+            int alloc = (int)Math.Min(HdTexturesMaxBytes, (long)bytes + (bytes / 2));
+            CreateHdTextureBuffer(alloc);
             BindStorageBuffer(3, _hdTexturesBuffer);
         }
 

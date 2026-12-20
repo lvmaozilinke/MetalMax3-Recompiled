@@ -136,9 +136,11 @@ struct Mm3UiSettings {
     int32_t allow_dog_vehicle;        // 0/1: 允许狗上车,默认 0(关)
     int32_t vehicle_seat_limits[15];  // 各车座位上限 1..4,默认 4(按内部车辆槽位)
     // 战斗调试:敌人入场 HP 覆盖(0=关闭,1..65535)与敌方伤害倍率(1=原版,2..5)。
-	// 顺序/类型必须与 C# 端 Mm3UiSettings 末尾字段完全一致。
+    // 顺序/类型必须与 C# 端 Mm3UiSettings 末尾字段完全一致。
     int32_t battle_enemy_hp_override;
     int32_t battle_enemy_damage_mult;
+    // 追加字段(第四批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
+    int32_t hd_status_overlay;        // 0/1: 战斗中显示高清场景资产加载进度叠加层,默认 0(关)
 	};
 
 struct Mm3DebugTelemetry {
@@ -180,6 +182,13 @@ struct Mm3DebugTelemetry {
     char    wan_code[16];     // 6位房间码或空串
     char    wan_link[24];     // "NONE" / "PROBING" / "LAN_DIRECT" / "P2P_DIRECT" / "RELAY"
     char    wan_server[128];  // 当前服务器 URL
+    // 追加字段:必须与 C# 端 Mm3DebugTelemetry 末尾字段顺序/类型完全一致。
+    int32_t hd_status;        // 0=无/关闭, 1=加载中, 2=已就绪
+    int32_t hd_matched;       // 已匹配 HD 张数
+    int32_t hd_total;         // 当前背景总张数
+    int32_t hd_cache_hits;    // 缓存命中张数
+    int32_t hd_ms;            // 本次解码+打包耗时(ms)
+    int32_t hd_cache_mb;      // 解码缓存占用(MB)
 };
 
 // 即时存档槽位元数据：宿主每次保存/删除/切换槽位后更新，UI 直接显示缩略图与时间。

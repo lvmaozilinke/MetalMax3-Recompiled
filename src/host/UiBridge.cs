@@ -126,6 +126,8 @@ internal static unsafe class UiBridge
         // 顺序/类型必须与 src/ui/src/mm3_ui_api.h 末尾字段完全一致。
         public int BattleEnemyHpOverride;
         public int BattleEnemyDamageMult;
+        // 追加字段(第四批):必须与 src/ui/src/mm3_ui_api.h 末尾字段顺序/类型完全一致。
+        public int HdStatusOverlay;             // 0/1: 战斗中显示高清场景资产加载进度叠加层,默认 0(关)
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -172,6 +174,14 @@ internal static unsafe class UiBridge
         public fixed byte WanCode[16];
         public fixed byte WanLink[24];
         public fixed byte WanServer[128];
+
+        // 追加字段:必须与 src/ui/src/mm3_ui_api.h 的 Mm3DebugTelemetry 末尾字段顺序/类型完全一致。
+        public int HdStatus;      // 0=无/关闭, 1=加载中, 2=已就绪
+        public int HdMatched;     // 已匹配 HD 张数
+        public int HdTotal;       // 当前背景总张数
+        public int HdCacheHits;   // 缓存命中张数
+        public int HdMs;          // 本次解码+打包耗时(ms)
+        public int HdCacheMb;     // 解码缓存占用(MB)
     }
 
     [StructLayout(LayoutKind.Sequential)]

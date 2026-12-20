@@ -109,6 +109,8 @@ internal sealed unsafe class HostSettings
     /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
     public bool EncounterRateOpt { get; set; } = false;
     public bool ShowPerfOverlay { get; set; } = false;
+    /// <summary>战斗高清贴图加载状态叠加层(显示匹配数/缓存命中/解码耗时/缓存占用)。默认关闭。</summary>
+    public bool HdStatusOverlay { get; set; } = false;
     /// <summary>3D 内部渲染分辨率倍率。仅允许 1(原版 256x192) / 2(512x384) / 4(1024x768) / 6(1536x1152)。默认 4。</summary>
     public int RenderScale3D { get; set; } = 4;
     /// <summary>模拟 CPU 周期预算档位(旧 INI 兼容字段)。0=原版(1.0x), 1=流畅(1.5x), 2=满速60帧(2.0x)。
@@ -224,6 +226,7 @@ internal sealed unsafe class HostSettings
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
             VehiclePassengers = VehiclePassengers ? 1 : 0,
             AllowDogVehicle = AllowDogVehicle ? 1 : 0,
+            HdStatusOverlay = HdStatusOverlay ? 1 : 0,
             EnemyHpScope = EnemyHpScope,
             EnemyHpStyle = EnemyHpStyle,
             BattleEnemyHpOverride = Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride),
@@ -310,6 +313,8 @@ internal sealed unsafe class HostSettings
             EnemyHpOverride = Math.Clamp(n.BattleEnemyHpOverride, 0, MaxEnemyHpOverride);
             EnemyDamageMultiplier = Math.Clamp(n.BattleEnemyDamageMult, 1, 5);
         }
+        // 新 UI 写入 0/1;旧版 mm3_ui.dll 该字段落在未初始化区,默认 0(关),直接读即可。
+        HdStatusOverlay = n.HdStatusOverlay != 0;
         // 0 = 旧版 mm3_ui.dll 没有该字段,保留 settings.ini 里已加载的比例,避免被清零。
         if (n.HorizontalSplitBias is >= 1 and <= 301)
         {
@@ -678,6 +683,9 @@ internal sealed unsafe class HostSettings
                 case "display.perf_overlay":
                     if (bool.TryParse(val, out bool po)) s.ShowPerfOverlay = po;
                     break;
+                case "video.hd_status_overlay":
+                    if (bool.TryParse(val, out bool hso)) s.HdStatusOverlay = hso;
+                    break;
                 case "video.render_scale_3d":
                     // 旧 INI 里的 8× 兼容降级映射为 6×，其它非法值保持默认。
                     if (int.TryParse(val, out int rs3) && TryNormalizeRenderScale3D(rs3, out int nrs3)) s.RenderScale3D = nrs3;
@@ -801,6 +809,7 @@ internal sealed unsafe class HostSettings
             $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
+            $"video.hd_status_overlay = {(HdStatusOverlay ? "true" : "false")}",
             $"video.render_scale_3d = {RenderScale3D}",
             $"performance.cpu_budget_mode = {CpuBudgetMode}",
             $"video.hd_battle_bg = {(HdBattleBg ? "true" : "false")}",
