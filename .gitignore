@@ -23,6 +23,8 @@ obj_*/
 [Bb]in/
 [Oo]bj/
 *.dll
+# 例外：广域网联机原生库 dswan.dll 属于源码依赖，需随仓库分发（约 180KB）
+!src/host/native/dswan.dll
 *.exe
 *.pdb
 *.cache

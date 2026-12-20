@@ -34,6 +34,7 @@ $dataDir = Join-Path $dist 'data'
 $buildDir = Join-Path $root 'build'
 $preserveDir = Join-Path $buildDir '_dist_preserve'
 $bundledPython = 'C:\Users\WETALWAX\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe'
+$dswanSrc = Join-Path $root 'src\host\native\dswan.dll'
 
 function Write-Step([string]$msg) {
     Write-Host ""
@@ -175,6 +176,15 @@ if ($proc) {
 }
 
 # ---------------------------------------------------------------------------
+# 0.5 校验仓库内提交的 dswan.dll（广域网联机原生库，构建固定使用这一份）
+# ---------------------------------------------------------------------------
+Write-Step "检查广域网联机原生库 dswan.dll"
+if (-not (Test-Path $dswanSrc)) {
+    throw "仓库内缺少 src\host\native\dswan.dll（广域网联机原生库）。请重新拉取仓库或恢复该文件。"
+}
+Write-Host "  源: $dswanSrc ($((Get-Item $dswanSrc).Length) 字节)"
+
+# ---------------------------------------------------------------------------
 # 1. 确定 ROM / 保留数据
 # ---------------------------------------------------------------------------
 Write-Step "检查 ROM 与需要保留的 dist 数据"
@@ -296,6 +306,13 @@ try {
     if ($usedTmpRom -and (Test-Path $tmpRom)) { Remove-Item -Force $tmpRom -ErrorAction SilentlyContinue }
 }
 
+# ---------------------------------------------------------------------------
+# 5.5 以仓库提交的 dswan.dll 为准部署到 dist，覆盖可能残留的旧副本
+# ---------------------------------------------------------------------------
+Write-Step "部署仓库内的 dswan.dll 到 dist"
+Copy-Item $dswanSrc (Join-Path $dist 'dswan.dll') -Force
+Write-Host "  dswan.dll: $dswanSrc -> dist\dswan.dll"
+
 # 6. 恢复/校验保留的数据
 Write-Step "恢复并校验配置/存档/高清包"
 foreach ($item in @('settings.ini', 'saves', 'cheats')) {
@@ -327,7 +344,7 @@ if (-not (Test-Path (Join-Path $dataDir 'texturepack\battle_3d\manifest.json')))
 Write-Step "校验关键产物"
 $required = @(
     'mm3.exe', 'mm3.dll', 'NDSRenderer.dll', 'NTRModern.dll', 'LibRecomp.dll',
-    'mm3_recompiled.dll', 'mm3_recompiled_arm7.dll', 'mm3_ui.dll', 'SDL3.dll'
+    'mm3_recompiled.dll', 'mm3_recompiled_arm7.dll', 'mm3_ui.dll', 'SDL3.dll', 'dswan.dll'
 )
 $missing = @()
 foreach ($f in $required) {
