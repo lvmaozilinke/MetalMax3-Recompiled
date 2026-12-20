@@ -211,9 +211,39 @@ internal static unsafe class Program
     private static readonly object s_hdTextureLoadLock = new();
     private static bool s_hdTextureLoadRunning;
     private static List<FrameRenderer.HdTexture>? s_pendingHdTextures;
+    // 后台线程已打包好的 words:帧线程只做一次 MapMemory 拷贝,不再逐像素转换。
+    private static uint[]? s_pendingHdWords;
     private static bool s_hashHdDone;
     private static bool s_hashHdBattleActive;
     private static volatile bool s_battleTextureDumpRunning;
+
+    // A2:PNG 解码缓存(LRU)。反复进出同一战斗时不再重复解码 2048x2048 PNG,
+    // 消除"先原图、几秒后跳高清"的闪烁。按文件内容 hash 作 key,按字节数限制容量。
+    private static readonly long HdDecodeCacheMaxBytes = ReadHdDecodeCacheLimit();
+    private static readonly object s_hdDecodeCacheLock = new();
+    private static readonly Dictionary<string, HdDecodedPng> s_hdDecodeCache = new();
+    private static long s_hdDecodeCacheBytes;
+    private static long s_hdDecodeCacheSeq;
+
+    private sealed class HdDecodedPng
+    {
+        public required int Width;
+        public required int Height;
+        public required byte[] Rgba;
+        public required long FileStamp;  // 用于判断文件是否变化
+        public required long LastUsedSeq; // LRU 淘汰序
+    }
+
+    private static long ReadHdDecodeCacheLimit()
+    {
+        const int defaultMb = 320; // 约 20 张 2048x2048 RGBA
+        int mb = defaultMb;
+        if (int.TryParse(Environment.GetEnvironmentVariable("MM3_HD_CACHE_MB"), out int envMb) && envMb > 0)
+        {
+            mb = envMb;
+        }
+        return (long)mb * 1024 * 1024;
+    }
     private static SdlAudioOut? _audioOut;
     private static HostSettings _settings = new();
     private static string _settingsPath = "";
@@ -786,9 +816,14 @@ internal static unsafe class Program
                 {
                     s_hashHdBattleActive = inBattleNow;
                     s_hashHdDone = false;
+                    if (!inBattleNow)
+                    {
+                        HdStatusOverlay.Clear();
+                    }
                     if (BattleBackdropPack.Enabled && BattleBackdropPack.HasHashManifest)
                     {
                         // 进出战斗时清掉上一场绑定，避免新战斗前几帧误用旧场景高清图。
+                        Interlocked.Exchange(ref s_pendingHdWords, null);
                         _renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
                     }
                 }
@@ -798,6 +833,7 @@ internal static unsafe class Program
                     if (BattleBackdropPack.Enabled && BattleBackdropPack.HasHashManifest)
                     {
                         // 哈希模式：先清掉上一场残留，等当前场景的远景贴图出现后按内容匹配。
+                        Interlocked.Exchange(ref s_pendingHdWords, null);
                         _renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
                     }
                     else
@@ -806,7 +842,13 @@ internal static unsafe class Program
                     }
                 }
 
-                // 后台解码完成的高清贴图只在帧线程上绑定,绝不在后台线程直接改渲染器状态。
+                // 后台解码+打包已完成的高清贴图只在帧线程上绑定;words 已在后台线程打包,
+                // 帧线程只做一次 GPU 上传拷贝,不再逐像素转换(消除进战斗卡顿)。
+                var pendingHdWords = Interlocked.Exchange(ref s_pendingHdWords, null);
+                if (pendingHdWords is not null && _renderer is not null)
+                {
+                    _renderer.SetHdWords(pendingHdWords);
+                }
                 var pendingHdTextures = Interlocked.Exchange(ref s_pendingHdTextures, null);
                 if (pendingHdTextures is not null && _renderer is not null)
                 {
@@ -2695,6 +2737,17 @@ internal static unsafe class Program
         WriteFixedUtf8(telemetry.WanLink, 24, wanLink);
         WriteFixedUtf8(telemetry.WanServer, 128, s_wanServerUrl);
 
+        // A2:战斗高清资产加载状态 -> 原生 UI 性能叠加小窗统一显示。
+        HdStatusOverlay.Snapshot(_settings.HdStatusOverlay,
+                                 out int hdStatus, out int hdMatched, out int hdTotal,
+                                 out int hdHits, out int hdMs, out int hdCacheMb);
+        telemetry.HdStatus = hdStatus;
+        telemetry.HdMatched = hdMatched;
+        telemetry.HdTotal = hdTotal;
+        telemetry.HdCacheHits = hdHits;
+        telemetry.HdMs = hdMs;
+        telemetry.HdCacheMb = hdCacheMb;
+
         return telemetry;
     }
 
@@ -2932,32 +2985,45 @@ internal static unsafe class Program
         {
             try
             {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
                 var manifest = BattleBackdropPack.LoadHashManifest();
                 var textures = new List<FrameRenderer.HdTexture>();
+                int cacheHits = 0;
+                HdStatusOverlay.Begin(keys.Count);
                 foreach (var (hash, bg) in keys)
                 {
                     if (!manifest.TryGetValue(hash, out var entry))
                     {
                         continue;
                     }
-                    if (!TryDecodePngRgba(entry.FullPath, out int hdW, out int hdH, out byte[] rgba))
+                    if (!TryGetDecodedPng(entry.FullPath, out int hdW, out int hdH, out byte[] rgba, out bool hit))
                     {
                         Console.Error.WriteLine($"[A2-HASH] 跳过无法解码的 HD 文件: {entry.FullPath}");
                         continue;
                     }
-                    // 战斗背景 HD 在着色器中仅允许远景背景多边形采样，避免敌人/前景复用同一 VRAM 地址/尺寸时串图。
+                    if (hit)
+                    {
+                        cacheHits++;
+                    }
+                    // 战斗背景 HD 在着色器中仅允许远景背景多边形采样,避免敌人/前景复用同一 VRAM 地址/尺寸时串图。
                     textures.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba));
                     Console.Error.WriteLine(
                         $"[A2-HASH] 匹配 {entry.Tex}: 当前 vramOfs=0x{bg.VramOfs:X} {bg.Width}x{bg.Height} " +
-                        $"<- HD {hdW}x{hdH} ({Path.GetFileName(entry.FullPath)})");
+                        $"<- HD {hdW}x{hdH} ({Path.GetFileName(entry.FullPath)}){(hit ? " [缓存]" : "")}");
                 }
-                s_pendingHdTextures = textures;
-                Console.Error.WriteLine($"[A2-HASH] 当前背景 {backgrounds.Count} 张，匹配到 {textures.Count} 张 HD；其余走原 VRAM");
+                // 后台线程完成逐像素打包,帧线程只做一次 GPU 上传;这是消除进战斗卡顿的关键。
+                uint[] words = FrameRenderer.PackHdTextures(textures);
+                s_pendingHdWords = words;
+                HdStatusOverlay.Finish(textures.Count, backgrounds.Count, cacheHits, sw.ElapsedMilliseconds);
+                HdStatusOverlay.SetCacheBytes(Interlocked.Read(ref s_hdDecodeCacheBytes));
+                Console.Error.WriteLine(
+                    $"[A2-HASH] 当前背景 {backgrounds.Count} 张，匹配到 {textures.Count} 张 HD" +
+                    $"（缓存命中 {cacheHits}），后台解码+打包 {sw.ElapsedMilliseconds} ms；其余走原 VRAM");
             }
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"[A2-HASH] 加载 HD 失败: {ex.Message}");
-                s_pendingHdTextures = new List<FrameRenderer.HdTexture>();
+                s_pendingHdWords = Array.Empty<uint>();
             }
             finally
             {
@@ -3143,6 +3209,88 @@ internal static unsafe class Program
         {
             Environment.SetEnvironmentVariable("MM3_HD_BATTLE_BG", _settings.HdBattleBg ? "1" : "0");
         }
+    }
+
+    /// <summary>
+    /// A2:带 LRU 缓存的 PNG 解码。反复进出同一战斗时不重复解码大图,消除"先原图后跳高清"的闪烁。
+    /// hit=true 表示命中缓存(未重新解码)。
+    /// </summary>
+    private static bool TryGetDecodedPng(string path, out int width, out int height, out byte[] rgba, out bool hit)
+    {
+        width = 0;
+        height = 0;
+        rgba = [];
+        hit = false;
+        string key = path;
+        long stamp;
+        try
+        {
+            stamp = File.GetLastWriteTimeUtc(path).Ticks;
+        }
+        catch
+        {
+            stamp = 0;
+        }
+
+        lock (s_hdDecodeCacheLock)
+        {
+            if (s_hdDecodeCache.TryGetValue(key, out var cached) && cached.FileStamp == stamp)
+            {
+                width = cached.Width;
+                height = cached.Height;
+                rgba = cached.Rgba;
+                cached.LastUsedSeq = ++s_hdDecodeCacheSeq;
+                hit = true;
+                return true;
+            }
+        }
+
+        if (!TryDecodePngRgba(path, out width, out height, out rgba))
+        {
+            return false;
+        }
+
+        long bytes = (long)width * height * 4;
+        // 单张超过缓存总容量的就不缓存(避免一张超大图把缓存撑爆后反复淘汰)。
+        if (bytes <= HdDecodeCacheMaxBytes)
+        {
+            lock (s_hdDecodeCacheLock)
+            {
+                // 淘汰最久未用的条目直到放得下。
+                while (s_hdDecodeCache.Count > 0 && s_hdDecodeCacheBytes + bytes > HdDecodeCacheMaxBytes)
+                {
+                    string? oldestKey = null;
+                    long oldestSeq = long.MaxValue;
+                    foreach (var kv in s_hdDecodeCache)
+                    {
+                        if (kv.Value.LastUsedSeq < oldestSeq)
+                        {
+                            oldestSeq = kv.Value.LastUsedSeq;
+                            oldestKey = kv.Key;
+                        }
+                    }
+                    if (oldestKey is null)
+                    {
+                        break;
+                    }
+                    var old = s_hdDecodeCache[oldestKey];
+                    s_hdDecodeCacheBytes -= (long)old.Width * old.Height * 4;
+                    s_hdDecodeCache.Remove(oldestKey);
+                }
+
+                s_hdDecodeCache[key] = new HdDecodedPng
+                {
+                    Width = width,
+                    Height = height,
+                    Rgba = rgba,
+                    FileStamp = stamp,
+                    LastUsedSeq = ++s_hdDecodeCacheSeq,
+                };
+                s_hdDecodeCacheBytes += bytes;
+            }
+        }
+
+        return true;
     }
 
     private static bool TryDecodePngRgba(string path, out int width, out int height, out byte[] rgba)

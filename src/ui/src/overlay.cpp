@@ -189,7 +189,8 @@ void Overlay::update_perf_hud() {
     const int32_t flags = app().settings.overlay_flags & 0x0F;
     // 叠加层总开关关掉、游戏没在跑、或 4 个显示项全部取消勾选时,连空框都不留。
     const bool show =
-        app().settings.show_perf_overlay && app().telemetry.game_running && flags != 0;
+        app().settings.show_perf_overlay && app().telemetry.game_running &&
+        (flags != 0 || app().telemetry.hd_status != 0);
     mPerfHudElement->SetClass("visible", show);
     if (!show) return;
 
@@ -220,6 +221,18 @@ void Overlay::update_perf_hud() {
                            link, delay,
                            i18n::pick("质量 ", "品質 ", "Quality ", "品質 "),
                            wan_quality_label(t.wan_rtt_ms));
+    }
+    // 战斗高清场景资产加载进度(宿主按开关决定是否上报;hd_status=0 时不显示)。
+    if (t.hd_status != 0) {
+        if (!hud.empty()) hud += "<br/>";
+        const char* state = t.hd_status == 1
+            ? i18n::pick("HD载入", "HD載入", "HD Loading", "HD読込")
+            : i18n::pick("HD就绪", "HD就緒", "HD Ready", "HD準備完了");
+        hud += std::format("{}: {}/{} | {} {} | {}ms | Cache {}MB",
+                           state, t.hd_matched, t.hd_total,
+                           i18n::pick("命中", "命中", "Hit", "命中"), t.hd_cache_hits,
+                           i18n::pick("耗时", "耗時", "Time", "時間"), t.hd_ms,
+                           t.hd_cache_mb);
     }
 
     if (hud.empty()) {
