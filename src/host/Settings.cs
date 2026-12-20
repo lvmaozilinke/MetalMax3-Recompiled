@@ -630,7 +630,8 @@ internal sealed unsafe class HostSettings
                     if (TryParseCheatFlags(val, out ulong cflags)) s.CheatFlags = cflags & CheatFlagsMask;
                     break;
                 case "wan.server_url":
-                    if (!string.IsNullOrWhiteSpace(val)) s.WanServerUrl = val.Trim();
+                    // 旧版默认地址 http://ffzsws.top:8787 已下线, 读到它时自动迁移到新的 HTTPS 入口。
+                    if (!string.IsNullOrWhiteSpace(val)) s.WanServerUrl = WanMultiplayer.MigrateLegacyServerUrl(val);
                     break;
                 case "wan.udp_port":
                     // 非法 / 越界端口保持默认 8788,保证旧 ini 或缺键时行为不变。

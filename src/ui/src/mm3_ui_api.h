@@ -35,7 +35,7 @@ enum Mm3Action : int32_t {
     MM3_ACT_WAN_JOIN = 19,          // arg: force_relay(0/1), path: 6位房间码(若为空则由宿主提示)
     MM3_ACT_WAN_LEAVE = 20,         // 离开/关闭当前房间
     MM3_ACT_WAN_COPY_CODE = 21,     // 复制当前房间码到剪贴板
-    MM3_ACT_WAN_SET_SERVER = 22,    // arg: 0=ffzsws.top:8787, 1=192.168.1.77:8787, 2=127.0.0.1:8787
+    MM3_ACT_WAN_SET_SERVER = 22,    // arg: 0=默认公网(https://mm3.ffzsws.top:2053), 1=192.168.1.77:8787, 2=127.0.0.1:8787
     MM3_ACT_WAN_TOGGLE_RELAY = 23,  // 切换强制中继模式
     MM3_ACT_WAN_SEND_CHAT = 24,     // arg=0, path=UTF-8 聊天文本(昵称由宿主补上)
     MM3_ACT_SAVE_SLOT = 25,         // arg: 槽位 1..8(0=用宿主当前槽位)
@@ -107,7 +107,7 @@ struct Mm3UiSettings {
     int32_t overlay_flags;     // 位掩码(默认 0x0F): bit0=分辨率/3D, bit1=FPS/帧时间, bit2=GPU/内存, bit3=联机状态/延迟/质量
     uint32_t cheat_flags;      // 单人金手指位掩码低 32 位(bit0..bit31, 默认 0)
     int32_t wan_udp_port;      // 联机 UDP 端口(默认 8788, 1..65535)
-    char wan_server_url[128];  // 可配置联机服务器 URL(默认 "http://ffzsws.top:8787")
+    char wan_server_url[128];  // 可配置联机服务器 URL(默认 "https://mm3.ffzsws.top:2053")
     char wan_nickname[32];     // 联机玩家昵称(默认 "猎人")
     // 金手指高 32 位:bit0..bit8 <=> 全局 bit32..bit40(布尔开关);bit9 <=> 全局 bit41(按住 B 键行走立刻遇敌);
     // bit10..bit12 <=> 全局 bit42..bit44(战斗结算经验倍率 0..7);bit13..bit15 <=> 全局 bit45..bit47(战斗结算金钱倍率 0..5);
