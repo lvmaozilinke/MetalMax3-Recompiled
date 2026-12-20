@@ -368,8 +368,8 @@ finally
 // 战斗调试：敌人入场 HP 覆盖 + 敌方伤害倍率
 // ---------------------------------------------------------------------------
 {
-    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致（末尾追加了两个 int32 字段）。
-    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 544,
+    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 548,
         "UI settings struct size matches the native layout");
 
     // 默认值：HP 覆盖关闭、伤害倍率 ×1。
@@ -384,6 +384,15 @@ finally
     Check(restoredDebug.EnemyHpOverride == 500, "enemy HP override survives the native UI bridge");
     Check(restoredDebug.EnemyDamageMultiplier == 3,
         "enemy damage multiplier survives the native UI bridge");
+
+    // 战斗光标记忆的三档设置应能原样穿过 UI 桥。
+    for (int mode = 0; mode <= 2; mode++)
+    {
+        var memory = new HostSettings { BattleAttackMemoryMode = mode };
+        var restoredMemory = new HostSettings();
+        restoredMemory.FromNative(memory.ToNative());
+        Check(restoredMemory.BattleAttackMemoryMode == mode, "battle attack memory mode survives the native UI bridge");
+    }
 
     // 越界值在 ToNative / FromNative 两端都会被裁剪到界面范围(敌人 HP 是 u16,上限 65535)。
     var wild = new HostSettings { EnemyHpOverride = 999999, EnemyDamageMultiplier = 99 };

@@ -7,6 +7,7 @@ internal sealed class ExperimentalFeatures
     private readonly bool _vehiclePassengers;
     private readonly bool _allowDogVehicle;
     private readonly int[] _vehicleSeatLimits = new int[15];
+    private static bool s_battleAttackMemorySupported;
 
     public ExperimentalFeatures(HostSettings settings)
     {
@@ -42,6 +43,9 @@ internal sealed class ExperimentalFeatures
             VehiclePassengerField.Install(inBattle);
         }
         if (_tankMenuY) TankMenuSwitch.Install(romHash);
+        s_battleAttackMemorySupported = romHash is RomVersions.ChineseMerged or RomVersions.ChineseBase;
+        if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
+            BattleAttackMemory.Install();
     }
 
     /// <param name="settings">当前宿主设置。</param>
@@ -49,6 +53,10 @@ internal sealed class ExperimentalFeatures
     public static void ApplyLiveSettings(HostSettings settings, bool multiplayerActive = false)
     {
         EncounterRate.Enabled = settings.EncounterRateOpt;
+        BattleAttackMemory.Mode = multiplayerActive ? 0 : settings.BattleAttackMemoryMode;
+        // 首次启用时才安装钩子；关闭时保留原来的执行路径。
+        if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
+            BattleAttackMemory.Install();
         BattleDebug.BattleDebugOptions.ApplyLiveSettings(settings, multiplayerActive);
     }
 }

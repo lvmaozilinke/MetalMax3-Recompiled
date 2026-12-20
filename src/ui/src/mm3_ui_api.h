@@ -139,6 +139,7 @@ struct Mm3UiSettings {
 	// 顺序/类型必须与 C# 端 Mm3UiSettings 末尾字段完全一致。
     int32_t battle_enemy_hp_override;
     int32_t battle_enemy_damage_mult;
+    int32_t battle_attack_memory_mode;
 	};
 
 struct Mm3DebugTelemetry {

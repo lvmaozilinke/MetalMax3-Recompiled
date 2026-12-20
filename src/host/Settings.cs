@@ -105,6 +105,7 @@ internal sealed unsafe class HostSettings
     /// 战斗调试 · 敌方对我方的伤害倍率。1 = 原版，2 = ×2，5 = ×5。
     /// 联机时强制为 1（关闭）。
     /// </summary>
+    public int BattleAttackMemoryMode { get; set; }
     public int EnemyDamageMultiplier { get; set; } = 1;
     /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
     public bool EncounterRateOpt { get; set; } = false;
@@ -228,6 +229,7 @@ internal sealed unsafe class HostSettings
             EnemyHpStyle = EnemyHpStyle,
             BattleEnemyHpOverride = Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride),
             BattleEnemyDamageMult = Math.Clamp(EnemyDamageMultiplier, 1, 5),
+            BattleAttackMemoryMode = BattleAttackMemoryMode,
             // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),151 表示两屏等大。
             HorizontalSplitBias = Math.Clamp(HorizontalSplit + 151, 1, 301),
             HorizontalSmallPosBias = Math.Clamp(HorizontalSmallPos + 1, 1, 3),
@@ -301,6 +303,7 @@ internal sealed unsafe class HostSettings
             for (int i = 0; i < VehicleSeatLimits.Length; i++)
                 VehicleSeatLimits[i] = Math.Clamp(vehicleNative.VehicleSeatLimits[i], 1, 4);
         }
+        BattleAttackMemoryMode = Math.Clamp(n.BattleAttackMemoryMode, 0, 2);
         EnemyHpScope = Math.Clamp(n.EnemyHpScope, 0, 3);
         EnemyHpStyle = Math.Clamp(n.EnemyHpStyle, 0, 2);
         // 战斗调试两个字段是追加在末尾的:旧版 mm3_ui.dll 不会写它们(整块留 0),
@@ -651,6 +654,9 @@ internal sealed unsafe class HostSettings
                     // 0 = 关闭;上限 65535 与界面输入一致(敌人 HP 是 u16)。
                     if (int.TryParse(val, out int hpOverride)) s.EnemyHpOverride = Math.Clamp(hpOverride, 0, MaxEnemyHpOverride);
                     break;
+                case "battle.attack_memory":
+                    if (int.TryParse(val, out int memoryMode)) s.BattleAttackMemoryMode = Math.Clamp(memoryMode, 0, 2);
+                    break;
                 case "battle.enemy_damage_multiplier":
                     // 倍率范围 1..5(1 = 原版),非法值回落到 1。
                     if (int.TryParse(val, out int mult)) s.EnemyDamageMultiplier = Math.Clamp(mult, 1, 5);
@@ -794,6 +800,7 @@ internal sealed unsafe class HostSettings
             $"display.enemy_hp_scope = {EnemyHpScope}",
             $"display.enemy_hp_style = {EnemyHpStyle}",
             $"battle.enemy_hp_override = {Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride)}",
+            $"battle.attack_memory = {BattleAttackMemoryMode}",
             $"battle.enemy_damage_multiplier = {Math.Clamp(EnemyDamageMultiplier, 1, 5)}",
             $"gameplay.vehicle_passengers = {(VehiclePassengers ? "true" : "false")}",
             $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",
