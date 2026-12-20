@@ -35,7 +35,7 @@
 | **安卓测试版（arm64-v8a）** | .NET 10 Android CoreCLR 原生测试版，RmlUi 设置/触摸 UI、Vulkan 2D/3D、Hw3D 4X、虚拟按键、手势设置抽屉、存档与日志导出；详细说明见发布目录的《安卓测试版说明》 |
 | **Windows 快进稳定性热修复** | 修复 120FPS 插值 + 高刷新呈现模式下，无限制快进会绕过呈现节拍，导致 GPU 提交速率失控并可能触发 `vkQueueSubmit failed with ErrorDeviceLost` 的问题；现在快进仍加速模拟，但显示提交继续受目标刷新率节拍约束 |
 
-> **v1.9.0 整合包默认配置**：在 v1.8.0 的开箱即用配置基础上增加滤镜强度、下屏滤镜、横屏比例/位置与敌人血量项目；上屏滤镜仍为 `pixel`（无后处理），下屏为 `auto`，默认不改变原有画面。默认开启战斗 HUD 拆分、战车菜单 Y 切换、遇敌率优化、战斗高清背景与 120FPS 实验开关。整合包不包含任何个人存档与即时存档槽位。
+> **v1.9.2 整合包默认配置**：在 v1.8.0 的开箱即用配置基础上增加滤镜强度、下屏滤镜、横屏比例/位置与敌人血量项目；上屏滤镜仍为 `pixel`（无后处理），下屏为 `auto`，默认不改变原有画面。默认开启战斗 HUD 拆分、战车菜单 Y 切换、遇敌率优化、多人载具（`gameplay.vehicle_passengers=true`，1.9.2 起默认开启，三辆摩托固定单席）、战斗高清背景与 120FPS 实验开关；「允许狗上车」仍默认关闭。整合包不包含任何个人存档与即时存档槽位。
 
 ### v1.8.0 特性支持矩阵
 
@@ -62,7 +62,7 @@
 | **实验性功能模块化 + 测试** | 统一注册/挂载入口；拆分 `EncounterRate` 与 `TankMenu`；复用 ROM 校验缓存；优化菜单提示图块渲染；新增 `tools/Experimental.Tests` 自动回归测试 |
 | **文档与多语言** | 重构简中/日/英三语 README，补充 ROM 校验与功能支持矩阵，更新 v1.7.7 实测结果与 v1.8.0 高清包文档 |
 
-> **整合包默认配置**：`data/settings.ini` 默认开启三项实验性功能——战斗场景玩家信息布局优化（`display.battle_hud_split=true`）、战车菜单 Y 切换（`gameplay.tank_menu_y_switch=true`）、遇敌率优化（`gameplay.encounter_rate_opt=true`）；同时默认开启 `video.hd_battle_bg=true`、`video.fps_120_experimental=true`。整合包不包含任何个人存档与即时存档槽位。
+> **整合包默认配置**：`data/settings.ini` 默认开启四项实验性功能——战斗场景玩家信息布局优化（`display.battle_hud_split=true`）、战车菜单 Y 切换（`gameplay.tank_menu_y_switch=true`）、遇敌率优化（`gameplay.encounter_rate_opt=true`）、多人载具（`gameplay.vehicle_passengers=true`，1.9.2 起默认开启）；`gameplay.allow_dog_vehicle` 仍默认关闭。同时默认开启 `video.hd_battle_bg=true`、`video.fps_120_experimental=true`。整合包不包含任何个人存档与即时存档槽位。
 
 ### 战斗场景高清材质包（v1.8.0，main 分支）
 
