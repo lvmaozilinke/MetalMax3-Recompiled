@@ -169,6 +169,19 @@ window content pane:last-of-type > div {
     word-break: break-word;
 }
 
+/* 设置页右栏的分段提示:项目符号 + 悬挂缩进,折行后与正文左对齐。 */
+window content pane > div.note-item {
+    padding-left: 1.4em;
+    text-indent: -1.4em;
+}
+
+window content pane > div.note-item > span.note-dot {
+    display: inline-block;
+    width: 1.4em;
+    text-indent: 0;
+    opacity: 0.55;
+}
+
 scrollbarhorizontal {
     height: 0;
 }
