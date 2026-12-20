@@ -20,11 +20,12 @@ internal static class VehiclePassengerCombat
     private const uint BattleModel = 0x38;
     private const uint MotionFrames = 0xF0;
     private const uint ManualRideCommand = 0x02088E13;
+    private const uint VehicleWeaponAnnouncement = 0x0208F9ED;
     private static readonly Transfer?[] Transfers = new Transfer?[NTRModern.VehiclePassengerHooks.MaxVehicleSlots];
 
     /// <summary>
     /// 本场战斗开始时狗乘坐的车辆槽位（-1 为步行/未乘车）。
-    /// 战斗初始化时锁存：即使人类乘员在战斗中途全部下车，狗也留在车里不再出现或行动。
+    /// 战斗初始化时锁存。人类主动下车时狗留在车里，车辆被摧毁时狗回到步行。
     /// </summary>
     private static int s_dogBattleVehicle = VehicleBattleTargets.OnFoot;
     private static int s_dogHideDepth;
@@ -71,6 +72,16 @@ internal static class VehiclePassengerCombat
             commandPhase(ctx);
             RestoreDogAfterPhase(hidden);
             TraceStage("FUN_02088AD0");
+        };
+
+        var battleMessage = Funcs.Original.FUN_02087204;
+        Funcs.Patches.FUN_02087204 = ctx =>
+        {
+            if (Active() && !Recomp.HasPendingResume && ctx.R14 == VehicleWeaponAnnouncement &&
+                IsSharedWeaponOutOfAmmo(ctx))
+                return;
+
+            battleMessage(ctx);
         };
 
         var queue = Funcs.Original.FUN_020989B8;
@@ -140,6 +151,13 @@ internal static class VehiclePassengerCombat
                 slot >= FirstVehicle && slot < FirstVehicle + VehicleSlots
                 ? HumanVehicle((int)slot - FirstVehicle)
                 : VehicleBattleTargets.OnFoot;
+            if (vehicle >= 0 && vehicle == DogVehicle())
+            {
+                // 原版强制退车只处理人类。狗已有地面战斗模型，解除隐藏并清掉地图座位。
+                s_dogBattleVehicle = VehicleBattleTargets.OnFoot;
+                VehicleDogSeat.Reset();
+                VehicleDogRowHooks.Trace($"battleEjectDog vehicle={vehicle}");
+            }
             forceDismount(ctx);
             if (vehicle < 0 || Recomp.IsUnwinding) return;
 
@@ -413,6 +431,35 @@ internal static class VehiclePassengerCombat
             if (actor != except && Exists(actor) && HumanVehicle(actor) == vehicle)
                 return actor;
         return -1;
+    }
+
+    private static bool IsSharedWeaponOutOfAmmo(RecompContext ctx)
+    {
+        // FUN_0208F244 此时已解析战车和装备槽，但还未提示「发射」。
+        // 只抑制提示，随后原版仍会检查弹药并处理缺弹、武器损坏和行动结束。
+        if (ctx.R6 >= VehicleSlots || !VehiclePassengerHooks.CanShareNumberedVehicle((int)ctx.R7) ||
+            FindRider((int)ctx.R7, (int)ctx.R6) < 0)
+            return false;
+
+        uint vehicleOffset = ctx.R7 * 0x256u;
+        uint weaponSlot = Memory.Peek<uint>(ctx.R13 + 0x44);
+        uint weapon = 0x021A1BA0u + vehicleOffset + weaponSlot * 0x14u;
+        if (Memory.Peek<byte>(weapon + 6) >= 100)
+            return false;
+
+        ushort shell = Memory.Peek<ushort>(Combatants + ctx.R4 + 0x30);
+        if (shell == 0)
+            return Memory.Peek<byte>(weapon + 8) == 0 && Memory.Peek<ushort>(weapon + 0xE) != 0;
+
+        // 特殊炮弹表有 13 组「弹种、数量」，用完最后一发时原版会清除弹种。
+        uint shells = 0x021A1DBCu + vehicleOffset;
+        for (uint i = 0; i < 13; i++)
+        {
+            uint entry = shells + i * 2;
+            if (Memory.Peek<byte>(entry) == shell)
+                return Memory.Peek<byte>(entry + 1) == 0;
+        }
+        return true;
     }
 
     private static bool TryTransferVehicle(RecompContext ctx)
