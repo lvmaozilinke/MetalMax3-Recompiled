@@ -133,7 +133,7 @@ struct Mm3UiSettings {
 	// 多人共乘
 	int32_t vehicle_passengers;
     // 载具乘坐调整子项:顺序/类型必须与 C# 端 Mm3UiSettings 末尾字段完全一致。
-    int32_t allow_dog_vehicle;        // 0/1: 允许狗上车,旧配置默认 1
+    int32_t allow_dog_vehicle;        // 0/1: 允许狗上车,默认 0(关)
     int32_t vehicle_seat_limits[15];  // 各车座位上限 1..4,默认 4(按内部车辆槽位)
 	};
 

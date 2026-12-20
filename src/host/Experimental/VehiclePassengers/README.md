@@ -104,7 +104,7 @@ Remove-Item Env:MM3_AUTOPRESS, Env:MM3_CAPTURE_EVERY
 ## 设置子项：允许狗上车 / 各车座位上限（2026-12-20）
 
 - 「多人载具」不再是左列的一键开关：左列只保留一个只读入口（显示当前开启／关闭），**总开关与子项全部挪到右侧详情页**，避免在设置列表里误按 A 把总开关切掉。
-- 配置键：`gameplay.allow_dog_vehicle`（bool，默认 true）、`gameplay.vehicle_seat_limits`（逗号分隔的 15 个整数，默认全 4）。`Mm3UiSettings` 末尾新增 `allow_dog_vehicle` / `vehicle_seat_limits[15]`，C# 与 C++ 顺序/类型一致；旧版 `mm3_ui.dll` 把这些字段留成全 0 时，`FromNative` 保留 settings.ini 已加载的值，避免误关狗或把上限清零。发布时 `mm3.dll` 与 `mm3_ui.dll` 必须一起更新。
+- 配置键：`gameplay.allow_dog_vehicle`（bool，**默认 false＝关闭**，需要玩家自己在设置里打开）、`gameplay.vehicle_seat_limits`（逗号分隔的 15 个整数，默认全 4）。`Mm3UiSettings` 末尾新增 `allow_dog_vehicle` / `vehicle_seat_limits[15]`，C# 与 C++ 顺序/类型一致；旧版 `mm3_ui.dll` 把这些字段留成全 0 时，`FromNative` 保留 settings.ini 已加载的值，避免误关狗或把上限清零。发布时 `mm3.dll` 与 `mm3_ui.dll` 必须一起更新。
 - **允许狗上车**：`VehicleDogRowHooks.AllowDogVehicle` 由 `ExperimentalFeatures.Install` 按配置写入；关闭后 `DogRowActive` 为 false，狗行不出现，`VehicleDogSeat.Validate/UpdateCore` 每帧把狗座位复核回步行（战斗中不打断，下次回到地图即清除乘车记录）。
 - **各车座位上限**：共用判断 `VehiclePassengerHooks.CanAddPassenger(vehicle, currentOccupants)`——摩托固定 1 席、其余按槽位上限；牵引记录单独存放不占席，狗占一席。两个入口都接入：
   - 地图乘降确认 `FUN_02080DE0` 提交前调用 `SeatLimitExceededAtSubmit()`，对比提交前后的各车人数，只有「新增乘员使车辆超过上限」才拦截并弹「该车座位已满，无法再上人！」；旧存档已超员但没人再上车时保留现有座位放行。
@@ -117,7 +117,7 @@ Remove-Item Env:MM3_AUTOPRESS, Env:MM3_CAPTURE_EVERY
 - **左列只留入口**：左列不再放开关本体，改成只读的 `select-button`，右侧显示当前「开启／关闭」。在左列按 A 只会选中该项，**不会再切换总开关**，避免误触。
 - **开关全部挪到右栏**：聚焦左列入口后按「→」进入右侧详情页，依次是
   1. **多人载具**（总开关）
-  2. **允许狗上车**（默认开，旧配置缺键时保持允许）
+  2. **允许狗上车**（**默认关闭**，玩家自己打开）
   3. 使用说明（分段要点，含摩托限制、重复战车、战斗不能下车、仅测汉化版等已知问题）
   4. **各车座位上限**（15 个槽位，1~4，默认 4）
 - **控件类型改用 `ControlledSelectButton`（`Pane::add_select_button` + `on_pressed`）而不是 `BoolButton`**：`BoolButton::handle_nav_command` 会吞掉 `Left`/`Right`，在右栏按左右会误把开关切掉；`ControlledSelectButton` 只响应 `Confirm`（A 键切换），左右键交还给面板导航，按 B 键退回左栏。

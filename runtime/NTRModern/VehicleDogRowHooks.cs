@@ -71,9 +71,9 @@ public static class VehicleDogRowHooks
 
     /// <summary>
     /// 「允许狗上车」子开关。关闭后狗行不出现、狗的座位每帧复核回步行；
-    /// 旧配置默认 true，由 <c>ExperimentalFeatures</c> 按设置写入。
+    /// 默认关闭，由 <c>ExperimentalFeatures</c> 按设置写入。
     /// </summary>
-    public static bool AllowDogVehicle { get; set; } = true;
+    public static bool AllowDogVehicle { get; set; } = false;
 
     private static bool s_latched;
 
