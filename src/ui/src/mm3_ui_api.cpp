@@ -5,16 +5,30 @@
 #include "menu_bar.hpp"
 #include "overlay.hpp"
 #include "prelaunch.hpp"
+#include "shop_multi_sell_window.hpp"
 #include "ui.hpp"
 
 #include <SDL3/SDL.h>
 
 #include <cstddef>
 #include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+
+namespace ui {
+std::recursive_mutex& api_mutex() {
+    // 刻意在堆上构造并不析构，防止进程退出/异常清理期间后台线程仍调用 UI API 时触发 FORTIFY destroyed mutex SIGABRT。
+    static auto* m = new std::recursive_mutex();
+    return *m;
+}
+}  // namespace ui
 
 namespace {
 
 bool sUiReady = false;
+bool sShopPending = false;
+std::string sShopPayload;
 
 // 新增配置项的出厂默认值;宿主传入全 0(旧版 UiBridge / 首次运行)时用来兜底。
 constexpr const char* kDefaultWanServerUrl = "https://mm3.ffzsws.top:2053";
@@ -101,6 +115,11 @@ MM3_UI_API void mm3_ui_shutdown() {
     ui::host::shutdown();
     ui::app().actionCallback = nullptr;
     sUiReady = false;
+    {
+        std::scoped_lock lock(ui::api_mutex());
+        sShopPending = false;
+        sShopPayload.clear();
+    }
 }
 
 MM3_UI_API bool mm3_ui_handle_event(const void* sdlEvent) {
@@ -113,7 +132,28 @@ MM3_UI_API void mm3_ui_update(const Mm3DebugTelemetry* telemetry) {
     if (telemetry) {
         ui::app().telemetry = *telemetry;
     }
+    std::string payload;
+    bool showShop = false;
+    {
+        std::scoped_lock lock(ui::api_mutex());
+        if (sShopPending) {
+            payload.swap(sShopPayload);
+            sShopPending = false;
+            showShop = true;
+        }
+    }
+    if (showShop) {
+        ui::show_shop_multi_sell(std::move(payload));
+    }
     ui::update();
+}
+
+MM3_UI_API bool mm3_ui_shop_multi_sell_request(const char* payload) {
+    std::scoped_lock lock(ui::api_mutex());
+    if (!sUiReady || sShopPending || payload == nullptr) return false;
+    sShopPayload = payload;
+    sShopPending = true;
+    return true;
 }
 
 MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t count, int32_t revision, int32_t currentSlot) {

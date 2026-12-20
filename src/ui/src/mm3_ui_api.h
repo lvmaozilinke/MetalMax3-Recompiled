@@ -49,6 +49,7 @@ enum Mm3Action : int32_t {
     MM3_ACT_CUSTOM_CHEATS_OPEN = 33,   // 用系统默认编辑器打开自定义金手指文件
     MM3_ACT_CUSTOM_CHEATS_TOGGLE = 34, // arg=(分组索引<<1)|目标启用状态，path=分组标题
     MM3_ACT_CUSTOM_CHEATS_DISABLE_ALL = 35, // 一键关闭全部分组的自定义金手指（写回 off 标记并重载）
+    MM3_ACT_SHOP_SELL_COMMIT = 36,  // 商店批量出售窗口回传: arg=1 确认(0 取消), path=UTF-8 "物品ID\t数量\n" 列表
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -225,6 +226,8 @@ MM3_UI_API void mm3_ui_open_menu_bar();
 // 宿主把自定义金手指正文/加载状态同步给 UI（设置 → 金手指 页的编辑器、状态行与分组开关使用）。
 MM3_UI_API void mm3_ui_set_custom_cheats_text(const char* text);
 MM3_UI_API void mm3_ui_set_custom_cheats_status(const char* status);
+// 宿主(模拟线程)请求打开商店批量出售窗口；返回 false 表示 UI 尚未就绪/已有窗口等待结果。
+MM3_UI_API bool mm3_ui_shop_multi_sell_request(const char* payload);
 
 // Vulkan hooks (bridged from NDSRenderer.IRenderHooks)
 MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily);

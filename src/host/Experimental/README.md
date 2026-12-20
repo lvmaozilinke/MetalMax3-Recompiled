@@ -10,6 +10,7 @@
 | 战斗调试：敌人入场 HP 覆盖 | `battle.enemy_hp_override` | 即时（只对之后入场的敌人生效） | [BattleDebug/EnemyHpOverride.cs](BattleDebug/EnemyHpOverride.cs) |
 | 战斗调试：敌方伤害倍率 | `battle.enemy_damage_multiplier` | 即时 | [BattleDebug/EnemyDamageMultiplier.cs](BattleDebug/EnemyDamageMultiplier.cs) |
 | 变身优化（变身可控） | `battle.transform_control` | 即时 | [BattleTransformControl.cs](BattleTransformControl.cs) |
+| 商店批量多选出售（无设置开关，始终启用） | — | 进入普通道具店出售列表时 | [ShopMultiSell.cs](ShopMultiSell.cs) |
 
 同一设置页中的“战斗场景玩家信息布局优化”使用 `display.battle_hud_split`，由 [FrameRenderer.cs](../../../runtime/NDSRenderer/FrameRenderer.cs) 处理。纯显示功能可以沿用渲染器的设置流程。
 
@@ -40,6 +41,10 @@ UI 线程更新 `EncounterRate.Enabled`，ARM9 线程在下一次判定时读取
 | [TankMenuSwitch.cs](TankMenu/TankMenuSwitch.cs) | 安装钩子、处理按键、恢复战车和光标位置 |
 | [TankMenuPrompts.cs](TankMenu/TankMenuPrompts.cs) | 加载提示图块，更新下屏提示，清理本功能占用的格子 |
 | [Resources](TankMenu/Resources/) | 存放游戏内提示图块，由 [mm3.csproj](../mm3.csproj) 嵌入宿主程序集 |
+
+## 商店批量多选出售（始终启用）
+
+`ShopMultiSell.Install()` 在 PC 的 `ExperimentalFeatures.Install()` 中无条件安装，不读写 `settings.ini`。它只包装 `FUN_0204DB24` 与 `FUN_0203FC2C`：当 `FUN_0203FC2C` 以 `listType=1` 从 `0x0204DB73` 被调用时接管列表，打开原生 `批量出售` 窗口；其它 listType（买入、装备、战车货架、脚本菜单）继续调用原函数。窗口确认后由模拟线程调用 `FUN_02075840` 加钱、`FUN_02075C50` 扣库存，卖后弹 toast 报告剩余可售数量；`FUN_0204DB24` 的 `R1` 若为非空指针，则按卖出种类数补计事件脚本计数。使用说明、注意事项与限制见仓库根 [`docs/商店批量多选出售.md`](../../../docs/商店批量多选出售.md)。
 
 ## 战斗调试（Battle Debug）
 

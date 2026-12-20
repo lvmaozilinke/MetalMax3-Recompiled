@@ -50,6 +50,7 @@ internal sealed class ExperimentalFeatures
             BattleAttackMemory.Install();
         if (s_battleTransformControlSupported)
             BattleTransformControl.Install();
+        ShopMultiSell.Install();
     }
 
     /// <param name="settings">当前宿主设置。</param>

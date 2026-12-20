@@ -56,6 +56,8 @@ internal enum Mm3Action : int
     CustomCheatsToggle = 34,
     /// <summary>一键关闭所有自定义金手指分组：把每个分组标题写成 off 标记并重载。</summary>
     CustomCheatsDisableAll = 35,
+    /// <summary>商店批量出售窗口回传：arg=1 确认、0 取消，path="物品ID\t数量\n"。</summary>
+    ShopSellCommit = 36,
 }
 
 internal static unsafe class UiBridge
@@ -266,6 +268,23 @@ internal static unsafe class UiBridge
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_set_custom_cheats_status(
         [MarshalAs(UnmanagedType.LPUTF8Str)] string status);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "mm3_ui_shop_multi_sell_request")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool NativeShopMultiSellRequest(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string payload);
+
+    public static bool mm3_ui_shop_multi_sell_request(string payload)
+    {
+        try
+        {
+            return NativeShopMultiSellRequest(payload);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
