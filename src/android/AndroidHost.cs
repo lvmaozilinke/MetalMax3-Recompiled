@@ -391,6 +391,11 @@ internal static unsafe class AndroidHost
         MetalMax3.Experimental.EncounterRate.Enabled = Settings.EncounterRateOpt;
         MetalMax3.Experimental.EncounterRate.Install();
         MetalMax3.Experimental.EnemyHp.Install();
+        // 战斗调试（敌人入场 HP 覆盖 / 敌方伤害倍率）：与桌面端共用同一份 ARM9 钩子，联机中强制关闭。
+        MetalMax3.Experimental.BattleDebug.EnemyHpOverride.Install();
+        MetalMax3.Experimental.BattleDebug.EnemyDamageMultiplier.Install();
+        MetalMax3.Experimental.BattleDebug.BattleDebugOptions.ApplyLiveSettings(
+            Settings.EnemyHpOverride, Settings.EnemyDamageMultiplier, WanMultiplayer.IsActive);
         if (Settings.TankMenuYSwitch)
         {
             MetalMax3.Experimental.TankMenuSwitch.Install(RomSha1);
@@ -543,6 +548,10 @@ internal static unsafe class AndroidHost
                 AndroidLog.Info("Embedded save installed.");
             }
 
+            // 含高清素材包的整合包：把 APK assets/texturepack/battle_3d 解包到应用可写目录
+            // filesDir/texturepack/battle_3d（BattleBackdropPack.RootOverride 指向 filesDir/texturepack）。
+            InstallEmbeddedHdPack(assets, status);
+
             status(HasStoredRom ? "内置内容已就绪" : "未找到 ROM");
         }
         catch (Exception e)
@@ -560,6 +569,104 @@ internal static unsafe class AndroidHost
             return true;
         }
         catch (Java.IO.IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 安装 APK 内置的战斗高清素材包（assets/texturepack/battle_3d → filesDir/texturepack/battle_3d）。
+    /// manifest.json 最后落盘作为完成标记；已安装且 manifest 与 APK 内一致时跳过。普通（不含 HD）APK 无此目录，直接返回。
+    /// </summary>
+    private static void InstallEmbeddedHdPack(global::Android.Content.Res.AssetManager assets, Action<string> status)
+    {
+        const string AssetRoot = "texturepack/battle_3d";
+        if (!AssetExists(assets, AssetRoot + "/manifest.json"))
+        {
+            return;
+        }
+
+        string hdRoot = Path.Combine(AndroidPaths.DataDir, "texturepack", "battle_3d");
+        string hdManifest = Path.Combine(hdRoot, "manifest.json");
+        try
+        {
+            if (File.Exists(hdManifest) && AssetMatchesFile(assets, AssetRoot + "/manifest.json", hdManifest))
+            {
+                AndroidLog.Info("Embedded HD pack already installed.");
+                return;
+            }
+
+            status("正在安装内置高清素材包…");
+            Directory.CreateDirectory(Path.Combine(hdRoot, "hd"));
+            string manifestTmp = hdManifest + ".tmp";
+            using (var src = assets.Open(AssetRoot + "/manifest.json"))
+            using (var dst = File.Create(manifestTmp))
+            {
+                src.CopyTo(dst);
+            }
+
+            string[] names = assets.List(AssetRoot + "/hd") ?? Array.Empty<string>();
+            int copied = 0;
+            foreach (string name in names)
+            {
+                if (string.IsNullOrEmpty(name))
+                {
+                    continue;
+                }
+                string dest = Path.Combine(hdRoot, "hd", name);
+                string tmp = dest + ".tmp";
+                using (var src = assets.Open(AssetRoot + "/hd/" + name))
+                using (var dst = File.Create(tmp))
+                {
+                    src.CopyTo(dst);
+                }
+                File.Move(tmp, dest, true);
+                copied++;
+            }
+
+            // manifest 最后就位：只有全部素材拷贝完成后，BattleBackdropPack.HasHashManifest 才会变真。
+            File.Move(manifestTmp, hdManifest, true);
+            AndroidLog.Info($"Embedded HD pack installed: {copied} files -> {hdRoot}");
+            status("高清素材包已就绪");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("Embedded HD pack install failed", e);
+            status("高清素材包安装失败：" + e.Message);
+        }
+    }
+
+    private static bool AssetMatchesFile(global::Android.Content.Res.AssetManager assets, string assetPath, string filePath)
+    {
+        try
+        {
+            using var src = assets.Open(assetPath);
+            using var dst = File.OpenRead(filePath);
+            if (src.Length != dst.Length)
+            {
+                return false;
+            }
+            byte[] a = new byte[81920];
+            byte[] b = new byte[81920];
+            while (true)
+            {
+                int na = src.Read(a, 0, a.Length);
+                int nb = dst.Read(b, 0, b.Length);
+                if (na != nb)
+                {
+                    return false;
+                }
+                if (na == 0)
+                {
+                    return true;
+                }
+                if (!a.AsSpan(0, na).SequenceEqual(b.AsSpan(0, nb)))
+                {
+                    return false;
+                }
+            }
+        }
+        catch
         {
             return false;
         }
@@ -1715,6 +1822,10 @@ internal static unsafe class AndroidHost
         // 狗座位每帧复核：车上没人（或只剩摩托）时狗自动回到步行（与桌面 FrameFinished 钩子同位置）。
         MetalMax3.Experimental.VehicleDogSeat.Update();
 
+        // 战斗调试每帧复核：把设置同步给 ARM9 钩子，联机中强制关闭（与桌面 Program.cs FrameFinished 同位置）。
+        MetalMax3.Experimental.BattleDebug.BattleDebugOptions.ApplyLiveSettings(
+            Settings.EnemyHpOverride, Settings.EnemyDamageMultiplier, WanMultiplayer.IsActive);
+
         // Frozen benchmark scene: hold emulation while the presenter keeps timing the shader passes.
         while (_frozen && _running)
         {
@@ -1810,6 +1921,11 @@ internal static unsafe class AndroidHost
             {
                 s_prevBattleForHd = inBattleNow;
                 s_hashHdDone = false;
+                if (!inBattleNow)
+                {
+                    // 离开战斗时清掉上一场的高清加载状态，避免性能小窗显示过期信息。
+                    HdStatusOverlay.Clear();
+                }
                 if (BattleBackdropPack.Enabled)
                 {
                     renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
@@ -3276,6 +3392,8 @@ internal static unsafe class AndroidHost
 
         var worker = new Thread(() =>
         {
+            long hdLoadStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            HdStatusOverlay.Begin(keys.Count);
             try
             {
                 var manifest = BattleBackdropPack.LoadHashManifest();
@@ -3294,10 +3412,15 @@ internal static unsafe class AndroidHost
                     loaded.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba));
                 }
                 Interlocked.Exchange(ref s_pendingHdTextures, [.. loaded]);
+                HdStatusOverlay.Finish(loaded.Count, keys.Count, 0,
+                    (long)((System.Diagnostics.Stopwatch.GetTimestamp() - hdLoadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency));
+                HdStatusOverlay.SetCacheBytes(0);
                 AndroidLog.Info($"[A2-HASH] backgrounds={backgrounds.Count} matched={loaded.Count}");
             }
             catch (Exception ex)
             {
+                HdStatusOverlay.Finish(0, keys.Count, 0,
+                    (long)((System.Diagnostics.Stopwatch.GetTimestamp() - hdLoadStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency));
                 AndroidLog.Warn($"[A2-HASH] async load failed: {ex.Message}");
             }
             finally
@@ -3321,6 +3444,9 @@ internal static unsafe class AndroidHost
         _audio?.SetVolume(Settings.Volume, Settings.Muted);
         // 侧边抽屉的「游戏速度」切换：帧节拍倍率，立即生效。
         Video.SetSpeedMultiplier(Settings.GameSpeedMultiplier);
+        // 战斗调试开关即时生效（联机中由 BattleDebugOptions 强制关闭）。
+        MetalMax3.Experimental.BattleDebug.BattleDebugOptions.ApplyLiveSettings(
+            Settings.EnemyHpOverride, Settings.EnemyDamageMultiplier, WanMultiplayer.IsActive);
     }
 
     /// <summary>

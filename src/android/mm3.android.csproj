@@ -14,9 +14,13 @@
     <AssemblyName>mm3_android</AssemblyName>
 
     <ApplicationId>io.github.mm3recomp.android</ApplicationId>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
+    <ApplicationDisplayVersion>1.9.2</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <!-- 让共享源码区分 Android（无桌面端 HostSettings）与桌面宿主。 -->
+    <DefineConstants>$(DefineConstants);MM3_ANDROID</DefineConstants>
+    <!-- 含高清素材包的整合包在构建时传 -p:HdPackDefault=true：AndroidSettings.HdBattleBg 默认开启。 -->
+    <DefineConstants Condition="'$(HdPackDefault)' == 'true'">$(DefineConstants);HD_PACK_DEFAULT</DefineConstants>
 
     <!-- arm64-v8a is the shipping target; android-x64 is only for emulator smoke tests. -->
     <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
@@ -64,6 +68,13 @@
     <Compile Include="..\host\BattleBackdropPack.cs" Link="BattleBackdropPack.cs" />
     <Compile Include="..\host\Experimental\EnemyHp.cs" Link="Experimental\EnemyHp.cs" />
     <Compile Include="..\host\Experimental\EncounterRate.cs" Link="Experimental\EncounterRate.cs" />
+    <!-- 战斗调试（敌人入场 HP 覆盖 / 敌方伤害倍率）与桌面端共用同一份宿主实现；联机中由 BattleDebugOptions 强制关闭。 -->
+    <Compile Include="..\host\Experimental\BattleDebug\BattleDebugOptions.cs" Link="Experimental\BattleDebug\BattleDebugOptions.cs" />
+    <Compile Include="..\host\Experimental\BattleDebug\EnemyHpOverride.cs" Link="Experimental\BattleDebug\EnemyHpOverride.cs" />
+    <Compile Include="..\host\Experimental\BattleDebug\EnemyDamageMultiplier.cs" Link="Experimental\BattleDebug\EnemyDamageMultiplier.cs" />
+    <Compile Include="..\host\Experimental\BattleDebug\BattleSlots.cs" Link="Experimental\BattleDebug\BattleSlots.cs" />
+    <!-- HD 加载状态叠加层：后台线程写入、presenter 线程经 telemetry 读取（性能叠加小窗里显示战斗高清加载状态）。 -->
+    <Compile Include="..\host\HdStatusOverlay.cs" Link="HdStatusOverlay.cs" />
     <!-- 载具共乘：与桌面端共用同一份宿主实现（乘降菜单狗行、共乘战斗/地图钩子）。 -->
     <Compile Include="..\host\Experimental\VehiclePassengers\VehicleBattleTargets.cs" Link="Experimental\VehiclePassengers\VehicleBattleTargets.cs" />
     <Compile Include="..\host\Experimental\VehiclePassengers\VehicleDogRow.cs" Link="Experimental\VehiclePassengers\VehicleDogRow.cs" />
