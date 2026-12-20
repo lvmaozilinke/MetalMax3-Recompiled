@@ -1,0 +1,72 @@
+using LibRecomp;
+using LibRecomp.ARM9;
+using Memory = NTRModern.ARM9.Memory;
+using F = RecompiledFuncs.ARM9.Funcs;
+
+namespace MetalMax3.Experimental.BattleDebug;
+
+/// <summary>
+/// 战斗调试 · 敌人入场 HP 覆盖。
+/// <para>
+/// 敌人战斗对象由 <c>FUN_02095720</c>（战斗开场/场景建立）创建：函数返回后，
+/// 敌方槽位 7..16 的「当前 HP」（战斗对象 +0x48）与「最大 HP」（+0x4A）已经写好。
+/// 我们在这个时机统一改写这两个字段，因此之后入场的敌人同样会被覆盖。
+/// </para>
+/// <para>
+/// 另一个入口 <c>FUN_020882B4</c>（战斗槽组初始化）负责初始化我方队伍，
+/// 但部分战斗会用 <c>FUN_020882B4(7, …)</c> 这条敌方分支补充敌人，两个钩子都保留。
+/// 读入战斗中的即时存档不会重新执行初始化，快照里的血量会原样保留。
+/// </para>
+/// </summary>
+internal static class EnemyHpOverride
+{
+    /// <summary>UI 线程写入、ARM9 线程读取。0 = 关闭，其它值 = 入场后统一设置的 HP。</summary>
+    internal static volatile int OverrideHp;
+
+    public static void Install()
+    {
+        var originalScene = F.Patches.FUN_02095720;
+        F.Patches.FUN_02095720 = ctx =>
+        {
+            originalScene(ctx);
+            if (Recomp.IsUnwinding) return;
+            ApplyToAllEnemies();
+        };
+
+        var originalInit = F.Patches.FUN_020882B4;
+        F.Patches.FUN_020882B4 = ctx =>
+        {
+            originalInit(ctx);
+            if (Recomp.IsUnwinding) return;
+            ApplyToAllEnemies();
+        };
+    }
+
+    /// <summary>把当前在场的敌人（槽位 7..16）的当前 HP 与最大 HP 一起改成设定值。</summary>
+    private static void ApplyToAllEnemies()
+    {
+        int hp = OverrideHp;
+        if (hp <= 0) return;
+        ushort value = (ushort)Math.Clamp(hp, 1, ushort.MaxValue);
+        bool any = false;
+        for (uint slot = BattleSlots.FirstEnemySlot; slot <= BattleSlots.LastEnemySlot; slot++)
+        {
+            uint entry = BattleSlots.Entry(slot);
+            // 怪物编号为 -1 说明这一格没有敌人（初始化时被跳过）；
+            // +0x6 非 0 才表示敌人已经在场。
+            if ((short)Memory.Peek<ushort>(entry + BattleSlots.MonsterIndexOffset) == -1) continue;
+            if (Memory.Peek<byte>(entry + BattleSlots.ActiveFlagOffset) == 0) continue;
+            Memory.Poke<ushort>(entry + BattleSlots.CurrentHpOffset) = value;
+            Memory.Poke<ushort>(entry + BattleSlots.MaxHpOffset) = value;
+            if (BattleDebugOptions.TraceEnabled)
+            {
+                GameLogger.Info("BATTLEDBG", $"hp override slot={slot} hp={value}");
+            }
+            any = true;
+        }
+        if (any && BattleDebugOptions.TraceEnabled)
+        {
+            GameLogger.Info("BATTLEDBG", $"table after override {BattleSlots.DumpTable()}");
+        }
+    }
+}

@@ -7,6 +7,8 @@
 | 敌人血量 | `display.enemy_hp_scope`、`display.enemy_hp_style` | 即时 | [EnemyHp.cs](EnemyHp.cs) |
 | 遇敌率优化 | `gameplay.encounter_rate_opt` | 即时 | [EncounterRate.cs](EncounterRate.cs) |
 | 战车菜单：Y 切换，SELECT 整理 | `gameplay.tank_menu_y_switch` | 重启游戏后 | [TankMenuSwitch.cs](TankMenu/TankMenuSwitch.cs) |
+| 战斗调试：敌人入场 HP 覆盖 | `battle.enemy_hp_override` | 即时（只对之后入场的敌人生效） | [BattleDebug/EnemyHpOverride.cs](BattleDebug/EnemyHpOverride.cs) |
+| 战斗调试：敌方伤害倍率 | `battle.enemy_damage_multiplier` | 即时 | [BattleDebug/EnemyDamageMultiplier.cs](BattleDebug/EnemyDamageMultiplier.cs) |
 
 同一设置页中的“战斗场景玩家信息布局优化”使用 `display.battle_hud_split`，由 [FrameRenderer.cs](../../../runtime/NDSRenderer/FrameRenderer.cs) 处理。纯显示功能可以沿用渲染器的设置流程。
 
@@ -38,12 +40,55 @@ UI 线程更新 `EncounterRate.Enabled`，ARM9 线程在下一次判定时读取
 | [TankMenuPrompts.cs](TankMenu/TankMenuPrompts.cs) | 加载提示图块，更新下屏提示，清理本功能占用的格子 |
 | [Resources](TankMenu/Resources/) | 存放游戏内提示图块，由 [mm3.csproj](../mm3.csproj) 嵌入宿主程序集 |
 
+## 战斗调试（Battle Debug）
+
+「系统设置 → 调试」页里的「战斗调试」分组，两项都是即时生效，联机时强制停用。
+
+### 战斗对象表
+
+战斗对象表基址 `0x021A5EE8`，每个对象 `0xB0` 字节。槽位 0..6 属我方、7..16 属敌方（与 `EnemyHp.cs` 的判定一致）。关键字段：
+
+| 偏移 | 含义 |
+| --- | --- |
+| `+0x02` | 怪物编号（`-1` 表示空槽） |
+| `+0x06` | 已激活标记 |
+| `+0x0D` | 类型：0 = 人类、2 = 我方载具、3 = 敌方 |
+| `+0x0E` | 阵营标记（敌方为 1） |
+| `+0x3A` | 防御池 |
+| `+0x3C` | 装甲百分比 |
+| `+0x48` / `+0x4A` | 当前 HP / 最大 HP |
+| `+0x4C` / `+0x4E` | 当前 SP / 最大 SP |
+| `+0x50` / `+0x52` | SP 恢复量 |
+
+战斗状态结构基址 `0x021A5C98`：`+0x2C` 伤害类型、`+0x30` 伤害值、`+0x34` 技能效果百分比、`+0x64` 受击者槽位、`+0x68` 攻击方槽位。
+
+### 槽位解析
+
+`FUN_02087808(slot)` 读 `entry[slot].+0x0D`，为 1 或 2（载具类）时把槽位减 4，换成对应的人类序号。战车战斗里战斗状态的 `+0x64` 存的是载具槽位（4/5/6），而 HP 写在原始槽位上、SP 写在解析后的槽位上，按需分别处理。
+
+### 敌人入场 HP 覆盖
+
+敌人战斗对象由 `FUN_02095720`（战斗开场）创建、`FUN_020882B4`（战斗槽组初始化）补充。在这两个函数的返回点把敌方槽位的 `+0x48` / `+0x4A` 一起改成设定值。一次只改在场的敌人，之后入场的敌人同样生效；读入战斗中的即时存档不会重跑初始化，快照血量原样保留。
+
+HP 字段是 u16，上限就是原生上限 **65535**（`BattleDebugOptions.MaxHpOverride`）。要再往上（10 万/20 万）就得另做「影子 HP」：真实血量存在宿主侧，游戏字段只放压缩值，由宿主接管扣血与死亡判定，同时要照顾游戏自己读 HP 的地方（AI 选目标、装甲/部件损坏、强制退车、即时存档快照）。
+
+### 敌方伤害倍率
+
+伤害结算是 `FUN_0208A268`。战斗状态 `+0x30` 存的是**减伤前**的原始伤害，原版流程是「`+0x30` × (100 − 装甲%) / 100 → 防御池吸收 → 从受击者 `+0x48` 扣掉 → 0x0208A70A 写回」，最后才做死亡与强制退车判定。伤害有两条来源：
+
+- **路径 A**：`+0x30` 非 0，原版直接取用（0x0208A482 分支）。在函数入口按倍率放大这个值，原版护甲、防御池、部件损坏、强制退车全部作用在放大后的数值上，流程不变。
+- **路径 B**：`+0x30` 为 0，原版走 0x0208A422 之后的兜底分支（查表 `0x020F01D8` 重算伤害）。这个值在函数内部算出来，入口放大不到，改为在函数返回后按实际掉血量补扣差额。
+
+战车 SP 在 `FUN_0208BCA8` 内部的 0x0208C8DC 处扣（`SP = SP + SP * percent / 100`），该函数体量太大无法从内部挂钩，改为在它返回前后对比我方 0..6 号槽的 SP，把实际扣除量按倍率补扣。
+
+设 `MM3_BATTLE_DEBUG_TRACE=1` 可以在日志里看到每次放大的原始值与结果（`BATTLEDBG` 前缀）。
+
 ## 新增一个实验性开关
 
 1. **实现功能。** 简单功能可直接放在本目录。涉及多组地址、资源或多个钩子时，参考 `TankMenu/` 拆分。重新编译 ROM 会覆盖 `build/recompiled/` 下的生成代码，避免直接在其中修改。
 2. **保存配置。** 在 [Settings.cs](../Settings.cs) 增加属性和默认值，补齐 `Load`、`Save`、`ToNative` 和 `FromNative`。确认旧配置缺少新字段时仍能启动。
 3. **同步 C# 和 C++。** 在 [UiBridge.cs](../UiBridge.cs) 与 [mm3_ui_api.h](../../ui/src/mm3_ui_api.h) 的 `Mm3UiSettings` 末尾按相同顺序追加字段。布尔开关沿用 C# `int` 和 C++ `int32_t`，用 0、1 表示。重新构建原生 UI 和宿主，确保运行目录中的 `mm3_ui.dll` 与宿主匹配。
-4. **添加界面。** 在 [settings_window.cpp](../../ui/src/settings_window.cpp) 的 `build_experimental_tab` 中添加开关，使用 `i18n::pick` 提供简中、繁中、英文和日文说明。需要重启时，在 [settings_window.hpp](../../ui/src/settings_window.hpp) 增加初始值字段，并同步更新 `snapshot_restart_settings` 和 `hide` 中的 `needsRestart` 条件。
+4. **添加界面。** 在 [settings_window.cpp](../../ui/src/settings_window.cpp) 的 `build_experimental_tab` 中添加开关，使用 `i18n::pick` 提供简中、繁中、英文和日文说明。需要重启时，在 [settings_window.hpp](../../ui/src/settings_window.hpp) 增加初始值字段，并同步更新 `snapshot_restart_settings` 和 `hide` 中的 `needsRestart` 条件。调试类开关放在「系统设置 → 调试」页的 `build_debug_tab` 里，与「常用调试操作」并列分组，不另套一层「游戏内操作」。
 5. **接入挂载入口。** 在 `ExperimentalFeatures.Install` 注册功能。即时开关通过 `ApplyLiveSettings` 更新，重启开关在构造时保存初始值。避免在每次设置变化时重复包装同一个函数。
 6. **补充测试。** 验证默认状态、启用、关闭，以及对现有功能和存档的影响。将可重复验证的逻辑加入 [Experimental.Tests](../../../tools/Experimental.Tests/Program.cs)。
 
