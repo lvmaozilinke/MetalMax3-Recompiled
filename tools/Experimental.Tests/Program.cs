@@ -385,12 +385,18 @@ finally
     Check(restoredDebug.EnemyDamageMultiplier == 3,
         "enemy damage multiplier survives the native UI bridge");
 
-    // 越界值在 ToNative / FromNative 两端都会被裁剪到界面范围。
+    // 越界值在 ToNative / FromNative 两端都会被裁剪到界面范围(敌人 HP 是 u16,上限 65535)。
     var wild = new HostSettings { EnemyHpOverride = 999999, EnemyDamageMultiplier = 99 };
     var restoredWild = new HostSettings();
     restoredWild.FromNative(wild.ToNative());
-    Check(restoredWild.EnemyHpOverride == 9999, "enemy HP override is clamped to the UI range");
+    Check(restoredWild.EnemyHpOverride == 65535, "enemy HP override is clamped to the UI range");
     Check(restoredWild.EnemyDamageMultiplier == 5, "enemy damage multiplier is clamped to the UI range");
+
+    // 上限本身要能原样传过去(65535 = 0xFFFF)。
+    var ceiling = new HostSettings { EnemyHpOverride = 65535 };
+    var restoredCeiling = new HostSettings();
+    restoredCeiling.FromNative(ceiling.ToNative());
+    Check(restoredCeiling.EnemyHpOverride == 65535, "enemy HP override keeps the u16 ceiling");
 
     // 旧版 mm3_ui.dll 两个字段都留 0 时，保留 settings.ini 里已加载的值。
     var legacy = debug.ToNative();
@@ -413,9 +419,9 @@ finally
         Check(loaded.EnemyDamageMultiplier == 4, "INI battle.enemy_damage_multiplier is parsed");
         // 越界的 INI 值同样被裁剪。
         File.WriteAllText(iniPath,
-            "battle.enemy_hp_override = 12345\nbattle.enemy_damage_multiplier = 0\n");
+            "battle.enemy_hp_override = 99999\nbattle.enemy_damage_multiplier = 0\n");
         var clamped = HostSettings.Load(iniPath);
-        Check(clamped.EnemyHpOverride == 9999, "INI enemy HP override is clamped");
+        Check(clamped.EnemyHpOverride == 65535, "INI enemy HP override is clamped");
         Check(clamped.EnemyDamageMultiplier == 1, "INI enemy damage multiplier falls back to x1");
 
         // 保存后重新加载必须还在：Save() 写的是固定键表，漏写就会把配置丢掉。

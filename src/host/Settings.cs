@@ -92,6 +92,11 @@ internal sealed unsafe class HostSettings
     public int EnemyHpScope { get; set; } = 1;
     public int EnemyHpStyle { get; set; }
     /// <summary>
+    /// 敌人入场 HP 覆盖的上限。游戏里敌人 HP 用 u16 存（战斗对象 +0x48/+0x4A），
+    /// 原生上限就是 65535，这里不再额外收窄；再往上（10 万/20 万）需要额外的「影子 HP」机制。
+    /// </summary>
+    public const int MaxEnemyHpOverride = 65535;
+    /// <summary>
     /// 战斗调试 · 敌人入场 HP 覆盖值。0 = 关闭；>0 时敌人入场后当前 HP 与最大 HP 都重置为该值。
     /// 只对之后入场的敌人生效，联机时强制为 0（关闭）。
     /// </summary>
@@ -221,7 +226,7 @@ internal sealed unsafe class HostSettings
             AllowDogVehicle = AllowDogVehicle ? 1 : 0,
             EnemyHpScope = EnemyHpScope,
             EnemyHpStyle = EnemyHpStyle,
-            BattleEnemyHpOverride = Math.Clamp(EnemyHpOverride, 0, 9999),
+            BattleEnemyHpOverride = Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride),
             BattleEnemyDamageMult = Math.Clamp(EnemyDamageMultiplier, 1, 5),
             // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),151 表示两屏等大。
             HorizontalSplitBias = Math.Clamp(HorizontalSplit + 151, 1, 301),
@@ -302,7 +307,7 @@ internal sealed unsafe class HostSettings
         // 这时保留 settings.ini 里已加载的值,避免把「关闭 / ×1」误判成旧版。
         if (n.BattleEnemyHpOverride != 0 || n.BattleEnemyDamageMult != 0)
         {
-            EnemyHpOverride = Math.Clamp(n.BattleEnemyHpOverride, 0, 9999);
+            EnemyHpOverride = Math.Clamp(n.BattleEnemyHpOverride, 0, MaxEnemyHpOverride);
             EnemyDamageMultiplier = Math.Clamp(n.BattleEnemyDamageMult, 1, 5);
         }
         // 0 = 旧版 mm3_ui.dll 没有该字段,保留 settings.ini 里已加载的比例,避免被清零。
@@ -643,8 +648,8 @@ internal sealed unsafe class HostSettings
                     if (int.TryParse(val, out int style) && style is >= 0 and <= 2) s.EnemyHpStyle = style;
                     break;
                 case "battle.enemy_hp_override":
-                    // 0 = 关闭;上限 9999 与界面输入一致。
-                    if (int.TryParse(val, out int hpOverride)) s.EnemyHpOverride = Math.Clamp(hpOverride, 0, 9999);
+                    // 0 = 关闭;上限 65535 与界面输入一致(敌人 HP 是 u16)。
+                    if (int.TryParse(val, out int hpOverride)) s.EnemyHpOverride = Math.Clamp(hpOverride, 0, MaxEnemyHpOverride);
                     break;
                 case "battle.enemy_damage_multiplier":
                     // 倍率范围 1..5(1 = 原版),非法值回落到 1。
@@ -788,7 +793,7 @@ internal sealed unsafe class HostSettings
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
             $"display.enemy_hp_scope = {EnemyHpScope}",
             $"display.enemy_hp_style = {EnemyHpStyle}",
-            $"battle.enemy_hp_override = {Math.Clamp(EnemyHpOverride, 0, 9999)}",
+            $"battle.enemy_hp_override = {Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride)}",
             $"battle.enemy_damage_multiplier = {Math.Clamp(EnemyDamageMultiplier, 1, 5)}",
             $"gameplay.vehicle_passengers = {(VehiclePassengers ? "true" : "false")}",
             $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",

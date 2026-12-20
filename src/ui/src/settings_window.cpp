@@ -39,6 +39,9 @@ constexpr int kAxisCaptureThreshold = 22000;
 // 调试遥测文本的刷新间隔(毫秒)。
 constexpr Uint64 kTelemetryRefreshMs = 200;
 
+// 「战斗调试」敌人入场 HP 覆盖的上限。游戏里敌人 HP 用 u16 存,原生上限就是 65535。
+constexpr int kMaxEnemyHpOverride = 65535;
+
 Mm3UiSettings& cfg() { return app().settings; }
 
 bool sRestartPromptOpen = false;
@@ -1759,15 +1762,15 @@ void SettingsWindow::build_debug_tab(Rml::Element* content) {
 
     left.add_child<NumberButton>(NumberButton::Props{
         .key = i18n::pick("敌人入场 HP 覆盖", "敵人入場 HP 覆蓋", "Enemy Entry HP Override", "敵出現時HP上書き"),
-        .getValue = [] { return std::clamp(cfg().battle_enemy_hp_override, 0, 9999); },
+        .getValue = [] { return std::clamp(cfg().battle_enemy_hp_override, 0, kMaxEnemyHpOverride); },
         .setValue = [](int v) {
-            cfg().battle_enemy_hp_override = std::clamp(v, 0, 9999);
+            cfg().battle_enemy_hp_override = std::clamp(v, 0, kMaxEnemyHpOverride);
             commit();
         },
         .isDisabled = [] { return cheats_disabled(); },
         .isModified = [] { return false; },
         .min = 0,
-        .max = 9999,
+        .max = kMaxEnemyHpOverride,
         .step = 100,
     });
 
@@ -1787,10 +1790,10 @@ void SettingsWindow::build_debug_tab(Rml::Element* content) {
     });
 
     left.add_text(i18n::pick(
-        "敌人入场 HP 覆盖:敌人出现后把当前 HP 与最大 HP 一起改成设定值,0 表示关闭;只对之后入场的敌人生效。",
-        "敵人入場 HP 覆蓋:敵人出現後把目前 HP 與最大 HP 一起改成設定值,設為 0 表示關閉;只對之後入場的敵人生效。",
-        "Enemy Entry HP Override: when an enemy enters, its current and maximum HP are both set to the chosen value; 0 disables it. It only applies to enemies that enter afterwards.",
-        "敵出現時のHP上書き:敵が出現すると現在HPと最大HPを設定値に変更します。0で無効。後から出現する敵にのみ有効。"));
+        "敌人入场 HP 覆盖:敌人出现后把当前 HP 与最大 HP 一起改成设定值,0 表示关闭,上限 65535(按确认键可直接输入数值);只对之后入场的敌人生效。",
+        "敵人入場 HP 覆蓋:敵人出現後把目前 HP 與最大 HP 一起改成設定值,設為 0 表示關閉,上限 65535(按確認鍵可直接輸入數值);只對之後入場的敵人生效。",
+        "Enemy Entry HP Override: when an enemy enters, its current and maximum HP are both set to the chosen value; 0 disables it and the maximum is 65535 (press Confirm to type an exact value). It only applies to enemies that enter afterwards.",
+        "敵出現時のHP上書き:敵が出現すると現在HPと最大HPを設定値に変更します。0で無効、上限は65535(決定キーで数値を直接入力できます)。後から出現する敵にのみ有効。"));
     left.add_text(i18n::pick(
         "敌方伤害倍率:把敌方对我方造成的伤害放大到设定倍数(1 为原版),不影响我方输出;联机时这两项都停用。",
         "敵方傷害倍率:把敵方對我方造成的傷害放大到設定倍數(1 為原版),不影響我方輸出;連線時這兩項都停用。",
