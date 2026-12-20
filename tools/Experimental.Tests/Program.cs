@@ -343,6 +343,15 @@ try
     M.Poke<sbyte>(0x021A4830) = -2;
     Check(!VehicleDogRowHooks.DogLeftAloneAtSubmit(), "untouched human still rides with dog");
     VehicleDogRowHooks.Enabled = false;
+    Check((sbyte)VehicleDogRowHooks.ReadPendingForPartyIndex(0) == -2,
+        "disabled shared boarding passes through the original dismount value");
+    M.Poke<sbyte>(0x0219F804) = -1;
+    M.Poke<sbyte>(VehicleDogRowHooks.LiveSeats) = 4;
+    Check((sbyte)VehicleDogRowHooks.ReadCommittedSeatForRow(1) == -1,
+        "disabled shared boarding reads only the original committed seat");
+    VehicleDogRowHooks.OnGroupDismountMember(0);
+    Check(M.Peek<sbyte>(0x021A4830) == -2,
+        "disabled shared boarding writes the original group-dismount value");
 }
 finally
 {

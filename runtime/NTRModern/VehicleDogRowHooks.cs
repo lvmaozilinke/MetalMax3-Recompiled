@@ -153,7 +153,7 @@ public static class VehicleDogRowHooks
             return (uint)(int)ARM9.Memory.Peek<sbyte>(DogSeat);
         }
         int seat = (sbyte)ARM9.Memory.Read8(PendingSeats + partyIndex);
-        if (seat == -2)
+        if (Enabled && seat == -2)
         {
             int committed = LiveSeatForPartyIndex(partyIndex);
             if (committed >= 0) seat = committed;
@@ -215,7 +215,9 @@ public static class VehicleDogRowHooks
     /// （原版 <c>seats[3]</c> 是牵引记录，不能给狗用）。
     /// </summary>
     public static uint ReadCommittedSeatForRow(uint row) =>
-        IsDogRow(row)
+        !Enabled
+            ? (uint)(sbyte)ARM9.Memory.Read8(CommittedSeats + row - 1)
+            : IsDogRow(row)
             ? (uint)ARM9.Memory.Peek<sbyte>(DogSeat)
             : (uint)LiveSeatForPartyIndex(row - 1);
 
@@ -458,8 +460,9 @@ public static class VehicleDogRowHooks
     public static void OnGroupDismountMember(uint partyIndex)
     {
         if (partyIndex > 2) return;
-        ARM9.Memory.Write8(PendingSeats + partyIndex, 0xFF);
-        Trace($"groupDismountMember party={partyIndex} pending=-1");
+        sbyte pending = Enabled ? (sbyte)-1 : (sbyte)-2;
+        ARM9.Memory.Write8(PendingSeats + partyIndex, unchecked((byte)pending));
+        Trace($"groupDismountMember party={partyIndex} pending={pending}");
     }
 
     /// <summary>
