@@ -47,7 +47,13 @@ internal static class GameCard
     private static readonly long[] BaudRates = [4_000_000, 2_000_000, 1_000_000, 512_000];
     private static readonly uint[] ROMControls = new uint[2];
     private static readonly byte[] Command = new byte[CommandBytes];
-    private static readonly SystemClock.Event WordReady = SystemClock.CreateEvent(OnWordReady);
+    private static readonly SystemClock.Event WordReady = SystemClock.CreateEvent(OnWordReady, "GameCard.OnWordReady");
+    private static readonly SystemClock.Event WordReadyArm9 = SystemClock.CreateEvent(OnWordReady, "GameCard.OnWordReady(A)", arm9Only: true);
+
+    private static SystemClock.Event ActiveWordReady => _transferOwner == Processor.ARM9 ? WordReadyArm9 : WordReady;
+
+    // 0af135d 的卡带快速路径(整扇区瞬时搬运)默认启用;MM3_FAST_CARD=0 可回退为 1.8.0 的逐字时序。
+    private static readonly bool FastCard = Environment.GetEnvironmentVariable("MM3_FAST_CARD") != "0";
 
     private static ushort _control;
     private static ushort _writtenControl;
@@ -62,8 +68,10 @@ internal static class GameCard
     private static int _length;
     private static long _cyclesPerByte;
     private static long _readyAt;
+    private static long _nextWordAt;
     private static uint _word;
     private static bool _isWordReady;
+    private static bool _lazyWordActive;
 
     public static uint ChipID { get; private set; }
 
@@ -126,7 +134,10 @@ internal static class GameCard
         Array.Fill(ROMControls, ROMCTRLAtBoot);
         Array.Clear(Command);
         (_address, _position, _length, _cyclesPerByte, _readyAt, _word, _isWordReady) = (0, 0, 0, 0, 0, 0, false);
+        _nextWordAt = 0;
+        _lazyWordActive = false;
         WordReady.Cancel();
+        WordReadyArm9.Cancel();
         SaveMemory.Deselect();
     }
 
@@ -202,6 +213,15 @@ internal static class GameCard
     private static uint ReadROMCTRL(Processor processor)
     {
         CheckAccess(processor);
+        if (_lazyWordActive && _transferOwner == processor && !_isWordReady)
+        {
+            long now = SystemClock.CyclesOf(processor);
+            if (now >= _nextWordAt)
+            {
+                _lazyWordActive = false;
+                MaterializeWord(_nextWordAt);
+            }
+        }
         return ROMControls[(int)processor] | (_isWordReady && _transferOwner == processor ? DataWordReady : 0);
     }
 
@@ -256,24 +276,55 @@ internal static class GameCard
         _position = 0;
         _cyclesPerByte = ((control & SlowCLK) != 0 ? 8 : 5) * SystemClock.BusCycle;
         long firstWord = CommandBytes + (control & Gap1Length) + 4;
-        WordReady.ScheduleAt(SystemClock.CyclesOf(processor) + (firstWord * _cyclesPerByte));
+        long nextAt = SystemClock.CyclesOf(processor) + (firstWord * _cyclesPerByte);
+        if (Hardware.DMAOf(processor).HasCardDMA)
+        {
+            _lazyWordActive = false;
+            ActiveWordReady.ScheduleAt(nextAt);
+        }
+        else
+        {
+            _nextWordAt = nextAt;
+            _lazyWordActive = true;
+        }
     }
 
-    // 0af135d 的卡带快速路径(整扇区瞬时搬运)默认启用;MM3_FAST_CARD=0 可回退为 1.8.0 的逐字时序。
-    private static readonly bool FastCard = Environment.GetEnvironmentVariable("MM3_FAST_CARD") != "0";
+    internal static void OnCardDmaEnabled(Processor processor)
+    {
+        if (!_lazyWordActive || _transferOwner != processor || _isWordReady)
+        {
+            return;
+        }
 
-    private static void OnWordReady(long dueAt)
+        _lazyWordActive = false;
+        long now = SystemClock.CyclesOf(processor);
+        if (now >= _nextWordAt)
+        {
+            OnWordReady(_nextWordAt);
+        }
+        else
+        {
+            ActiveWordReady.ScheduleAt(_nextWordAt);
+        }
+    }
+
+    private static void MaterializeWord(long dueAt)
     {
         LoadCurrentWord();
         _readyAt = dueAt;
         _isWordReady = true;
+    }
+
+    private static void OnWordReady(long dueAt)
+    {
+        MaterializeWord(dueAt);
         var dma = Hardware.DMAOf(_transferOwner);
         if (!FastCard)
         {
             dma.OnCardWordReady();
             return;
         }
-        while (_isWordReady && dma.HasCardChannel)
+        while (_isWordReady && dma.HasCardDMA)
         {
             int prevPos = _position;
             dma.OnCardWordReady();
@@ -351,13 +402,15 @@ internal static class GameCard
             }
             else
             {
+                // MM3_FAST_CARD=0:回退到逐字时序,下一字到期由 ActiveWordReady 事件置位。
                 _isWordReady = false;
-                WordReady.ScheduleAt(Math.Max(SystemClock.CyclesOf(processor), _readyAt) + (4 * _cyclesPerByte));
+                ActiveWordReady.ScheduleAt(Math.Max(SystemClock.CyclesOf(processor), _readyAt) + (4 * _cyclesPerByte));
             }
         }
         else
         {
             _isWordReady = false;
+            _lazyWordActive = false;
             ROMControls[(int)_transferOwner] &= ~BlockStart;
             if ((_control & TransferReadyIRQ) != 0)
             {

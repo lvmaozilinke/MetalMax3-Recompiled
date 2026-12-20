@@ -47,6 +47,28 @@ public static class Game
     /// <summary>The game that <see cref="Start"/> is running, or null if nothing has been started yet.</summary>
     public static GameEntry? Current { get; private set; }
 
+    /// <summary>
+    /// Optional observer for guest code that lands outside the recompiled function set. It is called with the
+    /// target address and the reason ("lookup" or "jump") right before the exception is thrown, so a front end
+    /// can log the address to a file and feed it back into the xmap.
+    /// <para>
+    /// Null by default: desktop behaviour is unchanged. See <c>docs/ANDROID_PORT_PLAN.md</c> §9.4.
+    /// </para>
+    /// </summary>
+    public static Action<uint, string>? OnMissingFunction { get; set; }
+
+    internal static void ReportMissingFunction(uint address, string reason)
+    {
+        try
+        {
+            OnMissingFunction?.Invoke(address, reason);
+        }
+        catch
+        {
+            // A broken observer must never mask the real failure.
+        }
+    }
+
     /// <summary>Sets <see cref="ConfigPath"/>. Make sure you call this before anything else.</summary>
     public static void RegisterConfigPath(string path)
     {
@@ -137,6 +159,7 @@ public static class Game
 
         void Run()
         {
+            NTRModern.HostTuning.NotifyEmulationThreadStarted();
             try
             {
                 Boot.Run(rom, model, game.SaveType, settings, saveFile.Firmware, saveFile.Save, paced: true, state: state);

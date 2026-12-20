@@ -97,6 +97,45 @@ window[open] {
     }
 }
 
+/* Tablet / phone landscape (Android composite target is a fixed logical ~1280x782dp).
+   Percentage-sized flex windows collapse to zero there: with a padded body the flex container already overflows
+   the context, and `width/height: 100%` on the `window` flex item then resolves against an indefinite main size,
+   so the window (and every pane inside it) ends up 0x0 - the "squeezed UI" symptom. Give the frame explicit dp
+   dimensions instead, which need no percentage resolution. Scoped by BOTH a short logical height and a wide
+   logical width so ordinary desktop windows (>=900dp tall) keep the existing layout. */
+@media (max-height: 800dp) and (min-width: 1000dp) {
+    body {
+        box-sizing: border-box;
+        padding: 12dp;
+    }
+
+    window {
+        /* `body` is a flex ROW, so the window's WIDTH is the flex main axis: `width` alone is ignored there and the
+           item collapses to 0 wide (dump showed 8x1516 with height applied but width still 0). The main size has to
+           come from flex-basis. */
+        flex: 0 0 1256dp;
+        width: 1256dp;
+        height: 758dp;
+        max-width: 1256dp;
+        max-height: 758dp;
+        margin: auto;
+    }
+
+    window.small {
+        flex: 0 1 auto;
+        width: auto;
+        height: auto;
+        max-width: 900dp;
+        max-height: 100%;
+    }
+
+    window.modal {
+        width: 900dp;
+        max-width: 900dp;
+        max-height: 100%;
+    }
+}
+
 window tab-bar {
     flex: 0 0 var(--toolbar-height);
     height: var(--toolbar-height);

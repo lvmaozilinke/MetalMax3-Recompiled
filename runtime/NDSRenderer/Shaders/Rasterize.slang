@@ -211,6 +211,81 @@ void SetX(inout Interpolator i, int x)
     }
 }
 
+// ---------------------------------------------------------------------------------------------------
+// 64-bit integer helpers.
+//
+// The interpolation maths below needs 64-bit intermediates because the products overflow 32 bits
+// (e.g. displacement(<=1023) * factor(<=4096) * xrecipZ(<=2^22)). Vulkan only guarantees 32-bit integers,
+// and plenty of Android GPUs (Adreno 6xx, older Mali) do not expose VkPhysicalDeviceFeatures::shaderInt64
+// at all. Two SPIR-V variants are built from this one source:
+//   * default            - uses real int64_t (fast path, desktop and modern mobile)
+//   * MM3_NO_INT64=1     - emulates the exact same results with 32-bit limb arithmetic
+// The emulation is bit-exact: no floats, no rounding.
+// ---------------------------------------------------------------------------------------------------
+#ifdef MM3_NO_INT64
+// Pure 32-bit implementation. Vulkan only guarantees 32-bit integers and drivers such as Adreno 640 expose no
+// shaderInt64 at all; using a 16-bit limb multiply blows the Adreno register allocator ("No spillable register?"),
+// so instead every product is split by a shift that makes each partial product fit in 32 bits. The splits are
+// exact (the high part is always a whole multiple of the same power of two that the shift divides by), so the
+// results are bit-identical to the int64_t version - no floating point anywhere.
+
+// (a * b) >> shift, arithmetic (floor) shift, for shift in {8, 9}. |a| <= 2^24 and b < 2^9 at every call site.
+int MulShiftS(int a, int b, int shift)
+{
+    int aHi = a >> 9;          // a == aHi * 512 + aLo exactly, also for negative a
+    int aLo = a & 0x1FF;
+    int s = shift;
+    return ((aHi * b) << (9 - s)) + ((aLo * b) >> s);
+}
+
+// (a * b * c) >> 22, exact, for a <= 1023 and b*c <= 2^22 (both hold for the interpolation call sites).
+int Mul3Shift22(int a, int b, int c)
+{
+    int p = b * c;
+    int pHi = p >> 11;
+    int pLo = p & 0x7FF;
+    int hiPart = a * pHi;
+    int loPart = a * pLo;
+    return (hiPart >> 11) + ((((hiPart & 0x7FF) << 11) + loPart) >= (1 << 22) ? 1 : 0);
+}
+
+// (a * b * c) >> 13, exact, same bounds as Mul3Shift22.
+int Mul3Shift13(int a, int b, int c)
+{
+    int p = b * c;
+    return (a * (p >> 13)) + ((a * (p & 0x1FFF)) >> 13);
+}
+
+int MulDiv(int a, int b, int c)
+{
+    // Bounded by the view size: |a| <= 6144, |b| <= 4096, so the product fits in 32 bits.
+    return a * b / c;
+}
+#else
+int MulShiftS(int a, int b, int shift)
+{
+    return int((int64_t(a) * int64_t(b)) >> shift);
+}
+
+// Same three names as the MM3_NO_INT64 branch, so the interpolation call sites below are shared by both
+// variants and cannot drift apart again (the previous revision defined Mul3ShiftU here while the call sites
+// still used Mul3Shift22/Mul3Shift13, which only compiled with -DMM3_NO_INT64).
+int Mul3Shift22(int a, int b, int c)
+{
+    return int((int64_t(a) * b * c) >> 22);
+}
+
+int Mul3Shift13(int a, int b, int c)
+{
+    return int((int64_t(a) * b * c) >> 13);
+}
+
+int MulDiv(int a, int b, int c)
+{
+    return int(int64_t(a) * b / c);
+}
+#endif
+
 int Interpolate(Interpolator i, int y0, int y1)
 {
     if (i.xdiff == 0 || y0 == y1)
@@ -226,8 +301,8 @@ int Interpolate(Interpolator i, int y0, int y1)
     }
 
     return y0 < y1
-        ? y0 + int(int64_t(y1 - y0) * i.x / i.xdiff)
-        : y1 + int(int64_t(y0 - y1) * (i.xdiff - i.x) / i.xdiff);
+        ? y0 + MulDiv(y1 - y0, i.x, i.xdiff)
+        : y1 + MulDiv(y0 - y1, i.xdiff - i.x, i.xdiff);
 }
 
 int InterpolateZ(Interpolator i, int z0, int z1)
@@ -240,8 +315,8 @@ int InterpolateZ(Interpolator i, int z0, int z1)
     if (i.wbuffer)
     {
         return z0 < z1
-            ? z0 + int((int64_t(z1 - z0) * int64_t(i.yfactor)) >> i.shift)
-            : z1 + int((int64_t(z0 - z1) * int64_t((1u << i.shift) - i.yfactor)) >> i.shift);
+            ? z0 + MulShiftS(z1 - z0, int(i.yfactor), i.shift)
+            : z1 + MulShiftS(z0 - z1, int((1u << i.shift) - i.yfactor), i.shift);
     }
 
     int base = z0 < z1 ? z0 : z1;
@@ -256,11 +331,11 @@ int InterpolateZ(Interpolator i, int z0, int z1)
             shift++;
         }
 
-        return base + int(((int64_t(displacement) * factor * i.xrecipZ) >> 22) << shift);
+        return base + int(uint(Mul3Shift22(displacement, factor, i.xrecipZ)) << shift);
     }
 
     displacement >>= 9;
-    return base + int((int64_t(displacement) * factor * i.xrecipZ) >> 13);
+    return base + Mul3Shift13(displacement, factor, i.xrecipZ);
 }
 
 struct Slope
@@ -1004,6 +1079,21 @@ bool IsCovered(uint polygon, int y)
 [numthreads(256, 1, 1)]
 void Rasterize(uint3 id : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
 {
+    // 运行期诊断(debugFlags bit4 = 16):整条 3D 光栅化直接返回，用来量它在帧时间里占多少。
+    // 这个分支由 push constant 决定，全组一致，不会造成屏障分歧。
+    if ((parameters.debugFlags & 16u) != 0)
+    {
+        return;
+    }
+
+    // 运行期诊断(debugFlags bit6 = 64):宽屏的两侧 Margin 窗口直接返回，只留主窗口。
+    // 用来量"为了两侧扩展区多跑的两遍全屏光栅化"到底值多少帧时间。
+    // window 是 push constant，全组一致，不会造成屏障分歧。
+    if ((parameters.debugFlags & 64u) != 0 && parameters.window != ScreenWindow)
+    {
+        return;
+    }
+
     // x / y 是 3D 内部渲染网格坐标(窗口内);nx / ny 是原版 256x192 网格坐标。
     int scale = int(Scale3D());
     uint tid = gtid.x;
@@ -1451,6 +1541,12 @@ uint Fog(uint color, uint depth)
 [numthreads(8, 8, 1)]
 void FinishRendering(uint3 id : SV_DispatchThreadID)
 {
+    // 运行期诊断(debugFlags bit5 = 32):整条 3D 后处理直接返回。
+    if ((parameters.debugFlags & 32u) != 0)
+    {
+        return;
+    }
+
     if (id.x >= Width3D() || id.y >= Lines3D())
     {
         return;

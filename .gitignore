@@ -16,6 +16,15 @@ dist_r2r_bg_map/
 data/
 saves/
 
+# === 本地第三方源码缓存（Android NDK 交叉编译用，宽松许可，不入库）===
+.deps/
+
+# Android NDK 交叉编译产物（libmm3_ui.so 等，由 android/build-android.ps1 生成）
+android/native/build-*/
+
+# Android 本地测试包内嵌内容（ROM/固件/存档，仅本机测试用，绝对不入库）
+src/android/Assets/
+
 # === 构建产物 ===
 bin/
 obj/
@@ -71,4 +80,12 @@ log_*.txt
 
 # === 便携 MinGW UI 构建目录 ===
 src/ui/build-mingw*/
+
+# === 本地测试/调试脚本与中间产物（不入库）===
+tools/test-scripts/
+# === 联机移植（dswan/libdswan.so）本地产物 ===
+tools/android-wan/logs/
+tools/android-wan/backup/
+tools/android-wan/cliphelper/out/
+android/dswan/tests/out/
 .workbuddy/memory

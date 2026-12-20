@@ -30,12 +30,36 @@ internal sealed class FramePacer
     private long _longestSleep;
 
     private static bool _timerRaised;
+    [ThreadStatic]
+    private static bool t_timerSlackSet;
 
     [DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
     private static extern uint TimeBeginPeriod(uint period);
 
     [DllImport("winmm.dll", EntryPoint = "timeEndPeriod")]
     private static extern uint TimeEndPeriod(uint period);
+
+    [DllImport("libc", EntryPoint = "prctl")]
+    private static extern int Prctl(int option, nint arg2, nint arg3, nint arg4, nint arg5);
+
+    private static void EnsureLowTimerSlack()
+    {
+        if (t_timerSlackSet || !OperatingSystem.IsAndroid())
+        {
+            return;
+        }
+
+        t_timerSlackSet = true;
+        try
+        {
+            // PR_SET_TIMERSLACK = 29：把 Android/MIUI 内核定时器松弛度压到 1ns，
+            // 避免 Thread.Sleep(1) 被合并成 10~25ms 造成 gDt 0.5ms / 33ms 剧烈抖动。
+            _ = Prctl(29, 1, 0, 0, 0);
+        }
+        catch
+        {
+        }
+    }
 
     static FramePacer()
     {
@@ -91,6 +115,7 @@ internal sealed class FramePacer
 
     public void WaitForNextFrame()
     {
+        EnsureLowTimerSlack();
         long start = Stopwatch.GetTimestamp();
         float speed = SpeedMultiplier;
         if (speed <= 0.0f)

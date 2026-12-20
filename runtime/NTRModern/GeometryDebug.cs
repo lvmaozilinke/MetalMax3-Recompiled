@@ -5,6 +5,9 @@ namespace NTRModern;
 /// <summary>材质包调试:导出最近一次非空的 3D 多边形快照(纹理参数、屏幕范围),用于定位战斗背景多边形。</summary>
 public static class GeometryDebug
 {
+    /// <summary>启用每帧 3D 几何快照；仅调试 Dump 时需要。</summary>
+    public static bool EnableSnapshot;
+
     private static IReadOnlyList<GeometryEngine.Vertex> _sv = [];
     private static IReadOnlyList<GeometryEngine.Polygon> _sp = [];
     private static int _swaps, _nonEmpty;
@@ -73,6 +76,7 @@ public static class GeometryDebug
 
     internal static void Snapshot(IReadOnlyList<GeometryEngine.Vertex> v, IReadOnlyList<GeometryEngine.Polygon> p)
     {
+        if (!EnableSnapshot) return;
         _swaps++;
         // 必须拷贝:调用方传入的是 VertexRAM / PolygonRAM 活列表,随后会被 Clear() 清空。
         if (p.Count > 0) { _sv = [.. v]; _sp = [.. p]; _nonEmpty++; }

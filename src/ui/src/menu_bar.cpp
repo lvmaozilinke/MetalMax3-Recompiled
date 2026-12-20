@@ -424,7 +424,12 @@ void MenuBar::update_hover_autohide() {
     float mx = 0.0f;
     float my = 0.0f;
     const Uint32 buttons = SDL_GetMouseState(&mx, &my);
+#ifdef __ANDROID__
+    // Android 端 mm3_ui_android_pointer 传入的已是物理像素坐标，无需再乘 DPR。
+    constexpr float scale = 1.0f;
+#else
     const float scale = host::context() ? host::context()->GetDensityIndependentPixelRatio() : 1.0f;
+#endif
     const float mxDp = mx * scale;
     const float myDp = my * scale;
 
@@ -472,8 +477,13 @@ bool MenuBar::hide_on_outside_click(float window_x, float window_y) {
     if (size.x <= 0.0f || size.y <= 0.0f) {
         return false;  // 布局尚未完成,本轮不做判定,避免误判成「点在外部」。
     }
+#ifdef __ANDROID__
+    // Android 端 ev.button.x/y 已是物理像素坐标，乘 DPR 会导致点击菜单栏下半部分被误判为「点在外部」而收起。
+    constexpr float scale = 1.0f;
+#else
     const float scale =
         host::context() ? host::context()->GetDensityIndependentPixelRatio() : 1.0f;
+#endif
     const float mxDp = window_x * scale;
     const float myDp = window_y * scale;
     const bool inside = mxDp >= pos.x && mxDp <= pos.x + size.x &&
