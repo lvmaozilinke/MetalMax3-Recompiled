@@ -98,6 +98,22 @@ internal sealed class AndroidSettings
     public int EnemyHpScope { get; set; }
     public int EnemyHpStyle { get; set; }
     public bool EncounterRateOpt { get; set; }
+    // ---- 金手指（与 PC 端 Settings.cs 同名同默认值；持久化到 android.ini 的 cheats.flags） ----
+    /// <summary>
+    /// 金手指 64 位位掩码（默认全关，仅 bit0..bit54 有效）。持久化到 <c>cheats.flags</c>（十进制 ulong，
+    /// 兼容旧版 uint 值），联机激活时宿主绝不执行任何一条。
+    /// </summary>
+    public ulong CheatFlags { get; set; } = 0UL;
+
+    /// <summary>
+    /// 金手指有效位掩码：bit0..bit54（共 55 位），与 <c>settings_window.cpp</c> / <c>mm3_ui_api.h</c> 严格一致。
+    /// bit41 = 按住 B 键行走立刻遇敌；bit42..44 = 经验倍率；bit45..47 = 金钱倍率；bit48..49 = 移动速度倍率。
+    /// </summary>
+    public const ulong CheatFlagsMask = 0x7FFFFF_FFFFFFFFUL;
+
+    /// <summary>金手指高 32 位有效掩码（bit32..bit54 共 23 位）。</summary>
+    public const uint CheatFlagsHiMask = 0x7FFFFFu;
+
     // ---- 战斗调试（与 PC 端 Settings.cs 同名同默认值；联机中强制关闭，见 BattleDebugOptions） ----
     /// <summary>敌人入场 HP 覆盖：0 = 关闭（原版），1..65535 = 入场后统一设为该值（battle.enemy_hp_override）。</summary>
     public int EnemyHpOverride { get; set; } = 0;
@@ -264,6 +280,12 @@ internal sealed class AndroidSettings
                     case "enemy_hp_scope": EnemyHpScope = Math.Clamp(Int(value, EnemyHpScope), 0, 3); break;
                     case "enemy_hp_style": EnemyHpStyle = Math.Clamp(Int(value, EnemyHpStyle), 0, 2); break;
                     case "encounter_rate_opt": EncounterRateOpt = Bool(value, EncounterRateOpt); break;
+                    case "cheats.flags":
+                        if (TryParseCheatFlags(value, out ulong cheatFlags))
+                        {
+                            CheatFlags = cheatFlags & CheatFlagsMask;
+                        }
+                        break;
                     case "battle_enemy_hp_override": EnemyHpOverride = Math.Clamp(Int(value, EnemyHpOverride), 0, 65535); break;
                     case "battle_enemy_damage_multiplier": EnemyDamageMultiplier = Math.Clamp(Int(value, EnemyDamageMultiplier), 1, 5); break;
                     case "hd_status_overlay": HdStatusOverlay = Bool(value, HdStatusOverlay); break;
@@ -350,6 +372,7 @@ internal sealed class AndroidSettings
                 $"enemy_hp_scope={Math.Clamp(EnemyHpScope, 0, 3)}",
                 $"enemy_hp_style={Math.Clamp(EnemyHpStyle, 0, 2)}",
                 $"encounter_rate_opt={(EncounterRateOpt ? 1 : 0)}",
+                $"cheats.flags={CheatFlags & CheatFlagsMask}",
                 $"battle_enemy_hp_override={Math.Clamp(EnemyHpOverride, 0, 65535)}",
                 $"battle_enemy_damage_multiplier={Math.Clamp(EnemyDamageMultiplier, 1, 5)}",
                 $"hd_status_overlay={(HdStatusOverlay ? 1 : 0)}",
@@ -392,6 +415,26 @@ internal sealed class AndroidSettings
     }
 
     private static int Int(string text, int fallback) => int.TryParse(text, out int value) ? value : fallback;
+
+    /// <summary>解析 <c>cheats.flags</c>：优先十进制 ulong（兼容旧版 uint 值），也接受 <c>0x</c> 十六进制写法。</summary>
+    private static bool TryParseCheatFlags(string text, out ulong value)
+    {
+        value = 0UL;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        string raw = text.Trim();
+        if (raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            return ulong.TryParse(raw[2..], System.Globalization.NumberStyles.HexNumber,
+                                  System.Globalization.CultureInfo.InvariantCulture, out value);
+        }
+
+        return ulong.TryParse(raw, System.Globalization.NumberStyles.Integer,
+                              System.Globalization.CultureInfo.InvariantCulture, out value);
+    }
 
     private static bool Bool(string text, bool fallback) => text switch
     {

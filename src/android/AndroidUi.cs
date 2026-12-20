@@ -31,6 +31,8 @@ internal static unsafe class AndroidUi
         }
 
         Ready = true;
+        // 自定义金手指文件/状态：与桌面端 Program.SyncCustomCheatsUi(force:true) 对齐，UI 一就绪就推送。
+        SyncCustomCheatsUi(force: true);
         AndroidLog.Info("UI: RmlUi layer initialised");
         return true;
     }
@@ -316,6 +318,8 @@ internal static unsafe class AndroidUi
         // FrameRenderer.Render/TakeScreenshot, 而渲染器只在 presenter 线程(Present)上使用, 从 Android
         // 主线程的 OnAction 直接调用会和 Present 并发访问 Vulkan 导致闪退。与桌面主循环排空 action 队列同构。
         DrainPendingSlotActions();
+        // 自定义金手指动作（保存/重载/打开/逐组开关/全部停用）：同样在 presenter 线程排空，避免碰 RmlUi / 写文件交叉。
+        DrainPendingCheatActions();
         // 联机事件/聊天: 与 PC 主循环一样在 UI 线程排空 dswan 队列 (只有 presenter 线程可以碰 RmlUi)。
         DrainWanEvents();
         if (!Ready)
@@ -324,6 +328,8 @@ internal static unsafe class AndroidUi
         }
 
         DrainWanMessages();
+        // 文件热重载 / 保存 / 开关分组后版本号自增，把最新正文与状态同步给原生 UI（与桌面端每帧调用一致）。
+        SyncCustomCheatsUi(force: false);
 
         if (s_wanSettingsDirty)
         {
@@ -443,9 +449,9 @@ internal static unsafe class AndroidUi
         // Android has no keyboard, so the player can never press the desktop FPS hotkey: show the HUD by default.
         settings.ShowPerfOverlay = 1;
         settings.OverlayFlags = 0x0F;
-        // Android 暂未接入 PC 金手指的持久化/执行；显式清零，保证“按住 B 立刻遇敌”默认关闭。
-        settings.CheatFlags = 0;
-        settings.CheatFlagsHi = 0;
+        // 金手指：与桌面 Settings.ToNative 对齐，拆成低/高 32 位传给原生 UI（持久化值来自 android.ini）。
+        settings.CheatFlags = (uint)(current.CheatFlags & 0xFFFFFFFFUL);
+        settings.CheatFlagsHi = (uint)((current.CheatFlags >> 32) & AndroidSettings.CheatFlagsHiMask);
         return settings;
     }
 
@@ -501,6 +507,10 @@ internal static unsafe class AndroidUi
         current.EnemyHpScope = Math.Clamp(native.EnemyHpScope, 0, 3);
         current.EnemyHpStyle = Math.Clamp(native.EnemyHpStyle, 0, 2);
         current.EncounterRateOpt = native.EncounterRateOpt != 0;
+        // 金手指：与桌面 Settings.FromNative 对齐，把 UI 勾选的位掩码写回 AndroidSettings（再落盘 android.ini）。
+        current.CheatFlags = ((ulong)native.CheatFlags) |
+                              (((ulong)(native.CheatFlagsHi & AndroidSettings.CheatFlagsHiMask)) << 32);
+        current.CheatFlags &= AndroidSettings.CheatFlagsMask;
         // 与桌面 Settings.FromNative 对齐：全 0 表示旧版原生 UI 没有写这组字段，保留 android.ini 已加载的值。
         if (native.BattleEnemyHpOverride != 0 || native.BattleEnemyDamageMult != 0)
         {
@@ -665,6 +675,18 @@ internal static unsafe class AndroidUi
                     AndroidHost.ShowWanJoinDialog();
                     break;
 
+                // 自定义金手指（文件驱动 / AR 码）：与桌面端 Program.ProcessActionQueue 同一套行为。
+                // 入队后交给 presenter 线程执行（写文件 + 调原生 UI 推正文/状态），此处只拷贝 path 参数。
+                case Mm3Action.CustomCheatsSave:
+                case Mm3Action.CustomCheatsOpen:
+                case Mm3Action.CustomCheatsToggle:
+                    s_pendingCheatActions.Enqueue(((Mm3Action)action, arg, ReadUtf8Arg(path)));
+                    break;
+                case Mm3Action.CustomCheatsReload:
+                case Mm3Action.CustomCheatsDisableAll:
+                    s_pendingCheatActions.Enqueue(((Mm3Action)action, arg, null));
+                    break;
+
                 // 即时存档槽位（与桌面端 Program.ProcessActionQueue 同一套行为）。本回调在 Android 主线程
                 // (触摸事件 → mm3_ui_android_pointer → RmlUi → emit) 同步执行; 保存要抓缩略图(碰渲染器)、
                 // 读取要停/重建游戏线程, 都不能在这里直接做 —— 只入队, 交给 presenter 线程排空执行。
@@ -689,6 +711,92 @@ internal static unsafe class AndroidUi
 
     // 槽位动作队列: OnAction(Android 主线程) 入队, presenter 线程 (Update / 暂停分支) 排空执行。
     private static readonly System.Collections.Concurrent.ConcurrentQueue<(Mm3Action Action, int Arg)> s_pendingSlotActions = new();
+
+    // 自定义金手指动作队列（OnAction 主线程入队，presenter 线程排空；path 已在入队时从原生缓冲区拷成托管字符串）。
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<(Mm3Action Action, int Arg, string? Path)> s_pendingCheatActions = new();
+    private static long s_customCheatsUiVersion = -1;
+
+    /// <summary>
+    /// 把自定义金手指正文/状态同步给原生 UI（与 PC 端 Program.SyncCustomCheatsUi 同构）：只在 CustomCheats.Version
+    /// 变化或强制时拷贝，避免每帧分配。必须在 presenter 线程调用。
+    /// </summary>
+    private static void SyncCustomCheatsUi(bool force)
+    {
+        if (!Ready)
+        {
+            return;
+        }
+
+        long version = CustomCheats.Version;
+        if (!force && version == s_customCheatsUiVersion)
+        {
+            return;
+        }
+
+        s_customCheatsUiVersion = version;
+        UiBridge.mm3_ui_set_custom_cheats_text(CustomCheats.CurrentText);
+        UiBridge.mm3_ui_set_custom_cheats_status(CustomCheats.Status);
+    }
+
+    /// <summary>
+    /// Drains queued custom-cheat actions on the presenter thread (same role as the desktop ProcessActionQueue).
+    /// Must not be called while the native UI lock is held.
+    /// </summary>
+    public static void DrainPendingCheatActions()
+    {
+        while (s_pendingCheatActions.TryDequeue(out var pending))
+        {
+            try
+            {
+                switch (pending.Action)
+                {
+                    case Mm3Action.CustomCheatsSave:
+                    {
+                        // 菜单内编辑器点击保存：path 为整段 UTF-8 文本，由宿主落盘并立即重载生效。
+                        bool saved = CustomCheats.SaveText(pending.Path ?? "", out string saveSummary);
+                        SyncCustomCheatsUi(force: true);
+                        ShowToast("自定义金手指", saveSummary, saved ? "info" : "warning", 4500);
+                        break;
+                    }
+                    case Mm3Action.CustomCheatsReload:
+                    {
+                        CustomCheats.ReloadNow(out string reloadSummary);
+                        SyncCustomCheatsUi(force: true);
+                        ShowToast("自定义金手指", reloadSummary, "info", 4500);
+                        break;
+                    }
+                    case Mm3Action.CustomCheatsOpen:
+                        // RmlUi 的多行输入框在安卓上没有软键盘，改用系统原生多行 EditText 对话框编辑。
+                        AndroidHost.ShowCustomCheatsDialog();
+                        break;
+                    case Mm3Action.CustomCheatsToggle:
+                    {
+                        int sectionIndex = pending.Arg >> 1;
+                        bool enabled = (pending.Arg & 1) != 0;
+                        bool toggled = CustomCheats.SetSectionEnabled(
+                            sectionIndex, pending.Path ?? "", enabled, out string toggleSummary);
+                        SyncCustomCheatsUi(force: true);
+                        if (!toggled)
+                        {
+                            ShowToast("自定义金手指", toggleSummary, "warning", 4500);
+                        }
+                        break;
+                    }
+                    case Mm3Action.CustomCheatsDisableAll:
+                    {
+                        bool disabled = CustomCheats.DisableAllSections(out string disableSummary);
+                        SyncCustomCheatsUi(force: true);
+                        ShowToast("自定义金手指", disableSummary, disabled ? "info" : "warning", 4500);
+                        break;
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                AndroidLog.Error($"cheat action {pending.Action} failed", e);
+            }
+        }
+    }
 
     /// <summary>
     /// Drains queued save-slot actions on the presenter thread (the same role as the desktop

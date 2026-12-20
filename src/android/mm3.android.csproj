@@ -65,6 +65,9 @@
     <Compile Include="..\host\PerfRecorder.cs" Link="PerfRecorder.cs" />
     <!-- 战斗高清材质包与实验性功能（敌人血量、遇敌率、战车菜单 Y 快捷切换）共用桌面端实现。 -->
     <Compile Include="..\host\RomVersions.cs" Link="RomVersions.cs" />
+    <!-- 金手指：内置 RAM / ARM9 补丁标志引擎 + 文件驱动自定义金手指（AR 码），与桌面宿主共用同一套实现。 -->
+    <Compile Include="..\host\Cheats.cs" Link="Cheats.cs" />
+    <Compile Include="..\host\CustomCheats.cs" Link="CustomCheats.cs" />
     <Compile Include="..\host\BattleBackdropPack.cs" Link="BattleBackdropPack.cs" />
     <Compile Include="..\host\Experimental\EnemyHp.cs" Link="Experimental\EnemyHp.cs" />
     <Compile Include="..\host\Experimental\EncounterRate.cs" Link="Experimental\EncounterRate.cs" />

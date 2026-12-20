@@ -357,6 +357,10 @@ internal static unsafe class AndroidHost
         AndroidLog.Info($"Android host init: data={AndroidPaths.DataDir} flight={AndroidLog.FlightRecorderPath} budget={Video.CpuBudgetScale:0.##}x unlockGe={NTRModern.GeometryDebug.UnlockGeometryCycles}");
 
         Settings.Load(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+        // 金手指：文件驱动自定义金手指（AR 码）默认位于 data/cheats/custom.txt（不存在则生成模板）。
+        // 必须在 UI 初始化前完成，这样「设置 → 金手指」页一打开就能看到状态与分组列表（与桌面 Program 启动顺序一致）。
+        CustomCheats.Initialize(AndroidPaths.DataDir);
+        AndroidLog.Info($"cheats: initialized custom file={CustomCheats.FilePath} status={CustomCheats.Status}");
         // 侧边抽屉里选择的游戏速度（0.5x~4x）：帧节拍倍率，跨启动持久化。
         Video.SetSpeedMultiplier(Settings.GameSpeedMultiplier);
         if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MM3_HD_BATTLE_BG")))
@@ -1815,9 +1819,13 @@ internal static unsafe class AndroidHost
         // Poll() 内部吞掉一切异常 (含缺库时 DllNotFound → 启动阶段就被 Start 捕获), 不会拖垮模拟线程。
         WanMultiplayer.Poll();
 
-        // 联机时禁金手指: Android 没有任何金手指入口 (面板的 CheatFlags 始终清零), 这里每帧再强制清零一次,
-        // 与 PC 端 "联机模式下金手指自动停用" 的规则保持一致。dswan 的 FIFO 拦截器只转发游戏自己的联机帧。
-        NTRModern.WanHooks.ActiveCheatFlags = 0;
+        // 金手指每帧即时生效（与桌面 Program.cs FrameFinished 同位置）：
+        // - 内置金手指标志位（面板勾选 → AndroidSettings.CheatFlags，持久化到 android.ini 的 cheats.flags）：
+        //   RAM 类由 Cheats.ApplyFrame 写主存；ARM9 代码补丁类写 WanHooks.ActiveCheatFlags 供重编译 ARM9 分支读取。
+        // - 自定义金手指（文件驱动 / AR 码）：CustomCheats.Apply 内部按半秒节流热重载。
+        // 两套引擎在联机激活（WanMultiplayer.IsActive）时都会自动停用：ActiveCheatFlags 清零、自定义码整体跳过。
+        Cheats.ApplyFrame((CheatFlags)Settings.CheatFlags, WanMultiplayer.IsActive);
+        CustomCheats.Apply();
 
         // 狗座位每帧复核：车上没人（或只剩摩托）时狗自动回到步行（与桌面 FrameFinished 钩子同位置）。
         MetalMax3.Experimental.VehicleDogSeat.Update();
@@ -3044,6 +3052,85 @@ internal static unsafe class AndroidHost
             catch (Exception e)
             {
                 AndroidLog.Warn("wan-dialog: toast failed: " + e.Message);
+            }
+        });
+    }
+
+    /// <summary>
+    /// 设置 → 金手指 →「打开自定义金手指文件」的安卓实现：RmlUi 多行输入框没有软键盘，改为系统原生多行 EditText 对话框。
+    /// 保存后调用 <see cref="CustomCheats.SaveText"/> 立即落盘并热重载（presenter 线程下一帧自动把新正文/状态同步回 UI）。
+    /// </summary>
+    public static void ShowCustomCheatsDialog()
+    {
+        if (_context is not global::Android.App.Activity activity)
+        {
+            AndroidLog.Warn("cheat-dialog: no Activity context");
+            return;
+        }
+
+        string path = CustomCheats.EnsureFile();
+        if (string.IsNullOrEmpty(path))
+        {
+            ShowAndroidToast("自定义金手指文件尚未初始化。", longDuration: true);
+            return;
+        }
+
+        string initial;
+        try
+        {
+            initial = File.Exists(path) ? File.ReadAllText(path, System.Text.Encoding.UTF8) : CustomCheats.CurrentText;
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Warn("cheat-dialog: read file failed: " + e.Message);
+            initial = CustomCheats.CurrentText;
+        }
+
+        activity.RunOnUiThread(() =>
+        {
+            try
+            {
+                var edit = new global::Android.Widget.EditText(activity);
+                edit.SetSingleLine(false);
+                edit.SetHorizontallyScrolling(false);
+                edit.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 12f);
+                edit.SetTextIsSelectable(true);
+                edit.Gravity = global::Android.Views.GravityFlags.Top | global::Android.Views.GravityFlags.Start;
+                edit.InputType = global::Android.Text.InputTypes.ClassText | global::Android.Text.InputTypes.TextFlagMultiLine;
+                edit.Text = initial ?? "";
+                edit.SetSelection(edit.Text?.Length ?? 0);
+
+                float density = activity.Resources?.DisplayMetrics?.Density ?? 1f;
+                int pad = (int)(20 * density);
+                var container = new global::Android.Widget.FrameLayout(activity);
+                container.SetPadding(pad, (int)(8 * density), pad, 0);
+                container.AddView(edit, new global::Android.Widget.FrameLayout.LayoutParams(
+                    global::Android.Views.ViewGroup.LayoutParams.MatchParent, (int)(320 * density)));
+
+                var builder = new global::Android.App.AlertDialog.Builder(activity);
+                builder.SetTitle("自定义金手指");
+                builder.SetMessage("编辑 data/cheats/custom.txt：支持「地址:值[:宽度]」与 Action Replay 码；保存后立即生效，联机时自动停用。");
+                builder.SetView(container);
+                builder.SetPositiveButton("保存并应用", (_, _) =>
+                {
+                    try
+                    {
+                        bool saved = CustomCheats.SaveText(edit.Text ?? "", out string status);
+                        ShowAndroidToast(status, longDuration: !saved);
+                    }
+                    catch (Exception e)
+                    {
+                        AndroidLog.Error("cheat-dialog: save failed", e);
+                        ShowAndroidToast("保存自定义金手指失败。", longDuration: true);
+                    }
+                });
+                builder.SetNegativeButton("取消", (_, _) => { });
+                builder.Create()?.Show();
+            }
+            catch (Exception e)
+            {
+                AndroidLog.Error("cheat-dialog: show failed", e);
+                ShowAndroidToast("打开自定义金手指编辑器失败。", longDuration: true);
             }
         });
     }
