@@ -215,7 +215,6 @@ internal static unsafe class Program
     private static uint[]? s_pendingHdWords;
     private static bool s_hashHdDone;
     private static bool s_hashHdBattleActive;
-    private static volatile bool s_battleTextureDumpRunning;
 
     // A2:PNG 解码缓存(LRU)。反复进出同一战斗时不再重复解码 2048x2048 PNG,
     // 消除"先原图、几秒后跳高清"的闪烁。按文件内容 hash 作 key,按字节数限制容量。
@@ -861,10 +860,6 @@ internal static unsafe class Program
                     {
                         s_hashHdDone = true;
                     }
-                }
-                if (BattleBackdropPack.TakeTextureDumpRequest())
-                {
-                    DumpBattle3DTextures(frame);
                 }
                 ScreenSizing sizing = GetEffectiveSizing();
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
@@ -2856,62 +2851,6 @@ internal static unsafe class Program
             ScreenLayoutMode.Auto3D => ScreenSizing.Auto,
             _ => ScreenSizing.Even,
         };
-    }
-
-    /// <summary>
-    /// A2:把当前战斗背景(远景 3D 多边形)用到的贴图无损导出为 PNG 到
-    /// <c>data/texturepack/battle_3d_dump/</c>。每次战斗只调用一次。
-    /// </summary>
-    private static void DumpBattle3DTextures(VideoFrame frame)
-    {
-        if (s_battleTextureDumpRunning)
-        {
-            return;
-        }
-
-        List<VramTextureDumper.DumpedTexture> textures;
-        try
-        {
-            // VRAM 解码必须留在帧线程上(直接读本帧快照),只有 PNG 编码与写盘挪到后台。
-            textures = VramTextureDumper.DecodeBackgroundTextures(frame);
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine($"[A2] 背景贴图导出失败: {ex.Message}");
-            return;
-        }
-
-        if (textures.Count == 0)
-        {
-            Console.Error.WriteLine("[A2] 背景贴图导出:未找到远景背景多边形");
-            return;
-        }
-
-        s_battleTextureDumpRunning = true;
-        Task.Run(() =>
-        {
-            try
-            {
-                string directory = Path.Combine(BattleBackdropPack.Root, "battle_3d_dump");
-                Directory.CreateDirectory(directory);
-                foreach (var texture in textures)
-                {
-                    string path = Path.Combine(directory, $"tex_{texture.VramOfs:X}_{texture.Width}x{texture.Height}.png");
-                    WritePngRgba(path, texture.Width, texture.Height, texture.Rgba);
-                    Console.Error.WriteLine($"[A2] 导出 {Path.GetFileName(path)}: fmt={texture.Format} palBase=0x{texture.PaletteBase:X}");
-                }
-
-                Console.Error.WriteLine($"[A2] 背景贴图导出完成,共 {textures.Count} 张 -> {directory}");
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine($"[A2] 背景贴图导出失败: {ex.Message}");
-            }
-            finally
-            {
-                s_battleTextureDumpRunning = false;
-            }
-        });
     }
 
     /// <summary>

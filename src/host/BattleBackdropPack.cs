@@ -124,7 +124,6 @@ internal static class BattleBackdropPack
     private static int s_framesInBattle;
     private static bool s_reloadRequested;
     private static bool s_dumped;
-    private static bool s_textureDumpRequested;
     private static DateTime s_directoryStamp;
     private static DateTime s_manifestStamp;
     private static Dictionary<string, HashTextureEntry>? s_manifest;
@@ -167,7 +166,6 @@ internal static class BattleBackdropPack
             s_inBattlePrev = inBattle;
             s_framesInBattle = 0;
             s_dumped = false;
-            s_textureDumpRequested = false;
             if (!inBattle)
             {
                 s_reloadRequested = false;
@@ -201,12 +199,6 @@ internal static class BattleBackdropPack
             {
                 NTRModern.GeometryDebug.Dump(Path.Combine(Root, "battle_polys.txt"));
                 s_dumped = true;
-
-                // 与 battle_polys.txt 同一时机请求导出背景贴图;仅在真正看到远景背景时。
-                if (farBackgroundSeen)
-                {
-                    s_textureDumpRequested = true;
-                }
             }
             catch (Exception ex)
             {
@@ -221,21 +213,6 @@ internal static class BattleBackdropPack
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// 取出并清除"导出背景 3D 贴图"请求。每次战斗最多置位一次,由宿主在帧回调里消费,
-    /// 因此不会在帧循环中产生持续的导出开销。
-    /// </summary>
-    public static bool TakeTextureDumpRequest()
-    {
-        if (!s_textureDumpRequested)
-        {
-            return false;
-        }
-
-        s_textureDumpRequested = false;
-        return true;
     }
 
     /// <summary>低频轮询(战斗中每 20 帧):dump.flag 强制导出;battle_3d 目录变化触发贴图重载。</summary>
