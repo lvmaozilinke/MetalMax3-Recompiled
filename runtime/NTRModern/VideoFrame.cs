@@ -48,10 +48,13 @@ public sealed class VideoFrame
 
     internal int LayoutCount { get; private set; } = 1;
 
+    private readonly byte[] _controlRegisters = new byte[RenderingEngine.ControlRegistersSize];
+
     internal RenderingInput Rendering { get; private set; } = new([], [], [], [], null, 0, new byte[RenderingEngine.ControlRegistersSize]);
 
     internal void CaptureRendering()
     {
+        RenderingEngine.ControlRegisters.CopyTo(_controlRegisters);
         Rendering = new RenderingInput(
             GeometryEngine.RenderingVertices,
             GeometryEngine.RenderingPolygons,
@@ -59,7 +62,7 @@ public sealed class VideoFrame
             GeometryEngine.RenderingMarginPolygons,
             GeometryEngine.RenderingSwapParameters,
             Engine2D.A.RegisterAt(Engine2D.DISP3DCNT),
-            RenderingEngine.ControlRegisters.ToArray(),
+            _controlRegisters,
             GeometryEngine.RenderingGxScene);
     }
 
@@ -142,11 +145,47 @@ public sealed class VideoFrame
         _linesCaptured = 0;
     }
 
+    /// <summary>
+    /// R10: copy the 2D-relevant state of a live frame into a reusable cpu2d snapshot buffer.
+    /// The snapshot keeps the same object identity (and the same Copies/Layouts arrays once their
+    /// capacity is sufficient), so CpuScanline's frame-keyed caches stay warm and the hot path
+    /// performs no allocations. Caller must guarantee no cpu2d worker is still reading this
+    /// snapshot (AndroidHost waits for the previous job before calling this).
+    /// </summary>
+    public void CopySnapshotFrom(VideoFrame source)
+    {
+        Array.Copy(source.Lines, Lines, Lines.Length);
+        Array.Copy(source.LayoutOfLine, LayoutOfLine, LayoutOfLine.Length);
+
+        int copyBytes = source.CopyCount * KilobyteSize;
+        if (Copies.Length < copyBytes)
+        {
+            Copies = new byte[copyBytes];
+        }
+        Array.Copy(source.Copies, Copies, copyBytes);
+        CopyCount = source.CopyCount;
+
+        int layoutWords = source.LayoutCount * VideoMemoryKilobytes;
+        if (Layouts.Length < layoutWords)
+        {
+            Layouts = new ushort[layoutWords];
+        }
+        Array.Copy(source.Layouts, Layouts, layoutWords);
+        LayoutCount = source.LayoutCount;
+    }
+
     internal ReadOnlySpan<byte> OnLine(int line, int kilobyte)
     {
         int copy = Layouts[(LayoutOfLine[line] * VideoMemoryKilobytes) + kilobyte];
         return Copies.AsSpan(copy * KilobyteSize, KilobyteSize);
     }
+
+    /// <summary>Raw copy buffer, for callers that want to resolve an offset once and then index directly.</summary>
+    internal byte[] CopyBuffer => Copies;
+
+    /// <summary>Byte offset inside <see cref="CopyBuffer"/> where <paramref name="line"/>'s copy of a kilobyte starts.</summary>
+    internal int CopyOffsetFor(int line, int kilobyte) =>
+        Layouts[(LayoutOfLine[line] * VideoMemoryKilobytes) + kilobyte] * KilobyteSize;
 
     private static Span<byte> VideoMemory(int kilobyte) => kilobyte switch
     {

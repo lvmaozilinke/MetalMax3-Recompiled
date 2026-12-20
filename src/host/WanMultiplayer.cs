@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text;
 using NTRModern;
@@ -172,6 +173,14 @@ internal static unsafe class WanMultiplayer
 
     [DllImport(DllName, EntryPoint = "dswan_mm3_last_error", CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr dswan_mm3_last_error();
+
+    /// <summary>
+    /// 仅 Android 版 libdswan.so 导出: 注册托管层 HTTP 实现, 用于 https:// 信令
+    /// (C 侧内置 BSD HTTP 客户端只支持 http://)。<paramref name="fn"/> 是与
+    /// <c>dswan_http_request</c> 同签名的 C 函数指针。
+    /// </summary>
+    [DllImport(DllName, EntryPoint = "dswan_mm3_set_http_hook", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void dswan_mm3_set_http_hook(IntPtr fn);
 
     /// <summary>
     /// 注册聊天回调。回调在 dswan 的网络线程上执行,实现里只做入队,
@@ -361,6 +370,125 @@ internal static unsafe class WanMultiplayer
 
     // ------------------------------------------------------------------ Lifecycle
 
+#if ANDROID
+    // ------------------------------------------------------------------ Android HTTPS 信令钩子
+    //
+    // Android 版 libdswan.so 内置的 BSD HTTP 客户端只支持 http://, 而新的默认服务器是
+    // https://mm3.ffzsws.top:2053。这里用 .NET 的 HttpClient 实现一个与 dswan_http_request
+    // 同签名的 C 回调 (dswan_http_request_fn), 通过 dswan_mm3_set_http_hook 注册给 libdswan.so;
+    // C 侧 dswan_http_request() 遇到 https:// 时同步调用它, 把返回的状态码与响应体当作自己的结果。
+    //
+    // 线程模型: 回调可能从 dswan 的 transport 信令线程或主线程进入 (与 OnLog/OnEvent 类似),
+    // 因此只做 HTTP 请求和日志, 绝不触碰 RmlUi/UI。HttpClient 是线程安全的, 整个进程复用一个实例。
+    private static readonly HttpClient s_http = CreateAndroidHttpClient();
+    private static int s_httpHookRegistered; // 0 = 未注册, 1 = 已注册
+
+    private static HttpClient CreateAndroidHttpClient()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = true,
+            UseCookies = false,
+            ConnectTimeout = TimeSpan.FromSeconds(10),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        };
+        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(25) };
+    }
+
+    /// <summary>注册 Android HTTPS 信令钩子(幂等)。旧版 libdswan.so 没有该导出时只记日志, 不抛异常。</summary>
+    private static void EnsureAndroidHttpHook()
+    {
+        if (Interlocked.CompareExchange(ref s_httpHookRegistered, 1, 0) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            dswan_mm3_set_http_hook((IntPtr)(delegate* unmanaged[Cdecl]<byte*, byte*, byte*, int, int, int>)&OnAndroidHttpRequest);
+            WriteLog("Android HTTPS hook registered (managed HttpClient)");
+        }
+        catch (Exception ex)
+        {
+            Volatile.Write(ref s_httpHookRegistered, 0);
+            WriteLog("Android HTTPS hook registration failed (old libdswan.so?): " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// dswan_http_request 的托管实现(仅 Android): 同步发 HTTP(S) 请求, 响应体写入 resp_buf 并以 NUL 结尾。
+    /// 返回 HTTP 状态码; DNS/连接/超时/解析失败返回 -1。
+    /// </summary>
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static int OnAndroidHttpRequest(byte* methodPtr, byte* urlPtr, byte* respBuf, int respCap, int timeoutMs)
+    {
+        try
+        {
+            string method = methodPtr != null ? (Marshal.PtrToStringUTF8((IntPtr)methodPtr) ?? "GET") : "GET";
+            string url = urlPtr != null ? (Marshal.PtrToStringUTF8((IntPtr)urlPtr) ?? "") : "";
+            if (url.Length == 0)
+            {
+                return -1;
+            }
+
+            if (method.Length == 0)
+            {
+                method = "GET";
+            }
+
+            int timeout = timeoutMs > 0 ? timeoutMs : 10000;
+            using var cts = new CancellationTokenSource(timeout + 2000);
+            using var request = new HttpRequestMessage(new HttpMethod(method), url);
+            using var response = s_http.Send(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            int status = (int)response.StatusCode;
+
+            // 信令响应都是很小的 JSON; 最多写入 respCap-1 字节, 超出部分丢弃并截断。
+            if (respBuf != null && respCap > 0)
+            {
+                int stored = 0;
+                using (Stream stream = response.Content.ReadAsStream(cts.Token))
+                {
+                    byte[] buffer = new byte[4096];
+                    while (stored < respCap - 1)
+                    {
+                        int want = Math.Min(buffer.Length, respCap - 1 - stored);
+                        int n = stream.Read(buffer, 0, want);
+                        if (n <= 0)
+                        {
+                            break;
+                        }
+
+                        Marshal.Copy(buffer, 0, (IntPtr)(respBuf + stored), n);
+                        stored += n;
+                    }
+                }
+
+                respBuf[stored] = 0;
+            }
+
+            return status;
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                WriteLog("Android HTTPS request failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+            catch
+            {
+                // 回调内日志失败不再抛出, 避免异常穿过原生栈帧。
+            }
+
+            if (respBuf != null && respCap > 0)
+            {
+                respBuf[0] = 0;
+            }
+
+            return -1;
+        }
+    }
+#endif
+
     /// <summary>
     /// 启动广域网联机。成功时返回 true 并给出房间码;
     /// 失败时返回 false 并通过 <paramref name="error"/> 说明原因。
@@ -425,6 +553,10 @@ internal static unsafe class WanMultiplayer
                 }
 
                 WriteLog($"Start: url={url}, udp={udpPort}, isHost={isHost}, joinCode={joinCode ?? "-"}, forceRelay={forceRelay}");
+#if ANDROID
+                // 必须在 CreateHandle / host_start / guest_join 之前注册: 创建与建房/加入信令可能立刻走 https://。
+                EnsureAndroidHttpHook();
+#endif
                 handle = CreateHandle(url, udpPort, forceRelay, ram);
                 if (handle == IntPtr.Zero)
                 {

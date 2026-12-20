@@ -54,6 +54,9 @@ struct DrawParameters
     uint scroll;
     // 3D 内部渲染倍率:1 / 2 / 4。0 视作 1,避免未初始化的 push constant 造成除零。
     uint scale3D;
+    // 运行期诊断开关(默认 0):bit0 = 让 VRAMWord 直接返回 0。配合冻结场景可在不重建的前提下
+    // 精确归因"VRAM 取址链占 DrawFrame 多少"。
+    uint debugFlags;
 };
 
 [[vk::push_constant]]
@@ -87,6 +90,24 @@ RWTexture2D<float4> output;
 [[vk::binding(2, 0)]]
 RWStructuredBuffer<uint> rendering;
 
+// 混合 2D 方案(debugFlags bit3 = 8):宿主 CPU 预先合成好的 BG 平面。
+// x = bg * 256 + 像素，y = engine * 192 + 行；每个 texel 低 15 位是 BGR555，
+// bit24..31 是优先级+1(1..4 有效 / 0 透明 / 0xFF = 这一层没有 CPU 结果，回落 VRAM 路径)。
+// 动机:实测 BG 取址链占 2D 合成约 2/3(≈67ms/140ms)，而 OBJ 只有 ≈17ms，
+// 所以只把 BG 搬到 CPU、把 OBJ/窗口/混合/3D 留给 GPU，分层逻辑完全不动。
+[[vk::binding(4, 0)]]
+StructuredBuffer<uint> bgPlanes;
+
+// 诊断记录区(debugFlags bit7 = 128):BG 快速路径与原始 VRAM 路径不一致时追加一条记录。
+// [0] = 已记录条数(InterlockedAdd)，随后每条 8 个字：window, line, engine, bg, x, fast, slow, kind。
+[[vk::binding(5, 0)]]
+RWStructuredBuffer<uint> diagRecords;
+
+static const uint DiagRecordWords = 8;
+static const uint DiagMaxRecords = 24;
+
+static const uint BgPlaneInvalid = 0xFF000000u;
+
 static const uint NotMapped = 0xFFFFFFFF;
 
 static const uint EngineABG = 0;
@@ -111,46 +132,121 @@ static const uint BankOffsets[9] = { 0x00000, 0x20000, 0x40000, 0x60000, 0x80000
 static const uint BankSizes[9] = { 0x20000, 0x20000, 0x20000, 0x20000, 0x10000, 0x4000, 0x4000, 0x8000, 0x4000 };
 static const uint MSTMasks[9] = { 3, 3, 7, 7, 7, 7, 7, 3, 3 };
 
-uint LineWord(uint line, uint word)
+#if defined(MM3_OPT_WITH_NOINLINE)
+#define MM3_NOINL [noinline]
+#else
+#if MM3_INLINE_SCREENCOLOR
+// 实验:只把 ScreenColor（每像素一次的分层循环入口）放开内联，其余上层函数保持 noinline。
+#define MM3_INL_SCREEN [ForceInline]
+#else
+#define MM3_INL_SCREEN MM3_NOINL
+#endif
+
+#define MM3_NOINL
+#endif
+
+// Adreno 6xx rejects the fully optimized (-O1) variants: everything gets inlined and the shader exceeds the
+// driver's register budget ("No spillable register?"). -O0 accepts them but disables inlining entirely, and the
+// VRAM access chain (VRAMWord -> 9x BankStart -> BankWord -> VideoMemoryWord -> LineWord) then costs ~200 real
+// function calls per pixel. So the build selects a per-shader inlining level: the rasterizer can take the whole
+// chain (level 3), DrawFrame only the cheap leaves (level 1).
+#ifndef MM3_INLINE_LEVEL
+#define MM3_INLINE_LEVEL 0
+#endif
+#if MM3_INLINE_LEVEL >= 1
+#define MM3_INL_TINY [ForceInline]
+#else
+#define MM3_INL_TINY
+#endif
+#if MM3_INLINE_LEVEL >= 2
+#define MM3_INL_MID [ForceInline]
+#else
+#define MM3_INL_MID
+#endif
+#if MM3_INLINE_LEVEL >= 3
+#define MM3_INL_BIG [ForceInline]
+#else
+#define MM3_INL_BIG
+#endif
+MM3_INL_TINY uint LineWord(uint line, uint word)
 {
     return frame[line * WordsPerLine + word];
 }
 
-uint Register(uint line, uint engine, uint offset)
+MM3_INL_TINY uint Register(uint line, uint engine, uint offset)
 {
     return (LineWord(line, engine * EngineWords + (offset >> 2)) >> ((offset & 2) * 8)) & 0xFFFF;
 }
 
-uint Register32(uint line, uint engine, uint offset)
+MM3_INL_TINY uint Register32(uint line, uint engine, uint offset)
 {
     return LineWord(line, engine * EngineWords + (offset >> 2));
 }
 
-int ReferencePoint(uint line, uint engine, uint index)
+MM3_INL_TINY int ReferencePoint(uint line, uint engine, uint index)
 {
     return int(LineWord(line, engine * EngineWords + ReferencePointsWord + index));
 }
 
-uint VRAMCNT(uint line, uint bank)
+// VRAMCNT is a per-line snapshot that BankStart() reads nine times per VRAMWord() call, and VRAMWord() runs several
+// times per pixel. Each of those reads was an independent uncoalesced fetch from the big frame buffer, which profiling
+// showed to be ~95% of DrawFrame's GPU time (stubbing VRAMWord took present from 9 fps to 110 fps). Cache the nine
+// bytes in registers once per invocation instead, keyed by line: callers that ask for a different line (the engine
+// join line at Lines-1) transparently fall back to the direct read.
+static uint g_vramCntLine = 0xFFFFFFFFu;
+static uint g_vramCnt[9];
+static uint g_vramLayout;
+static uint g_vramCopiesBase;
+
+MM3_INL_TINY void PrepareVram(uint line)
 {
+    if (line == g_vramCntLine)
+    {
+        return;
+    }
+
+    uint base = VRAMCNTWord;
+    [unroll]
+    for (uint i = 0; i < 9; i++)
+    {
+        g_vramCnt[i] = (LineWord(line, base + i / 4) >> ((i & 3) * 8)) & 0xFF;
+    }
+
+    g_vramLayout = frame[LayoutOfLineStart + line];
+    g_vramCopiesBase = frame[CopiesStartWord];
+    g_vramCntLine = line;
+}
+
+MM3_INL_TINY uint VRAMCNT(uint line, uint bank)
+{
+    if (line == g_vramCntLine)
+    {
+        return g_vramCnt[bank];
+    }
+
     return (LineWord(line, VRAMCNTWord + bank / 4) >> ((bank & 3) * 8)) & 0xFF;
 }
 
-uint VideoMemoryWord(uint line, uint kilobyte, uint word)
+MM3_INL_MID uint VideoMemoryWord(uint line, uint kilobyte, uint word)
 {
-    uint layout = frame[LayoutOfLineStart + line];
+#ifdef MM3_DEBUG_NO_VRAM_READ
+    // 仅测时:保留 BankStart/9-bank 循环的全部 ALU,只去掉最后那次 frame 随机读。
+    return 0u;
+#endif
+    uint layout = line == g_vramCntLine ? g_vramLayout : frame[LayoutOfLineStart + line];
     uint entry = LayoutsStart + layout * (VideoMemoryKilobytes / 2) + kilobyte / 2;
     uint copy = (frame[entry] >> ((kilobyte & 1) * 16)) & 0xFFFF;
-    return frame[frame[CopiesStartWord] + copy * WordsPerKilobyte + word];
+    uint copiesBase = line == g_vramCntLine ? g_vramCopiesBase : frame[CopiesStartWord];
+    return frame[copiesBase + copy * WordsPerKilobyte + word];
 }
 
-uint BankWord(uint line, uint bank, uint offset)
+MM3_INL_MID uint BankWord(uint line, uint bank, uint offset)
 {
     uint address = BankOffsets[bank] + offset;
     return VideoMemoryWord(line, address >> 10, (address & 0x3FF) >> 2);
 }
 
-uint BankStart(uint line, uint bank, uint area)
+MM3_INL_BIG uint BankStart(uint line, uint bank, uint area)
 {
     uint control = VRAMCNT(line, bank);
     if ((control & 0x80) == 0)
@@ -204,10 +300,93 @@ uint BankStart(uint line, uint bank, uint area)
     }
 }
 
-uint VRAMWord(uint line, uint area, uint address)
+MM3_INL_BIG uint VRAMWord(uint line, uint area, uint address)
 {
+#ifdef MM3_DEBUG_NO_VRAM
+    return 0;
+#endif
+    if ((parameters.debugFlags & 1u) != 0)
+    {
+        return 0;   // 运行期诊断:关掉所有 VRAM 读（冻结场景 A/B 用）。
+    }
     address &= AreaMasks[area];
     uint value = 0;
+#if MM3_FLAT_VRAM
+    // 手工展平:把 BankStart 的分支直接写在循环里，代价是每次 VRAMWord 少 9 次函数调用。
+    // Adreno 只能吃 -O0，函数调用是主要开销；展开后只有 1 次调用（VRAMWord 自己）。
+    uint layout = line == g_vramCntLine ? g_vramLayout : frame[LayoutOfLineStart + line];
+    uint copiesBase = line == g_vramCntLine ? g_vramCopiesBase : frame[CopiesStartWord];
+    [unroll]
+    for (uint bank = 0; bank < Banks; bank++)
+    {
+        uint control = line == g_vramCntLine ? g_vramCnt[bank]
+                                             : (LineWord(line, VRAMCNTWord + bank / 4) >> ((bank & 3) * 8)) & 0xFF;
+        if ((control & 0x80) == 0)
+        {
+            continue;
+        }
+
+        uint mst = control & MSTMasks[bank];
+        uint offset = (control >> 3) & 3;
+        uint smallBankOffset = 0x4000 * (offset & 1) + 0x10000 * (offset >> 1);
+        bool isSmallBank = bank == BankF || bank == BankG;
+        uint start = NotMapped;
+        switch (area)
+        {
+            case EngineABG:
+                if (mst == 1 && bank <= BankD) start = 0x20000 * offset;
+                else if (mst == 1 && bank == BankE) start = 0;
+                else if (mst == 1 && isSmallBank) start = smallBankOffset;
+                break;
+            case EngineABG + 1:
+                if (mst == 4 && bank == BankC) start = 0;
+                else if (mst == 1 && bank == BankH) start = 0;
+                else if (mst == 1 && bank == BankI) start = 0x8000;
+                break;
+            case EngineAOBJ:
+                if (mst == 2 && (bank == BankA || bank == BankB)) start = 0x20000 * (offset & 1);
+                else if (mst == 2 && bank == BankE) start = 0;
+                else if (mst == 2 && isSmallBank) start = smallBankOffset;
+                break;
+            case EngineAOBJ + 1:
+                if (mst == 4 && bank == BankD) start = 0;
+                else if (mst == 2 && bank == BankI) start = 0;
+                break;
+            case EngineABGExtendedPalette:
+                if (mst == 4 && bank == BankE) start = 0;
+                else if (mst == 4 && isSmallBank) start = 0x4000 * (offset & 1);
+                break;
+            case EngineABGExtendedPalette + 1:
+                if (mst == 2 && bank == BankH) start = 0;
+                break;
+            case EngineAOBJExtendedPalette:
+                if (mst == 5 && isSmallBank) start = 0;
+                break;
+            case EngineAOBJExtendedPalette + 1:
+                if (mst == 3 && bank == BankI) start = 0;
+                break;
+            case Texture:
+                if (mst == 3 && bank <= BankD) start = 0x20000 * offset;
+                break;
+            case TexturePalette:
+                if (mst == 3 && bank == BankE) start = 0;
+                else if (mst == 3 && isSmallBank) start = 0x4000 * ((offset & 1) + (offset >> 1) * 4);
+                break;
+            default:
+                break;
+        }
+
+        if (start != NotMapped && address - start < BankSizes[bank])
+        {
+            // BankWord/VideoMemoryWord 已在档 2 被内联，这里直接写展开形式，避免再回落到调用。
+            uint vramAddress = BankOffsets[bank] + ((address - start) & ~3u);
+            uint kilobyte = vramAddress >> 10;
+            uint entry = LayoutsStart + layout * (VideoMemoryKilobytes / 2) + kilobyte / 2;
+            uint copy = (frame[entry] >> ((kilobyte & 1) * 16)) & 0xFFFF;
+            value |= frame[copiesBase + copy * WordsPerKilobyte + ((vramAddress & 0x3FF) >> 2)];
+        }
+    }
+#else
     for (uint bank = 0; bank < Banks; bank++)
     {
         uint start = BankStart(line, bank, area);
@@ -216,26 +395,27 @@ uint VRAMWord(uint line, uint area, uint address)
             value |= BankWord(line, bank, (address - start) & ~3u);
         }
     }
+#endif
 
     return value;
 }
 
-uint VRAM8(uint line, uint area, uint address)
+MM3_INL_BIG uint VRAM8(uint line, uint area, uint address)
 {
     return (VRAMWord(line, area, address) >> ((address & 3) * 8)) & 0xFF;
 }
 
-uint VRAM16(uint line, uint area, uint address)
+MM3_INL_BIG uint VRAM16(uint line, uint area, uint address)
 {
     return (VRAMWord(line, area, address) >> ((address & 2) * 8)) & 0xFFFF;
 }
 
-int SignExtend(uint value, uint bits)
+MM3_INL_TINY int SignExtend(uint value, uint bits)
 {
     return int(value << (32 - bits)) >> (32 - bits);
 }
 
-int Modulo(int value, uint divisor)
+MM3_INL_TINY int Modulo(int value, uint divisor)
 {
     return int(uint(value % int(divisor) + int(divisor)) % divisor);
 }

@@ -82,7 +82,7 @@ internal static partial class GeometryEngine
 
     private static readonly int[] Parameters = CreateTable(parameters: true);
     private static readonly int[] Cycles = CreateTable(parameters: false);
-    private static readonly SystemClock.Event Finished = SystemClock.CreateEvent(Run);
+    private static readonly SystemClock.Event Finished = SystemClock.CreateEvent(Run, "GeometryEngine.Run", arm9Only: true);
     private static readonly Queue<Entry> FIFO = new(FIFOSize);
     private static readonly Queue<Entry> PIPE = new(PIPESize);
     private static readonly Matrix Projection = new();
@@ -186,6 +186,8 @@ internal static partial class GeometryEngine
 
     public static void UpdateInterrupt() => Run(Now);
 
+    internal static void FlushTo(long now) => Run(now);
+
     public static void Reset()
     {
         Finished.Cancel();
@@ -233,6 +235,10 @@ internal static partial class GeometryEngine
         }
 
         CheckInterrupt();
+        if (_fifoIRQ != 0 && _isExecuting)
+        {
+            Finished.ScheduleAt(_executingUntil);
+        }
     }
 
     private static uint ReadMatrix(Matrix matrix, int index, uint word)
@@ -262,7 +268,7 @@ internal static partial class GeometryEngine
         return ClipCoordinatesMatrix;
     }
 
-    private static void WriteGXFIFO(uint value)
+    public static void WriteGXFIFO(uint value)
     {
         if (_parametersLeft > 0)
         {
@@ -284,6 +290,29 @@ internal static partial class GeometryEngine
 
         (_packed, _packedLeft) = (value, 4);
         DecodePacked();
+    }
+
+    internal static void WriteGXFIFOBatch(ReadOnlySpan<uint> words)
+    {
+        if (!ARM9.IO.IsGeometryEnginePowered)
+        {
+            return;
+        }
+
+        Run(Now);
+        for (int i = 0; i < words.Length; i++)
+        {
+            WriteGXFIFO(words[i]);
+        }
+    }
+
+    public static uint WriteGXFIFOFromMainMemory(uint src, int wordCount)
+    {
+        int offset = (int)(src & MainMemory.Mask);
+        var words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(
+            MainMemory.Data.AsSpan(offset, wordCount * 4));
+        WriteGXFIFOBatch(words);
+        return words[wordCount - 1];
     }
 
     private static void DecodePacked()
@@ -357,6 +386,10 @@ internal static partial class GeometryEngine
         {
             TryStart(Now);
         }
+        else if (command == SWAP_BUFFERS)
+        {
+            Finished.ScheduleAt(_executingUntil);
+        }
 
         CheckInterrupt();
     }
@@ -415,7 +448,10 @@ internal static partial class GeometryEngine
 
         _executingUntil = at + Execute(command, parameters, at);
         _isExecuting = true;
-        Finished.ScheduleAt(_executingUntil);
+        if (command == SWAP_BUFFERS || _fifoIRQ != 0 || ARM9.IO.DMA.HasGeometryFIFODMA)
+        {
+            Finished.ScheduleAt(_executingUntil);
+        }
     }
 
     private static long Execute(byte command, ReadOnlySpan<int> parameters, long at)
@@ -464,15 +500,17 @@ internal static partial class GeometryEngine
                 Restore(parameters[0]);
                 break;
             case MTX_IDENTITY:
-                ForEachCurrent(matrix => matrix.LoadIdentity(), includesVector: true);
+                LoadIdentityCurrent();
                 break;
             case MTX_LOAD_4x4 or MTX_LOAD_4x3:
-                int[] loaded = Expand(command, parameters);
-                ForEachCurrent(matrix => matrix.Load(loaded), includesVector: true);
+                Span<int> loaded = stackalloc int[16];
+                Expand(command, parameters, loaded);
+                LoadCurrentMatrix(loaded);
                 break;
             case MTX_MULT_4x4 or MTX_MULT_4x3 or MTX_MULT_3x3 or MTX_SCALE or MTX_TRANS:
-                int[] factor = Expand(command, parameters);
-                ForEachCurrent(matrix => matrix.MultiplyBy(factor), includesVector: command != MTX_SCALE);
+                Span<int> factor = stackalloc int[16];
+                Expand(command, parameters, factor);
+                MultiplyCurrentMatrix(factor, includesVector: command != MTX_SCALE);
                 if (_mode == PositionAndVectorMode && command != MTX_SCALE)
                 {
                     cycles += SimultaneousSetExtraCycles * SystemClock.BusCycle;
@@ -594,26 +632,66 @@ internal static partial class GeometryEngine
         return state;
     }
 
-    private static void ForEachCurrent(Action<Matrix> action, bool includesVector)
+    private static void LoadIdentityCurrent()
     {
         switch (CurrentMode())
         {
             case ProjectionMode:
-                action(Projection);
+                Projection.LoadIdentity();
                 break;
             case PositionMode:
-                action(Position);
+                Position.LoadIdentity();
                 break;
             case PositionAndVectorMode:
-                action(Position);
+                Position.LoadIdentity();
+                Vector.LoadIdentity();
+                break;
+            case TextureMode:
+                Texture.LoadIdentity();
+                break;
+        }
+    }
+
+    private static void LoadCurrentMatrix(ReadOnlySpan<int> values)
+    {
+        switch (CurrentMode())
+        {
+            case ProjectionMode:
+                Projection.Load(values);
+                break;
+            case PositionMode:
+                Position.Load(values);
+                break;
+            case PositionAndVectorMode:
+                Position.Load(values);
+                Vector.Load(values);
+                break;
+            case TextureMode:
+                Texture.Load(values);
+                break;
+        }
+    }
+
+    private static void MultiplyCurrentMatrix(ReadOnlySpan<int> factor, bool includesVector)
+    {
+        switch (CurrentMode())
+        {
+            case ProjectionMode:
+                Projection.MultiplyBy(factor);
+                break;
+            case PositionMode:
+                Position.MultiplyBy(factor);
+                break;
+            case PositionAndVectorMode:
+                Position.MultiplyBy(factor);
                 if (includesVector)
                 {
-                    action(Vector);
+                    Vector.MultiplyBy(factor);
                 }
 
                 break;
             case TextureMode:
-                action(Texture);
+                Texture.MultiplyBy(factor);
                 break;
         }
     }
@@ -704,14 +782,36 @@ internal static partial class GeometryEngine
         return new NotSupportedException("The geometry engine used the texture matrix stack, which isn't supported.");
     }
 
-    private static int[] Expand(byte command, ReadOnlySpan<int> m) => command switch
+    private static void Expand(byte command, ReadOnlySpan<int> m, Span<int> dst)
     {
-        MTX_LOAD_4x4 or MTX_MULT_4x4 => m.ToArray(),
-        MTX_LOAD_4x3 or MTX_MULT_4x3 => [m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, m[9], m[10], m[11], One],
-        MTX_MULT_3x3 => [m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, One],
-        MTX_SCALE => [m[0], 0, 0, 0, 0, m[1], 0, 0, 0, 0, m[2], 0, 0, 0, 0, One],
-        _ => [One, 0, 0, 0, 0, One, 0, 0, 0, 0, One, 0, m[0], m[1], m[2], One],
-    };
+        switch (command)
+        {
+            case MTX_LOAD_4x4 or MTX_MULT_4x4:
+                m[..16].CopyTo(dst);
+                break;
+            case MTX_LOAD_4x3 or MTX_MULT_4x3:
+                dst[0] = m[0]; dst[1] = m[1]; dst[2] = m[2]; dst[3] = 0;
+                dst[4] = m[3]; dst[5] = m[4]; dst[6] = m[5]; dst[7] = 0;
+                dst[8] = m[6]; dst[9] = m[7]; dst[10] = m[8]; dst[11] = 0;
+                dst[12] = m[9]; dst[13] = m[10]; dst[14] = m[11]; dst[15] = One;
+                break;
+            case MTX_MULT_3x3:
+                dst[0] = m[0]; dst[1] = m[1]; dst[2] = m[2]; dst[3] = 0;
+                dst[4] = m[3]; dst[5] = m[4]; dst[6] = m[5]; dst[7] = 0;
+                dst[8] = m[6]; dst[9] = m[7]; dst[10] = m[8]; dst[11] = 0;
+                dst[12] = 0; dst[13] = 0; dst[14] = 0; dst[15] = One;
+                break;
+            case MTX_SCALE:
+                dst.Clear();
+                dst[0] = m[0]; dst[5] = m[1]; dst[10] = m[2]; dst[15] = One;
+                break;
+            default:
+                dst.Clear();
+                dst[0] = One; dst[5] = One; dst[10] = One;
+                dst[12] = m[0]; dst[13] = m[1]; dst[14] = m[2]; dst[15] = One;
+                break;
+        }
+    }
 
     private static void CheckInterrupt()
     {
@@ -772,7 +872,9 @@ internal static partial class GeometryEngine
         /// <summary>把内部的 16 个定点元素拷贝到 <paramref name="destination"/>；未设置过的矩阵保持全 0。</summary>
         public void CopyTo(Span<int> destination) => Values.AsSpan().CopyTo(destination);
 
-        public void LoadIdentity() => Load([One, 0, 0, 0, 0, One, 0, 0, 0, 0, One, 0, 0, 0, 0, One]);
+        private static readonly int[] IdentityValues = [One, 0, 0, 0, 0, One, 0, 0, 0, 0, One, 0, 0, 0, 0, One];
+
+        public void LoadIdentity() => Load(IdentityValues);
 
         public void Load(ReadOnlySpan<int> values)
         {

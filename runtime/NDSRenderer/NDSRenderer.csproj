@@ -29,6 +29,18 @@
     <ShaderEntry Include="FinishRendering" Source="Rasterize.slang" />
     <ShaderEntry Include="FillMargins" Source="FillMargins.comp" />
     <ShaderEntry Include="PostFilter" Source="PostFilter.slang" />
+    <!-- Fallback for GPUs without VkPhysicalDeviceFeatures::shaderInt64 (Adreno 6xx, older Mali).
+         Built from the same sources with MM3_NO_INT64=1 and -O0: the aggressive default optimisation inlines the
+         whole interpolation path, which makes Adreno's shader compiler run out of registers
+         ("No spillable register?"). See docs/ANDROID_PORT_PLAN.md §16.4. -->
+    <ShaderEntry Include="Rasterize_NoInt64" Source="Rasterize.slang" />
+    <ShaderEntry Include="DrawFrame_NoInt64" Source="Frame.slang" />
+    <ShaderEntry Include="DrawFrameFast" Source="DrawFrameFast.slang" />
+    <ShaderEntry Include="DrawObj" Source="DrawObj.slang" />
+    <ShaderEntry Include="Hw3DVert" Source="Hw3D.vert.slang" />
+    <ShaderEntry Include="Hw3DFrag" Source="Hw3D.frag.slang" />
+    <ShaderEntry Include="Hw3DPackVert" Source="Hw3DPack.vert.slang" />
+    <ShaderEntry Include="Hw3DPackFrag" Source="Hw3DPack.frag.slang" />
   </ItemGroup>
 
   <Target Name="LocateShaders">

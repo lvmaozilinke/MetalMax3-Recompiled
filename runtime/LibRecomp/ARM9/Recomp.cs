@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace LibRecomp.ARM9;
 
 /// <summary>
@@ -94,14 +96,23 @@ public static class Recomp
     public static void SWI(RecompContext ctx, int function) => BIOS.Call(CPU.ARM9, ctx, function);
 
     /// <summary>Last guest block address observed (for lightweight hang diagnostics).</summary>
-    public static volatile uint LastPC;
+    // 只用于卡死诊断；不能是 volatile —— 那是每个基本块一次 store-release 屏障，实测是热路径成本。
+        public static uint LastPC;
 
     public static void NoteEntry(uint address) { }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void NoteBlock(RecompContext ctx, uint address)
     {
         LastPC = address;
-        Savestate.OnBlock(NTRModern.Processor.ARM9, ctx, address);
-        PcTrace.Note(NTRModern.Processor.ARM9, ctx, address);
+        if (Savestate.FreezePending)
+        {
+            Savestate.OnBlock(NTRModern.Processor.ARM9, ctx, address);
+        }
+
+        if (PcTrace.Enabled)
+        {
+            PcTrace.Note(NTRModern.Processor.ARM9, ctx, address);
+        }
     }
 
     /// <summary>
@@ -111,13 +122,21 @@ public static class Recomp
     public static void RegisterResumeTargets((uint Address, uint[] Targets)[] targets) => CPU.ARM9.Functions.RegisterResumeTargets(targets);
 
     /// <summary>是否有等待消费的中间续点(生成函数入口的分发代码读它)。</summary>
-    public static bool HasPendingResume => CPU.ARM9.Functions.HasPendingResume;
+    public static bool HasPendingResume
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => CPU.ARM9.Functions.HasPendingResume;
+    }
 
     /// <summary>
     /// 驱动模式:为 true 时生成代码的 epilogue 直接把目标 PC 写回 R14 并 return,
     /// 由 <see cref="Functions.RunDriver"/> 继续。即时存档恢复线程时使用。
     /// </summary>
-    public static bool DriverMode => CPU.ARM9.Functions.DriverMode;
+    public static bool DriverMode
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => CPU.ARM9.Functions.DriverMode;
+    }
     /// <summary>驱动模式的下一段 PC(生成代码写,RunDriver 读)。</summary>
     public static uint DriverNextPc
     {
@@ -128,8 +147,10 @@ public static class Recomp
     /// <summary>驱动模式下的 guest 调用深度;只有 0(最外层激活)才由驱动接管返回。</summary>
     public static int DriverDepth => CPU.ARM9.Functions.DriverDepth;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void PushActiveCall(uint address) => CPU.ARM9.Functions.PushActiveCall(address);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void PopActiveCall() => CPU.ARM9.Functions.PopActiveCall();
 
     /// <summary>生成函数入口的分发代码调用;地址匹配则消费并返回 true。</summary>

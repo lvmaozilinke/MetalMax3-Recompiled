@@ -236,6 +236,7 @@ void RmlVkRenderer::Shutdown() {
     }
     vkDeviceWaitIdle(mDevice);
     FlushGarbage();
+    FlushGarbage();
     DestroyRenderPassAndPipelines();
 
     if (mDescriptorPool) {
@@ -484,20 +485,22 @@ VkFramebuffer RmlVkRenderer::GetOrCreateFramebuffer(VkImageView view, uint32_t w
 }
 
 void RmlVkRenderer::FlushGarbage() {
-    for (Geometry* g : mGarbageGeometry) {
+    for (Geometry* g : mPrevGarbageGeometry) {
         if (g->vertexBuffer) vmaDestroyBuffer(mAllocator, g->vertexBuffer, g->vertexAlloc);
         if (g->indexBuffer) vmaDestroyBuffer(mAllocator, g->indexBuffer, g->indexAlloc);
         delete g;
     }
-    mGarbageGeometry.clear();
+    mPrevGarbageGeometry.clear();
+    mPrevGarbageGeometry.swap(mGarbageGeometry);
 
-    for (Texture* t : mGarbageTextures) {
+    for (Texture* t : mPrevGarbageTextures) {
         if (t->set && mDescriptorPool) vkFreeDescriptorSets(mDevice, mDescriptorPool, 1, &t->set);
         if (t->view) vkDestroyImageView(mDevice, t->view, nullptr);
         if (t->image) vmaDestroyImage(mAllocator, t->image, t->alloc);
         delete t;
     }
-    mGarbageTextures.clear();
+    mPrevGarbageTextures.clear();
+    mPrevGarbageTextures.swap(mGarbageTextures);
 }
 
 bool RmlVkRenderer::BeginFrame(VkCommandBuffer cmd, VkImage targetImage, VkImageView targetView, VkFormat format,
@@ -519,7 +522,10 @@ bool RmlVkRenderer::BeginFrame(VkCommandBuffer cmd, VkImage targetImage, VkImage
     mCmd = cmd;
     mWidth = width;
     mHeight = height;
-    mUboOffset = 0;
+    mUboFrameIndex ^= 1u;
+    VkDeviceSize halfCap = mUboCapacity / 2;
+    mUboOffset = mUboFrameIndex * halfCap;
+    mUboFrameLimit = mUboOffset + halfCap;
     mScissorEnabled = false;
     mScissorRegion = {};
     mClipMaskEnabled = false;
@@ -627,7 +633,7 @@ void RmlVkRenderer::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vect
     if (!mLayerStack.empty() && mLayerStack.back() != 0) {
         return;
     }
-    if (mUboOffset + mUboStride > mUboCapacity) {
+    if (mUboOffset + mUboStride > mUboFrameLimit) {
         return;
     }
 

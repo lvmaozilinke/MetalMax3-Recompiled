@@ -13,7 +13,7 @@ internal static class SPI
     private const int TouchScreenDevice = 2;
 
     private static readonly long[] BaudRates = [4_000_000, 2_000_000, 1_000_000, 512_000];
-    private static readonly SystemClock.Event Finished = SystemClock.CreateEvent(_ => Finish());
+    private static readonly SystemClock.Event Finished = SystemClock.CreateEvent(_ => Finish(), "SPI.Finish");
 
     private static ushort _control;
     private static byte _data;

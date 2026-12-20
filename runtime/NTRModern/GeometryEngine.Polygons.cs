@@ -32,13 +32,26 @@ internal static partial class GeometryEngine
     private const int ColorFractionBits = 12;
     private const int ColorFraction = (1 << ColorFractionBits) - 1;
     private const long MarginReach = 256;
+    private const int MaxMarginPolygons = MaxPolygons * 2;
+    private const int MaxMarginVertices = MaxVertices * 2;
     private const long FarBackgroundDepth = 16_000_000;
 
-    private static readonly List<Vertex> VertexRAM = new(MaxVertices);
-    private static readonly List<Polygon> PolygonRAM = new(MaxPolygons);
-    private static readonly List<Vertex> MarginVertices = new(MaxVertices);
-    private static readonly List<Polygon> MarginPolygons = new(MaxPolygons);
+    // 双缓冲 3D 顶点/多边形列表：CompleteSwap 时 O(1) 交换引用，消除每帧 ~112KB MarginVertices.ToArray() 进入 LOH 与 14MB/s GC/OOM 风暴。
+    private static List<Vertex> VertexRAM = new(MaxVertices);
+    private static List<Polygon> PolygonRAM = new(MaxPolygons);
+    private static List<Vertex> MarginVertices = new(MaxVertices);
+    private static List<Polygon> MarginPolygons = new(MaxPolygons);
+    private static List<Vertex> _renderingVertexRAM = new(MaxVertices);
+    private static List<Polygon> _renderingPolygonRAM = new(MaxPolygons);
+    private static List<Vertex> _renderingMarginVertices = new(MaxVertices);
+    private static List<Polygon> _renderingMarginPolygons = new(MaxPolygons);
+    private static readonly List<Polygon> _filteredPolygonRAM = new(MaxPolygons);
     private static readonly (Vertex Vertex, int Index)[] Pending = new (Vertex, int)[4];
+    // 复用临时裁剪与投影缓冲区，避免每个多边形（含被裁剪丢弃的）在热路径上分配 8+ 个 List，消除 40~795 次/秒 Gen0 GC 风暴。
+    private static readonly List<ClipVertex> ClipScratchA = new(16);
+    private static readonly List<ClipVertex> ClipScratchB = new(16);
+    private static readonly List<Vertex> ClipResultScratch = new(16);
+    private static readonly List<Vertex> OnScreenScratch = new(16);
 
     private static int? _primitive;
     private static uint _attributesInUse;
@@ -72,6 +85,11 @@ internal static partial class GeometryEngine
         PolygonRAM.Clear();
         MarginVertices.Clear();
         MarginPolygons.Clear();
+        _renderingVertexRAM.Clear();
+        _renderingPolygonRAM.Clear();
+        _renderingMarginVertices.Clear();
+        _renderingMarginPolygons.Clear();
+        _filteredPolygonRAM.Clear();
         (RenderingVertices, RenderingPolygons, RenderingSwapParameters, _listSwapParameters) = ([], [], null, null);
         (RenderingMarginVertices, RenderingMarginPolygons) = ([], []);
         (_primitive, _attributesInUse, _pending, _stripPolygons) = (null, 0, 0, 0);
@@ -342,20 +360,20 @@ internal static partial class GeometryEngine
         switch (primitive)
         {
             case Triangles when _pending == 3:
-                Submit([0, 1, 2]);
+                Submit(OrderTri);
                 _pending = 0;
                 break;
             case Quads when _pending == 4:
-                Submit([0, 1, 2, 3]);
+                Submit(OrderQuad);
                 _pending = 0;
                 break;
             case TriangleStrips when _pending == 3:
-                Submit(_stripPolygons % 2 == 0 ? [0, 1, 2] : [1, 0, 2]);
+                Submit(_stripPolygons % 2 == 0 ? OrderTri : OrderTriFlip);
                 (Pending[0], Pending[1], _pending) = (Pending[1], Pending[2], 2);
                 _stripPolygons++;
                 break;
             case QuadStrips when _pending == 4:
-                Submit([0, 1, 3, 2]);
+                Submit(OrderQuadStrip);
                 (Pending[0], Pending[1], _pending) = (Pending[2], Pending[3], 2);
                 _stripPolygons++;
                 break;
@@ -403,6 +421,10 @@ internal static partial class GeometryEngine
     private static readonly List<Vertex> SubmitScratch = new(8);
 
     private static readonly int[] ClipAxes = [2, 1, 0];
+    private static readonly int[] OrderTri = [0, 1, 2];
+    private static readonly int[] OrderTriFlip = [1, 0, 2];
+    private static readonly int[] OrderQuad = [0, 1, 2, 3];
+    private static readonly int[] OrderQuadStrip = [0, 1, 3, 2];
 
     private static bool AnyBeyondW(List<Vertex> polygon)
     {
@@ -484,13 +506,13 @@ internal static partial class GeometryEngine
         }
 
         uint viewport = Viewport ?? throw Unknown("VIEWPORT");
-        var onScreen = new List<Vertex>(polygon.Count);
+        OnScreenScratch.Clear();
         for (int i = 0; i < polygon.Count; i++)
         {
-            onScreen.Add(OnScreen(polygon[i], viewport));
+            OnScreenScratch.Add(OnScreen(polygon[i], viewport));
         }
 
-        polygon = onScreen;
+        polygon = OnScreenScratch;
         if (IsHiddenOneDot(polygon))
         {
             Forget();
@@ -526,7 +548,7 @@ internal static partial class GeometryEngine
 
         uint paletteBase = format is 0 or DirectTexture ? 0 : PaletteBase ?? throw Unknown("PLTT_BASE");
         bool usesWBuffer = ((SwapParameters ?? throw Unknown("the SWAP_BUFFERS parameters")) & WBuffering) != 0;
-        int[] indices = new int[polygon.Count];
+        int[] indices = RentIntArray(polygon.Count);
         for (int i = 0; i < polygon.Count; i++)
         {
             int pendingIndex = isClipped ? -1 : order[i];
@@ -635,19 +657,19 @@ internal static partial class GeometryEngine
             return;
         }
 
-        var onScreen = new List<Vertex>(clipped.Count);
+        OnScreenScratch.Clear();
         for (int i = 0; i < clipped.Count; i++)
         {
-            onScreen.Add(OnScreen(clipped[i], viewport));
+            OnScreenScratch.Add(OnScreen(clipped[i], viewport));
         }
 
-        clipped = onScreen;
-        if (IsHiddenOneDot(clipped) || MarginPolygons.Count >= MaxPolygons || MarginVertices.Count + clipped.Count > MaxVertices)
+        clipped = OnScreenScratch;
+        if (IsHiddenOneDot(clipped) || MarginPolygons.Count >= MaxMarginPolygons || MarginVertices.Count + clipped.Count > MaxMarginVertices)
         {
             return;
         }
 
-        int[] indices = new int[clipped.Count];
+        int[] indices = RentIntArray(clipped.Count);
         for (int i = 0; i < clipped.Count; i++)
         {
             indices[i] = MarginVertices.Count;
@@ -682,7 +704,9 @@ internal static partial class GeometryEngine
 
     private static List<Vertex> Clip(List<Vertex> polygon, Reach reachX)
     {
-        var vertices = new List<ClipVertex>(polygon.Count + 2);
+        var vertices = ClipScratchA;
+        var scratch = ClipScratchB;
+        vertices.Clear();
         for (int i = 0; i < polygon.Count; i++)
         {
             vertices.Add(ClipVertex.From(polygon[i]));
@@ -692,7 +716,8 @@ internal static partial class GeometryEngine
         {
             int axis = ClipAxes[a];
             var reach = axis == 0 ? reachX : Reach.Screen;
-            vertices = ClipAgainst(ClipAgainst(vertices, axis, 1, reach), axis, -1, reach);
+            ClipAgainst(vertices, scratch, axis, 1, reach);
+            ClipAgainst(scratch, vertices, axis, -1, reach);
             // 原实现在每轮后做一次 WithWholeColors();就地改写,省掉一次列表分配。
             for (int i = 0; i < vertices.Count; i++)
             {
@@ -700,18 +725,18 @@ internal static partial class GeometryEngine
             }
         }
 
-        var result = new List<Vertex>(vertices.Count);
+        ClipResultScratch.Clear();
         for (int i = 0; i < vertices.Count; i++)
         {
-            result.Add(vertices[i].ToVertex());
+            ClipResultScratch.Add(vertices[i].ToVertex());
         }
 
-        return result;
+        return ClipResultScratch;
     }
 
-    private static List<ClipVertex> ClipAgainst(List<ClipVertex> vertices, int axis, int side, Reach reach)
+    private static void ClipAgainst(List<ClipVertex> vertices, List<ClipVertex> clipped, int axis, int side, Reach reach)
     {
-        var clipped = new List<ClipVertex>(vertices.Count + 2);
+        clipped.Clear();
         int count = vertices.Count;
         for (int i = 0; i < count; i++)
         {
@@ -735,8 +760,6 @@ internal static partial class GeometryEngine
                 clipped.Add(vertex.TowardsInside(next, axis, side, reach));
             }
         }
-
-        return clipped;
     }
 
     private static Vertex OnScreen(Vertex vertex, uint viewport)
@@ -775,8 +798,25 @@ internal static partial class GeometryEngine
             return false;
         }
 
+        int count = polygon.Count;
+        if (count == 0)
+        {
+            return true;
+        }
+
         long depth = (long)OneDotDepth << OneDotDepthToW;
-        return polygon.All(vertex => (vertex.ScreenX, vertex.ScreenY) == (polygon[0].ScreenX, polygon[0].ScreenY) && vertex.W > depth);
+        int x0 = polygon[0].ScreenX;
+        int y0 = polygon[0].ScreenY;
+        for (int i = 0; i < count; i++)
+        {
+            var vertex = polygon[i];
+            if (vertex.ScreenX != x0 || vertex.ScreenY != y0 || vertex.W <= depth)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static (int[] Depths, int[] NormalizedWs) Depths(List<Vertex> polygon, bool usesWBuffer)
@@ -790,8 +830,8 @@ internal static partial class GeometryEngine
             }
         }
 
-        int[] depths = new int[polygon.Count];
-        int[] normalizedWs = new int[polygon.Count];
+        int[] depths = RentIntArray(polygon.Count);
+        int[] normalizedWs = RentIntArray(polygon.Count);
         for (int i = 0; i < polygon.Count; i++)
         {
             var vertex = polygon[i];
@@ -829,28 +869,33 @@ internal static partial class GeometryEngine
             return;
         }
 
-        GeometryDebug.Snapshot(VertexRAM, PolygonRAM);
+        (VertexRAM, _renderingVertexRAM) = (_renderingVertexRAM, VertexRAM);
+        (PolygonRAM, _renderingPolygonRAM) = (_renderingPolygonRAM, PolygonRAM);
+        (MarginVertices, _renderingMarginVertices) = (_renderingMarginVertices, MarginVertices);
+        (MarginPolygons, _renderingMarginPolygons) = (_renderingMarginPolygons, MarginPolygons);
+
+        GeometryDebug.Snapshot(_renderingVertexRAM, _renderingPolygonRAM);
         IReadOnlyList<Polygon> polys;
         if (GeometryDebug.HideFarBackground)
         {
-            var filtered = new List<Polygon>(PolygonRAM.Count);
-            for (int i = 0; i < PolygonRAM.Count; i++)
+            _filteredPolygonRAM.Clear();
+            for (int i = 0; i < _renderingPolygonRAM.Count; i++)
             {
-                var candidate = PolygonRAM[i];
+                var candidate = _renderingPolygonRAM[i];
                 if (candidate.Depths.Length == 0 || candidate.Depths[0] < 16_000_000)
                 {
-                    filtered.Add(candidate);
+                    _filteredPolygonRAM.Add(candidate);
                 }
             }
-            polys = filtered;
+            polys = _filteredPolygonRAM;
         }
         else
         {
-            polys = PolygonRAM.ToArray();
+            polys = _renderingPolygonRAM;
         }
 
-        (RenderingVertices, RenderingPolygons, RenderingSwapParameters) = (VertexRAM.ToArray(), polys, _listSwapParameters);
-        (RenderingMarginVertices, RenderingMarginPolygons) = (MarginVertices.ToArray(), MarginPolygons.ToArray());
+        (RenderingVertices, RenderingPolygons, RenderingSwapParameters) = (_renderingVertexRAM, polys, _listSwapParameters);
+        (RenderingMarginVertices, RenderingMarginPolygons) = (_renderingMarginVertices, _renderingMarginPolygons);
         // F9 性能录制:记录本次 Swap 的几何量(仅字段写入,零分配)。
         GeometryDebug.RecordSwap(RenderingPolygons.Count, RenderingVertices.Count, RenderingMarginPolygons.Count);
         // 方案 A 第 1 部分:把本帧录制的 GX 命令流与帧首状态打包成快照,透传给 VideoFrame.RenderingInput。
@@ -869,12 +914,56 @@ internal static partial class GeometryEngine
         PolygonRAM.Clear();
         MarginVertices.Clear();
         MarginPolygons.Clear();
+        FlipIntArrayPool();
         (_isRAMCountKnown, _ramCountResetAt) = (true, null);
+    }
+
+    // 双缓冲按长度分桶的 int[] 池：CompleteSwap 时切库，消除每帧数千个 indices/depths/ws 数组分配与 Gen0/Gen1 抖动。
+    private const int MaxPooledPolyVerts = 12;
+    private static readonly List<int[]>[][] IntPoolBanks =
+    [
+        CreateIntPoolBuckets(),
+        CreateIntPoolBuckets(),
+    ];
+    private static readonly int[][] IntPoolCursors = [new int[MaxPooledPolyVerts + 1], new int[MaxPooledPolyVerts + 1]];
+    private static int _intPoolBank;
+
+    private static List<int[]>[] CreateIntPoolBuckets()
+    {
+        var buckets = new List<int[]>[MaxPooledPolyVerts + 1];
+        for (int i = 0; i <= MaxPooledPolyVerts; i++)
+        {
+            buckets[i] = [];
+        }
+        return buckets;
+    }
+
+    private static int[] RentIntArray(int length)
+    {
+        if ((uint)length > MaxPooledPolyVerts)
+        {
+            return new int[length];
+        }
+        var bucket = IntPoolBanks[_intPoolBank][length];
+        int idx = IntPoolCursors[_intPoolBank][length]++;
+        if (idx < bucket.Count)
+        {
+            return bucket[idx];
+        }
+        var arr = new int[length];
+        bucket.Add(arr);
+        return arr;
+    }
+
+    private static void FlipIntArrayPool()
+    {
+        _intPoolBank ^= 1;
+        Array.Clear(IntPoolCursors[_intPoolBank]);
     }
 
     internal readonly record struct Vertex(int X, int Y, int Z, int W, byte Red, byte Green, byte Blue, short S, short T, bool HasTexCoord, int ScreenX = 0, int ScreenY = 0);
 
-    internal sealed record Polygon(uint Attributes, uint TextureParameters, uint PaletteBase, int[] Vertices, bool IsFrontFacing, int[] Depths, int[] NormalizedWs);
+    internal readonly record struct Polygon(uint Attributes, uint TextureParameters, uint PaletteBase, int[] Vertices, bool IsFrontFacing, int[] Depths, int[] NormalizedWs);
 
     private readonly record struct Reach(long Numerator, long Denominator)
     {

@@ -65,6 +65,7 @@ internal sealed class CPU
 
     public void HandleEvents(RecompContext ctx, uint? address)
     {
+        HotPc.Record(Processor, address);
         SystemClock.Synchronize(Processor);
         while (ctx.AreIRQsEnabled && Hardware.InterruptsOf(Processor).IsPending)
         {

@@ -32,6 +32,9 @@ public static class WanHooks
     /// <summary>把一条「ARM7 → ARM9」的 IPC FIFO word 注入本地 IPC 链路。</summary>
     public static void InjectArm7ToArm9Fifo(uint word) => IPC.InjectArm7ToArm9Fifo(word);
 
+    /// <summary>诊断:从 ARM9 侧把 word 写进 IPC FIFO（用于验证 IPC→协议解码链路）。</summary>
+    public static void SendFromArm9(uint word) => IPC.Send(Processor.ARM9, word);
+
     /// <summary>
     /// 改写固件镜像里的 6 字节 MAC 地址(并重算 wifi 校准区 CRC16),
     /// 并同步覆写 NDS 主存 0x02FFFCF4 (OS_GetMacAddress 读取的缓存区) 与

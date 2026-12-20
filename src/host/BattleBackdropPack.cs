@@ -30,7 +30,10 @@ internal static class BattleBackdropPack
     /// <summary>环境变量开关是否打开。</summary>
     public static bool Enabled { get; private set; }
 
-    public static string Root => Path.Combine(AppContext.BaseDirectory, "data", "texturepack");
+    /// <summary>Optional root override (used by Android to point at writable filesDir/texturepack).</summary>
+    public static string? RootOverride { get; set; }
+
+    public static string Root => RootOverride ?? Path.Combine(AppContext.BaseDirectory, "data", "texturepack");
 
     public static string Battle3DRoot => Path.Combine(Root, "battle_3d");
 

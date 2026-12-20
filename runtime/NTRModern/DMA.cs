@@ -78,7 +78,7 @@ internal sealed class DMA
 
     public void OnCardWordReady() => Run(Timing.Card);
 
-    public bool HasCardChannel
+    internal bool HasCardDMA
     {
         get
         {
@@ -94,6 +94,23 @@ internal sealed class DMA
         }
     }
 
+    public bool HasCardChannel => HasCardDMA;
+
+    internal bool HasGeometryFIFODMA
+    {
+        get
+        {
+            foreach (var channel in _channels)
+            {
+                if (channel.IsWaitingFor(Timing.GeometryFIFO))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
     public void OnGeometryFIFOLessThanHalfFull() => Run(Timing.GeometryFIFO);
 
     private void Run(Timing timing)
@@ -178,7 +195,7 @@ internal sealed class DMA
                 return;
             }
 
-            if (!Enum.GetValues<Timing>().Any(timing => ModeOf(timing) == StartMode))
+            if (!IsSupportedStartMode(StartMode))
             {
                 throw new NotSupportedException($"The {dma._processor} started DMA {index} in start mode {StartMode}, which isn't supported.");
             }
@@ -195,6 +212,10 @@ internal sealed class DMA
             if (IsWaitingFor(Timing.Immediate) || (IsWaitingFor(Timing.GeometryFIFO) && GeometryEngine.IsFIFOLessThanHalfFull))
             {
                 dma.Start(this);
+            }
+            else if (IsWaitingFor(Timing.Card))
+            {
+                GameCard.OnCardDmaEnabled(dma._processor);
             }
         }
 
@@ -313,6 +334,8 @@ internal sealed class DMA
         }
 
         private long SequentialSaving(uint address) => IsARM9 ? ARM9.Memory.SequentialBusSaving(address) : ARM7.Memory.SequentialSaving(address);
+
+        private bool IsSupportedStartMode(int mode) => IsARM9 ? mode is 0 or 1 or 2 or 5 or 7 : mode is 0 or 1 or 2;
 
         private int? ModeOf(Timing timing) => (IsARM9, timing) switch
         {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- No title bar and no status bar: the game picture gets the whole panel. The overlay controls pad
+       themselves by the system-bar/cutout insets in MainActivity, so nothing ends up underneath them. -->
+  <style name="Mm3Theme" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+    <item name="android:windowBackground">@android:color/black</item>
+  </style>
+</resources>

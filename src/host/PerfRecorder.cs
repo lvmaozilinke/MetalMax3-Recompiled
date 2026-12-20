@@ -57,6 +57,12 @@ internal static class PerfRecorder
     /// <summary>是否正在录制。<see cref="Program"/> 的 FrameFinished 热路径只读这个字段。</summary>
     public static bool IsRecording => s_recording;
 
+    /// <summary>Android: 报告输出目录（外部 files/logs，adb pull 可读）；空时使用程序目录（桌面）。</summary>
+    public static string? OutputDirectory { get; set; }
+
+    /// <summary>最近一次成功保存的固定报告路径。</summary>
+    public static string? LastReportPath { get; private set; }
+
     /// <summary>F9 入口:录制中则停止并保存;缓冲区记录满后按 F9 则直接保存;否则开始新的一次录制。</summary>
     public static void Toggle()
     {
@@ -76,10 +82,16 @@ internal static class PerfRecorder
         Start();
     }
 
-    private static void Start()
+    public static void Start()
     {
+        if (s_recording)
+        {
+            return;
+        }
+
         s_count = 0;
         s_bufferFull = false;
+        LastReportPath = null;
         s_startTs = Stopwatch.GetTimestamp();
         s_startSwapCount = GeometryDebug.SwapCount;
         s_lastSwapCount = s_startSwapCount;
@@ -89,8 +101,17 @@ internal static class PerfRecorder
         Console.Error.WriteLine($"[PERF] 开始录制 swap0={s_startSwapCount} scale3d={GeometryDebug.RenderScale3D}");
     }
 
-    private static void Stop()
+    public static void Stop()
     {
+        if (!s_recording)
+        {
+            if (s_bufferFull && s_count > 0)
+            {
+                SaveAndReport();
+            }
+            return;
+        }
+
         // 先关闸:模拟线程随后不会再进入 OnFrame 的写入分支。
         s_recording = false;
         // 让可能正在写最后一条样本(60 字节结构体拷贝)的模拟线程落定,避免报告读到半条样本。
@@ -342,13 +363,15 @@ internal static class PerfRecorder
         sb.AppendLine("================================================================");
 
         string text = sb.ToString();
-        string dir = AppContext.BaseDirectory;
+        string dir = string.IsNullOrWhiteSpace(OutputDirectory) ? AppContext.BaseDirectory : OutputDirectory!;
         string fixedPath = Path.Combine(dir, FixedReportName);
         string stampedPath = Path.Combine(dir, $"perf_report_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
 
         try
         {
+            Directory.CreateDirectory(dir);
             File.WriteAllText(fixedPath, text, Encoding.UTF8);
+            LastReportPath = fixedPath;
             try
             {
                 File.WriteAllText(stampedPath, text, Encoding.UTF8);

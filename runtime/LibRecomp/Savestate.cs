@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Text;
 using NTRModern;
 
@@ -28,6 +29,12 @@ public static class Savestate
     private static byte[]? s_machine;
     private static int s_requested;
     private static int s_freeze;
+
+    internal static bool FreezePending
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => s_freeze != 0;
+    }
     private static int s_captured;
     private static int s_blocksSeen9;
     private static int s_blocksSeen7;

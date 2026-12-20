@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace LibRecomp;
 
@@ -45,11 +46,28 @@ internal sealed class Functions
     private (uint ROMAddress, uint Address, uint Size, (uint Offset, RecompFunc Function)[] Functions)[] _sections = [];
     private int[] _overlaySections = [];
     private uint _unwindTarget;
+    private int _activePendingResumes;
+    private int _activeDriverModes;
+
+    private const int LookupCacheMask = 511;
+    private readonly uint[] _lookupCacheKeys = CreateEmptyLookupCache();
+    private readonly RecompFunc?[] _lookupCacheVals = new RecompFunc?[512];
+
+    private static uint[] CreateEmptyLookupCache()
+    {
+        var keys = new uint[512];
+        Array.Fill(keys, uint.MaxValue);
+        return keys;
+    }
 
     public bool IsUnwinding { get; private set; }
 
     /// <summary>当前宿主线程是否处于驱动模式(生成代码的 epilogue 读它)。</summary>
-    public bool DriverMode => _driverMode.Value;
+    public bool DriverMode
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _activeDriverModes != 0 && _driverMode.Value;
+    }
 
     /// <summary>
     /// 读档恢复后为 true:之后由 guest 调度器新建的宿主线程也走驱动模式,
@@ -68,25 +86,31 @@ internal sealed class Functions
     public int DriverDepth => s_activeCallDepth;
 
     /// <summary>生成代码在每次调用前调用;只在驱动模式下累计深度。</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void PushActiveCall(uint address)
     {
-        if (_driverMode.Value)
+        if (_activeDriverModes != 0 && _driverMode.Value)
         {
             s_activeCallDepth++;
         }
     }
 
     /// <summary>生成代码在每次调用返回后调用。</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void PopActiveCall()
     {
-        if (_driverMode.Value && s_activeCallDepth > 0)
+        if (_activeDriverModes != 0 && _driverMode.Value && s_activeCallDepth > 0)
         {
             s_activeCallDepth--;
         }
     }
 
     /// <summary>是否有等待消费的中间续点(生成函数入口的分发代码读它)。</summary>
-    public bool HasPendingResume => _pendingResume.Value != 0;
+    public bool HasPendingResume
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _activePendingResumes != 0 && _pendingResume.Value != 0;
+    }
 
     /// <summary>生成函数入口的分发代码调用:地址匹配则消费并返回 true,函数随后 goto 到对应标签。</summary>
     public bool TakePendingResume(uint address)
@@ -199,9 +223,15 @@ internal sealed class Functions
 
     public RecompFunc Lookup(uint address)
     {
-        return TryLookup(address, out var function)
-            ? function
-            : throw new InvalidOperationException($"No recompiled function at 0x{address & ~1u:X8}.");
+        if (TryLookup(address, out var function))
+        {
+            return function;
+        }
+
+        // Observability hook (plan §9.4): lets a front end record the address so the missing recompiled
+        // function can be added to the xmap. Null by default, so desktop behaviour is unchanged.
+        Game.ReportMissingFunction(address & ~1u, "lookup");
+        throw new InvalidOperationException($"No recompiled function at 0x{address & ~1u:X8}.");
     }
 
     public bool Contains(uint address) => TryLookup(address, out _);
@@ -223,6 +253,7 @@ internal sealed class Functions
         else if (TryFindMidEntry(pc, out function))
         {
             // 从函数中间恢复:置待消费续点,生成函数入口的分发代码会 goto 到真实的基本块标签。
+            Interlocked.Increment(ref _activePendingResumes);
             _pendingResume.Value = pc;
             try
             {
@@ -231,6 +262,7 @@ internal sealed class Functions
             finally
             {
                 _pendingResume.Value = 0;
+                Interlocked.Decrement(ref _activePendingResumes);
             }
         }
         else
@@ -256,6 +288,7 @@ internal sealed class Functions
     public void RunDriver(RecompContext ctx, uint pc)
     {
         bool previous = _driverMode.Value;
+        Interlocked.Increment(ref _activeDriverModes);
         _driverMode.Value = true;
         _driverNextPc.Value = 0;
         s_activeCallDepth = 0;
@@ -285,6 +318,7 @@ internal sealed class Functions
             _driverMode.Value = previous;
             _driverNextPc.Value = 0;
             s_activeCallDepth = 0;
+            Interlocked.Decrement(ref _activeDriverModes);
         }
     }
 
@@ -311,6 +345,7 @@ internal sealed class Functions
                 $"驱动模式无法在 0x{pc:X8} 继续:既不是重编译函数入口,也不是登记的续点。");
         }
 
+        Interlocked.Increment(ref _activePendingResumes);
         _pendingResume.Value = pc;
         try
         {
@@ -319,6 +354,7 @@ internal sealed class Functions
         finally
         {
             _pendingResume.Value = 0;
+            Interlocked.Decrement(ref _activePendingResumes);
         }
     }
 
@@ -373,6 +409,8 @@ internal sealed class Functions
         _entries.Clear();
         _entries.AddRange(_map.Keys);
         _entries.Sort();
+        Array.Fill(_lookupCacheKeys, uint.MaxValue);
+        Array.Clear(_lookupCacheVals);
     }
 
     public void IndirectJump(RecompContext ctx, uint target)
@@ -412,6 +450,7 @@ internal sealed class Functions
     {
         if (IsUnwinding)
         {
+            Game.ReportMissingFunction(_unwindTarget, "jump");
             throw new InvalidOperationException($"The game jumped to 0x{_unwindTarget:X8}, which is not a recompiled function or anywhere a call returns to.");
         }
     }
@@ -436,5 +475,24 @@ internal sealed class Functions
         }
     }
 
-    private bool TryLookup(uint address, [MaybeNullWhen(false)] out RecompFunc function) => _map.TryGetValue(address & ~1u, out function);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryLookup(uint address, [MaybeNullWhen(false)] out RecompFunc function)
+    {
+        uint key = address & ~1u;
+        int slot = (int)((key >> 1) & LookupCacheMask);
+        if (_lookupCacheKeys[slot] == key && _lookupCacheVals[slot] is { } cached)
+        {
+            function = cached;
+            return true;
+        }
+
+        if (_map.TryGetValue(key, out function))
+        {
+            _lookupCacheKeys[slot] = key;
+            _lookupCacheVals[slot] = function;
+            return true;
+        }
+
+        return false;
+    }
 }

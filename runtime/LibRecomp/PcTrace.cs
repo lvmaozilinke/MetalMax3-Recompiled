@@ -13,6 +13,7 @@ namespace LibRecomp;
 internal static class PcTrace
 {
     private static readonly string? s_path = Environment.GetEnvironmentVariable("MM3_PCTRACE");
+    internal static readonly bool Enabled = s_path is not null;
     private static readonly bool s_registers = Environment.GetEnvironmentVariable("MM3_PCTRACE_REGS") == "1";
     private static readonly bool s_cycles = Environment.GetEnvironmentVariable("MM3_PCTRACE_CYCLES") == "1";
     private static readonly object s_lock = new();
