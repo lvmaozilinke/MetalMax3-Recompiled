@@ -131,8 +131,12 @@ M.Poke<ushort>(keys) = 2048;
 Frame();
 Check(Field(0x50) == 242 && M.Peek<ushort>(keys) == 2048, "character items");
 Field(0xC8 + 12) = 2;
+// 这个菜单布局的第 5 项是特技，强度移到了第 7 项。
+M.Poke<byte>(0x0219F7B4) = 2;
+M.Poke<byte>(0x0219F8C0 + 2 * 12 + 4) = 3;
+M.Poke<byte>(0x0219F8C0 + 2 * 12 + 6) = 5;
 Frame();
-Check(Field(0x50) == 100 && Field(0x30) == 4, "bag");
+Check(Field(0x50) == 100 && Field(0x30) == 6, "bag selects strength in current menu layout");
 Field(0x50) = 250;
 Field(0x48) = 26;
 Field(0x98 + 12) = 1;
