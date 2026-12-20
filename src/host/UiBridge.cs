@@ -106,8 +106,19 @@ internal static unsafe class UiBridge
         public int Fps120Experimental; // 0/1: 实验性 120FPS 模式(3D帧间插值+高刷呈现), 默认 0
         public int TankMenuYSwitch;
         public int EnemyHpScope, EnemyHpStyle;
-        public int VehiclePassengers;
-    }
+
+        // 左右并排(横屏)的上/下屏比例偏移:1..301 = -150..150,151=均等;0=旧版 mm3_ui.dll 未写该字段。
+        public int HorizontalSplitBias;
+        // 横屏小屏垂直位置偏移:1=居上,2=居中,3=居下;0=旧版 mm3_ui.dll 未写该字段。
+        public int HorizontalSmallPosBias;
+        // 后处理滤镜强度:0..100;0=旧版 mm3_ui.dll 未写该字段时使用默认 100。
+        public int FilterStrength;
+        // 下屏独立滤镜:0=Auto,1=Pixel,2=Smooth,3=Sharp,4=Scanline,5=Lcd,6=NdsColor;0=旧版未写。
+        public int BottomFilter;
+        // 下屏滤镜强度:0..100;0=旧版未写时使用默认 100。
+        public int BottomFilterStrength;
+		// 车辆共乘
+		public int VehiclePassengers;    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Mm3DebugTelemetry

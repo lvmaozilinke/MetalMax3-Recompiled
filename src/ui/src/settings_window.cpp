@@ -131,6 +131,15 @@ const char* layout_label(int layout) {
     }
 }
 
+const char* small_pos_label(int pos) {
+    switch (pos) {
+    case 0: return i18n::pick("居上", "居上", "Top", "上側");
+    case 1: return i18n::pick("居中", "居中", "Center", "中央");
+    case 2: return i18n::pick("居下", "居下", "Bottom", "下側");
+    default: return i18n::pick("居中", "居中", "Center", "中央");
+    }
+}
+
 const char* pip_corner_label(int corner) {
     switch (corner) {
     case 0: return i18n::pick("左上角 (默认)", "左上角 (預設)", "Top-Left", "左上");
@@ -180,6 +189,16 @@ const char* filter_label(int filter) {
     case 0: return i18n::pick("自动", "自動", "Auto", "自動");
     case 1: return i18n::pick("像素点对点 (最近邻)", "像素點對點 (最近鄰)", "Pixel (Nearest)", "ドット絵 (ニアレスト)");
     case 2: return i18n::pick("平滑过滤 (线性)", "平滑過濾 (線性)", "Smooth (Linear)", "スムース (リニア)");
+    case 3: return i18n::pick("锐化 (Sharp)", "銳化 (Sharp)", "Sharp", "シャープ");
+    case 4: return i18n::pick("扫描线 (CRT)", "掃描線 (CRT)", "Scanline (CRT)", "スキャンライン");
+    case 5: return i18n::pick("LCD 子像素", "LCD 子畫素", "LCD Subpixel", "LCD サブピクセル");
+    case 6: return i18n::pick("NDS 色彩校正", "NDS 色彩校正", "NDS Color", "NDS 色補正");
+    case 7: return i18n::pick("亮度/对比度", "亮度/對比", "Brightness/Contrast", "明るさ/コントラスト");
+    case 8: return i18n::pick("饱和度", "飽和度", "Saturation", "彩度");
+    case 9: return i18n::pick("NTSC 渗色", "NTSC 滲色", "NTSC Bleed", "NTSC にじみ");
+    case 10: return i18n::pick("强锐化", "強銳化", "Ultra Sharp", "強シャープ");
+    case 11: return i18n::pick("DMG 绿屏", "DMG 綠屏", "DMG Green", "DMG グリーン");
+    case 12: return i18n::pick("高清增强", "高清增強", "HD Enhance", "HD エンハンス");
     default: return i18n::pick("自动", "自動", "Auto", "自動");
     }
 }
@@ -844,6 +863,56 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
         });
     }
 
+    // Horizontal Split Ratio + small-screen vertical position (Side-by-Side only).
+    // Stored with a +151 / +1 bias so 0 means "field absent" for old hosts.
+    {
+        auto help = Rml::String(i18n::pick(
+            "左右并排（横屏）时按滑条比例缩放上屏和下屏：-150~150，0 为两屏等大，往左滑上屏变大、下屏变小（最大 3:1），往右滑相反。下方选择较小那块屏幕的垂直位置，贴边可减少黑边占用。仅在横屏布局下生效。",
+            "左右並排（橫屏）時按滑條比例縮放上螢幕和下螢幕：-150~150，0 為兩屏等大，往左滑上螢幕變大、下螢幕變小（最大 3:1），往右滑相反。下方選擇較小那塊螢幕的垂直位置，貼邊可減少黑邊佔用。僅在橫屏配置下生效。",
+            "In Side-by-Side (Landscape) mode, scale the top and bottom screens: -150..150, 0 is equal, slider left makes the top screen larger (up to 3:1), slider right does the opposite. Pick the vertical position of the smaller screen below; edge alignment reduces unused black space. Only applies to the Side-by-Side layout.",
+            "左右並び（横画面）では上下画面の表示比率を調整します。-150〜150、0は同等、左へスライドすると上画面が大きく（最大3:1）、右へスライドするとその逆です。下で小さい画面の垂直位置を選べます。横画面レイアウトのみ有効です。"));
+
+        auto& splitRow = left.add_child<NumberButton>(NumberButton::Props{
+            .key = i18n::pick("横屏双屏比例", "橫屏雙屏比例", "Side-by-Side Ratio", "横画面の比率"),
+            .getValue = [] { return std::clamp(cfg().horizontal_split_bias, 1, 301) - 151; },
+            .setValue = [](int v) {
+                cfg().horizontal_split_bias = std::clamp(v + 151, 1, 301);
+                commit();
+            },
+            .isDisabled = [] { return cfg().screen_layout != 4; },
+            .min = -150,
+            .max = 150,
+            .step = 5,
+        });
+        left.register_control(splitRow, right, [help](Pane& pane) {
+            pane.add_child<Slider>(Slider::Props{
+                .min = -150,
+                .max = 150,
+                .step = 1,
+                .getValue = [] { return std::clamp(cfg().horizontal_split_bias, 1, 301) - 151; },
+                .setValue = [](int v) {
+                    cfg().horizontal_split_bias = std::clamp(v + 151, 1, 301);
+                    apply_live();
+                },
+                .commit = [] { commit(); },
+                .isDisabled = [] { return cfg().screen_layout != 4; },
+            });
+            pane.add_text(i18n::pick("小屏位置", "小螢幕位置", "Small screen position", "小画面の位置"));
+            for (int pos : {0, 1, 2}) {
+                auto& opt = pane.add_button({
+                    .text = small_pos_label(pos),
+                    .isSelected = [pos] { return std::clamp(cfg().horizontal_small_pos_bias, 1, 3) - 1 == pos; },
+                });
+                opt.on_pressed([pos] {
+                    play_sound(kSoundClick);
+                    cfg().horizontal_small_pos_bias = pos + 1;
+                    apply_live();
+                });
+            }
+            pane.add_text(help);
+        });
+    }
+
     // PiP Corner (Corner Overlay)
     {
         auto help = Rml::String(i18n::pick(
@@ -916,20 +985,20 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
                    "Swap top and bottom screens across Horizontal, Stacked, Single, and PiP modes (shortcut F3).",
                    "上画面と下画面の表示位置を入れ替えます (F3)。"));
 
-    // Graphics Filter
+    // Filter（上屏）
     {
         auto help = Rml::String(i18n::pick(
-            "选择图像缩放过滤方式（快捷键 F4）：自动、像素最近邻（锐利像素网格）或平滑线性过滤。",
-            "選擇圖像縮放過濾方式（快捷鍵 F4）：自動、像素最近鄰或平滑線性過濾。",
-            "Scaling filter for Vulkan presentation (shortcut F4): Auto, Pixel (Nearest), or Smooth (Linear).",
-            "画面のスケーリングフィルタを選択します (F4)。"));
+            "选择上屏画面滤镜（快捷键 F4）：自动、像素点对点、平滑线性，以及锐化 / 扫描线 / LCD 子像素 / NDS 色彩校正 / 亮度对比度 / 饱和度 / NTSC 渗色 / 强锐化 / DMG 绿屏 / 高清增强。后处理只作用于游戏画面，菜单 UI 不受影响。亮度对比度与饱和度以 50 为中性，其余滤镜 0 为关闭、100 最强。",
+            "選擇上螢幕畫面濾鏡（快捷鍵 F4）：自動、像素點對點、平滑線性，以及銳化 / 掃描線 / LCD 子畫素 / NDS 色彩校正 / 亮度對比 / 飽和度 / NTSC 滲色 / 強銳化 / DMG 綠屏 / 高清增強。後處理只作用於遊戲畫面，選單 UI 不受影響。亮度對比與飽和度以 50 為中性，其餘濾鏡 0 為關閉、100 最強。",
+            "Top screen filter (shortcut F4): Auto, Pixel, Smooth, plus Sharp / Scanline / LCD / NDS Color / Brightness / Saturation / NTSC / Ultra Sharp / DMG / HD Enhance. Post filters affect the game image only; menus stay untouched. Brightness and Saturation are neutral at 50; others 0=off, 100=strongest.",
+            "上画面のフィルタを選択します (F4)：自動、ドット絵、スムース、シャープ / スキャンライン / LCD / NDS 色補正 / 明るさ / 彩度 / NTSC / 強シャープ / DMG / HD。後処理はゲーム画面のみ。明るさと彩度は 50 が中性、他は 0 でオフ・100 で最強です。"));
 
         auto& btn = left.add_select_button({
-            .key = i18n::pick("画面过滤 (F4)", "畫面過濾 (F4)", "Graphics Filter (F4)", "画面フィルタ (F4)"),
+            .key = i18n::pick("滤镜 (上屏, F4)", "濾鏡 (上螢幕, F4)", "Filter (Top, F4)", "フィルタ (上画面, F4)"),
             .getValue = [] { return Rml::String(filter_label(cfg().graphics_filter)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
-            for (int flt : {0, 1, 2}) {
+            for (int flt : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}) {
                 auto& opt = pane.add_button({
                     .text = filter_label(flt),
                     .isSelected = [flt] { return cfg().graphics_filter == flt; },
@@ -940,6 +1009,62 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
                     commit();
                 });
             }
+            pane.add_text(i18n::pick("滤镜强度", "濾鏡強度", "Filter strength", "フィルタ強度"));
+            pane.add_child<Slider>(Slider::Props{
+                .min = 0,
+                .max = 100,
+                .step = 5,
+                .suffix = "%",
+                .getValue = [] { return cfg().filter_strength; },
+                .setValue = [](int v) {
+                    cfg().filter_strength = std::clamp(v, 0, 100);
+                    apply_live();
+                },
+                .commit = [] { commit(); },
+                .isDisabled = [] { return cfg().graphics_filter < 3; },
+            });
+            pane.add_text(help);
+        });
+    }
+
+    // Filter（下屏独立）
+    {
+        auto help = Rml::String(i18n::pick(
+            "下屏独立滤镜：默认自动（不额外处理）。可与上屏设置不同，例如上屏用锐化、下屏用 NDS 色彩校正。自动 / 像素 / 平滑不参与后处理。",
+            "下螢幕獨立濾鏡：預設自動（不額外處理）。可與上螢幕設定不同，例如上螢幕用銳化、下螢幕用 NDS 色彩校正。自動 / 像素 / 平滑不參與後處理。",
+            "Independent bottom screen filter: Auto by default. Can differ from the top screen, e.g. Sharp on top and NDS Color on bottom. Auto / Pixel / Smooth are not post-processed.",
+            "下画面の独立フィルタ：既定は自動。上画面と異なる設定が可能です。自動 / ドット絵 / スムースは後処理対象外です。"));
+
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("滤镜 (下屏)", "濾鏡 (下螢幕)", "Filter (Bottom)", "フィルタ (下画面)"),
+            .getValue = [] { return Rml::String(filter_label(cfg().bottom_filter)); },
+        });
+        left.register_control(btn, right, [help](Pane& pane) {
+            for (int flt : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}) {
+                auto& opt = pane.add_button({
+                    .text = filter_label(flt),
+                    .isSelected = [flt] { return cfg().bottom_filter == flt; },
+                });
+                opt.on_pressed([flt] {
+                    play_sound(kSoundClick);
+                    cfg().bottom_filter = flt;
+                    commit();
+                });
+            }
+            pane.add_text(i18n::pick("下屏滤镜强度", "下螢幕濾鏡強度", "Bottom filter strength", "下画面フィルタ強度"));
+            pane.add_child<Slider>(Slider::Props{
+                .min = 0,
+                .max = 100,
+                .step = 5,
+                .suffix = "%",
+                .getValue = [] { return cfg().bottom_filter_strength; },
+                .setValue = [](int v) {
+                    cfg().bottom_filter_strength = std::clamp(v, 0, 100);
+                    apply_live();
+                },
+                .commit = [] { commit(); },
+                .isDisabled = [] { return cfg().bottom_filter < 3; },
+            });
             pane.add_text(help);
         });
     }
