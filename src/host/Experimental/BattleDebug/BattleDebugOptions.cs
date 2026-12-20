@@ -5,8 +5,11 @@ namespace MetalMax3.Experimental.BattleDebug;
 /// </summary>
 internal static class BattleDebugOptions
 {
-    /// <summary>敌人入场 HP 的上限（游戏里敌人 HP 用 u16 存，这里再收窄一点方便输入）。</summary>
-    public const int MaxHpOverride = 9999;
+    /// <summary>
+    /// 敌人入场 HP 的上限。游戏里敌人 HP 用 u16 存（战斗对象 +0x48/+0x4A），
+    /// 原生上限就是 65535，这里直接用满，不再额外收窄。
+    /// </summary>
+    public const int MaxHpOverride = 65535;
 
     /// <summary>敌方伤害倍率的取值范围（1 = 原版）。</summary>
     public const int MinDamageMultiplier = 1;
