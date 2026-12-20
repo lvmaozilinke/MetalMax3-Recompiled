@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using LibRecomp;
 using MetalMax3.Experimental;
+using MetalMax3.Experimental.BattleDebug;
 using NDSRenderer;
 using NTRModern;
 
@@ -754,6 +755,9 @@ internal static unsafe class Program
             WanMultiplayer.Poll();
             // 金手指每帧即时生效:联机激活时 IsActive=true,Cheats.ApplyFrame 内部直接 return(联机零执行)。
             Cheats.ApplyFrame((CheatFlags)(_settings.CheatFlags | s_forcedCheats), WanMultiplayer.IsActive);
+            // 战斗调试(敌人入场 HP 覆盖 / 敌方伤害倍率)每帧复核:联机中强制关闭,
+            // 避免两端数值不一致导致状态不同步。
+            BattleDebugOptions.ApplyLiveSettings(_settings, WanMultiplayer.IsActive);
             // 自定义金手指（文件驱动 / AR 码）同样每帧执行；内部会按半秒节流检查文件热重载，
             // 联机激活时整体跳过，不影响内置金手指的联机零执行保证。
             CustomCheats.Apply();
@@ -1771,6 +1775,8 @@ internal static unsafe class Program
                 Volatile.Write(ref s_inBattle, true);
                 Console.Error.WriteLine("[BATTLE] enter via FUN_02092A80");
             }
+            // 战斗调试诊断:定期转储战斗对象表,核对槽位布局与敌人 HP。
+            BattleDebugOptions.TickBattleDump();
             origBattleMachine(ctx);
         };
 
@@ -3723,7 +3729,7 @@ internal static unsafe class Program
                         : _settings.WanServerUrl.Trim();
                     _settings.WanUdpPort = Math.Clamp(_settings.WanUdpPort, 1, 65535);
                     s_wanUdpPort = (ushort)_settings.WanUdpPort;
-                    ExperimentalFeatures.ApplyLiveSettings(_settings);
+                    ExperimentalFeatures.ApplyLiveSettings(_settings, WanMultiplayer.IsActive);
                     ApplyWindowSettings(forceResize: oldScale != _settings.Scale || oldLayout != _settings.Layout || oldMargin != _settings.MarginWidth);
                     _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
                     // 需要重启才生效的项(渲染分辨率 / 高清材质包)不再弹 Toast:
