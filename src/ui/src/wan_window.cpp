@@ -29,14 +29,14 @@ constexpr std::size_t kRoomCodeLength = 6;
 
 // 与宿主约定的三种中继服务器地址,对应「快捷预设服务器」按钮的 0/1/2 档。
 constexpr const char* kPresetUrls[kServerCount] = {
-    "http://ffzsws.top:8787",
+    "https://mm3.ffzsws.top:2053",
     "http://192.168.1.77:8787",
     "http://127.0.0.1:8787",
 };
 
 // 用于把回传的 wan_server / 手填 URL 规范化回预设序号 0/1/2。
 constexpr const char* kServerHosts[kServerCount] = {
-    "ffzsws.top",
+    "mm3.ffzsws.top",
     "192.168.1.77",
     "127.0.0.1",
 };
@@ -100,8 +100,8 @@ Rml::String server_label(int index) {
     default:
         break;
     }
-    return i18n::pick("公网 ffzsws.top", "公網 ffzsws.top", "Public ffzsws.top",
-        "公開 ffzsws.top");
+    return i18n::pick("公网 mm3.ffzsws.top", "公網 mm3.ffzsws.top", "Public mm3.ffzsws.top",
+        "公開 mm3.ffzsws.top");
 }
 
 // 当前配置的服务器地址(空串时回落到默认公网地址)。
@@ -231,10 +231,10 @@ void WanWindow::build_tab(Rml::Element* content) {
         .maxLength = 100,
     });
     bind_help(urlRow,
-        i18n::pick("自定义联机中继服务器地址,例如 http://ffzsws.top:8787 或 192.168.1.77:8787。修改后立即写入设置,下次建房 / 加入生效。",
-            "自訂連線中繼伺服器位址,例如 http://ffzsws.top:8787 或 192.168.1.77:8787。修改後立即寫入設定,下次建房 / 加入生效。",
-            "Custom relay server URL such as http://ffzsws.top:8787 or 192.168.1.77:8787. Saved immediately and used by the next host/join.",
-            "中継サーバーのアドレスを自由に設定します(例: http://ffzsws.top:8787 や 192.168.1.77:8787)。次回の作成／参加から反映されます。"));
+        i18n::pick("自定义联机服务器地址,默认 https://mm3.ffzsws.top:2053; 也可填局域网 192.168.1.77:8787 或本机 127.0.0.1:8787。修改后立即写入设置,下次建房 / 加入生效。",
+            "自訂連線伺服器位址,預設 https://mm3.ffzsws.top:2053; 也可填區域網路 192.168.1.77:8787 或本機 127.0.0.1:8787。修改後立即寫入設定,下次建房 / 加入生效。",
+            "Custom relay server URL, default https://mm3.ffzsws.top:2053; LAN 192.168.1.77:8787 and local 127.0.0.1:8787 are also supported. Saved immediately and used by the next host/join.",
+            "中継サーバーのアドレスを設定します(既定: https://mm3.ffzsws.top:2053、LAN 192.168.1.77:8787 やローカル 127.0.0.1:8787 も可)。次回の作成／参加から反映されます。"));
 
     // 4. 快捷预设服务器:点击在 公网 → 局域网 → 本机 间循环,并写入 wan_server_url。
     mPresetRow = &left.add_select_button({
@@ -243,10 +243,10 @@ void WanWindow::build_tab(Rml::Element* content) {
     });
     mPresetRow->on_pressed([this] { cycle_server(); });
     bind_help(*mPresetRow,
-        i18n::pick("点击循环切换联机服务器:公网 ffzsws.top:8787(跨网络可用)、局域网 192.168.1.77:8787(同一路由器下延迟最低)、本机 127.0.0.1:8787(单机双开调试),并写入上方的「服务器地址」。",
-            "點擊循環切換連線伺服器:公網 ffzsws.top:8787(跨網路可用)、區域網路 192.168.1.77:8787(同一路由器下延遲最低)、本機 127.0.0.1:8787(單機雙開除錯),並寫入上方的「伺服器位址」。",
-            "Click to cycle the relay server: public ffzsws.top:8787 (works across networks), LAN 192.168.1.77:8787 (lowest latency on one router), local 127.0.0.1:8787 (dual-instance testing). Writes the Server Address row above.",
-            "クリックでサーバーを切り替えます:公開 ffzsws.top:8787、LAN 192.168.1.77:8787(同一ルーター内で最低遅延)、ローカル 127.0.0.1:8787(二重起動テスト)。上のアドレス欄にも反映されます。"));
+        i18n::pick("点击循环切换联机服务器:公网 https://mm3.ffzsws.top:2053(跨网络可用)、局域网 192.168.1.77:8787(同一路由器下延迟最低)、本机 127.0.0.1:8787(单机双开调试),并写入上方的「服务器地址」。",
+            "點擊循環切換連線伺服器:公網 https://mm3.ffzsws.top:2053(跨網路可用)、區域網路 192.168.1.77:8787(同一路由器下延遲最低)、本機 127.0.0.1:8787(單機雙開除錯),並寫入上方的「伺服器位址」。",
+            "Click to cycle the relay server: public https://mm3.ffzsws.top:2053 (works across networks), LAN 192.168.1.77:8787 (lowest latency on one router), local 127.0.0.1:8787 (dual-instance testing). Writes the Server Address row above.",
+            "クリックでサーバーを切り替えます:公開 https://mm3.ffzsws.top:2053、LAN 192.168.1.77:8787(同一ルーター内で最低遅延)、ローカル 127.0.0.1:8787(二重起動テスト)。上のアドレス欄にも反映されます。"));
 
     // 5. UDP 端口:以字符串编辑,校验 1..65535。
     auto& portRow = left.add_child<StringButton>(StringButton::Props{

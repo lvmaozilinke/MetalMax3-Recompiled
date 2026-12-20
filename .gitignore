@@ -69,3 +69,4 @@ log_*.txt
 
 # === 便携 MinGW UI 构建目录 ===
 src/ui/build-mingw*/
+.workbuddy/memory
