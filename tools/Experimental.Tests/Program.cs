@@ -282,6 +282,7 @@ try
     restoredSettings.FromNative(nativeSettings);
     Check(restoredSettings.VehiclePassengers, "vehicle settings survive the native UI bridge");
     // 新增设置:狗上车默认关闭(由玩家自己打开)、座位上限默认 4;ABI 往返保持一致。
+    Check(new HostSettings().VehiclePassengers, "multi-person vehicles default to on since 1.9.2");
     Check(!new HostSettings().AllowDogVehicle, "dog boarding defaults to off");
     Check(new HostSettings().VehicleSeatLimits.All(v => v == 4), "seat limits default to 4");
     var dogOff = new HostSettings { AllowDogVehicle = false, VehiclePassengers = true };

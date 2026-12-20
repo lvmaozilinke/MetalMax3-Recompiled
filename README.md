@@ -48,7 +48,7 @@
 | **实验性功能模块化 + 测试** | 统一注册/挂载入口；拆分 `EncounterRate` 与 `TankMenu`；复用 ROM 校验缓存；优化菜单提示图块渲染；新增 `tools/Experimental.Tests` 自动回归测试 |
 | **文档与多语言** | 重构简中/日/英三语 README，补充 ROM 校验与功能支持矩阵，更新 v1.7.7 实测结果与 v1.8.0 高清包文档 |
 
-> **整合包默认配置**：`data/settings.ini` 默认开启三项实验性功能——战斗场景玩家信息布局优化（`display.battle_hud_split=true`）、战车菜单 Y 切换（`gameplay.tank_menu_y_switch=true`）、遇敌率优化（`gameplay.encounter_rate_opt=true`）；同时默认开启 `video.hd_battle_bg=true`、`video.fps_120_experimental=true`。整合包不包含任何个人存档与即时存档槽位。
+> **整合包默认配置**：`data/settings.ini` 默认开启四项实验性功能——战斗场景玩家信息布局优化（`display.battle_hud_split=true`）、战车菜单 Y 切换（`gameplay.tank_menu_y_switch=true`）、遇敌率优化（`gameplay.encounter_rate_opt=true`）、多人载具（`gameplay.vehicle_passengers=true`，1.9.2 起默认开启，允许同一辆战车乘坐多名人类乘员，三辆摩托固定单席）；`gameplay.allow_dog_vehicle` 仍默认关闭。同时默认开启 `video.hd_battle_bg=true`、`video.fps_120_experimental=true`。整合包不包含任何个人存档与即时存档槽位。
 
 ### 战斗场景高清材质包（v1.8.0，main 分支）
 

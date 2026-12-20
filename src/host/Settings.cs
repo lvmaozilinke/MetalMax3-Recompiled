@@ -81,7 +81,8 @@ internal sealed unsafe class HostSettings
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
     public bool TankMenuYSwitch { get; set; }
-    public bool VehiclePassengers { get; set; }
+    /// <summary>多人载具（允许同一辆战车乘坐多名人类乘员）。1.9.2 起默认开启，关闭后需重启恢复原版单席行为。</summary>
+    public bool VehiclePassengers { get; set; } = true;
     /// <summary>允许狗乘坐战车。默认关闭，需要玩家自己在设置里打开。</summary>
     public bool AllowDogVehicle { get; set; } = false;
     /// <summary>
