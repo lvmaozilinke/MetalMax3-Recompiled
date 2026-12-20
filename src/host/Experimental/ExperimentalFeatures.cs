@@ -21,6 +21,10 @@ internal sealed class ExperimentalFeatures
     {
         EncounterRate.Install();
         EnemyHp.Install();
+        // 战斗调试:敌人入场 HP 覆盖 + 敌方伤害倍率。两个钩子都只在战斗结算时读写战斗对象表,
+        // 开关关闭时完全不动内存,随时可装卸。
+        BattleDebug.EnemyHpOverride.Install();
+        BattleDebug.EnemyDamageMultiplier.Install();
         NTRModern.VehiclePassengerHooks.Enabled = _vehiclePassengers &&
             inBattle != null && romHash is (RomVersions.ChineseMerged or RomVersions.ChineseBase);
         // 各车座位上限：按配置写入（重启生效），摩托固定 1 席、其余裁剪到 1..4。
@@ -40,8 +44,11 @@ internal sealed class ExperimentalFeatures
         if (_tankMenuY) TankMenuSwitch.Install(romHash);
     }
 
-    public static void ApplyLiveSettings(HostSettings settings)
+    /// <param name="settings">当前宿主设置。</param>
+    /// <param name="multiplayerActive">联机中时，战斗调试两个开关都会被强制关闭。</param>
+    public static void ApplyLiveSettings(HostSettings settings, bool multiplayerActive = false)
     {
         EncounterRate.Enabled = settings.EncounterRateOpt;
+        BattleDebug.BattleDebugOptions.ApplyLiveSettings(settings, multiplayerActive);
     }
 }

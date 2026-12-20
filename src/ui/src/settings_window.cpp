@@ -1753,6 +1753,50 @@ void SettingsWindow::build_debug_tab(Rml::Element* content) {
                              "Save actions open the system file dialog; while paused, use single-frame stepping to inspect registers.",
                              "セーブ操作ではシステムのファイルダイアログが開きます。一時停止中は1フレーム実行でレジスタを確認できます。"));
 
+    // 战斗调试:敌人入场 HP 覆盖 + 敌方伤害倍率。两个都是即时生效的调试项,不需要重启。
+    // 直接放在左栏,不占用右栏的实时遥测面板。
+    left.add_section(i18n::pick("战斗调试", "戰鬥除錯", "Battle Debug", "バトルデバッグ"));
+
+    left.add_child<NumberButton>(NumberButton::Props{
+        .key = i18n::pick("敌人入场 HP 覆盖", "敵人入場 HP 覆蓋", "Enemy Entry HP Override", "敵出現時HP上書き"),
+        .getValue = [] { return std::clamp(cfg().battle_enemy_hp_override, 0, 9999); },
+        .setValue = [](int v) {
+            cfg().battle_enemy_hp_override = std::clamp(v, 0, 9999);
+            commit();
+        },
+        .isDisabled = [] { return cheats_disabled(); },
+        .isModified = [] { return false; },
+        .min = 0,
+        .max = 9999,
+        .step = 100,
+    });
+
+    left.add_child<NumberButton>(NumberButton::Props{
+        .key = i18n::pick("敌方伤害倍率", "敵方傷害倍率", "Enemy Damage Multiplier", "敵のダメージ倍率"),
+        .getValue = [] { return std::clamp(cfg().battle_enemy_damage_mult, 1, 5); },
+        .setValue = [](int v) {
+            cfg().battle_enemy_damage_mult = std::clamp(v, 1, 5);
+            commit();
+        },
+        .isDisabled = [] { return cheats_disabled(); },
+        .isModified = [] { return false; },
+        .min = 1,
+        .max = 5,
+        .step = 1,
+        .suffix = "×",
+    });
+
+    left.add_text(i18n::pick(
+        "敌人入场 HP 覆盖:敌人出现后把当前 HP 与最大 HP 一起改成设定值,0 表示关闭;只对之后入场的敌人生效。",
+        "敵人入場 HP 覆蓋:敵人出現後把目前 HP 與最大 HP 一起改成設定值,設為 0 表示關閉;只對之後入場的敵人生效。",
+        "Enemy Entry HP Override: when an enemy enters, its current and maximum HP are both set to the chosen value; 0 disables it. It only applies to enemies that enter afterwards.",
+        "敵出現時のHP上書き:敵が出現すると現在HPと最大HPを設定値に変更します。0で無効。後から出現する敵にのみ有効。"));
+    left.add_text(i18n::pick(
+        "敌方伤害倍率:把敌方对我方造成的伤害放大到设定倍数(1 为原版),不影响我方输出;联机时这两项都停用。",
+        "敵方傷害倍率:把敵方對我方造成的傷害放大到設定倍數(1 為原版),不影響我方輸出;連線時這兩項都停用。",
+        "Enemy Damage Multiplier: multiplies the damage enemies deal to your party (1 = unmodified); your own attacks are unaffected. Both options are forced off during multiplayer.",
+        "敵のダメージ倍率:敵から受けるダメージを指定倍に増やします(1で原作通り)。味方の攻撃には影響しません。オンライン中は両方無効になります。"));
+
     // 右栏:实时遥测文本(在 update() 中每 200 ms 刷新一次)。
     render_debug_telemetry(right);
     refresh_debug_telemetry();
