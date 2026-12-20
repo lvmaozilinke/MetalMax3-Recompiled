@@ -263,6 +263,9 @@ VehiclePassengerHooks.Enabled = true;
 try
 {
     Check(VehiclePassengerHooks.CanShareNumberedVehicle(1), "numbered tank can be shared");
+    // 「允许狗上车」默认关闭(玩家自己打开),下面的狗相关用例先显式打开它。
+    Check(!VehicleDogRowHooks.AllowDogVehicle, "dog boarding is off by default");
+    VehicleDogRowHooks.AllowDogVehicle = true;
     ReadOnlySpan<sbyte> pending = [1, 1, 2];
     Check(VehicleDogSeat.Next(-1, pending) == 1, "dog can choose the tank used by two humans");
     Check(VehicleDogSeat.Next(1, pending) == -1, "dog cycles past the motorcycle to on foot");
@@ -272,8 +275,8 @@ try
     var restoredSettings = new HostSettings();
     restoredSettings.FromNative(nativeSettings);
     Check(restoredSettings.VehiclePassengers, "vehicle settings survive the native UI bridge");
-    // 新增设置:旧配置默认允许狗上车、座位上限默认 4;ABI 往返保持一致。
-    Check(new HostSettings().AllowDogVehicle, "dog boarding defaults to allowed");
+    // 新增设置:狗上车默认关闭(由玩家自己打开)、座位上限默认 4;ABI 往返保持一致。
+    Check(!new HostSettings().AllowDogVehicle, "dog boarding defaults to off");
     Check(new HostSettings().VehicleSeatLimits.All(v => v == 4), "seat limits default to 4");
     var dogOff = new HostSettings { AllowDogVehicle = false, VehiclePassengers = true };
     dogOff.VehicleSeatLimits[1] = 2;
@@ -310,13 +313,12 @@ try
     Check(VehicleDogSeat.Validate(1, [1, 1, 2]) == 1, "dog may ride a tank that has a human");
     Check(VehicleDogSeat.Validate(2, [-1, -1, -1]) == -1, "dog cannot ride an empty tank");
     Check(VehicleDogSeat.Validate(0, [0, -1, -1]) == -1, "dog cannot ride a single-seat motorcycle");
-    // 「允许狗上车」开关:关闭后狗行隐藏、座位复核回步行。
-    Check(VehicleDogRowHooks.AllowDogVehicle &&
-          VehicleDogSeat.Validate(1, [1, -1, -1]) == 1, "dog riding allowed by default");
+    // 「允许狗上车」开关:打开后狗行出现、座位可用;关掉后狗行隐藏、座位复核回步行。
+    VehicleDogRowHooks.AllowDogVehicle = true;
+    Check(VehicleDogSeat.Validate(1, [1, -1, -1]) == 1, "dog riding works when boarding is enabled");
     VehicleDogRowHooks.AllowDogVehicle = false;
     Check(VehicleDogSeat.Validate(1, [1, -1, -1]) == -1, "dog seat clears when boarding is disabled");
     Check(!VehicleDogRowHooks.DogRowActive, "dog row hides when boarding is disabled");
-    VehicleDogRowHooks.AllowDogVehicle = true;
     // 直接改乘：提交时未改动(-2)的已乘车队员保留原座位；界面同步显示当前车辆。
     VehicleDogRowHooks.Enabled = true;
     Check(VehicleDogRowHooks.PreserveCommittedSeat(-2, 0), "untouched rider keeps committed seat");

@@ -82,8 +82,8 @@ internal sealed unsafe class HostSettings
     public bool BattleHudSplit { get; set; } = false;
     public bool TankMenuYSwitch { get; set; }
     public bool VehiclePassengers { get; set; }
-    /// <summary>允许狗乘坐战车。旧配置缺键时默认允许，保持既有行为。</summary>
-    public bool AllowDogVehicle { get; set; } = true;
+    /// <summary>允许狗乘坐战车。默认关闭，需要玩家自己在设置里打开。</summary>
+    public bool AllowDogVehicle { get; set; } = false;
     /// <summary>
     /// 各车座位上限（按内部车辆槽位 0..14）。默认 4；摩托固定 1 席，牵引车不占席。
     /// 固定长度与 <c>Mm3UiSettings.VehicleSeatLimits</c> 保持一致。
