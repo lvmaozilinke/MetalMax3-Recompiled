@@ -23,20 +23,6 @@
 
 ## 当前功能
 
-### v1.9.0 新增功能（相对 v1.8.0）
-
-| 功能 | 说明 |
-|---|---|
-| **画面滤镜系统** | 显示设置中的“滤镜 (F4)”扩展为 13 档：自动、像素点对点、平滑线性、锐化、扫描线、LCD 子像素、NDS 色彩校正、亮度/对比度、饱和度、NTSC 渗色、强锐化、DMG 绿屏、高清增强；上屏可用 F4 循环切换，下屏可独立选择滤镜与强度，菜单 UI 不受影响 |
-| **横屏双屏比例与小屏位置** | 横屏并排模式新增 -150..150 的双屏比例滑条（约 3:1 极值）与居上/居中/居下位置；两屏保持 256×192 比例，触摸反算同步，修复 16:9 扩展误作用于下屏 |
-| **敌人血量显示（实验性）** | 拥有「猎人之眼」并选择单体敌人时，可按全部/Boss/小怪范围显示血条与数值、仅血条或仅数值；在 F1 → 设置 → 实验性功能中调整 |
-| **加载与音频优化** | 双核同步在 Halt 状态跳过无谓线程切换，减少场景切换/大世界加载时的卡顿；缓存 Halt 委托、优化卡带读取与 DMA 扇区搬运 |
-| **战斗高清包更新** | `data/texturepack/battle_3d` 更新为 30 条内容哈希条目，继续保持仅远景背景使用 HD、敌人/前景不串图 |
-| **安卓测试版（arm64-v8a）** | .NET 10 Android CoreCLR 原生测试版，RmlUi 设置/触摸 UI、Vulkan 2D/3D、Hw3D 4X、虚拟按键、手势设置抽屉、存档与日志导出；详细说明见发布目录的《安卓测试版说明》 |
-| **Windows 快进稳定性热修复** | 修复 120FPS 插值 + 高刷新呈现模式下，无限制快进会绕过呈现节拍，导致 GPU 提交速率失控并可能触发 `vkQueueSubmit failed with ErrorDeviceLost` 的问题；现在快进仍加速模拟，但显示提交继续受目标刷新率节拍约束 |
-
-> **v1.9.2 整合包默认配置**：在 v1.8.0 的开箱即用配置基础上增加滤镜强度、下屏滤镜、横屏比例/位置与敌人血量项目；上屏滤镜仍为 `pixel`（无后处理），下屏为 `auto`，默认不改变原有画面。默认开启战斗 HUD 拆分、战车菜单 Y 切换、遇敌率优化、多人载具（`gameplay.vehicle_passengers=true`，1.9.2 起默认开启，三辆摩托固定单席）、战斗高清背景与 120FPS 实验开关；「允许狗上车」仍默认关闭。整合包不包含任何个人存档与即时存档槽位。
-
 ### v1.8.0 特性支持矩阵
 
 | 功能 | `main` 简体中文 | `Recomp-jp` 日文 | `Recomp-en` 英文 |
@@ -62,7 +48,7 @@
 | **实验性功能模块化 + 测试** | 统一注册/挂载入口；拆分 `EncounterRate` 与 `TankMenu`；复用 ROM 校验缓存；优化菜单提示图块渲染；新增 `tools/Experimental.Tests` 自动回归测试 |
 | **文档与多语言** | 重构简中/日/英三语 README，补充 ROM 校验与功能支持矩阵，更新 v1.7.7 实测结果与 v1.8.0 高清包文档 |
 
-> **整合包默认配置**：`data/settings.ini` 默认开启四项实验性功能——战斗场景玩家信息布局优化（`display.battle_hud_split=true`）、战车菜单 Y 切换（`gameplay.tank_menu_y_switch=true`）、遇敌率优化（`gameplay.encounter_rate_opt=true`）、多人载具（`gameplay.vehicle_passengers=true`，1.9.2 起默认开启）；`gameplay.allow_dog_vehicle` 仍默认关闭。同时默认开启 `video.hd_battle_bg=true`、`video.fps_120_experimental=true`。整合包不包含任何个人存档与即时存档槽位。
+> **整合包默认配置**：`data/settings.ini` 默认开启四项实验性功能——战斗场景玩家信息布局优化（`display.battle_hud_split=true`）、战车菜单 Y 切换（`gameplay.tank_menu_y_switch=true`）、遇敌率优化（`gameplay.encounter_rate_opt=true`）、多人载具（`gameplay.vehicle_passengers=true`，1.9.2 起默认开启，允许同一辆战车乘坐多名人类乘员，三辆摩托固定单席）；`gameplay.allow_dog_vehicle` 仍默认关闭。同时默认开启 `video.hd_battle_bg=true`、`video.fps_120_experimental=true`。整合包不包含任何个人存档与即时存档槽位。
 
 ### 战斗场景高清材质包（v1.8.0，main 分支）
 
@@ -234,7 +220,6 @@ MM3-StaticRecomp/
 
 ## 发布版本
 
-- **v1.9.0 本地整合包**：包含 Windows x64 开箱即用包（内置 ROM、固件、30 条战斗高清包、默认配置与运行库）及 Android arm64-v8a 测试版 APK。发布说明与校验值以发布目录为准。
 - GitHub Releases 的普通发布包**不包含**游戏 ROM、NDS 固件与战斗贴图素材包；请自备合法持有的 ROM 与固件。
 - 需要开箱即用（已内置 ROM / 固件 / 战斗场景高清贴图素材）的版本，请使用发布目录中的整合包；整合包同样只应在合法持有游戏 ROM 的前提下使用。
 
