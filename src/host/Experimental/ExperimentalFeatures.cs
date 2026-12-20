@@ -5,11 +5,15 @@ internal sealed class ExperimentalFeatures
 {
     private readonly bool _tankMenuY;
     private readonly bool _vehiclePassengers;
+    private readonly bool _allowDogVehicle;
+    private readonly int[] _vehicleSeatLimits = new int[15];
 
     public ExperimentalFeatures(HostSettings settings)
     {
         _tankMenuY = settings.TankMenuYSwitch;
         _vehiclePassengers = settings.VehiclePassengers;
+        _allowDogVehicle = settings.AllowDogVehicle;
+        Array.Copy(settings.VehicleSeatLimits, _vehicleSeatLimits, Math.Min(_vehicleSeatLimits.Length, settings.VehicleSeatLimits.Length));
         ApplyLiveSettings(settings);
     }
 
@@ -19,8 +23,11 @@ internal sealed class ExperimentalFeatures
         EnemyHp.Install();
         NTRModern.VehiclePassengerHooks.Enabled = _vehiclePassengers &&
             inBattle != null && romHash is (RomVersions.ChineseMerged or RomVersions.ChineseBase);
+        // 各车座位上限：按配置写入（重启生效），摩托固定 1 席、其余裁剪到 1..4。
+        NTRModern.VehiclePassengerHooks.SetSeatLimits(_vehicleSeatLimits);
         // 狗行开关跟随共乘开关：关掉共乘时乘降菜单退回原版 5 行布局。
         NTRModern.VehicleDogRowHooks.Enabled = NTRModern.VehiclePassengerHooks.Enabled;
+        NTRModern.VehicleDogRowHooks.AllowDogVehicle = _allowDogVehicle;
         if (NTRModern.VehiclePassengerHooks.Enabled && inBattle != null)
         {
             // 狗座位：乘降菜单里的狗行写入内存，这里只负责每帧复核（车上没人就回步行）。

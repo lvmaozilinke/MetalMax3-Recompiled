@@ -272,6 +272,34 @@ try
     var restoredSettings = new HostSettings();
     restoredSettings.FromNative(nativeSettings);
     Check(restoredSettings.VehiclePassengers, "vehicle settings survive the native UI bridge");
+    // 新增设置:旧配置默认允许狗上车、座位上限默认 4;ABI 往返保持一致。
+    Check(new HostSettings().AllowDogVehicle, "dog boarding defaults to allowed");
+    Check(new HostSettings().VehicleSeatLimits.All(v => v == 4), "seat limits default to 4");
+    var dogOff = new HostSettings { AllowDogVehicle = false, VehiclePassengers = true };
+    dogOff.VehicleSeatLimits[1] = 2;
+    var restoredDogOff = new HostSettings();
+    restoredDogOff.FromNative(dogOff.ToNative());
+    Check(!restoredDogOff.AllowDogVehicle && restoredDogOff.VehicleSeatLimits[1] == 2,
+        "dog switch and seat limits survive the native UI bridge");
+    // 旧版 mm3_ui.dll 全 0 的追加字段不能把配置清零。
+    var legacy = dogOff.ToNative();
+    unsafe
+    {
+        for (int i = 0; i < 15; i++) legacy.VehicleSeatLimits[i] = 0;
+    }
+    legacy.AllowDogVehicle = 0;
+    var kept = new HostSettings { AllowDogVehicle = false };
+    kept.VehicleSeatLimits[1] = 2;
+    kept.FromNative(legacy);
+    Check(!kept.AllowDogVehicle && kept.VehicleSeatLimits[1] == 2, "legacy UI block keeps saved values");
+    // 共用「能否新增乘员」判断:摩托固定 1 席,其他车按配置上限,超员只禁新增不清座。
+    VehiclePassengerHooks.SetSeatLimits(dogOff.VehicleSeatLimits);
+    Check(VehiclePassengerHooks.SeatLimit(0) == 1, "motorcycle seat limit is fixed at 1");
+    Check(VehiclePassengerHooks.SeatLimit(1) == 2, "configured seat limit is read back");
+    Check(VehiclePassengerHooks.CanAddPassenger(1, 1) && !VehiclePassengerHooks.CanAddPassenger(1, 2),
+        "seat limit blocks a new rider only once full");
+    Check(!VehiclePassengerHooks.CanAddPassenger(0, 1), "motorcycle stays single-seat");
+    Check(VehiclePassengerHooks.SeatLimit(VehiclePassengerHooks.MaxVehicleSlots) == 0, "invalid slot has no limit");
     foreach (int motorcycle in new[] { 0, 2, 8 })
         Check(!VehiclePassengerHooks.CanShareNumberedVehicle(motorcycle), "motorcycles stay single-seat");
     Check(VehiclePassengerHooks.CanShareNumberedVehicle(12), "taxi slots can be shared");
@@ -282,6 +310,13 @@ try
     Check(VehicleDogSeat.Validate(1, [1, 1, 2]) == 1, "dog may ride a tank that has a human");
     Check(VehicleDogSeat.Validate(2, [-1, -1, -1]) == -1, "dog cannot ride an empty tank");
     Check(VehicleDogSeat.Validate(0, [0, -1, -1]) == -1, "dog cannot ride a single-seat motorcycle");
+    // 「允许狗上车」开关:关闭后狗行隐藏、座位复核回步行。
+    Check(VehicleDogRowHooks.AllowDogVehicle &&
+          VehicleDogSeat.Validate(1, [1, -1, -1]) == 1, "dog riding allowed by default");
+    VehicleDogRowHooks.AllowDogVehicle = false;
+    Check(VehicleDogSeat.Validate(1, [1, -1, -1]) == -1, "dog seat clears when boarding is disabled");
+    Check(!VehicleDogRowHooks.DogRowActive, "dog row hides when boarding is disabled");
+    VehicleDogRowHooks.AllowDogVehicle = true;
     // 直接改乘：提交时未改动(-2)的已乘车队员保留原座位；界面同步显示当前车辆。
     VehicleDogRowHooks.Enabled = true;
     Check(VehicleDogRowHooks.PreserveCommittedSeat(-2, 0), "untouched rider keeps committed seat");

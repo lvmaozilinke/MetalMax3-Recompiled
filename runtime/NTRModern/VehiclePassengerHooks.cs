@@ -84,4 +84,44 @@ public static class VehiclePassengerHooks
     /// </summary>
     public static bool CanShareNumberedVehicle(int slot) =>
         Enabled && slot is >= 0 and < MaxVehicleSlots && slot is not (0 or 2 or 8);
+
+    /// <summary>原版固定单座的摩托槽位（01 / 03 / 09 号车）。</summary>
+    private static bool IsMotorcycle(int slot) => slot is 0 or 2 or 8;
+
+    /// <summary>
+    /// 各车座位上限（按内部车辆槽位 0..14）。默认 4；摩托固定 1 席。
+    /// 由宿主在启动时按配置写入（重启生效），运行期只读。
+    /// </summary>
+    private static readonly int[] s_seatLimits = CreateDefaultSeatLimits();
+
+    private static int[] CreateDefaultSeatLimits()
+    {
+        var limits = new int[MaxVehicleSlots];
+        Array.Fill(limits, 4);
+        return limits;
+    }
+
+    /// <summary>由宿主按配置写入；每项裁剪到 1..4，摩托固定 1。</summary>
+    public static void SetSeatLimits(ReadOnlySpan<int> limits)
+    {
+        for (int i = 0; i < s_seatLimits.Length; i++)
+            s_seatLimits[i] = i < limits.Length ? Math.Clamp(limits[i], 1, 4) : 4;
+    }
+
+    /// <summary>指定车辆槽位的座位上限；非法槽位返回 0。</summary>
+    public static int SeatLimit(int slot) =>
+        slot >= 0 && slot < MaxVehicleSlots ? (IsMotorcycle(slot) ? 1 : s_seatLimits[slot]) : 0;
+
+    /// <summary>
+    /// 共用的「能否新增乘员」判断。<paramref name="currentOccupants"/> 是目标车当前乘员数
+    /// （三名人类 + 狗；牵引记录单独存放，不占乘员席）。关闭共乘时保持原版行为。
+    /// 只拒绝「再上人」，不改动已超员存档的现有座位。
+    /// </summary>
+    public static bool CanAddPassenger(int vehicle, int currentOccupants)
+    {
+        if (!Enabled) return true;
+        if (vehicle < 0 || vehicle >= MaxVehicleSlots) return false;
+        if (IsMotorcycle(vehicle)) return currentOccupants == 0;
+        return currentOccupants < s_seatLimits[vehicle];
+    }
 }
