@@ -48,7 +48,11 @@ internal static class BattleBackdropPack
         => LoadManifestCore(Path.Combine(Battle3DRoot, "manifest.json"), Battle3DRoot,
             ref s_manifestStamp, ref s_manifest, "[A2-HASH]");
 
-    private static Dictionary<string, HashTextureEntry> LoadManifestCore(
+    /// <summary>
+    /// 通用 manifest 读取(供 battle_3d / world_3d 共用):按文件修改时间缓存,
+    /// 校验 hash 为 64 位十六进制、贴图路径必须位于 <paramref name="baseDir"/> 内且文件存在。
+    /// </summary>
+    internal static Dictionary<string, HashTextureEntry> LoadManifestCore(
         string manifestPath, string baseDir, ref DateTime stampCache,
         ref Dictionary<string, HashTextureEntry>? dictCache, string logTag)
     {
