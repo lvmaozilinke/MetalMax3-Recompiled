@@ -1,7 +1,9 @@
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using LibRecomp;
 using MetalMax3;
 using MetalMax3.Experimental;
+using MetalMax3.Experimental.BattleDebug;
 using NTRModern;
 using F = RecompiledFuncs.ARM9.Funcs;
 using M = NTRModern.ARM9.Memory;
@@ -361,4 +363,88 @@ finally
 {
     VehiclePassengerHooks.Enabled = false;
 }
+
+// ---------------------------------------------------------------------------
+// 战斗调试：敌人入场 HP 覆盖 + 敌方伤害倍率
+// ---------------------------------------------------------------------------
+{
+    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致（末尾追加了两个 int32 字段）。
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 544,
+        "UI settings struct size matches the native layout");
+
+    // 默认值：HP 覆盖关闭、伤害倍率 ×1。
+    var defaults = new HostSettings();
+    Check(defaults.EnemyHpOverride == 0, "enemy HP override defaults to off");
+    Check(defaults.EnemyDamageMultiplier == 1, "enemy damage multiplier defaults to x1");
+
+    // ABI 往返：数值能穿过原生 UI 桥。
+    var debug = new HostSettings { EnemyHpOverride = 500, EnemyDamageMultiplier = 3 };
+    var restoredDebug = new HostSettings();
+    restoredDebug.FromNative(debug.ToNative());
+    Check(restoredDebug.EnemyHpOverride == 500, "enemy HP override survives the native UI bridge");
+    Check(restoredDebug.EnemyDamageMultiplier == 3,
+        "enemy damage multiplier survives the native UI bridge");
+
+    // 越界值在 ToNative / FromNative 两端都会被裁剪到界面范围(敌人 HP 是 u16,上限 65535)。
+    var wild = new HostSettings { EnemyHpOverride = 999999, EnemyDamageMultiplier = 99 };
+    var restoredWild = new HostSettings();
+    restoredWild.FromNative(wild.ToNative());
+    Check(restoredWild.EnemyHpOverride == 65535, "enemy HP override is clamped to the UI range");
+    Check(restoredWild.EnemyDamageMultiplier == 5, "enemy damage multiplier is clamped to the UI range");
+
+    // 上限本身要能原样传过去(65535 = 0xFFFF)。
+    var ceiling = new HostSettings { EnemyHpOverride = 65535 };
+    var restoredCeiling = new HostSettings();
+    restoredCeiling.FromNative(ceiling.ToNative());
+    Check(restoredCeiling.EnemyHpOverride == 65535, "enemy HP override keeps the u16 ceiling");
+
+    // 旧版 mm3_ui.dll 两个字段都留 0 时，保留 settings.ini 里已加载的值。
+    var legacy = debug.ToNative();
+    legacy.BattleEnemyHpOverride = 0;
+    legacy.BattleEnemyDamageMult = 0;
+    var kept = new HostSettings { EnemyHpOverride = 1200, EnemyDamageMultiplier = 4 };
+    kept.FromNative(legacy);
+    Check(kept.EnemyHpOverride == 1200 && kept.EnemyDamageMultiplier == 4,
+        "legacy UI block keeps the saved battle debug values");
+
+    // INI 键：battle.enemy_hp_override / battle.enemy_damage_multiplier。
+    var iniDir = Directory.CreateTempSubdirectory();
+    try
+    {
+        string iniPath = Path.Combine(iniDir.FullName, "settings.ini");
+        File.WriteAllText(iniPath,
+            "battle.enemy_hp_override = 800\nbattle.enemy_damage_multiplier = 4\n");
+        var loaded = HostSettings.Load(iniPath);
+        Check(loaded.EnemyHpOverride == 800, "INI battle.enemy_hp_override is parsed");
+        Check(loaded.EnemyDamageMultiplier == 4, "INI battle.enemy_damage_multiplier is parsed");
+        // 越界的 INI 值同样被裁剪。
+        File.WriteAllText(iniPath,
+            "battle.enemy_hp_override = 99999\nbattle.enemy_damage_multiplier = 0\n");
+        var clamped = HostSettings.Load(iniPath);
+        Check(clamped.EnemyHpOverride == 65535, "INI enemy HP override is clamped");
+        Check(clamped.EnemyDamageMultiplier == 1, "INI enemy damage multiplier falls back to x1");
+
+        // 保存后重新加载必须还在：Save() 写的是固定键表，漏写就会把配置丢掉。
+        var saved = new HostSettings { EnemyHpOverride = 640, EnemyDamageMultiplier = 2 };
+        saved.Save(iniPath);
+        var reloaded = HostSettings.Load(iniPath);
+        Check(reloaded.EnemyHpOverride == 640, "saved enemy HP override survives a reload");
+        Check(reloaded.EnemyDamageMultiplier == 2, "saved enemy damage multiplier survives a reload");
+    }
+    finally
+    {
+        iniDir.Delete(true);
+    }
+
+    // 联机时两个开关强制关闭（避免两端数值不一致导致状态不同步）。
+    BattleDebugOptions.ApplyLiveSettings(debug, multiplayerActive: true);
+    Check(EnemyHpOverride.OverrideHp == 0, "multiplayer disables the enemy HP override");
+    Check(EnemyDamageMultiplier.Multiplier == 1,
+        "multiplayer resets the enemy damage multiplier");
+    BattleDebugOptions.ApplyLiveSettings(debug, multiplayerActive: false);
+    Check(EnemyHpOverride.OverrideHp == 500, "single player applies the enemy HP override");
+    Check(EnemyDamageMultiplier.Multiplier == 3,
+        "single player applies the enemy damage multiplier");
+}
+
 Console.WriteLine("Experimental features: ALL PASS");
