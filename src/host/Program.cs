@@ -3570,6 +3570,11 @@ internal static unsafe partial class Program
                            $"Current slot {_saveSlot}/{SaveSlots.Count}", $"現在のスロット {_saveSlot}/{SaveSlots.Count}"), 1400);
                     break;
                 }
+                case Mm3Action.ShopSellCommit:
+                {
+                    ShopMultiSell.OnUiResult(item.Arg, item.Path);
+                    break;
+                }
                 case Mm3Action.CustomCheatsSave:
                 {
                     // 菜单内编辑器点击保存：path 为整段 UTF-8 文本，由宿主落盘并立即重载生效。

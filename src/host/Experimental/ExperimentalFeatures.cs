@@ -42,6 +42,7 @@ internal sealed class ExperimentalFeatures
             VehiclePassengerField.Install(inBattle);
         }
         if (_tankMenuY) TankMenuSwitch.Install(romHash);
+        ShopMultiSell.Install();
     }
 
     /// <param name="settings">当前宿主设置。</param>

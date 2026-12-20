@@ -56,10 +56,8 @@ internal enum Mm3Action : int
     CustomCheatsToggle = 34,
     /// <summary>一键关闭所有自定义金手指分组：把每个分组标题写成 off 标记并重载。</summary>
     CustomCheatsDisableAll = 35,
-    /// <summary>安卓专属:打开宿主原生输入框编辑联机服务器地址 (AndroidHost.ShowWanServerDialog)。</summary>
-    WanEditServer = 36,
-    /// <summary>安卓专属:打开宿主原生输入框输入 6 位房间码加入 (AndroidHost.ShowWanJoinDialog)。</summary>
-    WanJoinPrompt = 37,
+    /// <summary>商店批量出售窗口回传：arg=1 确认、0 取消，path="物品ID\t数量\n"。</summary>
+    ShopSellCommit = 36,
 }
 
 internal static unsafe class UiBridge
@@ -102,7 +100,7 @@ internal static unsafe class UiBridge
         public int OverlayFlags;             // 叠加层位掩码,默认 0x0F
         public uint CheatFlags;              // 金手指位掩码,默认 0;联机期间宿主强制零执行
         public int WanUdpPort;               // 广域网 UDP 端口,默认 8788
-    public fixed byte WanServerUrl[128]; // UTF-8 NUL 结尾,默认 "https://mm3.ffzsws.top:2053"
+        public fixed byte WanServerUrl[128]; // UTF-8 NUL 结尾,默认 "https://mm3.ffzsws.top:2053"
         public fixed byte WanNickname[32];   // UTF-8 NUL 结尾,默认 "猎人"
         public uint CheatFlagsHi;            // 金手指位掩码高 32 位(bit32..bit54),默认 0;联机期间宿主强制零执行
 
@@ -110,6 +108,7 @@ internal static unsafe class UiBridge
         public int Fps120Experimental; // 0/1: 实验性 120FPS 模式(3D帧间插值+高刷呈现), 默认 0
         public int TankMenuYSwitch;
         public int EnemyHpScope, EnemyHpStyle;
+
         // 左右并排(横屏)的上/下屏比例偏移:1..301 = -150..150,151=均等;0=旧版 mm3_ui.dll 未写该字段。
         public int HorizontalSplitBias;
         // 横屏小屏垂直位置偏移:1=居上,2=居中,3=居下;0=旧版 mm3_ui.dll 未写该字段。
@@ -120,8 +119,8 @@ internal static unsafe class UiBridge
         public int BottomFilter;
         // 下屏滤镜强度:0..100;0=旧版未写时使用默认 100。
         public int BottomFilterStrength;
-        // 车辆共乘
-        public int VehiclePassengers;
+		// 车辆共乘
+		public int VehiclePassengers;
         // 载具乘坐调整子项:顺序/类型必须与 src/ui/src/mm3_ui_api.h 末尾字段完全一致。
         public int AllowDogVehicle;             // 0/1: 允许狗上车,默认 0(关)
         public fixed int VehicleSeatLimits[15]; // 各车座位上限 1..4,默认 4(按内部车辆槽位)
@@ -251,6 +250,23 @@ internal static unsafe class UiBridge
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_set_custom_cheats_status(
         [MarshalAs(UnmanagedType.LPUTF8Str)] string status);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl, EntryPoint = "mm3_ui_shop_multi_sell_request")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool NativeShopMultiSellRequest(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string payload);
+
+    public static bool mm3_ui_shop_multi_sell_request(string payload)
+    {
+        try
+        {
+            return NativeShopMultiSellRequest(payload);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]

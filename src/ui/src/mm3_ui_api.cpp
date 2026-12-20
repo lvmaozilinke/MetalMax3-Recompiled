@@ -5,6 +5,7 @@
 #include "menu_bar.hpp"
 #include "overlay.hpp"
 #include "prelaunch.hpp"
+#include "shop_multi_sell_window.hpp"
 #include "ui.hpp"
 
 #include <SDL3/SDL.h>
@@ -13,6 +14,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string>
 
 namespace ui {
 std::recursive_mutex& api_mutex() {
@@ -22,17 +24,13 @@ std::recursive_mutex& api_mutex() {
 }
 }  // namespace ui
 
-#if defined(MM3_UI_ANDROID)
-#include <android/log.h>
-#include <RmlUi/Core/ElementText.h>
-#endif
-
 namespace {
 
 bool sUiReady = false;
+bool sShopPending = false;
+std::string sShopPayload;
 
 // 新增配置项的出厂默认值;宿主传入全 0(旧版 UiBridge / 首次运行)时用来兜底。
-// 2026-12 起公网入口改走 HTTPS(443 已被占用, 使用 2053 端口); 旧地址 http://ffzsws.top:8787 已下线。
 constexpr const char* kDefaultWanServerUrl = "https://mm3.ffzsws.top:2053";
 constexpr const char* kDefaultWanNickname = "猎人";
 constexpr int32_t kDefaultWanUdpPort = 8788;
@@ -79,16 +77,8 @@ void normalize_extended_settings(Mm3UiSettings& settings) noexcept {
 }  // namespace
 
 MM3_UI_API bool mm3_ui_init(void* sdlWindow, const Mm3UiSettings* initialSettings, Mm3ActionCallback onAction) {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (sUiReady) return true;
-#if defined(MM3_UI_ANDROID)
-    // The managed Android host has no SDL window; host.cpp only needs a non-null token for its bookkeeping.
-    extern SDL_Window* mm3_ui_android_window();
-    SDL_Window* window = sdlWindow ? static_cast<SDL_Window*>(sdlWindow) : mm3_ui_android_window();
-#else
     if (!sdlWindow) return false;
-    SDL_Window* window = static_cast<SDL_Window*>(sdlWindow);
-#endif
 
     auto& a = ui::app();
     if (initialSettings) {
@@ -101,7 +91,7 @@ MM3_UI_API bool mm3_ui_init(void* sdlWindow, const Mm3UiSettings* initialSetting
     }
     a.actionCallback = onAction;
 
-    if (!ui::host::init(window)) {
+    if (!ui::host::init(static_cast<SDL_Window*>(sdlWindow))) {
         return false;
     }
     if (!ui::initialize()) {
@@ -120,31 +110,53 @@ MM3_UI_API bool mm3_ui_init(void* sdlWindow, const Mm3UiSettings* initialSetting
 }
 
 MM3_UI_API void mm3_ui_shutdown() {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (!sUiReady) return;
     ui::shutdown();
     ui::host::shutdown();
     ui::app().actionCallback = nullptr;
     sUiReady = false;
+    {
+        std::scoped_lock lock(ui::api_mutex());
+        sShopPending = false;
+        sShopPayload.clear();
+    }
 }
 
 MM3_UI_API bool mm3_ui_handle_event(const void* sdlEvent) {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (!sUiReady || !sdlEvent) return false;
     return ui::handle_event(*static_cast<const SDL_Event*>(sdlEvent));
 }
 
 MM3_UI_API void mm3_ui_update(const Mm3DebugTelemetry* telemetry) {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (!sUiReady) return;
     if (telemetry) {
         ui::app().telemetry = *telemetry;
     }
+    std::string payload;
+    bool showShop = false;
+    {
+        std::scoped_lock lock(ui::api_mutex());
+        if (sShopPending) {
+            payload.swap(sShopPayload);
+            sShopPending = false;
+            showShop = true;
+        }
+    }
+    if (showShop) {
+        ui::show_shop_multi_sell(std::move(payload));
+    }
     ui::update();
 }
 
+MM3_UI_API bool mm3_ui_shop_multi_sell_request(const char* payload) {
+    std::scoped_lock lock(ui::api_mutex());
+    if (!sUiReady || sShopPending || payload == nullptr) return false;
+    sShopPayload = payload;
+    sShopPending = true;
+    return true;
+}
+
 MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t count, int32_t revision, int32_t currentSlot) {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (!sUiReady) return;
     auto& a = ui::app();
     int n = count < 0 ? 0 : (count > ui::kSaveSlotCount ? ui::kSaveSlotCount : count);
@@ -157,14 +169,12 @@ MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t coun
 }
 
 MM3_UI_API void mm3_ui_get_settings(Mm3UiSettings* outSettings) {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (!outSettings) return;
     ui::app().sync_settings_from_bindings();
     *outSettings = ui::app().settings;
 }
 
 MM3_UI_API void mm3_ui_set_settings(const Mm3UiSettings* settings) {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (!settings) return;
     ui::app().settings = *settings;
     normalize_extended_settings(ui::app().settings);
@@ -174,7 +184,6 @@ MM3_UI_API void mm3_ui_set_settings(const Mm3UiSettings* settings) {
 }
 
 MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const char* message, int32_t durationMs) {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (!sUiReady) return;
     ui::push_toast({
         type ? type : "info",
@@ -185,24 +194,20 @@ MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const cha
 }
 
 MM3_UI_API bool mm3_ui_is_menu_open() {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     return sUiReady && ui::any_document_visible();
 }
 
 MM3_UI_API bool mm3_ui_is_game_paused() {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (!sUiReady) return false;
     return ui::app().telemetry.paused != 0 || ui::is_prelaunch_open();
 }
 
 MM3_UI_API void mm3_ui_open_prelaunch() {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (!sUiReady) return;
     ui::pop_to_or_push<ui::Prelaunch>([](auto&) {});
 }
 
 MM3_UI_API void mm3_ui_open_menu_bar() {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (!sUiReady) return;
     if (auto* mb = ui::find_document(ui::DocumentScope::MenuBar)) {
         mb->show();
@@ -221,132 +226,14 @@ MM3_UI_API void mm3_ui_set_custom_cheats_status(const char* status) {
 }
 
 MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily) {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     return ui::host::vk_init(vkInstance, vkPhysicalDevice, vkDevice, vkQueue, queueFamily);
 }
 
 MM3_UI_API void mm3_ui_vk_draw(void* vkCommandBuffer, void* vkImage, void* vkImageView, uint32_t vkFormat,
                                uint32_t width, uint32_t height, uint32_t currentLayout) {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     ui::host::vk_draw(vkCommandBuffer, vkImage, vkImageView, vkFormat, width, height, currentLayout);
 }
 
 MM3_UI_API void mm3_ui_vk_deinit() {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     ui::host::vk_deinit();
 }
-
-#if defined(MM3_UI_ANDROID)
-// Android-only: whether the UI is actually covering the game with a real document (menu bar, window, launcher).
-// mm3_ui_is_menu_open() reports any_document_visible(), which is always true because the Overlay document is
-// permanently visible, so the managed host needs this narrower query to know when to step out of the way.
-MM3_UI_API bool mm3_ui_android_is_ui_open() {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
-    if (!sUiReady) return false;
-    if (auto* menu = ui::find_document(ui::DocumentScope::MenuBar)) {
-        if (menu->visible()) return true;
-    }
-    if (auto* top = ui::top_document()) {
-        auto* overlay = ui::find_document(ui::DocumentScope::Overlay);
-        if (top != overlay && top->visible()) return true;
-    }
-    return false;
-}
-
-// Android has no keyboard, so "menu" is a native button. Toggle the in-game menu bar exactly like the F1 hotkey does:
-// the synthesized-Escape/Key path could not close it (Escape is only handled by the key-binding capture).
-MM3_UI_API bool mm3_ui_android_toggle_menu() {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
-    if (!sUiReady) return false;
-    if (auto* menu = dynamic_cast<ui::MenuBar*>(ui::find_document(ui::DocumentScope::MenuBar))) {
-        menu->toggle();
-        return menu->visible();
-    }
-    if (!ui::app().telemetry.game_running) return false;
-    auto& doc = ui::push_document(std::make_unique<ui::MenuBar>(), true);
-    return doc.visible();
-}
-
-// Back gesture: close whatever actually covers the game. `ui::handle_event` does not close documents on Escape, so the
-// old "synthesize Escape" path silently did nothing and left the player trapped inside the settings window.
-MM3_UI_API bool mm3_ui_android_back() {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
-    if (!sUiReady) return false;
-    auto* overlay = ui::find_document(ui::DocumentScope::Overlay);
-    if (auto* top = ui::top_document()) {
-        if (top != overlay && top->visible() &&
-            top->scope() != ui::DocumentScope::MenuBar &&
-            top->scope() != ui::DocumentScope::Prelaunch) {
-            top->hide(true);
-            return true;
-        }
-    }
-    if (auto* menu = ui::find_document(ui::DocumentScope::MenuBar)) {
-        if (menu->visible()) {
-            menu->hide(true);
-            return true;
-        }
-    }
-    return false;
-}
-
-// Performance HUD toggle (settings.show_perf_overlay). Android has no hotkey for it.
-MM3_UI_API void mm3_ui_android_set_perf_overlay(int32_t on) {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
-    if (!sUiReady) return;
-    ui::app().settings.show_perf_overlay = on != 0 ? 1 : 0;
-}
-
-namespace {
-
-void dump_element(Rml::Element* element, int depth) {
-    if (element == nullptr || depth > 12) return;
-    const Rml::Vector2f offset = element->GetAbsoluteOffset(Rml::BoxArea::Border);
-    const Rml::Vector2f size = element->GetBox().GetSize(Rml::BoxArea::Border);
-    const Rml::String& tag = element->GetTagName();
-    const Rml::String& id = element->GetId();
-    __android_log_print(ANDROID_LOG_INFO, "mm3ui", "%*s<%s%s%s> off=%.0f,%.0f size=%.0fx%.0f", depth * 2, "",
-        tag.c_str(), id.empty() ? "" : " #", id.c_str(), offset.x, offset.y, size.x, size.y);
-    // Text content lets the layout be verified from logcat alone (no screenshot/vision path on this host).
-    if (tag == "#text") {
-        if (auto* text = dynamic_cast<Rml::ElementText*>(element)) {
-            Rml::String value = text->GetText();
-            for (char& c : value) {
-                if (c == '\n' || c == '\r') c = ' ';
-            }
-            if (value.size() > 80) value = value.substr(0, 80) + "...";
-            __android_log_print(ANDROID_LOG_INFO, "mm3ui", "%*s  text=\"%s\"", depth * 2, "", value.c_str());
-        }
-    }
-    for (int i = 0; i < element->GetNumChildren(); ++i) {
-        dump_element(element->GetChild(i), depth + 1);
-    }
-}
-
-void dump_document(const char* label, ui::Document* document) {
-    if (document == nullptr) {
-        __android_log_print(ANDROID_LOG_INFO, "mm3ui", "layout: %s = (none)", label);
-        return;
-    }
-    __android_log_print(ANDROID_LOG_INFO, "mm3ui", "layout: %s visible=%d scope=%d", label,
-        document->visible() ? 1 : 0, int(document->scope()));
-    dump_element(document->raw(), 1);
-}
-
-}  // namespace
-
-// Layout diagnostics: element tree with absolute dp offsets/sizes, so the layout can be inspected without a screenshot.
-MM3_UI_API void mm3_ui_android_dump_layout() {
-    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
-    if (!sUiReady) {
-        __android_log_print(ANDROID_LOG_INFO, "mm3ui", "layout: UI not ready");
-        return;
-    }
-    __android_log_print(ANDROID_LOG_INFO, "mm3ui", "layout: --- begin (ui_open=%d) ---",
-        mm3_ui_android_is_ui_open() ? 1 : 0);
-    dump_document("menu_bar", ui::find_document(ui::DocumentScope::MenuBar));
-    dump_document("top", ui::top_document());
-    dump_document("overlay", ui::find_document(ui::DocumentScope::Overlay));
-    __android_log_print(ANDROID_LOG_INFO, "mm3ui", "layout: --- end ---");
-}
-#endif
