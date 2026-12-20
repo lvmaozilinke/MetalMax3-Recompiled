@@ -22,9 +22,20 @@ internal static class VehiclePassengerCombat
     private const uint ManualRideCommand = 0x02088E13;
     private static readonly Transfer?[] Transfers = new Transfer?[NTRModern.VehiclePassengerHooks.MaxVehicleSlots];
 
+    /// <summary>
+    /// 本场战斗开始时狗乘坐的车辆槽位（-1 为步行/未乘车）。
+    /// 战斗初始化时锁存：即使人类乘员在战斗中途全部下车，狗也留在车里不再出现或行动。
+    /// </summary>
+    private static int s_dogBattleVehicle = VehicleBattleTargets.OnFoot;
+    private static int s_dogHideDepth;
+
     private readonly record struct Transfer(int Leaving, int Boarding, byte BoardingTag);
 
-    public static void ResetTransfers() => Array.Clear(Transfers);
+    public static void ResetTransfers()
+    {
+        Array.Clear(Transfers);
+        s_dogBattleVehicle = VehicleBattleTargets.OnFoot;
+    }
 
     public static void Install(Func<bool> isInBattle)
     {
@@ -38,6 +49,28 @@ internal static class VehiclePassengerCombat
                 vehicles[i] = AllocatedVehicle(i);
             int slot = (int)((address - FirstArmor) / Stride);
             return FirstArmor + (uint)VehicleBattleTargets.ResolveVehicleBackingSlot(vehicles, slot) * Stride;
+        };
+
+        // 战斗指令轮询（FUN_02088AD0）与行动阶段（FUN_02091420）都会扫描各槽的 +6 活跃位：
+        // 前者按活跃槽依次选行动者，后者据此建立本回合行动顺序表（0x021A5D80/0x021A5DC8）
+        // 并驱动各行动者。两次调用期间临时把狗的活跃位清零，狗就不会获得指令、不进入
+        // 行动顺序、也不会被选为行动者；返回后立刻恢复，状态面板照常显示狗。
+        var actionPhase = Funcs.Original.FUN_02091420;
+        Funcs.Patches.FUN_02091420 = ctx =>
+        {
+            bool hidden = HideDogForPhase();
+            actionPhase(ctx);
+            RestoreDogAfterPhase(hidden);
+            if (Active()) TraceActionPhase();
+        };
+
+        var commandPhase = Funcs.Original.FUN_02088AD0;
+        Funcs.Patches.FUN_02088AD0 = ctx =>
+        {
+            bool hidden = HideDogForPhase();
+            commandPhase(ctx);
+            RestoreDogAfterPhase(hidden);
+            TraceStage("FUN_02088AD0");
         };
 
         var queue = Funcs.Original.FUN_020989B8;
@@ -186,6 +219,104 @@ internal static class VehiclePassengerCombat
                 ctx.R0 != ReadModel(Dog) || DogVehicle() < 0)
                 drawDog(ctx);
         };
+
+        // 战斗初始化（FUN_020888E4 调用 FUN_020882B4 的己方阶段，参数 0,0,0）：
+        // 狗在车上时把第 4 个战斗槽保持为「空位」，与未招募狗时的原版状态一致。
+        // 战斗指令选择循环（FUN_02088AD0）只扫描 +6 活跃的 0..3 号单位，
+        // 所以狗不会获得指令/回合，也不会被敌方选中。
+        WrapBattleStage(Active, nameof(Funcs.Original.FUN_02092930), ref Funcs.Patches.FUN_02092930, Funcs.Original.FUN_02092930);
+        WrapBattleStage(Active, nameof(Funcs.Original.FUN_020926E4), ref Funcs.Patches.FUN_020926E4, Funcs.Original.FUN_020926E4);
+
+        var setupParty = Funcs.Original.FUN_020882B4;
+        Funcs.Patches.FUN_020882B4 = ctx =>
+        {
+            bool partySetup = ctx.R0 == 0 && ctx.R1 == 0 && ctx.R2 == 0;
+            int dogVehicle = partySetup ? DogVehicleAtBattleStart() : VehicleBattleTargets.OnFoot;
+            setupParty(ctx);
+            if (!partySetup) return;
+            s_dogBattleVehicle = dogVehicle;
+            NTRModern.VehicleDogRowHooks.Trace(
+                $"battleSetup dogVehicle={dogVehicle} dogSlotActiveAfterSetup={Memory.Peek<byte>(Entry(Dog) + 6)}");
+            if (dogVehicle < 0) return;
+            // 试验：战斗槽保持活跃（状态面板可见），改在回合行动顺序构建期间临时隐藏狗。
+        };
+    }
+
+    private static readonly System.Collections.Generic.Dictionary<string, long> s_lastStage = new();
+
+    /// <summary>指令/行动阶段调用期间临时隐藏狗槽活跃位；嵌套调用只在最外层恢复。</summary>
+    private static bool HideDogForPhase()
+    {
+        if (DogVehicle() < 0 || Memory.Peek<byte>(Entry(Dog) + 6) == 0) return false;
+        Memory.Poke<byte>(Entry(Dog) + 6) = 0;
+        s_dogHideDepth++;
+        return true;
+    }
+
+    private static void RestoreDogAfterPhase(bool hidden)
+    {
+        if (!hidden || s_dogHideDepth <= 0) return;
+        s_dogHideDepth--;
+        if (s_dogHideDepth == 0)
+            Memory.Poke<byte>(Entry(Dog) + 6) = 1;
+    }
+
+    private static string s_lastActionKey = string.Empty;
+
+    private static void TraceActionPhase()
+    {
+        if (!NTRModern.VehicleDogRowHooks.TraceEnabled) return;
+        string order = DumpOrder();
+        uint actor = Memory.Peek<uint>(0x021A5CB0u);
+        string key = $"{actor}|{order}";
+        if (key == s_lastActionKey) return;
+        s_lastActionKey = key;
+        NTRModern.VehicleDogRowHooks.Trace(
+            $"actionPhaseDone dogActive={Memory.Peek<byte>(Entry(Dog) + 6)} order={order} actor={actor} phase={Memory.Peek<byte>(0x021A5C98u + 0x28u)}");
+    }
+
+    private static void TraceStage(string name)
+    {
+        if (!NTRModern.VehicleDogRowHooks.TraceEnabled) return;
+        uint phase = Memory.Peek<byte>(0x021A5C98u + 0x28u);
+        uint actor = Memory.Peek<uint>(0x021A5CB0u);
+        long key = ((long)phase << 32) | actor;
+        if (s_lastStage.TryGetValue(name, out long last) && last == key) return;
+        s_lastStage[name] = key;
+        NTRModern.VehicleDogRowHooks.Trace($"stage{name.Replace("FUN_", "")} phase={phase} actor={actor} order={DumpOrder()}");
+    }
+
+    private static void WrapBattleStage(Func<bool> active, string name, ref RecompFunc patch, RecompFunc original)
+    {
+        var inner = original;
+        patch = ctx =>
+        {
+            inner(ctx);
+            if (active()) TraceStage(name);
+        };
+    }
+
+    private static string DumpOrder()
+    {
+        var sb = new System.Text.StringBuilder();
+        for (uint i = 0; i < 6; i++)
+        {
+            if (i > 0) sb.Append(',');
+            sb.Append(Memory.Peek<uint>(0x021A5D80u + i * 4));
+            sb.Append('/');
+            sb.Append(Memory.Peek<uint>(0x021A5DC8u + i * 4));
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>战斗开始时按已提交的人类座位复核狗的座位。</summary>
+    private static int DogVehicleAtBattleStart()
+    {
+        if (!NTRModern.VehicleDogRowHooks.PartyHasDog()) return VehicleBattleTargets.OnFoot;
+        Span<sbyte> humans = stackalloc sbyte[VehicleSlots];
+        for (uint i = 0; i < humans.Length; i++)
+            humans[(int)i] = Memory.Peek<sbyte>(NTRModern.VehicleDogRowHooks.CommittedSeats + i);
+        return VehicleDogSeat.Validate(VehicleDogSeat.Vehicle, humans);
     }
 
     private static uint Entry(int slot) => Combatants + (uint)slot * Stride;
@@ -198,14 +329,7 @@ internal static class VehiclePassengerCombat
         ? -1
         : AllocatedVehicle(actor);
 
-    private static int DogVehicle()
-    {
-        int vehicle = VehicleDogSeat.Vehicle;
-        if (vehicle < 0 || !Exists(Dog)) return -1;
-        for (int i = 0; i < VehicleSlots; i++)
-            if (Exists(i) && HumanVehicle(i) == vehicle) return vehicle;
-        return -1;
-    }
+    private static int DogVehicle() => s_dogBattleVehicle;
 
     private static void ReadParty(Span<VehicleBattleTargets.Rider> party)
     {

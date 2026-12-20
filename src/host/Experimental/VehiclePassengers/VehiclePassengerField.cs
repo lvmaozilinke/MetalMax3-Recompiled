@@ -14,6 +14,7 @@ internal static class VehiclePassengerField
     private const uint SpriteResource = 0x68;
     private const uint PartySize = 4;
     private const uint VehicleAssignments = 0x0219F804;
+    private const uint DogSeat = 0x0219F808;
     private const uint FollowMode = 0x12C;
     private const uint FollowDelay = 0x130;
 
@@ -23,7 +24,7 @@ internal static class VehiclePassengerField
         Funcs.Patches.FUN_0202CC0C = ctx =>
         {
             uint offset = ctx.R0 - (FirstPartyObject + SpriteOffset);
-            if (!Recomp.HasPendingResume && !isInBattle() && offset < 3 * ObjectSize &&
+            if (!Recomp.HasPendingResume && !isInBattle() && offset < PartySize * ObjectSize &&
                 offset % ObjectSize == 0)
             {
                 uint row = offset / ObjectSize;
@@ -47,7 +48,7 @@ internal static class VehiclePassengerField
         Funcs.Patches.FUN_0202CDB0 = ctx =>
         {
             uint offset = ctx.R0 - (FirstPartyObject + SpriteOffset);
-            if (!isInBattle() && offset < 3 * ObjectSize &&
+            if (!isInBattle() && offset < PartySize * ObjectSize &&
                 offset % ObjectSize == 0 && IsSharedMapSprite(offset / ObjectSize))
                 return;
 
@@ -122,6 +123,22 @@ internal static class VehiclePassengerField
     {
         const uint mapPartyOrder = 0x0219C12C;
         uint member = Memory.Peek<byte>(mapPartyOrder + row);
+        if (member == VehicleDogRowHooks.DogPartyIndex)
+        {
+            // 狗（队伍第 4 位）骑在别人的车上时跟着那辆车走：隐藏自己的地图实体，
+            // 由同车人类的实体绘制车辆。狗的座位在独立的 0x0219F808 字节。
+            int dogVehicle = Memory.Peek<sbyte>(DogSeat);
+            if (!VehiclePassengerHooks.CanShareNumberedVehicle(dogVehicle))
+                return row;
+
+            for (uint earlierRow = 0; earlierRow < row; earlierRow++)
+            {
+                uint earlierMember = Memory.Peek<byte>(mapPartyOrder + earlierRow);
+                if (earlierMember < 3 && Memory.Peek<byte>(VehicleAssignments + earlierMember) == dogVehicle)
+                    return earlierRow;
+            }
+            return row;
+        }
         if (member >= 3)
             return row;
 
