@@ -1419,6 +1419,10 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                      "目前僅測試過漢化版。",
                      "Only the Chinese-translated ROM has been tested so far.",
                      "現状は中国語版でのみテスト済みです。");
+            add_note("注意！！若使用联机模式请提前从多人载具下降并关闭此功能后再进行否则会崩溃。",
+                     "注意！！若使用連機模式請提前從多人載具下降並關閉此功能後再進行否則會崩潰。目前僅測試過漢化版。",
+                     "Warning!! If using online mode, please disembark from the multiplayer vehicle in advance and disable this function before proceeding, otherwise it will crash.",
+                              "注意！！オンラインモードを使用する場合は、事前にマルチプレイヤー乗り物から降りてこの機能をオフにしてから実行してください。さもないとクラッシュします。");
 
             pane.add_text(i18n::pick("各车座位上限（1~4 席；01/03/09 为摩托，固定 1 席不可改；13、14、15 为出租车位置）",
                                      "各車座位上限（1~4 席；01/03/09 為摩托車，固定 1 席不可改；13、14、15 為出租車位置）",
