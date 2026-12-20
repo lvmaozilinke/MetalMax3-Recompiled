@@ -24,7 +24,7 @@ UI 里勾选金手指后 `cheats.flags` 正常写入，`ActiveCheatFlags` 也正
 ## 内容
 
 - 目标：`build\recompiled\ARM9\*.cs`（生成器输出，LF 换行）
-- 规模： 17 个文件、63 个 hunk、60 处 `ActiveCheatFlags` 判断
+- 规模： 22 个文件、118 个 hunk、60 处 `ActiveCheatFlags` 判断（含载具共乘的座位上限提交校验）
 - 覆盖的位（与 `Cheats.cs` 的 `CheatFlags` 一致）：
   - 战斗：bit2 常会心、bit3 特技/弹药不减、bit4 特殊炮弹、bit5 战车用人武器、bit7 必掉道具、bit9 闪光敌人必出、bit50 战后敌人全物品掉落
   - 探索：bit11 穿墙、bit13 不遇敌、bit14 必遇敌、bit15 低遇敌 64 步、bit17 再挑战通缉犯
@@ -34,8 +34,8 @@ UI 里勾选金手指后 `cheats.flags` 正常写入，`ActiveCheatFlags` 也正
 
 ## 使用
 
-`build.ps1` 在 NDSRecomp 生成 ARM9 后会自动应用（检测到 `ActiveCheatFlags` 已存在则跳过，
-重复构建不会重复打补丁）。也可以手动应用：
+`build.ps1` 会检查整个补丁是否已经应用，包括载具共乘用的乘车确认和菜单列表改动。
+缓存只有部分补丁时，请使用与 ROM 匹配的符号表运行 `build.ps1 -ForceRecomp`。也可以手动应用：
 
 ```powershell
 # 在仓库根目录执行（等价于 build.ps1 里的做法）

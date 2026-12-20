@@ -220,4 +220,145 @@ static void TestEnemyHp()
     Check(restored.EnemyHpScope == 3 && restored.EnemyHpStyle == 2, "HP UI settings");
 }
 TestEnemyHp();
+static void TestVehicleBattleTargets()
+{
+    const int tank = 1, motorcycle = 2;
+    VehicleBattleTargets.Rider[] party =
+    [
+        new(true, tank), new(true, tank), new(true, motorcycle), new(true, tank)
+    ];
+    Span<VehicleBattleTargets.Target> targets = stackalloc VehicleBattleTargets.Target[VehicleBattleTargets.PartySize];
+    ReadOnlySpan<short> allocatedVehicles = [tank, tank, motorcycle];
+    Span<ushort> armor = [200, 0, 200];
+    int secondRiderArmor = VehicleBattleTargets.ResolveVehicleBackingSlot(allocatedVehicles, 1);
+    armor[secondRiderArmor] -= 17;
+    Check(armor[VehicleBattleTargets.ResolveVehicleBackingSlot(allocatedVehicles, 0)] == 183,
+        "both riders read and write one armor value");
+    Check(armor[VehicleBattleTargets.ResolveVehicleBackingSlot(allocatedVehicles, 2)] == 200,
+        "motorcycle armor is independent");
+    Check(VehicleBattleTargets.Collect(party, targets) == 2, "one target per occupied vehicle");
+    Check(targets[0].VehicleNumber == tank && targets[1].VehicleNumber == motorcycle, "both vehicles are targets");
+    Check(VehicleBattleTargets.Resolve(party, 1) == targets[0], "second rider shares the tank target");
+    Check(VehicleBattleTargets.Resolve(party, 3) == targets[0], "dog shares the tank target");
+    Check(!VehicleBattleTargets.DrawRider(party, 3), "mounted dog uses the tank model");
+    Check(VehicleBattleTargets.DrawVehicleForRider(party, 0) &&
+          !VehicleBattleTargets.DrawVehicleForRider(party, 1) &&
+          VehicleBattleTargets.DrawVehicleForRider(party, 2) &&
+          !VehicleBattleTargets.DrawVehicleForRider(party, 3), "one model per occupied vehicle");
+
+    party[0] = new(true, VehicleBattleTargets.OnFoot);
+    Check(VehicleBattleTargets.Collect(party, targets) == 3, "dismounted rider is a separate target");
+    Check(targets[1] == new VehicleBattleTargets.Target(tank, 1), "tank identity survives a change of representative");
+    Check(VehicleBattleTargets.Resolve(party, 3) == targets[1], "dog stays in the tank");
+    Check(VehicleBattleTargets.DrawRider(party, 0), "show the dismounted rider");
+    Check(armor[VehicleBattleTargets.ResolveVehicleBackingSlot(allocatedVehicles, 1)] == 183,
+        "dismount preserves shared armor");
+    Check(VehicleBattleTargets.DrawVehicleForRider(party, 1), "other rider keeps the tank visible");
+    party[0] = new(true, tank);
+    Check(VehicleBattleTargets.Collect(party, targets) == 2, "remount rejoins the existing target");
+
+    party[0] = new(false, tank);
+    Check(VehicleBattleTargets.Collect(party, targets) == 2, "an inactive actor cannot represent the tank");
+    Check(targets[0] == new VehicleBattleTargets.Target(tank, 1), "next active rider represents the tank");
+}
+TestVehicleBattleTargets();
+Check(!VehiclePassengerHooks.CanShareNumberedVehicle(1), "stock boarding stays single-seat by default");
+VehiclePassengerHooks.Enabled = true;
+try
+{
+    Check(VehiclePassengerHooks.CanShareNumberedVehicle(1), "numbered tank can be shared");
+    // 「允许狗上车」默认关闭(玩家自己打开),下面的狗相关用例先显式打开它。
+    Check(!VehicleDogRowHooks.AllowDogVehicle, "dog boarding is off by default");
+    VehicleDogRowHooks.AllowDogVehicle = true;
+    ReadOnlySpan<sbyte> pending = [1, 1, 2];
+    Check(VehicleDogSeat.Next(-1, pending) == 1, "dog can choose the tank used by two humans");
+    Check(VehicleDogSeat.Next(1, pending) == -1, "dog cycles past the motorcycle to on foot");
+    Check(VehicleDogSeat.Validate(1, [-1, -1, 2]) == -1,
+        "dog seat clears if nobody confirms the selected tank");
+    var nativeSettings = new HostSettings { VehiclePassengers = true }.ToNative();
+    var restoredSettings = new HostSettings();
+    restoredSettings.FromNative(nativeSettings);
+    Check(restoredSettings.VehiclePassengers, "vehicle settings survive the native UI bridge");
+    // 新增设置:狗上车默认关闭(由玩家自己打开)、座位上限默认 4;ABI 往返保持一致。
+    Check(!new HostSettings().AllowDogVehicle, "dog boarding defaults to off");
+    Check(new HostSettings().VehicleSeatLimits.All(v => v == 4), "seat limits default to 4");
+    var dogOff = new HostSettings { AllowDogVehicle = false, VehiclePassengers = true };
+    dogOff.VehicleSeatLimits[1] = 2;
+    var restoredDogOff = new HostSettings();
+    restoredDogOff.FromNative(dogOff.ToNative());
+    Check(!restoredDogOff.AllowDogVehicle && restoredDogOff.VehicleSeatLimits[1] == 2,
+        "dog switch and seat limits survive the native UI bridge");
+    // 旧版 mm3_ui.dll 全 0 的追加字段不能把配置清零。
+    var legacy = dogOff.ToNative();
+    unsafe
+    {
+        for (int i = 0; i < 15; i++) legacy.VehicleSeatLimits[i] = 0;
+    }
+    legacy.AllowDogVehicle = 0;
+    var kept = new HostSettings { AllowDogVehicle = false };
+    kept.VehicleSeatLimits[1] = 2;
+    kept.FromNative(legacy);
+    Check(!kept.AllowDogVehicle && kept.VehicleSeatLimits[1] == 2, "legacy UI block keeps saved values");
+    // 共用「能否新增乘员」判断:摩托固定 1 席,其他车按配置上限,超员只禁新增不清座。
+    VehiclePassengerHooks.SetSeatLimits(dogOff.VehicleSeatLimits);
+    Check(VehiclePassengerHooks.SeatLimit(0) == 1, "motorcycle seat limit is fixed at 1");
+    Check(VehiclePassengerHooks.SeatLimit(1) == 2, "configured seat limit is read back");
+    Check(VehiclePassengerHooks.CanAddPassenger(1, 1) && !VehiclePassengerHooks.CanAddPassenger(1, 2),
+        "seat limit blocks a new rider only once full");
+    Check(!VehiclePassengerHooks.CanAddPassenger(0, 1), "motorcycle stays single-seat");
+    Check(VehiclePassengerHooks.SeatLimit(VehiclePassengerHooks.MaxVehicleSlots) == 0, "invalid slot has no limit");
+    foreach (int motorcycle in new[] { 0, 2, 8 })
+        Check(!VehiclePassengerHooks.CanShareNumberedVehicle(motorcycle), "motorcycles stay single-seat");
+    Check(VehiclePassengerHooks.CanShareNumberedVehicle(12), "taxi slots can be shared");
+    Check(!VehiclePassengerHooks.CanShareNumberedVehicle(-1) &&
+          !VehiclePassengerHooks.CanShareNumberedVehicle(VehiclePassengerHooks.MaxVehicleSlots),
+          "reject unknown slots");
+    // 狗不会开车：只能坐在已经有人的可共乘车辆上。
+    Check(VehicleDogSeat.Validate(1, [1, 1, 2]) == 1, "dog may ride a tank that has a human");
+    Check(VehicleDogSeat.Validate(2, [-1, -1, -1]) == -1, "dog cannot ride an empty tank");
+    Check(VehicleDogSeat.Validate(0, [0, -1, -1]) == -1, "dog cannot ride a single-seat motorcycle");
+    // 「允许狗上车」开关:打开后狗行出现、座位可用;关掉后狗行隐藏、座位复核回步行。
+    VehicleDogRowHooks.AllowDogVehicle = true;
+    Check(VehicleDogSeat.Validate(1, [1, -1, -1]) == 1, "dog riding works when boarding is enabled");
+    VehicleDogRowHooks.AllowDogVehicle = false;
+    Check(VehicleDogSeat.Validate(1, [1, -1, -1]) == -1, "dog seat clears when boarding is disabled");
+    Check(!VehicleDogRowHooks.DogRowActive, "dog row hides when boarding is disabled");
+    // 直接改乘：提交时未改动(-2)的已乘车队员保留原座位；界面同步显示当前车辆。
+    VehicleDogRowHooks.Enabled = true;
+    Check(VehicleDogRowHooks.PreserveCommittedSeat(-2, 0), "untouched rider keeps committed seat");
+    Check(!VehicleDogRowHooks.PreserveCommittedSeat(-1, 0), "explicit off still disembarks");
+    Check(!VehicleDogRowHooks.PreserveCommittedSeat(-2, 3), "traction record is not preserved");
+    M.Poke<sbyte>(0x0219F804) = 4;
+    M.Poke<sbyte>(0x021A4830) = -2;
+    Check((sbyte)VehicleDogRowHooks.ReadPendingForPartyIndex(0) == 4,
+        "untouched rider displays current vehicle");
+    M.Poke<sbyte>(0x021A4830) = -1;
+    Check((sbyte)VehicleDogRowHooks.ReadPendingForPartyIndex(0) == -1,
+        "explicit not-riding stays off");
+    // 狗单独留在一辆没有人类的车上时阻止提交。
+    M.Poke<sbyte>(0x0219F808) = 4;
+    M.Poke<sbyte>(0x0219F804) = 4;
+    M.Poke<sbyte>(0x0219F805) = -1;
+    M.Poke<sbyte>(0x0219F806) = -1;
+    M.Poke<sbyte>(0x021A4830) = -1;
+    M.Poke<sbyte>(0x021A4831) = -2;
+    M.Poke<sbyte>(0x021A4832) = -2;
+    Check(VehicleDogRowHooks.DogLeftAloneAtSubmit(), "dog alone on vehicle blocks submit");
+    M.Poke<sbyte>(0x021A4830) = -2;
+    Check(!VehicleDogRowHooks.DogLeftAloneAtSubmit(), "untouched human still rides with dog");
+    VehicleDogRowHooks.Enabled = false;
+    Check((sbyte)VehicleDogRowHooks.ReadPendingForPartyIndex(0) == -2,
+        "disabled shared boarding passes through the original dismount value");
+    M.Poke<sbyte>(0x0219F804) = -1;
+    M.Poke<sbyte>(VehicleDogRowHooks.LiveSeats) = 4;
+    Check((sbyte)VehicleDogRowHooks.ReadCommittedSeatForRow(1) == -1,
+        "disabled shared boarding reads only the original committed seat");
+    VehicleDogRowHooks.OnGroupDismountMember(0);
+    Check(M.Peek<sbyte>(0x021A4830) == -2,
+        "disabled shared boarding writes the original group-dismount value");
+}
+finally
+{
+    VehiclePassengerHooks.Enabled = false;
+}
 Console.WriteLine("Experimental features: ALL PASS");

@@ -106,6 +106,7 @@ internal static unsafe class UiBridge
         public int Fps120Experimental; // 0/1: 实验性 120FPS 模式(3D帧间插值+高刷呈现), 默认 0
         public int TankMenuYSwitch;
         public int EnemyHpScope, EnemyHpStyle;
+
         // 左右并排(横屏)的上/下屏比例偏移:1..301 = -150..150,151=均等;0=旧版 mm3_ui.dll 未写该字段。
         public int HorizontalSplitBias;
         // 横屏小屏垂直位置偏移:1=居上,2=居中,3=居下;0=旧版 mm3_ui.dll 未写该字段。
@@ -116,6 +117,11 @@ internal static unsafe class UiBridge
         public int BottomFilter;
         // 下屏滤镜强度:0..100;0=旧版未写时使用默认 100。
         public int BottomFilterStrength;
+		// 车辆共乘
+		public int VehiclePassengers;
+        // 载具乘坐调整子项:顺序/类型必须与 src/ui/src/mm3_ui_api.h 末尾字段完全一致。
+        public int AllowDogVehicle;             // 0/1: 允许狗上车,默认 0(关)
+        public fixed int VehicleSeatLimits[15]; // 各车座位上限 1..4,默认 4(按内部车辆槽位)
     }
 
     [StructLayout(LayoutKind.Sequential)]

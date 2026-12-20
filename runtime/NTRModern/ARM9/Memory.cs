@@ -40,7 +40,7 @@ public static class Memory
     public static uint Read32(uint address) => Read32(address, isCPU: true);
 
     /// <inheritdoc cref="Read32(uint)"/>
-    public static ushort Read16(uint address) => Read16(address, isCPU: true);
+    public static ushort Read16(uint address) => Read16(VehiclePassengerHooks.TranslateArmorAddress(address), isCPU: true);
 
     /// <inheritdoc cref="Read32(uint)"/>
     public static byte Read8(uint address)
@@ -59,7 +59,7 @@ public static class Memory
     public static void Write32(uint address, uint value) => Write32(address, value, isCPU: true);
 
     /// <inheritdoc cref="Write32(uint, uint)"/>
-    public static void Write16(uint address, ushort value) => Write16(address, value, isCPU: true);
+    public static void Write16(uint address, ushort value) => Write16(VehiclePassengerHooks.TranslateArmorAddress(address), value, isCPU: true);
 
     /// <inheritdoc cref="Write32(uint, uint)"/>
     public static void Write8(uint address, byte value)

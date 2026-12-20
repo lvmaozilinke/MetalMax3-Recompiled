@@ -3,6 +3,7 @@
 #include "input_defs.hpp"
 #include "window.hpp"
 
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -60,6 +61,9 @@ private:
     int32_t mInitialRenderScale3D = 0;
     int32_t mInitialHdBattleBg = 0;
     int32_t mInitialTankMenuY = 0;
+    int32_t mInitialVehiclePassengers = 0;
+    int32_t mInitialAllowDogVehicle = 0;
+    std::array<int32_t, 15> mInitialVehicleSeatLimits{};
 
     ControlsPage mControlsPage = ControlsPage::Keyboard;
     std::optional<CaptureState> mCapture;

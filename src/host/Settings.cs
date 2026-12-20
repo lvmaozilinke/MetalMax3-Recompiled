@@ -81,6 +81,14 @@ internal sealed unsafe class HostSettings
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
     public bool TankMenuYSwitch { get; set; }
+    public bool VehiclePassengers { get; set; }
+    /// <summary>允许狗乘坐战车。默认关闭，需要玩家自己在设置里打开。</summary>
+    public bool AllowDogVehicle { get; set; } = false;
+    /// <summary>
+    /// 各车座位上限（按内部车辆槽位 0..14）。默认 4；摩托固定 1 席，牵引车不占席。
+    /// 固定长度与 <c>Mm3UiSettings.VehicleSeatLimits</c> 保持一致。
+    /// </summary>
+    public int[] VehicleSeatLimits { get; } = Enumerable.Repeat(4, 15).ToArray();
     public int EnemyHpScope { get; set; } = 1;
     public int EnemyHpStyle { get; set; }
     /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
@@ -199,6 +207,8 @@ internal sealed unsafe class HostSettings
             BattleCameraZoom = BattleCameraZoom,
             BattleHudSplit = BattleHudSplit ? 1 : 0,
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
+            VehiclePassengers = VehiclePassengers ? 1 : 0,
+            AllowDogVehicle = AllowDogVehicle ? 1 : 0,
             EnemyHpScope = EnemyHpScope,
             EnemyHpStyle = EnemyHpStyle,
             // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),151 表示两屏等大。
@@ -215,6 +225,8 @@ internal sealed unsafe class HostSettings
             CheatFlagsHi = (uint)((CheatFlags >> 32) & CheatFlagsHiMask),
             WanUdpPort = Math.Clamp(WanUdpPort, 1, 65535),
         };
+        for (int i = 0; i < VehicleSeatLimits.Length; i++)
+            n.VehicleSeatLimits[i] = Math.Clamp(VehicleSeatLimits[i], 1, 4);
         for (int i = 0; i < UiBridge.ControlCount; i++)
         {
             n.KeyBindings[i] = KeyScancodes[i];
@@ -259,6 +271,19 @@ internal sealed unsafe class HostSettings
         BattleCameraZoom = Math.Clamp(n.BattleCameraZoom, 0, 3);
         BattleHudSplit = n.BattleHudSplit != 0;
         TankMenuYSwitch = n.TankMenuYSwitch != 0;
+        VehiclePassengers = n.VehiclePassengers != 0;
+        // 载具乘坐调整子项:全 0 表示旧版 mm3_ui.dll 没有写这两个字段,保留 settings.ini 已加载的值。
+        // 新 UI 写入的每个上限都在 1..4,不会全 0,所以不会把「允许狗上车=关」误判成旧版。
+        var vehicleNative = n; // 局部可寻址副本,fixed 缓冲区才能隐式取指针。
+        bool legacyVehicleOptions = true;
+        for (int i = 0; i < VehicleSeatLimits.Length; i++)
+            if (vehicleNative.VehicleSeatLimits[i] != 0) { legacyVehicleOptions = false; break; }
+        if (!legacyVehicleOptions)
+        {
+            AllowDogVehicle = vehicleNative.AllowDogVehicle != 0;
+            for (int i = 0; i < VehicleSeatLimits.Length; i++)
+                VehicleSeatLimits[i] = Math.Clamp(vehicleNative.VehicleSeatLimits[i], 1, 4);
+        }
         EnemyHpScope = Math.Clamp(n.EnemyHpScope, 0, 3);
         EnemyHpStyle = Math.Clamp(n.EnemyHpStyle, 0, 2);
         // 0 = 旧版 mm3_ui.dll 没有该字段,保留 settings.ini 里已加载的比例,避免被清零。
@@ -598,6 +623,20 @@ internal sealed unsafe class HostSettings
                 case "display.enemy_hp_style":
                     if (int.TryParse(val, out int style) && style is >= 0 and <= 2) s.EnemyHpStyle = style;
                     break;
+                case "gameplay.vehicle_passengers":
+                    if (bool.TryParse(val, out bool passengers)) s.VehiclePassengers = passengers;
+                    break;
+                case "gameplay.allow_dog_vehicle":
+                    // 旧配置缺键时保持默认 true(允许狗上车)。
+                    if (bool.TryParse(val, out bool allowDog)) s.AllowDogVehicle = allowDog;
+                    break;
+                case "gameplay.vehicle_seat_limits":
+                    // 缺键 / 项数不足时保持默认 4；每项裁剪到 1..4。
+                    string[] limitParts = val.Split(',', StringSplitOptions.TrimEntries);
+                    for (int i = 0; i < limitParts.Length && i < s.VehicleSeatLimits.Length; i++)
+                        if (int.TryParse(limitParts[i], out int seatLimit))
+                            s.VehicleSeatLimits[i] = Math.Clamp(seatLimit, 1, 4);
+                    break;
                 case "gameplay.tank_menu_y_switch":
                     if (bool.TryParse(val, out bool tankY)) s.TankMenuYSwitch = tankY;
                     break;
@@ -722,6 +761,9 @@ internal sealed unsafe class HostSettings
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
             $"display.enemy_hp_scope = {EnemyHpScope}",
             $"display.enemy_hp_style = {EnemyHpStyle}",
+            $"gameplay.vehicle_passengers = {(VehiclePassengers ? "true" : "false")}",
+            $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",
+            $"gameplay.vehicle_seat_limits = {string.Join(",", VehicleSeatLimits.Select(v => Math.Clamp(v, 1, 4)))}",
             $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",

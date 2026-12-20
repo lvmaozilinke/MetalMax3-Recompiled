@@ -117,6 +117,11 @@ set_target_properties(mm3_ui PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out
 )
 
+if(WIN32)
+  # The host and packaging scripts load mm3_ui.dll with both MSVC and MinGW.
+  set_target_properties(mm3_ui PROPERTIES PREFIX "")
+endif()
+
 foreach(t freetype rmlui_core rmlui_debugger)
   if(TARGET ${t})
     target_compile_options(${t} PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
