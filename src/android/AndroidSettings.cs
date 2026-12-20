@@ -84,8 +84,12 @@ internal sealed class AndroidSettings
 
     public string GameSpeedLabel => $"{GameSpeedMultiplier:0.#}x";
 
-    /// <summary>战斗 3D 高清背景材质包开关（重启后生效）。</summary>
+    /// <summary>战斗 3D 高清背景材质包开关（重启后生效）。含高清素材包的整合包默认开启。</summary>
+#if HD_PACK_DEFAULT
+    public bool HdBattleBg { get; set; } = true;
+#else
     public bool HdBattleBg { get; set; } = false;
+#endif
 
     // ---- experimental features (persisted to android.ini so UI toggles survive restart) ------------------------
     public int FieldCameraDist { get; set; }
@@ -94,6 +98,15 @@ internal sealed class AndroidSettings
     public int EnemyHpScope { get; set; }
     public int EnemyHpStyle { get; set; }
     public bool EncounterRateOpt { get; set; }
+    // ---- 战斗调试（与 PC 端 Settings.cs 同名同默认值；联机中强制关闭，见 BattleDebugOptions） ----
+    /// <summary>敌人入场 HP 覆盖：0 = 关闭（原版），1..65535 = 入场后统一设为该值（battle.enemy_hp_override）。</summary>
+    public int EnemyHpOverride { get; set; } = 0;
+
+    /// <summary>敌方伤害倍率：1 = 原版，2..5 = 我方受到的敌方伤害乘以该倍率（battle.enemy_damage_multiplier）。</summary>
+    public int EnemyDamageMultiplier { get; set; } = 1;
+
+    /// <summary>战斗中在性能叠加小窗显示高清场景资产加载状态（video.hd_status_overlay，默认关闭）。</summary>
+    public bool HdStatusOverlay { get; set; } = false;
     // ---- 载具共乘（与 PC 端 Settings.cs 同名同默认值，重启后生效） ----
     /// <summary>允许同一辆战车乘坐多名人类乘员（gameplay.vehicle_passengers，默认关闭）。</summary>
     public bool VehiclePassengers { get; set; } = false;
@@ -251,6 +264,9 @@ internal sealed class AndroidSettings
                     case "enemy_hp_scope": EnemyHpScope = Math.Clamp(Int(value, EnemyHpScope), 0, 3); break;
                     case "enemy_hp_style": EnemyHpStyle = Math.Clamp(Int(value, EnemyHpStyle), 0, 2); break;
                     case "encounter_rate_opt": EncounterRateOpt = Bool(value, EncounterRateOpt); break;
+                    case "battle_enemy_hp_override": EnemyHpOverride = Math.Clamp(Int(value, EnemyHpOverride), 0, 65535); break;
+                    case "battle_enemy_damage_multiplier": EnemyDamageMultiplier = Math.Clamp(Int(value, EnemyDamageMultiplier), 1, 5); break;
+                    case "hd_status_overlay": HdStatusOverlay = Bool(value, HdStatusOverlay); break;
                     case "vehicle_passengers": VehiclePassengers = Bool(value, VehiclePassengers); break;
                     case "allow_dog_vehicle": AllowDogVehicle = Bool(value, AllowDogVehicle); break;
                     case "vehicle_seat_limits": ParseVehicleSeatLimits(value, VehicleSeatLimits); break;
@@ -334,6 +350,9 @@ internal sealed class AndroidSettings
                 $"enemy_hp_scope={Math.Clamp(EnemyHpScope, 0, 3)}",
                 $"enemy_hp_style={Math.Clamp(EnemyHpStyle, 0, 2)}",
                 $"encounter_rate_opt={(EncounterRateOpt ? 1 : 0)}",
+                $"battle_enemy_hp_override={Math.Clamp(EnemyHpOverride, 0, 65535)}",
+                $"battle_enemy_damage_multiplier={Math.Clamp(EnemyDamageMultiplier, 1, 5)}",
+                $"hd_status_overlay={(HdStatusOverlay ? 1 : 0)}",
                 $"vehicle_passengers={(VehiclePassengers ? 1 : 0)}",
                 $"allow_dog_vehicle={(AllowDogVehicle ? 1 : 0)}",
                 $"vehicle_seat_limits={string.Join(",", VehicleSeatLimits.Select(v => Math.Clamp(v, 1, 4)))}",

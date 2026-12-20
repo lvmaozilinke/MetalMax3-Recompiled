@@ -356,9 +356,20 @@ internal static unsafe class AndroidUi
             MemMb = memMb,
             WanActive = wanActive,
             WanForceRelay = AndroidHost.Settings.WanForceRelay ? 1 : 0,
-            WanPeerCount = wanPeers,
-            WanRttMs = wanRttMs,
+        WanPeerCount = wanPeers,
+        WanRttMs = wanRttMs,
         };
+
+        // 战斗高清资产加载状态 -> 原生 UI 性能叠加小窗统一显示（与桌面 Program.cs BuildTelemetry 一致）。
+        HdStatusOverlay.Snapshot(AndroidHost.Settings.HdStatusOverlay,
+            out int hdStatus, out int hdMatched, out int hdTotal,
+            out int hdHits, out int hdMs, out int hdCacheMb);
+        telemetry.HdStatus = hdStatus;
+        telemetry.HdMatched = hdMatched;
+        telemetry.HdTotal = hdTotal;
+        telemetry.HdCacheHits = hdHits;
+        telemetry.HdMs = hdMs;
+        telemetry.HdCacheMb = hdCacheMb;
 
         // fixed buffer 只能在 unsafe 里逐字节写: 链路类型(24) / 房号(16) / 当前信令服务器(128)。
         WriteFixedUtf8(telemetry.WanLink, 24, wanLink);
@@ -414,6 +425,10 @@ internal static unsafe class AndroidUi
         settings.EnemyHpScope = Math.Clamp(current.EnemyHpScope, 0, 3);
         settings.EnemyHpStyle = Math.Clamp(current.EnemyHpStyle, 0, 2);
         settings.EncounterRateOpt = current.EncounterRateOpt ? 1 : 0;
+        // 战斗调试与 HD 加载状态叠加层：与桌面 Settings.ToNative 对齐。
+        settings.BattleEnemyHpOverride = Math.Clamp(current.EnemyHpOverride, 0, 65535);
+        settings.BattleEnemyDamageMult = Math.Clamp(current.EnemyDamageMultiplier, 1, 5);
+        settings.HdStatusOverlay = current.HdStatusOverlay ? 1 : 0;
         // 载具共乘：与桌面 Settings.ToNative 对齐，座位上限逐项裁剪到 1..4。
         settings.VehiclePassengers = current.VehiclePassengers ? 1 : 0;
         settings.AllowDogVehicle = current.AllowDogVehicle ? 1 : 0;
@@ -486,6 +501,13 @@ internal static unsafe class AndroidUi
         current.EnemyHpScope = Math.Clamp(native.EnemyHpScope, 0, 3);
         current.EnemyHpStyle = Math.Clamp(native.EnemyHpStyle, 0, 2);
         current.EncounterRateOpt = native.EncounterRateOpt != 0;
+        // 与桌面 Settings.FromNative 对齐：全 0 表示旧版原生 UI 没有写这组字段，保留 android.ini 已加载的值。
+        if (native.BattleEnemyHpOverride != 0 || native.BattleEnemyDamageMult != 0)
+        {
+            current.EnemyHpOverride = Math.Clamp(native.BattleEnemyHpOverride, 0, 65535);
+            current.EnemyDamageMultiplier = Math.Clamp(native.BattleEnemyDamageMult, 1, 5);
+        }
+        current.HdStatusOverlay = native.HdStatusOverlay != 0;
         current.VehiclePassengers = native.VehiclePassengers != 0;
         // 与桌面 Settings.FromNative 对齐：全 0 表示旧版原生 UI 没有写这组字段，保留 android.ini 已加载的值。
         var vehicleNative = native; // 局部可寻址副本，fixed 缓冲区才能逐项读取。

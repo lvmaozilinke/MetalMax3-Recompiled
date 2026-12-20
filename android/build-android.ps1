@@ -40,6 +40,18 @@
 .PARAMETER EmbedSave
     LOCAL TEST ONLY. Bundles an existing .sav so you can continue from your desktop progress.
 
+.PARAMETER EmbedHd
+    Bundles the battle HD texture pack (data/texturepack/battle_3d) into the APK and unpacks it to
+    filesDir/texturepack/battle_3d on first launch. The package's default is HD enabled; the plain
+    (no-HD) package does not contain the pack and keeps HD off by default.
+
+.PARAMETER HdSourcePath
+    Source folder of the battle HD texture pack (contains manifest.json + hd/). Defaults to
+    ..\MM3-StaticRecomp\dist\data\texturepack\battle_3d.
+
+.PARAMETER OutputName
+    File name of the produced APK inside dist\android. Defaults to mm3-android-<abi>-<config>[-hd].apk.
+
 .PARAMETER KeepEmbedded
     Keep src/android/Assets staged after the build (faster repeated local builds; still gitignored).
 
@@ -61,6 +73,9 @@ param(
     [switch]$EmbedRom,
     [switch]$EmbedFirmware,
     [switch]$EmbedSave,
+    [switch]$EmbedHd,
+    [string]$HdSourcePath = "",
+    [string]$OutputName = "",
     [string]$FirmwarePath = "",
     [string]$SavePath = "",
     [switch]$KeepEmbedded,
@@ -187,7 +202,7 @@ try {
     Write-Host "      libdswan.so -> $dswanSo"
 
     # ---------------------------------------------------------------- 2.5 optional local-only bundled content
-    if ($EmbedRom -or $EmbedFirmware -or $EmbedSave) {
+    if ($EmbedRom -or $EmbedFirmware -or $EmbedSave -or $EmbedHd) {
         Write-Host "[2.5/3] Staging bundled content (LOCAL TEST ONLY) ..."
 
         if (Test-Path $assetsDir) { Remove-Item $assetsDir -Recurse -Force }
@@ -227,6 +242,23 @@ try {
             Write-Host "      Save     -> $srcSave"
         }
 
+        if ($EmbedHd) {
+            $srcHd = if (-not [string]::IsNullOrWhiteSpace($HdSourcePath)) { $HdSourcePath }
+                     else { Join-Path (Split-Path -Parent $repo) 'MM3-StaticRecomp\dist\data\texturepack\battle_3d' }
+            $srcHdManifest = Join-Path $srcHd 'manifest.json'
+            $srcHdFiles = Join-Path $srcHd 'hd'
+            if (-not (Test-Path $srcHdManifest) -or -not (Test-Path $srcHdFiles)) {
+                throw "-EmbedHd: HD pack not found at '$srcHd' (need manifest.json and hd\). Pass -HdSourcePath."
+            }
+            $hdDest = Join-Path $assetsDir 'texturepack\battle_3d'
+            New-Item -ItemType Directory -Force -Path (Join-Path $hdDest 'hd') | Out-Null
+            Copy-Item $srcHdManifest (Join-Path $hdDest 'manifest.json') -Force
+            Copy-Item (Join-Path $srcHdFiles '*') (Join-Path $hdDest 'hd') -Force
+            $hdCount = (Get-ChildItem (Join-Path $hdDest 'hd') -File | Measure-Object).Count
+            Write-Host "      HD pack  -> $srcHd ($hdCount files)"
+            if ($hdCount -lt 1) { throw "-EmbedHd: no texture files copied from '$srcHdFiles'." }
+        }
+
         Write-Warning "This APK embeds copyrighted game data from your own dump. Keep it on your own device; do not distribute it."
     }
 
@@ -238,7 +270,12 @@ try {
         Remove-Item (Join-Path $repo "src\android\obj\$Configuration") -Recurse -Force -ErrorAction SilentlyContinue
     }
     $buildStart = Get-Date
-    & dotnet build $proj -c $Configuration
+    $buildArgs = @('build', $proj, '-c', $Configuration)
+    if ($EmbedHd) {
+        # 含高清素材包的版本默认开启「战斗高清背景」（AndroidSettings.HdBattleBg 默认值）。
+        $buildArgs += '-p:HdPackDefault=true'
+    }
+    & dotnet @buildArgs
     if ($LASTEXITCODE -ne 0) { throw "Android build failed." }
 
     # The bin folder is shared by all ABIs: only accept a *Signed.apk produced by THIS build so a stale arm64 APK
@@ -252,7 +289,12 @@ try {
 
     $outDir = Join-Path $repo 'dist\android'
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-    $target = Join-Path $outDir ("mm3-android-{0}-{1}.apk" -f $Abi, $Configuration.ToLowerInvariant())
+    $targetName = if (-not [string]::IsNullOrWhiteSpace($OutputName)) {
+        $OutputName
+    } else {
+        ("mm3-android-{0}-{1}{2}.apk" -f $Abi, $Configuration.ToLowerInvariant(), $(if ($EmbedHd) { '-hd' } else { '' }))
+    }
+    $target = Join-Path $outDir $targetName
     Copy-Item $apk.FullName $target -Force
 
     Write-Host ""
