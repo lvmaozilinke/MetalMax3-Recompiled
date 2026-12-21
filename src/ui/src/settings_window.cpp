@@ -1299,6 +1299,15 @@ void SettingsWindow::build_quality_tab(Rml::Element* content) {
                    "While online, show the link type (LAN / P2P / RELAY / probing), measured latency and a quality rating. Hidden in single player.",
                    "通信中はリンク種別(LAN / P2P / RELAY / 検出中)、遅延、品質評価を表示します。シングル時は自動的に隠れます。"));
 
+    bool_row(left, right,
+        i18n::pick("战斗高清场景资产加载", "戰鬥高清場景資產載入",
+                   "Battle HD Asset Loading", "戦闘HDアセット読込"),
+        [](Mm3UiSettings& s) -> int32_t& { return s.hd_status_overlay; },
+        i18n::pick("战斗中在上屏顶部显示高清场景资产的加载进度与效果(L加载中 / R已就绪、匹配张数、缓存命中、解码耗时、缓存占用)。默认关闭;开启后需重启战斗才显示。",
+                   "戰鬥中在上螢幕頂部顯示高清場景資產的載入進度與效果(L載入中 / R已就緒、匹配張數、快取命中、解碼耗時、快取佔用)。預設關閉;開啟後需重啟戰鬥才顯示。",
+                   "Show HD scene asset loading progress and effect at the top of the upper screen in battle (L loading / R ready, matched count, cache hits, decode time, cache usage). Off by default; restart the battle to apply.",
+                   "戦闘中、上画面上部にHDシーンアセットの読込進度と効果を表示します(L読込中 / R準備完了、一致数、キャッシュ命中、デコード時間、キャッシュ使用量)。既定はオフです。"));
+
     show_help(right, i18n::pick(
         "画质与性能设置。注意：渲染分辨率与战斗场景高清材质包修改后需要重启游戏才会生效"
         "（关闭设置窗口时会询问是否立即重启）；其余选项立即生效。"

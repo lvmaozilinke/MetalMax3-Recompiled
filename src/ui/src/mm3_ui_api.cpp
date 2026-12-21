@@ -44,6 +44,9 @@ void write_fixed_string(char* dest, std::size_t capacity, const char* value) noe
 // 归一化追加字段:掩码裁剪到合法位宽,端口/服务器/昵称留空时回填默认值。
 void normalize_extended_settings(Mm3UiSettings& settings) noexcept {
     settings.overlay_flags &= 0x0F;
+    if (settings.hd_status_overlay != 0 && settings.hd_status_overlay != 1) {
+        settings.hd_status_overlay = 0;
+    }
     // 低 32 位全部有效(bit0..bit31),高 32 位只有 bit32..bit54 生效。
     settings.cheat_flags_hi &= kCheatFlagHiMask;
     if (settings.wan_udp_port < 1 || settings.wan_udp_port > 65535) {

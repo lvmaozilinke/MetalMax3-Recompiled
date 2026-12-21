@@ -282,6 +282,7 @@ try
     restoredSettings.FromNative(nativeSettings);
     Check(restoredSettings.VehiclePassengers, "vehicle settings survive the native UI bridge");
     // 新增设置:狗上车默认关闭(由玩家自己打开)、座位上限默认 4;ABI 往返保持一致。
+    Check(new HostSettings().VehiclePassengers, "multi-person vehicles default to on since 1.9.2");
     Check(!new HostSettings().AllowDogVehicle, "dog boarding defaults to off");
     Check(new HostSettings().VehicleSeatLimits.All(v => v == 4), "seat limits default to 4");
     var dogOff = new HostSettings { AllowDogVehicle = false, VehiclePassengers = true };
@@ -369,7 +370,7 @@ finally
 // ---------------------------------------------------------------------------
 {
     // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
-    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 580,
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 584,
         "UI settings struct size matches the native layout");
 
     // 默认值：HP 覆盖关闭、伤害倍率 ×1。
