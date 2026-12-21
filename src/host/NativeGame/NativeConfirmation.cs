@@ -42,6 +42,8 @@ internal static class NativeConfirmation
 
     internal static bool ShowQuestion(RecompContext ctx, uint resumePc)
     {
+        ctx.R0 = QuestionMessageId;
+        F.FUN_02079510(ctx);
         s_readingQuestion = true;
         s_questionOffset = 0;
         ctx.R0 = 0xC3555413u;
