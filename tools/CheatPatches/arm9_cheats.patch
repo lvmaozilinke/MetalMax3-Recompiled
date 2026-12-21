@@ -1,5 +1,4 @@
 diff --git a/ARM9/funcs_101.cs b/ARM9/funcs_101.cs
-index c9e230d..124d4db 100644
 --- a/ARM9/funcs_101.cs
 +++ b/ARM9/funcs_101.cs
 @@ -2002,7 +2002,8 @@ public static partial class Funcs
@@ -50,7 +49,6 @@ index c9e230d..124d4db 100644
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x020BC066u, true);
                  goto L_020BC066;
 diff --git a/ARM9/funcs_102.cs b/ARM9/funcs_102.cs
-index e45d08a..73b3cb0 100644
 --- a/ARM9/funcs_102.cs
 +++ b/ARM9/funcs_102.cs
 @@ -7074,6 +7074,13 @@ public static partial class Funcs
@@ -68,7 +66,6 @@ index e45d08a..73b3cb0 100644
                  uint rn = ctx.R5;
                  uint operand = 0x0u;
 diff --git a/ARM9/funcs_103.cs b/ARM9/funcs_103.cs
-index a53329c..1a60ec3 100644
 --- a/ARM9/funcs_103.cs
 +++ b/ARM9/funcs_103.cs
 @@ -33073,7 +33073,17 @@ public static partial class Funcs
@@ -91,7 +88,6 @@ index a53329c..1a60ec3 100644
              // 020C2782: ldr r3, [r3, #0x38]
              ctx.R3 = Loads.Word(ctx.R3 + 0x38u);
 diff --git a/ARM9/funcs_108.cs b/ARM9/funcs_108.cs
-index 63792be..7f1d851 100644
 --- a/ARM9/funcs_108.cs
 +++ b/ARM9/funcs_108.cs
 @@ -2166,6 +2166,8 @@ public static partial class Funcs
@@ -114,7 +110,6 @@ index 63792be..7f1d851 100644
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x020C9AAAu, true);
                  goto L_020C9AAA;
 diff --git a/ARM9/funcs_111.cs b/ARM9/funcs_111.cs
-index 6bafbaa..9be2f32 100644
 --- a/ARM9/funcs_111.cs
 +++ b/ARM9/funcs_111.cs
 @@ -3528,6 +3528,8 @@ public static partial class Funcs
@@ -126,8 +121,40 @@ index 6bafbaa..9be2f32 100644
              ctx.R1 = ctx.R13 + 0x38u;
              // 020CD1D6: strh r2, [r1, r0]
              Memory.Write16(ctx.R1 + ctx.R0, (ushort)ctx.R2);
+diff --git a/ARM9/funcs_45.cs b/ARM9/funcs_45.cs
+--- a/ARM9/funcs_45.cs
++++ b/ARM9/funcs_45.cs
+@@ -2526,7 +2526,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0203D380u, 3, true);
+             Recomp.NoteBlock(ctx, 0x0203D382u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0203D382u);
+             // 0203D382: ldrsb r2, [r3, r4]
+-            ctx.R2 = (uint)(sbyte)Memory.Read8(ctx.R3 + ctx.R4);
++            // 共乘去重：统计已乘车数量作为列表条目数时，同一辆车只算一次。
++            ctx.R2 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R3 + ctx.R4);
+             // 0203D384: cmp r2, r1
+             {
+                 uint result = ctx.R2 - ctx.R1;
+@@ -3600,7 +3601,8 @@ public static partial class Funcs
+             // 0203D4C0: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 0203D4C2: ldrsb r0, [r0, r4]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R4);
++            // 共乘去重：全满服务合计费用时同一辆车只算一次，避免三人同车被报价三遍。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R4);
+             // 0203D4C4: cmp r0, r1
+             {
+                 uint result = ctx.R0 - ctx.R1;
+@@ -4569,7 +4571,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0203D600u, 5, true);
+             Recomp.NoteBlock(ctx, 0x0203D612u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0203D612u);
+             // 0203D612: ldrsb r0, [r7, r4]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R7 + ctx.R4);
++            // 共乘去重：按车统计受损部件，同一辆车只由首位乘员代表计数。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R7 + ctx.R4);
+             // 0203D614: movs r1, #0x0
+             ctx.R1 = 0x0u;
+             // 0203D616: mvns r1, r1
 diff --git a/ARM9/funcs_46.cs b/ARM9/funcs_46.cs
-index 1e9b8d2..0278ef3 100644
 --- a/ARM9/funcs_46.cs
 +++ b/ARM9/funcs_46.cs
 @@ -9295,7 +9295,9 @@ public static partial class Funcs
@@ -142,7 +169,6 @@ index 1e9b8d2..0278ef3 100644
              {
                  uint result = ctx.R1 - 0x6u;
 diff --git a/ARM9/funcs_47.cs b/ARM9/funcs_47.cs
-index 0c3c872..02c08f1 100644
 --- a/ARM9/funcs_47.cs
 +++ b/ARM9/funcs_47.cs
 @@ -4078,13 +4078,17 @@ public static partial class Funcs
@@ -165,7 +191,57 @@ index 0c3c872..02c08f1 100644
              // 020401AE: adds r7, r2, #0x0
              {
                  uint rn = ctx.R2;
-@@ -23799,6 +23803,14 @@ public static partial class Funcs
+@@ -5084,7 +5088,8 @@ public static partial class Funcs
+             // 02040358: ldr r0, [sp, #0xc]
+             ctx.R0 = Loads.Word(ctx.R13 + 0xCu);
+             // 0204035A: ldrsb r2, [r1, r0]
+-            ctx.R2 = (uint)(sbyte)Memory.Read8(ctx.R1 + ctx.R0);
++            // 共乘去重：店内生成战车列表条目时同一辆车只列一次。
++            ctx.R2 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R1 + ctx.R0);
+             // 0204035C: movs r0, #0x0
+             ctx.R0 = 0x0u;
+             // 0204035E: mvns r0, r0
+@@ -5179,7 +5184,8 @@ public static partial class Funcs
+             // 0204038E: movs r1, #0x0
+             ctx.R1 = 0x0u;
+             // 02040390: ldrsb r1, [r2, r1]
+-            ctx.R1 = (uint)(sbyte)Memory.Read8(ctx.R2 + ctx.R1);
++            // 共乘去重：把车辆号写进列表条目时同样走去重读取。
++            ctx.R1 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R2 + ctx.R1);
+             // 02040392: adds r6, r6, #0x1
+             ctx.R6 = ctx.R6 + 0x1u;
+             // 02040394: str r1, [r0, #0x24]
+@@ -9466,7 +9472,8 @@ public static partial class Funcs
+                 ctx.R0 = 0x0219F804u;
+             }
+             // 02040B2C: ldrsb r3, [r0, r4]
+-            ctx.R3 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R4);
++            // 共乘去重：生成修理条目时同一辆车只列一次，后续同车乘员读取为 -1 后跳过。
++            ctx.R3 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R4);
+             // 02040B2E: adds r5, r0, r4
+             ctx.R5 = ctx.R0 + ctx.R4;
+             // 02040B30: movs r0, #0x0
+@@ -11484,7 +11491,8 @@ public static partial class Funcs
+             // 02040EE4: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 02040EE6: ldrsb r0, [r0, r4]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R4);
++            // 共乘去重：全满服务按车生成补给条目时同一辆车只列一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R4);
+             // 02040EE8: cmp r0, r1
+             {
+                 uint result = ctx.R0 - ctx.R1;
+@@ -11864,7 +11872,8 @@ public static partial class Funcs
+             // 02040FA2: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 02040FA4: ldrsb r0, [r0, r4]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R4);
++            // 共乘去重：全满服务逐车写入补给数量时同一辆车只处理一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R4);
+             // 02040FA6: cmp r0, r1
+             {
+                 uint result = ctx.R0 - ctx.R1;
+@@ -23799,6 +23808,14 @@ public static partial class Funcs
              // 020424CA: ldr r1, [sp, #0x4]
              ctx.R1 = Loads.Word(ctx.R13 + 0x4u);
              // 020424CC: blx 0x020185e8
@@ -180,7 +256,7 @@ index 0c3c872..02c08f1 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x020185E8u, false);
                  ctx.R14 = 0x020424D1u;
-@@ -23942,6 +23954,14 @@ public static partial class Funcs
+@@ -23942,6 +23959,14 @@ public static partial class Funcs
                  ctx.R7 = result;
              }
              // 020424F6: blx 0x020185e8
@@ -195,7 +271,7 @@ index 0c3c872..02c08f1 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x020185E8u, false);
                  ctx.R14 = 0x020424FBu;
-@@ -29997,7 +30017,9 @@ public static partial class Funcs
+@@ -29997,7 +30022,9 @@ public static partial class Funcs
          L_02042F6A:
              Scheduler.Cycles += CPUTiming.FetchCycles(0x02042F60u, 4, true);
              // 02042F6A: ldr r1, [r0, #0x24]
@@ -206,7 +282,7 @@ index 0c3c872..02c08f1 100644
              // 02042F6C: ldr r0, [r0, #0x30]
              ctx.R0 = Loads.Word(ctx.R0 + 0x30u);
              // 02042F6E: cmp r1, r0
-@@ -30053,7 +30075,9 @@ public static partial class Funcs
+@@ -30053,7 +30080,9 @@ public static partial class Funcs
              // 02042F86: adds r1, r6, r0
              ctx.R1 = ctx.R6 + ctx.R0;
              // 02042F88: ldr r0, [r1, #0x24]
@@ -217,7 +293,7 @@ index 0c3c872..02c08f1 100644
              // 02042F8A: b 0x02042fbc
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02042FBCu, true);
-@@ -30447,6 +30471,12 @@ public static partial class Funcs
+@@ -30447,6 +30476,12 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02043064: bne 0x02043068
@@ -230,7 +306,7 @@ index 0c3c872..02c08f1 100644
              if (!ctx.Z)
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02043068u, true);
-@@ -40924,7 +40954,8 @@ public static partial class Funcs
+@@ -40924,7 +40959,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 020442F0: ble 0x02044304
@@ -241,7 +317,6 @@ index 0c3c872..02c08f1 100644
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02044304u, true);
                  goto L_02044304;
 diff --git a/ARM9/funcs_48.cs b/ARM9/funcs_48.cs
-index d9291a6..0463d0b 100644
 --- a/ARM9/funcs_48.cs
 +++ b/ARM9/funcs_48.cs
 @@ -10748,8 +10748,9 @@ public static partial class Funcs
@@ -299,7 +374,6 @@ index d9291a6..0463d0b 100644
                  Scheduler.Cycles += CPUTiming.ReadWordCycles(0x020485ACu);
                  ctx.R0 = 0x020FCDECu;
 diff --git a/ARM9/funcs_49.cs b/ARM9/funcs_49.cs
-index 9d56214..540d2c6 100644
 --- a/ARM9/funcs_49.cs
 +++ b/ARM9/funcs_49.cs
 @@ -31303,6 +31303,32 @@ public static partial class Funcs
@@ -355,7 +429,137 @@ index 9d56214..540d2c6 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x0204E61Eu, true);
                  goto L_0204E61E;
-@@ -63536,7 +63564,8 @@ public static partial class Funcs
+@@ -46900,7 +46928,8 @@ public static partial class Funcs
+             // 0204F78A: movs r1, #0x0
+             ctx.R1 = 0x0u;
+             // 0204F78C: ldrsb r0, [r0, r4]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R4);
++            // 共乘去重：逐车累计修理费用，同一辆车只累加一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R4);
+             // 0204F78E: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 0204F790: cmp r0, r1
+@@ -47252,7 +47281,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0204F800u, 3, true);
+             Recomp.NoteBlock(ctx, 0x0204F816u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0204F816u);
+             // 0204F816: ldrsb r4, [r6, r3]
+-            ctx.R4 = (uint)(sbyte)Memory.Read8(ctx.R6 + ctx.R3);
++            // 共乘去重：清零部件损坏标记时同一辆车只处理一次。
++            ctx.R4 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R6 + ctx.R3);
+             // 0204F818: cmp r4, #0x0
+             {
+                 uint rn = ctx.R4;
+@@ -48372,7 +48402,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0204F9C0u, 3, true);
+             Recomp.NoteBlock(ctx, 0x0204F9D2u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0204F9D2u);
+             // 0204F9D2: ldrsb r2, [r0, r1]
+-            ctx.R2 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R1);
++            // 共乘去重：统计损坏部件时同一辆车只统计一次，避免同车多人导致分支和费用重复。
++            ctx.R2 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R1);
+             // 0204F9D4: cmp r2, #0x0
+             {
+                 uint rn = ctx.R2;
+@@ -48546,7 +48577,8 @@ public static partial class Funcs
+                 ctx.R0 = 0x0219F804u;
+             }
+             // 0204FA12: ldrsb r3, [r0, r1]
+-            ctx.R3 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R1);
++            // 共乘去重：逐车处理单个损坏部件，同一辆车只报价并修理一次。
++            ctx.R3 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R1);
+             // 0204FA14: cmp r3, #0x0
+             {
+                 uint rn = ctx.R3;
+@@ -49063,7 +49095,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0204FAC0u, 3, true);
+             Recomp.NoteBlock(ctx, 0x0204FACCu); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0204FACCu);
+             // 0204FACC: ldrsb r5, [r0, r1]
+-            ctx.R5 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R1);
++            // 共乘去重：合计全部修理费用时同一辆车只算一次。
++            ctx.R5 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R1);
+             // 0204FACE: cmp r5, #0x0
+             {
+                 uint rn = ctx.R5;
+@@ -49599,7 +49632,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0204FB80u, 3, true);
+             Recomp.NoteBlock(ctx, 0x0204FB86u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0204FB86u);
+             // 0204FB86: ldrsb r2, [r1, r5]
+-            ctx.R2 = (uint)(sbyte)Memory.Read8(ctx.R1 + ctx.R5);
++            // 共乘去重：全部修理写回时同一辆车只清一次损坏。
++            ctx.R2 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R1 + ctx.R5);
+             // 0204FB88: cmp r2, #0x0
+             {
+                 uint rn = ctx.R2;
+@@ -50438,7 +50472,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0204FD00u, 3, true);
+             Recomp.NoteBlock(ctx, 0x0204FD16u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x0204FD16u);
+             // 0204FD16: ldrsb r0, [r1, r2]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R1 + ctx.R2);
++            // 共乘去重：洗车按车辆数收费，同一辆车只计一次（每辆 55 元）。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R1 + ctx.R2);
+             // 0204FD18: cmp r0, #0x0
+             {
+                 uint rn = ctx.R0;
+@@ -50636,7 +50671,8 @@ public static partial class Funcs
+             // 0204FD54: movs r5, #0x0
+             ctx.R5 = 0x0u;
+             // 0204FD56: ldrsb r2, [r4, r5]
+-            ctx.R2 = (uint)(sbyte)Memory.Read8(ctx.R4 + ctx.R5);
++            // 共乘去重：洗车对话中同一辆车只列一次。
++            ctx.R2 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R4 + ctx.R5);
+             // 0204FD58: ldr r1, [pc, #0x17c]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x0204FED8u);
+@@ -51126,7 +51162,8 @@ public static partial class Funcs
+             // 0204FE10: adds r6, r0, r5
+             ctx.R6 = ctx.R0 + ctx.R5;
+             // 0204FE12: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 共乘去重：清洗车辆时同一辆车只处理一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
+             // 0204FE14: cmp r0, #0x0
+             {
+                 uint rn = ctx.R0;
+@@ -59585,7 +59622,8 @@ public static partial class Funcs
+             // 02050BF2: adds r4, r0, r7
+             ctx.R4 = ctx.R0 + ctx.R7;
+             // 02050BF4: ldrsb r0, [r0, r7]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R7);
++            // 共乘去重：按车查找只有一处损坏的车辆，同一辆车只处理一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R7);
+             // 02050BF6: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 02050BF8: cmp r0, r1
+@@ -60031,7 +60069,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02050CA0u, 6, true);
+             Recomp.NoteBlock(ctx, 0x02050CAEu); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x02050CAEu);
+             // 02050CAE: ldrsb r0, [r7, r4]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R7 + ctx.R4);
++            // 共乘去重：合计修理费用时同一辆车只算一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R7 + ctx.R4);
+             // 02050CB0: movs r1, #0x0
+             ctx.R1 = 0x0u;
+             // 02050CB2: mvns r1, r1
+@@ -60470,7 +60509,8 @@ public static partial class Funcs
+                 ctx.R0 = 0x0219F804u;
+             }
+             // 02050D68: ldrsb r2, [r0, r4]
+-            ctx.R2 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R4);
++            // 共乘去重：按车扫描后备箱物品，同一辆车只扫描一次。
++            ctx.R2 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R4);
+             // 02050D6A: movs r0, #0x0
+             ctx.R0 = 0x0u;
+             // 02050D6C: mvns r0, r0
+@@ -60827,7 +60867,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02050E00u, 5, true);
+             Recomp.NoteBlock(ctx, 0x02050E00u); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x02050E00u);
+             // 02050E00: ldrsb r0, [r7, r2]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R7 + ctx.R2);
++            // 共乘去重：统计后备箱物品数量时同一辆车只算一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R7 + ctx.R2);
+             // 02050E02: movs r1, #0x0
+             ctx.R1 = 0x0u;
+             // 02050E04: mvns r1, r1
+@@ -63536,7 +63577,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02051206: bne 0x02051220
@@ -365,7 +569,7 @@ index 9d56214..540d2c6 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02051220u, true);
                  goto L_02051220;
-@@ -64283,6 +64312,12 @@ public static partial class Funcs
+@@ -64283,6 +64325,12 @@ public static partial class Funcs
              // 02051354: movs r0, #0xee
              ctx.R0 = 0xEEu;
              // 02051356: movs r1, #0x1
@@ -378,7 +582,7 @@ index 9d56214..540d2c6 100644
              {
                  uint result = 0x1u;
                  ctx.N = (int)result < 0;
-@@ -69734,6 +69769,8 @@ public static partial class Funcs
+@@ -69734,6 +69782,8 @@ public static partial class Funcs
                  ctx.R5 = result;
              }
              // 02051CD2: ldrh r0, [r5, #0x2]
@@ -387,7 +591,7 @@ index 9d56214..540d2c6 100644
              ctx.R0 = Loads.Halfword(ctx.R5 + 0x2u);
              // 02051CD4: movs r2, #0x0
              {
-@@ -69763,7 +69800,8 @@ public static partial class Funcs
+@@ -69763,7 +69813,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02051CDC: beq 0x02051d10
@@ -397,7 +601,7 @@ index 9d56214..540d2c6 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02051D10u, true);
                  goto L_02051D10;
-@@ -69804,7 +69842,8 @@ public static partial class Funcs
+@@ -69804,7 +69855,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02051CEC: beq 0x02051d10
@@ -407,7 +611,7 @@ index 9d56214..540d2c6 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02051D10u, true);
                  goto L_02051D10;
-@@ -69845,7 +69884,8 @@ public static partial class Funcs
+@@ -69845,7 +69897,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02051CFC: beq 0x02051d10
@@ -417,7 +621,7 @@ index 9d56214..540d2c6 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02051D10u, true);
                  goto L_02051D10;
-@@ -70825,6 +70865,12 @@ public static partial class Funcs
+@@ -70825,6 +70878,12 @@ public static partial class Funcs
          L_02051EC2:
              Scheduler.Cycles += CPUTiming.FetchCycles(0x02051EC0u, 4, true);
              // 02051EC2: ldrh r0, [r5, #0x2]
@@ -430,8 +634,45 @@ index 9d56214..540d2c6 100644
              ctx.R0 = Loads.Halfword(ctx.R5 + 0x2u);
              // 02051EC4: movs r1, #0x1
              {
+diff --git a/ARM9/funcs_57.cs b/ARM9/funcs_57.cs
+--- a/ARM9/funcs_57.cs
++++ b/ARM9/funcs_57.cs
+@@ -2416,7 +2416,10 @@ public static partial class Funcs
+                 ctx.Z = result == 0;
+             }
+             // 02060708: bne 0x02060804
+-            if (!ctx.Z)
++            // 乘降面板构建选车列表时放宽「车辆已被占用则剔除」：被 3 人乘坐的车、被牵引的车
++            // 都要能出现在列表里，让用户直接选，合法性交给提交阶段校验。
++            // 距离(020607D6)与可见性(020607E8)过滤保留，避免列出不在身边的车。
++            if (!ctx.Z && !NTRModern.VehicleDogRowHooks.BypassInVehicleRejection)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02060804u, true);
+                 goto L_02060804;
+@@ -3040,7 +3043,8 @@ public static partial class Funcs
+                 ctx.R0 = result;
+             }
+             // 02060826: beq 0x0206082a
+-            if (ctx.Z)
++            // 直接改选：临时放宽「成员已在车上(状态字 bit9)」拦截，让已乘车队员也能枚举可乘车辆。
++            if (ctx.Z || NTRModern.VehicleDogRowHooks.BypassInVehicleRejection)
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x0206082Au, true);
+                 goto L_0206082A;
+diff --git a/ARM9/funcs_58.cs b/ARM9/funcs_58.cs
+--- a/ARM9/funcs_58.cs
++++ b/ARM9/funcs_58.cs
+@@ -23278,7 +23278,8 @@ public static partial class Funcs
+                 ctx.R1 = 0x0219F804u;
+             }
+             // 020647F6: ldrsb r0, [r1, r0]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R1 + ctx.R0);
++            // 共乘去重：脚本条件按车累计时同一辆车只计一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R1 + ctx.R0);
+             // 020647F8: cmp r0, #0x0
+             {
+                 uint rn = ctx.R0;
 diff --git a/ARM9/funcs_68.cs b/ARM9/funcs_68.cs
-index def2e25..fe845de 100644
 --- a/ARM9/funcs_68.cs
 +++ b/ARM9/funcs_68.cs
 @@ -10911,7 +10911,8 @@ public static partial class Funcs
@@ -485,7 +726,6 @@ index def2e25..fe845de 100644
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02073FDEu, true);
                  goto L_02073FDE;
 diff --git a/ARM9/funcs_71.cs b/ARM9/funcs_71.cs
-index ba7c415..64470c6 100644
 --- a/ARM9/funcs_71.cs
 +++ b/ARM9/funcs_71.cs
 @@ -3606,6 +3606,12 @@ public static partial class Funcs
@@ -502,7 +742,6 @@ index ba7c415..64470c6 100644
              // 020761AA: ldrb r0, [r1, #0x2]
              ctx.R0 = Memory.Read8(ctx.R1 + 0x2u);
 diff --git a/ARM9/funcs_72.cs b/ARM9/funcs_72.cs
-index 159bf8e..d4da796 100644
 --- a/ARM9/funcs_72.cs
 +++ b/ARM9/funcs_72.cs
 @@ -773,7 +773,8 @@ public static partial class Funcs
@@ -558,8 +797,103 @@ index 159bf8e..d4da796 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02086B18u, true);
                  ctx.R14 = 0x020773B5u;
+diff --git a/ARM9/funcs_73.cs b/ARM9/funcs_73.cs
+--- a/ARM9/funcs_73.cs
++++ b/ARM9/funcs_73.cs
+@@ -5018,7 +5018,8 @@ public static partial class Funcs
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02078DA0u, 5, true);
+             Recomp.NoteBlock(ctx, 0x02078DAEu); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x02078DAEu);
+             // 02078DAE: ldrsb r1, [r2, r3]
+-            ctx.R1 = (uint)(sbyte)Memory.Read8(ctx.R2 + ctx.R3);
++            // 共乘去重：构建战车列表（炮弹/车辆选择）时同一辆车只列一次。
++            ctx.R1 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R2 + ctx.R3);
+             // 02078DB0: movs r4, #0x0
+             ctx.R4 = 0x0u;
+             // 02078DB2: mvns r4, r4
+diff --git a/ARM9/funcs_74.cs b/ARM9/funcs_74.cs
+--- a/ARM9/funcs_74.cs
++++ b/ARM9/funcs_74.cs
+@@ -9343,7 +9343,8 @@ public static partial class Funcs
+             // 0207A300: cmp r3, #0xf
+             {
+                 uint result = ctx.R3 - 0xFu;
+-                ctx.Z = result == 0;
++                // 狗行：队伍第 4 位（下标 3）的狗要算一个乘车行，不再被类型 0x0F 过滤掉。
++                ctx.Z = result == 0 && NTRModern.VehicleDogRowHooks.SkipDogType(ctx.R5);
+             }
+             // 0207A302: beq 0x0207a306
+             if (ctx.Z)
+@@ -9362,7 +9363,8 @@ public static partial class Funcs
+             // 0207A308: cmp r5, #0x3
+             {
+                 uint rn = ctx.R5;
+-                uint operand = 0x3u;
++                // 狗行：队伍表扫描上界从 3 放宽到 4，把第 4 位成员（狗）也纳入。
++                uint operand = NTRModern.VehicleDogRowHooks.PartyScanLimit;
+                 uint result = rn - operand;
+                 ctx.N = (int)result < 0;
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+@@ -9376,7 +9378,8 @@ public static partial class Funcs
+         L_0207A30C:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0207A300u, 10, true) + CPUTiming.FetchCycles(0x0207A320u, 8, true);
+             // 0207A30C: str r2, [r7]
+-            Memory.Write32(ctx.R7, ctx.R2);
++            // 狗行：人类数固定为 4（3 人类 + 狗），牵引行才会稳定落在第 6 行。
++            Memory.Write32(ctx.R7, NTRModern.VehicleDogRowHooks.MenuHumanCount(ctx.R2));
+             // 0207A30E: movs r5, #0x0
+             ctx.R5 = 0x0u;
+             // 0207A310: str r5, [r0, #0x30]
+@@ -9409,6 +9412,9 @@ public static partial class Funcs
+             ctx.R0 = Loads.Word(ctx.R0);
+             // 0207A326: ldr r2, [r2, r3]
+             ctx.R2 = Loads.Word(ctx.R2 + ctx.R3);
++            // 狗行：面板类型表 0x020EFAFC 只有 4 项，人类数为 4 时查到的是无效类型 0，
++            // 这里复用 5 行面板类型 0x19，子元素由宿主侧扩成 6 个行元素。
++            ctx.R2 = NTRModern.VehicleDogRowHooks.MenuPanelType(ctx.R2);
+             // 0207A328: adds r0, r0, #0x60
+             {
+                 uint rn = ctx.R0;
+@@ -9512,7 +9518,8 @@ public static partial class Funcs
+             // 0207A358: cmp r0, #0xf
+             {
+                 uint result = ctx.R0 - 0xFu;
+-                ctx.Z = result == 0;
++                // 狗行：队伍第 4 位的狗要建一个真实的行元素，不再被类型 0x0F 跳过。
++                ctx.Z = result == 0 && NTRModern.VehicleDogRowHooks.SkipDogType(ctx.R5);
+             }
+             // 0207A35A: beq 0x0207a3d6
+             if (ctx.Z)
+@@ -9597,7 +9604,8 @@ public static partial class Funcs
+                 ctx.R0 = 0x021A4830u;
+             }
+             // 0207A384: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 狗行：第 4 位成员（狗）读自己的座位字节，原版 pend[3] 是牵引记录。
++            ctx.R0 = NTRModern.VehicleDogRowHooks.ReadPendingForPartyIndex(ctx.R5);
+             // 0207A386: cmp r0, r7
+             {
+                 uint result = ctx.R0 - ctx.R7;
+@@ -9719,7 +9727,8 @@ public static partial class Funcs
+                 ctx.R0 = 0x021A4830u;
+             }
+             // 0207A3BC: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 狗行：同上，狗行显示自己的座位而不是牵引记录。
++            ctx.R0 = NTRModern.VehicleDogRowHooks.ReadPendingForPartyIndex(ctx.R5);
+             // 0207A3BE: str r0, [r4, #0x54]
+             Memory.Write32(ctx.R4 + 0x54u, ctx.R0);
+             // 0207A3C0: adds r4, r4, #0x30
+@@ -9772,7 +9781,8 @@ public static partial class Funcs
+             // 0207A3D8: cmp r5, #0x3
+             {
+                 uint rn = ctx.R5;
+-                uint operand = 0x3u;
++                // 狗行：建行循环上界从 3 放宽到 4，第 4 位成员（狗）也建一行。
++                uint operand = NTRModern.VehicleDogRowHooks.PartyScanLimit;
+                 uint result = rn - operand;
+                 ctx.N = (int)result < 0;
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
 diff --git a/ARM9/funcs_75.cs b/ARM9/funcs_75.cs
-index 8bfe4ad..bfd01cc 100644
 --- a/ARM9/funcs_75.cs
 +++ b/ARM9/funcs_75.cs
 @@ -6772,7 +6772,8 @@ public static partial class Funcs
@@ -629,11 +963,286 @@ index 8bfe4ad..bfd01cc 100644
              {
                  uint rn = ctx.R0;
                  uint operand = 0x1u;
+@@ -13196,7 +13216,8 @@ public static partial class Funcs
+                 ctx.R2 = 0x0219F804u;
+             }
+             // 0207C5FE: ldrsb r6, [r2, r1]
+-            ctx.R6 = (uint)(sbyte)Memory.Read8(ctx.R2 + ctx.R1);
++            // 共乘去重：地图菜单列出可乘车时同一辆车只给首位乘员一个条目。
++            ctx.R6 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R2 + ctx.R1);
+             // 0207C600: cmp r6, r5
+             {
+                 uint result = ctx.R6 - ctx.R5;
+@@ -18113,7 +18134,8 @@ public static partial class Funcs
+                 ctx.R0 = 0x0219F804u;
+             }
+             // 0207CE88: ldrsb r1, [r0, r6]
+-            ctx.R1 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R6);
++            // 共乘去重：便利列表按车扫描物品时同一辆车只计一次，避免车载库存重复累计。
++            ctx.R1 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R6);
+             // 0207CE8A: movs r0, #0x0
+             ctx.R0 = 0x0u;
+             // 0207CE8C: mvns r0, r0
+@@ -21681,7 +21703,8 @@ public static partial class Funcs
+             // 0207D51A: movs r4, r1, lsl #2
+             ctx.R4 = (ctx.R1 << 2);
+             // 0207D51C: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 共乘去重：地图菜单车辆列表写入时同一辆车只保留首位乘员一个条目。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
+             // 0207D51E: adds r2, r2, r4
+             ctx.R2 = ctx.R2 + ctx.R4;
+             // 0207D520: str r0, [r2, #0x4]
+@@ -23366,6 +23389,10 @@ public static partial class Funcs
+             // 0207D86A: strb r1, [r0, #0x3]
+             Memory.Write8(ctx.R0 + 0x3u, (byte)ctx.R1);
+         L_0207D86C:
++            // 打开乘降面板时，把待定表按已提交座位重算：
++            // 在乘成员保持 -2（显示当前车、提交沿用），步行成员一律 -1（不乘坐），
++            // 避免原版记忆上次车辆/自动分配导致面板显示错位。
++            NTRModern.VehicleDogRowHooks.NormalizePendingForMenuOpen();
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0207D860u, 2, true);
+             // 0207D86C: bl 0x0207a2dc
+             {
+@@ -29355,7 +29382,8 @@ public static partial class Funcs
+             // 0207E290: adds r7, r0, r5
+             ctx.R7 = ctx.R0 + ctx.R5;
+             // 0207E292: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 共乘去重：在车辆后备箱查找便利物品时同一辆车只查一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
+             // 0207E294: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 0207E296: cmp r0, r1
+@@ -29513,7 +29541,8 @@ public static partial class Funcs
+             // 0207E2D4: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 0207E2D6: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 共乘去重：统计持有该物品的车辆数时同一辆车只算一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
+             // 0207E2D8: cmp r0, r1
+             {
+                 uint result = ctx.R0 - ctx.R1;
+@@ -29667,7 +29696,8 @@ public static partial class Funcs
+             // 0207E31C: adds r7, r0, r5
+             ctx.R7 = ctx.R0 + ctx.R5;
+             // 0207E31E: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 共乘去重：按物品分类查找车辆时同一辆车只查一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
+             // 0207E320: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 0207E322: cmp r0, r1
+@@ -29811,7 +29841,8 @@ public static partial class Funcs
+             // 0207E35A: mvns r1, r1
+             ctx.R1 = ~ctx.R1;
+             // 0207E35C: ldrsb r0, [r0, r5]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R5);
++            // 共乘去重：按另一物品分类统计车辆时同一辆车只算一次。
++            ctx.R0 = NTRModern.VehiclePassengerHooks.ReadMenuVehicle(ctx.R0 + ctx.R5);
+             // 0207E35E: cmp r0, r1
+             {
+                 uint result = ctx.R0 - ctx.R1;
 diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
-index 7267654..49e619a 100644
 --- a/ARM9/funcs_76.cs
 +++ b/ARM9/funcs_76.cs
-@@ -40396,7 +40396,8 @@ public static partial class Funcs
+@@ -32451,7 +32451,7 @@ public static partial class Funcs
+         L_020815D0:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x020815C0u, 2, true);
+             // 020815D0: movs r3, #0x34
+-            ctx.R3 = 0x34u;
++            ctx.R3 = NTRModern.VehiclePassengerHooks.CanShareNumberedVehicle((int)ctx.R5) ? ctx.R3 : 0x34u;
+             // 020815D2: b 0x020815da
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x020815DAu, true);
+@@ -32635,6 +32635,12 @@ public static partial class Funcs
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x0208182Cu);
+                 ctx.R5 = 0x021A4830u;
+             }
++            // 狗单独留在车上（没有任何人类同车）时阻止提交并弹出原生警告。
++            if (ctx.R3 == 0 && NTRModern.VehicleDogRowHooks.DogLeftAloneAtSubmit())
++                ctx.R3 = NTRModern.VehicleDogRowHooks.DogAloneWarningId;
++            // 各车座位上限：新增乘员使车辆超过上限时阻止提交并提示。
++            if (ctx.R3 == 0 && NTRModern.VehicleDogRowHooks.SeatLimitExceededAtSubmit())
++                ctx.R3 = NTRModern.VehicleDogRowHooks.SeatLimitWarningId;
+             // 02081618: cmp r3, #0x0
+             {
+                 uint rn = ctx.R3;
+@@ -32702,7 +32708,9 @@ public static partial class Funcs
+         L_02081632:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081620u, 2, true);
+             // 02081632: strb r3, [r6, r2]
+-            Memory.Write8(ctx.R6 + ctx.R2, (byte)ctx.R3);
++            // 共乘优化：本次未改动(-2)的已乘车队员保留原已提交座位，不写入 -1（下车）。
++            if (!NTRModern.VehicleDogRowHooks.PreserveCommittedSeat((int)(sbyte)ctx.R1, ctx.R2))
++                Memory.Write8(ctx.R6 + ctx.R2, (byte)ctx.R3);
+             // 02081634: b 0x02081638
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02081638u, true);
+@@ -32925,12 +32933,10 @@ public static partial class Funcs
+                 ctx.C = rn >= operand;
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+-            // 0208168A: bne 0x020816c2
+-            if (!ctx.Z)
+-            {
+-                Scheduler.Cycles += CPUTiming.JumpCycles(0x020816C2u, true);
+-                goto L_020816C2;
+-            }
++            // 0208168A: bne 0x020816c2 —— 原版已牵引时跳到「解除/保持不动」子面板，
++            // 导致牵引状态下无法直接换车。这里始终顺序执行到选车列表（0208168C），
++            // 让玩家在牵引行直接选另一辆车作为新牵引车。
++            // if (!ctx.Z) { goto L_020816C2; }
+         L_0208168C:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081680u, 2, true);
+             // 0208168C: bl 0x02078d0c
+@@ -32962,15 +32968,23 @@ public static partial class Funcs
+             }
+             // 02081694: bl 0x02060a1c
+             {
++                // 牵引行同样需要清候选缓存，否则复用空缓存把周围车全剔除（提示「没有可以牵引的战车」）。
++                // 用 queryIndex=0 避开把牵引行下标 3 误读成牵引记录；列表缓冲与后续 count 语义不变。
++                bool towReseat = NTRModern.VehicleDogRowHooks.BeginDirectReseatQuery(0u);
++                ctx.R1 = 0u;
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02060A1Cu, true);
+                 ctx.R14 = 0x02081699u;
+                 Recomp.PushActiveCall(0x02081698u);
+                 Funcs.FUN_02060A1C(ctx);
++                if (towReseat) NTRModern.VehicleDogRowHooks.EndDirectReseatQuery();
+                 Recomp.PopActiveCall();
+                 if (Recomp.IsUnwinding && !Recomp.TryResumeAt(0x02081698u)) return;
+             }
+         L_02081698:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081680u, 2, true);
++            // 牵引行同样补「当前被牵引的车 / 有人乘坐的车」：全员下车态下待定牵引是 -1，
++            // 原版列表过滤会把实际牵引的 05 号车剔除，导致牵引行只列出 06、看不到 05。
++            ctx.R0 = NTRModern.VehicleDogRowHooks.IncludeCurrentVehicleInList(0x021A4874u, 5u, ctx.R0);
+             // 02081698: cmp r0, #0x0
+             {
+                 uint rn = ctx.R0;
+@@ -33267,7 +33281,8 @@ public static partial class Funcs
+                 ctx.R2 = result;
+             }
+             // 0208173C: beq 0x02081744
+-            if (ctx.Z)
++            // 狗行：第 4 位成员（狗）不走「不可乘车」拦截，直接进入选车流程。
++            if (ctx.Z || NTRModern.VehicleDogRowHooks.IsDogRow(ctx.R1))
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02081744u, true);
+                 goto L_02081744;
+@@ -33307,7 +33322,8 @@ public static partial class Funcs
+             // 02081748: adds r0, r0, r1
+             ctx.R0 = ctx.R0 + ctx.R1;
+             // 0208174A: ldrsb r0, [r0, r6]
+-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R6);
++            // 狗行：读狗座位字节，原版 seats[3] 是牵引记录。
++            ctx.R0 = NTRModern.VehicleDogRowHooks.ReadCommittedSeatForRow(ctx.R1);
+             // 0208174C: cmp r0, r6
+             {
+                 uint rn = ctx.R0;
+@@ -33319,7 +33335,8 @@ public static partial class Funcs
+                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
+             }
+             // 0208174E: bne 0x02081786
+-            if (!ctx.Z)
++            // 共乘优化：已乘车的队员/狗行按 A 也直接进入选车列表，不再强制先下车。
++            if (!ctx.Z && !NTRModern.VehicleDogRowHooks.AllowDirectReseat(ctx.R1))
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02081786u, true);
+                 goto L_02081786;
+@@ -33363,13 +33380,33 @@ public static partial class Funcs
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02060A1Cu, true);
+                 ctx.R14 = 0x02081763u;
+-                Recomp.PushActiveCall(0x02081762u);
+-                Funcs.FUN_02060A1C(ctx);
+-                Recomp.PopActiveCall();
+-                if (Recomp.IsUnwinding && !Recomp.TryResumeAt(0x02081762u)) return;
++                {
++                    // 角色/狗/牵引三行统一：列出周围所有车，不在列表阶段提前过滤。
++                    // 狗的队伍下标是 3，原版 FUN_02060A10 会把它当成牵引记录，
++                    // 所以狗行传成员下标 0 来拿同一份「周围所有车」列表；
++                    // 某辆车是否有人/是否被牵引，交由提交阶段的原版校验判断。
++                    bool isDog = NTRModern.VehicleDogRowHooks.IsDogPartyIndex(ctx.R1);
++                    uint queryIndex = isDog ? 0u : ctx.R1;
++                    // 必须传 queryIndex（狗行为 0），传原始 3 会被 BeginDirectReseatQuery 的
++                    // rowIndex>2 拒绝，导致候选缓存(0x0219C078+0x3C)没清，原版复用空缓存把车全剔除。
++                    bool reseatBypass = NTRModern.VehicleDogRowHooks.BeginDirectReseatQuery(queryIndex);
++                    ctx.R1 = queryIndex;
++                    Recomp.PushActiveCall(0x02081762u);
++                    Funcs.FUN_02060A1C(ctx);
++                    NTRModern.VehicleDogRowHooks.TraceReseatList("raw", ctx.R0, 0x021A4874u);
++                    if (reseatBypass) NTRModern.VehicleDogRowHooks.EndDirectReseatQuery();
++                    Recomp.PopActiveCall();
++                    if (Recomp.IsUnwinding && !Recomp.TryResumeAt(0x02081762u)) return;
++                }
+             }
+         L_02081762:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081760u, 2, true);
++            // 已乘车的人类：把当前车补进候选列表，方便直接选择「保持当前车/换车」。
++            {
++                uint reseatRow = Loads.Word(ctx.R4 + 0x30u);
++                ctx.R0 = NTRModern.VehicleDogRowHooks.IncludeCurrentVehicleInList(0x021A4874u, reseatRow, ctx.R0);
++                NTRModern.VehicleDogRowHooks.TraceReseatList("afterInclude", ctx.R0, 0x021A4874u);
++            }
+             // 02081762: cmp r0, #0x0
+             {
+                 uint rn = ctx.R0;
+@@ -33661,7 +33698,9 @@ public static partial class Funcs
+             // 020817EA: subs r1, r1, #0x1
+             ctx.R1 = ctx.R1 - 0x1u;
+             // 020817EC: strb r2, [r1]
+-            Memory.Write8(ctx.R1, (byte)ctx.R2);
++            // 狗行：写回狗座位而不是原版 pend[3]（牵引记录）；此时 R3 是行号。
++            Memory.Write8(NTRModern.VehicleDogRowHooks.PendingAddressForRow(ctx.R3), (byte)ctx.R2);
++            NTRModern.VehicleDogRowHooks.OnHumanSeatSelected(ctx.R3, (int)(sbyte)ctx.R2);
+             // 020817EE: ldr r2, [r0]
+             ctx.R2 = Loads.Word(ctx.R0);
+         L_020817F0:
+@@ -33784,15 +33823,19 @@ public static partial class Funcs
+             // 0208185A: mvns r2, r2
+             ctx.R2 = ~ctx.R2;
+             // 0208185C: ldrsb r2, [r3, r2]
+-            ctx.R2 = (uint)(sbyte)Memory.Read8(ctx.R3 + ctx.R2);
++            // 狗行：读狗座位字节；此时 R0 是行号。
++            ctx.R2 = NTRModern.VehicleDogRowHooks.ReadCommittedSeatForRow(ctx.R0);
+         L_0208185E:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081840u, 1, true) + CPUTiming.FetchCycles(0x02081860u, 2, true);
+             // 0208185E: adds r0, r1, r0
++            // 狗行：写回狗座位而不是原版 pend[3]；先记下行号再覆盖 R0。
++            uint dogRowIndex = ctx.R0;
+             ctx.R0 = ctx.R1 + ctx.R0;
+             // 02081860: subs r0, r0, #0x1
+             ctx.R0 = ctx.R0 - 0x1u;
+             // 02081862: strb r2, [r0]
+-            Memory.Write8(ctx.R0, (byte)ctx.R2);
++            Memory.Write8(NTRModern.VehicleDogRowHooks.PendingAddressForRow(dogRowIndex), (byte)ctx.R2);
++            NTRModern.VehicleDogRowHooks.OnHumanSeatSelected(dogRowIndex, (int)(sbyte)ctx.R2);
+         L_02081864:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081860u, 3, true);
+             // 02081864: ldr r0, [pc, #0x2e8]
+@@ -34830,7 +34873,9 @@ public static partial class Funcs
+                 ctx.R1 = 0x021A4830u;
+             }
+             // 02081A22: strb r3, [r1, r0]
+-            Memory.Write8(ctx.R1 + ctx.R0, (byte)ctx.R3);
++            // 共乘优化：「全员下车」给在乘成员写 -1（不乘坐）而不是原版的 -2：
++            // 本补丁里 -2 表示「未改动，提交时沿用已提交座位」，写 -2 会让全员下车失效。
++            NTRModern.VehicleDogRowHooks.OnGroupDismountMember(ctx.R0);
+             // 02081A24: b 0x02081a2a
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02081A2Au, true);
+@@ -34865,6 +34910,8 @@ public static partial class Funcs
+             }
+         L_02081A30:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081A20u, 7, true);
++            // 狗行：「全员下车」时狗也回到步行（狗座位直接生效，原版循环只处理人类 0~2）。
++            NTRModern.VehicleDogRowHooks.DismountDogOnGroupDismount();
+             // 02081A30: ldr r1, [pc, #0x128]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x02081B5Cu);
+@@ -40396,7 +40443,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02082468: bne 0x02082478
@@ -643,7 +1252,7 @@ index 7267654..49e619a 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02082478u, true);
                  goto L_02082478;
-@@ -56376,6 +56377,14 @@ public static partial class Funcs
+@@ -56376,6 +56424,14 @@ public static partial class Funcs
                  ctx.Z = result == 0;
              }
              // 0208425E: bne 0x020842ba
@@ -658,7 +1267,7 @@ index 7267654..49e619a 100644
              if (!ctx.Z)
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x020842BAu, true);
-@@ -64928,7 +64937,8 @@ public static partial class Funcs
+@@ -64928,7 +64984,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02085374: beq 0x02085380
@@ -669,7 +1278,6 @@ index 7267654..49e619a 100644
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02085380u, true);
                  goto L_02085380;
 diff --git a/ARM9/funcs_77.cs b/ARM9/funcs_77.cs
-index 2e3d810..55f193c 100644
 --- a/ARM9/funcs_77.cs
 +++ b/ARM9/funcs_77.cs
 @@ -17169,7 +17169,9 @@ public static partial class Funcs
@@ -694,7 +1302,6 @@ index 2e3d810..55f193c 100644
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02087E3Eu, true);
                  goto L_02087E3E;
 diff --git a/ARM9/funcs_78.cs b/ARM9/funcs_78.cs
-index 4a6f64b..165a22e 100644
 --- a/ARM9/funcs_78.cs
 +++ b/ARM9/funcs_78.cs
 @@ -973,6 +973,12 @@ public static partial class Funcs
@@ -728,7 +1335,6 @@ index 4a6f64b..165a22e 100644
          L_02089AB6:
              Scheduler.Cycles += CPUTiming.FetchCycles(0x02089AA0u, 4, true);
 diff --git a/ARM9/funcs_79.cs b/ARM9/funcs_79.cs
-index 1b0e466..82ae841 100644
 --- a/ARM9/funcs_79.cs
 +++ b/ARM9/funcs_79.cs
 @@ -30743,7 +30743,8 @@ public static partial class Funcs
@@ -770,19 +1376,68 @@ index 1b0e466..82ae841 100644
              // 0208FA20: strb r2, [r1, r0]
              Memory.Write8(ctx.R1 + ctx.R0, (byte)ctx.R2);
              // 0208FA22: b 0x0208fa8e
-@@ -57397,7 +57402,8 @@ public static partial class Funcs
+@@ -37155,6 +37160,9 @@ public static partial class Funcs
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x0208FA4Eu, true);
+                 goto L_0208FA4E;
+             }
++            // 特殊炮弹已耗尽时，前一次射击会清除弹种；遍历完仍未命中也要走缺弹分支。
++            Scheduler.Cycles += CPUTiming.JumpCycles(0x0208FA2Eu, true);
++            goto L_0208FA2E;
+         L_0208FA8E:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0208FA80u, 3, true);
+             // 0208FA8E: ldr r1, [sp, #0x40]
+@@ -57280,6 +57288,12 @@ public static partial class Funcs
+         L_02091DBE:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02091DA0u, 1, true) + CPUTiming.FetchCycles(0x02091DC0u, 4, true);
+             Recomp.NoteBlock(ctx, 0x02091DBEu); if (Scheduler.Cycles >= Scheduler.NextEvent) Recomp.HandleEvents(ctx, 0x02091DBEu);
++            // 金手指 bit50 战后敌人全物品掉落: 进入新敌人槽位前先把本敌人的掉落槽位计数器置成哨兵 3，
++            // 这样空敌人槽位直接跳到 0x02091EDE 时不会把上一只敌人的掉落再发一遍。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 50)) != 0UL)
++            {
++                Memory.Write32(ctx.R13 + 0x8u, 3u);
++            }
+             // 02091DBE: ldr r0, [pc, #0x98]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x02091E58u);
+@@ -57397,7 +57411,9 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02091DF0: bge 0x02091ede
 -            if (ctx.N == ctx.V)
 +            // 金手指 bit7 敌人道具必定掉落: 该分支 NOP 掉, 不跳过掉落判定。
-+            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 7)) == 0UL && ctx.N == ctx.V)
++            // 金手指 bit50 全物品掉落: 同样忽略掉落概率判定，让每只敌人必定结算掉落。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & ((1UL << 7) | (1UL << 50))) == 0UL && ctx.N == ctx.V)
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02091EDEu, true);
                  goto L_02091EDE;
-@@ -57485,6 +57491,9 @@ public static partial class Funcs
+@@ -57484,7 +57500,34 @@ public static partial class Funcs
+             }
          L_02091E18:
              Scheduler.Cycles += CPUTiming.FetchCycles(0x02091E00u, 4, true) + CPUTiming.FetchCycles(0x02091E20u, 2, true);
++            // 金手指 bit50 战后敌人全物品掉落: 跳过原版的加权随机单选，直接从掉落表第一个
++            // 非空槽位开始；0x02091EDE 处会继续遍历剩下的槽位，逐个走原版的显示/入包流程。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 50)) != 0UL)
++            {
++                uint dropBase = Loads.Word(ctx.R13 + 0x274u) == 0xFFFFFFFEu ? 0u : ctx.R13 + 0x208u;
++                int dropSlot = 0;
++                uint dropItem = 0u;
++                while (dropSlot < 3)
++                {
++                    dropItem = Loads.Halfword(dropBase + 0x60u + (uint)(dropSlot * 4));
++                    if (dropItem != 0u) break;
++                    dropSlot++;
++                }
++                if (dropSlot < 3)
++                {
++                    Memory.Write32(ctx.R13 + 0x8u, (uint)dropSlot);
++                    Memory.Write32(ctx.R13 + 0xCu, dropItem);
++                    Scheduler.Cycles += CPUTiming.JumpCycles(0x02091E96u, true);
++                    goto L_02091E96;
++                }
++                Memory.Write32(ctx.R13 + 0x8u, 3u);
++                Scheduler.Cycles += CPUTiming.JumpCycles(0x02091EDEu, true);
++                goto L_02091EDE;
++            }
              // 02091E18: movs r3, #0x0
 +            // 金手指 bit7 敌人道具必定掉落: 02091E18 改为 bl 02000100 钩子, 等价实现为
 +            // 把掉落骰子结果 r0 归零(必然命中掉落表首项), 再配合 02091E70 的 NOP 保证必掉。
@@ -790,7 +1445,7 @@ index 1b0e466..82ae841 100644
              ctx.R3 = 0x0u;
              // 02091E1A: adds r5, r0, #0x0
              ctx.R5 = ctx.R0;
-@@ -57541,7 +57550,8 @@ public static partial class Funcs
+@@ -57541,7 +57584,8 @@ public static partial class Funcs
                  ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
              }
              // 02091E70: bgt 0x02091e8a
@@ -800,7 +1455,7 @@ index 1b0e466..82ae841 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x02091E8Au, true);
                  goto L_02091E8A;
-@@ -57821,6 +57831,13 @@ public static partial class Funcs
+@@ -57821,6 +57865,13 @@ public static partial class Funcs
                  ctx.R2 = result;
              }
              // 02091EDA: bl 0x020856f8
@@ -814,3 +1469,227 @@ index 1b0e466..82ae841 100644
              {
                  Scheduler.Cycles += CPUTiming.JumpCycles(0x020856F8u, true);
                  ctx.R14 = 0x02091EDFu;
+@@ -57831,6 +57882,22 @@ public static partial class Funcs
+             }
+         L_02091EDE:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02091EC0u, 1, true) + CPUTiming.FetchCycles(0x02091EE0u, 2, true);
++            // 金手指 bit50 战后敌人全物品掉落: 本敌人的一件物品已走完原版显示/入包流程后，
++            // 继续寻找下一个非空掉落槽位并回到 0x02091E96 的显示/入包代码；没有更多时继续下一个敌人。
++            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 50)) != 0UL)
++            {
++                uint dropBase = Loads.Word(ctx.R13 + 0x274u) == 0xFFFFFFFEu ? 0u : ctx.R13 + 0x208u;
++                int dropSlot = (int)Loads.Word(ctx.R13 + 0x8u);
++                while (++dropSlot < 3)
++                {
++                    uint dropItem = Loads.Halfword(dropBase + 0x60u + (uint)(dropSlot * 4));
++                    if (dropItem == 0u) continue;
++                    Memory.Write32(ctx.R13 + 0x8u, (uint)dropSlot);
++                    Memory.Write32(ctx.R13 + 0xCu, dropItem);
++                    Scheduler.Cycles += CPUTiming.JumpCycles(0x02091E96u, true);
++                    goto L_02091E96;
++                }
++            }
+             // 02091EDE: adds r4, r4, #0x1
+             ctx.R4 = ctx.R4 + 0x1u;
+             // 02091EE0: cmp r4, #0xc
+diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
+--- a/ARM9/funcs_76.cs
++++ b/ARM9/funcs_76.cs
+@@ -32641,6 +32641,8 @@
+             // 各车座位上限：新增乘员使车辆超过上限时阻止提交并提示。
+             if (ctx.R3 == 0 && NTRModern.VehicleDogRowHooks.SeatLimitExceededAtSubmit())
+                 ctx.R3 = NTRModern.VehicleDogRowHooks.SeatLimitWarningId;
++            if (ctx.R3 == 0 && NTRModern.BattleTransformHooks.BlocksBoardingSubmit?.Invoke() == true)
++                ctx.R3 = 0x34u;
+             // 02081618: cmp r3, #0x0
+             {
+                 uint rn = ctx.R3;
+diff --git a/ARM9/funcs_77.cs b/ARM9/funcs_77.cs
+--- a/ARM9/funcs_77.cs
++++ b/ARM9/funcs_77.cs
+@@ -26881,6 +26881,9 @@
+                 goto L_02088E24;
+             }
+         L_02088DE8:
++            // r1 is the current actor slot. Reject boarding before changing its combat record.
++            if (NTRModern.BattleTransformHooks.Controls(ctx.R1) && Memory.Read8(0x021A5EF4u + ctx.R3) == 0)
++                goto L_02088E24;
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02088DE0u, 4, true);
+             // 02088DE8: ldr r0, [pc, #0x50]
+             {
+diff --git a/ARM9/funcs_79.cs b/ARM9/funcs_79.cs
+--- a/ARM9/funcs_79.cs
++++ b/ARM9/funcs_79.cs
+@@ -47146,8 +47146,11 @@
+                 uint result = ctx.R2 & ctx.R4;
+                 ctx.Z = result == 0;
+             }
++            // The reversion scheduler checks bit 30 independently of command selection.
+             // 02090DFA: beq 0x02090e14
+-            if (ctx.Z)
++            if (ctx.Z && !(ctx.R2 == 0x40000000u &&
++                NTRModern.BattleTransformHooks.Controls(ctx.R5) &&
++                NTRModern.BattleTransformHooks.AllowAutomaticRelease?.Invoke() == true))
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02090E14u, true);
+                 goto L_02090E14;
+diff --git a/ARM9/funcs_78.cs b/ARM9/funcs_78.cs
+--- a/ARM9/funcs_78.cs
++++ b/ARM9/funcs_78.cs
+@@ -18204,8 +18204,10 @@
+                 uint result = ctx.R0 & ctx.R1;
+                 ctx.Z = result == 0;
+             }
++            // The command menu clears bit 30 for player control.
+             // 0208AF74: bne 0x0208af7c
+-            if (!ctx.Z)
++            if (!ctx.Z || (ctx.R6 == 8 &&
++                NTRModern.BattleTransformHooks.Controls(Memory.Peek<uint>(0x021A5CFCu))))
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x0208AF7Cu, true);
+                 goto L_0208AF7C;
+@@ -18267,6 +18269,9 @@
+             ctx.R7 = 0x0u;
+         L_0208AF8E:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0208AF80u, 2, true);
++            if (ctx.R6 == 8 && NTRModern.BattleTransformHooks.Controls(Memory.Peek<uint>(0x021A5CFCu)) &&
++                NTRModern.BattleTransformHooks.AllowAutomaticRelease?.Invoke() != true)
++                ctx.R7 = 0;
+             // 0208AF8E: cmp r0, r7
+             {
+                 uint rn = ctx.R0;
+diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
+--- a/ARM9/funcs_76.cs
++++ b/ARM9/funcs_76.cs
+@@ -64283,6 +64283,14 @@
+             }
+         L_0208522A:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02085220u, 3, true);
++            // Reject the boarding command before committing the actor's turn.
++            if (Memory.Peek<uint>(ctx.R4 + 0x30u) == 1 &&
++                NTRModern.BattleTransformHooks.Controls(Memory.Peek<uint>(0x021A5CB0u)) &&
++                Memory.Peek<byte>(0x021A5EF4u) == 0)
++            {
++                ctx.R0 = Memory.Peek<uint>(0x021A5CB0u);
++                goto L_020853CA;
++            }
+             // 0208522A: add r0, sp, #0x1f0
+             ctx.R0 = ctx.R13 + 0x1F0u;
+             // 0208522C: bl 0x02079f7c
+diff --git a/ARM9/funcs_78.cs b/ARM9/funcs_78.cs
+--- a/ARM9/funcs_78.cs
++++ b/ARM9/funcs_78.cs
+@@ -18269,7 +18269,9 @@
+             ctx.R7 = 0x0u;
+         L_0208AF8E:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0208AF80u, 2, true);
+-            if (ctx.R6 == 8 && NTRModern.BattleTransformHooks.Controls(Memory.Peek<uint>(0x021A5CFCu)) &&
++            if (Memory.Peek<uint>(ctx.R13 + 0x9Cu) == NTRModern.BattleTransformHooks.ManualReleaseReturn)
++                ctx.R7 = 101;
++            else if (ctx.R6 == 8 && NTRModern.BattleTransformHooks.Controls(Memory.Peek<uint>(0x021A5CFCu)) &&
+                 NTRModern.BattleTransformHooks.AllowAutomaticRelease?.Invoke() != true)
+                 ctx.R7 = 0;
+             // 0208AF8E: cmp r0, r7
+@@ -18609,7 +18611,13 @@
+                 ctx.Z = result == 0;
+             }
+             // 0208B02C: strh r2, [r0, r1]
+-            Memory.Write16(ctx.R0 + ctx.R1, (ushort)ctx.R2);
++            uint hpAddress = ctx.R0 + ctx.R1;
++            ushort releaseHp = (ushort)ctx.R2;
++            if (Memory.Peek<uint>(ctx.R13 + 0x9Cu) == NTRModern.BattleTransformHooks.ManualReleaseReturn)
++                releaseHp = NTRModern.BattleTransformHooks.HpAfterManualRelease(
++                    Memory.Peek<ushort>(hpAddress), Memory.Peek<ushort>(hpAddress + 2u),
++                    NTRModern.BattleTransformHooks.ManualReleaseHpPercent?.Invoke() ?? 0);
++            Memory.Write16(hpAddress, releaseHp);
+             // 0208B02E: ldr r0, [sp, #0x4]
+             ctx.R0 = Loads.Word(ctx.R13 + 0x4u);
+             // 0208B030: bl 0x020874ec
+diff --git a/ARM9/funcs_79.cs b/ARM9/funcs_79.cs
+--- a/ARM9/funcs_79.cs
++++ b/ARM9/funcs_79.cs
+@@ -2032,6 +2032,21 @@
+                 goto L_0208DE1E;
+             }
+         L_0208BE16:
++            // The sixth skill reuses the native transform action and its selection flow.
++            if (Memory.Peek<ushort>(ctx.R4 + 0xCu) == 501 &&
++                NTRModern.BattleTransformHooks.WantsManualRelease?.Invoke(Memory.Peek<uint>(0x021A5CFCu)) == true)
++            {
++                ctx.R0 = ctx.R4;
++                ctx.R1 = 8;
++                ctx.R2 = 101;
++                ctx.R3 = 0;
++                ctx.R14 = NTRModern.BattleTransformHooks.ManualReleaseReturn;
++                Recomp.PushActiveCall(0x0208D0C0u);
++                Funcs.FUN_0208AF20(ctx);
++                Recomp.PopActiveCall();
++                if (Recomp.IsUnwinding && !Recomp.TryResumeAt(0x0208D0C0u)) return;
++                goto L_0208D0C0;
++            }
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0208BE00u, 5, true) + CPUTiming.FetchCycles(0x0208BE20u, 1, true);
+             // 0208BE16: adds r0, r0, r0
+             {
+diff --git a/ARM9/funcs_55.cs b/ARM9/funcs_55.cs
+--- a/ARM9/funcs_55.cs
++++ b/ARM9/funcs_55.cs
+@@ -4454,6 +4454,9 @@
+                 ctx.V = (int)((rn ^ result) & (operand ^ result)) < 0;
+                 ctx.R4 = result;
+             }
++            // Custom text uses the normal dialog format and the buffer allocated above.
++            if (NTRModern.NativeMessage.TryWrite(ctx.R6, ctx.R4))
++                goto L_0205CEF4;
+             // 0205CEBC: ldr r1, [pc, #0x4c]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x0205CF0Cu);
+diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
+--- a/ARM9/funcs_76.cs
++++ b/ARM9/funcs_76.cs
+@@ -32642,7 +32642,7 @@
+             if (ctx.R3 == 0 && NTRModern.VehicleDogRowHooks.SeatLimitExceededAtSubmit())
+                 ctx.R3 = NTRModern.VehicleDogRowHooks.SeatLimitWarningId;
+             if (ctx.R3 == 0 && NTRModern.BattleTransformHooks.BlocksBoardingSubmit?.Invoke() == true)
+-                ctx.R3 = 0x34u;
++                ctx.R3 = NTRModern.BattleTransformHooks.BoardingWarningId;
+             // 02081618: cmp r3, #0x0
+             {
+                 uint rn = ctx.R3;
+@@ -65242,7 +65242,9 @@
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x020853C0u, 3, true);
+             // 020853CE: movs r0, #0x8e
+             {
+-                uint result = 0x8Eu;
++                uint result = NTRModern.BattleTransformHooks.Controls(Memory.Peek<uint>(0x021A5CB0u)) &&
++                    Memory.Peek<byte>(0x021A5EF4u) == 0
++                    ? NTRModern.BattleTransformHooks.BoardingWarningId : 0x8Eu;
+                 ctx.N = (int)result < 0;
+                 ctx.Z = result == 0;
+                 ctx.R0 = result;
+
+diff --git a/ARM9/funcs_78.cs b/ARM9/funcs_78.cs
+--- a/ARM9/funcs_78.cs
++++ b/ARM9/funcs_78.cs
+@@ -15880,7 +15880,7 @@
+             // 0208AB7A: tst r0, r1
+             {
+                 uint result = ctx.R0 & ctx.R1;
+-                ctx.Z = result == 0;
++                ctx.Z = result == 0 && NTRModern.BattleTransformHooks.ResistsActionLock?.Invoke(ctx.R3, ctx.R4) != true;
+             }
+             // 0208AB7C: bne 0x0208abe6
+             if (!ctx.Z)
+
+diff --git a/ARM9/funcs_79.cs b/ARM9/funcs_79.cs
+--- a/ARM9/funcs_79.cs
++++ b/ARM9/funcs_79.cs
+@@ -47666,7 +47666,8 @@
+             // 02090EF6: movs r0, #0x0
+             ctx.R0 = 0x0u;
+             // 02090EF8: strh r0, [r6, #0x22]
+-            Memory.Write16(ctx.R6 + 0x22u, (ushort)ctx.R0);
++            if (NTRModern.BattleTransformHooks.KeepTransformAttackBonus?.Invoke(ctx.R5, ctx.R3) != true)
++                Memory.Write16(ctx.R6 + 0x22u, (ushort)ctx.R0);
+             // 02090EFA: adds r2, r2, #0x28
+             ctx.R2 = ctx.R2 + 0x28u;
+             // 02090EFC: strb r0, [r2]

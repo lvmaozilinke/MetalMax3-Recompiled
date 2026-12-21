@@ -8,7 +8,7 @@ internal static class VRAM
 
     private const byte Enable = 1 << 7;
     private const int OffsetShift = 3;
-    private const int PageSize = 0x4000;
+    internal const int PageSize = 0x4000;
     private const int AreaSize = 0x200000;
     private const int PagesPerArea = AreaSize / PageSize;
     private const int EngineABG = 0;

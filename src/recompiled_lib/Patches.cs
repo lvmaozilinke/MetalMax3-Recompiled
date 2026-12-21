@@ -219,6 +219,8 @@ public static partial class Funcs
     public static void static_0_02080E0C_Impl(RecompContext ctx) { }
     public static void static_0_02102B7C_Impl(RecompContext ctx) { }
 
+
+
         public static void static_0_020F0C18_Impl(RecompContext ctx)
         {
             Recomp.NoteEntry(0x020F0C18u);
@@ -6022,7 +6024,7 @@ public static partial class Funcs
         L_020815D0:
             Scheduler.Cycles += CPUTiming.FetchCycles(0x020815C0u, 2, true);
             // 020815D0: movs r3, #0x34
-            ctx.R3 = 0x34u;
+            ctx.R3 = NTRModern.VehiclePassengerHooks.CanShareNumberedVehicle((int)ctx.R5) ? ctx.R3 : 0x34u;
             // 020815D2: b 0x020815da
             {
                 Scheduler.Cycles += CPUTiming.JumpCycles(0x020815DAu, true);
@@ -6206,6 +6208,12 @@ public static partial class Funcs
                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x0208182Cu);
                 ctx.R5 = 0x021A4830u;
             }
+            // 狗单独留在车上（没有任何人类同车）时阻止提交并弹出原生警告。
+            if (ctx.R3 == 0 && NTRModern.VehicleDogRowHooks.DogLeftAloneAtSubmit())
+                ctx.R3 = NTRModern.VehicleDogRowHooks.DogAloneWarningId;
+            // 各车座位上限：新增乘员使车辆超过上限时阻止提交并提示。
+            if (ctx.R3 == 0 && NTRModern.VehicleDogRowHooks.SeatLimitExceededAtSubmit())
+                ctx.R3 = NTRModern.VehicleDogRowHooks.SeatLimitWarningId;
             // 02081618: cmp r3, #0x0
             {
                 uint rn = ctx.R3;
@@ -6273,7 +6281,9 @@ public static partial class Funcs
         L_02081632:
             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081620u, 2, true);
             // 02081632: strb r3, [r6, r2]
-            Memory.Write8(ctx.R6 + ctx.R2, (byte)ctx.R3);
+            // 共乘优化：本次未改动(-2)的已乘车队员保留原已提交座位，不写入 -1（下车）。
+            if (!NTRModern.VehicleDogRowHooks.PreserveCommittedSeat((int)(sbyte)ctx.R1, ctx.R2))
+                Memory.Write8(ctx.R6 + ctx.R2, (byte)ctx.R3);
             // 02081634: b 0x02081638
             {
                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02081638u, true);
@@ -6496,12 +6506,10 @@ public static partial class Funcs
                 ctx.C = rn >= operand;
                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
             }
-            // 0208168A: bne 0x020816c2
-            if (!ctx.Z)
-            {
-                Scheduler.Cycles += CPUTiming.JumpCycles(0x020816C2u, true);
-                goto L_020816C2;
-            }
+            // 0208168A: bne 0x020816c2 —— 原版已牵引时跳到「解除/保持不动」子面板，
+            // 导致牵引状态下无法直接换车。这里始终顺序执行到选车列表（0208168C），
+            // 让玩家在牵引行直接选另一辆车作为新牵引车。
+            // if (!ctx.Z) { goto L_020816C2; }
         L_0208168C:
             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081680u, 2, true);
             // 0208168C: bl 0x02078d0c
@@ -6533,15 +6541,23 @@ public static partial class Funcs
             }
             // 02081694: bl 0x02060a1c
             {
+                // 牵引行同样需要清候选缓存，否则复用空缓存把周围车全剔除（提示「没有可以牵引的战车」）。
+                // 用 queryIndex=0 避开把牵引行下标 3 误读成牵引记录；列表缓冲与后续 count 语义不变。
+                bool towReseat = NTRModern.VehicleDogRowHooks.BeginDirectReseatQuery(0u);
+                ctx.R1 = 0u;
                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02060A1Cu, true);
                 ctx.R14 = 0x02081699u;
                 Recomp.PushActiveCall(0x02081698u);
                 Funcs.FUN_02060A1C(ctx);
+                if (towReseat) NTRModern.VehicleDogRowHooks.EndDirectReseatQuery();
                 Recomp.PopActiveCall();
                 if (Recomp.IsUnwinding && !Recomp.TryResumeAt(0x02081698u)) return;
             }
         L_02081698:
             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081680u, 2, true);
+            // 牵引行同样补「当前被牵引的车 / 有人乘坐的车」：全员下车态下待定牵引是 -1，
+            // 原版列表过滤会把实际牵引的 05 号车剔除，导致牵引行只列出 06、看不到 05。
+            ctx.R0 = NTRModern.VehicleDogRowHooks.IncludeCurrentVehicleInList(0x021A4874u, 5u, ctx.R0);
             // 02081698: cmp r0, #0x0
             {
                 uint rn = ctx.R0;
@@ -6838,7 +6854,8 @@ public static partial class Funcs
                 ctx.R2 = result;
             }
             // 0208173C: beq 0x02081744
-            if (ctx.Z)
+            // 狗行：第 4 位成员（狗）不走「不可乘车」拦截，直接进入选车流程。
+            if (ctx.Z || NTRModern.VehicleDogRowHooks.IsDogRow(ctx.R1))
             {
                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02081744u, true);
                 goto L_02081744;
@@ -6878,7 +6895,8 @@ public static partial class Funcs
             // 02081748: adds r0, r0, r1
             ctx.R0 = ctx.R0 + ctx.R1;
             // 0208174A: ldrsb r0, [r0, r6]
-            ctx.R0 = (uint)(sbyte)Memory.Read8(ctx.R0 + ctx.R6);
+            // 狗行：读狗座位字节，原版 seats[3] 是牵引记录。
+            ctx.R0 = NTRModern.VehicleDogRowHooks.ReadCommittedSeatForRow(ctx.R1);
             // 0208174C: cmp r0, r6
             {
                 uint rn = ctx.R0;
@@ -6890,7 +6908,8 @@ public static partial class Funcs
                 ctx.V = (int)((rn ^ operand) & (rn ^ result)) < 0;
             }
             // 0208174E: bne 0x02081786
-            if (!ctx.Z)
+            // 共乘优化：已乘车的队员/狗行按 A 也直接进入选车列表，不再强制先下车。
+            if (!ctx.Z && !NTRModern.VehicleDogRowHooks.AllowDirectReseat(ctx.R1))
             {
                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02081786u, true);
                 goto L_02081786;
@@ -6934,13 +6953,33 @@ public static partial class Funcs
             {
                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02060A1Cu, true);
                 ctx.R14 = 0x02081763u;
-                Recomp.PushActiveCall(0x02081762u);
-                Funcs.FUN_02060A1C(ctx);
-                Recomp.PopActiveCall();
-                if (Recomp.IsUnwinding && !Recomp.TryResumeAt(0x02081762u)) return;
+                {
+                    // 角色/狗/牵引三行统一：列出周围所有车，不在列表阶段提前过滤。
+                    // 狗的队伍下标是 3，原版 FUN_02060A10 会把它当成牵引记录，
+                    // 所以狗行传成员下标 0 来拿同一份「周围所有车」列表；
+                    // 某辆车是否有人/是否被牵引，交由提交阶段的原版校验判断。
+                    bool isDog = NTRModern.VehicleDogRowHooks.IsDogPartyIndex(ctx.R1);
+                    uint queryIndex = isDog ? 0u : ctx.R1;
+                    // 必须传 queryIndex（狗行为 0），传原始 3 会被 BeginDirectReseatQuery 的
+                    // rowIndex>2 拒绝，导致候选缓存(0x0219C078+0x3C)没清，原版复用空缓存把车全剔除。
+                    bool reseatBypass = NTRModern.VehicleDogRowHooks.BeginDirectReseatQuery(queryIndex);
+                    ctx.R1 = queryIndex;
+                    Recomp.PushActiveCall(0x02081762u);
+                    Funcs.FUN_02060A1C(ctx);
+                    NTRModern.VehicleDogRowHooks.TraceReseatList("raw", ctx.R0, 0x021A4874u);
+                    if (reseatBypass) NTRModern.VehicleDogRowHooks.EndDirectReseatQuery();
+                    Recomp.PopActiveCall();
+                    if (Recomp.IsUnwinding && !Recomp.TryResumeAt(0x02081762u)) return;
+                }
             }
         L_02081762:
             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081760u, 2, true);
+            // 已乘车的人类：把当前车补进候选列表，方便直接选择「保持当前车/换车」。
+            {
+                uint reseatRow = Loads.Word(ctx.R4 + 0x30u);
+                ctx.R0 = NTRModern.VehicleDogRowHooks.IncludeCurrentVehicleInList(0x021A4874u, reseatRow, ctx.R0);
+                NTRModern.VehicleDogRowHooks.TraceReseatList("afterInclude", ctx.R0, 0x021A4874u);
+            }
             // 02081762: cmp r0, #0x0
             {
                 uint rn = ctx.R0;
@@ -7232,7 +7271,9 @@ public static partial class Funcs
             // 020817EA: subs r1, r1, #0x1
             ctx.R1 = ctx.R1 - 0x1u;
             // 020817EC: strb r2, [r1]
-            Memory.Write8(ctx.R1, (byte)ctx.R2);
+            // 狗行：写回狗座位而不是原版 pend[3]（牵引记录）；此时 R3 是行号。
+            Memory.Write8(NTRModern.VehicleDogRowHooks.PendingAddressForRow(ctx.R3), (byte)ctx.R2);
+            NTRModern.VehicleDogRowHooks.OnHumanSeatSelected(ctx.R3, (int)(sbyte)ctx.R2);
             // 020817EE: ldr r2, [r0]
             ctx.R2 = Loads.Word(ctx.R0);
         L_020817F0:
@@ -7355,15 +7396,19 @@ public static partial class Funcs
             // 0208185A: mvns r2, r2
             ctx.R2 = ~ctx.R2;
             // 0208185C: ldrsb r2, [r3, r2]
-            ctx.R2 = (uint)(sbyte)Memory.Read8(ctx.R3 + ctx.R2);
+            // 狗行：读狗座位字节；此时 R0 是行号。
+            ctx.R2 = NTRModern.VehicleDogRowHooks.ReadCommittedSeatForRow(ctx.R0);
         L_0208185E:
             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081840u, 1, true) + CPUTiming.FetchCycles(0x02081860u, 2, true);
             // 0208185E: adds r0, r1, r0
+            // 狗行：写回狗座位而不是原版 pend[3]；先记下行号再覆盖 R0。
+            uint dogRowIndex = ctx.R0;
             ctx.R0 = ctx.R1 + ctx.R0;
             // 02081860: subs r0, r0, #0x1
             ctx.R0 = ctx.R0 - 0x1u;
             // 02081862: strb r2, [r0]
-            Memory.Write8(ctx.R0, (byte)ctx.R2);
+            Memory.Write8(NTRModern.VehicleDogRowHooks.PendingAddressForRow(dogRowIndex), (byte)ctx.R2);
+            NTRModern.VehicleDogRowHooks.OnHumanSeatSelected(dogRowIndex, (int)(sbyte)ctx.R2);
         L_02081864:
             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081860u, 3, true);
             // 02081864: ldr r0, [pc, #0x2e8]
@@ -8401,7 +8446,9 @@ public static partial class Funcs
                 ctx.R1 = 0x021A4830u;
             }
             // 02081A22: strb r3, [r1, r0]
-            Memory.Write8(ctx.R1 + ctx.R0, (byte)ctx.R3);
+            // 共乘优化：「全员下车」给在乘成员写 -1（不乘坐）而不是原版的 -2：
+            // 本补丁里 -2 表示「未改动，提交时沿用已提交座位」，写 -2 会让全员下车失效。
+            NTRModern.VehicleDogRowHooks.OnGroupDismountMember(ctx.R0);
             // 02081A24: b 0x02081a2a
             {
                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02081A2Au, true);
@@ -8436,6 +8483,8 @@ public static partial class Funcs
             }
         L_02081A30:
             Scheduler.Cycles += CPUTiming.FetchCycles(0x02081A20u, 7, true);
+            // 狗行：「全员下车」时狗也回到步行（狗座位直接生效，原版循环只处理人类 0~2）。
+            NTRModern.VehicleDogRowHooks.DismountDogOnGroupDismount();
             // 02081A30: ldr r1, [pc, #0x128]
             {
                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x02081B5Cu);

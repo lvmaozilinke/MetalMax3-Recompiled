@@ -196,6 +196,9 @@ internal static class SystemClock
         }
     }
 
+    // Halt 对端快速路径默认启用;MM3_FAST_HALT=0 可回退为 1.8.0 的双核同步行为。
+    private static readonly bool FastHalt = Environment.GetEnvironmentVariable("MM3_FAST_HALT") != "0";
+
     public static void Synchronize(Processor self)
     {
         if (_untimedDepth > 0)
@@ -203,6 +206,7 @@ internal static class SystemClock
             return;
         }
 
+        var other = Other(self);
         while (true)
         {
             RunDueEvents();
@@ -211,8 +215,24 @@ internal static class SystemClock
                 break;
             }
 
-            if (!IsStopped[(int)Other(self)])
+            if (!IsStopped[(int)other])
             {
+                var otherWake = WakeConditions[(int)other];
+                if (FastHalt && otherWake is not null && !otherWake())
+                {
+                    long target = Math.Min(EarliestEvent(), CyclesOf(self));
+                    if (target > CyclesOf(other))
+                    {
+                        CyclesOf(other) = target;
+                        RunDueEvents();
+                        if (otherWake())
+                        {
+                            HandOff(self);
+                        }
+                        continue;
+                    }
+                }
+
                 HandOff(self);
             }
         }
@@ -230,6 +250,22 @@ internal static class SystemClock
         var other = Other(self);
         while (!IsStopped[(int)other] && CyclesOf(other) < CyclesOf(self))
         {
+            var otherWake = WakeConditions[(int)other];
+            if (FastHalt && otherWake is not null && !otherWake())
+            {
+                long target = Math.Min(EarliestEvent(), CyclesOf(self));
+                if (target > CyclesOf(other))
+                {
+                    CyclesOf(other) = target;
+                    RunDueEvents();
+                    if (otherWake())
+                    {
+                        HandOff(self);
+                    }
+                    continue;
+                }
+            }
+
             HandOff(self);
         }
     }
@@ -258,7 +294,7 @@ internal static class SystemClock
                 }
 
                 RunDueEvents();
-                if (!isInterrupted() && !IsStopped[(int)other])
+                if (!isInterrupted() && !IsStopped[(int)other] && (!FastHalt || otherWakeCondition is null || otherWakeCondition()))
                 {
                     HandOff(self);
                 }
@@ -393,8 +429,9 @@ internal static class SystemClock
         while (true)
         {
             Event? earliest = null;
-            foreach (var candidate in Events)
+            for (int i = 0, count = Events.Count; i < count; i++)
             {
+                var candidate = Events[i];
                 if (candidate.When <= now && (earliest is null || candidate.When < earliest.When))
                 {
                     earliest = candidate;
@@ -415,9 +452,9 @@ internal static class SystemClock
     private static long EarliestEvent()
     {
         long earliest = long.MaxValue;
-        foreach (var scheduledEvent in Events)
+        for (int i = 0, count = Events.Count; i < count; i++)
         {
-            earliest = Math.Min(earliest, scheduledEvent.When);
+            earliest = Math.Min(earliest, Events[i].When);
         }
 
         return earliest;

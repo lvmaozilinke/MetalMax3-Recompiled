@@ -24,6 +24,8 @@ obj_*/
 [Bb]in/
 [Oo]bj/
 *.dll
+# 例外：广域网联机原生库 dswan.dll 属于源码依赖，需随仓库分发（约 180KB）
+!src/host/native/dswan.dll
 *.exe
 *.pdb
 *.cache
@@ -54,7 +56,8 @@ framemem*.bin
 log_*.txt
 validation_capture*/
 /tmp/
-
+.workbuddy/
+recomp/mm3_merged.xmap
 # === 编辑器 ===
 .idea/
 .vscode/
@@ -70,3 +73,4 @@ validation_capture*/
 
 # === 便携 MinGW UI 构建目录 ===
 src/ui/build-mingw*/
+.workbuddy/memory

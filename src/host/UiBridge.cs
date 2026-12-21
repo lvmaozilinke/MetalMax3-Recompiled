@@ -46,11 +46,21 @@ internal enum Mm3Action : int
     DeleteSlot = 29,
     /// <summary>把指定槽位设为当前槽位（arg 为槽位号 1..8，供 F5/F8 使用）。</summary>
     SetSlot = 30,
+    /// <summary>保存菜单编辑器里的自定义金手指全文（path 为 UTF-8 文本）。</summary>
+    CustomCheatsSave = 31,
+    /// <summary>强制重新读取自定义金手指文件。</summary>
+    CustomCheatsReload = 32,
+    /// <summary>用系统默认编辑器打开自定义金手指文件。</summary>
+    CustomCheatsOpen = 33,
+    /// <summary>切换某个自定义金手指分组：arg=(分组索引&lt;&lt;1)|目标启用状态，path=分组标题。</summary>
+    CustomCheatsToggle = 34,
+    /// <summary>一键关闭所有自定义金手指分组：把每个分组标题写成 off 标记并重载。</summary>
+    CustomCheatsDisableAll = 35,
 }
 
 internal static unsafe class UiBridge
 {
-    public const int ControlCount = 19;
+    public const int ControlCount = 20;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Mm3UiSettings
@@ -88,12 +98,54 @@ internal static unsafe class UiBridge
         public int OverlayFlags;             // 叠加层位掩码,默认 0x0F
         public uint CheatFlags;              // 金手指位掩码,默认 0;联机期间宿主强制零执行
         public int WanUdpPort;               // 广域网 UDP 端口,默认 8788
-        public fixed byte WanServerUrl[128]; // UTF-8 NUL 结尾,默认 "http://ffzsws.top:8787"
+        public fixed byte WanServerUrl[128]; // UTF-8 NUL 结尾,默认 "https://mm3.ffzsws.top:2053"
         public fixed byte WanNickname[32];   // UTF-8 NUL 结尾,默认 "猎人"
-        public uint CheatFlagsHi;            // 金手指位掩码高 32 位(bit32..bit40),默认 0;联机期间宿主强制零执行
+        public uint CheatFlagsHi;            // 金手指位掩码高 32 位(bit32..bit54),默认 0;联机期间宿主强制零执行
 
         // 实验性 120FPS:必须与 src/ui/src/mm3_ui_api.h 末尾的 int32_t fps_120_experimental; 严格一致。
         public int Fps120Experimental; // 0/1: 实验性 120FPS 模式(3D帧间插值+高刷呈现), 默认 0
+        public int TankMenuYSwitch;
+        public int EnemyHpScope, EnemyHpStyle;
+
+        // 左右并排(横屏)的上/下屏比例偏移:1..301 = -150..150,151=均等;0=旧版 mm3_ui.dll 未写该字段。
+        public int HorizontalSplitBias;
+        // 横屏小屏垂直位置偏移:1=居上,2=居中,3=居下;0=旧版 mm3_ui.dll 未写该字段。
+        public int HorizontalSmallPosBias;
+        // 后处理滤镜强度:0..100;0=旧版 mm3_ui.dll 未写该字段时使用默认 100。
+        public int FilterStrength;
+        // 下屏独立滤镜:0=Auto,1=Pixel,2=Smooth,3=Sharp,4=Scanline,5=Lcd,6=NdsColor;0=旧版未写。
+        public int BottomFilter;
+        // 下屏滤镜强度:0..100;0=旧版未写时使用默认 100。
+        public int BottomFilterStrength;
+		// 车辆共乘
+		public int VehiclePassengers;
+        // 载具乘坐调整子项:顺序/类型必须与 src/ui/src/mm3_ui_api.h 末尾字段完全一致。
+        public int AllowDogVehicle;             // 0/1: 允许狗上车,默认 0(关)
+        public fixed int VehicleSeatLimits[15]; // 各车座位上限 1..4,默认 4(按内部车辆槽位)
+        // 战斗调试:敌人入场 HP 覆盖(0=关闭,1..65535)与敌方伤害倍率(1=原版,2..5)。
+        // 顺序/类型必须与 src/ui/src/mm3_ui_api.h 末尾字段完全一致。
+        public int BattleEnemyHpOverride;
+        public int BattleEnemyDamageMult;
+        // 追加字段(第四批):必须与 src/ui/src/mm3_ui_api.h 末尾字段顺序/类型完全一致。
+        public int HdStatusOverlay;             // 0/1: 战斗中显示高清场景资产加载进度叠加层,默认 0(关)
+        /// <summary>战斗攻击记忆模式</summary>
+        public int BattleAttackMemoryMode;
+        /// <summary>变身控制开关（是否允许变身自主操控）</summary>
+        public int BattleTransformControl;
+        /// <summary>变身自动解除相关配置</summary>
+        public int BattleTransformAutoRelease;
+        /// <summary>变身解除后原生血量惩罚百分比</summary>
+        public int BattleTransformReleaseHpPercent;
+        /// <summary>咆哮护甲加成百分比</summary>
+        public int BattleRoarArmorPercent;
+        /// <summary>咆哮额外行动概率百分比</summary>
+        public int BattleRoarExtraActionPercent;
+        /// <summary>钢爪伤害倍率百分比</summary>
+        public int BattleSteelClawDamagePercent;
+        /// <summary>瞬斩伤害倍率百分比</summary>
+        public int BattleAtSlashDamagePercent;
+        /// <summary>猎手杀手伤害倍率百分比</summary>
+        public int BattleHunterKillerDamagePercent;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -140,6 +192,14 @@ internal static unsafe class UiBridge
         public fixed byte WanCode[16];
         public fixed byte WanLink[24];
         public fixed byte WanServer[128];
+
+        // 追加字段:必须与 src/ui/src/mm3_ui_api.h 的 Mm3DebugTelemetry 末尾字段顺序/类型完全一致。
+        public int HdStatus;      // 0=无/关闭, 1=加载中, 2=已就绪
+        public int HdMatched;     // 已匹配 HD 张数
+        public int HdTotal;       // 当前背景总张数
+        public int HdCacheHits;   // 缓存命中张数
+        public int HdMs;          // 本次解码+打包耗时(ms)
+        public int HdCacheMb;     // 解码缓存占用(MB)
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -198,6 +258,14 @@ internal static unsafe class UiBridge
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_open_menu_bar();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_custom_cheats_text(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_custom_cheats_status(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string status);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]

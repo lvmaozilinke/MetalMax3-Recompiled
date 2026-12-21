@@ -22,8 +22,28 @@ namespace MetalMax3;
 /// </summary>
 internal static unsafe class WanMultiplayer
 {
-    /// <summary>默认广域网中继服务器(NAS)。</summary>
-    public const string DefaultServerUrl = "http://ffzsws.top:8787";
+    /// <summary>默认广域网中继服务器(公网入口, 2026-12 起走 HTTPS: https://mm3.ffzsws.top:2053)。</summary>
+    public const string DefaultServerUrl = "https://mm3.ffzsws.top:2053";
+
+    /// <summary>2026-12 之前的旧公网默认地址(旧 IPv6 直连入口, 已下线)。旧配置里存有这个值时自动迁移到 <see cref="DefaultServerUrl"/>。</summary>
+    public const string LegacyDefaultServerUrl = "http://ffzsws.top:8787";
+
+    /// <summary>
+    /// 把已下线的旧默认服务器地址迁移到当前默认地址; 空值回落默认; 其它自定义地址 (含局域网 / 本机预设) 原样保留。
+    /// </summary>
+    public static string MigrateLegacyServerUrl(string? url)
+    {
+        string trimmed = (url ?? "").Trim();
+        if (trimmed.Length == 0)
+        {
+            return DefaultServerUrl;
+        }
+        if (string.Equals(trimmed.TrimEnd('/'), LegacyDefaultServerUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            return DefaultServerUrl;
+        }
+        return trimmed;
+    }
 
     /// <summary>默认广域网 UDP 端口。</summary>
     public const ushort DefaultUdpPort = 8788;

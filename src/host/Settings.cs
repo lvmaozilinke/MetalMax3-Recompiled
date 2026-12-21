@@ -43,12 +43,20 @@ internal enum ControlSlot
     SlotLoad = 16,
     SlotPrev = 17,
     SlotNext = 18,
+    OpenCheats = 19,
 }
 
 internal sealed unsafe class HostSettings
 {
     public AppLanguage Language { get; set; } = AppLanguage.En;
     public ScreenLayoutMode Layout { get; set; } = ScreenLayoutMode.Horizontal;
+    /// <summary>
+    /// 左右并排（横屏）模式下上下屏比例偏移：-150=上屏最大（3:1），0=两屏等大，150=下屏最大（1:3）。
+    /// 仅对 <see cref="ScreenLayoutMode.Horizontal"/> 生效；持久化在 <c>[display]</c> 段的 <c>horizontal_split</c>。
+    /// </summary>
+    public int HorizontalSplit { get; set; } = 0;
+    /// <summary>横屏时较小那块屏幕的垂直位置：0=居上，1=居中（默认），2=居下。</summary>
+    public int HorizontalSmallPos { get; set; } = 1;
     public bool SwapScreens { get; set; } = false;
     public int Scale { get; set; } = 2;
     public bool Fullscreen { get; set; } = false;
@@ -61,14 +69,59 @@ internal sealed unsafe class HostSettings
     public int PipSize { get; set; } = 1; // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%, 6=12%, 7=16%, 8=20%
     public bool PipPreferOutside { get; set; } = true;
     public GraphicsFilter Filter { get; set; } = GraphicsFilter.Auto;
+    /// <summary>后处理滤镜强度（0..100），仅对锐化/扫描线/LCD/NDS 色彩校正生效；默认 100。</summary>
+    public int FilterStrength { get; set; } = 100;
+    /// <summary>下屏独立滤镜（默认自动，即与上屏一致地不额外处理）。</summary>
+    public GraphicsFilter BottomFilter { get; set; } = GraphicsFilter.Auto;
+    /// <summary>下屏滤镜强度（0..100），默认 100。</summary>
+    public int BottomFilterStrength { get; set; } = 100;
     public int FastForwardSpeed { get; set; } = 0; // 0=2x, 1=4x, 2=Unlimited
     public bool PauseUnfocused { get; set; } = false;
     public int FieldCameraDist { get; set; } = 0; // 0=100%, 1=115%, 2=130%, 3=145%
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
+    public bool TankMenuYSwitch { get; set; }
+    /// <summary>多人载具（允许同一辆战车乘坐多名人类乘员）。1.9.2 起默认开启，关闭后需重启恢复原版单席行为。</summary>
+    public bool VehiclePassengers { get; set; } = true;
+    /// <summary>允许狗乘坐战车。默认关闭，需要玩家自己在设置里打开。</summary>
+    public bool AllowDogVehicle { get; set; } = false;
+    /// <summary>
+    /// 各车座位上限（按内部车辆槽位 0..14）。默认 4；摩托固定 1 席，牵引车不占席。
+    /// 固定长度与 <c>Mm3UiSettings.VehicleSeatLimits</c> 保持一致。
+    /// </summary>
+    public int[] VehicleSeatLimits { get; } = Enumerable.Repeat(4, 15).ToArray();
+    public int EnemyHpScope { get; set; } = 1;
+    public int EnemyHpStyle { get; set; }
+    /// <summary>
+    /// 敌人入场 HP 覆盖的上限。游戏里敌人 HP 用 u16 存（战斗对象 +0x48/+0x4A），
+    /// 原生上限就是 65535，这里不再额外收窄；再往上（10 万/20 万）需要额外的「影子 HP」机制。
+    /// </summary>
+    public const int MaxEnemyHpOverride = 65535;
+    /// <summary>
+    /// 战斗调试 · 敌人入场 HP 覆盖值。0 = 关闭；>0 时敌人入场后当前 HP 与最大 HP 都重置为该值。
+    /// 只对之后入场的敌人生效，联机时强制为 0（关闭）。
+    /// </summary>
+    public int EnemyHpOverride { get; set; } = 0;
+    /// <summary>
+    /// 战斗调试 · 敌方对我方的伤害倍率。1 = 原版，2 = ×2，5 = ×5。
+    /// 联机时强制为 1（关闭）。
+    /// </summary>
+    public int BattleAttackMemoryMode { get; set; }
+    public int EnemyDamageMultiplier { get; set; } = 1;
+    /// <summary>战斗优化 · 变身可控（变身优化）：开启后变身形态仍由玩家下指令。默认关闭，联机时强制关闭。</summary>
+    public bool BattleTransformControl { get; set; } = false;
+    public bool BattleTransformAutoRelease { get; set; }
+    public int BattleTransformReleaseHpPercent { get; set; }
+    public int BattleRoarArmorPercent { get; set; } = 100;
+    public int BattleRoarExtraActionPercent { get; set; }
+    public int BattleSteelClawDamagePercent { get; set; } = 100;
+    public int BattleAtSlashDamagePercent { get; set; } = 100;
+    public int BattleHunterKillerDamagePercent { get; set; } = 100;
     /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
     public bool EncounterRateOpt { get; set; } = false;
     public bool ShowPerfOverlay { get; set; } = false;
+    /// <summary>战斗高清贴图加载状态叠加层(显示匹配数/缓存命中/解码耗时/缓存占用)。默认关闭。</summary>
+    public bool HdStatusOverlay { get; set; } = false;
     /// <summary>3D 内部渲染分辨率倍率。仅允许 1(原版 256x192) / 2(512x384) / 4(1024x768) / 6(1536x1152)。默认 4。</summary>
     public int RenderScale3D { get; set; } = 4;
     /// <summary>模拟 CPU 周期预算档位(旧 INI 兼容字段)。0=原版(1.0x), 1=流畅(1.5x), 2=满速60帧(2.0x)。
@@ -84,19 +137,19 @@ internal sealed unsafe class HostSettings
     /// <summary>性能叠加层位掩码(默认 0x0F:全部显示)。位序与 <c>mm3_ui_api.h</c> 的 <c>overlay_flags</c> 一致。</summary>
     public int OverlayFlags { get; set; } = 0x0F;
     /// <summary>
-    /// 金手指 64 位位掩码(默认全关,仅 bit0..bit49 有效)。持久化到 <c>cheats.flags</c>(十进制 ulong,
+    /// 金手指 64 位位掩码(默认全关,仅 bit0..bit54 有效)。持久化到 <c>cheats.flags</c>(十进制 ulong,
     /// 兼容旧版 uint 值),但联机激活时宿主绝不执行任何一条。
     /// </summary>
     public ulong CheatFlags { get; set; } = 0UL;
 
     /// <summary>
-    /// 金手指有效位掩码:bit0..bit49(共 50 项),与 <c>settings_window.cpp</c> / <c>mm3_ui_api.h</c> 严格一致。
+    /// 金手指有效位掩码:bit0..bit54(共 55 位),与 <c>settings_window.cpp</c> / <c>mm3_ui_api.h</c> 严格一致。
     /// bit41 = 按住 B 键行走立刻遇敌;bit42..44 = 经验倍率;bit45..47 = 金钱倍率;bit48..49 = 移动速度倍率。
     /// </summary>
-    public const ulong CheatFlagsMask = 0x3FFFF_FFFFFFFFUL;
+    public const ulong CheatFlagsMask = 0x7FFFFF_FFFFFFFFUL;
 
-    /// <summary>金手指高 32 位有效掩码(bit32..bit49 共 18 位)。</summary>
-    public const uint CheatFlagsHiMask = 0x3FFFFu;
+    /// <summary>金手指高 32 位有效掩码(bit32..bit54 共 23 位)。</summary>
+    public const uint CheatFlagsHiMask = 0x7FFFFFu;
     /// <summary>广域网中继服务器地址(默认 <see cref="WanMultiplayer.DefaultServerUrl"/>)。</summary>
     public string WanServerUrl { get; set; } = WanMultiplayer.DefaultServerUrl;
     /// <summary>广域网 UDP 端口(默认 <see cref="WanMultiplayer.DefaultUdpPort"/>)。</summary>
@@ -135,6 +188,7 @@ internal sealed unsafe class HostSettings
         Sdl3Native.SDL_SCANCODE_F8,  // SlotLoad
         Sdl3Native.SDL_SCANCODE_F6,  // SlotPrev
         Sdl3Native.SDL_SCANCODE_F7,  // SlotNext
+        0,                          // OpenCheats (unbound)
     ];
 
     public static Buttons ButtonForSlot(int slot) => (ControlSlot)slot switch
@@ -172,11 +226,34 @@ internal sealed unsafe class HostSettings
             PipSize = PipSize,
             PipPreferOutside = PipPreferOutside ? 1 : 0,
             GraphicsFilter = (int)Filter,
+            FilterStrength = Math.Clamp(FilterStrength, 0, 100),
+            BottomFilter = (int)BottomFilter,
+            BottomFilterStrength = Math.Clamp(BottomFilterStrength, 0, 100),
             FastForwardSpeed = FastForwardSpeed,
             PauseUnfocused = PauseUnfocused ? 1 : 0,
             FieldCameraDist = FieldCameraDist,
             BattleCameraZoom = BattleCameraZoom,
             BattleHudSplit = BattleHudSplit ? 1 : 0,
+            TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
+            VehiclePassengers = VehiclePassengers ? 1 : 0,
+            AllowDogVehicle = AllowDogVehicle ? 1 : 0,
+            HdStatusOverlay = HdStatusOverlay ? 1 : 0,
+            EnemyHpScope = EnemyHpScope,
+            EnemyHpStyle = EnemyHpStyle,
+            BattleEnemyHpOverride = Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride),
+            BattleEnemyDamageMult = Math.Clamp(EnemyDamageMultiplier, 1, 5),
+            BattleAttackMemoryMode = BattleAttackMemoryMode,
+            BattleTransformControl = BattleTransformControl ? 1 : 0,
+            BattleTransformAutoRelease = BattleTransformAutoRelease ? 1 : 0,
+            BattleTransformReleaseHpPercent = Math.Clamp(BattleTransformReleaseHpPercent, 0, 99),
+            BattleRoarArmorPercent = Math.Clamp(BattleRoarArmorPercent, 0, 100),
+            BattleRoarExtraActionPercent = Math.Clamp(BattleRoarExtraActionPercent, 0, 100),
+            BattleSteelClawDamagePercent = Math.Clamp(BattleSteelClawDamagePercent, 10, 300),
+            BattleAtSlashDamagePercent = Math.Clamp(BattleAtSlashDamagePercent, 10, 300),
+            BattleHunterKillerDamagePercent = Math.Clamp(BattleHunterKillerDamagePercent, 10, 300),
+            // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),151 表示两屏等大。
+            HorizontalSplitBias = Math.Clamp(HorizontalSplit + 151, 1, 301),
+            HorizontalSmallPosBias = Math.Clamp(HorizontalSmallPos + 1, 1, 3),
             EncounterRateOpt = EncounterRateOpt ? 1 : 0,
             ShowPerfOverlay = ShowPerfOverlay ? 1 : 0,
             RenderScale3D = RenderScale3D,
@@ -188,6 +265,8 @@ internal sealed unsafe class HostSettings
             CheatFlagsHi = (uint)((CheatFlags >> 32) & CheatFlagsHiMask),
             WanUdpPort = Math.Clamp(WanUdpPort, 1, 65535),
         };
+        for (int i = 0; i < VehicleSeatLimits.Length; i++)
+            n.VehicleSeatLimits[i] = Math.Clamp(VehicleSeatLimits[i], 1, 4);
         for (int i = 0; i < UiBridge.ControlCount; i++)
         {
             n.KeyBindings[i] = KeyScancodes[i];
@@ -215,12 +294,65 @@ internal sealed unsafe class HostSettings
         PipCorner = (PipCorner)Math.Clamp(n.PipCorner, 0, 3);
         PipSize = Math.Clamp(n.PipSize, 0, 8);
         PipPreferOutside = n.PipPreferOutside != 0;
-        Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 2);
+        Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 12);
+        // 0 = 旧版 mm3_ui.dll 未写该字段，保留 settings.ini 已加载值。
+        if (n.FilterStrength is >= 1 and <= 100)
+        {
+            FilterStrength = n.FilterStrength;
+        }
+        BottomFilter = (GraphicsFilter)Math.Clamp(n.BottomFilter, 0, 12);
+        if (n.BottomFilterStrength is >= 1 and <= 100)
+        {
+            BottomFilterStrength = n.BottomFilterStrength;
+        }
         FastForwardSpeed = Math.Clamp(n.FastForwardSpeed, 0, 2);
         PauseUnfocused = n.PauseUnfocused != 0;
         FieldCameraDist = Math.Clamp(n.FieldCameraDist, 0, 3);
         BattleCameraZoom = Math.Clamp(n.BattleCameraZoom, 0, 3);
         BattleHudSplit = n.BattleHudSplit != 0;
+        TankMenuYSwitch = n.TankMenuYSwitch != 0;
+        VehiclePassengers = n.VehiclePassengers != 0;
+        // 载具乘坐调整子项:全 0 表示旧版 mm3_ui.dll 没有写这两个字段,保留 settings.ini 已加载的值。
+        // 新 UI 写入的每个上限都在 1..4,不会全 0,所以不会把「允许狗上车=关」误判成旧版。
+        var vehicleNative = n; // 局部可寻址副本,fixed 缓冲区才能隐式取指针。
+        bool legacyVehicleOptions = true;
+        for (int i = 0; i < VehicleSeatLimits.Length; i++)
+            if (vehicleNative.VehicleSeatLimits[i] != 0) { legacyVehicleOptions = false; break; }
+        if (!legacyVehicleOptions)
+        {
+            AllowDogVehicle = vehicleNative.AllowDogVehicle != 0;
+            for (int i = 0; i < VehicleSeatLimits.Length; i++)
+                VehicleSeatLimits[i] = Math.Clamp(vehicleNative.VehicleSeatLimits[i], 1, 4);
+        }
+        BattleAttackMemoryMode = Math.Clamp(n.BattleAttackMemoryMode, 0, 2);
+        BattleTransformControl = n.BattleTransformControl != 0;
+        BattleTransformAutoRelease = n.BattleTransformAutoRelease != 0;
+        BattleTransformReleaseHpPercent = Math.Clamp(n.BattleTransformReleaseHpPercent, 0, 99);
+        BattleRoarArmorPercent = Math.Clamp(n.BattleRoarArmorPercent, 0, 100);
+        BattleRoarExtraActionPercent = Math.Clamp(n.BattleRoarExtraActionPercent, 0, 100);
+        BattleSteelClawDamagePercent = Math.Clamp(n.BattleSteelClawDamagePercent, 10, 300);
+        BattleAtSlashDamagePercent = Math.Clamp(n.BattleAtSlashDamagePercent, 10, 300);
+        BattleHunterKillerDamagePercent = Math.Clamp(n.BattleHunterKillerDamagePercent, 10, 300);
+        EnemyHpScope = Math.Clamp(n.EnemyHpScope, 0, 3);
+        EnemyHpStyle = Math.Clamp(n.EnemyHpStyle, 0, 2);
+        // 战斗调试两个字段是追加在末尾的:旧版 mm3_ui.dll 不会写它们(整块留 0),
+        // 这时保留 settings.ini 里已加载的值,避免把「关闭 / ×1」误判成旧版。
+        if (n.BattleEnemyHpOverride != 0 || n.BattleEnemyDamageMult != 0)
+        {
+            EnemyHpOverride = Math.Clamp(n.BattleEnemyHpOverride, 0, MaxEnemyHpOverride);
+            EnemyDamageMultiplier = Math.Clamp(n.BattleEnemyDamageMult, 1, 5);
+        }
+        // 新 UI 写入 0/1;旧版 mm3_ui.dll 该字段落在未初始化区,默认 0(关),直接读即可。
+        HdStatusOverlay = n.HdStatusOverlay != 0;
+        // 0 = 旧版 mm3_ui.dll 没有该字段,保留 settings.ini 里已加载的比例,避免被清零。
+        if (n.HorizontalSplitBias is >= 1 and <= 301)
+        {
+            HorizontalSplit = n.HorizontalSplitBias - 151;
+        }
+        if (n.HorizontalSmallPosBias is >= 1 and <= 3)
+        {
+            HorizontalSmallPos = n.HorizontalSmallPosBias - 1;
+        }
         EncounterRateOpt = n.EncounterRateOpt != 0;
         ShowPerfOverlay = n.ShowPerfOverlay != 0;
         RenderScale3D = TryNormalizeRenderScale3D(n.RenderScale3D, out int renderScale) ? renderScale : 4;
@@ -242,7 +374,7 @@ internal sealed unsafe class HostSettings
         if (!legacyWanBlock)
         {
             OverlayFlags = wan.OverlayFlags & 0x0F;
-            // 低 32 位来自 cheat_flags,高 18 位来自 cheat_flags_hi,合成 50 位 ulong 位掩码。
+            // 低 32 位来自 cheat_flags,高 23 位来自 cheat_flags_hi,合成 55 位 ulong 位掩码。
             CheatFlags = ((ulong)wan.CheatFlags) | (((ulong)(wan.CheatFlagsHi & CheatFlagsHiMask)) << 32);
             CheatFlags &= CheatFlagsMask;
             if (wan.WanUdpPort is >= 1 and <= 65535)
@@ -444,6 +576,12 @@ internal sealed unsafe class HostSettings
                         _ => s.Layout,
                     };
                     break;
+                case "display.horizontal_split":
+                    if (int.TryParse(val, out int hsplit)) s.HorizontalSplit = Math.Clamp(hsplit, -150, 150);
+                    break;
+                case "display.horizontal_small_pos":
+                    if (int.TryParse(val, out int hpos)) s.HorizontalSmallPos = Math.Clamp(hpos, 0, 2);
+                    break;
                 case "display.pip_corner":
                     s.PipCorner = val switch
                     {
@@ -477,9 +615,44 @@ internal sealed unsafe class HostSettings
                     {
                         "pixel" => GraphicsFilter.Pixel,
                         "smooth" => GraphicsFilter.Smooth,
+                        "sharp" => GraphicsFilter.Sharp,
+                        "scanline" => GraphicsFilter.Scanline,
+                        "lcd" => GraphicsFilter.Lcd,
+                        "nds" => GraphicsFilter.NdsColor,
+                        "brightness" => GraphicsFilter.Brightness,
+                        "saturation" => GraphicsFilter.Saturation,
+                        "ntsc" => GraphicsFilter.Ntsc,
+                        "ultrasharp" => GraphicsFilter.UltraSharp,
+                        "dmg" => GraphicsFilter.Dmg,
+                        "hd" => GraphicsFilter.HdEnhance,
                         "auto" => GraphicsFilter.Auto,
                         _ => s.Filter,
                     };
+                    break;
+                case "display.filter_strength":
+                    if (int.TryParse(val, out int fstrength)) s.FilterStrength = Math.Clamp(fstrength, 0, 100);
+                    break;
+                case "display.bottom_filter":
+                    s.BottomFilter = val switch
+                    {
+                        "pixel" => GraphicsFilter.Pixel,
+                        "smooth" => GraphicsFilter.Smooth,
+                        "sharp" => GraphicsFilter.Sharp,
+                        "scanline" => GraphicsFilter.Scanline,
+                        "lcd" => GraphicsFilter.Lcd,
+                        "nds" => GraphicsFilter.NdsColor,
+                        "brightness" => GraphicsFilter.Brightness,
+                        "saturation" => GraphicsFilter.Saturation,
+                        "ntsc" => GraphicsFilter.Ntsc,
+                        "ultrasharp" => GraphicsFilter.UltraSharp,
+                        "dmg" => GraphicsFilter.Dmg,
+                        "hd" => GraphicsFilter.HdEnhance,
+                        "auto" => GraphicsFilter.Auto,
+                        _ => s.BottomFilter,
+                    };
+                    break;
+                case "display.bottom_filter_strength":
+                    if (int.TryParse(val, out int bstrength)) s.BottomFilterStrength = Math.Clamp(bstrength, 0, 100);
                     break;
                 case "display.swap":
                     if (bool.TryParse(val, out bool swap)) s.SwapScreens = swap;
@@ -502,11 +675,72 @@ internal sealed unsafe class HostSettings
                 case "display.battle_hud_split":
                     if (bool.TryParse(val, out bool bhs)) s.BattleHudSplit = bhs;
                     break;
+                case "display.enemy_hp_scope":
+                    if (int.TryParse(val, out int scope) && scope is >= 0 and <= 3) s.EnemyHpScope = scope;
+                    break;
+                case "display.enemy_hp_style":
+                    if (int.TryParse(val, out int style) && style is >= 0 and <= 2) s.EnemyHpStyle = style;
+                    break;
+                case "battle.enemy_hp_override":
+                    // 0 = 关闭;上限 65535 与界面输入一致(敌人 HP 是 u16)。
+                    if (int.TryParse(val, out int hpOverride)) s.EnemyHpOverride = Math.Clamp(hpOverride, 0, MaxEnemyHpOverride);
+                    break;
+                case "battle.attack_memory":
+                    if (int.TryParse(val, out int memoryMode)) s.BattleAttackMemoryMode = Math.Clamp(memoryMode, 0, 2);
+                    break;
+                case "battle.steel_claw_damage_percent":
+                    if (int.TryParse(val, out int steelclawDamage)) s.BattleSteelClawDamagePercent = Math.Clamp(steelclawDamage, 10, 300);
+                    break;
+                case "battle.at_slash_damage_percent":
+                    if (int.TryParse(val, out int atslashDamage)) s.BattleAtSlashDamagePercent = Math.Clamp(atslashDamage, 10, 300);
+                    break;
+                case "battle.hunter_killer_damage_percent":
+                    if (int.TryParse(val, out int hunterkillerDamage)) s.BattleHunterKillerDamagePercent = Math.Clamp(hunterkillerDamage, 10, 300);
+                    break;
+                case "battle.roar_extra_action_percent":
+                    if (int.TryParse(val, out int extraActionPercent)) s.BattleRoarExtraActionPercent = Math.Clamp(extraActionPercent, 0, 100);
+                    break;
+                case "battle.roar_armor_percent":
+                    if (int.TryParse(val, out int roarArmorPercent)) s.BattleRoarArmorPercent = Math.Clamp(roarArmorPercent, 0, 100);
+                    break;
+                case "battle.transform_release_hp_percent":
+                    if (int.TryParse(val, out int releaseHpPercent)) s.BattleTransformReleaseHpPercent = Math.Clamp(releaseHpPercent, 0, 99);
+                    break;
+                case "battle.transform_auto_release":
+                    if (bool.TryParse(val, out bool autoRelease)) s.BattleTransformAutoRelease = autoRelease;
+                    break;
+                case "battle.transform_control":
+                    if (bool.TryParse(val, out bool transformControl)) s.BattleTransformControl = transformControl;
+                    break;
+                case "battle.enemy_damage_multiplier":
+                    // 倍率范围 1..5(1 = 原版),非法值回落到 1。
+                    if (int.TryParse(val, out int mult)) s.EnemyDamageMultiplier = Math.Clamp(mult, 1, 5);
+                    break;
+                case "gameplay.vehicle_passengers":
+                    if (bool.TryParse(val, out bool passengers)) s.VehiclePassengers = passengers;
+                    break;
+                case "gameplay.allow_dog_vehicle":
+                    // 旧配置缺键时保持默认 true(允许狗上车)。
+                    if (bool.TryParse(val, out bool allowDog)) s.AllowDogVehicle = allowDog;
+                    break;
+                case "gameplay.vehicle_seat_limits":
+                    // 缺键 / 项数不足时保持默认 4；每项裁剪到 1..4。
+                    string[] limitParts = val.Split(',', StringSplitOptions.TrimEntries);
+                    for (int i = 0; i < limitParts.Length && i < s.VehicleSeatLimits.Length; i++)
+                        if (int.TryParse(limitParts[i], out int seatLimit))
+                            s.VehicleSeatLimits[i] = Math.Clamp(seatLimit, 1, 4);
+                    break;
+                case "gameplay.tank_menu_y_switch":
+                    if (bool.TryParse(val, out bool tankY)) s.TankMenuYSwitch = tankY;
+                    break;
                 case "gameplay.encounter_rate_opt":
                     if (bool.TryParse(val, out bool ero)) s.EncounterRateOpt = ero;
                     break;
                 case "display.perf_overlay":
                     if (bool.TryParse(val, out bool po)) s.ShowPerfOverlay = po;
+                    break;
+                case "video.hd_status_overlay":
+                    if (bool.TryParse(val, out bool hso)) s.HdStatusOverlay = hso;
                     break;
                 case "video.render_scale_3d":
                     // 旧 INI 里的 8× 兼容降级映射为 6×，其它非法值保持默认。
@@ -531,7 +765,8 @@ internal sealed unsafe class HostSettings
                     if (TryParseCheatFlags(val, out ulong cflags)) s.CheatFlags = cflags & CheatFlagsMask;
                     break;
                 case "wan.server_url":
-                    if (!string.IsNullOrWhiteSpace(val)) s.WanServerUrl = val.Trim();
+                    // 旧版默认地址 http://ffzsws.top:8787 已下线, 读到它时自动迁移到新的 HTTPS 入口。
+                    if (!string.IsNullOrWhiteSpace(val)) s.WanServerUrl = WanMultiplayer.MigrateLegacyServerUrl(val);
                     break;
                 case "wan.udp_port":
                     // 非法 / 越界端口保持默认 8788,保证旧 ini 或缺键时行为不变。
@@ -577,6 +812,23 @@ internal sealed unsafe class HostSettings
         return s;
     }
 
+    private static string FilterName(GraphicsFilter filter) => filter switch
+    {
+        GraphicsFilter.Pixel => "pixel",
+        GraphicsFilter.Smooth => "smooth",
+        GraphicsFilter.Sharp => "sharp",
+        GraphicsFilter.Scanline => "scanline",
+        GraphicsFilter.Lcd => "lcd",
+        GraphicsFilter.NdsColor => "nds",
+        GraphicsFilter.Brightness => "brightness",
+        GraphicsFilter.Saturation => "saturation",
+        GraphicsFilter.Ntsc => "ntsc",
+        GraphicsFilter.UltraSharp => "ultrasharp",
+        GraphicsFilter.Dmg => "dmg",
+        GraphicsFilter.HdEnhance => "hd",
+        _ => "auto",
+    };
+
     public void Save(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -587,10 +839,15 @@ internal sealed unsafe class HostSettings
             $"ui.skip_launcher = {(SkipLauncher ? "true" : "false")}",
             $"ui.scale = {UiScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
             $"display.layout = {Layout switch { ScreenLayoutMode.Stacked => "stacked", ScreenLayoutMode.TopOnly => "top", ScreenLayoutMode.BottomOnly => "bottom", ScreenLayoutMode.Auto3D => "auto", ScreenLayoutMode.Horizontal => "horizontal", ScreenLayoutMode.CornerOverlay => "corner", _ => "horizontal" }}",
+            $"display.horizontal_split = {Math.Clamp(HorizontalSplit, -150, 150)}",
+            $"display.horizontal_small_pos = {Math.Clamp(HorizontalSmallPos, 0, 2)}",
             $"display.pip_corner = {PipCorner switch { PipCorner.TopRight => "topright", PipCorner.BottomLeft => "bottomleft", PipCorner.BottomRight => "bottomright", _ => "topleft" }}",
             $"display.pip_size = {PipSize switch { 6 => "tiny", 7 => "xsmall", 8 => "mini", 0 => "small", 2 => "large", 3 => "xlarge", 4 => "2xlarge", 5 => "max", _ => "medium" }}",
             $"display.pip_prefer_outside = {(PipPreferOutside ? "true" : "false")}",
-            $"display.filter = {Filter switch { GraphicsFilter.Pixel => "pixel", GraphicsFilter.Smooth => "smooth", _ => "auto" }}",
+            $"display.filter = {FilterName(Filter)}",
+            $"display.filter_strength = {Math.Clamp(FilterStrength, 0, 100)}",
+            $"display.bottom_filter = {FilterName(BottomFilter)}",
+            $"display.bottom_filter_strength = {Math.Clamp(BottomFilterStrength, 0, 100)}",
             $"display.swap = {(SwapScreens ? "true" : "false")}",
             $"display.scale = {Scale}",
             $"display.fullscreen = {(Fullscreen ? "true" : "false")}",
@@ -598,8 +855,26 @@ internal sealed unsafe class HostSettings
             $"display.field_camera_dist = {FieldCameraDist}",
             $"display.battle_camera_zoom = {BattleCameraZoom}",
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
+            $"display.enemy_hp_scope = {EnemyHpScope}",
+            $"display.enemy_hp_style = {EnemyHpStyle}",
+            $"battle.enemy_hp_override = {Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride)}",
+            $"battle.attack_memory = {BattleAttackMemoryMode}",
+            $"battle.transform_control = {(BattleTransformControl ? "true" : "false")}",
+            $"battle.transform_auto_release = {(BattleTransformAutoRelease ? "true" : "false")}",
+            $"battle.transform_release_hp_percent = {Math.Clamp(BattleTransformReleaseHpPercent, 0, 99)}",
+            $"battle.roar_armor_percent = {Math.Clamp(BattleRoarArmorPercent, 0, 100)}",
+            $"battle.roar_extra_action_percent = {Math.Clamp(BattleRoarExtraActionPercent, 0, 100)}",
+            $"battle.steel_claw_damage_percent = {Math.Clamp(BattleSteelClawDamagePercent, 10, 300)}",
+            $"battle.at_slash_damage_percent = {Math.Clamp(BattleAtSlashDamagePercent, 10, 300)}",
+            $"battle.hunter_killer_damage_percent = {Math.Clamp(BattleHunterKillerDamagePercent, 10, 300)}",
+            $"battle.enemy_damage_multiplier = {Math.Clamp(EnemyDamageMultiplier, 1, 5)}",
+            $"gameplay.vehicle_passengers = {(VehiclePassengers ? "true" : "false")}",
+            $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",
+            $"gameplay.vehicle_seat_limits = {string.Join(",", VehicleSeatLimits.Select(v => Math.Clamp(v, 1, 4)))}",
+            $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
+            $"video.hd_status_overlay = {(HdStatusOverlay ? "true" : "false")}",
             $"video.render_scale_3d = {RenderScale3D}",
             $"performance.cpu_budget_mode = {CpuBudgetMode}",
             $"video.hd_battle_bg = {(HdBattleBg ? "true" : "false")}",

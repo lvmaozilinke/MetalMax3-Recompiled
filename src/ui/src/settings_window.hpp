@@ -3,7 +3,10 @@
 #include "input_defs.hpp"
 #include "window.hpp"
 
+#include <array>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace ui {
 
@@ -14,6 +17,7 @@ public:
     SettingsWindow();
 
     void rebuild_for_language();
+    void open_cheats_tab();
 
     void show() override;
     void hide(bool close) override;
@@ -56,12 +60,24 @@ private:
 
     int32_t mInitialRenderScale3D = 0;
     int32_t mInitialHdBattleBg = 0;
+    int32_t mInitialTankMenuY = 0;
+    int32_t mInitialVehiclePassengers = 0;
+    int32_t mInitialAllowDogVehicle = 0;
+    std::array<int32_t, 15> mInitialVehicleSeatLimits{};
 
     ControlsPage mControlsPage = ControlsPage::Keyboard;
     std::optional<CaptureState> mCapture;
     Pane* mControlsPane = nullptr;
     Rml::Element* mDebugText = nullptr;
+    Pane* mCheatLeftPane = nullptr;
+    Pane* mCheatRightPane = nullptr;
+    float mPendingCheatLeftScroll = -1.0f;
+    float mPendingCheatRightScroll = -1.0f;
     int32_t mCheatWanState = -1;
+    int mCustomCheatsRevision = -1;
+    // 当前金手指页上自定义分组行的本地状态：用于开关时原地更新，避免重建整页导致滚动条跳动。
+    std::vector<std::string> mCustomCheatTitles;
+    std::vector<unsigned char> mCustomCheatEnabled;
     Uint64 mLastTelemetryRefreshMs = 0;
     // 语言切换回调里不能立刻销毁正在派发事件的按钮，推迟到下一次 update 重建。
     bool mLanguageRebuildPending = false;
