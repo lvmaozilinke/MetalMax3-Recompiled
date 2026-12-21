@@ -128,6 +128,24 @@ internal static unsafe class UiBridge
         public int BattleEnemyDamageMult;
         // 追加字段(第四批):必须与 src/ui/src/mm3_ui_api.h 末尾字段顺序/类型完全一致。
         public int HdStatusOverlay;             // 0/1: 战斗中显示高清场景资产加载进度叠加层,默认 0(关)
+        /// <summary>战斗攻击记忆模式</summary>
+        public int BattleAttackMemoryMode;
+        /// <summary>变身控制开关（是否允许变身自主操控）</summary>
+        public int BattleTransformControl;
+        /// <summary>变身自动解除相关配置</summary>
+        public int BattleTransformAutoRelease;
+        /// <summary>变身解除后原生血量惩罚百分比</summary>
+        public int BattleTransformReleaseHpPercent;
+        /// <summary>咆哮护甲加成百分比</summary>
+        public int BattleRoarArmorPercent;
+        /// <summary>咆哮额外行动概率百分比</summary>
+        public int BattleRoarExtraActionPercent;
+        /// <summary>钢爪伤害倍率百分比</summary>
+        public int BattleSteelClawDamagePercent;
+        /// <summary>瞬斩伤害倍率百分比</summary>
+        public int BattleAtSlashDamagePercent;
+        /// <summary>猎手杀手伤害倍率百分比</summary>
+        public int BattleHunterKillerDamagePercent;
     }
 
     [StructLayout(LayoutKind.Sequential)]

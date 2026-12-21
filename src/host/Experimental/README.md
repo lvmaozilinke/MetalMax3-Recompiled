@@ -9,6 +9,7 @@
 | 战车菜单：Y 切换，SELECT 整理 | `gameplay.tank_menu_y_switch` | 重启游戏后 | [TankMenuSwitch.cs](TankMenu/TankMenuSwitch.cs) |
 | 战斗调试：敌人入场 HP 覆盖 | `battle.enemy_hp_override` | 即时（只对之后入场的敌人生效） | [BattleDebug/EnemyHpOverride.cs](BattleDebug/EnemyHpOverride.cs) |
 | 战斗调试：敌方伤害倍率 | `battle.enemy_damage_multiplier` | 即时 | [BattleDebug/EnemyDamageMultiplier.cs](BattleDebug/EnemyDamageMultiplier.cs) |
+| 变身优化（变身可控） | `battle.transform_control` | 即时 | [BattleTransformControl.cs](BattleTransformControl.cs) |
 
 同一设置页中的“战斗场景玩家信息布局优化”使用 `display.battle_hud_split`，由 [FrameRenderer.cs](../../../runtime/NDSRenderer/FrameRenderer.cs) 处理。纯显示功能可以沿用渲染器的设置流程。
 
@@ -71,6 +72,16 @@ UI 线程更新 `EncounterRate.Enabled`，ARM9 线程在下一次判定时读取
 敌人战斗对象由 `FUN_02095720`（战斗开场）创建、`FUN_020882B4`（战斗槽组初始化）补充。在这两个函数的返回点把敌方槽位的 `+0x48` / `+0x4A` 一起改成设定值。一次只改在场的敌人，之后入场的敌人同样生效；读入战斗中的即时存档不会重跑初始化，快照血量原样保留。
 
 HP 字段是 u16，上限就是原生上限 **65535**（`BattleDebugOptions.MaxHpOverride`）。要再往上（10 万/20 万）就得另做「影子 HP」：真实血量存在宿主侧，游戏字段只放压缩值，由宿主接管扣血与死亡判定，同时要照顾游戏自己读 HP 的地方（AI 选目标、装甲/部件损坏、强制退车、即时存档快照）。
+
+## 变身优化（变身可控）
+
+变身后原版会给战斗对象加上 bit30「迷失自我」，导致指令菜单被跳过。开启 `battle.transform_control` 后：
+
+- 多拉姆坎变身后可下指令。手部武器和原有特技暂存，解除变身或结束战斗后恢复。
+- 变身期间显示裂钢爪、AT斩击、猎人杀手和咆哮。四招使用原版特技数据，每次变身各从 99 次开始。第五格是「解除变身」。特技配置接口和「解除变身」的实现见[战斗特技](../../../docs/战斗特技.md)。
+- 变身期间拒绝上车，可以下车。
+- 「战斗优化」详情中的「原版自动解除变身」默认关闭。开启后恢复原版自动解除判定和自动解除时的低 HP 效果。关闭时，可用特技手动解除，也可维持到战斗结束。
+- 「手动解除扣除最大 HP」默认 0%，菜单按 10% 递增直到 90%，最后一档为 99%。从当前 HP 减去最大 HP × 所选比例，向下取整，存活时最低保留 1 HP。自动解除沿用原版扣血。
 
 ### 敌方伤害倍率
 
