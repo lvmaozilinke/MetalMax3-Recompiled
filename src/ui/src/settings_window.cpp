@@ -1352,10 +1352,16 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
     {
         auto transition_label = [](int mode) -> Rml::String {
             switch (mode) {
-            case 1: return i18n::pick("漩涡", "漩渦", "Swirl", "渦");
-            case 2: return i18n::pick("波纹", "波紋", "Ripple", "波紋");
-            case 3: return i18n::pick("折镜", "折鏡", "Kaleidoscope", "万華鏡");
-            case 4: return i18n::pick("故障", "故障", "Glitch", "グリッチ");
+            case 1: return i18n::pick("关闭", "關閉", "Off", "オフ");
+            case 2: return i18n::pick("弹簧臂", "彈簧臂", "Spring Arm", "スプリングアーム");
+            case 3: return i18n::pick("波纹", "波紋", "Ripple", "波紋");
+            case 4: return i18n::pick("EVA警戒", "EVA警戒", "EVA Alert", "EVA警戒");
+            case 5: return i18n::pick("风车", "風車", "Pinwheel", "風車");
+            case 6: return i18n::pick("超时空", "超時空", "Warp", "ワープ");
+            case 7: return i18n::pick("墨染", "墨染", "Ink Bleed", "墨染め");
+            case 8: return i18n::pick("像素崩解", "像素崩解", "Pixel Break", "ピクセル崩壊");
+            case 9: return i18n::pick("镜面碎裂", "鏡面碎裂", "Mirror Break", "鏡面破砕");
+            case 10: return i18n::pick("显像管", "顯像管", "CRT", "ブラウン管");
             default: return i18n::pick("关闭", "關閉", "Off", "オフ");
             }
         };
@@ -1366,7 +1372,8 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
         });
         left.register_control(btn, right, [transition_label](Pane& pane) {
             pane.add_section(i18n::pick("效果风格", "效果風格", "Effect Style", "エフェクト"));
-            for (int mode : {1, 2, 3, 4, 0}) {
+            // 传回的编码:1=关闭, 2..10=内部模式 1..9。
+            for (int mode : {2, 3, 4, 5, 6, 7, 8, 9, 10, 1}) {
                 auto& opt = pane.add_button({
                     .text = transition_label(mode),
                     .isSelected = [mode] { return cfg().battle_transition_mode == mode; },
@@ -1392,14 +1399,16 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                 .isDisabled = [] { return cfg().battle_transition_mode == 0; },
             });
             pane.add_text(i18n::pick(
-                "进入战斗时用动态画面过渡替换原版白屏闪光；选择“关闭”可恢复原版效果。"
-                "强度越高，扭曲、折镜或错位效果越明显。",
-                "進入戰鬥時用動態畫面過渡替換原版白屏閃光；選擇「關閉」可恢復原版效果。"
-                "強度越高，扭曲、折鏡或錯位效果越明顯。",
-                "Replaces the original white battle-entry flash with a dynamic screen transition. "
-                "Choose Off to keep the original effect; higher strength makes the distortion or displacement stronger.",
-                "戦闘開始時の白いフラッシュを動的な画面トランジションに置き換えます。"
-                "オフで元の効果に戻ります。強度を上げるほど歪みやずれが強くなります。"));
+                "启用动态转场时只过渡上屏并先隐藏下屏；转场结束后若开启战斗玩家信息布局优化，"
+                "四张角色信息卡会从右侧从上到下依次闪入。共九种效果，选择“关闭”可恢复原版白屏闪光。",
+                "啟用動態轉場時只過渡上屏並先隱藏下屏；轉場結束後若開啟戰鬥玩家資訊佈局優化，"
+                "四張角色資訊卡會從右側從上到下依次閃入。共九種效果，選擇「關閉」可恢復原版白屏閃光。",
+                "With a dynamic transition enabled, only the top screen transitions while the bottom screen is hidden. "
+                "When the battle player info layout "
+                "optimization is enabled, its four cards flash in from the right in order after the transition. "
+                "Choose Off to keep the original white flash; strength controls distortion and displacement.",
+                "動的トランジション有効時は上画面だけを遷移させ、下画面は隠します。戦闘プレイヤー情報レイアウト最適化が有効な場合、"
+                "遷移後に4枚のカードが右から順にスライドインします。オフで元の白いフラッシュに戻ります。"));
         });
     }
 

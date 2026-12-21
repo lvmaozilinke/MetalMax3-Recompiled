@@ -81,7 +81,7 @@ internal sealed unsafe class HostSettings
     public int FieldCameraDist { get; set; } = 0; // 0=100%, 1=115%, 2=130%, 3=145%
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
-    /// <summary>进入战斗时的画面过渡：0=关闭，1=漩涡，2=波纹，3=折镜，4=故障。</summary>
+    /// <summary>进入战斗时的画面过渡：0=关闭，1..9=九种动态转场效果。</summary>
     public int BattleTransitionMode { get; set; } = 1;
     /// <summary>进入战斗过渡效果强度（1..100）。</summary>
     public int BattleTransitionStrength { get; set; } = 70;
@@ -244,7 +244,7 @@ internal sealed unsafe class HostSettings
             BattleCameraZoom = BattleCameraZoom,
             BattleHudSplit = BattleHudSplit ? 1 : 0,
             // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),1 表示关闭。
-            BattleTransitionMode = Math.Clamp(BattleTransitionMode, 0, 4) + 1,
+            BattleTransitionMode = Math.Clamp(BattleTransitionMode, 0, 9) + 1,
             BattleTransitionStrength = Math.Clamp(BattleTransitionStrength, 1, 100),
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
             GuideEncounter = GuideEncounter ? 1 : 0,
@@ -327,7 +327,7 @@ internal sealed unsafe class HostSettings
         BattleCameraZoom = Math.Clamp(n.BattleCameraZoom, 0, 3);
         BattleHudSplit = n.BattleHudSplit != 0;
         // 0 = 旧版 mm3_ui.dll 未写该字段，保留 settings.ini 已加载值。
-        if (n.BattleTransitionMode is >= 1 and <= 5)
+        if (n.BattleTransitionMode is >= 1 and <= 10)
             BattleTransitionMode = n.BattleTransitionMode - 1;
         if (n.BattleTransitionStrength is >= 1 and <= 100)
             BattleTransitionStrength = n.BattleTransitionStrength;
@@ -702,7 +702,7 @@ internal sealed unsafe class HostSettings
                     if (bool.TryParse(val, out bool bhs)) s.BattleHudSplit = bhs;
                     break;
                 case "display.battle_transition_mode":
-                    if (int.TryParse(val, out int btm) && btm is >= 0 and <= 4) s.BattleTransitionMode = btm;
+                    if (int.TryParse(val, out int btm) && btm is >= 0 and <= 9) s.BattleTransitionMode = btm;
                     break;
                 case "display.battle_transition_strength":
                     if (int.TryParse(val, out int bts)) s.BattleTransitionStrength = Math.Clamp(bts, 1, 100);
@@ -902,7 +902,7 @@ internal sealed unsafe class HostSettings
             $"display.field_camera_dist = {FieldCameraDist}",
             $"display.battle_camera_zoom = {BattleCameraZoom}",
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
-            $"display.battle_transition_mode = {Math.Clamp(BattleTransitionMode, 0, 4)}",
+            $"display.battle_transition_mode = {Math.Clamp(BattleTransitionMode, 0, 9)}",
             $"display.battle_transition_strength = {Math.Clamp(BattleTransitionStrength, 1, 100)}",
             $"display.enemy_hp_scope = {EnemyHpScope}",
             $"display.enemy_hp_style = {EnemyHpStyle}",
