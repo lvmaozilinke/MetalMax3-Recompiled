@@ -12,28 +12,18 @@ internal static class NativeDialogTools
     private const uint MessageEntry = 0x02079510u;
     private const uint CursorY = 0x0219E250u;
     [ThreadStatic]
-    private static ushort[]? s_question;
+    private static uint s_rows;
 
     internal static void Install()
     {
         var drawChoices = F.Patches.FUN_0205CA40;
         F.Patches.FUN_0205CA40 = ctx =>
         {
-            if (s_question is { } question && ctx.R14 == 0x0203C337u)
+            if (s_rows != 0 && ctx.R14 == 0x0203C337u)
             {
-                uint yes = Memory.Peek<uint>(ctx.R0);
-                uint no = Memory.Peek<uint>(ctx.R0 + 4);
-                // 原版为两条短标签各预留 0x40 字节。复用缓冲区尾部，保持原版栈布局。
-                uint text = yes + 0x18;
-                uint rows = no + 0x20;
-                for (int index = 0; index < question.Length; index++)
-                    Memory.Poke<ushort>(text + (uint)index * 2) = question[index];
-                Memory.Poke<ushort>(text + (uint)question.Length * 2) = 0;
-                Memory.Poke<uint>(rows) = text;
-                Memory.Poke<uint>(rows + 4) = yes;
-                Memory.Poke<uint>(rows + 8) = no;
-                Memory.Poke<uint>(rows + 12) = 0;
-                ctx.R0 = rows;
+                Memory.Poke<uint>(s_rows + 4) = Memory.Peek<uint>(ctx.R0);
+                Memory.Poke<uint>(s_rows + 8) = Memory.Peek<uint>(ctx.R0 + 4);
+                ctx.R0 = s_rows;
             }
             drawChoices(ctx);
         };
@@ -41,7 +31,7 @@ internal static class NativeDialogTools
         var readChoice = F.Patches.FUN_0205C97C;
         F.Patches.FUN_0205C97C = ctx =>
         {
-            if (s_question is not null && ctx.R14 == 0x0205CBA1u && Memory.Peek<uint>(ctx.R0) == 3)
+            if (s_rows != 0 && ctx.R14 == 0x0205CBA1u && Memory.Peek<uint>(ctx.R0) == 3)
             {
                 // CA40 的 R6 是行高，R7 是光标第一行的 Y。输入只遍历两个选项。
                 Memory.Poke<uint>(ctx.R0) = 2;
@@ -67,15 +57,31 @@ internal static class NativeDialogTools
         if (question.IsEmpty || question.Length > 16 || question.Contains((ushort)0) || question.Contains((ushort)10))
             throw new ArgumentException("Expected a single line of 1–16 native glyphs.", nameof(question));
 
-        ushort[]? previousQuestion = s_question;
-        s_question = question.ToArray();
+        // 组合框自有正文与行指针表，原版资源读取器可完整使用两个选项缓冲区。
+        uint stack = ctx.R13;
+        uint rows = stack - (uint)((16 + (question.Length + 1) * 2 + 7) & ~7);
+        uint text = rows + 16;
+        for (int index = 0; index < question.Length; index++)
+            Memory.Poke<ushort>(text + (uint)index * 2) = question[index];
+        Memory.Poke<ushort>(text + (uint)question.Length * 2) = 0;
+        Memory.Poke<uint>(rows) = text;
+        Memory.Poke<uint>(rows + 12) = 0;
+
+        uint previousRows = s_rows;
+        s_rows = rows;
+        ctx.R13 = rows;
         try
         {
-            return ShowChoice(ctx, resumePc);
+            return Call(ctx, resumePc, ChoiceEntry, choiceContext =>
+            {
+                F.FUN_0203C2F8(choiceContext);
+                if (choiceContext.R13 == rows)
+                    choiceContext.R13 = stack;
+            });
         }
         finally
         {
-            s_question = previousQuestion;
+            s_rows = previousRows;
         }
     }
 
