@@ -11,11 +11,11 @@ text = table.read_text(encoding="utf-8")
 
 changed = []
 # 读档崩溃修复：FUN_020C2DFC 用移植的 _Impl 实现
-old = "public static RecompFunc FUN_020C2DFC = Original.FUN_020C2DFC;"
-new = "public static RecompFunc FUN_020C2DFC = FUN_020C2DFC_Impl;"
-if old in text:
-    text = text.replace(old, new, 1)
-    changed.append("FUN_020C2DFC")
+# FUN_020C2DFC 保持原生重编译实现（含 EXT_FUN_01F20338 场景切换优化）
+# 旧的 _Impl 映射会覆盖掉优化，导致进出场景音频卡顿
+if "public static RecompFunc FUN_020C2DFC = FUN_020C2DFC_Impl;" in text:
+    text = text.replace("public static RecompFunc FUN_020C2DFC = FUN_020C2DFC_Impl;", "public static RecompFunc FUN_020C2DFC = Original.FUN_020C2DFC;")
+    changed.append("FUN_020C2DFC-restored-native")
 
 table.write_text(text, encoding="utf-8")
 print("applied 2R generated patches:", ", ".join(changed) if changed else "(none)")
