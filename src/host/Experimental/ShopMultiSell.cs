@@ -11,9 +11,11 @@ namespace MetalMax3.Experimental;
 
 /// <summary>
 /// 商店「出售」列表的批量多选出售。
-/// 原版出售列表由 FUN_0203FC2C(listType = 1, charIdx, 0) 打开，玩家每次只能挑一件。
-/// 这里在列表入口处拦截，读取角色背包里真正可出售的物品，交给原生 UI 多选，
-/// 确认后在模拟线程里统一加钱、扣库存，再让原调用者按「取消列表」路径回到商店菜单。
+/// 同时接管两类出售列表：
+///   - 普通道具店：FUN_0203FC2C(listType = 1, charIdx, 0)，出售角色背包里的道具；
+///   - 战车道具店：FUN_0203FC2C(listType = 0, tankIdx, 0)，出售该战车的随车道具与装备。
+/// 原版每次只能挑一件；这里在列表入口处拦截，列出真正可出售的条目交给原生 UI 多选，
+/// 确认后在模拟线程里统一加钱、扣库存/清槽位，再让原调用者按「取消列表」路径回到商店菜单。
 /// </summary>
 internal static class ShopMultiSell
 {
@@ -26,6 +28,19 @@ internal static class ShopMultiSell
     // FUN_0204DB24 在 0x0204DB6E 调用出售列表；只拦截这个调用点，避免误伤其它使用列表类型 1 的界面。
     private const uint SellListReturnAddress = 0x0204DB73u;
 
+    // FUN_0204DE64 的战车道具店分支：选完战车后，以列表类型 0 调用 0x0204E522，打开该战车的可卖条目列表（随车道具 + 装备）。
+    private const uint TankSellListReturnAddress = 0x0204E527u;
+    // 战车数据基址与记录步长（FUN_0203E774 里的 DAT_0203e900 / DAT_0203e8fc）。
+    private const uint TankDataBase = 0x021A1B8Cu;
+    private const int TankStride = 0x256;
+    // 战车记录内：+0x14 起 9 格为随车道具（group 0），+0xC8 起为装备槽（group 1），每格 0x14 字节。
+    private const int TankPropOffset = 0x14;
+    private const int TankEquipmentOffset = 0xC8;
+    private const int TankSlotSize = 0x14;
+    private const int TankListMaxEntries = 0x1B;
+    // 原版战车列表构建器 FUN_0203E774 用来做商店收购类别过滤的全局：*(int*)(0x020FCDEC+0x14)，-1 表示不限。
+    private const uint ShopFilterAddress = 0x020FCDECu;
+
     private static bool installed;
     private static readonly object Gate = new();
     private static readonly ManualResetEventSlim Completed = new(false);
@@ -34,7 +49,10 @@ internal static class ShopMultiSell
     // FUN_0204DB24 的第二个参数（R1）是本次商店会话的售出种类计数；普通商店为 0，事件脚本传入非空指针。
     private static uint currentSellCountAddress;
 
-    private readonly record struct SellItem(uint Id, uint Price, int Quantity, string Name);
+    // Key 用于 UI 回传时唯一标识一行；战车道具/装备可能同名同 ID（两件「高科技废铁」），不能拿物品 ID 当天键。
+    // 战车行：Key = (group << 24) | 槽索引，group 0 = 随车道具、group 1 = 装备槽。
+    internal readonly record struct SellItem(uint Id, uint Price, int Quantity, string Name, uint Key = 0,
+        int TankSlotIndex = -1, bool TankEquipment = false);
 
     public static void Install()
     {
@@ -44,6 +62,32 @@ internal static class ShopMultiSell
         var original = F.Patches.FUN_0203FC2C;
         F.Patches.FUN_0203FC2C = ctx =>
         {
+            // 战车道具店的出售列表：选完战车后列出售卖条目（R0=0 列表类型，R1=战车序号）。
+            if (!Recomp.HasPendingResume && ctx.R0 == 0 && ctx.R14 == TankSellListReturnAddress)
+            {
+                bool handledTank;
+                try
+                {
+                    handledTank = TryBatchSellTank(ctx);
+                }
+                catch (Exception ex)
+                {
+                    GameLogger.Error("SHOPSELL", $"tank batch sell failed: {ex}");
+                    handledTank = false;
+                }
+
+                if (Recomp.IsUnwinding) return;
+                if (!handledTank)
+                {
+                    original(ctx);
+                    return;
+                }
+
+                // 与原版在战车出售列表按取消一致：返回 -1 结束 while，回到「还要卖什么吗」的外层提示。
+                ctx.R0 = 0xFFFFFFFFu;
+                return;
+            }
+
             // 仅截获 FUN_0204DB24 的商店出售列表；其它菜单、脚本和存档恢复路径保持原样。
             if (Recomp.HasPendingResume || ctx.R0 != SellListType || ctx.R14 != SellListReturnAddress)
             {
@@ -121,7 +165,7 @@ internal static class ShopMultiSell
             GameLogger.Info("SHOPSELL", $"char={charIdx} sellable={items.Count} money={money}");
             if (items.Count == 0 || Recomp.IsUnwinding) return false;
 
-            string payload = BuildPayload(money, items);
+            string payload = BuildPayload(money, items, "道具店");
             ResetResult();
             if (!UiBridge.mm3_ui_shop_multi_sell_request(payload))
             {
@@ -187,6 +231,132 @@ internal static class ShopMultiSell
         }
     }
 
+    /// <summary>
+    /// 战车道具店（FUN_0204DE64 的 sVar1==2 分支）的批量出售。
+    /// 原版流程：FUN_0203FC2C(6,0,shop) 选战车 → 循环 FUN_0203FC2C(0,tankIdx,0) 逐件选择要卖的条目。
+    /// 这里在后者入口拦截：按原版列表构建器 FUN_0203E774 的规则枚举随车道具（group=0）与装备（group=1），
+    /// 只保留真正可卖的条目（槽位未锁定、非关键物品、收购类别允许、售价>0），交给多选窗口；
+    /// 确认后装备走原版「卸下 + 入账」（FUN_02076540 + FUN_02075840），随车道具直接清空 0x14 槽位并入账，最后返回 -1 收尾。
+    /// </summary>
+    private static bool TryBatchSellTank(RecompContext ctx)
+    {
+        var snapshot = ContextSnapshot.Capture(ctx);
+        try
+        {
+            uint savedSp = snapshot.R13;
+            uint scratch = savedSp - 0x200;
+            ctx.R13 = scratch;
+
+            uint tankIdx = ctx.R1;
+            // 不调用原版列表构建器 FUN_0203E774：它会向游戏堆申请一块 0x288 字节的条目缓冲区，内存紧张时
+            // 会进入等帧重试循环（RunUntimed 下会卡死）。这里按它的定义直接读取战车记录，得到同样的条目集。
+            var items = CollectTankSellableItems(ctx, tankIdx, scratch, out int visibleCount);
+            if (Recomp.IsUnwinding) return false;
+            GameLogger.Info("SHOPSELL", $"tank={tankIdx} visible={visibleCount} sellable={items.Count}");
+
+            uint tankBase = TankDataBase + tankIdx * (uint)TankStride;
+            uint money = Call(ctx, F.FUN_02075834, 0, 0, 0, 0);
+            if (items.Count == 0 || Recomp.IsUnwinding) return false;
+
+            string payload = BuildPayload(money, items, "战车道具店");
+            ResetResult();
+            if (!UiBridge.mm3_ui_shop_multi_sell_request(payload))
+            {
+                GameLogger.Warn("SHOPSELL", "UI not ready, falling back to original tank sell list");
+                return false;
+            }
+            if (!Completed.Wait(RequestTimeoutMs))
+            {
+                GameLogger.Warn("SHOPSELL", "UI request timed out, falling back to original tank sell list");
+                return false;
+            }
+
+            var selected = ParseSelection(items);
+            if (pendingArg == 0 || selected.Count == 0)
+            {
+                GameLogger.Info("SHOPSELL", "tank batch sell cancelled");
+                return true;
+            }
+
+            uint added = 0;
+            foreach (var (item, _) in selected)
+            {
+                if (Recomp.IsUnwinding) return false;
+                uint slot = tankBase + (uint)(item.TankEquipment ? TankEquipmentOffset : TankPropOffset) +
+                    (uint)item.TankSlotIndex * (uint)TankSlotSize;
+                if (item.TankEquipment)
+                {
+                    Call(ctx, F.FUN_02076540, slot, 0, 0, 0); // 卸下装备并清空槽位（原版卖装备同款 helper）
+                }
+                else
+                {
+                    // 随车道具：整格清空（原版没有卖道具的 helper，按槽位定义直接清掉 0x14 字节）。
+                    Zero(slot, TankSlotSize);
+                }
+                Call(ctx, F.FUN_02075840, item.Price, 0, 0, 0); // 入账
+                added += item.Price;
+                GameLogger.Info("SHOPSELL", $"tank sold group={(item.TankEquipment ? 1 : 0)} idx={item.TankSlotIndex} id={item.Id} name={item.Name} price={item.Price}");
+            }
+
+            uint moneyAfter = Call(ctx, F.FUN_02075834, 0, 0, 0, 0);
+            int remaining = items.Count - selected.Count;
+            UiBridge.mm3_ui_show_toast("info", "批量出售",
+                $"出售完成：{selected.Count} 件战车道具，获得 {added} G；剩余可售 {remaining} 件。", 6000);
+            GameLogger.Info("SHOPSELL", $"tank batch sell done money+={added} items={selected.Count} moneyBefore={money} moneyAfter={moneyAfter} remaining={remaining}");
+            return true;
+        }
+        finally
+        {
+            snapshot.Apply(ctx);
+        }
+    }
+
+    /// <summary>
+    /// 按原版 FUN_0203E774 的规则枚举一辆战车的可卖条目：
+    ///   0..8 为随车道具（group 0），9..26 为装备槽（group 1）。
+    ///   与原版一样先按当前商店的收购类别过滤（FUN_0203E628），再排除锁定槽位、FUN_0203D284 判定不可卖以及售价为 0 的条目。
+    ///   参考 MM2R 的售卖面（存档1），战车道具店的出售列表同时包含随车道具与装备，两者都要可在批量窗口勾选。
+    /// </summary>
+    internal static List<SellItem> CollectTankSellableItems(RecompContext ctx, uint tankIdx, uint scratch, out int visibleCount)
+    {
+        var items = new List<SellItem>();
+        visibleCount = 0;
+        uint tankBase = TankDataBase + tankIdx * (uint)TankStride;
+        uint shopFilter = Memory.Peek<uint>(ShopFilterAddress + 0x14);
+        for (int i = 0; i < TankListMaxEntries; i++)
+        {
+            bool equipment = i >= 9;
+            int index = equipment ? i - 9 : i;
+            uint slot = tankBase + (uint)(equipment ? TankEquipmentOffset : TankPropOffset) + (uint)index * (uint)TankSlotSize;
+            // 每个槽位 0x14 字节：+0x00 物品 id，+0x10 锁定/占用标记（FUN_0204DE64 战车出售循环）。
+            uint id = Memory.Peek<ushort>(slot);
+            if (id == 0) continue;
+            if (shopFilter != 0xFFFFFFFFu)
+            {
+                uint allowed = Call(ctx, F.FUN_0203E628, id, 0, 0, 0);
+                if (Recomp.IsUnwinding) return items;
+                if (allowed == 0) continue;
+            }
+            visibleCount++;
+            // 原版列表也会列出锁定装备（选中时只弹出不可卖提示），批量窗口只列真正可卖的条目。
+            if (Memory.Peek<byte>(slot + 0x10) != 0) continue;
+            if (Call(ctx, F.FUN_0203D284, id, 0, 0, 0) == 0) continue;
+            if (Recomp.IsUnwinding) return items;
+
+            Zero(scratch, 0x30);
+            Call(ctx, F.FUN_0203C8C0, scratch + 0x10, id, 0, 0);
+            uint price = Call(ctx, F.FUN_0203E918, scratch + 0x10, 0, 0, 0);
+            if (Recomp.IsUnwinding) return items;
+            if (price == 0) continue;
+            string name = ReadItemName(ctx, scratch + 0x10, (int)id);
+            if (Recomp.IsUnwinding) return items;
+            uint key = ((equipment ? 1u : 0u) << 24) | (uint)index;
+            items.Add(new SellItem(id, price, 1, name, key, index, equipment));
+            GameLogger.Info("SHOPSELL", $"tank item group={(equipment ? 1 : 0)} idx={index} slot=0x{slot:X} id={id} name={name} price={price}");
+        }
+        return items;
+    }
+
     private static List<SellItem> CollectSellableItems(RecompContext ctx, uint charIdx, uint scratch)
     {
         var result = new List<SellItem>();
@@ -223,15 +393,15 @@ internal static class ShopMultiSell
             int qty = Memory.Peek<byte>(scratch + 8);
             if (qty <= 0) continue;
 
-            string name = ReadItemName(ctx, info);
+            string name = ReadItemName(ctx, info, (int)id);
             if (Recomp.IsUnwinding) return result;
-            result.Add(new SellItem(id, price, qty, name));
+            result.Add(new SellItem(id, price, qty, name, id));
             GameLogger.Info("SHOPSELL", $"found id={id} name={name} price={price} qty={qty}");
         }
         return result;
     }
 
-    private static string ReadItemName(RecompContext ctx, uint info)
+    private static string ReadItemName(RecompContext ctx, uint info, int id)
     {
         uint ptr = Call(ctx, F.FUN_020750A0, info, 0, 0, 0);
         if (ptr == 0) return "";
@@ -242,17 +412,18 @@ internal static class ShopMultiSell
             if (ch == 0) break;
             sb.Append((char)ch);
         }
-        return ShopMultiSellNames.Decode(sb.ToString()).Trim();
+        return ShopMultiSellNames.Decode(sb.ToString(), id).Trim();
     }
 
-    private static string BuildPayload(uint money, List<SellItem> items)
+    private static string BuildPayload(uint money, List<SellItem> items, string shopTitle)
     {
         var sb = new StringBuilder();
         sb.Append("M\t").Append(money).Append('\n');
+        sb.Append("S\t").Append(shopTitle).Append('\n');
         foreach (var item in items)
         {
             string name = item.Name.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
-            sb.Append("I\t").Append(item.Id).Append('\t').Append(item.Price).Append('\t')
+            sb.Append("I\t").Append(item.Key).Append('\t').Append(item.Price).Append('\t')
                 .Append(item.Quantity).Append('\t').Append(name).Append('\n');
         }
         return sb.ToString();
@@ -267,12 +438,12 @@ internal static class ShopMultiSell
             foreach (string line in pendingResult.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 string[] parts = line.Trim().Split('\t');
-                if (parts.Length < 2 || !uint.TryParse(parts[0], out uint id) ||
+                if (parts.Length < 2 || !uint.TryParse(parts[0], out uint key) ||
                     !uint.TryParse(parts[1], out uint qty) || qty == 0) continue;
                 // 只接受本窗口实际展示过的物品，并限制在显示的数量以内。
                 foreach (var item in items)
                 {
-                    if (item.Id != id) continue;
+                    if (item.Key != key) continue;
                     selected.Add((item, Math.Min(qty, (uint)item.Quantity)));
                     break;
                 }
@@ -294,16 +465,14 @@ internal static class ShopMultiSell
     /// <summary>调用一个 ARM9 helper；每次调用都用独立返回哨兵，避免前一个 helper 污染 R14。</summary>
     private static uint Call(RecompContext ctx, RecompFunc func, uint r0, uint r1, uint r2, uint r3)
     {
-        // helper 调用不计入游戏时间，也不在阻塞界面期间推进中断调度器。
-        NTRModern.ARM9.Scheduler.RunUntimed(() =>
-        {
-            ctx.R0 = r0;
-            ctx.R1 = r1;
-            ctx.R2 = r2;
-            ctx.R3 = r3;
-            ctx.R14 = HelperReturn;
-            func(ctx);
-        });
+        // 注意：这里不能在 Scheduler.RunUntimed 里调用。物品信息/价格等 helper 内部会走文件/卡带访问，
+        // 需要调度器事件推进（RunUntimed 会把 NextEvent 置为 MaxValue，导致卡带等待循环永不结束）。
+        ctx.R0 = r0;
+        ctx.R1 = r1;
+        ctx.R2 = r2;
+        ctx.R3 = r3;
+        ctx.R14 = HelperReturn;
+        func(ctx);
         return ctx.R0;
     }
 

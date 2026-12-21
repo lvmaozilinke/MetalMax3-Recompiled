@@ -1,12 +1,14 @@
-// 由 tools/名称解码结果生成：将游戏 Font1 中使用的非标准汉字编码映射为可读中文物品名。
-// 生成依据：mm3.nds 的 Font1 字模 OCR + 官方中文名对照校正；仅用于商店批量出售列表显示。
+// 商店批量出售窗口的物品名解码：
+//   - 普通道具名沿用 Font1 非标准汉字字形映射（Glyphs）把游戏原始字符串还原为可读中文；
+//   - 装备/战车部件按物品 ID 查官方中文名（见 ShopMultiSellNames.Data.cs 的 NamesById），
+//     仅在 ID 未收录时回退到字形映射。仅用于商店批量出售列表显示。
 using System;
 using System.Collections.Generic;
 using System.Text;
 
 namespace MetalMax3.Experimental;
 
-internal static class ShopMultiSellNames
+internal static partial class ShopMultiSellNames
 {
     private static readonly Dictionary<char, string> Glyphs = new()
     {
@@ -674,6 +676,12 @@ internal static class ShopMultiSellNames
         { '\u6483', "巫" },
         { '\u6488', "粒" },
     };
+
+    public static string Decode(string raw, int id)
+    {
+        if (NamesById.TryGetValue(id, out var known)) return known;
+        return Decode(raw);
+    }
 
     public static string Decode(string raw)
     {

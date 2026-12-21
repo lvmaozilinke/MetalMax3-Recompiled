@@ -1,5 +1,4 @@
 #include "shop_multi_sell_window.hpp"
-
 #include "app.hpp"
 #include "button.hpp"
 #include "sound.hpp"
@@ -10,6 +9,7 @@
 #include <RmlUi/Core.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -22,14 +22,36 @@ namespace {
 bool sSellOpen = false;
 
 struct SellEntry {
-    uint32_t id = 0;
+    uint32_t key = 0;     // 回传给宿主的唯一标识：人类道具=物品ID，战车行=(group<<24)|槽索引
     uint32_t price = 0;
-    int quantity = 0;
+    int quantity = 1;
     std::string name;
 };
 
-// 商店出售列表的批量多选窗口。勾选若干物品后一次性确认；
-// 真正的加钱/扣库存仍由模拟线程在验证后执行，这里只负责选择和结果回传。
+std::vector<std::string> split_tabs(const std::string& line) {
+    std::vector<std::string> out;
+    size_t start = 0;
+    while (true) {
+        const size_t pos = line.find('\t', start);
+        if (pos == std::string::npos) {
+            out.push_back(line.substr(start));
+            break;
+        }
+        out.push_back(line.substr(start, pos - start));
+        start = pos + 1;
+    }
+    return out;
+}
+
+struct RowRefs {
+    Rml::Element* row = nullptr;
+    Rml::Element* cursor = nullptr;
+    Rml::Element* mark = nullptr;
+    Rml::Element* name = nullptr;
+    Rml::Element* qty = nullptr;
+    Rml::Element* price = nullptr;
+};
+
 class ShopMultiSellDocument final : public WindowSmall {
 public:
     explicit ShopMultiSellDocument(std::string payload) : WindowSmall("modal") {
@@ -37,239 +59,369 @@ public:
         ParsePayload(payload);
         mSelected.assign(mItems.size(), 0);
 
+        // ── 标题 ──
         auto* header = append(mDialog, "modal-header");
-        append_text(append(header, "modal-title"),
-            i18n::pick("批量出售", "批量出售", "Batch Sell", "まとめて売却"));
+        std::string title = i18n::pick("批量出售", "批次出售", "Batch Sell", "まとめて売却");
+        if (!mShopTitle.empty()) title = mShopTitle + " · " + title;
+        append_text(append(header, "modal-title"), title);
 
         auto* body = append(mDialog, "modal-body");
-        mSummary = append(body, "div");
-        mSummary->SetProperty("padding", "10dp 12dp");
-        mSummary->SetProperty("margin-bottom", "8dp");
-        mSummary->SetProperty("border-radius", "4dp");
-        mSummary->SetProperty("border-width", "1dp");
-        mSummary->SetProperty("border-color", "rgba(136, 168, 112, 45%)");
-        mSummary->SetProperty("background-color", "rgba(12, 18, 22, 55%)");
-        mSummary->SetProperty("color", "#DCE8C8");
-        mSummary->SetProperty("font-size", "14dp");
-        mSummary->SetProperty("line-height", "1.5");
 
-        auto* content = append(mDialog, "modal-content");
-        content->SetClass("active", true);
-        content->SetProperty("height", "270dp");
-        content->SetProperty("max-height", "42vh");
-        content->SetProperty("margin-top", "0dp");
-        content->SetProperty("padding", "0dp");
-        mPane = append(content, "div");
-        mPane->SetProperty("display", "flex");
-        mPane->SetProperty("flex-direction", "column");
-        mPane->SetProperty("gap", "6dp");
-        mPane->SetProperty("height", "100%");
-        mPane->SetProperty("max-height", "100%");
+        // ── 顶屏摘要：仿 MM2R 出售面（出售合计 / 所持金 / 光标物品详情）──
+        auto* panel = append(body, "div");
+        panel->SetProperty("background-color", "#0B1530");
+        panel->SetProperty("border", "1dp solid #5C6F9A");
+        panel->SetProperty("border-radius", "6dp");
+        panel->SetProperty("padding", "10dp 14dp 9dp 14dp");
+        panel->SetProperty("margin-bottom", "8dp");
+
+        auto* totalRow = append(panel, "div");
+        totalRow->SetProperty("display", "flex");
+        totalRow->SetProperty("align-items", "baseline");
+        totalRow->SetProperty("justify-content", "space-between");
+
+        auto* totalWrap = append(totalRow, "div");
+        totalWrap->SetProperty("display", "flex");
+        totalWrap->SetProperty("align-items", "baseline");
+        mTotalLabel = append_text(totalWrap, "span");
+        mTotalLabel->SetProperty("font-size", "15dp");
+        mTotalLabel->SetProperty("color", "#CBD8EE");
+        mTotalValue = append_text(totalWrap, "span");
+        mTotalValue->SetProperty("font-size", "26dp");
+        mTotalValue->SetProperty("font-weight", "bold");
+        mTotalValue->SetProperty("color", "#FFE28A");
+        mTotalValue->SetProperty("margin-left", "4dp");
+        mTotalValue->SetProperty("min-width", "24dp");
+        mTotalValue->SetProperty("text-align", "right");
+        mTotalUnit = append_text(totalWrap, "span");
+        mTotalUnit->SetProperty("font-size", "15dp");
+        mTotalUnit->SetProperty("color", "#FFE28A");
+        mTotalUnit->SetProperty("margin-left", "4dp");
+
+        auto* moneyWrap = append(totalRow, "div");
+        moneyWrap->SetProperty("display", "flex");
+        moneyWrap->SetProperty("align-items", "baseline");
+        mMoneyLabel = append_text(moneyWrap, "span");
+        mMoneyLabel->SetProperty("font-size", "13dp");
+        mMoneyLabel->SetProperty("color", "#AEBEDC");
+        mMoneyValue = append_text(moneyWrap, "span");
+        mMoneyValue->SetProperty("font-size", "15dp");
+        mMoneyValue->SetProperty("color", "#E8F1FF");
+
+        mDetail = append_text(panel, "div");
+        mDetail->SetProperty("margin-top", "7dp");
+        mDetail->SetProperty("padding-top", "6dp");
+        mDetail->SetProperty("border-top", "1dp dashed rgba(130,150,190,45%)");
+        mDetail->SetProperty("font-size", "14dp");
+        mDetail->SetProperty("color", "#FFF4D6");
+        mDetail->SetProperty("min-height", "20dp");
+        mDetail->SetProperty("white-space", "nowrap");
+        mDetail->SetProperty("overflow", "hidden");
+        mDetail->SetProperty("text-overflow", "ellipsis");
+
+        mHint = append_text(panel, "div");
+        mHint->SetProperty("font-size", "12dp");
+        mHint->SetProperty("color", "#93A7CE");
+        mHint->SetProperty("margin-top", "5dp");
+
+        // ── 列表标题行 ──
+        auto* caption = append(body, "div");
+        caption->SetProperty("display", "flex");
+        caption->SetProperty("justify-content", "space-between");
+        caption->SetProperty("align-items", "baseline");
+        caption->SetProperty("margin-bottom", "4dp");
+        mListCaption = append_text(caption, "span");
+        mListCaption->SetProperty("font-size", "12dp");
+        mListCaption->SetProperty("color", "#A9B8D6");
+        mSelCaption = append_text(caption, "span");
+        mSelCaption->SetProperty("font-size", "12dp");
+        mSelCaption->SetProperty("color", "#FFE28A");
+
+        // ── 可滚动列表 ──
+        mPane = append(body, "div");
+        mPane->SetProperty("height", "246dp");
+        mPane->SetProperty("max-height", "34vh");
         mPane->SetProperty("overflow-y", "auto");
-        mPane->SetProperty("padding", "8dp");
-        mPane->SetProperty("box-sizing", "border-box");
-
-        for (size_t i = 0; i < mItems.size(); ++i) {
-            const auto& item = mItems[i];
-            auto* row = append(mPane, "div");
-            row->SetProperty("display", "flex");
-            row->SetProperty("flex-direction", "row");
-            row->SetProperty("align-items", "center");
-            row->SetProperty("gap", "8dp");
-            row->SetProperty("flex", "0 0 auto");
-            row->SetProperty("padding", "9dp 10dp");
-            row->SetProperty("border-radius", "4dp");
-            row->SetProperty("border-width", "1dp");
-            row->SetProperty("box-sizing", "border-box");
-
-            auto* mark = append(row, "span");
-            mark->SetProperty("flex", "0 0 auto");
-            mark->SetProperty("width", "30dp");
-            mark->SetProperty("font-size", "15dp");
-            mark->SetProperty("font-weight", "bold");
-            mark->SetProperty("text-align", "center");
-
-            auto* name = append(row, "span");
-            name->SetProperty("flex", "1 1 auto");
-            name->SetProperty("min-width", "0dp");
-            name->SetProperty("font-size", "15dp");
-            name->SetProperty("color", "#FFFDF4");
-            name->SetInnerRML(escape(item.name));
-
-            auto* qty = append(row, "span");
-            qty->SetProperty("flex", "0 0 auto");
-            qty->SetProperty("width", "42dp");
-            qty->SetProperty("font-size", "14dp");
-            qty->SetProperty("text-align", "right");
-            qty->SetProperty("color", "#DCE8C8");
-            qty->SetInnerRML("×" + std::to_string(item.quantity));
-
-            auto* price = append(row, "span");
-            price->SetProperty("flex", "0 0 auto");
-            price->SetProperty("width", "78dp");
-            price->SetProperty("font-size", "14dp");
-            price->SetProperty("text-align", "right");
-            price->SetProperty("color", "#FFE7A8");
-            price->SetInnerRML(std::to_string(static_cast<unsigned long long>(item.price) * item.quantity) + " G");
-
-            mRows.push_back({row, mark, price});
-            listen(row, Rml::EventId::Click, [this, i](Rml::Event& event) {
-                event.StopPropagation();
-                if (mDone || i >= mSelected.size()) return;
-                mSelected[i] = mSelected[i] ? 0 : 1;
-                play_sound(kSoundClick);
-                RefreshRow(i);
-                RefreshSummary();
-            });
-        }
-
-        auto* actions = append(mDialog, "modal-actions");
-        auto selectAllBtn = std::make_unique<ControlledButton>(actions, ControlledButton::Props{
-            .text = i18n::pick("全选 / 取消", "全選 / 取消", "Select / Clear All", "すべて選択 / 解除"),
-            .isSelected = {},
-            .isDisabled = {},
-        });
-        selectAllBtn->root()->SetClass("modal-btn", true);
-        selectAllBtn->on_pressed([this] { ToggleAll(); });
-        mButtons.push_back(std::move(selectAllBtn));
-
-        auto confirmBtn = std::make_unique<ControlledButton>(actions, ControlledButton::Props{
-            .text = i18n::pick("确认出售", "確認出售", "Sell Selected", "選択を売却"),
-            .isSelected = {},
-            .isDisabled = [this] { return mDone || SelectedCount() == 0; },
-        });
-        confirmBtn->root()->SetClass("modal-btn", true);
-        confirmBtn->on_pressed([this] { Confirm(); });
-        mButtons.push_back(std::move(confirmBtn));
-
-        auto cancelBtn = std::make_unique<ControlledButton>(actions, ControlledButton::Props{
-            .text = i18n::pick("取消", "取消", "Cancel", "キャンセル"),
-            .isSelected = {},
-            .isDisabled = {},
-        });
-        cancelBtn->root()->SetClass("modal-btn", true);
-        cancelBtn->on_pressed([this] { Cancel(); });
-        mButtons.push_back(std::move(cancelBtn));
+        mPane->SetProperty("padding-right", "4dp");
+        mPane->SetProperty("background-color", "rgba(5,10,20,45%)");
+        mPane->SetProperty("border", "1dp solid rgba(120,140,180,28%)");
+        mPane->SetProperty("border-radius", "5dp");
 
         if (mItems.empty()) {
-            auto* empty = append(mPane, "div");
-            empty->SetProperty("padding", "18dp 8dp");
+            auto* empty = append_text(mPane, "div");
+            empty->SetProperty("padding", "18dp");
+            empty->SetProperty("font-size", "14dp");
+            empty->SetProperty("color", "#AEBEDC");
             empty->SetProperty("text-align", "center");
-            empty->SetProperty("color", "#B9C7A5");
-            empty->SetInnerRML(i18n::pick("没有可出售的物品。", "沒有可出售的物品。",
-                "Nothing available to sell.", "売却できるアイテムはありません。"));
+            empty->SetInnerRML(escape(i18n::pick("这里没有可以出售的物品。", "這裡沒有可以出售的物品。",
+                "Nothing can be sold here.", "売れるものはありません。")));
         }
 
+        for (size_t i = 0; i < mItems.size(); ++i) {
+            RowRefs refs;
+            auto* row = append(mPane, "div");
+            row->SetProperty("display", "flex");
+            row->SetProperty("align-items", "center");
+            row->SetProperty("gap", "8dp");
+            row->SetProperty("padding", "7dp 10dp");
+            row->SetProperty("margin", "3dp 3dp");
+            row->SetProperty("border", "1dp solid rgba(136,168,112,28%)");
+            row->SetProperty("border-radius", "4dp");
+            listen(row, Rml::EventId::Click, [this, i](Rml::Event&) { RowClick(i); });
+
+            refs.cursor = append_text(row, "span");
+            refs.cursor->SetProperty("width", "14dp");
+            refs.cursor->SetProperty("flex", "0 0 14dp");
+            refs.cursor->SetProperty("font-size", "14dp");
+            refs.cursor->SetProperty("color", "#FFE28A");
+
+            refs.mark = append_text(row, "span");
+            refs.mark->SetProperty("width", "30dp");
+            refs.mark->SetProperty("flex", "0 0 30dp");
+            refs.mark->SetProperty("font-size", "15dp");
+            refs.mark->SetProperty("font-weight", "bold");
+
+            refs.name = append_text(row, "span");
+            refs.name->SetProperty("flex", "1 1 auto");
+            refs.name->SetProperty("min-width", "0");
+            refs.name->SetProperty("font-size", "15dp");
+            refs.name->SetProperty("color", "#FFFDF4");
+            refs.name->SetProperty("white-space", "nowrap");
+            refs.name->SetProperty("overflow", "hidden");
+            refs.name->SetProperty("text-overflow", "ellipsis");
+
+            refs.qty = append_text(row, "span");
+            refs.qty->SetProperty("flex", "0 0 44dp");
+            refs.qty->SetProperty("text-align", "right");
+            refs.qty->SetProperty("font-size", "13dp");
+            refs.qty->SetProperty("color", "#9FB4D8");
+
+            refs.price = append_text(row, "span");
+            refs.price->SetProperty("flex", "0 0 92dp");
+            refs.price->SetProperty("text-align", "right");
+            refs.price->SetProperty("font-size", "14dp");
+
+            refs.row = row;
+            refs.name->SetInnerRML(escape(mItems[i].name));
+            refs.qty->SetInnerRML(mItems[i].quantity > 1 ? "×" + std::to_string(mItems[i].quantity) : "");
+            refs.price->SetInnerRML(std::to_string(static_cast<unsigned long long>(mItems[i].price) *
+                static_cast<unsigned long long>(mItems[i].quantity)) + " G");
+            mRows.push_back(refs);
+        }
+
+        // ── 操作按钮（鼠标可用；键盘 A=勾选 / Start=确认出售 / B=取消）──
+        auto* actions = append(body, "div");
+        actions->SetProperty("display", "flex");
+        actions->SetProperty("gap", "8dp");
+        actions->SetProperty("margin-top", "10dp");
+
+        auto addButton = [this, actions](const char* text, ButtonCallback cb) {
+            auto btn = std::make_unique<ControlledButton>(actions, ControlledButton::Props{
+                .text = text,
+                .isSelected = {},
+                .isDisabled = {},
+            });
+            btn->on_pressed(std::move(cb));
+            mButtons.push_back(std::move(btn));
+        };
+        addButton(i18n::pick("全选", "全選", "Select All", "すべて選択"), [this] { ToggleAll(); });
+        addButton(i18n::pick("清空选择", "清空選擇", "Clear", "選択解除"), [this] {
+            if (mDone || mItems.empty()) return;
+            std::fill(mSelected.begin(), mSelected.end(), 0);
+            play_sound(kSoundClick);
+            for (size_t i = 0; i < mRows.size(); ++i) RefreshRow(i);
+            RefreshSummary();
+        });
+        addButton(i18n::pick("确认出售", "確認出售", "Sell Selected", "売却する"), [this] { Confirm(); });
+        addButton(i18n::pick("取消", "取消", "Cancel", "キャンセル"), [this] { Cancel(); });
+
+        mCursor = 0;
         for (size_t i = 0; i < mRows.size(); ++i) RefreshRow(i);
+        SetDefaultHint();
         RefreshSummary();
     }
 
-    void update() override {
-        for (auto& button : mButtons) button->update();
-        WindowSmall::update();
-    }
-
     bool handle_nav_command(Rml::Event& event, NavCommand cmd) override {
-        if (cmd == NavCommand::Cancel || cmd == NavCommand::Menu) {
-            Cancel();
-            return true;
+        switch (cmd) {
+        case NavCommand::Up:
+            if (!mDone) { MoveCursor(-1); return true; }
+            break;
+        case NavCommand::Down:
+            if (!mDone) { MoveCursor(1); return true; }
+            break;
+        case NavCommand::Next:
+            if (!mDone) { MoveCursor(5); return true; }
+            break;
+        case NavCommand::Previous:
+            if (!mDone) { MoveCursor(-5); return true; }
+            break;
+        case NavCommand::Confirm: // 手柄 A / 回车：勾选或取消当前行（可连续标记多行）
+            if (!mDone) { ToggleCursor(); return true; }
+            break;
+        case NavCommand::Menu: // 手柄 Start / F1：确认出售已勾选的物品
+            if (!mDone) {
+                if (SelectedCount() > 0) {
+                    Confirm();
+                } else {
+                    play_sound(kSoundWarning);
+                    SetHint(i18n::pick("还没有勾选任何物品：先按 A 勾选要出售的行。", "還沒有勾選任何物品：先按 A 勾選要出售的行。",
+                        "Nothing selected yet: press A to check the rows you want to sell.", "まだ何も選択されていません：A で売る行を選んでください。"));
+                }
+                return true;
+            }
+            break;
+        case NavCommand::Cancel: // 手柄 B / Esc：返回商店
+            if (!mDone) { Cancel(); return true; }
+            break;
+        default:
+            break;
         }
         return WindowSmall::handle_nav_command(event, cmd);
     }
 
 private:
-    struct RowRefs {
-        Rml::Element* row = nullptr;
-        Rml::Element* mark = nullptr;
-        Rml::Element* price = nullptr;
-    };
-
-    static uint32_t ParseUInt(const std::string& text) {
-        char* end = nullptr;
-        unsigned long value = std::strtoul(text.c_str(), &end, 10);
-        if (end == text.c_str()) return 0;
-        if (value > 0xFFFFFFFFul) return 0xFFFFFFFFu;
-        return static_cast<uint32_t>(value);
-    }
-
-    static std::vector<std::string> Split(const std::string& line, char sep) {
-        std::vector<std::string> parts;
-        size_t start = 0;
-        while (true) {
-            size_t pos = line.find(sep, start);
-            if (pos == std::string::npos) {
-                parts.push_back(line.substr(start));
-                break;
-            }
-            parts.push_back(line.substr(start, pos - start));
-            start = pos + 1;
-        }
-        return parts;
-    }
-
-    void ParsePayload(const std::string& payload) {
-        size_t start = 0;
-        while (start < payload.size()) {
-            size_t end = payload.find('\n', start);
-            std::string line = payload.substr(start, end == std::string::npos ? std::string::npos : end - start);
-            start = end == std::string::npos ? payload.size() : end + 1;
-            if (line.empty()) continue;
-            auto parts = Split(line, '\t');
-            if (parts.size() >= 2 && parts[0] == "M") {
-                mMoney = ParseUInt(parts[1]);
-            } else if (parts.size() >= 5 && parts[0] == "I") {
-                SellEntry entry;
-                entry.id = ParseUInt(parts[1]);
-                entry.price = ParseUInt(parts[2]);
-                uint32_t qty = ParseUInt(parts[3]);
-                entry.quantity = static_cast<int>(std::min<uint32_t>(qty, 9999u));
-                entry.name = parts[4];
-                if (entry.id == 0 || entry.quantity <= 0) continue;
-                if (entry.name.empty()) entry.name = "#" + std::to_string(entry.id);
-                mItems.push_back(std::move(entry));
-            }
-        }
-    }
-
-    void RefreshRow(size_t index) {
-        if (index >= mRows.size() || index >= mItems.size()) return;
-        auto& refs = mRows[index];
-        bool on = mSelected[index] != 0;
-        refs.mark->SetInnerRML(on ? "[X]" : "[  ]");
-        refs.mark->SetProperty("color", on ? "#D6FFA8" : "#B9C7A5");
-        refs.row->SetProperty("background-color", on ? "rgba(126, 178, 92, 32%)" : "rgba(12, 18, 22, 55%)");
-        refs.row->SetProperty("border-color", on ? "#B7E08A" : "rgba(136, 168, 112, 40%)");
-        refs.price->SetProperty("color", on ? "#FFE7A8" : "#C9B990");
-    }
-
-    size_t SelectedCount() const {
-        size_t count = 0;
-        for (uint8_t value : mSelected) count += value ? 1 : 0;
-        return count;
+    int SelectedCount() const {
+        int n = 0;
+        for (uint8_t s : mSelected) n += s ? 1 : 0;
+        return n;
     }
 
     uint64_t SelectedTotal() const {
         uint64_t total = 0;
         for (size_t i = 0; i < mItems.size() && i < mSelected.size(); ++i) {
-            if (mSelected[i]) total += static_cast<uint64_t>(mItems[i].price) * mItems[i].quantity;
+            if (!mSelected[i]) continue;
+            total += static_cast<uint64_t>(mItems[i].price) * static_cast<uint64_t>(mItems[i].quantity);
         }
         return total;
     }
 
+    void SetDefaultHint() {
+        SetHint(i18n::pick("方向键 移动光标　·　A 勾选/取消（可多行）　·　Start 确认出售　·　B 返回",
+            "方向鍵 移動游標　·　A 勾選/取消（可多行）　·　Start 確認出售　·　B 返回",
+            "D-pad: move　·　A: check/uncheck　·　Start: sell selected　·　B: back",
+            "方向キー：移動　·　A：選択/解除　·　Start：売却　·　B：戻る"));
+    }
+
+    void SetHint(const char* text) {
+        if (mHint != nullptr) mHint->SetInnerRML(escape(text));
+    }
+
+    void ParsePayload(const std::string& payload) {
+        size_t start = 0;
+        while (start <= payload.size()) {
+            const size_t nl = payload.find('\n', start);
+            std::string line = payload.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            start = nl == std::string::npos ? payload.size() + 1 : nl + 1;
+            if (line.empty()) continue;
+            const auto p = split_tabs(line);
+            if (p.empty()) continue;
+            if (p[0] == "M" && p.size() >= 2) {
+                mMoney = static_cast<uint32_t>(std::strtoul(p[1].c_str(), nullptr, 10));
+            } else if (p[0] == "S" && p.size() >= 2) {
+                mShopTitle = p[1];
+            } else if (p[0] == "I" && p.size() >= 5) {
+                SellEntry e;
+                e.key = static_cast<uint32_t>(std::strtoul(p[1].c_str(), nullptr, 10));
+                e.price = static_cast<uint32_t>(std::strtoul(p[2].c_str(), nullptr, 10));
+                e.quantity = std::max(1, std::atoi(p[3].c_str()));
+                e.name = p[4];
+                mItems.push_back(std::move(e));
+            }
+        }
+    }
+
+    void RefreshRow(size_t index) {
+        if (index >= mRows.size() || index >= mSelected.size()) return;
+        const RowRefs& r = mRows[index];
+        const bool on = mSelected[index] != 0;
+        const bool cur = index == mCursor;
+        if (r.cursor != nullptr) r.cursor->SetInnerRML(cur ? "▶" : "");
+        if (r.mark != nullptr) {
+            r.mark->SetInnerRML(on ? "[X]" : "[  ]");
+            r.mark->SetProperty("color", on ? "#D6FFA8" : "#6F7F9A");
+        }
+        if (r.row != nullptr) {
+            r.row->SetProperty("background-color",
+                on ? (cur ? "rgba(126,178,92,48%)" : "rgba(126,178,92,28%)")
+                   : (cur ? "rgba(120,150,210,28%)" : "rgba(12,18,22,55%)"));
+            r.row->SetProperty("border-color", cur ? "#FFE28A" : (on ? "#B7E08A" : "rgba(136,168,112,32%)"));
+        }
+        if (r.price != nullptr) r.price->SetProperty("color", on ? "#FFE28A" : "#C9B990");
+    }
+
     void RefreshSummary() {
-        if (mSummary == nullptr) return;
-        std::string text = i18n::pick("持有金钱：", "持有金錢：", "Money: ", "所持金：");
-        text += std::to_string(static_cast<unsigned long long>(mMoney)) + " G　";
-        text += i18n::pick("已选 ", "已選 ", "Selected ", "選択 ");
-        text += std::to_string(SelectedCount()) + i18n::pick(" 种", " 種", " kinds", " 種");
-        text += i18n::pick("　合计 <b>", "　合計 <b>", "　Total <b>", "　合計 <b>");
-        text += std::to_string(static_cast<unsigned long long>(SelectedTotal())) + " G</b>";
-        mSummary->SetInnerRML(text);
+        if (mTotalLabel != nullptr) mTotalLabel->SetInnerRML(escape(i18n::pick("出售合计：", "出售合計：", "Sell Total: ", "売却合計：")));
+        if (mTotalValue != nullptr) mTotalValue->SetInnerRML(std::to_string(static_cast<unsigned long long>(SelectedTotal())));
+        if (mTotalUnit != nullptr) mTotalUnit->SetInnerRML("G");
+        if (mMoneyLabel != nullptr) mMoneyLabel->SetInnerRML(escape(i18n::pick("所持金：", "所持金：", "Money: ", "所持金：")));
+        if (mMoneyValue != nullptr) mMoneyValue->SetInnerRML(std::to_string(static_cast<unsigned long long>(mMoney)) + " G");
+        if (mListCaption != nullptr) {
+            mListCaption->SetInnerRML(escape(i18n::pick("可出售物品：", "可出售物品：", "Sellable items: ", "売却可能な物：")) +
+                std::to_string(mItems.size()) + i18n::pick(" 种", " 種", "", " 種"));
+        }
+        if (mSelCaption != nullptr) {
+            mSelCaption->SetInnerRML(escape(i18n::pick("已勾选 ", "已勾選 ", "Checked ", "選択 ")) +
+                std::to_string(SelectedCount()) + " / " + std::to_string(mItems.size()));
+        }
+        RefreshDetail();
+    }
+
+    void RefreshDetail() {
+        if (mDetail == nullptr) return;
+        if (mItems.empty() || mCursor >= mItems.size()) {
+            mDetail->SetInnerRML(escape(i18n::pick("请选择要出售的物品。", "請選擇要出售的物品。", "Select an item to sell.", "売る物を選んでください。")));
+            return;
+        }
+        const SellEntry& it = mItems[mCursor];
+        std::string s = "▶ " + escape(it.name);
+        s += i18n::pick("　单价 ", "　單價 ", "　Unit ", "　単価 ");
+        s += std::to_string(static_cast<unsigned long long>(it.price)) + " G";
+        if (it.quantity > 1) {
+            s += " × " + std::to_string(it.quantity);
+            s += i18n::pick("　小计 ", "　小計 ", "　Subtotal ", "　小計 ");
+            s += std::to_string(static_cast<unsigned long long>(it.price) * static_cast<unsigned long long>(it.quantity)) + " G";
+        }
+        mDetail->SetInnerRML(s);
+    }
+
+    void MoveCursor(int delta) {
+        if (mDone || mItems.empty()) return;
+        const int n = static_cast<int>(mItems.size());
+        const int next = std::clamp(static_cast<int>(mCursor) + delta, 0, n - 1);
+        if (next == static_cast<int>(mCursor)) return;
+        const size_t old = mCursor;
+        mCursor = static_cast<size_t>(next);
+        play_sound(kSoundItemFocus);
+        RefreshRow(old);
+        RefreshRow(mCursor);
+        RefreshSummary();
+        if (mCursor < mRows.size() && mRows[mCursor].row != nullptr)
+            mRows[mCursor].row->ScrollIntoView(false);
+    }
+
+    void ToggleCursor() {
+        if (mDone || mItems.empty() || mCursor >= mSelected.size()) return;
+        mSelected[mCursor] = mSelected[mCursor] ? 0 : 1;
+        play_sound(kSoundClick);
+        RefreshRow(mCursor);
+        RefreshSummary();
+        SetDefaultHint();
+    }
+
+    void RowClick(size_t index) {
+        if (mDone || index >= mItems.size()) return;
+        if (mCursor != index) {
+            const size_t old = mCursor;
+            mCursor = index;
+            RefreshRow(old);
+        }
+        ToggleCursor();
     }
 
     void ToggleAll() {
         if (mDone || mItems.empty()) return;
-        bool all = SelectedCount() == mItems.size();
+        const bool all = SelectedCount() == static_cast<int>(mItems.size());
         std::fill(mSelected.begin(), mSelected.end(), all ? 0 : 1);
         play_sound(kSoundClick);
         for (size_t i = 0; i < mRows.size(); ++i) RefreshRow(i);
@@ -277,11 +429,17 @@ private:
     }
 
     void Confirm() {
-        if (mDone || SelectedCount() == 0) return;
+        if (mDone) return;
+        if (SelectedCount() == 0) {
+            play_sound(kSoundWarning);
+            SetHint(i18n::pick("还没有勾选任何物品：先按 A 勾选要出售的行。", "還沒有勾選任何物品：先按 A 勾選要出售的行。",
+                "Nothing selected yet: press A to check the rows you want to sell.", "まだ何も選択されていません：A で売る行を選んでください。"));
+            return;
+        }
         std::string result;
         for (size_t i = 0; i < mItems.size() && i < mSelected.size(); ++i) {
             if (!mSelected[i]) continue;
-            result += std::to_string(mItems[i].id) + "\t" + std::to_string(mItems[i].quantity) + "\n";
+            result += std::to_string(mItems[i].key) + "\t" + std::to_string(mItems[i].quantity) + "\n";
         }
         play_sound(kSoundClick);
         mDone = true;
@@ -299,13 +457,23 @@ private:
         pop();
     }
 
+    std::string mShopTitle;
     uint32_t mMoney = 0;
     std::vector<SellEntry> mItems;
     std::vector<uint8_t> mSelected;
     std::vector<RowRefs> mRows;
-    Rml::Element* mSummary = nullptr;
-    Rml::Element* mPane = nullptr;
     std::vector<std::unique_ptr<ControlledButton>> mButtons;
+    Rml::Element* mTotalLabel = nullptr;
+    Rml::Element* mTotalValue = nullptr;
+    Rml::Element* mTotalUnit = nullptr;
+    Rml::Element* mMoneyLabel = nullptr;
+    Rml::Element* mMoneyValue = nullptr;
+    Rml::Element* mDetail = nullptr;
+    Rml::Element* mHint = nullptr;
+    Rml::Element* mListCaption = nullptr;
+    Rml::Element* mSelCaption = nullptr;
+    Rml::Element* mPane = nullptr;
+    size_t mCursor = 0;
     bool mDone = false;
 };
 
