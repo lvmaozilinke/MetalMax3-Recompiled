@@ -154,9 +154,30 @@ if ((ctx.R3 & ~1u) == 0x020C2AF6u) goto L_020C2AF6;
 """
 
 [[patches.hook]]
+func = "FUN_02065CBC"
+before_address = 0x02065CC8
+text = """
+if (NTRModern.NativeEncounterHooks.PrepareRequestedParty is { } prepareParty &&
+    Memory.Peek<uint>(ctx.R4 + 0x2Cu) == 0 && Memory.Peek<uint>(ctx.R4 + 0x30u) == 0 &&
+    Memory.Peek<uint>(ctx.R4 + 0x58u) != 0 && prepareParty())
+{
+    ctx.R0 = 1u;
+    goto L_02066A94;
+}
+"""
+
+[[patches.hook]]
 func = "FUN_01FFC804"
 before_address = 0x01FFC81A
-text = "return;"
+text = """
+// 常规调用由 FUN_02080DE0 的返回位置接管。即时存档恢复可能直接进入这段尾部。
+if (Recomp.DriverMode && Recomp.DriverDepth == 0)
+{
+    Recomp.DriverNextPc = ctx.R3;
+    ctx.WriteCPSR((ctx.CPSR & ~0x20u) | ((ctx.R3 & 1u) << 5), 0xFF);
+}
+return;
+"""
 
 [[patches.hook]]
 func = "FUN_02080DE0"
@@ -180,7 +201,7 @@ if ((ctx.R3 & ~1u) == 0x02081372u)
             Write-Host "  (基础底包 ROM:跳过仅合并版可用的 EXT_FUN_01F2xxxx / FUN_01FFC804 / 八方向 补丁)"
             $arm9Toml = $arm9Toml -replace '(?m)^noreturn_funcs = \["EXT_FUN_01F20338"\]\r?$', 'noreturn_funcs = []'
             $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "EXT_FUN_01F20002"\r?\nbefore_address = 0x01F20160\r?\ntext = "return;"\r?\n\r?\n', ''
-            $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "FUN_01FFC804"\r?\nbefore_address = 0x01FFC81A\r?\ntext = "return;"\r?\n\r?\n', ''
+            $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "FUN_01FFC804"\r?\nbefore_address = 0x01FFC81A\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
             # 八方向补丁依赖 1.5.4 合并版新增的 FUN_020F91C0;基础底包没有该符号,必须整组去掉。
             $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.instruction\]\]\r?\nfunc = "FUN_02080DE0"\r?\naddress = 0x02082862\r?\nvalue = 0xF002\r?\n\r?\n\[\[patches\.instruction\]\]\r?\nfunc = "FUN_02080DE0"\r?\naddress = 0x02082864\r?\nvalue = 0xFE67\r?\n\r?\n\[\[patches\.hook\]\]\r?\nfunc = "FUN_02080DE0"\r?\nbefore_address = 0x02082862\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
             $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "FUN_02080DE0"\r?\nbefore_address = 0x02081352\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
