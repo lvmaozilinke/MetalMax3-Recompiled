@@ -2347,6 +2347,7 @@ internal static unsafe class Program
 
     private static void MaybeCaptureSavestate()
     {
+        MaybeDumpMemory();
         if (s_stateSaveSlot > 0 && !s_stateSaveDone && Interlocked.Read(ref s_frames) >= 100)
         {
             s_stateSaveDone = true;
@@ -2386,6 +2387,39 @@ internal static unsafe class Program
         Console.Error.WriteLine(
             $"[SAVESTATE-CAP] frame={Interlocked.Read(ref s_frames)} ok={ok} bytes={(ok ? snapshot.Length : 0)} " +
             $"ms={watch.Elapsed.TotalMilliseconds:F1} msg={message} path={path}");
+    }
+
+    private static long[]? s_memDumpFrames;
+    private static readonly bool[] s_memDumpDone = new bool[16];
+    private static string? s_memDumpDir;
+
+    /// <summary>临时诊断：MM3_MEM_DUMP_FRAMES="f1,f2" + MM3_MEM_DUMP_DIR=目录，导出 0x02000000 起 4MB 主内存。</summary>
+    private static void MaybeDumpMemory()
+    {
+        if (s_memDumpFrames is null)
+        {
+            s_memDumpDir = Environment.GetEnvironmentVariable("MM3_MEM_DUMP_DIR");
+            string? spec = Environment.GetEnvironmentVariable("MM3_MEM_DUMP_FRAMES");
+            s_memDumpFrames = string.IsNullOrWhiteSpace(spec) || string.IsNullOrWhiteSpace(s_memDumpDir)
+                ? []
+                : spec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(x => long.TryParse(x, out long v) ? v : -1).Where(v => v >= 0).ToArray();
+            if (s_memDumpFrames.Length > 0)
+                Directory.CreateDirectory(s_memDumpDir!);
+        }
+        if (s_memDumpFrames.Length == 0) return;
+        long frame = Interlocked.Read(ref s_frames);
+        for (int i = 0; i < s_memDumpFrames.Length && i < s_memDumpDone.Length; i++)
+        {
+            if (s_memDumpDone[i] || frame < s_memDumpFrames[i]) continue;
+            s_memDumpDone[i] = true;
+            byte[] ram = new byte[0x400000];
+            for (uint a = 0; a < 0x400000; a++)
+                ram[a] = NTRModern.ARM9.Memory.Peek<byte>(0x02000000u + a);
+            string path = Path.Combine(s_memDumpDir!, $"mem_{frame}.bin");
+            File.WriteAllBytes(path, ram);
+            Console.Error.WriteLine($"[MEMDUMP] frame={frame} path={path}");
+        }
     }
 
     /// <summary>

@@ -118,6 +118,7 @@ struct Mm3UiSettings {
     // 追加字段(第三批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
     int32_t fps_120_experimental; // 0/1: 实验性 120FPS 模式(3D 帧间插值 + 高刷呈现), 默认 0
     int32_t tank_menu_y_switch;
+    int32_t guide_encounter;
     int32_t enemy_hp_scope, enemy_hp_style;
 
 	// 左右并排(横屏)的上/下屏比例偏移:1..301 = -150..150,151=均等;0=旧版宿主未写该字段。
@@ -150,6 +151,9 @@ struct Mm3UiSettings {
     int32_t battle_steel_claw_damage_percent;
     int32_t battle_at_slash_damage_percent;
     int32_t battle_hunter_killer_damage_percent;
+    int32_t bounty_encounter;
+    int32_t guide_encounter_mix_neighbors;
+    int32_t guide_encounter_max_enemies;
 	};
 
 struct Mm3DebugTelemetry {
