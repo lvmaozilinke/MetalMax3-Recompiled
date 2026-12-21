@@ -197,6 +197,7 @@ public sealed class GxReplayer
     private int _positionPointer;
     private int _projectionPointer;
     private bool _isClipCurrent;
+    private bool _skipMargin;
 
     private uint? _polygonAttributes;
     private uint? _textureParameters;
@@ -237,10 +238,12 @@ public sealed class GxReplayer
         out IReadOnlyList<GeometryEngine.Vertex> vertices,
         out IReadOnlyList<GeometryEngine.Polygon> polygons,
         out IReadOnlyList<GeometryEngine.Vertex> marginVertices,
-        out IReadOnlyList<GeometryEngine.Polygon> marginPolygons)
+        out IReadOnlyList<GeometryEngine.Polygon> marginPolygons,
+        bool skipMargin = false)
     {
         ArgumentNullException.ThrowIfNull(startState);
 
+        _skipMargin = skipMargin;
         ResetFrame(startState, swapParameters);
 
         int index = 0;
@@ -1118,7 +1121,10 @@ public sealed class GxReplayer
             WidenBackground(polygon, _battleBgWidenScale);
         }
 
-        AddMarginPolygon(polygon, facing >= 0);
+        if (!_skipMargin)
+        {
+            AddMarginPolygon(polygon, facing >= 0);
+        }
 
         bool isClipped = AnyOutside(polygon, Reach.Screen);
         if (isClipped)

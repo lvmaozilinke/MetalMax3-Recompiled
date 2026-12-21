@@ -1,4 +1,4 @@
-namespace MetalMax3.Experimental.BattleDebug;
+﻿namespace MetalMax3.Experimental.BattleDebug;
 
 /// <summary>
 /// 战斗调试两个开关的统一入口：把宿主设置同步给 ARM9 钩子，并处理联机禁用。
@@ -28,14 +28,25 @@ internal static class BattleDebugOptions
     /// 把设置同步到 ARM9 钩子。<paramref name="multiplayerActive"/> 为真时两项都强制关闭：
     /// 联机时任何一端改数值都会造成状态不一致，因此与金手指一样整体跳过。
     /// </summary>
+#if !MM3_ANDROID
     public static void ApplyLiveSettings(HostSettings settings, bool multiplayerActive)
+    {
+        ApplyLiveSettings(settings.EnemyHpOverride, settings.EnemyDamageMultiplier, multiplayerActive);
+    }
+#endif
+
+    /// <summary>
+    /// 平台无关重载（Android 宿主没有桌面端的 HostSettings，直接传数值）：
+    /// 把设置同步到 ARM9 钩子；<paramref name="multiplayerActive"/> 为真时两项都强制关闭。
+    /// </summary>
+    public static void ApplyLiveSettings(int enemyHpOverride, int enemyDamageMultiplier, bool multiplayerActive)
     {
         EnemyHpOverride.OverrideHp = multiplayerActive
             ? 0
-            : Math.Clamp(settings.EnemyHpOverride, 0, MaxHpOverride);
+            : Math.Clamp(enemyHpOverride, 0, MaxHpOverride);
         EnemyDamageMultiplier.Multiplier = multiplayerActive
             ? 1
-            : Math.Clamp(settings.EnemyDamageMultiplier, MinDamageMultiplier, MaxDamageMultiplier);
+            : Math.Clamp(enemyDamageMultiplier, MinDamageMultiplier, MaxDamageMultiplier);
     }
 
     /// <summary>诊断用：战斗中每隔若干帧把战斗对象表整张打一次。</summary>

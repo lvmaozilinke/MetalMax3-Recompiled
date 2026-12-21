@@ -1,0 +1,132 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <!-- Mono JIT 无 LLVM 时 ARM7 性能退化约 10 倍且栈溢出；保留 CoreCLR，并继续 PublishReadyToRun=false 禁用实验性 R2R。 -->
+    <UseMonoRuntime>false</UseMonoRuntime>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <RootNamespace>MetalMax3.Android</RootNamespace>
+    <AssemblyName>mm3_android</AssemblyName>
+
+    <ApplicationId>io.github.mm3recomp.android</ApplicationId>
+    <ApplicationVersion>2</ApplicationVersion>
+    <ApplicationDisplayVersion>1.9.2</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <!-- 让共享源码区分 Android（无桌面端 HostSettings）与桌面宿主。 -->
+    <DefineConstants>$(DefineConstants);MM3_ANDROID</DefineConstants>
+    <!-- 含高清素材包的整合包在构建时传 -p:HdPackDefault=true：AndroidSettings.HdBattleBg 默认开启。 -->
+    <DefineConstants Condition="'$(HdPackDefault)' == 'true'">$(DefineConstants);HD_PACK_DEFAULT</DefineConstants>
+
+    <!-- arm64-v8a is the shipping target; android-x64 is only for emulator smoke tests. -->
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+
+    <NoWarn>$(NoWarn);CS0162;CS0164;CS0219;CS8509;CS0168;CS0414</NoWarn>
+
+    <!-- Measured 2026-12-14: turning AOT on (RunAOTCompilation=true) grew the APK 68->96 MB and changed nothing
+         (CPU 2D compose 41.4 ms vs 42.0 ms, emulator fps identical), so the managed code was already running
+         compiled. Keep AOT off. -->
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <!-- 关闭 TieredQuickJit 以避免 Android ARM64 CoreCLR 在 Tier0→Tier1 切换时触发 PreStubWorker SIGSEGV，同时保留 TieredCompilation 优化性能。 -->
+    <TieredQuickJit>false</TieredQuickJit>
+    <!-- 禁用 .NET 10 Android CoreCLR 实验性 R2R 镜像，避免假 OOM 与 PreStubWorker SIGSEGV。 -->
+    <PublishReadyToRun>false</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimitPercent" Value="75" />
+    <!-- 必须显式写入 runtimeconfig，否则 .NET 10 Android 会忽略 MSBuild <TieredQuickJit> 属性，导致 Tier0→Tier1 热修补触发 PreStubWorker SIGSEGV 与 ThreadPool OOM。 -->
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredQuickJit" Value="false" />
+  </ItemGroup>
+
+  <!-- The platform-neutral half of the desktop host: the game-specific recompiled-code patches.
+       Shared rather than duplicated (see docs/ANDROID_PORT_PLAN.md §6.3). -->
+  <ItemGroup>
+    <AndroidEnvironment Include="AndroidEnvironment.txt" />
+    <Compile Include="..\host\Program.Patches.cs" Link="Program.Patches.cs" />
+    <!-- ARM9 hot-path native patches (ITCM memcpy/fill). Platform-neutral C# over NTRModern.ARM9.Memory,
+         so Android gets the same speedups as the desktop host (see docs/ANDROID_PORT_PLAN.md). -->
+    <Compile Include="..\host\NativeFastPatches.cs" Link="NativeFastPatches.cs" />
+    <!-- The UI bridge is platform-neutral (P/Invoke into mm3_ui + a Vulkan IRenderHooks), so Android reuses it
+         instead of keeping a second copy of the struct layouts in sync. -->
+    <Compile Include="..\host\UiBridge.cs" Link="UiBridge.cs" />
+    <!-- 即时存档槽位存储层（与桌面端共用同一份：槽位文件命名/缩略图/捕获调用）。 -->
+    <Compile Include="..\host\SaveSlots.cs" Link="SaveSlots.cs" />
+    <!-- WAN 联机: 与 PC 端共用同一份 WanMultiplayer (P/Invoke "dswan" → libdswan.so, 与 dswan.dll 同源同 ABI)。
+         Android 侧由 AndroidHost 负责 Poll / 聊天 / 事件 / 遥测, 见 src/android/AndroidHost.cs。 -->
+    <Compile Include="..\host\WanMultiplayer.cs" Link="WanMultiplayer.cs" />
+    <!-- F9 一键性能录制器：桌面和 Android 共用同一套逐帧采样和报告生成。 -->
+    <Compile Include="..\host\PerfRecorder.cs" Link="PerfRecorder.cs" />
+    <!-- 战斗高清材质包与实验性功能（敌人血量、遇敌率、战车菜单 Y 快捷切换）共用桌面端实现。 -->
+    <Compile Include="..\host\RomVersions.cs" Link="RomVersions.cs" />
+    <!-- 金手指：内置 RAM / ARM9 补丁标志引擎 + 文件驱动自定义金手指（AR 码），与桌面宿主共用同一套实现。 -->
+    <Compile Include="..\host\Cheats.cs" Link="Cheats.cs" />
+    <Compile Include="..\host\CustomCheats.cs" Link="CustomCheats.cs" />
+    <Compile Include="..\host\BattleBackdropPack.cs" Link="BattleBackdropPack.cs" />
+    <Compile Include="..\host\Experimental\EnemyHp.cs" Link="Experimental\EnemyHp.cs" />
+    <Compile Include="..\host\Experimental\EncounterRate.cs" Link="Experimental\EncounterRate.cs" />
+    <!-- 战斗调试（敌人入场 HP 覆盖 / 敌方伤害倍率）与桌面端共用同一份宿主实现；联机中由 BattleDebugOptions 强制关闭。 -->
+    <Compile Include="..\host\Experimental\BattleDebug\BattleDebugOptions.cs" Link="Experimental\BattleDebug\BattleDebugOptions.cs" />
+    <Compile Include="..\host\Experimental\BattleDebug\EnemyHpOverride.cs" Link="Experimental\BattleDebug\EnemyHpOverride.cs" />
+    <Compile Include="..\host\Experimental\BattleDebug\EnemyDamageMultiplier.cs" Link="Experimental\BattleDebug\EnemyDamageMultiplier.cs" />
+    <Compile Include="..\host\Experimental\BattleDebug\BattleSlots.cs" Link="Experimental\BattleDebug\BattleSlots.cs" />
+    <!-- HD 加载状态叠加层：后台线程写入、presenter 线程经 telemetry 读取（性能叠加小窗里显示战斗高清加载状态）。 -->
+    <Compile Include="..\host\HdStatusOverlay.cs" Link="HdStatusOverlay.cs" />
+    <!-- 载具共乘：与桌面端共用同一份宿主实现（乘降菜单狗行、共乘战斗/地图钩子）。 -->
+    <Compile Include="..\host\Experimental\VehiclePassengers\VehicleBattleTargets.cs" Link="Experimental\VehiclePassengers\VehicleBattleTargets.cs" />
+    <Compile Include="..\host\Experimental\VehiclePassengers\VehicleDogRow.cs" Link="Experimental\VehiclePassengers\VehicleDogRow.cs" />
+    <Compile Include="..\host\Experimental\VehiclePassengers\VehicleDogSeat.cs" Link="Experimental\VehiclePassengers\VehicleDogSeat.cs" />
+    <Compile Include="..\host\Experimental\VehiclePassengers\VehiclePassengerCombat.cs" Link="Experimental\VehiclePassengers\VehiclePassengerCombat.cs" />
+    <Compile Include="..\host\Experimental\VehiclePassengers\VehiclePassengerField.cs" Link="Experimental\VehiclePassengers\VehiclePassengerField.cs" />
+    <Compile Include="..\host\Experimental\TankMenu\TankMenuLayout.cs" Link="Experimental\TankMenu\TankMenuLayout.cs" />
+    <Compile Include="..\host\Experimental\TankMenu\TankMenuPrompts.cs" Link="Experimental\TankMenu\TankMenuPrompts.cs" />
+    <Compile Include="..\host\Experimental\TankMenu\TankMenuSwitch.cs" Link="Experimental\TankMenu\TankMenuSwitch.cs" />
+    <EmbeddedResource Include="..\host\Experimental\TankMenu\Resources\*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\recompiled_lib\mm3_recompiled.csproj" />
+    <ProjectReference Include="..\recompiled_lib_arm7\mm3_recompiled_arm7.csproj" />
+    <ProjectReference Include="..\..\runtime\NTRModern\NTRModern.csproj" />
+    <ProjectReference Include="..\..\runtime\LibRecomp\LibRecomp.csproj" />
+    <ProjectReference Include="..\..\runtime\NDSRenderer\NDSRenderer.csproj" />
+  </ItemGroup>
+
+  <!-- Optional local-only bundled content (ROM / firmware / save) put here by
+       `android/build-android.ps1 -EmbedRom`. The folder is gitignored: nothing copyrighted is ever committed,
+       and a default build carries no content. -->
+  <ItemGroup>
+    <AndroidAsset Include="Assets\**\*" />
+  </ItemGroup>
+
+  <!-- Native UI layer, cross-compiled by android/native (Phase 1). -->
+  <ItemGroup>
+    <AndroidNativeLibrary Include="..\..\android\native\build-arm64\out\libmm3_ui.so">
+      <Abi>arm64-v8a</Abi>
+    </AndroidNativeLibrary>
+    <AndroidNativeLibrary Include="..\..\android\native\build-x64\out\libmm3_ui.so"
+                          Condition="Exists('..\..\android\native\build-x64\out\libmm3_ui.so')">
+      <Abi>x86_64</Abi>
+    </AndroidNativeLibrary>
+  </ItemGroup>
+
+  <!-- WAN 联机原生库 dswan (由 android/dswan 构建; 与 PC dswan.dll 同源同 ABI)。
+       缺库时跳过该 ABI 的引用以便纯 UI 开发仍可编译; 打包脚本 build-android.ps1 会强制校验目标 ABI 是否带库。 -->
+  <ItemGroup>
+    <AndroidNativeLibrary Include="..\..\android\dswan\build\arm64-v8a\libdswan.so"
+                          Condition="Exists('..\..\android\dswan\build\arm64-v8a\libdswan.so')">
+      <Abi>arm64-v8a</Abi>
+    </AndroidNativeLibrary>
+    <AndroidNativeLibrary Include="..\..\android\dswan\build\x86_64\libdswan.so"
+                          Condition="Exists('..\..\android\dswan\build\x86_64\libdswan.so')">
+      <Abi>x86_64</Abi>
+    </AndroidNativeLibrary>
+  </ItemGroup>
+
+</Project>
