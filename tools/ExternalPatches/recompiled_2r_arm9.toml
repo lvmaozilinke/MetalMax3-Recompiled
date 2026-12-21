@@ -1,0 +1,99 @@
+[input]
+rom_file_path = "C:/Games/MM3/MM3-StaticRecomp-jp-en/MM3-StaticRecomp-en/build/en_merged_for_recomp.nds"
+symbols_file_path = "C:/Games/MM3/MM3-StaticRecomp-jp-en/MM3-StaticRecomp-en/build/en_merged.xmap"
+processor = "ARM9"
+output_func_path = "recompiled_2r/ARM9"
+returns_twice_funcs = ["FUN_020036F8"]
+noreturn_funcs = ["EXT_FUN_01F20338"]
+
+[[input.manual_funcs]]
+name = "static_0_02102B7C"
+section = "main"
+address = 0x02102B7C
+size = 0x2C
+
+[[input.manual_funcs]]
+name = "static_0_02102BC8"
+section = "main"
+address = 0x02102BC8
+size = 0x2
+
+[patches]
+stubs = []
+ignored = [
+  "FUN_01FF997C",
+  "FUN_01FF9B90",
+  "FUN_02000440",
+  "FUN_020FCE4C",
+  "FUN_02000004",
+  "FUN_02000008",
+  "FUN_0200000C",
+  "FUN_02030C80",
+  "FUN_02030D38",
+  "FUN_020313C8",
+  "FUN_020E67F2",
+  "FUN_020E6D4E",
+  "FUN_020EF9B0",
+  "FUN_020FA894",
+  "FUN_020FB190",
+  "FUN_020FB264",
+  "FUN_020FB298",
+  "FUN_020FB4F8",
+  "FUN_020FB528",
+  "FUN_020FB634",
+  "FUN_020FB7C8",
+  "FUN_020FB8BC",
+  "FUN_020FB9D0",
+  "FUN_020FC346",
+  "FUN_020FC8BE",
+  "FUN_020FCAA6",
+  "FUN_020FCC2A",
+  "FUN_020FCFFE",
+  "OV0_FUN_02280990",
+  "OV0_FUN_02280F38",
+  "OV0_FUN_02281238",
+  "OV0_FUN_02281A48",
+  "OV0_FUN_02281F08",
+  "OV2_FUN_02280FE6",
+  "FUN_020F91C0",
+  "static_0_02102BC8",
+]
+
+[[patches.instruction]]
+func = "FUN_02080DE0"
+address = 0x02082862
+value = 0xF002
+
+[[patches.instruction]]
+func = "FUN_02080DE0"
+address = 0x02082864
+value = 0xFE67
+
+[[patches.hook]]
+func = "EXT_FUN_01F20002"
+before_address = 0x01F20160
+text = "return;"
+
+[[patches.hook]]
+func = "FUN_020C2718"
+before_address = 0x020C2780
+text = """
+if ((ctx.R3 & ~1u) == 0x020C2AF6u) goto L_020C2AF6;
+"""
+
+[[patches.hook]]
+func = "FUN_01FFC804"
+before_address = 0x01FFC81A
+text = "return;"
+
+[[patches.hook]]
+func = "FUN_02080DE0"
+before_address = 0x02081352
+text = """
+if ((ctx.R3 & ~1u) == 0x02081372u)
+{
+    ctx.R14 = 0x02081377u;
+    Funcs.FUN_0207929C(ctx);
+    goto L_02081376;
+}
+"""
