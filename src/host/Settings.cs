@@ -877,7 +877,7 @@ internal sealed unsafe class HostSettings
             $"gameplay.vehicle_passengers = {(VehiclePassengers ? "true" : "false")}",
             $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",
             $"gameplay.vehicle_seat_limits = {string.Join(",", VehicleSeatLimits.Select(v => Math.Clamp(v, 1, 4)))}",
-            $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
+            $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",`r`n            $"gameplay.guide_encounter = {(GuideEncounter ? "true" : "false")}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
             $"video.hd_status_overlay = {(HdStatusOverlay ? "true" : "false")}",
