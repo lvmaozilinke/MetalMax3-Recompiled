@@ -21,6 +21,7 @@ internal sealed class ExperimentalFeatures
 
     public void Install(string? romHash, Func<bool>? inBattle = null)
     {
+        NativeUiTest.Install();
         EncounterRate.Install();
         EnemyHp.Install();
         // 战斗调试:敌人入场 HP 覆盖 + 敌方伤害倍率。两个钩子都只在战斗结算时读写战斗对象表,
