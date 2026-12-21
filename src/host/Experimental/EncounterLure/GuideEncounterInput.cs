@@ -1,7 +1,7 @@
 using MetalMax3.NativeGame;
 using Memory = NTRModern.ARM9.Memory;
 
-namespace MetalMax3.Experimental;
+namespace MetalMax3.Experimental.EncounterLure;
 
 internal static class GuideEncounterInput
 {

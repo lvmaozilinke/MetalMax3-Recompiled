@@ -1,3 +1,5 @@
+using MetalMax3.Experimental.EncounterLure;
+
 namespace MetalMax3.Experimental;
 
 /// <summary>启动前固定需要重启的设置。即时设置在启动器和游戏中都可以更新。</summary>
