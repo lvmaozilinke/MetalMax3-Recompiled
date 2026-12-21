@@ -126,8 +126,15 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private Image _transitionImage;
     private DeviceMemory _transitionMemory;
     private ImageView _transitionView;
+    // 转场起点的大世界快照；让新场景可以等它准备完成后再揭示，而不是只能扭曲当前帧。
+    private Image _transitionFromImage;
+    private DeviceMemory _transitionFromMemory;
+    private ImageView _transitionFromView;
     private uint _transitionWidth;
     private uint _transitionHeight;
+    private bool _transitionCapturePending;
+    private bool _transitionFromValid;
+    private bool _transitionTargetReady;
     private volatile bool _battleTransitionActive;
     private float _battleTransitionProgress = -1f;
 
@@ -441,8 +448,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// </summary>
     public void SetBattleTransitionProgress(float progress)
     {
+        bool active = progress >= 0f && progress <= 1f;
+        if (active && !_battleTransitionActive)
+        {
+            _transitionCapturePending = true;
+            _transitionFromValid = false;
+        }
+        else if (!active)
+        {
+            _transitionCapturePending = false;
+            _transitionFromValid = false;
+        }
         _battleTransitionProgress = progress;
-        _battleTransitionActive = progress >= 0f && progress <= 1f;
+        _battleTransitionActive = active;
     }
 
     /// <summary>
@@ -464,10 +482,16 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
 
         // 仅识别已经验证过的“全帧白闪”特征，避免误伤普通淡入淡出或战斗内其他亮度设置。
+        // A 引擎的 BLDY 与 B 引擎的 MASTER_BRIGHT 在本作里并不是同一帧开始：
+        // 白闪初期会先出现 A 引擎 BLDCNT=0x00B7 + BLDY 的白化，过若干帧 B 引擎
+        // MASTER_BRIGHT 才切入 (0x4000|factor)。因此两路必须分别判断、分别屏蔽，
+        // 不能要求它们一开始就同时成立，否则转场前段仍会露出原版白屏。
         uint bldcnt = lines[20] & 0xFFFF;
         uint factor = (lines[bldyWord] >> bldyShift) & 0x1F;
         uint engineBMaster = lines[engineBWords + masterBrightnessWord] & 0xFFFF;
-        if (bldcnt != 0x00B7 || factor is < 1 or > 16 || engineBMaster != (masterBrightnessFade | factor))
+        bool suppressA = bldcnt == 0x00B7 && factor is >= 1 and <= 16;
+        bool suppressB = suppressA && engineBMaster == (masterBrightnessFade | factor);
+        if (!suppressA && !suppressB)
         {
             return;
         }
@@ -477,11 +501,12 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             int baseOffset = line * wordsPerLine;
             uint lineBldy = lines[baseOffset + bldyWord];
             uint lineMaster = lines[baseOffset + engineBWords + masterBrightnessWord];
-            if (((lines[baseOffset + 20] & 0xFFFF) == 0x00B7) && (((lineBldy >> bldyShift) & 0x1F) == factor))
+            if (suppressA && ((lines[baseOffset + 20] & 0xFFFF) == 0x00B7) && (((lineBldy >> bldyShift) & 0x1F) == factor))
             {
                 lines[baseOffset + bldyWord] = lineBldy & 0xFFFF0000u;
             }
-            if ((lineMaster & 0xFFFF) == (masterBrightnessFade | factor))
+            if ((suppressA && (lineMaster & 0xFFFF) == (masterBrightnessFade | factor)) ||
+                (suppressB && (lineMaster & 0xFFFF) == engineBMaster))
             {
                 lines[baseOffset + engineBWords + masterBrightnessWord] = lineMaster & 0xFFFF0000u;
             }
@@ -2526,7 +2551,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         public uint Mode;
         public uint Width;
         public uint Height;
-        public uint Reserved0;
+        public uint TopHeight;
         public float Progress;
         public float Amount;
         public float Aspect;
@@ -2764,8 +2789,44 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         };
         VulkanDevice.Check(_vulkan.Api.CreateImageView(_vulkan.Device, in viewInfo, null, out _transitionView), "vkCreateImageView(transition)");
 
+        var fromInfo = new ImageCreateInfo
+        {
+            SType = StructureType.ImageCreateInfo,
+            ImageType = ImageType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            Extent = new Extent3D(width, height, 1),
+            MipLevels = 1,
+            ArrayLayers = 1,
+            Samples = SampleCountFlags.Count1Bit,
+            Tiling = ImageTiling.Optimal,
+            Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit,
+            SharingMode = SharingMode.Exclusive,
+            InitialLayout = ImageLayout.Undefined,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImage(_vulkan.Device, in fromInfo, null, out _transitionFromImage), "vkCreateImage(transitionFrom)");
+        _vulkan.Api.GetImageMemoryRequirements(_vulkan.Device, _transitionFromImage, out var fromRequirements);
+        var fromAllocation = new MemoryAllocateInfo
+        {
+            SType = StructureType.MemoryAllocateInfo,
+            AllocationSize = fromRequirements.Size,
+            MemoryTypeIndex = _vulkan.FindMemoryType(fromRequirements.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit),
+        };
+        VulkanDevice.Check(_vulkan.Api.AllocateMemory(_vulkan.Device, in fromAllocation, null, out _transitionFromMemory), "vkAllocateMemory(transitionFrom)");
+        VulkanDevice.Check(_vulkan.Api.BindImageMemory(_vulkan.Device, _transitionFromImage, _transitionFromMemory, 0), "vkBindImageMemory(transitionFrom)");
+
+        var fromViewInfo = new ImageViewCreateInfo
+        {
+            SType = StructureType.ImageViewCreateInfo,
+            Image = _transitionFromImage,
+            ViewType = ImageViewType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImageView(_vulkan.Device, in fromViewInfo, null, out _transitionFromView), "vkCreateImageView(transitionFrom)");
+
+        var writes = stackalloc WriteDescriptorSet[2];
         var imageInfo = new DescriptorImageInfo { ImageView = _transitionView, ImageLayout = ImageLayout.General };
-        var write = new WriteDescriptorSet
+        writes[0] = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,
             DstSet = _transitionDescriptorSet,
@@ -2774,18 +2835,36 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             DescriptorType = DescriptorType.StorageImage,
             PImageInfo = &imageInfo,
         };
-        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &write, 0, null);
+        var fromImageInfo = new DescriptorImageInfo { ImageView = _transitionFromView, ImageLayout = ImageLayout.General };
+        writes[1] = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _transitionDescriptorSet,
+            DstBinding = 2,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageImage,
+            PImageInfo = &fromImageInfo,
+        };
+        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 2, writes, 0, null);
         (_transitionWidth, _transitionHeight) = (width, height);
+        _transitionFromValid = false;
+        _transitionTargetReady = false;
         return true;
     }
 
     private void DestroyTransitionImage()
     {
+        if (_transitionFromView.Handle != 0) _vulkan.Api.DestroyImageView(_vulkan.Device, _transitionFromView, null);
+        if (_transitionFromImage.Handle != 0) _vulkan.Api.DestroyImage(_vulkan.Device, _transitionFromImage, null);
+        if (_transitionFromMemory.Handle != 0) _vulkan.Api.FreeMemory(_vulkan.Device, _transitionFromMemory, null);
         if (_transitionView.Handle != 0) _vulkan.Api.DestroyImageView(_vulkan.Device, _transitionView, null);
         if (_transitionImage.Handle != 0) _vulkan.Api.DestroyImage(_vulkan.Device, _transitionImage, null);
         if (_transitionMemory.Handle != 0) _vulkan.Api.FreeMemory(_vulkan.Device, _transitionMemory, null);
+        (_transitionFromView, _transitionFromImage, _transitionFromMemory) = (default, default, default);
         (_transitionView, _transitionImage, _transitionMemory) = (default, default, default);
         (_transitionWidth, _transitionHeight) = (0, 0);
+        _transitionFromValid = false;
+        _transitionTargetReady = false;
     }
 
     private Image ApplyBattleTransition()
@@ -2798,29 +2877,50 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         int mode = _options.BattleTransitionMode;
         int strength = Math.Clamp(_options.BattleTransitionStrength, 0, 100);
         float progress = _battleTransitionProgress;
-        if (mode < 1 || mode > 4 || strength <= 0 || progress <= 0f || progress >= 1f || _outputWidth == 0 || _outputHeight == 0)
+        if (mode < 1 || mode > 4 || strength <= 0 || _outputWidth == 0 || _outputHeight == 0)
         {
             return _output;
         }
 
         bool created = EnsureTransitionImage(_outputWidth, _outputHeight);
-        float envelope = MathF.Pow(MathF.Max(MathF.Sin(MathF.PI * progress), 0f), 0.85f);
+        if (created)
+        {
+            _transitionCapturePending = true;
+        }
+        if (_transitionCapturePending)
+        {
+            CaptureTransitionSnapshot(created);
+            _transitionCapturePending = false;
+            _transitionFromValid = true;
+        }
+        if (progress <= 0f || progress >= 1f || !_transitionFromValid)
+        {
+            return _output;
+        }
+
+        uint topHeight = BattleTransitionTopHeight();
+        if (topHeight == 0)
+        {
+            return _output;
+        }
+
         var parameters = new BattleTransitionParameters
         {
             Mode = (uint)mode,
             Width = _outputWidth,
             Height = _outputHeight,
+            TopHeight = topHeight,
             Progress = progress,
-            Amount = (strength / 100f) * envelope,
-            Aspect = (float)_outputWidth / _outputHeight,
+            Amount = strength / 100f,
+            Aspect = (float)_outputWidth / topHeight,
         };
 
         Barrier(_output, ImageLayout.TransferSrcOptimal, ImageLayout.General,
             AccessFlags.TransferReadBit, AccessFlags.ShaderReadBit,
             PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
-        Barrier(_transitionImage, created ? ImageLayout.Undefined : ImageLayout.TransferSrcOptimal, ImageLayout.General,
-            created ? (AccessFlags)0 : AccessFlags.TransferReadBit, AccessFlags.ShaderWriteBit,
-            created ? PipelineStageFlags.TopOfPipeBit : PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+        Barrier(_transitionImage, _transitionTargetReady ? ImageLayout.TransferSrcOptimal : ImageLayout.Undefined, ImageLayout.General,
+            _transitionTargetReady ? AccessFlags.TransferReadBit : (AccessFlags)0, AccessFlags.ShaderWriteBit,
+            _transitionTargetReady ? PipelineStageFlags.TransferBit : PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ComputeShaderBit);
 
         var descriptorSet = _transitionDescriptorSet;
         _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Compute, _transitionPipelineLayout, 0, 1, &descriptorSet, 0, null);
@@ -2834,7 +2934,47 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         Barrier(_transitionImage, ImageLayout.General, ImageLayout.TransferSrcOptimal,
             AccessFlags.ShaderWriteBit, AccessFlags.TransferReadBit,
             PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+        _transitionTargetReady = true;
         return _transitionImage;
+    }
+
+    /// <summary>把当前原始画面（尚未叠加任何转场）冻结为转场起点的大世界快照。</summary>
+    private void CaptureTransitionSnapshot(bool imageCreated)
+    {
+        Barrier(_output, ImageLayout.TransferSrcOptimal, ImageLayout.TransferSrcOptimal,
+            AccessFlags.TransferReadBit, AccessFlags.TransferReadBit,
+            PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+        Barrier(_transitionFromImage, imageCreated ? ImageLayout.Undefined : ImageLayout.General, ImageLayout.TransferDstOptimal,
+            imageCreated ? (AccessFlags)0 : AccessFlags.ShaderReadBit, AccessFlags.TransferWriteBit,
+            imageCreated ? PipelineStageFlags.TopOfPipeBit : PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+
+        var region = new ImageCopy
+        {
+            SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            Extent = new Extent3D(_transitionWidth, _transitionHeight, 1),
+        };
+        _vulkan.Api.CmdCopyImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal,
+            _transitionFromImage, ImageLayout.TransferDstOptimal, 1, &region);
+
+        Barrier(_transitionFromImage, ImageLayout.TransferDstOptimal, ImageLayout.General,
+            AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit,
+            PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+    }
+
+    /// <summary>转场着色器实际拿到的画面里，上屏所在的像素范围 [0, TopHeight)。其余部分原样复制。</summary>
+    private uint BattleTransitionTopHeight()
+    {
+        var sizing = (IsHorizontal(_sizing) || IsCornerOverlay(_sizing)) ? ScreenSizing.Even : _sizing;
+        if (sizing == ScreenSizing.BottomOnly) return 0;
+        if (sizing == ScreenSizing.TopOnly) return _outputHeight;
+        if (sizing is ScreenSizing.Scrolled or ScreenSizing.Cropped)
+        {
+            uint scale = Math.Max(1u, _outputHeight / ViewSize(sizing, _margins).Height);
+            int top = ((int)Video.VisibleLines * (int)scale) - (int)MathF.Round(_scroll * scale);
+            return (uint)Math.Clamp(top, 0, (int)_outputHeight);
+        }
+        return _outputHeight / 2;
     }
 
     private DescriptorSetLayout CreateTransitionDescriptorSetLayout()
@@ -2843,11 +2983,12 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             new() { Binding = 0, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
             new() { Binding = 1, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+            new() { Binding = 2, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
         };
         var info = new DescriptorSetLayoutCreateInfo
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = 2,
+            BindingCount = 3,
             PBindings = bindings,
         };
         VulkanDevice.Check(_vulkan.Api.CreateDescriptorSetLayout(_vulkan.Device, in info, null, out var layout), "vkCreateDescriptorSetLayout(transition)");
@@ -2872,7 +3013,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private DescriptorPool CreateTransitionDescriptorPool()
     {
-        var size = new DescriptorPoolSize(DescriptorType.StorageImage, 2);
+        var size = new DescriptorPoolSize(DescriptorType.StorageImage, 3);
         var info = new DescriptorPoolCreateInfo
         {
             SType = StructureType.DescriptorPoolCreateInfo,

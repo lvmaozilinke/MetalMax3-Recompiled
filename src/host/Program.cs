@@ -27,11 +27,13 @@ internal static unsafe class Program
     private static bool s_inBattle;
     private static bool s_suppressBattleHud;
     /// <summary>
-    /// 原版白闪从 BLDY 开始上升到回零实测共 138 帧：按模拟帧推进而不是墙钟，
-    /// 慢帧率/截图测试与真实运行时都能和原版淡入淡出保持同一节奏。
+    /// 从遇敌音效同帧起算约 170 帧：前约 140 帧用来完成镜头推进、扫描线收束、警戒闪烁或风车旋转，
+    /// 后约 30 帧等待战斗画面搭建完成（约第 140 个模拟帧）后再揭示新场景。按模拟帧推进，不依赖墙钟或刷新率。
     /// </summary>
-    private const int BattleTransitionDurationFrames = 138;
+    private const int BattleTransitionDurationFrames = 170;
     private static int s_battleTransitionFrames;
+    /// <summary>遇敌入口只负责发请求；进度与渲染器状态统一在提交帧的线程推进。</summary>
+    private static volatile bool s_battleTransitionRequested;
     private static volatile bool s_battleTransitionRunning;
     /// <summary>战斗场景开场函数 <c>FUN_02095720</c> 的代码范围(0x02095720..0x02097110,长度 0x19F0)。</summary>
     private const uint BattleSceneStart = 0x02095720u;
@@ -51,42 +53,55 @@ internal static unsafe class Program
     }
 
     /// <summary>
-    /// 在提交当前帧前识别原版遇敌白闪，并按模拟帧推进画面转场；仅在原版白闪结束后才停止屏蔽亮度寄存器。
-    /// 全程在渲染提交侧调用，避免 UI 线程与提交线程互相覆盖进度/活动状态。
+    /// 真正遇敌的过场调度函数（在播放遇敌音效的同一帧调用）只发一次请求。
+    /// 不能用“屏幕变白”推断遇敌：标题和厂商界面也会淡入淡出，会造成误触发。
     /// </summary>
-    private static void UpdateBattleTransition(VideoFrame frame, int engineBWordOffset, bool inBattle)
+    private static void RequestBattleTransition()
+    {
+        Volatile.Write(ref s_battleTransitionRequested, true);
+    }
+
+    /// <summary>
+    /// 在提交当前帧前按模拟帧推进画面转场。转场完成后再等原版白闪寄存器归零才恢复，
+    /// 避免较慢/较快的模拟节奏下在白闪尚未结束时露出白屏；全程只在提交帧线程改渲染器状态。
+    /// </summary>
+    private static void UpdateBattleTransition(VideoFrame frame, int engineBWordOffset)
     {
         if (_renderer is null) return;
-        uint bldyA = frame.Lines[21] & 0xFFFFu;
-        uint brightB = frame.Lines[engineBWordOffset + 27] & 0xFFFFu;
-        if (s_battleTransitionRunning)
+
+        if (Volatile.Read(ref s_battleTransitionRequested))
         {
-            // 原版白闪在战斗画面切入后仍会从 16 降到 0；必须等它归零，不能仅凭 IsInBattle() 提前恢复。
-            if (bldyA == 0 && brightB == 0)
+            Volatile.Write(ref s_battleTransitionRequested, false);
+            if (!s_battleTransitionRunning && _settings.BattleTransitionMode != 0 && _settings.BattleTransitionStrength > 0)
             {
-                s_battleTransitionRunning = false;
-                _renderer.SetBattleTransitionProgress(-1f);
-                Console.Error.WriteLine("[BATTLEFX] white flash ended; restored brightness");
-                return;
+                s_battleTransitionFrames = 0;
+                _renderer.SetBattleTransitionProgress(0f);
+                s_battleTransitionRunning = true;
+                Console.Error.WriteLine($"[BATTLEFX] start via encounter transition frame={Interlocked.Read(ref s_frames)} mode={_settings.BattleTransitionMode} strength={_settings.BattleTransitionStrength}");
             }
-            if (s_battleTransitionFrames < BattleTransitionDurationFrames)
-            {
-                s_battleTransitionFrames++;
-            }
-            float progress = Math.Clamp((float)s_battleTransitionFrames / BattleTransitionDurationFrames, 0.0f, 1.0f);
-            _renderer.SetBattleTransitionProgress(progress);
-            return;
         }
 
-        // 本地实测遇敌序列：n37 起 bldyA=1..16 且 B 屏 MASTER_BRIGHT=0x4001..0x4010(fade-to-white)。
-        // 用原始帧寄存器识别，才能在白闪出现的第一帧就接管；此时距战斗锁存还有约 30 帧。
-        bool whiteFade = bldyA > 0 && (brightB >> 14) == 1 && (brightB & 0x1Fu) > 0;
-        if (!inBattle && whiteFade && _settings.BattleTransitionMode != 0 && _settings.BattleTransitionStrength > 0)
+        if (!s_battleTransitionRunning) return;
+
+        if (s_battleTransitionFrames < BattleTransitionDurationFrames)
         {
-            s_battleTransitionFrames = 0;
-            _renderer.SetBattleTransitionProgress(0f);
-            s_battleTransitionRunning = true;
-            Console.Error.WriteLine($"[BATTLEFX] start mode={_settings.BattleTransitionMode} strength={_settings.BattleTransitionStrength}");
+            s_battleTransitionFrames++;
+            float progress = (float)s_battleTransitionFrames / BattleTransitionDurationFrames;
+            _renderer.SetBattleTransitionProgress(progress);
+            if (progress < 1f) return;
+        }
+        else
+        {
+            _renderer.SetBattleTransitionProgress(1f);
+        }
+
+        // 屏蔽只作用在 Submit 的副本里，frame.Lines 仍是原版寄存器值。这里检查原版淡出是否真正结束；
+        // 若结束时还有残留，就保持 p=1 的原样画面（但仍屏蔽白闪）直到归零。
+        if ((frame.Lines[21] & 0xFFFFu) == 0 && (frame.Lines[engineBWordOffset + 27] & 0xFFFFu) == 0)
+        {
+            s_battleTransitionRunning = false;
+            _renderer.SetBattleTransitionProgress(-1f);
+            Console.Error.WriteLine($"[BATTLEFX] end frame={Interlocked.Read(ref s_frames)}");
         }
     }
 
@@ -970,7 +985,7 @@ internal static unsafe class Program
                     diagFieldMs = (Stopwatch.GetTimestamp() - diagFieldT0) * 1000.0 / Stopwatch.Frequency;
                 }
                 ScreenSizing sizing = GetEffectiveSizing();
-                UpdateBattleTransition(frame, engineBWordOffset, inBattleNow);
+                UpdateBattleTransition(frame, engineBWordOffset);
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
                     EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle));
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -1934,6 +1949,18 @@ internal static unsafe class Program
             // 战斗调试诊断:定期转储战斗对象表,核对槽位布局与敌人 HP。
             BattleDebugOptions.TickBattleDump();
             origBattleMachine(ctx);
+        };
+
+        // 真正的遇敌转场入口：此处进入时同帧就会启动遇敌音效，而标题/厂商界面的普通淡变不会经过这里。
+        // 只投递请求，不直接在 ARM 回调里操作渲染器；进度由帧循环在全屏提交前推进。
+        var origEncounterTransition = RecompiledFuncs.ARM9.Funcs.Patches.FUN_02062678;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02062678 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding)
+            {
+                RequestBattleTransition();
+            }
+            origEncounterTransition(ctx);
         };
 
         // 战斗开场/场景建立 (FUN_02095720): 仅在入口置位,绝不在返回时清位。
