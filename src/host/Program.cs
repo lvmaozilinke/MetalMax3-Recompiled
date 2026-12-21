@@ -220,11 +220,38 @@ internal static unsafe class Program
     private static int s_hdLoadEpoch;
     // A2-FIELD:大世界(非战斗)高清绑定状态,见 FieldHdOnFrame。
     private const int FieldHdPollIntervalFrames = 6;
+    // A2-FIELD:远景贴图解码缓存(按原始 VRAM 快照指纹 + 贴图参数复用已解码 RGBA8,消除轮询重解与分配)。
+    private static readonly VramTextureDumper.FieldDecodeCache s_fieldDecodeCache = new();
     private static int s_fieldHdPollCountdown;
     private static string? s_fieldHdBoundSig;
-    private static string? s_fieldHdCandidateSig;
-    private static int s_fieldHdCandidateCount;
     private static long s_fieldHdLastErrorLogTs;
+
+    // 临时性能诊断(MM3_FIELD_DIAG=1):逐帧记录 dt / 轮询 / 上传 / GC,输出到 baseDir/perf_diag.log。
+    private static readonly bool s_diagOn = Environment.GetEnvironmentVariable("MM3_FIELD_DIAG") == "1";
+    private static StreamWriter? s_diagWriter;
+    private static bool s_diagInit;
+    private static string s_diagPollDetail = "";
+
+    private static void DiagLine(string line)
+    {
+        if (!s_diagInit)
+        {
+            s_diagInit = true;
+            if (s_diagOn)
+            {
+                try
+                {
+                    s_diagWriter = new StreamWriter(Path.Combine(AppContext.BaseDirectory, "perf_diag.log"), false, Encoding.UTF8) { AutoFlush = false };
+                }
+                catch
+                {
+                    s_diagWriter = null;
+                }
+            }
+        }
+        s_diagWriter?.WriteLine(line);
+        s_diagWriter?.Flush();
+    }
 
     // A2:PNG 解码缓存(LRU)。反复进出同一战斗时不再重复解码 2048x2048 PNG,
     // 消除"先原图、几秒后跳高清"的闪烁。按文件内容 hash 作 key,按字节数限制容量。
@@ -635,6 +662,10 @@ internal static unsafe class Program
         // （BattleBackdropPack.Init / FrameRenderer 创建 / NTRModern 静态初始化）。
         // 仅当外部未显式设置对应变量时才注入,从而保留 .bat 里环境变量的覆盖能力。
         InjectSettingsEnvDefaults();
+        // A2:高清启用且存在大世界清单时,渲染器初始化即按一张 2048² 贴图的稳态容量(26 MiB)预建
+        // HD 贴图表,避免首次进入场景绑定时在运行中 DeviceWaitIdle + 销毁重建 buffer(约 10ms 卡顿)。
+        FrameRenderer.InitialHdTextureBytes =
+            ReadEnvFlag("MM3_HD_BATTLE_BG") && FieldBackdropPack.HasHashManifest ? 26 * 1024 * 1024 : 64 * 1024;
         if (uint.TryParse(Environment.GetEnvironmentVariable("MM3_MEMWATCH"),
                 System.Globalization.NumberStyles.HexNumber, null, out uint watchAddress))
         {
@@ -807,6 +838,10 @@ internal static unsafe class Program
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
             double submitMs = 0.0;
+            double diagFieldMs = 0.0;
+            double diagApplyMs = 0.0;
+            bool diagApplyResized = false;
+            int diagApplyBytes = 0;
             if (_renderer is not null)
             {
                 long subStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -867,6 +902,8 @@ internal static unsafe class Program
                 {
                     _renderer.SetHdTextures(pendingHdTextures);
                 }
+                long diagFieldT0 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
+                bool diagFieldCalled = false;
                 if (BattleBackdropPack.Enabled && BattleBackdropPack.HasHashManifest
                     && IsInBattle() && !s_hashHdDone && FrameRenderer.LastFrameHasFarBackground)
                 {
@@ -878,12 +915,20 @@ internal static unsafe class Program
                 else if (FieldBackdropPack.Enabled && !IsInBattle() && FieldBackdropPack.HasHashManifest)
                 {
                     // A2-FIELD:大世界(非战斗)按当前帧远景贴图内容匹配 world_3d 清单。
+                    diagFieldCalled = true;
                     FieldHdOnFrame(frame);
+                }
+                if (diagFieldCalled && s_diagOn)
+                {
+                    diagFieldMs = (Stopwatch.GetTimestamp() - diagFieldT0) * 1000.0 / Stopwatch.Frequency;
                 }
                 ScreenSizing sizing = GetEffectiveSizing();
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
                     EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle));
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                diagApplyMs = FrameRenderer.LastHdApplyMs;
+                diagApplyResized = FrameRenderer.LastHdApplyResized;
+                diagApplyBytes = FrameRenderer.LastHdApplyBytes;
             }
             long n = Interlocked.Increment(ref s_frames);
 
@@ -939,6 +984,11 @@ internal static unsafe class Program
             int dGc0 = gc0 - s_lastGc0, dGc1 = gc1 - s_lastGc1, dGc2 = gc2 - s_lastGc2;
             s_lastGc0 = gc0; s_lastGc1 = gc1; s_lastGc2 = gc2;
             int ovLoaded = Interlocked.Exchange(ref s_lastOvLoadInFrame, -1);
+            if (s_diagOn)
+            {
+                DiagLine($"{n} dt={dtMs:F2} sub={submitMs:F2} fld={diagFieldMs:F2} apply={(diagApplyMs > 0.002 ? diagApplyMs.ToString("F2") : "-")} {(diagApplyResized ? "RSZ" + (diagApplyBytes / 1048576) + "MB" : "")} gc={dGc0},{dGc1},{dGc2} bound={(s_fieldHdBoundSig is { Length: > 0 } ? 1 : 0)} {s_diagPollDetail}");
+                s_diagPollDetail = "";
+            }
 
             // F9 性能录制:未录制时每帧只多一次静态 bool 读取,零分配、零磁盘 IO。
             if (PerfRecorder.IsRecording)
@@ -3030,8 +3080,6 @@ internal static unsafe class Program
     {
         s_fieldHdPollCountdown = 0;
         s_fieldHdBoundSig = null;
-        s_fieldHdCandidateSig = null;
-        s_fieldHdCandidateCount = 0;
     }
 
     private static string FormatHdSignature(StringBuilder sig, IEnumerable<(string Hash, VramTextureDumper.DumpedTexture Texture)> keys)
@@ -3048,10 +3096,11 @@ internal static unsafe class Program
     /// <summary>
     /// A2-FIELD:大世界(非战斗)高清远景背景的匹配与绑定。
     /// <para>
-    /// 每 <see cref="FieldHdPollIntervalFrames"/> 帧(约 10Hz)读取当前帧所有远景背景贴图(主层+宽屏边距),
-    /// 按内容哈希在 <c>world_3d/manifest.json</c> 中查表。连续两次轮询得到同一组匹配结果才提交,
-    /// 过滤地图切换、淡入淡出一帧中间态。只有当匹配集合(及 manifest 版本)变化时才重新加载;
-    /// 集合为空则撤掉旧绑定并回落原 VRAM。真正解码/打包在后台线程完成,帧线程只做一次 GPU 上传。
+    /// 每 <see cref="FieldHdPollIntervalFrames"/> 帧(约 8.5Hz)读取当前帧所有远景背景贴图(主层+宽屏边距),
+    /// 按内容哈希在 <c>world_3d/manifest.json</c> 中查表。贴图解码走 <see cref="VramTextureDumper.FieldDecodeCache"/>:
+    /// VRAM 未变时直接复用已解码 RGBA8(零解码、零大数组分配),只有 VRAM 变化才按需重解。
+    /// 只有匹配集合(及 manifest 版本)变化时才重新加载;集合为空立即撤掉旧绑定并回落原 VRAM。
+    /// 真正解码/打包在后台线程完成,帧线程只做一次 GPU 上传。
     /// </para>
     /// </summary>
     private static void FieldHdOnFrame(VideoFrame frame)
@@ -3067,10 +3116,12 @@ internal static unsafe class Program
         }
         s_fieldHdPollCountdown = FieldHdPollIntervalFrames;
 
+        long diagT0 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
+        VramTextureDumper.FieldDecodeCache decodeCache = s_fieldDecodeCache;
         List<VramTextureDumper.DumpedTexture> fieldTextures;
         try
         {
-            fieldTextures = VramTextureDumper.DecodeFieldTextures(frame);
+            fieldTextures = VramTextureDumper.DecodeFieldTextures(frame, decodeCache);
         }
         catch (Exception ex)
         {
@@ -3082,8 +3133,10 @@ internal static unsafe class Program
             }
             return;
         }
+        long diagT1 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
 
         var manifest = FieldBackdropPack.LoadHashManifest();
+        long diagT2 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
         var keys = new List<(string Hash, VramTextureDumper.DumpedTexture Texture)>();
         foreach (var bg in fieldTextures)
         {
@@ -3092,6 +3145,17 @@ internal static unsafe class Program
             {
                 keys.Add((hash, bg));
             }
+        }
+        long diagT3 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
+        if (s_diagOn)
+        {
+            double pollMs = (diagT3 - diagT0) * 1000.0 / Stopwatch.Frequency;
+            double decodeMs = (diagT1 - diagT0) * 1000.0 / Stopwatch.Frequency;
+            double manifestMs = (diagT2 - diagT1) * 1000.0 / Stopwatch.Frequency;
+            double hashMs = (diagT3 - diagT2) * 1000.0 / Stopwatch.Frequency;
+            int texBytes = 0;
+            foreach (var bg in fieldTextures) texBytes += bg.Rgba.Length;
+            s_diagPollDetail = $"poll={pollMs:F2} dec={decodeMs:F2} man={manifestMs:F2} hash={hashMs:F2} tex={fieldTextures.Count} kb={texBytes / 1024} keys={keys.Count} nw={decodeCache.LastDecoded} ru={decodeCache.LastReused} ic={decodeCache.LastInvalidatedConfig} iv={decodeCache.LastInvalidatedContent} inew={decodeCache.LastNewKey} cfg={VramTextureDumper.DescribeVramConfig(frame)}";
         }
         if (keys.Count > 1)
         {
@@ -3110,29 +3174,18 @@ internal static unsafe class Program
         }
         string sig = FormatHdSignature(new StringBuilder(160), keys);
 
-        // 连续两次轮询看到同一组匹配结果才认为场景稳定(约 0.2 秒)。
-        if (!string.Equals(sig, s_fieldHdCandidateSig, StringComparison.Ordinal))
-        {
-            s_fieldHdCandidateSig = sig;
-            s_fieldHdCandidateCount = 1;
-            return;
-        }
-        if (s_fieldHdCandidateCount < 2)
-        {
-            s_fieldHdCandidateCount++;
-            return;
-        }
+        // 与当前绑定相同(匹配集合 + manifest 版本都没变):保持现有绑定,不做任何重活。
         if (string.Equals(sig, s_fieldHdBoundSig, StringComparison.Ordinal))
         {
-            return; // 当前地图的匹配集合与 manifest 版本都没变,保持现有绑定。
+            return;
         }
 
         if (keys.Count == 0)
         {
-            // 新场景没有任何可匹配的 HD 贴图:撤掉上一张地图的绑定,全部回落原 VRAM。
+            // 新场景没有任何可匹配的 HD 贴图:立即撤掉上一张地图的绑定,全部回落原 VRAM。
+            InvalidateHdLoads();
             if (s_fieldHdBoundSig is { Length: > 0 })
             {
-                InvalidateHdLoads();
                 _renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
                 Console.Error.WriteLine("[WORLD-HASH] 当前场景无匹配 HD，已回落原 VRAM");
             }
@@ -3140,8 +3193,10 @@ internal static unsafe class Program
             return;
         }
 
-        // 新地图的匹配集合与当前绑定不同:立即作废旧任务(它完成后 epoch 不匹配会被丢弃),
+        // 新匹配集合与当前绑定不同:立即作废旧任务(它完成后 epoch 不匹配会被丢弃),
         // 并撤掉上一张地图的 HD 表,避免旧地图高清图在新地图前几帧被 (vramOfs,w,h) 撞上。
+        // 哈希由当前帧实际解码内容得出,不再需要"连续两次轮询一致"的防抖等待(那会额外拖慢约 0.12 秒);
+        // 若内容在后台加载完成前又变了,下一次轮询会再次作废并按新内容重来,过期结果被 epoch 丢弃。
         InvalidateHdLoads();
         if (s_fieldHdBoundSig is { Length: > 0 })
         {
@@ -3153,7 +3208,10 @@ internal static unsafe class Program
         {
             if (s_hdTextureLoadRunning)
             {
-                return; // 正在进行的(旧场景或战斗)加载尚未结束,下次轮询再重试。
+                // 上一个后台加载尚未收尾:先清掉占位,下一帧立即重试(缓存命中时加载只需约 10ms)。
+                s_fieldHdBoundSig = null;
+                s_fieldHdPollCountdown = 0;
+                return;
             }
             s_hdTextureLoadRunning = true;
             epoch = Interlocked.Increment(ref s_hdLoadEpoch);
