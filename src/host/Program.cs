@@ -680,6 +680,8 @@ internal static unsafe class Program
 
         Game.RegisterConfigPath(_dataFolder);
         Game.Register(new GameEntry(GameId, "METALMAX3", RomVersions.English, SaveType.EEPROM64K, null));
+        // 2R runtime merge: must be registered before EnsureRomStored
+        Game.SetRomTransform(rom => EnMergedRomTransform.Apply(rom, _dataFolder));
 
         LibRecomp.ARM9.Recomp.RegisterSections(
             RecompiledFuncs.ARM9.Funcs.Sections, RecompiledFuncs.ARM9.Funcs.OverlaySections);
@@ -1053,7 +1055,6 @@ internal static unsafe class Program
         {
             if (_emulationStarted) return true;
             // 图鉴资源注入会跳转到 RAM 中的常驻代码,当前重编译宿主无法执行;暂时关闭以避免读档路径崩溃。
-            // Game.SetRomTransform(rom => GuideResourceInjector.Inject(rom, _dataFolder));
             if (!Game.IsROMValid(GameId))
             {
                 if (!EnsureRomStored(_settings.CustomRomPath))
@@ -1928,24 +1929,6 @@ internal static unsafe class Program
             Volatile.Write(ref s_suppressBattleHud, true);
             try { origDropShelfUi(ctx); }
             finally { Volatile.Write(ref s_suppressBattleHud, false); }
-        };
-
-        // 移植自汉化版的菜单实现读取共享货架字面量池;English 补丁镜像没有把这些值写回 guest RAM。
-        var origShelfMenu = RecompiledFuncs.ARM9.Funcs.FUN_02080DE0_Impl;
-        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02080DE0 = ctx =>
-        {
-            NTRModern.ARM9.Memory.Write32(0x020F9218u, 0x020FA7E8u);
-            NTRModern.ARM9.Memory.Write32(0x020F921Cu, 0x021A1B8Cu);
-            origShelfMenu(ctx);
-        };
-
-        // 8dir 原地补丁的 PC 相对字面量池没有随代码写回 guest RAM,这里在调用前补回。
-        var orig8DirFunc = RecompiledFuncs.ARM9.Funcs.Original.FUN_0200ABE2;
-        RecompiledFuncs.ARM9.Funcs.Patches.FUN_0200ABE2 = ctx =>
-        {
-            NTRModern.ARM9.Memory.Write32(0x0200AF60u, 0x020C2A58u);
-            NTRModern.ARM9.Memory.Write32(0x0200AF64u, 0x00001D40u);
-            orig8DirFunc(ctx);
         };
 
         // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。默认开启;

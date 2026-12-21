@@ -8,13 +8,13 @@ internal static class EncounterRate
     // UI 线程写入，ARM9 线程读取。
     internal static volatile bool Enabled;
 
-    internal static void Install() => F.Patches.FUN_0200AFE0 = ApplyCurve;
+    internal static void Install() => F.Patches.EXT_FUN_01F20400 = ApplyCurve;
 
     private static void ApplyCurve(RecompContext ctx)
     {
         if (Enabled)
         {
-            F.Original.FUN_0200AFE0(ctx);
+            F.Original.EXT_FUN_01F20400(ctx);
             return;
         }
 
