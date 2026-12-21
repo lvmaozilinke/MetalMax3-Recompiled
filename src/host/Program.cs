@@ -6,6 +6,8 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using LibRecomp;
+using MetalMax3.Experimental;
+using MetalMax3.Experimental.BattleDebug;
 using NDSRenderer;
 using NTRModern;
 
@@ -14,10 +16,6 @@ namespace MetalMax3;
 internal static unsafe class Program
 {
     private const string GameId = "mm3";
-    private const string RomSha1 = "320901AD2778842E40A2C0C7871BB6BD2804CD75";
-
-    /// <summary>日文原版分支只接受对应的 ROM，不兼容汉化底包或英文翻译版。</summary>
-    private const string? RomSha1Base = null;
     private const string Title = "Metal Max 3";
 
     /// <summary>SDL3 的 F9 scancode(66)。Sdl3Native 未定义它,这里本地声明以免改动该文件。</summary>
@@ -31,9 +29,6 @@ internal static unsafe class Program
     /// <summary>战斗场景开场函数 <c>FUN_02095720</c> 的代码范围(0x02095720..0x02097110,长度 0x19F0)。</summary>
     private const uint BattleSceneStart = 0x02095720u;
     private const uint BattleSceneEnd = 0x02097110u;
-    /// <summary>功能3:遇敌率优化开关(宿主侧挂载点,默认关闭)。</summary>
-    private static volatile bool s_encounterRateOpt;
-
     /// <summary>
     /// 当前是否处于战斗(宽屏边距 / 战斗镜头 / 下屏拆分 / 战斗高清素材都以此为准)。
     /// <para>
@@ -141,6 +136,12 @@ internal static unsafe class Program
     /// <summary>即时存档槽位元数据的递增版本号；每次保存/删除/切换槽位后通知 UI 重建卡片。</summary>
     private static int s_saveSlotsRevision;
 
+    /// <summary>原生 UI（mm3_ui.dll）是否已经初始化成功；无 UI 的无人守模式保持 false。</summary>
+    private static bool _uiReady;
+
+    /// <summary>最近一次推送给 UI 的自定义金手指文本/状态版本，避免每帧重复拷贝。</summary>
+    private static long s_customCheatsUiVersion = -1;
+
     /// <summary>自动回归输入:为 true 时 PollSdlInputs 不再覆盖脚本设置的按键。</summary>
     private static bool s_autoNewGame;
 
@@ -210,7 +211,75 @@ internal static unsafe class Program
     private static readonly object s_hdTextureLoadLock = new();
     private static bool s_hdTextureLoadRunning;
     private static List<FrameRenderer.HdTexture>? s_pendingHdTextures;
-    private static volatile bool s_battleTextureDumpRunning;
+    // 后台线程已打包好的 words:帧线程只做一次 MapMemory 拷贝,不再逐像素转换。
+    private static uint[]? s_pendingHdWords;
+    private static bool s_hashHdDone;
+    private static bool s_hashHdBattleActive;
+    // A2-FIELD:每次切换场景/重新发起加载时递增;后台任务只有携带当前 epoch 才能提交结果,
+    // 防止离开战斗/切地图后旧任务把过期的高清贴图绑定到新场景上。
+    private static int s_hdLoadEpoch;
+    // A2-FIELD:大世界(非战斗)高清绑定状态,见 FieldHdOnFrame。
+    private const int FieldHdPollIntervalFrames = 6;
+    // A2-FIELD:远景贴图解码缓存(按原始 VRAM 快照指纹 + 贴图参数复用已解码 RGBA8,消除轮询重解与分配)。
+    private static readonly VramTextureDumper.FieldDecodeCache s_fieldDecodeCache = new();
+    private static int s_fieldHdPollCountdown;
+    private static string? s_fieldHdBoundSig;
+    private static long s_fieldHdLastErrorLogTs;
+
+    // 临时性能诊断(MM3_FIELD_DIAG=1):逐帧记录 dt / 轮询 / 上传 / GC,输出到 baseDir/perf_diag.log。
+    private static readonly bool s_diagOn = Environment.GetEnvironmentVariable("MM3_FIELD_DIAG") == "1";
+    private static StreamWriter? s_diagWriter;
+    private static bool s_diagInit;
+    private static string s_diagPollDetail = "";
+
+    private static void DiagLine(string line)
+    {
+        if (!s_diagInit)
+        {
+            s_diagInit = true;
+            if (s_diagOn)
+            {
+                try
+                {
+                    s_diagWriter = new StreamWriter(Path.Combine(AppContext.BaseDirectory, "perf_diag.log"), false, Encoding.UTF8) { AutoFlush = false };
+                }
+                catch
+                {
+                    s_diagWriter = null;
+                }
+            }
+        }
+        s_diagWriter?.WriteLine(line);
+        s_diagWriter?.Flush();
+    }
+
+    // A2:PNG 解码缓存(LRU)。反复进出同一战斗时不再重复解码 2048x2048 PNG,
+    // 消除"先原图、几秒后跳高清"的闪烁。按文件内容 hash 作 key,按字节数限制容量。
+    private static readonly long HdDecodeCacheMaxBytes = ReadHdDecodeCacheLimit();
+    private static readonly object s_hdDecodeCacheLock = new();
+    private static readonly Dictionary<string, HdDecodedPng> s_hdDecodeCache = new();
+    private static long s_hdDecodeCacheBytes;
+    private static long s_hdDecodeCacheSeq;
+
+    private sealed class HdDecodedPng
+    {
+        public required int Width;
+        public required int Height;
+        public required byte[] Rgba;
+        public required long FileStamp;  // 用于判断文件是否变化
+        public required long LastUsedSeq; // LRU 淘汰序
+    }
+
+    private static long ReadHdDecodeCacheLimit()
+    {
+        const int defaultMb = 320; // 约 20 张 2048x2048 RGBA
+        int mb = defaultMb;
+        if (int.TryParse(Environment.GetEnvironmentVariable("MM3_HD_CACHE_MB"), out int envMb) && envMb > 0)
+        {
+            mb = envMb;
+        }
+        return (long)mb * 1024 * 1024;
+    }
     private static SdlAudioOut? _audioOut;
     private static HostSettings _settings = new();
     private static string _settingsPath = "";
@@ -224,10 +293,7 @@ internal static unsafe class Program
     private static bool _prevF2Key;
     private static bool _prevF3Key;
     private static bool _prevF4Key;
-    private static bool _prevF5Key;
-    private static bool _prevF6Key;
-    private static bool _prevF7Key;
-    private static bool _prevF8Key;
+    private static bool _saveHeld, _loadHeld, _prevSlotHeld, _nextSlotHeld;
 
     /// <summary>当前即时存档槽位(1..<see cref="SaveSlots.Count"/>)。</summary>
     private static int _saveSlot = 1;
@@ -572,6 +638,11 @@ internal static unsafe class Program
         s_pendingLoadState = loadState;
         _settingsPath = Path.Combine(_dataFolder, "settings.ini");
         _settings = HostSettings.Load(_settingsPath);
+        // 在启动器显示前锁定本次设置，选择“稍后重启”不会中途切换补丁。
+        bool tankMenuY = _settings.TankMenuYSwitch;
+        // 自定义金手指：文件位于 data/cheats/custom.txt，不存在时自动生成模板。
+        // 必须在 UI 初始化前加载，这样「设置 → 金手指」页打开即可看到状态与分组列表。
+        CustomCheats.Initialize(_dataFolder);
         // 广域网服务器 / UDP 端口:命令行显式传入时同步覆盖 _settings(本次运行生效),
         // 否则反过来以 mm3.ini 里持久化的配置为准,保证 UI 面板与实际连接参数始终一致。
         if (wanServerOverride)
@@ -591,6 +662,10 @@ internal static unsafe class Program
         // （BattleBackdropPack.Init / FrameRenderer 创建 / NTRModern 静态初始化）。
         // 仅当外部未显式设置对应变量时才注入,从而保留 .bat 里环境变量的覆盖能力。
         InjectSettingsEnvDefaults();
+        // A2:高清启用且存在大世界清单时,渲染器初始化即按一张 2048² 贴图的稳态容量(26 MiB)预建
+        // HD 贴图表,避免首次进入场景绑定时在运行中 DeviceWaitIdle + 销毁重建 buffer(约 10ms 卡顿)。
+        FrameRenderer.InitialHdTextureBytes =
+            ReadEnvFlag("MM3_HD_BATTLE_BG") && FieldBackdropPack.HasHashManifest ? 26 * 1024 * 1024 : 64 * 1024;
         if (uint.TryParse(Environment.GetEnvironmentVariable("MM3_MEMWATCH"),
                 System.Globalization.NumberStyles.HexNumber, null, out uint watchAddress))
         {
@@ -604,7 +679,7 @@ internal static unsafe class Program
         }
 
         Game.RegisterConfigPath(_dataFolder);
-        Game.Register(new GameEntry(GameId, "METALMAX3", RomSha1, SaveType.EEPROM64K, RomSha1Base));
+        Game.Register(new GameEntry(GameId, "METALMAX3", RomVersions.Japanese, SaveType.EEPROM64K, null));
 
         LibRecomp.ARM9.Recomp.RegisterSections(
             RecompiledFuncs.ARM9.Funcs.Sections, RecompiledFuncs.ARM9.Funcs.OverlaySections);
@@ -618,6 +693,7 @@ internal static unsafe class Program
         NTRModern.Video.VBlank += LibRecomp.Savestate.OnVBlank;
 
         InstallCleanPatches();
+        var experiments = new ExperimentalFeatures(_settings);
 
         // 方案 A 回放校验:MM3_GX_VERIFY=1 为调试开关(默认关闭),
         // 开启后每帧把 GX 命令流重放一遍与真实几何引擎产物逐字段比对。必须在
@@ -691,6 +767,7 @@ internal static unsafe class Program
             }
             else
             {
+                _uiReady = true;
                 var synced = new UiBridge.Mm3UiSettings();
                 UiBridge.mm3_ui_get_settings(&synced);
                 _settings.FromNative(in synced);
@@ -705,6 +782,7 @@ internal static unsafe class Program
                 var initTelemetry = BuildTelemetry(0.0f);
                 UiBridge.mm3_ui_update(&initTelemetry);
                 PublishSaveSlots();
+                SyncCustomCheatsUi(force: true);
             }
 
             _audioOut = new SdlAudioOut(Sound.SampleRate);
@@ -747,11 +825,23 @@ internal static unsafe class Program
             WanMultiplayer.Poll();
             // 金手指每帧即时生效:联机激活时 IsActive=true,Cheats.ApplyFrame 内部直接 return(联机零执行)。
             Cheats.ApplyFrame((CheatFlags)(_settings.CheatFlags | s_forcedCheats), WanMultiplayer.IsActive);
+            // 战斗调试(敌人入场 HP 覆盖 / 敌方伤害倍率)每帧复核:联机中强制关闭,
+            // 避免两端数值不一致导致状态不同步。
+            ExperimentalFeatures.ApplyLiveSettings(_settings, WanMultiplayer.IsActive);
+            // 自定义金手指（文件驱动 / AR 码）同样每帧执行；内部会按半秒节流检查文件热重载，
+            // 联机激活时整体跳过，不影响内置金手指的联机零执行保证。
+            CustomCheats.Apply();
             ApplyDebugPokes();
+            // 狗座位每帧复核：车上没人（或只剩摩托）时狗自动回到步行。
+            VehicleDogSeat.Update();
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
             double submitMs = 0.0;
+            double diagFieldMs = 0.0;
+            double diagApplyMs = 0.0;
+            bool diagApplyResized = false;
+            int diagApplyBytes = 0;
             if (_renderer is not null)
             {
                 long subStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -765,24 +855,80 @@ internal static unsafe class Program
                 bool reloadBattle3D = BattleBackdropPack.OnFrame(IsInBattle(), margins.Width, FrameRenderer.LastFrameHasFarBackground);
                 FrameRenderer.MarginBackdropEnabled = !BattleBackdropPack.Enabled;
                 NTRModern.GeometryDebug.HideFarBackground = false;
+                bool inBattleNow = IsInBattle();
+                // A2-FIELD:战斗/大世界共用开关 MM3_HD_BATTLE_BG,任一哈希清单存在就走"按内容哈希绑定"路径。
+                bool hashHdAvailable = BattleBackdropPack.Enabled
+                    && (BattleBackdropPack.HasHashManifest || FieldBackdropPack.HasHashManifest);
+                if (inBattleNow != s_hashHdBattleActive)
+                {
+                    s_hashHdBattleActive = inBattleNow;
+                    s_hashHdDone = false;
+                    ResetFieldHdState();
+                    if (!inBattleNow)
+                    {
+                        HdStatusOverlay.Clear();
+                    }
+                    if (hashHdAvailable)
+                    {
+                        // 进出战斗时清掉上一场绑定，避免新战斗/新地图前几帧误用旧场景高清图。
+                        InvalidateHdLoads();
+                        _renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+                    }
+                }
                 if (reloadBattle3D)
                 {
-                    ApplyBattle3DTextures();
+                    s_hashHdDone = false;
+                    if (BattleBackdropPack.Enabled && BattleBackdropPack.HasHashManifest)
+                    {
+                        // 哈希模式：先清掉上一场残留，等当前场景的远景贴图出现后按内容匹配。
+                        InvalidateHdLoads();
+                        _renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+                    }
+                    else
+                    {
+                        ApplyBattle3DTextures();
+                    }
                 }
 
-                // 后台解码完成的高清贴图只在帧线程上绑定,绝不在后台线程直接改渲染器状态。
+                // 后台解码+打包已完成的高清贴图只在帧线程上绑定;words 已在后台线程打包,
+                // 帧线程只做一次 GPU 上传拷贝,不再逐像素转换(消除进战斗卡顿)。
+                var pendingHdWords = Interlocked.Exchange(ref s_pendingHdWords, null);
+                if (pendingHdWords is not null && _renderer is not null)
+                {
+                    _renderer.SetHdWords(pendingHdWords);
+                }
                 var pendingHdTextures = Interlocked.Exchange(ref s_pendingHdTextures, null);
                 if (pendingHdTextures is not null && _renderer is not null)
                 {
                     _renderer.SetHdTextures(pendingHdTextures);
                 }
-                if (BattleBackdropPack.TakeTextureDumpRequest())
+                long diagFieldT0 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
+                bool diagFieldCalled = false;
+                if (BattleBackdropPack.Enabled && BattleBackdropPack.HasHashManifest
+                    && IsInBattle() && !s_hashHdDone && FrameRenderer.LastFrameHasFarBackground)
                 {
-                    DumpBattle3DTextures(frame);
+                    if (TryBeginBattleHashHdLoad(frame))
+                    {
+                        s_hashHdDone = true;
+                    }
+                }
+                else if (FieldBackdropPack.Enabled && !IsInBattle() && FieldBackdropPack.HasHashManifest)
+                {
+                    // A2-FIELD:大世界(非战斗)按当前帧远景贴图内容匹配 world_3d 清单。
+                    diagFieldCalled = true;
+                    FieldHdOnFrame(frame);
+                }
+                if (diagFieldCalled && s_diagOn)
+                {
+                    diagFieldMs = (Stopwatch.GetTimestamp() - diagFieldT0) * 1000.0 / Stopwatch.Frequency;
                 }
                 ScreenSizing sizing = GetEffectiveSizing();
-                _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions());
+                _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
+                    EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle));
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                diagApplyMs = FrameRenderer.LastHdApplyMs;
+                diagApplyResized = FrameRenderer.LastHdApplyResized;
+                diagApplyBytes = FrameRenderer.LastHdApplyBytes;
             }
             long n = Interlocked.Increment(ref s_frames);
 
@@ -817,6 +963,12 @@ internal static unsafe class Program
                 bool ok = isSlotSave
                     ? SaveSlots.Save(_dataFolder, GameId, slot, out slotMessage)
                     : SaveSlots.Load(_dataFolder, GameId, slot, out slotMessage);
+                if (ok && !isSlotSave)
+                {
+                    VehicleDogSeat.Reset();
+                    VehiclePassengerCombat.ResetTransfers();
+                    BattleAttackMemory.ResetBattle();
+                }
                 Console.Error.WriteLine($"[SLOT] {(isSlotSave ? "save" : "load")} slot={slot} ok={ok} msg={slotMessage}");
             }
             // 低频 16:9 寄存器诊断:每 300 帧(约 5 秒)只打 1 行,便于定位任何残留色差。
@@ -832,6 +984,11 @@ internal static unsafe class Program
             int dGc0 = gc0 - s_lastGc0, dGc1 = gc1 - s_lastGc1, dGc2 = gc2 - s_lastGc2;
             s_lastGc0 = gc0; s_lastGc1 = gc1; s_lastGc2 = gc2;
             int ovLoaded = Interlocked.Exchange(ref s_lastOvLoadInFrame, -1);
+            if (s_diagOn)
+            {
+                DiagLine($"{n} dt={dtMs:F2} sub={submitMs:F2} fld={diagFieldMs:F2} apply={(diagApplyMs > 0.002 ? diagApplyMs.ToString("F2") : "-")} {(diagApplyResized ? "RSZ" + (diagApplyBytes / 1048576) + "MB" : "")} gc={dGc0},{dGc1},{dGc2} bound={(s_fieldHdBoundSig is { Length: > 0 } ? 1 : 0)} {s_diagPollDetail}");
+                s_diagPollDetail = "";
+            }
 
             // F9 性能录制:未录制时每帧只多一次静态 bool 读取,零分配、零磁盘 IO。
             if (PerfRecorder.IsRecording)
@@ -906,6 +1063,8 @@ internal static unsafe class Program
             }
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
             Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
+            experiments.Install(Game.GetValidatedRomHash(GameId), IsInBattle);
+            BattleAttackMemory.ResetBattle();
             byte[]? startState = s_pendingLoadState;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
@@ -1080,6 +1239,7 @@ internal static unsafe class Program
                 }
 
                 var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
+                SyncCustomCheatsUi(force: false);
                 UiBridge.mm3_ui_update(&telemetry);
                 Sdl3Native.SDL_GetWindowSizeInPixels(_sdlWindow, out _width, out _height);
                 _renderer?.Present(_width, _height);
@@ -1725,6 +1885,8 @@ internal static unsafe class Program
                 Volatile.Write(ref s_inBattle, true);
                 Console.Error.WriteLine("[BATTLE] enter via FUN_02092A80");
             }
+            // 战斗调试诊断:定期转储战斗对象表,核对槽位布局与敌人 HP。
+            BattleDebugOptions.TickBattleDump();
             origBattleMachine(ctx);
         };
 
@@ -1748,6 +1910,8 @@ internal static unsafe class Program
             if (!LibRecomp.ARM9.Recomp.IsUnwinding && Volatile.Read(ref s_inBattle))
             {
                 Volatile.Write(ref s_inBattle, false);
+                VehiclePassengerCombat.ResetTransfers();
+                BattleAttackMemory.ResetBattle();
                 Console.Error.WriteLine("[BATTLE] exit via FUN_020955B4");
             }
         };
@@ -1784,54 +1948,9 @@ internal static unsafe class Program
             orig8DirFunc(ctx);
         };
 
-        // 遇敌曲线已固化进生成代码;默认关闭时旁路曲线并恢复原始 r4 计算。
-        var origEncounterCurve = RecompiledFuncs.ARM9.Funcs.Original.FUN_0200AFE0;
-        RecompiledFuncs.ARM9.Funcs.Patches.FUN_0200AFE0 = ctx =>
-        {
-            if (Volatile.Read(ref s_encounterRateOpt))
-            {
-                origEncounterCurve(ctx);
-                return;
-            }
-            uint steps = ctx.R0;
-            ctx.R4 = steps;
-            ctx.C = false;
-            ctx.V = false;
-            ctx.N = (int)steps < 0;
-            ctx.Z = steps == 0;
-            ctx.R0 = 0xFFu;
-            ctx.N = false;
-            ctx.Z = false;
-        };
-
         // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。默认开启;
         // MM3_DISABLE_FAST_PATCHES=1 可整体回退到原版重编译函数做 A/B 对比。
         NativeFastPatches.Install();
-
-        // 功能3:遇敌率优化开关(默认关闭)。目前只在宿主侧记录/挂载,
-        // 具体 ARM9 遇敌曲线补丁见 ApplyEncounterRateOpt 注释。
-        ApplyEncounterRateOpt(_settings.EncounterRateOpt);
-    }
-
-    /// <summary>
-    /// 功能3:遇敌率优化(低遇敌)开关的宿主侧挂载点。
-    /// <para>
-    /// 仓库检索结论:当前<b>没有</b>宿主侧的遇敌率 patch 代码。已知的低遇敌曲线只存在于
-    /// 离线 ROM 补丁链里(<c>tools/MergeRom/merge_rom.py</c> 的 <c>EXT_FUN_01F20400</c>,
-    /// 对应原始 ARM9 <c>0x0200AFE0</c> 处注入的 32 字节低遇敌例程;曲线为
-    /// <c>r &lt;= 4</c> 不变、<c>r &gt; 4</c> 时收敛到 <c>4 + (r - 4) / 8</c>)。
-    /// </para>
-    /// <para>
-    /// 因此这里先完整打通 UI 开关 → settings.ini → 宿主设置 → 本挂载点。
-    /// 后续把 <c>Settings.EncounterRateOpt</c> 接到对应的 ARM9 遇敌判定函数
-    /// (候选:重编译侧 <c>FUN_0200AFD8</c> 附近的 <c>0x0200AFE0</c> 段)时,只需在此处
-    /// 安装/卸载 patch,无需再改 UI 与持久化层。
-    /// </para>
-    /// </summary>
-    private static void ApplyEncounterRateOpt(bool enabled)
-    {
-        Volatile.Write(ref s_encounterRateOpt, enabled);
-        Console.Error.WriteLine($"[ENCOUNTER] EncounterRateOpt={(enabled ? 1 : 0)} (runtime curve patch wired)");
     }
 
     /// <summary>
@@ -2363,6 +2482,28 @@ internal static unsafe class Program
         }
     }
 
+    /// <summary>
+    /// 把自定义金手指的正文/状态同步给原生 UI（只在版本变化或强制时拷贝，避免每帧分配）。
+    /// 必须在 UI 线程调用；<see cref="CustomCheats.Version"/> 在文件热重载、保存、开关分组后自增。
+    /// </summary>
+    private static void SyncCustomCheatsUi(bool force)
+    {
+        if (!_uiReady)
+        {
+            return;
+        }
+
+        long version = CustomCheats.Version;
+        if (!force && version == s_customCheatsUiVersion)
+        {
+            return;
+        }
+
+        s_customCheatsUiVersion = version;
+        UiBridge.mm3_ui_set_custom_cheats_text(CustomCheats.CurrentText);
+        UiBridge.mm3_ui_set_custom_cheats_status(CustomCheats.Status);
+    }
+
     private static void InitDebugCapture(string? captureDir)
     {
         if (s_debugCaptureLoaded)
@@ -2683,6 +2824,17 @@ internal static unsafe class Program
         WriteFixedUtf8(telemetry.WanLink, 24, wanLink);
         WriteFixedUtf8(telemetry.WanServer, 128, s_wanServerUrl);
 
+        // A2:战斗高清资产加载状态 -> 原生 UI 性能叠加小窗统一显示。
+        HdStatusOverlay.Snapshot(_settings.HdStatusOverlay,
+                                 out int hdStatus, out int hdMatched, out int hdTotal,
+                                 out int hdHits, out int hdMs, out int hdCacheMb);
+        telemetry.HdStatus = hdStatus;
+        telemetry.HdMatched = hdMatched;
+        telemetry.HdTotal = hdTotal;
+        telemetry.HdCacheHits = hdHits;
+        telemetry.HdMs = hdMs;
+        telemetry.HdCacheMb = hdCacheMb;
+
         return telemetry;
     }
 
@@ -2692,6 +2844,14 @@ internal static unsafe class Program
         int singleW = 256 + 2 * _settings.MarginWidth;
         int rawW = (_settings.Layout == ScreenLayoutMode.Horizontal ? singleW * 2 : singleW) * scale;
         int rawH = (_settings.Layout == ScreenLayoutMode.Stacked ? 384 : 192) * scale;
+        if (_settings.Layout == ScreenLayoutMode.Horizontal)
+        {
+            // 上屏保留 16:9 扩展视野、下屏为原版 256 列;初始窗口宽高匹配新的视图比例。
+            double topScale = 1.0 - Math.Clamp(_settings.HorizontalSplit, -150, 150) / 300.0;
+            double bottomScale = 2.0 - topScale;
+            rawW = (int)Math.Round((512 + 2.0 * _settings.MarginWidth * topScale) * scale);
+            rawH = (int)Math.Round(rawH * Math.Max(topScale, bottomScale));
+        }
 
         int dpW = Math.Max(rawW, 1024);
         int dpH = Math.Max(rawH, 576);
@@ -2786,57 +2946,365 @@ internal static unsafe class Program
     }
 
     /// <summary>
-    /// A2:把当前战斗背景(远景 3D 多边形)用到的贴图无损导出为 PNG 到
-    /// <c>data/texturepack/battle_3d_dump/</c>。每次战斗只调用一次。
+    /// 背景贴图内容哈希：alpha 类格式用 RGBA8；索引格式 2/4/8bpp 用 RGB，
+    /// 因为运行时 index0 的 alpha0 取决于 TEXIMAGE_PARAM，可能为全透明或不透明。
     /// </summary>
-    private static void DumpBattle3DTextures(VideoFrame frame)
+    private static string ComputeBackgroundHash(byte[] rgba, int format)
     {
-        if (s_battleTextureDumpRunning)
+        if (format is 2 or 3 or 4)
         {
-            return;
+            int pixels = rgba.Length / 4;
+            byte[] rgb = new byte[pixels * 3];
+            for (int i = 0, j = 0; i < pixels; i++, j += 3)
+            {
+                int src = i * 4;
+                rgb[j] = rgba[src];
+                rgb[j + 1] = rgba[src + 1];
+                rgb[j + 2] = rgba[src + 2];
+            }
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rgb)).ToLowerInvariant();
+        }
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rgba)).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// A2-HASH:当前场战斗的远景背景贴图按内容哈希匹配 battle_3d/manifest.json，
+    /// 并把高清文件绑定到这些贴图在本场运行时的真实 (vramOfs,w,h) 上。
+    /// 不依赖 VRAM 地址，因此 117 个场景可以同时共存，无需逐个进入场景 dump。
+    /// </summary>
+    private static bool TryBeginBattleHashHdLoad(VideoFrame frame)
+    {
+        if (_renderer is null)
+        {
+            return false;
         }
 
-        List<VramTextureDumper.DumpedTexture> textures;
+        List<VramTextureDumper.DumpedTexture> backgrounds;
         try
         {
-            // VRAM 解码必须留在帧线程上(直接读本帧快照),只有 PNG 编码与写盘挪到后台。
-            textures = VramTextureDumper.DecodeBackgroundTextures(frame);
+            // 必须在帧线程读取本帧 VRAM 快照；随后只把哈希值交给后台线程。
+            backgrounds = VramTextureDumper.DecodeBackgroundTextures(frame);
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"[A2] 背景贴图导出失败: {ex.Message}");
-            return;
+            Console.Error.WriteLine($"[A2-HASH] 读取当前背景贴图失败: {ex.Message}");
+            return false;
         }
 
-        if (textures.Count == 0)
+        if (backgrounds.Count == 0)
         {
-            Console.Error.WriteLine("[A2] 背景贴图导出:未找到远景背景多边形");
-            return;
+            return false;
         }
 
-        s_battleTextureDumpRunning = true;
+        var keys = new List<(string Hash, VramTextureDumper.DumpedTexture Texture)>(backgrounds.Count);
+        foreach (var bg in backgrounds)
+        {
+            string hash = ComputeBackgroundHash(bg.Rgba, bg.Format);
+            keys.Add((hash, bg));
+        }
+
+        int epoch;
+        lock (s_hdTextureLoadLock)
+        {
+            if (s_hdTextureLoadRunning)
+            {
+                return false;
+            }
+            s_hdTextureLoadRunning = true;
+            epoch = Interlocked.Increment(ref s_hdLoadEpoch);
+        }
+
         Task.Run(() =>
         {
             try
             {
-                string directory = Path.Combine(BattleBackdropPack.Root, "battle_3d_dump");
-                Directory.CreateDirectory(directory);
-                foreach (var texture in textures)
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var manifest = BattleBackdropPack.LoadHashManifest();
+                var textures = new List<FrameRenderer.HdTexture>();
+                int cacheHits = 0;
+                HdStatusOverlay.Begin(keys.Count);
+                foreach (var (hash, bg) in keys)
                 {
-                    string path = Path.Combine(directory, $"tex_{texture.VramOfs:X}_{texture.Width}x{texture.Height}.png");
-                    WritePngRgba(path, texture.Width, texture.Height, texture.Rgba);
-                    Console.Error.WriteLine($"[A2] 导出 {Path.GetFileName(path)}: fmt={texture.Format} palBase=0x{texture.PaletteBase:X}");
+                    if (!manifest.TryGetValue(hash, out var entry))
+                    {
+                        continue;
+                    }
+                    if (!TryGetDecodedPng(entry.FullPath, out int hdW, out int hdH, out byte[] rgba, out bool hit))
+                    {
+                        Console.Error.WriteLine($"[A2-HASH] 跳过无法解码的 HD 文件: {entry.FullPath}");
+                        continue;
+                    }
+                    if (hit)
+                    {
+                        cacheHits++;
+                    }
+                    // 战斗背景 HD 在着色器中仅允许远景背景多边形采样,避免敌人/前景复用同一 VRAM 地址/尺寸时串图。
+                    textures.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba));
+                    Console.Error.WriteLine(
+                        $"[A2-HASH] 匹配 {entry.Tex}: 当前 vramOfs=0x{bg.VramOfs:X} {bg.Width}x{bg.Height} " +
+                        $"<- HD {hdW}x{hdH} ({Path.GetFileName(entry.FullPath)}){(hit ? " [缓存]" : "")}");
                 }
-
-                Console.Error.WriteLine($"[A2] 背景贴图导出完成,共 {textures.Count} 张 -> {directory}");
+                // 后台线程完成逐像素打包,帧线程只做一次 GPU 上传;这是消除进战斗卡顿的关键。
+                uint[] words = FrameRenderer.PackHdTextures(textures);
+                if (!CommitPendingHdWords(epoch, words))
+                {
+                    Console.Error.WriteLine("[A2-HASH] 场景已切换，丢弃过期的 HD 绑定结果");
+                    return;
+                }
+                HdStatusOverlay.Finish(textures.Count, backgrounds.Count, cacheHits, sw.ElapsedMilliseconds);
+                HdStatusOverlay.SetCacheBytes(Interlocked.Read(ref s_hdDecodeCacheBytes));
+                Console.Error.WriteLine(
+                    $"[A2-HASH] 当前背景 {backgrounds.Count} 张，匹配到 {textures.Count} 张 HD" +
+                    $"（缓存命中 {cacheHits}），后台解码+打包 {sw.ElapsedMilliseconds} ms；其余走原 VRAM");
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"[A2] 背景贴图导出失败: {ex.Message}");
+                Console.Error.WriteLine($"[A2-HASH] 加载 HD 失败: {ex.Message}");
+                CommitPendingHdWords(epoch, Array.Empty<uint>());
             }
             finally
             {
-                s_battleTextureDumpRunning = false;
+                lock (s_hdTextureLoadLock)
+                {
+                    s_hdTextureLoadRunning = false;
+                }
+            }
+        });
+
+        return true;
+    }
+
+    // A2-FIELD:作废所有仍在后台进行的 HD 加载,并丢弃尚未被帧线程消费的结果。
+    // 在进出战斗/切换场景/撤掉绑定时调用;旧任务即使随后完成,也会因 epoch 不匹配被丢弃。
+    private static void InvalidateHdLoads()
+    {
+        Interlocked.Increment(ref s_hdLoadEpoch);
+        Interlocked.Exchange(ref s_pendingHdWords, null);
+    }
+
+    // A2-FIELD:只有仍属于当前场景(epoch 未变)的后台任务才能把结果交给帧线程。
+    private static bool CommitPendingHdWords(int epoch, uint[] words)
+    {
+        lock (s_hdTextureLoadLock)
+        {
+            if (Volatile.Read(ref s_hdLoadEpoch) != epoch)
+            {
+                return false;
+            }
+            s_pendingHdWords = words;
+            return true;
+        }
+    }
+
+    private static void ResetFieldHdState()
+    {
+        s_fieldHdPollCountdown = 0;
+        s_fieldHdBoundSig = null;
+    }
+
+    private static string FormatHdSignature(StringBuilder sig, IEnumerable<(string Hash, VramTextureDumper.DumpedTexture Texture)> keys)
+    {
+        sig.Append('v').Append(FieldBackdropPack.ManifestVersion).Append('|');
+        foreach (var (hash, bg) in keys)
+        {
+            sig.Append(hash, 0, 16).Append('@').Append(bg.VramOfs.ToString("X")).Append(':')
+                .Append(bg.Width).Append('x').Append(bg.Height).Append('f').Append(bg.Format).Append(';');
+        }
+        return sig.ToString();
+    }
+
+    /// <summary>
+    /// A2-FIELD:大世界(非战斗)高清远景背景的匹配与绑定。
+    /// <para>
+    /// 每 <see cref="FieldHdPollIntervalFrames"/> 帧(约 8.5Hz)读取当前帧所有远景背景贴图(主层+宽屏边距),
+    /// 按内容哈希在 <c>world_3d/manifest.json</c> 中查表。贴图解码走 <see cref="VramTextureDumper.FieldDecodeCache"/>:
+    /// VRAM 未变时直接复用已解码 RGBA8(零解码、零大数组分配),只有 VRAM 变化才按需重解。
+    /// 只有匹配集合(及 manifest 版本)变化时才重新加载;集合为空立即撤掉旧绑定并回落原 VRAM。
+    /// 真正解码/打包在后台线程完成,帧线程只做一次 GPU 上传。
+    /// </para>
+    /// </summary>
+    private static void FieldHdOnFrame(VideoFrame frame)
+    {
+        if (_renderer is null)
+        {
+            return;
+        }
+        if (s_fieldHdPollCountdown > 0)
+        {
+            s_fieldHdPollCountdown--;
+            return;
+        }
+        s_fieldHdPollCountdown = FieldHdPollIntervalFrames;
+
+        long diagT0 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
+        VramTextureDumper.FieldDecodeCache decodeCache = s_fieldDecodeCache;
+        List<VramTextureDumper.DumpedTexture> fieldTextures;
+        try
+        {
+            fieldTextures = VramTextureDumper.DecodeFieldTextures(frame, decodeCache);
+        }
+        catch (Exception ex)
+        {
+            long now = Environment.TickCount64;
+            if (now - s_fieldHdLastErrorLogTs > 5000)
+            {
+                s_fieldHdLastErrorLogTs = now;
+                Console.Error.WriteLine($"[WORLD-HASH] 读取当前远景贴图失败: {ex.Message}");
+            }
+            return;
+        }
+        long diagT1 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
+
+        var manifest = FieldBackdropPack.LoadHashManifest();
+        long diagT2 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
+        var keys = new List<(string Hash, VramTextureDumper.DumpedTexture Texture)>();
+        foreach (var bg in fieldTextures)
+        {
+            string hash = ComputeBackgroundHash(bg.Rgba, bg.Format);
+            if (manifest.ContainsKey(hash))
+            {
+                keys.Add((hash, bg));
+            }
+        }
+        long diagT3 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
+        if (s_diagOn)
+        {
+            double pollMs = (diagT3 - diagT0) * 1000.0 / Stopwatch.Frequency;
+            double decodeMs = (diagT1 - diagT0) * 1000.0 / Stopwatch.Frequency;
+            double manifestMs = (diagT2 - diagT1) * 1000.0 / Stopwatch.Frequency;
+            double hashMs = (diagT3 - diagT2) * 1000.0 / Stopwatch.Frequency;
+            int texBytes = 0;
+            foreach (var bg in fieldTextures) texBytes += bg.Rgba.Length;
+            s_diagPollDetail = $"poll={pollMs:F2} dec={decodeMs:F2} man={manifestMs:F2} hash={hashMs:F2} tex={fieldTextures.Count} kb={texBytes / 1024} keys={keys.Count} nw={decodeCache.LastDecoded} ru={decodeCache.LastReused} ic={decodeCache.LastInvalidatedConfig} iv={decodeCache.LastInvalidatedContent} inew={decodeCache.LastNewKey} cfg={VramTextureDumper.DescribeVramConfig(frame)}";
+        }
+        if (keys.Count > 1)
+        {
+            keys.Sort(static (a, b) =>
+            {
+                int c = a.Texture.VramOfs.CompareTo(b.Texture.VramOfs);
+                if (c != 0) return c;
+                c = a.Texture.Width.CompareTo(b.Texture.Width);
+                if (c != 0) return c;
+                c = a.Texture.Height.CompareTo(b.Texture.Height);
+                if (c != 0) return c;
+                c = a.Texture.Format.CompareTo(b.Texture.Format);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.Hash, b.Hash);
+            });
+        }
+        string sig = FormatHdSignature(new StringBuilder(160), keys);
+
+        // 与当前绑定相同(匹配集合 + manifest 版本都没变):保持现有绑定,不做任何重活。
+        if (string.Equals(sig, s_fieldHdBoundSig, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (keys.Count == 0)
+        {
+            // 新场景没有任何可匹配的 HD 贴图:立即撤掉上一张地图的绑定,全部回落原 VRAM。
+            InvalidateHdLoads();
+            if (s_fieldHdBoundSig is { Length: > 0 })
+            {
+                _renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+                Console.Error.WriteLine("[WORLD-HASH] 当前场景无匹配 HD，已回落原 VRAM");
+            }
+            s_fieldHdBoundSig = sig;
+            return;
+        }
+
+        // 新匹配集合与当前绑定不同:立即作废旧任务(它完成后 epoch 不匹配会被丢弃),
+        // 并撤掉上一张地图的 HD 表,避免旧地图高清图在新地图前几帧被 (vramOfs,w,h) 撞上。
+        // 哈希由当前帧实际解码内容得出,不再需要"连续两次轮询一致"的防抖等待(那会额外拖慢约 0.12 秒);
+        // 若内容在后台加载完成前又变了,下一次轮询会再次作废并按新内容重来,过期结果被 epoch 丢弃。
+        InvalidateHdLoads();
+        if (s_fieldHdBoundSig is { Length: > 0 })
+        {
+            _renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+        }
+
+        int epoch;
+        lock (s_hdTextureLoadLock)
+        {
+            if (s_hdTextureLoadRunning)
+            {
+                // 上一个后台加载尚未收尾:先清掉占位,下一帧立即重试(缓存命中时加载只需约 10ms)。
+                s_fieldHdBoundSig = null;
+                s_fieldHdPollCountdown = 0;
+                return;
+            }
+            s_hdTextureLoadRunning = true;
+            epoch = Interlocked.Increment(ref s_hdLoadEpoch);
+        }
+        // 先占位:后台加载期间重复轮询不会重复发起;若加载失败会在 Task 内把绑定清空重试。
+        s_fieldHdBoundSig = sig;
+
+        int totalFieldTextures = fieldTextures.Count;
+        int matchCount = keys.Count;
+        Task.Run(() =>
+        {
+            bool ok = false;
+            try
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var manifest = FieldBackdropPack.LoadHashManifest();
+                var textures = new List<FrameRenderer.HdTexture>();
+                int cacheHits = 0;
+                HdStatusOverlay.Begin(matchCount);
+                foreach (var (hash, bg) in keys)
+                {
+                    if (!manifest.TryGetValue(hash, out var entry))
+                    {
+                        continue;
+                    }
+                    if (!TryGetDecodedPng(entry.FullPath, out int hdW, out int hdH, out byte[] rgba, out bool hit))
+                    {
+                        Console.Error.WriteLine($"[WORLD-HASH] 跳过无法解码的 HD 文件: {entry.FullPath}");
+                        continue;
+                    }
+                    if (hit)
+                    {
+                        cacheHits++;
+                    }
+                    // 与战斗共用 HdTexture 绑定表;着色器端仍以 isFarBackground 限定,前景/敌人贴图不会命中。
+                    textures.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba));
+                    Console.Error.WriteLine(
+                        $"[WORLD-HASH] 匹配 {entry.Tex}: 当前 vramOfs=0x{bg.VramOfs:X} {bg.Width}x{bg.Height} " +
+                        $"<- HD {hdW}x{hdH} ({Path.GetFileName(entry.FullPath)}){(hit ? " [缓存]" : "")}");
+                }
+                // 后台线程完成逐像素打包,帧线程只做一次 GPU 上传,避免行进中换图卡顿。
+                uint[] words = FrameRenderer.PackHdTextures(textures);
+                if (!CommitPendingHdWords(epoch, words))
+                {
+                    Console.Error.WriteLine("[WORLD-HASH] 场景已切换，丢弃过期的 HD 绑定结果");
+                    return;
+                }
+                ok = true;
+                HdStatusOverlay.Finish(textures.Count, totalFieldTextures, cacheHits, sw.ElapsedMilliseconds);
+                HdStatusOverlay.SetCacheBytes(Interlocked.Read(ref s_hdDecodeCacheBytes));
+                Console.Error.WriteLine(
+                    $"[WORLD-HASH] 当前远景贴图 {totalFieldTextures} 张，匹配到 {textures.Count} 张 HD" +
+                    $"（缓存命中 {cacheHits}），后台解码+打包 {sw.ElapsedMilliseconds} ms；其余走原 VRAM");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[WORLD-HASH] 加载 HD 失败: {ex.Message}");
+                CommitPendingHdWords(epoch, Array.Empty<uint>());
+            }
+            finally
+            {
+                lock (s_hdTextureLoadLock)
+                {
+                    s_hdTextureLoadRunning = false;
+                }
+                if (!ok)
+                {
+                    // 失败/过期:清掉占位,让下一次轮询重试(或由场景切换重置)。
+                    if (Volatile.Read(ref s_hdLoadEpoch) == epoch)
+                    {
+                        s_fieldHdBoundSig = null;
+                    }
+                }
             }
         });
     }
@@ -2908,6 +3376,13 @@ internal static unsafe class Program
 
         if (textures.Count == 0)
         {
+            // 只装了 world_3d 大世界高清包、没有任何旧式战斗贴图时，不要把测试网格塞进战斗场景：
+            // 直接返回空表，让战斗画面保持原 VRAM（与未开启 HD 时一致）。
+            if (FieldBackdropPack.HasHashManifest)
+            {
+                Console.Error.WriteLine("[A2] 未找到旧式 tex_*.png 战斗贴图且存在 world_3d 清单：战斗保持原 VRAM（不生成测试网格）");
+                return textures;
+            }
             // 没有任何外部贴图:生成 0x800 / 256x256 测试网格,验证 UV 方向与 16:9 接缝。
             const int testWidth = 256;
             const int testHeight = 256;
@@ -3015,6 +3490,88 @@ internal static unsafe class Program
         }
     }
 
+    /// <summary>
+    /// A2:带 LRU 缓存的 PNG 解码。反复进出同一战斗时不重复解码大图,消除"先原图后跳高清"的闪烁。
+    /// hit=true 表示命中缓存(未重新解码)。
+    /// </summary>
+    private static bool TryGetDecodedPng(string path, out int width, out int height, out byte[] rgba, out bool hit)
+    {
+        width = 0;
+        height = 0;
+        rgba = [];
+        hit = false;
+        string key = path;
+        long stamp;
+        try
+        {
+            stamp = File.GetLastWriteTimeUtc(path).Ticks;
+        }
+        catch
+        {
+            stamp = 0;
+        }
+
+        lock (s_hdDecodeCacheLock)
+        {
+            if (s_hdDecodeCache.TryGetValue(key, out var cached) && cached.FileStamp == stamp)
+            {
+                width = cached.Width;
+                height = cached.Height;
+                rgba = cached.Rgba;
+                cached.LastUsedSeq = ++s_hdDecodeCacheSeq;
+                hit = true;
+                return true;
+            }
+        }
+
+        if (!TryDecodePngRgba(path, out width, out height, out rgba))
+        {
+            return false;
+        }
+
+        long bytes = (long)width * height * 4;
+        // 单张超过缓存总容量的就不缓存(避免一张超大图把缓存撑爆后反复淘汰)。
+        if (bytes <= HdDecodeCacheMaxBytes)
+        {
+            lock (s_hdDecodeCacheLock)
+            {
+                // 淘汰最久未用的条目直到放得下。
+                while (s_hdDecodeCache.Count > 0 && s_hdDecodeCacheBytes + bytes > HdDecodeCacheMaxBytes)
+                {
+                    string? oldestKey = null;
+                    long oldestSeq = long.MaxValue;
+                    foreach (var kv in s_hdDecodeCache)
+                    {
+                        if (kv.Value.LastUsedSeq < oldestSeq)
+                        {
+                            oldestSeq = kv.Value.LastUsedSeq;
+                            oldestKey = kv.Key;
+                        }
+                    }
+                    if (oldestKey is null)
+                    {
+                        break;
+                    }
+                    var old = s_hdDecodeCache[oldestKey];
+                    s_hdDecodeCacheBytes -= (long)old.Width * old.Height * 4;
+                    s_hdDecodeCache.Remove(oldestKey);
+                }
+
+                s_hdDecodeCache[key] = new HdDecodedPng
+                {
+                    Width = width,
+                    Height = height,
+                    Rgba = rgba,
+                    FileStamp = stamp,
+                    LastUsedSeq = ++s_hdDecodeCacheSeq,
+                };
+                s_hdDecodeCacheBytes += bytes;
+            }
+        }
+
+        return true;
+    }
+
     private static bool TryDecodePngRgba(string path, out int width, out int height, out byte[] rgba)
     {
         width = 0; height = 0; rgba = [];
@@ -3103,7 +3660,7 @@ internal static unsafe class Program
     }
 
     private static ViewOptions GetViewOptions() =>
-        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit);
+        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit, _settings.HorizontalSplit, _settings.HorizontalSmallPos, _settings.FilterStrength, _settings.BottomFilter, _settings.BottomFilterStrength);
 
     /// <summary>
     /// 实验性 120FPS 模式的统一落地点:把「设置开关 / <c>MM3_INTERP</c> 环境变量」同步到
@@ -3485,6 +4042,60 @@ internal static unsafe class Program
                            $"Current slot {_saveSlot}/{SaveSlots.Count}", $"現在のスロット {_saveSlot}/{SaveSlots.Count}"), 1400);
                     break;
                 }
+                case Mm3Action.CustomCheatsSave:
+                {
+                    // 菜单内编辑器点击保存：path 为整段 UTF-8 文本，由宿主落盘并立即重载生效。
+                    bool saved = CustomCheats.SaveText(item.Path ?? "", out string saveSummary);
+                    SyncCustomCheatsUi(force: true);
+                    UiBridge.mm3_ui_show_toast(saved ? "info" : "warning", "自定义金手指", saveSummary, 4500);
+                    break;
+                }
+                case Mm3Action.CustomCheatsReload:
+                {
+                    CustomCheats.ReloadNow(out string reloadSummary);
+                    SyncCustomCheatsUi(force: true);
+                    UiBridge.mm3_ui_show_toast("info", "自定义金手指", reloadSummary, 4500);
+                    break;
+                }
+                case Mm3Action.CustomCheatsOpen:
+                {
+                    string openPath = CustomCheats.EnsureFile();
+                    if (string.IsNullOrEmpty(openPath))
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "自定义金手指", "自定义金手指文件尚未初始化。", 3500);
+                        break;
+                    }
+
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(openPath) { UseShellExecute = true });
+                    }
+                    catch (Exception ex)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "自定义金手指", "打开文件失败：" + ex.Message, 4500);
+                    }
+                    break;
+                }
+                case Mm3Action.CustomCheatsToggle:
+                {
+                    int sectionIndex = item.Arg >> 1;
+                    bool enabled = (item.Arg & 1) != 0;
+                    bool toggled = CustomCheats.SetSectionEnabled(
+                        sectionIndex, item.Path ?? "", enabled, out string toggleSummary);
+                    SyncCustomCheatsUi(force: true);
+                    if (!toggled)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "自定义金手指", toggleSummary, 4500);
+                    }
+                    break;
+                }
+                case Mm3Action.CustomCheatsDisableAll:
+                {
+                    bool disabled = CustomCheats.DisableAllSections(out string disableSummary);
+                    SyncCustomCheatsUi(force: true);
+                    UiBridge.mm3_ui_show_toast(disabled ? "info" : "warning", "自定义金手指", disableSummary, 4500);
+                    break;
+                }
                 case Mm3Action.NextSlot:
                     _saveSlot = _saveSlot % SaveSlots.Count + 1;
                     PublishSaveSlots();
@@ -3545,7 +4156,7 @@ internal static unsafe class Program
                         : _settings.WanServerUrl.Trim();
                     _settings.WanUdpPort = Math.Clamp(_settings.WanUdpPort, 1, 65535);
                     s_wanUdpPort = (ushort)_settings.WanUdpPort;
-                    ApplyEncounterRateOpt(_settings.EncounterRateOpt);
+                    ExperimentalFeatures.ApplyLiveSettings(_settings, WanMultiplayer.IsActive);
                     ApplyWindowSettings(forceResize: oldScale != _settings.Scale || oldLayout != _settings.Layout || oldMargin != _settings.MarginWidth);
                     _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
                     // 需要重启才生效的项(渲染分辨率 / 高清材质包)不再弹 Toast:
@@ -3587,15 +4198,25 @@ internal static unsafe class Program
                     break;
                 case Mm3Action.CycleFilter:
                 {
-                    _settings.Filter = (GraphicsFilter)(((int)_settings.Filter + 1) % 3);
+                    _settings.Filter = (GraphicsFilter)(((int)_settings.Filter + 1) % 13);
                     SyncAndApplyDisplay(resizeWindow: false);
                     string flt = _settings.Filter switch
                     {
                         GraphicsFilter.Pixel => "像素点对点 (Nearest)",
                         GraphicsFilter.Smooth => "平滑过滤 (Linear)",
+                        GraphicsFilter.Sharp => "锐化 (Sharp)",
+                        GraphicsFilter.Scanline => "扫描线 (CRT)",
+                        GraphicsFilter.Lcd => "LCD 子像素",
+                        GraphicsFilter.NdsColor => "NDS 色彩校正",
+                        GraphicsFilter.Brightness => "亮度/对比度",
+                        GraphicsFilter.Saturation => "饱和度",
+                        GraphicsFilter.Ntsc => "NTSC 渗色",
+                        GraphicsFilter.UltraSharp => "强锐化",
+                        GraphicsFilter.Dmg => "DMG 绿屏",
+                        GraphicsFilter.HdEnhance => "高清增强",
                         _ => "自动",
                     };
-                    UiBridge.mm3_ui_show_toast("info", "画面过滤", flt, 1400);
+                    UiBridge.mm3_ui_show_toast("info", "滤镜", flt, 1400);
                     break;
                 }
                 case Mm3Action.SelectRom:
@@ -3918,6 +4539,41 @@ internal static unsafe class Program
         }
     }
 
+    private static nint FirstGamepad()
+    {
+        uint* pads = Sdl3Native.SDL_GetGamepads(out int count);
+        if (pads == null) return 0;
+        uint id = count > 0 ? pads[0] : 0;
+        Sdl3Native.SDL_free(pads);
+        if (id == 0) return 0;
+        nint pad = Sdl3Native.SDL_GetGamepadFromID(id);
+        return pad != 0 ? pad : Sdl3Native.SDL_OpenGamepad(id);
+    }
+
+    private static bool PadDown(int binding, bool held = false)
+    {
+        if (_activeGamepad == 0 || binding == 0) return false;
+        int kind = (binding >> 16) & 0xFF;
+        int index = binding & 0xFF;
+        if (kind == 1) return Sdl3Native.SDL_GetGamepadButton(_activeGamepad, index);
+        if (kind != 2) return false;
+        int value = Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, index);
+        if ((binding & 0x100) == 0) value = -value;
+        // 摇杆回落到较低阈值后才允许再次触发，防止临界值抖动造成重复读写。
+        return value >= (held ? 12000 : 16384);
+    }
+
+    private static void PollSlot(ControlSlot slot, Mm3Action action, ref bool held,
+        byte* keys, int numKeys, bool enabled)
+    {
+        int sc = _settings.KeyScancodes[(int)slot];
+        bool down = (sc > 0 && sc < numKeys && keys[sc] != 0)
+            || PadDown(_settings.PadBindings[(int)slot], held);
+        if (enabled && down && !held)
+            s_actionQueue.Enqueue((action, 0, null));
+        held = down;
+    }
+
     private static void PollSdlInputs()
     {
         byte* keys = Sdl3Native.SDL_GetKeyboardState(out int numKeys);
@@ -3953,38 +4609,13 @@ internal static unsafe class Program
         }
         _prevF4Key = f4Down;
 
-        // 即时存档槽位:F5 存 / F8 读 / F6 上一槽 / F7 下一槽(可在「按键设置」里改)。
-        int slotSaveScancode = _settings.KeyScancodes[(int)ControlSlot.SlotSave];
-        bool f5Down = slotSaveScancode > 0 && slotSaveScancode < numKeys && keys[slotSaveScancode] != 0;
-        if (f5Down && !_prevF5Key && !menuOpen)
-        {
-            s_actionQueue.Enqueue((Mm3Action.SaveSlot, 0, null));
-        }
-        _prevF5Key = f5Down;
-
-        int slotPrevScancode = _settings.KeyScancodes[(int)ControlSlot.SlotPrev];
-        bool f6Down = slotPrevScancode > 0 && slotPrevScancode < numKeys && keys[slotPrevScancode] != 0;
-        if (f6Down && !_prevF6Key && !menuOpen)
-        {
-            s_actionQueue.Enqueue((Mm3Action.PrevSlot, 0, null));
-        }
-        _prevF6Key = f6Down;
-
-        int slotNextScancode = _settings.KeyScancodes[(int)ControlSlot.SlotNext];
-        bool f7Down = slotNextScancode > 0 && slotNextScancode < numKeys && keys[slotNextScancode] != 0;
-        if (f7Down && !_prevF7Key && !menuOpen)
-        {
-            s_actionQueue.Enqueue((Mm3Action.NextSlot, 0, null));
-        }
-        _prevF7Key = f7Down;
-
-        int slotLoadScancode = _settings.KeyScancodes[(int)ControlSlot.SlotLoad];
-        bool f8Down = slotLoadScancode > 0 && slotLoadScancode < numKeys && keys[slotLoadScancode] != 0;
-        if (f8Down && !_prevF8Key && !menuOpen)
-        {
-            s_actionQueue.Enqueue((Mm3Action.LoadSlot, 0, null));
-        }
-        _prevF8Key = f8Down;
+        _activeGamepad = FirstGamepad();
+        // 菜单内仍跟踪按住状态，避免关菜单时误存档或读档。
+        bool allowSlots = _emulationStarted && !menuOpen;
+        PollSlot(ControlSlot.SlotSave, Mm3Action.SaveSlot, ref _saveHeld, keys, numKeys, allowSlots);
+        PollSlot(ControlSlot.SlotPrev, Mm3Action.PrevSlot, ref _prevSlotHeld, keys, numKeys, allowSlots);
+        PollSlot(ControlSlot.SlotNext, Mm3Action.NextSlot, ref _nextSlotHeld, keys, numKeys, allowSlots);
+        PollSlot(ControlSlot.SlotLoad, Mm3Action.LoadSlot, ref _loadHeld, keys, numKeys, allowSlots);
 
         if (!_emulationStarted || menuOpen)
         {
@@ -4008,44 +4639,12 @@ internal static unsafe class Program
             }
         }
 
-        // Open/poll first connected SDL3 gamepad
-        uint* pads = Sdl3Native.SDL_GetGamepads(out int padCount);
-        if (pads != null)
-        {
-            if (padCount > 0)
-            {
-                nint pad = Sdl3Native.SDL_GetGamepadFromID(pads[0]);
-                if (pad == 0) pad = Sdl3Native.SDL_OpenGamepad(pads[0]);
-                _activeGamepad = pad;
-            }
-            else
-            {
-                _activeGamepad = 0;
-            }
-            Sdl3Native.SDL_free(pads);
-        }
-
         if (_activeGamepad != 0)
         {
             for (int i = 0; i < 12; i++)
             {
-                int encoded = _settings.PadBindings[i];
-                if (encoded == 0) continue;
-                int kind = (encoded >> 16) & 0xFF;
-                bool pos = ((encoded >> 8) & 0xFF) != 0;
-                int idx = encoded & 0xFF;
-                if (kind == 1 && Sdl3Native.SDL_GetGamepadButton(_activeGamepad, idx))
-                {
+                if (PadDown(_settings.PadBindings[i]))
                     state |= HostSettings.ButtonForSlot(i);
-                }
-                else if (kind == 2)
-                {
-                    short val = Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, idx);
-                    if ((pos && val >= 16384) || (!pos && val <= -16384))
-                    {
-                        state |= HostSettings.ButtonForSlot(i);
-                    }
-                }
             }
             // Left thumbstick convenience fallback for D-pad
             short lx = Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, 0);
@@ -4055,25 +4654,7 @@ internal static unsafe class Program
             if (ly < -16384) state |= Buttons.Up;
             if (ly > 16384) state |= Buttons.Down;
 
-            int ffPad = _settings.PadBindings[(int)ControlSlot.FastForward];
-            if (ffPad != 0)
-            {
-                int kind = (ffPad >> 16) & 0xFF;
-                bool pos = ((ffPad >> 8) & 0xFF) != 0;
-                int idx = ffPad & 0xFF;
-                if (kind == 1 && Sdl3Native.SDL_GetGamepadButton(_activeGamepad, idx))
-                {
-                    ffActive = true;
-                }
-                else if (kind == 2)
-                {
-                    short val = Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, idx);
-                    if ((pos && val >= 16384) || (!pos && val <= -16384))
-                    {
-                        ffActive = true;
-                    }
-                }
-            }
+            ffActive |= PadDown(_settings.PadBindings[(int)ControlSlot.FastForward]);
         }
 
         if (ffActive && !_prevFfKey)

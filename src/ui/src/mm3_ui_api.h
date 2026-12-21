@@ -35,7 +35,7 @@ enum Mm3Action : int32_t {
     MM3_ACT_WAN_JOIN = 19,          // arg: force_relay(0/1), path: 6位房间码(若为空则由宿主提示)
     MM3_ACT_WAN_LEAVE = 20,         // 离开/关闭当前房间
     MM3_ACT_WAN_COPY_CODE = 21,     // 复制当前房间码到剪贴板
-    MM3_ACT_WAN_SET_SERVER = 22,    // arg: 0=ffzsws.top:8787, 1=192.168.1.77:8787, 2=127.0.0.1:8787
+    MM3_ACT_WAN_SET_SERVER = 22,    // arg: 0=默认公网(https://mm3.ffzsws.top:2053), 1=192.168.1.77:8787, 2=127.0.0.1:8787
     MM3_ACT_WAN_TOGGLE_RELAY = 23,  // 切换强制中继模式
     MM3_ACT_WAN_SEND_CHAT = 24,     // arg=0, path=UTF-8 聊天文本(昵称由宿主补上)
     MM3_ACT_SAVE_SLOT = 25,         // arg: 槽位 1..8(0=用宿主当前槽位)
@@ -44,6 +44,11 @@ enum Mm3Action : int32_t {
     MM3_ACT_PREV_SLOT = 28,         // 切换到上一槽位
     MM3_ACT_DELETE_SLOT = 29,       // 删除指定槽位的即时存档与缩略图（arg=槽位 1..8）
     MM3_ACT_SET_SLOT = 30,          // 把指定槽位设为当前槽位（arg=槽位 1..8，供 F5/F8 使用）
+    MM3_ACT_CUSTOM_CHEATS_SAVE = 31,   // path=UTF-8 自定义金手指文件全文（菜单内编辑器保存）
+    MM3_ACT_CUSTOM_CHEATS_RELOAD = 32, // 强制重新读取 data/cheats/custom.txt
+    MM3_ACT_CUSTOM_CHEATS_OPEN = 33,   // 用系统默认编辑器打开自定义金手指文件
+    MM3_ACT_CUSTOM_CHEATS_TOGGLE = 34, // arg=(分组索引<<1)|目标启用状态，path=分组标题
+    MM3_ACT_CUSTOM_CHEATS_DISABLE_ALL = 35, // 一键关闭全部分组的自定义金手指（写回 off 标记并重载）
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -66,7 +71,8 @@ enum Mm3ControlIndex : int32_t {
     MM3_CTRL_SLOT_LOAD = 16,
     MM3_CTRL_SLOT_PREV = 17,
     MM3_CTRL_SLOT_NEXT = 18,
-    MM3_CTRL_COUNT = 19,
+    MM3_CTRL_OPEN_CHEATS = 19,
+    MM3_CTRL_COUNT = 20,
 };
 
 struct Mm3UiSettings {
@@ -101,15 +107,50 @@ struct Mm3UiSettings {
     int32_t overlay_flags;     // 位掩码(默认 0x0F): bit0=分辨率/3D, bit1=FPS/帧时间, bit2=GPU/内存, bit3=联机状态/延迟/质量
     uint32_t cheat_flags;      // 单人金手指位掩码低 32 位(bit0..bit31, 默认 0)
     int32_t wan_udp_port;      // 联机 UDP 端口(默认 8788, 1..65535)
-    char wan_server_url[128];  // 可配置联机服务器 URL(默认 "http://ffzsws.top:8787")
+    char wan_server_url[128];  // 可配置联机服务器 URL(默认 "https://mm3.ffzsws.top:2053")
     char wan_nickname[32];     // 联机玩家昵称(默认 "猎人")
     // 金手指高 32 位:bit0..bit8 <=> 全局 bit32..bit40(布尔开关);bit9 <=> 全局 bit41(按住 B 键行走立刻遇敌);
     // bit10..bit12 <=> 全局 bit42..bit44(战斗结算经验倍率 0..7);bit13..bit15 <=> 全局 bit45..bit47(战斗结算金钱倍率 0..5);
-    // bit16..bit17 <=> 全局 bit48..bit49(移动速度倍率 0..3)。默认 0,有效位仅低 18 位(0x3FFFF)。
+    // bit16..bit17 <=> 全局 bit48..bit49(移动速度倍率 0..3);bit18 <=> 全局 bit50(战后敌人全物品掉落);
+    // bit19..bit22 <=> 全局 bit51..bit54(恢复/战斗/特殊道具/装备首格数量锁定 99)。
+    // 默认 0,有效位仅低 23 位(0x7FFFFF)。
     uint32_t cheat_flags_hi;
     // 追加字段(第三批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
     int32_t fps_120_experimental; // 0/1: 实验性 120FPS 模式(3D 帧间插值 + 高刷呈现), 默认 0
-};
+    int32_t tank_menu_y_switch;
+    int32_t enemy_hp_scope, enemy_hp_style;
+
+	// 左右并排(横屏)的上/下屏比例偏移:1..301 = -150..150,151=均等;0=旧版宿主未写该字段。
+    int32_t horizontal_split_bias;
+    // 横屏小屏垂直位置偏移:1=居上,2=居中,3=居下;0=旧版宿主未写该字段。
+    int32_t horizontal_small_pos_bias;
+    // 后处理滤镜强度:0..100;0=旧版宿主未写该字段时使用默认 100。
+    int32_t filter_strength;
+    // 下屏独立滤镜:0=Auto,1=Pixel,2=Smooth,3=Sharp,4=Scanline,5=Lcd,6=NdsColor;0=旧版未写。
+    int32_t bottom_filter;
+    // 下屏滤镜强度:0..100;0=旧版未写时使用默认 100。
+    int32_t bottom_filter_strength;
+	// 多人共乘
+	int32_t vehicle_passengers;
+    // 载具乘坐调整子项:顺序/类型必须与 C# 端 Mm3UiSettings 末尾字段完全一致。
+    int32_t allow_dog_vehicle;        // 0/1: 允许狗上车,默认 0(关)
+    int32_t vehicle_seat_limits[15];  // 各车座位上限 1..4,默认 4(按内部车辆槽位)
+    // 战斗调试:敌人入场 HP 覆盖(0=关闭,1..65535)与敌方伤害倍率(1=原版,2..5)。
+    // 顺序/类型必须与 C# 端 Mm3UiSettings 末尾字段完全一致。
+    int32_t battle_enemy_hp_override;
+    int32_t battle_enemy_damage_mult;
+    // 追加字段(第四批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
+    int32_t hd_status_overlay;        // 0/1: 战斗中显示高清场景资产加载进度叠加层,默认 0(关)
+    int32_t battle_attack_memory_mode;
+    int32_t battle_transform_control;
+    int32_t battle_transform_auto_release;
+    int32_t battle_transform_release_hp_percent;
+    int32_t battle_roar_armor_percent;
+    int32_t battle_roar_extra_action_percent;
+    int32_t battle_steel_claw_damage_percent;
+    int32_t battle_at_slash_damage_percent;
+    int32_t battle_hunter_killer_damage_percent;
+	};
 
 struct Mm3DebugTelemetry {
     float fps;
@@ -150,6 +191,13 @@ struct Mm3DebugTelemetry {
     char    wan_code[16];     // 6位房间码或空串
     char    wan_link[24];     // "NONE" / "PROBING" / "LAN_DIRECT" / "P2P_DIRECT" / "RELAY"
     char    wan_server[128];  // 当前服务器 URL
+    // 追加字段:必须与 C# 端 Mm3DebugTelemetry 末尾字段顺序/类型完全一致。
+    int32_t hd_status;        // 0=无/关闭, 1=加载中, 2=已就绪
+    int32_t hd_matched;       // 已匹配 HD 张数
+    int32_t hd_total;         // 当前背景总张数
+    int32_t hd_cache_hits;    // 缓存命中张数
+    int32_t hd_ms;            // 本次解码+打包耗时(ms)
+    int32_t hd_cache_mb;      // 解码缓存占用(MB)
 };
 
 // 即时存档槽位元数据：宿主每次保存/删除/切换槽位后更新，UI 直接显示缩略图与时间。
@@ -174,6 +222,9 @@ MM3_UI_API bool mm3_ui_is_menu_open();
 MM3_UI_API bool mm3_ui_is_game_paused();
 MM3_UI_API void mm3_ui_open_prelaunch();
 MM3_UI_API void mm3_ui_open_menu_bar();
+// 宿主把自定义金手指正文/加载状态同步给 UI（设置 → 金手指 页的编辑器、状态行与分组开关使用）。
+MM3_UI_API void mm3_ui_set_custom_cheats_text(const char* text);
+MM3_UI_API void mm3_ui_set_custom_cheats_status(const char* status);
 
 // Vulkan hooks (bridged from NDSRenderer.IRenderHooks)
 MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily);

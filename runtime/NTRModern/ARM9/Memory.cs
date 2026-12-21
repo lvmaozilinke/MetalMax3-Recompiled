@@ -40,7 +40,7 @@ public static class Memory
     public static uint Read32(uint address) => Read32(address, isCPU: true);
 
     /// <inheritdoc cref="Read32(uint)"/>
-    public static ushort Read16(uint address) => Read16(address, isCPU: true);
+    public static ushort Read16(uint address) => Read16(VehiclePassengerHooks.TranslateArmorAddress(address), isCPU: true);
 
     /// <inheritdoc cref="Read32(uint)"/>
     public static byte Read8(uint address)
@@ -59,7 +59,7 @@ public static class Memory
     public static void Write32(uint address, uint value) => Write32(address, value, isCPU: true);
 
     /// <inheritdoc cref="Write32(uint, uint)"/>
-    public static void Write16(uint address, ushort value) => Write16(address, value, isCPU: true);
+    public static void Write16(uint address, ushort value) => Write16(VehiclePassengerHooks.TranslateArmorAddress(address), value, isCPU: true);
 
     /// <inheritdoc cref="Write32(uint, uint)"/>
     public static void Write8(uint address, byte value)
@@ -107,6 +107,16 @@ public static class Memory
         where T : unmanaged
     {
         return ref MemoryMarshal.AsRef<T>(RAM(address, Unsafe.SizeOf<T>(), isWrite: true));
+    }
+
+    /// <summary>
+    /// Inspect mapped VRAM without charging guest cycles. The span ends at the page boundary
+    /// and is empty for unmapped addresses. Do not retain it across bank remaps.
+    /// </summary>
+    public static ReadOnlySpan<byte> PeekVramPage(uint address)
+    {
+        if (address >> 24 != 0x06 || !VRAM.TryLocateARM9(address, out int offset)) return [];
+        return VRAM.Data.AsSpan(offset, VRAM.PageSize - (offset % VRAM.PageSize));
     }
 
     internal static uint Peek32(uint address)

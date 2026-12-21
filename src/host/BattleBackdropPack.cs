@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 
 namespace MetalMax3;
 
@@ -33,16 +34,104 @@ internal static class BattleBackdropPack
 
     public static string Battle3DRoot => Path.Combine(Root, "battle_3d");
 
+    /// <summary>是否启用了按内容哈希匹配的 manifest 模式（battle_3d/manifest.json）。</summary>
+    public static bool HasHashManifest => File.Exists(Path.Combine(Battle3DRoot, "manifest.json"));
+
+    /// <summary>
+    /// 读取 battle_3d/manifest.json（按文件修改时间缓存），返回 hash -> 条目。
+    /// 文件路径限制在 battle_3d 目录内，避免 manifest 指向任意路径。
+    /// </summary>
+    public static Dictionary<string, HashTextureEntry> LoadHashManifest()
+        => LoadManifestCore(Path.Combine(Battle3DRoot, "manifest.json"), Battle3DRoot,
+            ref s_manifestStamp, ref s_manifest, "[A2-HASH]");
+
+    /// <summary>
+    /// 通用 manifest 读取(供 battle_3d / world_3d 共用):按文件修改时间缓存,
+    /// 校验 hash 为 64 位十六进制、贴图路径必须位于 <paramref name="baseDir"/> 内且文件存在。
+    /// </summary>
+    internal static Dictionary<string, HashTextureEntry> LoadManifestCore(
+        string manifestPath, string baseDir, ref DateTime stampCache,
+        ref Dictionary<string, HashTextureEntry>? dictCache, string logTag)
+    {
+        var result = new Dictionary<string, HashTextureEntry>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (!File.Exists(manifestPath))
+            {
+                dictCache = result;
+                stampCache = default;
+                return result;
+            }
+
+            DateTime stamp = File.GetLastWriteTimeUtc(manifestPath);
+            if (dictCache is not null && stamp == stampCache)
+            {
+                return dictCache;
+            }
+
+            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+            if (!doc.RootElement.TryGetProperty("entries", out JsonElement entries) || entries.ValueKind != JsonValueKind.Array)
+            {
+                Console.Error.WriteLine($"{logTag} manifest.json 缺少 entries 数组");
+                dictCache = result;
+                stampCache = stamp;
+                return result;
+            }
+
+            string rootFull = Path.GetFullPath(baseDir) + Path.DirectorySeparatorChar;
+            foreach (JsonElement item in entries.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+                string hash = item.TryGetProperty("hash", out JsonElement h) && h.ValueKind == JsonValueKind.String ? (h.GetString() ?? "") : "";
+                string file = item.TryGetProperty("file", out JsonElement f) && f.ValueKind == JsonValueKind.String ? (f.GetString() ?? "") : "";
+                string tex = item.TryGetProperty("tex", out JsonElement t) && t.ValueKind == JsonValueKind.String ? (t.GetString() ?? "") : "";
+                int origW = item.TryGetProperty("origW", out JsonElement w) && w.ValueKind == JsonValueKind.Number ? w.GetInt32() : 0;
+                int origH = item.TryGetProperty("origH", out JsonElement hh) && hh.ValueKind == JsonValueKind.Number ? hh.GetInt32() : 0;
+                hash = hash.Trim().ToLowerInvariant();
+                if (hash.Length != 64 || file.Length == 0 || origW <= 0 || origH <= 0)
+                {
+                    continue;
+                }
+                string full = Path.GetFullPath(Path.Combine(baseDir, file));
+                if (!full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+                {
+                    continue;
+                }
+                result[hash] = new HashTextureEntry(hash, tex, origW, origH, full);
+            }
+
+            dictCache = result;
+            stampCache = stamp;
+            Console.Error.WriteLine($"{logTag} 已加载 manifest: {result.Count} 条 ({manifestPath})");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"{logTag} 读取 manifest 失败: {ex.Message}");
+            dictCache = result;
+        }
+        return result;
+    }
+
     /// <summary>一个待加载的外部贴图文件。OrigWidth/OrigHeight 来自文件名,是原版贴图尺寸(匹配键)。</summary>
     public readonly record struct TextureFile(uint VramOfs, int OrigWidth, int OrigHeight, string Path);
+
+    /// <summary>
+    /// 哈希键控的高清贴图条目。Hash 是原版解码后 RGBA8 字节的 SHA-256（小写十六进制），
+    /// 与运行时 VramTextureDumper 的输出一致；因此不依赖易复用的 VRAM 地址。
+    /// </summary>
+    public sealed record HashTextureEntry(string Hash, string Tex, int OrigWidth, int OrigHeight, string FullPath);
 
     private static bool s_envChecked;
     private static bool s_inBattlePrev;
     private static int s_framesInBattle;
     private static bool s_reloadRequested;
     private static bool s_dumped;
-    private static bool s_textureDumpRequested;
     private static DateTime s_directoryStamp;
+    private static DateTime s_manifestStamp;
+    private static Dictionary<string, HashTextureEntry>? s_manifest;
 
     public static void Init()
     {
@@ -82,7 +171,6 @@ internal static class BattleBackdropPack
             s_inBattlePrev = inBattle;
             s_framesInBattle = 0;
             s_dumped = false;
-            s_textureDumpRequested = false;
             if (!inBattle)
             {
                 s_reloadRequested = false;
@@ -116,12 +204,6 @@ internal static class BattleBackdropPack
             {
                 NTRModern.GeometryDebug.Dump(Path.Combine(Root, "battle_polys.txt"));
                 s_dumped = true;
-
-                // 与 battle_polys.txt 同一时机请求导出背景贴图;仅在真正看到远景背景时。
-                if (farBackgroundSeen)
-                {
-                    s_textureDumpRequested = true;
-                }
             }
             catch (Exception ex)
             {
@@ -136,21 +218,6 @@ internal static class BattleBackdropPack
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// 取出并清除"导出背景 3D 贴图"请求。每次战斗最多置位一次,由宿主在帧回调里消费,
-    /// 因此不会在帧循环中产生持续的导出开销。
-    /// </summary>
-    public static bool TakeTextureDumpRequest()
-    {
-        if (!s_textureDumpRequested)
-        {
-            return false;
-        }
-
-        s_textureDumpRequested = false;
-        return true;
     }
 
     /// <summary>低频轮询(战斗中每 20 帧):dump.flag 强制导出;battle_3d 目录变化触发贴图重载。</summary>
@@ -168,6 +235,15 @@ internal static class BattleBackdropPack
             if (Directory.Exists(Battle3DRoot))
             {
                 DateTime stamp = Directory.GetLastWriteTimeUtc(Battle3DRoot);
+                string manifest = Path.Combine(Battle3DRoot, "manifest.json");
+                if (File.Exists(manifest))
+                {
+                    DateTime manifestStamp = File.GetLastWriteTimeUtc(manifest);
+                    if (manifestStamp > stamp)
+                    {
+                        stamp = manifestStamp;
+                    }
+                }
                 if (stamp != s_directoryStamp)
                 {
                     s_directoryStamp = stamp;

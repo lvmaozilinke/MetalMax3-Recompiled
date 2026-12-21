@@ -1,0 +1,539 @@
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using LibRecomp;
+using MetalMax3;
+using MetalMax3.Experimental;
+using MetalMax3.Experimental.BattleDebug;
+using NTRModern;
+using F = RecompiledFuncs.ARM9.Funcs;
+using M = NTRModern.ARM9.Memory;
+using Scheduler = NTRModern.ARM9.Scheduler;
+
+// 在独立进程内使用合成菜单和显存，避免接触玩家的 ROM 和存档。
+static void Check(bool ok, string message)
+{
+    if (!ok) throw new InvalidOperationException(message);
+}
+
+static void TestRomCache()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    string path = Path.Combine(directory.FullName, "test.nds");
+    try
+    {
+        byte[] bytes = new byte[0x170];
+        bytes[0x15C] = 0x56;
+        bytes[0x15D] = 0xCF;
+        string hash = Convert.ToHexString(SHA1.HashData(bytes));
+        Game.RegisterConfigPath(directory.FullName);
+        Game.Register(new GameEntry("test", "test", RomVersions.ChineseMerged, SaveType.EEPROM64K, hash));
+        File.WriteAllBytes(path, bytes);
+        Check(Game.IsROMValid("test"), "alternate ROM");
+        File.Delete(path);
+        Check(Game.GetValidatedRomHash("test") == hash, "cached alternate hash");
+        Check(Game.GetValidatedRomHash("other") == null, "unrelated game");
+
+        // 重新选择 ROM 也必须更新缓存，不能沿用前一份文件的身份。
+        bytes[0] = 1;
+        string nextHash = Convert.ToHexString(SHA1.HashData(bytes));
+        Game.Register(new GameEntry("next", "next", nextHash, SaveType.EEPROM64K));
+        File.WriteAllBytes(path, bytes);
+        Check(Game.SelectROM(path, "next") == ROMValidationError.Good, "select ROM");
+        Check(Game.GetValidatedRomHash("next") == nextHash && Game.GetValidatedRomHash("test") == null,
+            "replace cached hash");
+    }
+    finally
+    {
+        if (File.Exists(path)) File.Delete(path);
+        File.Delete(Path.Combine(directory.FullName, "next.nds"));
+        directory.Delete();
+    }
+}
+
+TestRomCache();
+var ctx = new RecompContext(Processor.ARM9) { R14 = 0x0200AFE5 };
+var settings = new HostSettings();
+var startup = new ExperimentalFeatures(settings);
+var original = F.Patches.FUN_02024C38;
+settings.TankMenuYSwitch = true;
+startup.Install(RomVersions.ChineseMerged);
+Check(F.Patches.FUN_02024C38 == original, "requires restart");
+new ExperimentalFeatures(settings).Install("unknown");
+Check(F.Patches.FUN_02024C38 == original, "unsupported ROM");
+foreach (bool enabled in new[] { false, true, false })
+{
+    settings.EncounterRateOpt = enabled;
+    ExperimentalFeatures.ApplyLiveSettings(settings);
+    foreach (uint steps in new uint[] { 0, 4, 5, 12, 84 })
+    {
+        ctx.R0 = steps;
+        F.EXT_FUN_01F20400(ctx);
+        uint expected = enabled && steps > 4 ? 4 + (steps - 4) / 8 : steps;
+        Check(ctx.R4 == expected && ctx.R0 == 255, "live encounter curve");
+    }
+}
+
+const uint menu = 0x021A47F0, keys = 0x0212919A;
+static ref uint Field(uint offset) => ref M.Poke<uint>(menu + offset);
+F.Patches.FUN_02024C38 = _ => { };
+F.Patches.FUN_02079128 = _ => { };
+F.Patches.FUN_02078AD8 = _ => { };
+F.Patches.FUN_02078BA8 = _ => { };
+int refresh = 0;
+F.Patches.FUN_0207A6E0 = c => { Check(c.R0 == 7 && c.R1 == 1, "items"); refresh = 1; };
+F.Patches.FUN_0207B5E0 = c => { Check(c.R0 == 7 && c.R1 == 2, "equipment"); refresh = 2; };
+new ExperimentalFeatures(settings).Install(RomVersions.ChineseMerged);
+M.Write8(0x04000242, 0x84); // VRAM C -> Engine B BG
+void Frame()
+{
+    ctx.R14 = 0x02024B83;
+    F.FUN_02024C38(ctx);
+}
+
+ctx.R0 = 2048;
+ctx.R14 = 0x02081C4F;
+F.FUN_02079128(ctx);
+Check(ctx.R0 == 2048, "unrelated Y");
+ctx.R14 = 0x02081C4D;
+F.FUN_02079128(ctx);
+Check(ctx.R0 == 4, "SELECT sorts");
+ctx.R4 = menu;
+Field(0) = 1;
+Field(0x20) = 3;
+Field(0xC8 + 12) = 2;
+Field(0x98 + 12) = 7;
+Field(0x28) = 1;
+for (uint cell = 0; cell < 9; cell++)
+{
+    foreach (bool toItems in new[] { true, false })
+    {
+        Field(0x48) = toItems ? 28u : 25u;
+        Field(0x50) = toItems ? 249u : 242u;
+        Field(0x30) = cell;
+        M.Poke<ushort>(keys) = 2048;
+        Frame();
+        Check(Field(0x50) == 0x11A && Field(0x30) == (toItems ? 1 : 0), "switch");
+        Check(M.Peek<ushort>(keys) == 0, "consume Y");
+        Field(0x78) = toItems ? 0x3Eu : 0x36u;
+        refresh = 0;
+        ctx.R14 = toItems ? 0x02083125u : 0x02083107u;
+        if (toItems) F.FUN_02078BA8(ctx);
+        else F.FUN_02078AD8(ctx);
+        Check(Field(0x30) == cell && refresh == (toItems ? 1 : 2), "cursor");
+    }
+}
+
+// 角色道具页不能切换。背包进入强度页时，按 ID 找回重排后的同一辆车。
+Field(0) = 0;
+Field(0x48) = 25;
+Field(0x50) = 242;
+Field(0x30) = 5;
+Field(0xC8 + 12) = 1;
+M.Poke<ushort>(keys) = 2048;
+Frame();
+Check(Field(0x50) == 242 && M.Peek<ushort>(keys) == 2048, "character items");
+Field(0xC8 + 12) = 2;
+// 这个菜单布局的第 5 项是特技，强度移到了第 7 项。
+M.Poke<byte>(0x0219F7B4) = 2;
+M.Poke<byte>(0x0219F8C0 + 2 * 12 + 4) = 3;
+M.Poke<byte>(0x0219F8C0 + 2 * 12 + 6) = 5;
+Frame();
+Check(Field(0x50) == 100 && Field(0x30) == 6, "bag selects strength in current menu layout");
+Field(0x50) = 250;
+Field(0x48) = 26;
+Field(0x98 + 12) = 1;
+Field(0x98 + 4) = 7;
+Frame();
+Check(Field(0x50) == 0x118 && Field(0x30) == 1, "vehicle roster");
+Field(0) = 1;
+Field(0x50) = 0x119;
+Frame();
+Check(Field(0x50) == 0x11A && Field(0x30) == 0, "vehicle tab");
+Field(0x20) = 1;
+Field(0xC8 + 4) = 2;
+Field(0x78) = 0x36;
+ctx.R14 = 0x02083107;
+F.FUN_02078AD8(ctx);
+Check(Field(0x30) == 5, "bag cursor");
+
+Field(0x50) = 0xF2;
+M.Write16(0x062005A0, 0x9093);
+M.Write16(0x062005AC, 0x9099);
+Frame();
+Check(M.Read16(0x06201D8E) == 0x93CE && M.Read16(0x06201DA0) == 0x93D7, "hints");
+long cycles = Scheduler.Cycles;
+Frame();
+Check(Scheduler.Cycles == cycles, "unchanged prompts must not charge guest cycles");
+M.Write32(0x0620F9C0, 0);
+Frame();
+Check(M.Read32(0x0620F9C0) == uint.MaxValue, "redraw overwritten tile");
+Field(0x50) = 0xF9;
+Frame();
+Check(M.Read16(0x06201D8E) == 0x2C7 && M.Read16(0x06201DA0) == 0x93D7, "equipment hints");
+Field(0x50) = 0xF0;
+Frame();
+Check(M.Read16(0x06201D9A) == 0x93CE && M.Read16(0x06201DAC) == 0x93DD, "sort without Y");
+M.Write16(0x062005AC, 0);
+M.Write16(0x06201D8E, 0x1234);
+Frame();
+Check(M.Read16(0x06201D8E) == 0x1234 && M.Read16(0x06201DAC) == 0x2D6, "clean only own tiles");
+// Two enemies with independent HP and class flags. Never reuse a cursor from a previous frame.
+static void TestEnemyHp()
+{
+    const uint target = 0x02200000, first = 0x021A63B8;
+    NDSRenderer.TopOverlay? Select(byte slot, int scope, int style = 0)
+    {
+        M.Poke<byte>(target + 0x6D) = slot;
+        EnemyHp.OnCursor(0x02097BD9, target);
+        return EnemyHp.TakeOverlay(true, scope, style);
+    }
+    for (uint i = 0; i < 2; i++)
+    {
+        uint entry = first + 0xB0 * i;
+        M.Poke<byte>(entry + 6) = 1;
+        M.Poke<byte>(entry + 0x44) = (byte)(2 + i);
+        M.Poke<ushort>(entry + 0x48) = (ushort)(30 - 20 * i);
+        M.Poke<ushort>(entry + 0x4A) = 30;
+    }
+    Check(new HostSettings().EnemyHpScope == 1, "default to all enemies");
+    M.Poke<uint>(0x021A5CB0) = 0;
+    M.Poke<ushort>(0x021A5EEA) = 0;
+    M.Poke<ushort>(0x021A5EEA + 0xB0) = 2;
+    const uint eye = 0x021A0BCC + 0x3A + 5 * 2;
+    M.Poke<byte>(eye) = 0;
+    Check(Select(7, 1) == null, "requires Hunter's Eye");
+    M.Poke<byte>(eye) = 9;
+    Check(Select(7, 1) is { Width: 134, Pixels.Length: 134 * 9 }, "narrow Hunter's Eye HUD");
+    M.Poke<uint>(0x021A5CB0) = 1;
+    Check(Select(7, 1) == null, "other character without Hunter's Eye");
+    M.Poke<uint>(0x021A5CB0) = 0;
+    Check(Select(7, 0) == null && Select(6, 1) == null, "disabled or friendly");
+    Check(Select(7, 2) == null && Select(8, 3) == null, "enemy scope");
+    var normal = Select(7, 3);
+    var boss = Select(8, 2);
+    Check(normal != null && boss != null && !normal.Pixels.Span.SequenceEqual(boss.Pixels.Span), "switch target");
+    Check(EnemyHp.TakeOverlay(true, 1, 0) == null, "cancel selection");
+    Check(Select(7, 1, 1) != normal && Select(7, 1, 2)?.Width == 84, "HP styles");
+    M.Poke<ushort>(first + 0x4A) = 0;
+    Check(Select(7, 1) == null, "invalid max HP");
+    var config = new HostSettings { EnemyHpScope = 3, EnemyHpStyle = 2 };
+    var restored = new HostSettings();
+    restored.FromNative(config.ToNative());
+    Check(restored.EnemyHpScope == 3 && restored.EnemyHpStyle == 2, "HP UI settings");
+}
+TestEnemyHp();
+static void TestVehicleBattleTargets()
+{
+    const int tank = 1, motorcycle = 2;
+    VehicleBattleTargets.Rider[] party =
+    [
+        new(true, tank), new(true, tank), new(true, motorcycle), new(true, tank)
+    ];
+    Span<VehicleBattleTargets.Target> targets = stackalloc VehicleBattleTargets.Target[VehicleBattleTargets.PartySize];
+    ReadOnlySpan<short> allocatedVehicles = [tank, tank, motorcycle];
+    Span<ushort> armor = [200, 0, 200];
+    int secondRiderArmor = VehicleBattleTargets.ResolveVehicleBackingSlot(allocatedVehicles, 1);
+    armor[secondRiderArmor] -= 17;
+    Check(armor[VehicleBattleTargets.ResolveVehicleBackingSlot(allocatedVehicles, 0)] == 183,
+        "both riders read and write one armor value");
+    Check(armor[VehicleBattleTargets.ResolveVehicleBackingSlot(allocatedVehicles, 2)] == 200,
+        "motorcycle armor is independent");
+    Check(VehicleBattleTargets.Collect(party, targets) == 2, "one target per occupied vehicle");
+    Check(targets[0].VehicleNumber == tank && targets[1].VehicleNumber == motorcycle, "both vehicles are targets");
+    Check(VehicleBattleTargets.Resolve(party, 1) == targets[0], "second rider shares the tank target");
+    Check(VehicleBattleTargets.Resolve(party, 3) == targets[0], "dog shares the tank target");
+    Check(!VehicleBattleTargets.DrawRider(party, 3), "mounted dog uses the tank model");
+    Check(VehicleBattleTargets.DrawVehicleForRider(party, 0) &&
+          !VehicleBattleTargets.DrawVehicleForRider(party, 1) &&
+          VehicleBattleTargets.DrawVehicleForRider(party, 2) &&
+          !VehicleBattleTargets.DrawVehicleForRider(party, 3), "one model per occupied vehicle");
+
+    party[0] = new(true, VehicleBattleTargets.OnFoot);
+    Check(VehicleBattleTargets.Collect(party, targets) == 3, "dismounted rider is a separate target");
+    Check(targets[1] == new VehicleBattleTargets.Target(tank, 1), "tank identity survives a change of representative");
+    Check(VehicleBattleTargets.Resolve(party, 3) == targets[1], "dog stays in the tank");
+    Check(VehicleBattleTargets.DrawRider(party, 0), "show the dismounted rider");
+    Check(armor[VehicleBattleTargets.ResolveVehicleBackingSlot(allocatedVehicles, 1)] == 183,
+        "dismount preserves shared armor");
+    Check(VehicleBattleTargets.DrawVehicleForRider(party, 1), "other rider keeps the tank visible");
+    party[0] = new(true, tank);
+    Check(VehicleBattleTargets.Collect(party, targets) == 2, "remount rejoins the existing target");
+
+    party[0] = new(false, tank);
+    Check(VehicleBattleTargets.Collect(party, targets) == 2, "an inactive actor cannot represent the tank");
+    Check(targets[0] == new VehicleBattleTargets.Target(tank, 1), "next active rider represents the tank");
+}
+TestVehicleBattleTargets();
+Check(!VehiclePassengerHooks.CanShareNumberedVehicle(1), "stock boarding stays single-seat by default");
+VehiclePassengerHooks.Enabled = true;
+try
+{
+    Check(VehiclePassengerHooks.CanShareNumberedVehicle(1), "numbered tank can be shared");
+    // 「允许狗上车」默认关闭(玩家自己打开),下面的狗相关用例先显式打开它。
+    Check(!VehicleDogRowHooks.AllowDogVehicle, "dog boarding is off by default");
+    VehicleDogRowHooks.AllowDogVehicle = true;
+    ReadOnlySpan<sbyte> pending = [1, 1, 2];
+    Check(VehicleDogSeat.Next(-1, pending) == 1, "dog can choose the tank used by two humans");
+    Check(VehicleDogSeat.Next(1, pending) == -1, "dog cycles past the motorcycle to on foot");
+    Check(VehicleDogSeat.Validate(1, [-1, -1, 2]) == -1,
+        "dog seat clears if nobody confirms the selected tank");
+    var nativeSettings = new HostSettings { VehiclePassengers = true }.ToNative();
+    var restoredSettings = new HostSettings();
+    restoredSettings.FromNative(nativeSettings);
+    Check(restoredSettings.VehiclePassengers, "vehicle settings survive the native UI bridge");
+    // 新增设置:狗上车默认关闭(由玩家自己打开)、座位上限默认 4;ABI 往返保持一致。
+    Check(new HostSettings().VehiclePassengers, "multi-person vehicles default to on since 1.9.2");
+    Check(!new HostSettings().AllowDogVehicle, "dog boarding defaults to off");
+    Check(new HostSettings().VehicleSeatLimits.All(v => v == 4), "seat limits default to 4");
+    var dogOff = new HostSettings { AllowDogVehicle = false, VehiclePassengers = true };
+    dogOff.VehicleSeatLimits[1] = 2;
+    var restoredDogOff = new HostSettings();
+    restoredDogOff.FromNative(dogOff.ToNative());
+    Check(!restoredDogOff.AllowDogVehicle && restoredDogOff.VehicleSeatLimits[1] == 2,
+        "dog switch and seat limits survive the native UI bridge");
+    // 旧版 mm3_ui.dll 全 0 的追加字段不能把配置清零。
+    var legacy = dogOff.ToNative();
+    unsafe
+    {
+        for (int i = 0; i < 15; i++) legacy.VehicleSeatLimits[i] = 0;
+    }
+    legacy.AllowDogVehicle = 0;
+    var kept = new HostSettings { AllowDogVehicle = false };
+    kept.VehicleSeatLimits[1] = 2;
+    kept.FromNative(legacy);
+    Check(!kept.AllowDogVehicle && kept.VehicleSeatLimits[1] == 2, "legacy UI block keeps saved values");
+    // 共用「能否新增乘员」判断:摩托固定 1 席,其他车按配置上限,超员只禁新增不清座。
+    VehiclePassengerHooks.SetSeatLimits(dogOff.VehicleSeatLimits);
+    Check(VehiclePassengerHooks.SeatLimit(0) == 1, "motorcycle seat limit is fixed at 1");
+    Check(VehiclePassengerHooks.SeatLimit(1) == 2, "configured seat limit is read back");
+    Check(VehiclePassengerHooks.CanAddPassenger(1, 1) && !VehiclePassengerHooks.CanAddPassenger(1, 2),
+        "seat limit blocks a new rider only once full");
+    Check(!VehiclePassengerHooks.CanAddPassenger(0, 1), "motorcycle stays single-seat");
+    Check(VehiclePassengerHooks.SeatLimit(VehiclePassengerHooks.MaxVehicleSlots) == 0, "invalid slot has no limit");
+    foreach (int motorcycle in new[] { 0, 2, 8 })
+        Check(!VehiclePassengerHooks.CanShareNumberedVehicle(motorcycle), "motorcycles stay single-seat");
+    Check(VehiclePassengerHooks.CanShareNumberedVehicle(12), "taxi slots can be shared");
+    Check(!VehiclePassengerHooks.CanShareNumberedVehicle(-1) &&
+          !VehiclePassengerHooks.CanShareNumberedVehicle(VehiclePassengerHooks.MaxVehicleSlots),
+          "reject unknown slots");
+    // 狗不会开车：只能坐在已经有人的可共乘车辆上。
+    Check(VehicleDogSeat.Validate(1, [1, 1, 2]) == 1, "dog may ride a tank that has a human");
+    Check(VehicleDogSeat.Validate(2, [-1, -1, -1]) == -1, "dog cannot ride an empty tank");
+    Check(VehicleDogSeat.Validate(0, [0, -1, -1]) == -1, "dog cannot ride a single-seat motorcycle");
+    // 「允许狗上车」开关:打开后狗行出现、座位可用;关掉后狗行隐藏、座位复核回步行。
+    VehicleDogRowHooks.AllowDogVehicle = true;
+    Check(VehicleDogSeat.Validate(1, [1, -1, -1]) == 1, "dog riding works when boarding is enabled");
+    VehicleDogRowHooks.AllowDogVehicle = false;
+    Check(VehicleDogSeat.Validate(1, [1, -1, -1]) == -1, "dog seat clears when boarding is disabled");
+    Check(!VehicleDogRowHooks.DogRowActive, "dog row hides when boarding is disabled");
+    // 直接改乘：提交时未改动(-2)的已乘车队员保留原座位；界面同步显示当前车辆。
+    VehicleDogRowHooks.Enabled = true;
+    Check(VehicleDogRowHooks.PreserveCommittedSeat(-2, 0), "untouched rider keeps committed seat");
+    Check(!VehicleDogRowHooks.PreserveCommittedSeat(-1, 0), "explicit off still disembarks");
+    Check(!VehicleDogRowHooks.PreserveCommittedSeat(-2, 3), "traction record is not preserved");
+    M.Poke<sbyte>(0x0219F804) = 4;
+    M.Poke<sbyte>(0x021A4830) = -2;
+    Check((sbyte)VehicleDogRowHooks.ReadPendingForPartyIndex(0) == 4,
+        "untouched rider displays current vehicle");
+    M.Poke<sbyte>(0x021A4830) = -1;
+    Check((sbyte)VehicleDogRowHooks.ReadPendingForPartyIndex(0) == -1,
+        "explicit not-riding stays off");
+    // 狗单独留在一辆没有人类的车上时阻止提交。
+    M.Poke<sbyte>(0x0219F808) = 4;
+    M.Poke<sbyte>(0x0219F804) = 4;
+    M.Poke<sbyte>(0x0219F805) = -1;
+    M.Poke<sbyte>(0x0219F806) = -1;
+    M.Poke<sbyte>(0x021A4830) = -1;
+    M.Poke<sbyte>(0x021A4831) = -2;
+    M.Poke<sbyte>(0x021A4832) = -2;
+    Check(VehicleDogRowHooks.DogLeftAloneAtSubmit(), "dog alone on vehicle blocks submit");
+    M.Poke<sbyte>(0x021A4830) = -2;
+    Check(!VehicleDogRowHooks.DogLeftAloneAtSubmit(), "untouched human still rides with dog");
+    VehicleDogRowHooks.Enabled = false;
+    Check((sbyte)VehicleDogRowHooks.ReadPendingForPartyIndex(0) == -2,
+        "disabled shared boarding passes through the original dismount value");
+    M.Poke<sbyte>(0x0219F804) = -1;
+    M.Poke<sbyte>(VehicleDogRowHooks.LiveSeats) = 4;
+    Check((sbyte)VehicleDogRowHooks.ReadCommittedSeatForRow(1) == -1,
+        "disabled shared boarding reads only the original committed seat");
+    VehicleDogRowHooks.OnGroupDismountMember(0);
+    Check(M.Peek<sbyte>(0x021A4830) == -2,
+        "disabled shared boarding writes the original group-dismount value");
+}
+finally
+{
+    VehiclePassengerHooks.Enabled = false;
+}
+
+// ---------------------------------------------------------------------------
+// 战斗调试：敌人入场 HP 覆盖 + 敌方伤害倍率
+// ---------------------------------------------------------------------------
+{
+    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 584,
+        "UI settings struct size matches the native layout");
+
+    // 默认值：HP 覆盖关闭、伤害倍率 ×1。
+    var defaults = new HostSettings();
+    Check(defaults.EnemyHpOverride == 0, "enemy HP override defaults to off");
+    Check(defaults.EnemyDamageMultiplier == 1, "enemy damage multiplier defaults to x1");
+
+    // ABI 往返：数值能穿过原生 UI 桥。
+    var debug = new HostSettings
+    {
+        EnemyHpOverride = 500,
+        EnemyDamageMultiplier = 3,
+        BattleRoarArmorPercent = 30,
+        BattleRoarExtraActionPercent = 40,
+        BattleSteelClawDamagePercent = 140,
+        BattleAtSlashDamagePercent = 80,
+        BattleHunterKillerDamagePercent = 200,
+    };
+    var restoredDebug = new HostSettings();
+    restoredDebug.FromNative(debug.ToNative());
+    Check(restoredDebug.BattleRoarArmorPercent == 30 && restoredDebug.BattleRoarExtraActionPercent == 40,
+        "roar probabilities survive the native UI bridge");
+    Check(restoredDebug.BattleSteelClawDamagePercent == 140 && restoredDebug.BattleAtSlashDamagePercent == 80 &&
+        restoredDebug.BattleHunterKillerDamagePercent == 200, "Blade Tooth skills retain independent damage settings");
+    Check(restoredDebug.EnemyHpOverride == 500, "enemy HP override survives the native UI bridge");
+    Check(restoredDebug.EnemyDamageMultiplier == 3,
+        "enemy damage multiplier survives the native UI bridge");
+
+    // 战斗光标记忆的三档设置应能原样穿过 UI 桥。
+    for (int mode = 0; mode <= 2; mode++)
+    {
+        var memory = new HostSettings { BattleAttackMemoryMode = mode };
+        var restoredMemory = new HostSettings();
+        restoredMemory.FromNative(memory.ToNative());
+        Check(restoredMemory.BattleAttackMemoryMode == mode, "battle attack memory mode survives the native UI bridge");
+    }
+
+    // 变身可控开关应能原样穿过 UI 桥。
+    foreach (bool enabled in new[] { false, true })
+    {
+        var transform = new HostSettings { BattleTransformControl = enabled, BattleTransformAutoRelease = !enabled, BattleTransformReleaseHpPercent = 20 };
+        var restoredTransform = new HostSettings();
+        restoredTransform.FromNative(transform.ToNative());
+        Check(restoredTransform.BattleTransformControl == enabled, "battle transform control survives the native UI bridge");
+        Check(restoredTransform.BattleTransformReleaseHpPercent == 20, "manual HP cost survives the native UI bridge");
+        Check(restoredTransform.BattleTransformAutoRelease == !enabled, "automatic reversion has a separate UI setting");
+    }
+
+    // 越界值在 ToNative / FromNative 两端都会被裁剪到界面范围(敌人 HP 是 u16,上限 65535)。
+    var wild = new HostSettings { EnemyHpOverride = 999999, EnemyDamageMultiplier = 99 };
+    var restoredWild = new HostSettings();
+    restoredWild.FromNative(wild.ToNative());
+    Check(restoredWild.EnemyHpOverride == 65535, "enemy HP override is clamped to the UI range");
+    Check(restoredWild.EnemyDamageMultiplier == 5, "enemy damage multiplier is clamped to the UI range");
+
+    // 上限本身要能原样传过去(65535 = 0xFFFF)。
+    var ceiling = new HostSettings { EnemyHpOverride = 65535 };
+    var restoredCeiling = new HostSettings();
+    restoredCeiling.FromNative(ceiling.ToNative());
+    Check(restoredCeiling.EnemyHpOverride == 65535, "enemy HP override keeps the u16 ceiling");
+
+    // 旧版 mm3_ui.dll 两个字段都留 0 时，保留 settings.ini 里已加载的值。
+    var legacy = debug.ToNative();
+    legacy.BattleEnemyHpOverride = 0;
+    legacy.BattleEnemyDamageMult = 0;
+    var kept = new HostSettings { EnemyHpOverride = 1200, EnemyDamageMultiplier = 4 };
+    kept.FromNative(legacy);
+    Check(kept.EnemyHpOverride == 1200 && kept.EnemyDamageMultiplier == 4,
+        "legacy UI block keeps the saved battle debug values");
+
+    // INI 键：battle.enemy_hp_override / battle.enemy_damage_multiplier。
+    var iniDir = Directory.CreateTempSubdirectory();
+    try
+    {
+        string iniPath = Path.Combine(iniDir.FullName, "settings.ini");
+        File.WriteAllText(iniPath,
+            "battle.enemy_hp_override = 800\nbattle.enemy_damage_multiplier = 4\n");
+        var loaded = HostSettings.Load(iniPath);
+        Check(loaded.EnemyHpOverride == 800, "INI battle.enemy_hp_override is parsed");
+        Check(loaded.EnemyDamageMultiplier == 4, "INI battle.enemy_damage_multiplier is parsed");
+        // 越界的 INI 值同样被裁剪。
+        File.WriteAllText(iniPath,
+            "battle.enemy_hp_override = 99999\nbattle.enemy_damage_multiplier = 0\n");
+        var clamped = HostSettings.Load(iniPath);
+        Check(clamped.EnemyHpOverride == 65535, "INI enemy HP override is clamped");
+        Check(clamped.EnemyDamageMultiplier == 1, "INI enemy damage multiplier falls back to x1");
+
+        // 保存后重新加载必须还在：Save() 写的是固定键表，漏写就会把配置丢掉。
+        var saved = new HostSettings { EnemyHpOverride = 640, EnemyDamageMultiplier = 2 };
+        saved.Save(iniPath);
+        var reloaded = HostSettings.Load(iniPath);
+        Check(reloaded.EnemyHpOverride == 640, "saved enemy HP override survives a reload");
+        Check(reloaded.EnemyDamageMultiplier == 2, "saved enemy damage multiplier survives a reload");
+
+        // 变身可控：INI 键 battle.transform_control 的读取/保存往返。
+        File.WriteAllText(iniPath, "battle.transform_control = true\n");
+        Check(HostSettings.Load(iniPath).BattleTransformControl, "INI battle.transform_control is parsed");
+        Check(!HostSettings.Load(iniPath).BattleTransformAutoRelease, "automatic reversion defaults off in existing INI files");
+        var savedTransform = new HostSettings { BattleTransformControl = true, BattleTransformAutoRelease = true, BattleTransformReleaseHpPercent = 99 };
+        savedTransform.Save(iniPath);
+        Check(HostSettings.Load(iniPath).BattleTransformControl, "saved battle.transform_control survives a reload");
+
+        Check(HostSettings.Load(iniPath).BattleTransformReleaseHpPercent == 99, "saved manual HP cost survives a reload");
+        Check(HostSettings.Load(iniPath).BattleTransformAutoRelease, "saved automatic reversion survives a reload");
+
+        debug.Save(iniPath);
+        var restoredForm = HostSettings.Load(iniPath);
+        Check(restoredForm.BattleRoarExtraActionPercent == 40 &&
+            restoredForm.BattleSteelClawDamagePercent == 140 && restoredForm.BattleAtSlashDamagePercent == 80 &&
+            restoredForm.BattleHunterKillerDamagePercent == 200, "Blade Tooth combat settings survive an INI reload");
+    }
+    finally
+    {
+        iniDir.Delete(true);
+    }
+
+    // 联机时两个开关强制关闭（避免两端数值不一致导致状态不同步）。
+    BattleDebugOptions.ApplyLiveSettings(debug, multiplayerActive: true);
+    Check(EnemyHpOverride.OverrideHp == 0, "multiplayer disables the enemy HP override");
+    Check(EnemyDamageMultiplier.Multiplier == 1,
+        "multiplayer resets the enemy damage multiplier");
+    BattleDebugOptions.ApplyLiveSettings(debug, multiplayerActive: false);
+    Check(EnemyHpOverride.OverrideHp == 500, "single player applies the enemy HP override");
+    Check(EnemyDamageMultiplier.Multiplier == 3,
+        "single player applies the enemy damage multiplier");
+}
+
+{
+    const uint character = 0;
+    byte[] originalSkills = BattleSkillSlots.Capture(character);
+    try
+    {
+        BattleSkillSlots.Replace(character, [new(0x44, 99), new(0x45, 25), new(0x48, 1)]);
+        byte[] slots = BattleSkillSlots.Capture(character);
+        Check(slots.AsSpan(0, 6).SequenceEqual(new byte[] { 0x44, 99, 0x45, 25, 0x48, 1 }),
+            "native skill IDs and remaining uses are written as pairs");
+        Check(slots.Skip(6).All(value => value == 0), "replacing the skill list clears unused slots");
+        BattleSkillSlots.Remove(character, 1);
+        slots = BattleSkillSlots.Capture(character);
+        Check(slots[2] == 0 && slots[3] == 0 && slots[4] == 0x48,
+            "removing a native skill clears only its slot");
+    }
+    finally
+    {
+        BattleSkillSlots.Restore(character, originalSkills);
+    }
+    Check(BattleSkillSlots.Capture(character).SequenceEqual(originalSkills), "restoring skill slots preserves their raw state");
+}
+
+Check(BattleTransformHooks.HpAfterManualRelease(700, 1000, 20) == 500, "manual cost uses maximum HP");
+Check(BattleTransformHooks.HpAfterManualRelease(700, 1000, 0) == 700, "zero manual cost preserves HP");
+Check(BattleTransformHooks.HpAfterManualRelease(700, 1000, 99) == 1, "manual cost keeps a living actor at 1 HP");
+Check(BattleTransformHooks.HpAfterManualRelease(0, 1000, 20) == 0, "manual HP cost never revives an actor");
+
+{
+    const uint buffer = 0x02200000u;
+    uint id = NativeMessage.Register(0xFFFF, [0x4F1C, 0x53CE, 0x000A, 0x5121]);
+    M.Poke<ushort>(buffer + 8) = 0xFFFF;
+    Check(!NativeMessage.TryWrite(0x8E, buffer), "stock messages use the original resource loader");
+    Check(NativeMessage.TryWrite(id, buffer), "registered native messages can be copied into the dialog");
+    Check(M.Peek<ushort>(buffer) == 0x4F1C && M.Peek<ushort>(buffer + 2) == 0x53CE &&
+          M.Peek<ushort>(buffer + 4) == 0x000A && M.Peek<ushort>(buffer + 6) == 0x5121 &&
+          M.Peek<ushort>(buffer + 8) == 0, "native message copying preserves codes and terminates the string");
+}
+
+Console.WriteLine("Experimental features: ALL PASS");
