@@ -147,6 +147,7 @@ internal static unsafe class UiBridge
         public int BattleAtSlashDamagePercent;
         /// <summary>猎手杀手伤害倍率百分比</summary>
         public int BattleHunterKillerDamagePercent;
+        public int BountyEncounter;
     }
 
     [StructLayout(LayoutKind.Sequential)]

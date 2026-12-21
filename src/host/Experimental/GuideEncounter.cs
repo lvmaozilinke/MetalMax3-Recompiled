@@ -9,6 +9,8 @@ internal static class GuideEncounter
     private const string Prefix = "[GuideEncounter]";
     private const uint GuideInputResume = 0x01F00772u;
     private const uint BountyInputResume = 0x020838DEu;
+    internal static volatile bool CatalogEnabled;
+    internal static volatile bool BountyEnabled;
     // 要去寻找怪物吗（中文版游戏字库码位）。
     private static ReadOnlySpan<ushort> Question => [0x8981, 0x593E, 0x5CE9, 0x5CEA, 0x4ED8, 0x4ED9, 0x5132];
     internal static void Install()
@@ -20,7 +22,7 @@ internal static class GuideEncounter
         var readMenu = F.Patches.FUN_02085FFC;
         F.Patches.FUN_02085FFC = ctx =>
         {
-            if (ctx.R14 == (BountyInputResume | 1u) && !Recomp.IsUnwinding && !Recomp.HasPendingResume &&
+            if (BountyEnabled && ctx.R14 == (BountyInputResume | 1u) && !Recomp.IsUnwinding && !Recomp.HasPendingResume &&
                 GuideEncounterInput.ReadBountySelect(Memory.Peek<uint>(ctx.R4 + 0x28)) is { } party)
             {
                 Console.Error.WriteLine($"{Prefix} BOUNTY SELECT monster={party.Groups[0].MonsterId}");
@@ -38,7 +40,7 @@ internal static class GuideEncounter
         F.Patches.MOD154_FUN_01F07A60 = ctx =>
         {
             bool isGuideInput = ctx.R14 == (GuideInputResume | 1u) && !Recomp.IsUnwinding && !Recomp.HasPendingResume;
-            if (isGuideInput && GuideEncounterInput.ReadSelect(ctx.R0) is { } party)
+            if (CatalogEnabled && isGuideInput && GuideEncounterInput.ReadSelect(ctx.R0) is { } party)
             {
                 Console.Error.WriteLine($"{Prefix} GUIDE SELECT monster={party.Groups[0].MonsterId}");
                 if (!Confirm(ctx, GuideInputResume, out bool confirmed)) return;
