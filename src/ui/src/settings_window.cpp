@@ -1350,9 +1350,15 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
         };
         auto& battle = left.add_select_button({
             .key = i18n::pick("战斗优化", "戰鬥最佳化", "Battle Optimizations", "戦闘の最適化"),
-            .getValue = [mode_label] { return Rml::String(mode_label()); },
+            .getValue = [mode_label] {
+                Rml::String text = mode_label();
+                if (cfg().battle_transform_control)
+                    text += i18n::pick(" · 变身可控", " · 變身可控", " + Transform Control", "・変身制御");
+                return text;
+            },
         });
         left.register_control(battle, right, [mode_label](Pane& pane) {
+            pane.add_section(i18n::pick("回合记忆", "回合記憶", "Battle Memory", "戦闘記憶"));
             auto& memory = pane.add_select_button({
                 .key = i18n::pick("战斗内回合光标记忆（连射装置）", "戰鬥內回合游標記憶（連射裝置）",
                                   "Battle Cursor Memory (Rapid Fire)", "戦闘カーソル記憶（連射装置）"),
@@ -1362,6 +1368,87 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                 cfg().battle_attack_memory_mode = (std::clamp(cfg().battle_attack_memory_mode, 0, 2) + 1) % 3;
                 commit();
             });
+            pane.add_text(i18n::pick("将战斗中使用连射装置也加入回合记忆。",
+                                     "將戰鬥中使用連射裝置也加入回合記憶。",
+                                     "Includes rapid-fire commands in battle turn memory.",
+                                     "戦闘中の連射装置の使用もターン記憶に含めます。"));
+
+            pane.add_section(i18n::pick("剑齿虎变身", "劍齒虎變身", "Sabertooth Transformation", "サーベルタイガー変身"));
+            auto transform_label = [] {
+                return Rml::String(cfg().battle_transform_control
+                    ? i18n::pick("开启", "開啟", "On", "オン")
+                    : i18n::pick("关闭", "關閉", "Off", "オフ"));
+            };
+            auto& transform = pane.add_select_button({
+                .key = i18n::pick("变身可控（变身优化）", "變身可控（變身優化）",
+                                  "Transform Control", "変身制御"),
+                .getValue = [transform_label] { return Rml::String(transform_label()); },
+            });
+            transform.on_pressed([] {
+                cfg().battle_transform_control = cfg().battle_transform_control != 0 ? 0 : 1;
+                commit();
+            });
+            pane.add_text(i18n::pick("变身后玩家可以自主操控，不再像原版一样失控。注意！变身后主动撤退会卸除手部武器，记得手动装备。",
+                                     "變身後玩家可以自主操控，不再像原版一樣失控。注意！變身後主動撤退會卸除手部武器，記得手動裝備。",
+                                     "Retain control after transforming, unlike the vanilla version. Warning: retreating while transformed unequips your hand weapon; re-equip it manually.",
+                                     "変身後もプレイヤーが操作可能。原作のように制御不能になりません。注意：変身中に撤退すると手持ち武器が外れるため、手動で装備し直してください。"));
+
+            auto& autoRelease = pane.add_select_button({
+                .key = i18n::pick("原版自动解除变身", "原版自動解除變身",
+                                  "Original Automatic Reversion", "原作の自動変身解除"),
+                .getValue = [] {
+                    return Rml::String(cfg().battle_transform_auto_release
+                        ? i18n::pick("开启", "開啟", "On", "オン")
+                        : i18n::pick("关闭", "關閉", "Off", "オフ"));
+                },
+            });
+            autoRelease.on_pressed([] {
+                cfg().battle_transform_auto_release = cfg().battle_transform_auto_release != 0 ? 0 : 1;
+                commit();
+            });
+            pane.add_text(i18n::pick("变身行动6个回合后有概率自动解除变身并血量跌落至个位数。",
+                                     "變身行動6個回合後有機率自動解除變身並血量跌落至個位數。",
+                                     "After six turns transformed, there is a chance of reverting automatically and dropping to single-digit HP.",
+                                     "変身状態で6ターン行動すると、一定確率で変身が解除され、HPが1桁になります。"));
+            auto addPercent = [&pane](const char* label, int32_t Mm3UiSettings::*setting, int min, int max) {
+                pane.add_child<NumberButton>(NumberButton::Props{
+                    .key = label,
+                    .getValue = [setting] { return cfg().*setting; },
+                    .setValue = [setting](int value) {
+                        if (cfg().*setting == value) return;
+                        cfg().*setting = value;
+                        commit();
+                    },
+                    .min = min,
+                    .max = max,
+                    .suffix = "%",
+                });
+            };
+            addPercent(i18n::pick("手动解除变身惩罚", "手動解除變身懲罰",
+                                  "Manual Reversion Penalty", "手動変身解除のペナルティ"),
+                       &Mm3UiSettings::battle_transform_release_hp_percent, 0, 99);
+            pane.add_text(i18n::pick("解除变身后按比例扣除原身血量作为惩罚。",
+                                     "解除變身後按比例扣除原身血量作為懲罰。",
+                                     "A percentage of your base HP will be deducted when reverting.",
+                                     "変身解除時に素体のHPが割合で減少します。"));
+            addPercent(i18n::pick("咆哮霸体概率", "咆哮霸體機率", "Roar Status Resistance", "咆哮の状態異常耐性"),
+                       &Mm3UiSettings::battle_roar_armor_percent, 0, 100);
+            pane.add_text(i18n::pick("咆哮后有 5 回合可以抵抗麻痹、睡眠、昏迷等控制效果，伤害照常结算。",
+                                     "咆哮後有 5 回合可以抵抗麻痺、睡眠、昏迷等控制效果，傷害照常結算。",
+                                     "Roar grants five turns of resistance to disabling statuses. Damage still applies.",
+                                     "咆哮を使うと5ターンの間、行動を妨げる状態異常に抵抗します。ダメージは通常どおり受けます。"));
+            addPercent(i18n::pick("额外行动概率", "額外行動機率", "Extra Action Chance", "追加行動の確率"),
+                       &Mm3UiSettings::battle_roar_extra_action_percent, 0, 100);
+            pane.add_text(i18n::pick("仅在咆哮霸体期间生效，每回合最多额外选择一次指令。",
+                                     "僅在咆哮霸體期間生效，每回合最多額外選擇一次指令。",
+                                     "During Roar, choose up to one bonus command per round.",
+                                     "咆哮の効果中は、各ターンに最大1回の追加行動を選べます。"));
+            addPercent(i18n::pick("裂钢爪伤害", "裂鋼爪傷害", "Steel Claw Damage", "鋼裂爪のダメージ"),
+                       &Mm3UiSettings::battle_steel_claw_damage_percent, 10, 300);
+            addPercent(i18n::pick("AT斩击伤害", "AT斬擊傷害", "AT Slash Damage", "AT斬撃のダメージ"),
+                       &Mm3UiSettings::battle_at_slash_damage_percent, 10, 300);
+            addPercent(i18n::pick("猎人杀手伤害", "獵人殺手傷害", "Hunter Killer Damage", "ハンターキラーのダメージ"),
+                       &Mm3UiSettings::battle_hunter_killer_damage_percent, 10, 300);
         });
     }
 

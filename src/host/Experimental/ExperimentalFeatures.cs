@@ -8,6 +8,7 @@ internal sealed class ExperimentalFeatures
     private readonly bool _allowDogVehicle;
     private readonly int[] _vehicleSeatLimits = new int[15];
     private static bool s_battleAttackMemorySupported;
+    private static bool s_battleTransformControlSupported;
 
     public ExperimentalFeatures(HostSettings settings)
     {
@@ -44,8 +45,11 @@ internal sealed class ExperimentalFeatures
         }
         if (_tankMenuY) TankMenuSwitch.Install(romHash);
         s_battleAttackMemorySupported = romHash is RomVersions.ChineseMerged or RomVersions.ChineseBase;
+        s_battleTransformControlSupported = s_battleAttackMemorySupported;
         if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
             BattleAttackMemory.Install();
+        if (s_battleTransformControlSupported)
+            BattleTransformControl.Install();
     }
 
     /// <param name="settings">当前宿主设置。</param>
@@ -57,6 +61,16 @@ internal sealed class ExperimentalFeatures
         // 首次启用时才安装钩子；关闭时保留原来的执行路径。
         if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
             BattleAttackMemory.Install();
+        // 变身优化：每帧维持变身角色的可控状态、武器清空和「解除变身」技能。
+        BattleTransformControl.Enabled = !multiplayerActive && s_battleTransformControlSupported && settings.BattleTransformControl;
+        BattleTransformControl.AutoRelease = settings.BattleTransformAutoRelease;
+        BattleTransformControl.ReleaseHpPercent = settings.BattleTransformReleaseHpPercent;
+        BattleTransformControl.RoarArmorPercent = settings.BattleRoarArmorPercent;
+        BattleTransformControl.RoarExtraActionPercent = settings.BattleRoarExtraActionPercent;
+        BattleTransformControl.SteelClawDamagePercent = settings.BattleSteelClawDamagePercent;
+        BattleTransformControl.AtSlashDamagePercent = settings.BattleAtSlashDamagePercent;
+        BattleTransformControl.HunterKillerDamagePercent = settings.BattleHunterKillerDamagePercent;
+        BattleTransformControl.Update();
         BattleDebug.BattleDebugOptions.ApplyLiveSettings(settings, multiplayerActive);
     }
 }
