@@ -151,6 +151,7 @@ struct Mm3UiSettings {
     int32_t battle_steel_claw_damage_percent;
     int32_t battle_at_slash_damage_percent;
     int32_t battle_hunter_killer_damage_percent;
+    int32_t bounty_encounter;
 	};
 
 struct Mm3DebugTelemetry {

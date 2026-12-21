@@ -1471,7 +1471,39 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
                    "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
 
-    bool_row(left, right, i18n::pick("图鉴诱敌", "圖鑑誘敵", "Guide Encounter", "図鑑エンカウント"), [](auto& s) -> int32_t& { return s.guide_encounter; }, i18n::pick("在怪物图鉴中选中怪物后按 SELECT，确认后直接进入战斗。", "在怪物圖鑑中選中怪物後按 SELECT，確認後直接進入戰鬥。", "Press SELECT on a selected monster to confirm and start a battle.", "図鑑でモンスターを選びSELECTで確認すると戦闘を開始します。"));
+    {
+        auto& encounters = left.add_select_button({
+            .key = i18n::pick("图鉴诱敌", "圖鑑誘敵", "Guide Encounters", "図鑑エンカウント"),
+        });
+        left.register_control(encounters, right, [](Pane& pane) {
+            auto addToggle = [&pane](const char* title, int32_t Mm3UiSettings::*field) {
+                auto& toggle = pane.add_select_button({
+                    .key = title,
+                    .getValue = [field] {
+                        return Rml::String(cfg().*field
+                            ? i18n::pick("开启", "開啟", "On", "オン")
+                            : i18n::pick("关闭", "關閉", "Off", "オフ"));
+                    },
+                });
+                toggle.on_pressed([field] {
+                    cfg().*field = cfg().*field == 0 ? 1 : 0;
+                    commit();
+                });
+            };
+            addToggle(i18n::pick("调查图鉴", "調查圖鑑", "Monster Guide", "モンスター図鑑"),
+                      &Mm3UiSettings::guide_encounter);
+            pane.add_text(i18n::pick("在怪物数据中按 SELECT 寻找已遇见的怪物。",
+                                     "在怪物資料中按 SELECT 尋找已遇見的怪物。",
+                                     "Press SELECT in Monster Data to seek a monster you have encountered.",
+                                     "モンスターデータでSELECTを押すと、遭遇済みのモンスターを探せます。"));
+            addToggle(i18n::pick("赏金首", "賞金首", "Wanted List", "賞金首"),
+                      &Mm3UiSettings::bounty_encounter);
+            pane.add_text(i18n::pick("在赏金首列表中按 SELECT，再次挑战已击破的赏金首。",
+                                     "在賞金首清單中按 SELECT，再次挑戰已擊破的賞金首。",
+                                     "Press SELECT in the Wanted List to rematch a defeated target.",
+                                     "賞金首リストでSELECTを押すと、撃破済みの賞金首に再挑戦できます。"));
+        });
+    }
 
     {
         // 左侧只保留入口，不再放开关本体，避免在列表里误按 A 把总开关切掉。

@@ -17,6 +17,7 @@ internal static class GuideEncounterInput
     private const uint BountyDefinitions = 0x020E65F0u;
     private const uint BountyEntrySize = 0x10;
     private const uint BountyCount = 30;
+    private const uint BountyDefeated = 3;
     private const uint BattleFormations = 0x020E9F68u;
     private const uint BattleFormationSize = 0x16;
 
@@ -30,8 +31,10 @@ internal static class GuideEncounterInput
             return null;
 
         // 赏金首列表的空记录显示问号。有名字的记录通过通缉定义表索引原版战斗编队。
-        uint bountyId = Memory.Peek<uint>(BountyEntries + (page * 6 + row) * BountyEntrySize);
-        if (bountyId is < 1 or > BountyCount)
+        uint entry = BountyEntries + (page * 6 + row) * BountyEntrySize;
+        uint bountyId = Memory.Peek<uint>(entry);
+        // +8 由列表构建函数写入，3 对应原版显示的「击破」。
+        if (bountyId is < 1 or > BountyCount || Memory.Peek<uint>(entry + 8) != BountyDefeated)
             return null;
 
         byte formation = Memory.Peek<byte>(BountyDefinitions + bountyId * BountyEntrySize + 8);

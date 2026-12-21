@@ -54,12 +54,12 @@ TestRomCache();
 var ctx = new RecompContext(Processor.ARM9) { R14 = 0x0200AFE5 };
 var settings = new HostSettings();
 var startup = new ExperimentalFeatures(settings);
-var original = F.Patches.FUN_02024C38;
+var original = F.Patches.FUN_02079128;
 settings.TankMenuYSwitch = true;
 startup.Install(RomVersions.ChineseMerged);
-Check(F.Patches.FUN_02024C38 == original, "requires restart");
+Check(F.Patches.FUN_02079128 == original, "requires restart");
 new ExperimentalFeatures(settings).Install("unknown");
-Check(F.Patches.FUN_02024C38 == original, "unsupported ROM");
+Check(F.Patches.FUN_02079128 == original, "unsupported ROM");
 foreach (bool enabled in new[] { false, true, false })
 {
     settings.EncounterRateOpt = enabled;
@@ -370,7 +370,7 @@ finally
 // ---------------------------------------------------------------------------
 {
     // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
-    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 584,
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 592,
         "UI settings struct size matches the native layout");
 
     // 默认值：HP 覆盖关闭、伤害倍率 ×1。
