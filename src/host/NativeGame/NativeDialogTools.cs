@@ -9,34 +9,26 @@ namespace MetalMax3.NativeGame;
 internal static class NativeDialogTools
 {
     private const uint ChoiceEntry = 0x0203C2F8u;
+    private const uint ChoiceWindowEntry = 0x0205CA40u;
     private const uint MessageEntry = 0x02079510u;
     private const uint CursorY = 0x0219E250u;
+    // 中文版字库里的「是」和「不是」，沿用原版选择框的用词。
+    private static ReadOnlySpan<ushort> Yes => [0x50ED, 0];
+    private static ReadOnlySpan<ushort> No => [0x4E5F, 0x50ED, 0];
     [ThreadStatic]
-    private static uint s_rows;
+    private static bool s_combined;
 
     internal static void Install()
     {
-        var drawChoices = F.Patches.FUN_0205CA40;
-        F.Patches.FUN_0205CA40 = ctx =>
-        {
-            if (s_rows != 0 && ctx.R14 == 0x0203C337u)
-            {
-                Memory.Poke<uint>(s_rows + 4) = Memory.Peek<uint>(ctx.R0);
-                Memory.Poke<uint>(s_rows + 8) = Memory.Peek<uint>(ctx.R0 + 4);
-                ctx.R0 = s_rows;
-            }
-            drawChoices(ctx);
-        };
-
         var readChoice = F.Patches.FUN_0205C97C;
         F.Patches.FUN_0205C97C = ctx =>
         {
-            if (s_rows != 0 && ctx.R14 == 0x0205CBA1u && Memory.Peek<uint>(ctx.R0) == 3)
+            if (s_combined && ctx.R14 == 0x0205CBA1u && Memory.Read32(ctx.R0) == 3)
             {
                 // CA40 的 R6 是行高，R7 是光标第一行的 Y。输入只遍历两个选项。
-                Memory.Poke<uint>(ctx.R0) = 2;
+                Memory.Write32(ctx.R0, 2);
                 ctx.R7 += ctx.R6;
-                Memory.Poke<uint>(CursorY) += ctx.R6;
+                Memory.Write32(CursorY, Memory.Read32(CursorY) + ctx.R6);
             }
             readChoice(ctx);
         };
@@ -57,35 +49,57 @@ internal static class NativeDialogTools
         if (question.IsEmpty || question.Length > 16 || question.Contains((ushort)0) || question.Contains((ushort)10))
             throw new ArgumentException("Expected a single line of 1–16 native glyphs.", nameof(question));
 
-        // 组合框自有正文与行指针表，原版资源读取器可完整使用两个选项缓冲区。
+        // 三行文字都由组合框持有，避免读取当前地图对话资源里的选项。
+        ReadOnlySpan<ushort> yes = Yes;
+        ReadOnlySpan<ushort> no = No;
         uint stack = ctx.R13;
-        uint rows = stack - (uint)((16 + (question.Length + 1) * 2 + 7) & ~7);
+        int bufferBytes = 16 + (question.Length + 1 + yes.Length + no.Length) * 2;
+        uint rows = stack - (uint)((bufferBytes + 7) & ~7);
         uint text = rows + 16;
-        for (int index = 0; index < question.Length; index++)
-            Memory.Poke<ushort>(text + (uint)index * 2) = question[index];
-        Memory.Poke<ushort>(text + (uint)question.Length * 2) = 0;
-        Memory.Poke<uint>(rows) = text;
-        Memory.Poke<uint>(rows + 12) = 0;
+        uint yesText = text + (uint)(question.Length + 1) * 2;
+        uint noText = yesText + (uint)yes.Length * 2;
+        WriteGlyphs(text, question);
+        Memory.Write16(yesText - 2, 0);
+        WriteGlyphs(yesText, yes);
+        WriteGlyphs(noText, no);
+        Memory.Write32(rows, text);
+        Memory.Write32(rows + 4, yesText);
+        Memory.Write32(rows + 8, noText);
+        Memory.Write32(rows + 12, 0);
 
-        uint previousRows = s_rows;
-        s_rows = rows;
+        bool previousCombined = s_combined;
+        s_combined = true;
         ctx.R13 = rows;
+        ctx.R0 = rows;
+        ctx.R1 = 1; // 允许按 B 取消。
+        ctx.R2 = 0; // 默认选中第一项。
         try
         {
-            return Call(ctx, resumePc, ChoiceEntry, choiceContext =>
+            bool completed = Call(ctx, resumePc, ChoiceWindowEntry, F.FUN_0205CA40);
+            if (ctx.R13 == rows)
             {
-                F.FUN_0203C2F8(choiceContext);
-                if (choiceContext.R13 == rows)
-                    choiceContext.R13 = stack;
-            });
+                ctx.R13 = stack;
+                // 窗口返回从零起算的选项，转换成 ShowChoice 的返回值。
+                if (completed) ctx.R0 = ctx.R0 == 0 ? 1u : 2u;
+            }
+            return completed;
         }
         finally
         {
-            s_rows = previousRows;
+            s_combined = previousCombined;
         }
     }
 
     internal static bool WasConfirmed(RecompContext ctx) => ctx.R0 == 1;
+
+    private static void WriteGlyphs(uint address, ReadOnlySpan<ushort> glyphs)
+    {
+        foreach (ushort glyph in glyphs)
+        {
+            Memory.Write16(address, glyph);
+            address += 2;
+        }
+    }
 
     private static bool Call(RecompContext ctx, uint resumePc, uint entry, RecompFunc function)
     {
