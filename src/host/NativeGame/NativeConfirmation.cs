@@ -10,7 +10,7 @@ internal static class NativeConfirmation
 {
     private static bool s_readingQuestion;
     private static int s_questionOffset;
-    private static readonly ushort[] Question = [0x8981, 0x593E, 0x5CE9, 0x5CEA, 0x4ED8, 0x4ED9, 0x5132, 0x000A, 0];
+    private static readonly ushort[] Question = [0x8981, 0x593E, 0x5CE9, 0x5CEA, 0x4ED8, 0x4ED9, 0x5132, 0x000A, 0x0024, 0x0057, 0x0057, 0];
 
     private static readonly uint QuestionMessageId = NTRModern.NativeMessage.Register(3, Question.AsSpan(0, Question.Length - 1));
 
