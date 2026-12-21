@@ -25,27 +25,33 @@ internal static class FieldBackdropPack
 
     public static bool HasHashManifest => File.Exists(ManifestPath);
 
-    /// <summary>manifest 文件版本(修改时间 ticks);进程运行期间重新生成贴图包时以此触发重新绑定。</summary>
-    public static long ManifestVersion
-    {
-        get
-        {
-            try
-            {
-                return File.GetLastWriteTimeUtc(ManifestPath).Ticks;
-            }
-            catch
-            {
-                return 0;
-            }
-        }
-    }
+    /// <summary>
+    /// manifest 文件版本(修改时间 ticks);进程运行期间重新生成贴图包时以此触发重新绑定。
+    /// 直接取 <see cref="LoadHashManifest"/> 最近一次读取时记录的修改时间,避免每次轮询额外 stat。
+    /// </summary>
+    public static long ManifestVersion => s_manifestStamp.Ticks;
 
     private static DateTime s_manifestStamp;
     private static Dictionary<string, BattleBackdropPack.HashTextureEntry>? s_manifest;
+    private static long s_manifestLastCheckMs = long.MinValue / 2;
+    private static readonly object s_manifestLock = new();
 
-    /// <summary>读取 world_3d/manifest.json(按文件修改时间缓存),返回 hash -&gt; 条目。</summary>
+    /// <summary>
+    /// 读取 world_3d/manifest.json(按文件修改时间缓存),返回 hash -&gt; 条目。
+    /// 热路径每帧轮询时把 stat 检查节流到最多每秒一次;manifest 被重新生成后 1 秒内生效。
+    /// </summary>
     public static Dictionary<string, BattleBackdropPack.HashTextureEntry> LoadHashManifest()
-        => BattleBackdropPack.LoadManifestCore(ManifestPath, World3DRoot,
-            ref s_manifestStamp, ref s_manifest, "[WORLD-HASH]");
+    {
+        lock (s_manifestLock)
+        {
+            long now = Environment.TickCount64;
+            if (s_manifest is not null && now - s_manifestLastCheckMs < 1000)
+            {
+                return s_manifest;
+            }
+            s_manifestLastCheckMs = now;
+            return BattleBackdropPack.LoadManifestCore(ManifestPath, World3DRoot,
+                ref s_manifestStamp, ref s_manifest, "[WORLD-HASH]");
+        }
+    }
 }
