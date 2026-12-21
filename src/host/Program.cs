@@ -679,10 +679,10 @@ internal static unsafe class Program
         }
 
         Game.RegisterConfigPath(_dataFolder);
-        Game.Register(new GameEntry(GameId, "METALMAX3", RomVersions.Japanese, SaveType.EEPROM64K, RomVersions.JapaneseMerged));
+        Game.Register(new GameEntry(GameId, "METALMAX3", RomVersions.Japanese, SaveType.EEPROM64K, null));
         // 2R 对话框 / 图鉴资源注入：必须在 EnsureRomStored 之前登记，
         // 否则 SelectROM 直接缓存原始 ROM，StartEmulation 里的 transform 永远不会生效。
-        Game.SetRomTransform(rom => GuideResourceInjector.Inject(rom, _dataFolder));
+        Game.SetRomTransform(rom => JpMergedRomTransform.Apply(rom, _dataFolder));
 
         LibRecomp.ARM9.Recomp.RegisterSections(
             RecompiledFuncs.ARM9.Funcs.Sections, RecompiledFuncs.ARM9.Funcs.OverlaySections);
