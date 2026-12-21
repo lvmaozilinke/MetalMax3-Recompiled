@@ -1397,10 +1397,11 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                 cfg().battle_transform_control = cfg().battle_transform_control != 0 ? 0 : 1;
                 commit();
             });
-            pane.add_text(i18n::pick("变身后玩家可以自主操控，不再像原版一样失控。注意！变身后主动撤退会卸除手部武器，记得手动装备。",
-                                     "變身後玩家可以自主操控，不再像原版一樣失控。注意！變身後主動撤退會卸除手部武器，記得手動裝備。",
-                                     "Retain control after transforming, unlike the vanilla version. Warning: retreating while transformed unequips your hand weapon; re-equip it manually.",
-                                     "変身後もプレイヤーが操作可能。原作のように制御不能になりません。注意：変身中に撤退すると手持ち武器が外れるため、手動で装備し直してください。"));
+
+            pane.add_text(i18n::pick("变身后玩家可自主操控，不会像原版那样失控。注意：变身状态主动撤退会卸下手部武器，需要手动重新装备；该功能在联机模式下不生效。",
+                                     "變身後玩家可自主操控，不會像原版那樣失控。注意：變身狀態主動撤退會卸下手部武器，需要手動重新裝備；該功能在連機模式下不生效。",
+                                     "Retain control after transforming, unlike the vanilla version. Warning: retreating while transformed unequips your hand weapon and requires manual re-equipping. This feature does not work in online mode.",
+                                     "変身後はプレイヤーが操作可能で、原作のように制御不能になりません。注意：変身中に撤退すると手持ち武器が外れ、手動で装備し直す必要があります。この機能はオンラインモードでは無効です。"));
 
             auto& autoRelease = pane.add_select_button({
                 .key = i18n::pick("原版自动解除变身", "原版自動解除變身",

@@ -20,9 +20,7 @@ internal static class BattleTransformControl
     private const uint TransformTurnsRemaining = Combatants + 0x28u;
     private const ushort TransformActionId = 501;
     private const ushort AutomaticReleaseActionId = 502;
-    private const ushort RoarEffect = 540;
     private const uint RoundCounter = 0x021A5CF8u;
-    private const uint ArmorRounds = 5;
     private const uint CommandActor = 0x021A5CB0u;
     private const uint SkillCursor = 0x021A4820u;
     private const uint Status = Combatants + 8;
@@ -46,9 +44,12 @@ internal static class BattleTransformControl
     private static uint s_nameAddress;
     private static byte[]? s_originalName;
     private static bool s_installed;
-    private static uint? s_armorStartRound;
+    private static uint? s_lastFormSkill;
     private static uint? s_bonusCheckedRound;
+    private static uint? s_bonusGrantedRound;
     private static uint? s_bonusInitiativeIndex;
+    private static string s_lastRoarDiagnostic = "";
+    private static string s_lastBonusEntryDiagnostic = "";
 
     private const uint Battle = BattleDebug.BattleSlots.BattleState;
     private const uint BattlePhase = Battle + 0x28;
@@ -102,12 +103,25 @@ internal static class BattleTransformControl
         var dispatch = Funcs.Patches.FUN_0208BCA8;
         Funcs.Patches.FUN_0208BCA8 = ctx =>
         {
-            if (!Recomp.IsUnwinding && !Recomp.HasPendingResume && IsControlledSlot(0) &&
-                Memory.Peek<ushort>(ctx.R0 + 12) == RoarEffect &&
+            bool refreshesRoar = !Recomp.IsUnwinding && !Recomp.HasPendingResume &&
+                IsControlledSlot(0) && Memory.Peek<ushort>(ctx.R0 + 12) == 540 &&
                 Memory.Peek<byte>(ctx.R0 + 6) == Memory.Peek<byte>(Combatants + 6) &&
-                Memory.Peek<byte>(ctx.R0 + 7) == Memory.Peek<byte>(Combatants + 6))
-                s_armorStartRound = Memory.Peek<uint>(RoundCounter);
+                Memory.Peek<byte>(ctx.R0 + 7) == Memory.Peek<byte>(Combatants + 6) &&
+                s_bonusGrantedRound != Memory.Peek<uint>(RoundCounter);
+            if (refreshesRoar)
+            {
+                GameLogger.Info("TRANSFORM",
+                    $"roar effect before: round={Memory.Peek<uint>(RoundCounter)} counter={Memory.Peek<byte>(Combatants + 0x1E)} " +
+                    $"checked={s_bonusCheckedRound?.ToString() ?? "none"} granted={s_bonusGrantedRound?.ToString() ?? "none"}");
+                s_bonusCheckedRound = null;
+            }
             dispatch(ctx);
+            if (refreshesRoar)
+            {
+                GameLogger.Info("TRANSFORM",
+                    $"roar effect after: round={Memory.Peek<uint>(RoundCounter)} counter={Memory.Peek<byte>(Combatants + 0x1E)} " +
+                    $"checked={s_bonusCheckedRound?.ToString() ?? "none"} granted={s_bonusGrantedRound?.ToString() ?? "none"}");
+            }
         };
 
         var applyDamage = Funcs.Patches.FUN_0208A268;
@@ -172,6 +186,21 @@ internal static class BattleTransformControl
             queueAction(ctx);
         };
 
+        var consumeSkill = Funcs.Patches.FUN_0208F028;
+        Funcs.Patches.FUN_0208F028 = ctx =>
+        {
+            if (!Recomp.IsUnwinding && !Recomp.HasPendingResume && ctx.R1 == 0 && IsControlledSlot(0))
+            {
+                for (int i = 0; i < FormSkills.Length - 1; i++)
+                {
+                    if (ctx.R0 != FormSkills[i].Id) continue;
+                    s_lastFormSkill = (uint)i;
+                    break;
+                }
+            }
+            consumeSkill(ctx);
+        };
+
         var skillName = Funcs.Patches.FUN_020805F4;
         Funcs.Patches.FUN_020805F4 = ctx =>
         {
@@ -201,11 +230,9 @@ internal static class BattleTransformControl
         var drawSkillMenu = Funcs.Patches.FUN_0206A638;
         Funcs.Patches.FUN_0206A638 = ctx =>
         {
-            // The battle menu can remember a slot from the longer human-form list.
             if (ctx.R14 == 0x02084E93u && !Recomp.HasPendingResume &&
-                IsControlledSlot(Memory.Peek<uint>(CommandActor)) &&
-                Memory.Peek<uint>(SkillCursor) >= FormSkills.Length)
-                Memory.Poke<uint>(SkillCursor) = 0;
+                IsControlledSlot(Memory.Peek<uint>(CommandActor)))
+                Memory.Poke<uint>(SkillCursor) = s_lastFormSkill ?? 0;
             drawSkillMenu(ctx);
         };
 
@@ -248,6 +275,28 @@ internal static class BattleTransformControl
 
         Memory.Poke<uint>(Status) &= ~LostControl;
         for (uint i = 0; i < 6; i++) Memory.Poke<byte>(Weapons + i) = 0;
+
+        if (ArmorActive())
+        {
+            uint round = Memory.Peek<uint>(RoundCounter);
+            uint index = Memory.Peek<uint>(InitiativeIndex);
+            string diagnostic =
+                $"round={round} counter={Memory.Peek<byte>(Combatants + 0x1E)} pct={RoarExtraActionPercent} " +
+                $"controlled={IsControlledSlot(0)} step={Memory.Peek<uint>(BattleStep)} " +
+                $"stage={Memory.Peek<uint>(ActionStage)} phase={Memory.Peek<uint>(BattlePhase)} " +
+                $"index={index} checked={s_bonusCheckedRound?.ToString() ?? "none"} " +
+                $"granted={s_bonusGrantedRound?.ToString() ?? "none"} " +
+                $"initiative={(index < 17 ? Memory.Peek<uint>(Initiative + index * 4).ToString("X8") : "oob")}";
+            if (diagnostic != s_lastRoarDiagnostic)
+            {
+                s_lastRoarDiagnostic = diagnostic;
+                GameLogger.Info("TRANSFORM", $"roar state: {diagnostic}");
+            }
+        }
+        else
+        {
+            s_lastRoarDiagnostic = "";
+        }
     }
 
     private static bool IsTransformed() =>
@@ -259,18 +308,40 @@ internal static class BattleTransformControl
     private static bool IsControlledSlot(uint slot) =>
         Enabled && slot == 0 && IsTransformed();
 
-    private static bool ArmorActive(uint round) =>
-        s_armorStartRound is uint start && unchecked(round - start) < ArmorRounds;
+    private static bool ArmorActive() =>
+        Memory.Peek<byte>(Combatants + 0x1E) is >= 1 and <= 5;
 
     private static bool BeginBonusCommand()
     {
+        if (ArmorActive())
+        {
+            uint diagnosticRound = Memory.Peek<uint>(RoundCounter);
+            uint diagnosticIndex = Memory.Peek<uint>(InitiativeIndex);
+            string diagnostic =
+                $"bonus entry: round={diagnosticRound} pct={RoarExtraActionPercent} step={Memory.Peek<uint>(BattleStep)} " +
+                $"stage={Memory.Peek<uint>(ActionStage)} controlled={IsControlledSlot(0)} index={diagnosticIndex} " +
+                $"checked={s_bonusCheckedRound?.ToString() ?? "none"} granted={s_bonusGrantedRound?.ToString() ?? "none"} " +
+                $"initiative={(diagnosticIndex < 17 ? Memory.Peek<uint>(Initiative + diagnosticIndex * 4).ToString("X8") : "oob")}";
+            if (diagnostic != s_lastBonusEntryDiagnostic)
+            {
+                s_lastBonusEntryDiagnostic = diagnostic;
+                GameLogger.Info("TRANSFORM", diagnostic);
+            }
+        }
         if (RoarExtraActionPercent <= 0 || Memory.Peek<uint>(BattleStep) != 1 ||
             Memory.Peek<uint>(ActionStage) != 0 || !IsControlledSlot(0))
             return false;
 
         uint round = Memory.Peek<uint>(RoundCounter);
         uint index = Memory.Peek<uint>(InitiativeIndex);
-        if (!ArmorActive(round) || s_bonusCheckedRound == round || index is 0 or >= 17 ||
+        if (ArmorActive() && s_bonusCheckedRound != round && index < 17)
+        {
+            GameLogger.Info("TRANSFORM",
+                $"bonus check: round={round} pct={RoarExtraActionPercent} index={index} " +
+                $"checked={s_bonusCheckedRound?.ToString() ?? "none"} granted={s_bonusGrantedRound?.ToString() ?? "none"} " +
+                $"initiative=0x{Memory.Peek<uint>(Initiative + index * 4):X8}");
+        }
+        if (!ArmorActive() || s_bonusCheckedRound == round || index is 0 or >= 17 ||
             Memory.Peek<uint>(Initiative + index * 4) != uint.MaxValue)
             return false;
 
@@ -281,6 +352,7 @@ internal static class BattleTransformControl
             return false;
 
         s_bonusInitiativeIndex = index;
+        s_bonusGrantedRound = round;
         // Let the normal command dispatcher open just the hero’s menu in the current round.
         Memory.Poke<uint>(CommandActor) = uint.MaxValue;
         Memory.Poke<uint>(MenuActor) = uint.MaxValue;
@@ -306,7 +378,10 @@ internal static class BattleTransformControl
         s_bonusInitiativeIndex = index is < 17 && Memory.Peek<uint>(BattlePhase) == 3
             ? index : null;
         if (s_bonusInitiativeIndex.HasValue)
+        {
             s_bonusCheckedRound = Memory.Peek<uint>(RoundCounter);
+            s_bonusGrantedRound = s_bonusCheckedRound;
+        }
     }
 
     private static void FinishBonusCommand(uint index)
@@ -342,7 +417,7 @@ internal static class BattleTransformControl
     {
         // Paralysis, sleep, coma, temporary restraint, charm, and confusion.
         if (kind is not (2 or 3 or 4 or 5 or 6 or 9) || !IsControlledSlot(target) ||
-            !ArmorActive(Memory.Peek<uint>(RoundCounter)))
+            !ArmorActive())
             return false;
         return RoarArmorPercent >= 100 ||
             (RoarArmorPercent > 0 && Random.Shared.Next(100) < RoarArmorPercent);
@@ -394,8 +469,8 @@ internal static class BattleTransformControl
 
     private static void ResetLoadout()
     {
-        s_armorStartRound = null;
         s_bonusCheckedRound = null;
+        s_bonusGrantedRound = null;
         s_weapons = null;
         s_skills = null;
         s_originalName = null;
