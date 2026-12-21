@@ -30,6 +30,7 @@ internal sealed class ExperimentalFeatures
         NTRModern.VehiclePassengerHooks.Enabled = _vehiclePassengers &&
             inBattle != null && romHash is (RomVersions.ChineseMerged or RomVersions.ChineseBase or RomVersions.Japanese);
         // 各车座位上限：按配置写入（重启生效），摩托固定 1 席、其余裁剪到 1..4。
+        Console.Error.WriteLine($"[VEHICLE] hash={romHash ?? "(null)"} requested={_vehiclePassengers} enabled={NTRModern.VehiclePassengerHooks.Enabled}");
         NTRModern.VehiclePassengerHooks.SetSeatLimits(_vehicleSeatLimits);
         // 狗行开关跟随共乘开关：关掉共乘时乘降菜单退回原版 5 行布局。
         NTRModern.VehicleDogRowHooks.Enabled = NTRModern.VehiclePassengerHooks.Enabled;

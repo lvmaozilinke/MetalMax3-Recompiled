@@ -300,6 +300,12 @@ public static class Game
             return null;
         }
 
+        if (_romTransform is not null)
+        {
+            rom = _romTransform(rom);
+        }
+
+        _storedROM = (gameId, rom, sha1);
         return rom;
     }
 
