@@ -18,17 +18,17 @@ internal static class GuideEncounter
     internal static void Install()
     {
         NativeDialogTools.Install();
-        NativeEncounterLauncher.Install();
         uint exitingGuide = 0;
         EncounterParty? confirmedParty = null;
         byte confirmedLayout = 0;
         byte confirmedBackground = 0;
+        byte? confirmedBgm = null;
         bool closingMenu = false;
         var readMenu = F.Patches.FUN_02085FFC;
         F.Patches.FUN_02085FFC = ctx =>
         {
             if (BountyEnabled && ctx.R14 == (BountyInputResume | 1u) && !Recomp.IsUnwinding && !Recomp.HasPendingResume &&
-                GuideEncounterInput.ReadBountySelect(Memory.Peek<uint>(ctx.R4 + 0x28), out byte background) is { } party)
+                GuideEncounterInput.ReadBountySelect(Memory.Peek<uint>(ctx.R4 + 0x28), out byte background, out byte? bgm) is { } party)
             {
                 Console.Error.WriteLine($"{Prefix} BOUNTY SELECT monster={party.Groups[0].MonsterId}");
                 if (!Confirm(ctx, BountyInputResume, out bool confirmed)) return;
@@ -37,6 +37,7 @@ internal static class GuideEncounter
                     confirmedParty = party;
                     confirmedLayout = 0;
                     confirmedBackground = background;
+                    confirmedBgm = bgm;
                     closingMenu = true;
                     GuideEncounterInput.RequestBack();
                 }
@@ -60,7 +61,9 @@ internal static class GuideEncounter
                     confirmedParty = GuideEncounterInput.CreateCatalogParty(ctx.R0, selected, MixNeighbors, MaxCatalogEnemies);
                     // 原版布局 1 有六个摆位，默认布局无法呈现五只以上。
                     confirmedLayout = confirmedParty.TotalEnemies > 4 ? (byte)1 : (byte)0;
-                    confirmedBackground = NativeEncounterBackground.ForMonster(GuideEncounterInput.MonsterId(selected));
+                    confirmedBackground = (byte)(NativeEncounterCatalog.GetEnemy(GuideEncounterInput.MonsterId(selected))
+                        ?.PreferredBackgroundId ?? 0);
+                    confirmedBgm = null;
                     GuideEncounterInput.RequestBack();
                 }
             }
@@ -104,8 +107,8 @@ internal static class GuideEncounter
             {
                 closingMenu = false;
                 confirmedParty = null;
-                if (NativeEncounterLauncher.TryRequest(party, confirmedLayout, confirmedBackground))
-                    Console.Error.WriteLine($"{Prefix} FIELD launch requested monster={party.Groups[0].MonsterId} background={confirmedBackground}");
+                if (NativeEncounterLauncher.TryRequest(party, confirmedLayout, confirmedBackground, confirmedBgm))
+                    Console.Error.WriteLine($"{Prefix} FIELD launch requested monster={party.Groups[0].MonsterId} background={confirmedBackground} bgm={confirmedBgm?.ToString() ?? "native"}");
             }
         };
 

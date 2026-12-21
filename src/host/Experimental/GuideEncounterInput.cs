@@ -14,17 +14,16 @@ internal static class GuideEncounterInput
     private const uint DiscoveryBits = DiscoveryState + 8;
     private const uint BountyRow = 0x021A4820u;
     private const uint BountyEntries = 0x021A4A08u;
-    private const uint BountyDefinitions = 0x020E65F0u;
     private const uint BountyEntrySize = 0x10;
     private const uint BountyCount = 30;
-    private const uint BountyDefeated = 3;
     private const uint CatalogRecordSize = 16;
     private const int NeighborRadius = 2;
-    internal const int MaxCatalogEnemies = 6;
+    internal const int MaxCatalogEnemies = NativeEncounterLauncher.MaxVisibleEnemies;
 
-    internal static EncounterParty? ReadBountySelect(uint page, out byte background)
+    internal static EncounterParty? ReadBountySelect(uint page, out byte background, out byte? bgm)
     {
         background = 0;
+        bgm = null;
         if ((Memory.Peek<ushort>(PressedKeys) & Select) == 0 || page >= BountyCount / 6)
             return null;
 
@@ -35,40 +34,17 @@ internal static class GuideEncounterInput
         // 赏金首列表的空记录显示问号。有名字的记录通过通缉定义表索引原版战斗编队。
         uint entry = BountyEntries + (page * 6 + row) * BountyEntrySize;
         uint bountyId = Memory.Peek<uint>(entry);
-        // +8 由列表构建函数写入，3 对应原版显示的「击破」。
-        if (bountyId is < 1 or > BountyCount || Memory.Peek<uint>(entry + 8) != BountyDefeated)
+        // 原版把 2（已击破，未领赏）和 3（已领赏）都显示为「击破」。
+        if (bountyId is < 1 or > BountyCount || Memory.Peek<uint>(entry + 8) is not (2 or 3))
             return null;
 
-        byte formation = Memory.Peek<byte>(BountyDefinitions + bountyId * BountyEntrySize + 8);
-        // 通缉编号 12 的默认编队指向杂兵，使用同名首领（怪物 442）的原版编队。
-        if (bountyId == 12 && formation == 2)
-            formation = 91;
-        if (formation == 0)
+        var bounty = NativeEncounterCatalog.GetBounty((int)bountyId);
+        if (bounty is null || NativeEncounterCatalog.GetFormation(bounty.FormationId) is not { } formation)
             return null;
 
-        // 原版编队最多四组，有些赏金首由多个敌人组成。
-        Span<EncounterEnemy> enemies = stackalloc EncounterEnemy[4];
-        int groups = 0;
-        int total = 0;
-        uint start = NativeEncounterBackground.FormationAddress(formation);
-        for (uint offset = 0; offset < 16; offset += 4)
-        {
-            ushort monsterId = Memory.Peek<ushort>(start + offset);
-            if (monsterId == 0)
-                break;
-
-            ushort count = Memory.Peek<ushort>(start + offset + 2);
-            if (monsterId > EncounterParty.MaxMonsterId || count == 0 || count > EncounterParty.MaxEnemies - total)
-                return null;
-
-            enemies[groups++] = new EncounterEnemy(monsterId, count);
-            total += count;
-        }
-
-        if (groups == 0)
-            return null;
-        background = NativeEncounterBackground.ForFormation(start);
-        return EncounterParty.Create(enemies[..groups]);
+        background = formation.BackgroundId ?? 0;
+        bgm = formation.BgmId;
+        return EncounterParty.Create(formation.Enemies);
     }
 
     // 图鉴更新函数会在本轮继续消费这次取消，按原版路径释放预览并返回上一层。
