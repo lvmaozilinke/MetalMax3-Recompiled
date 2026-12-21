@@ -11,6 +11,8 @@ internal static class GuideEncounter
     private const uint BountyInputResume = 0x020838DEu;
     internal static volatile bool CatalogEnabled;
     internal static volatile bool BountyEnabled;
+    internal static volatile bool MixNeighbors;
+    internal static volatile int MaxCatalogEnemies = 1;
     // 要去寻找怪物吗（中文版游戏字库码位）。
     private static ReadOnlySpan<ushort> Question => [0x8981, 0x593E, 0x5CE9, 0x5CEA, 0x4ED8, 0x4ED9, 0x5132];
     internal static void Install()
@@ -18,6 +20,7 @@ internal static class GuideEncounter
         NativeDialogTools.Install();
         uint exitingGuide = 0;
         EncounterParty? confirmedParty = null;
+        byte confirmedLayout = 0;
         bool closingMenu = false;
         var readMenu = F.Patches.FUN_02085FFC;
         F.Patches.FUN_02085FFC = ctx =>
@@ -30,6 +33,7 @@ internal static class GuideEncounter
                 if (confirmed)
                 {
                     confirmedParty = party;
+                    confirmedLayout = 0;
                     closingMenu = true;
                     GuideEncounterInput.RequestBack();
                 }
@@ -40,16 +44,19 @@ internal static class GuideEncounter
         F.Patches.MOD154_FUN_01F07A60 = ctx =>
         {
             bool isGuideInput = ctx.R14 == (GuideInputResume | 1u) && !Recomp.IsUnwinding && !Recomp.HasPendingResume;
-            if (CatalogEnabled && isGuideInput && GuideEncounterInput.ReadSelect(ctx.R0) is { } party)
+            uint selected = CatalogEnabled && isGuideInput ? GuideEncounterInput.ReadSelect(ctx.R0) : 0;
+            if (selected != 0)
             {
-                Console.Error.WriteLine($"{Prefix} GUIDE SELECT monster={party.Groups[0].MonsterId}");
+                Console.Error.WriteLine($"{Prefix} GUIDE SELECT monster={GuideEncounterInput.MonsterId(selected)}");
                 if (!Confirm(ctx, GuideInputResume, out bool confirmed)) return;
                 // 选择框关闭后通知图鉴重绘当前条目。
                 Memory.Poke<uint>(ctx.R0 + 0x2C) = 1;
                 if (confirmed)
                 {
                     exitingGuide = ctx.R0;
-                    confirmedParty = party;
+                    confirmedParty = GuideEncounterInput.CreateCatalogParty(ctx.R0, selected, MixNeighbors, MaxCatalogEnemies);
+                    // 原版布局 1 有六个摆位，默认布局无法呈现五只以上。
+                    confirmedLayout = confirmedParty.TotalEnemies > 4 ? (byte)1 : (byte)0;
                     GuideEncounterInput.RequestBack();
                 }
             }
@@ -93,7 +100,7 @@ internal static class GuideEncounter
             {
                 closingMenu = false;
                 confirmedParty = null;
-                if (NativeEncounterLauncher.TryRequest(party))
+                if (NativeEncounterLauncher.TryRequest(party, confirmedLayout))
                     Console.Error.WriteLine($"{Prefix} FIELD launch requested monster={party.Groups[0].MonsterId}");
             }
         };

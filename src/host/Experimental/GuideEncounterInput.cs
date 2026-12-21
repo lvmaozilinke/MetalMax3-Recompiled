@@ -20,6 +20,9 @@ internal static class GuideEncounterInput
     private const uint BountyDefeated = 3;
     private const uint BattleFormations = 0x020E9F68u;
     private const uint BattleFormationSize = 0x16;
+    private const uint CatalogRecordSize = 16;
+    private const int NeighborRadius = 2;
+    internal const int MaxCatalogEnemies = 6;
 
     internal static EncounterParty? ReadBountySelect(uint page)
     {
@@ -70,31 +73,81 @@ internal static class GuideEncounterInput
     internal static void RequestBack() => Memory.Poke<ushort>(PressedKeys) |= Cancel;
 
     // 在图鉴 ARM9 输入函数入口调用。原版按键状态只在按下的那一帧置位。
-    internal static EncounterParty? ReadSelect(uint guide)
+    internal static uint ReadSelect(uint guide)
     {
         if ((Memory.Peek<ushort>(PressedKeys) & Select) == 0 ||
             guide < 0x02000000u || guide > 0x023FFF90u ||
             Memory.Peek<uint>(guide + 0x30) != MonsterDataResource ||
             Memory.Peek<uint>(guide + 0x20) != 1 ||
             Memory.Peek<uint>(guide + 0x08) == 0)
-            return null;
+            return 0;
 
         // 与图鉴预览共用选中记录中的编号，模型载入失败时记录仍可用。
         uint selected = Memory.Peek<uint>(guide + 0x64);
-        if (selected < 0x02000000u || selected > 0x023FFFF0u)
-            return null;
+        return IsDiscovered(selected) ? selected : 0;
+    }
 
+    private static bool IsDiscovered(uint selected)
+    {
+        if (selected < 0x02000000u || selected > 0x023FFFF0u)
+            return false;
         uint id = Memory.Peek<uint>(selected + 8);
         if (id is < 1 or > EncounterParty.MaxMonsterId)
-            return null;
+            return false;
 
         // 图鉴用记录 +0xC 的高半字索引发现位图，未发现的条目显示问号。
         uint discoveryIndex = Memory.Peek<ushort>(selected + 0xE);
-        if (discoveryIndex > EncounterParty.MaxMonsterId ||
-            Memory.Peek<uint>(DiscoveryState) != DiscoveryStateMarker ||
-            (Memory.Peek<byte>(DiscoveryBits + discoveryIndex / 8) & (1 << (int)(discoveryIndex % 8))) == 0)
-            return null;
+        return discoveryIndex <= EncounterParty.MaxMonsterId &&
+            Memory.Peek<uint>(DiscoveryState) == DiscoveryStateMarker &&
+            (Memory.Peek<byte>(DiscoveryBits + discoveryIndex / 8) & (1 << (int)(discoveryIndex % 8))) != 0;
+    }
 
-        return EncounterParty.Create([new EncounterEnemy((int)id)], maxEnemies: 1);
+    internal static int MonsterId(uint record) => (int)Memory.Peek<uint>(record + 8);
+
+    internal static EncounterParty CreateCatalogParty(uint guide, uint selected, bool mixNeighbors, int maxEnemies)
+    {
+        int total = Random.Shared.Next(1, maxEnemies + 1);
+        Span<int> candidates = stackalloc int[NeighborRadius * 2];
+        int candidateCount = 0;
+        int target = MonsterId(selected);
+        if (mixNeighbors && total > 1)
+        {
+            // 页面描述 +4 是条目数，+8 指向按图鉴顺序排列的完整记录数组。
+            uint page = Memory.Peek<uint>(guide + 0x68);
+            if (page is >= 0x02000000u and <= 0x023FFFF4u)
+            {
+                uint count = Memory.Peek<uint>(page + 4);
+                uint first = Memory.Peek<uint>(page + 8);
+                if (count is > 0 and <= EncounterParty.MaxMonsterId && first >= 0x02000000u &&
+                    first <= 0x02400000u - count * CatalogRecordSize && selected >= first &&
+                    (selected - first) % CatalogRecordSize == 0 && selected - first < count * CatalogRecordSize)
+                {
+                    int index = (int)((selected - first) / CatalogRecordSize);
+                    for (int row = Math.Max(0, index - NeighborRadius); row <= Math.Min((int)count - 1, index + NeighborRadius); row++)
+                    {
+                        uint record = first + (uint)row * CatalogRecordSize;
+                        if (record != selected && IsDiscovered(record))
+                            candidates[candidateCount++] = MonsterId(record);
+                    }
+                }
+            }
+        }
+
+        Span<EncounterEnemy> groups = stackalloc EncounterEnemy[MaxCatalogEnemies];
+        groups[0] = new EncounterEnemy(target);
+        int groupCount = 1;
+        for (int index = 1; index < total; index++)
+        {
+            int id = candidateCount > 0 && Random.Shared.Next(2) == 0
+                ? candidates[Random.Shared.Next(candidateCount)] : target;
+            int group = 0;
+            while (group < groupCount && groups[group].MonsterId != id)
+                group++;
+            if (group == groupCount)
+                groups[groupCount++] = new EncounterEnemy(id);
+            else
+                groups[group] = groups[group] with { Count = groups[group].Count + 1 };
+        }
+        return EncounterParty.Create(groups[..groupCount], maxEnemies);
     }
 }

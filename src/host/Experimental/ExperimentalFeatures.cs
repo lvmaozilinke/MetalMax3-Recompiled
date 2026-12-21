@@ -108,6 +108,8 @@ internal sealed class ExperimentalFeatures
     {
         GuideEncounter.CatalogEnabled = settings.GuideEncounter;
         GuideEncounter.BountyEnabled = settings.BountyEncounter;
+        GuideEncounter.MixNeighbors = settings.GuideEncounterMixNeighbors;
+        GuideEncounter.MaxCatalogEnemies = Math.Clamp(settings.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
         EncounterRate.Enabled = settings.EncounterRateOpt;
         BattleAttackMemory.Mode = multiplayerActive ? 0 : settings.BattleAttackMemoryMode;
         // 首次启用时才安装钩子；关闭时保留原来的执行路径。

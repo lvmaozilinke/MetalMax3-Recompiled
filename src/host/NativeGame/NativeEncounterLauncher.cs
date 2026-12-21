@@ -5,7 +5,8 @@ namespace MetalMax3.NativeGame;
 internal static class NativeEncounterLauncher
 {
     private const uint Formation = 0x021A5E58u;
-    private static EncounterParty? s_pending;
+    private sealed record Request(EncounterParty Party, byte Layout);
+    private static Request? s_pending;
 
     internal static void Reset()
     {
@@ -13,10 +14,10 @@ internal static class NativeEncounterLauncher
         NTRModern.NativeEncounterHooks.PrepareRequestedParty = null;
     }
 
-    internal static bool TryRequest(EncounterParty party)
+    internal static bool TryRequest(EncounterParty party, byte layout = 0)
     {
         ArgumentNullException.ThrowIfNull(party);
-        if (Interlocked.CompareExchange(ref s_pending, party, null) is not null)
+        if (Interlocked.CompareExchange(ref s_pending, new Request(party, layout), null) is not null)
             return false;
         NTRModern.NativeEncounterHooks.PrepareRequestedParty = PrepareParty;
         return true;
@@ -24,7 +25,7 @@ internal static class NativeEncounterLauncher
 
     private static bool PrepareParty()
     {
-        if (Interlocked.Exchange(ref s_pending, null) is not { } party)
+        if (Interlocked.Exchange(ref s_pending, null) is not { } request)
             return false;
 
         // FUN_020BB8DC clears twelve formation records before a new encounter is populated.
@@ -36,7 +37,7 @@ internal static class NativeEncounterLauncher
             Memory.Poke<byte>(entry + 4) = 0;
         }
 
-        Memory.Poke<byte>(0x021A5D7Cu) = 0;
+        Memory.Poke<byte>(0x021A5D7Cu) = request.Layout;
         Memory.Poke<byte>(0x021A5C9Au) = 0;
         Memory.Poke<byte>(0x021A5CA1u) = 0;
         Memory.Poke<byte>(0x021A9B01u) = 0;
@@ -45,7 +46,7 @@ internal static class NativeEncounterLauncher
         Memory.Poke<byte>(0x021A9B06u) = 0;
 
         uint address = Formation;
-        foreach (EncounterEnemy group in party.Groups)
+        foreach (EncounterEnemy group in request.Party.Groups)
         {
             Memory.Poke<ushort>(address) = (ushort)group.MonsterId;
             Memory.Poke<byte>(address + 2) = (byte)group.Count;

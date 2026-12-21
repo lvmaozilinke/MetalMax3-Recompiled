@@ -152,6 +152,8 @@ struct Mm3UiSettings {
     int32_t battle_at_slash_damage_percent;
     int32_t battle_hunter_killer_damage_percent;
     int32_t bounty_encounter;
+    int32_t guide_encounter_mix_neighbors;
+    int32_t guide_encounter_max_enemies;
 	};
 
 struct Mm3DebugTelemetry {
