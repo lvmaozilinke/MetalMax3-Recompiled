@@ -81,7 +81,7 @@ internal sealed unsafe class HostSettings
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
     public bool TankMenuYSwitch { get; set; }
-    public bool GuideEncounter { get; set; } = false;
+    public bool GuideEncounter { get; set; } = true;
     /// <summary>多人载具（允许同一辆战车乘坐多名人类乘员）。1.9.2 起默认开启，关闭后需重启恢复原版单席行为。</summary>
     public bool VehiclePassengers { get; set; } = true;
     /// <summary>允许狗乘坐战车。默认关闭，需要玩家自己在设置里打开。</summary>
@@ -877,7 +877,8 @@ internal sealed unsafe class HostSettings
             $"gameplay.vehicle_passengers = {(VehiclePassengers ? "true" : "false")}",
             $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",
             $"gameplay.vehicle_seat_limits = {string.Join(",", VehicleSeatLimits.Select(v => Math.Clamp(v, 1, 4)))}",
-            $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",`r`n            $"gameplay.guide_encounter = {(GuideEncounter ? "true" : "false")}",
+            $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
+            $"gameplay.guide_encounter = {(GuideEncounter ? "true" : "false")}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
             $"video.hd_status_overlay = {(HdStatusOverlay ? "true" : "false")}",
