@@ -25,6 +25,9 @@ public static class MachineState
         PrimeReflectedTypes();
         var chunks = new List<(string Key, byte[] Payload)>();
         AddArray(chunks, "mainMemory", "NTRModern.MainMemory", "Data");
+        BattleTransformHooks.RestoreSnapshotLoadout?.Invoke(chunks[0].Payload);
+        if (BattleTransformHooks.CaptureBonusCommand?.Invoke() is uint bonusIndex)
+            chunks.Add(("battle.bonusCommand", BitConverter.GetBytes(bonusIndex)));
         AddArray(chunks, "vram.data", "NTRModern.VRAM", "Data");
         AddArray(chunks, "vram.control", "NTRModern.VRAM", "Control");
         AddArray(chunks, "palettes", "NTRModern.ARM9.Memory", "Palettes");
@@ -114,6 +117,10 @@ public static class MachineState
         }
 
         RestoreArray(chunks, "mainMemory", "NTRModern.MainMemory", "Data");
+        BattleTransformHooks.ResetLoadout?.Invoke();
+        BattleTransformHooks.RestoreBonusCommand?.Invoke(
+            chunks.TryGetValue("battle.bonusCommand", out byte[]? bonus) && bonus.Length == sizeof(uint)
+                ? BitConverter.ToUInt32(bonus) : null);
         RestoreArray(chunks, "vram.data", "NTRModern.VRAM", "Data");
         RestoreArray(chunks, "vram.control", "NTRModern.VRAM", "Control");
         RestoreArray(chunks, "palettes", "NTRModern.ARM9.Memory", "Palettes");

@@ -55,7 +55,7 @@ framemem*.bin
 log_*.txt
 /tmp/
 .workbuddy/
-
+recomp/mm3_merged.xmap
 # === 编辑器 ===
 .idea/
 .vscode/

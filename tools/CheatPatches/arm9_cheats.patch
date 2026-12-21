@@ -1492,3 +1492,204 @@ diff --git a/ARM9/funcs_79.cs b/ARM9/funcs_79.cs
              // 02091EDE: adds r4, r4, #0x1
              ctx.R4 = ctx.R4 + 0x1u;
              // 02091EE0: cmp r4, #0xc
+diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
+--- a/ARM9/funcs_76.cs
++++ b/ARM9/funcs_76.cs
+@@ -32641,6 +32641,8 @@
+             // 各车座位上限：新增乘员使车辆超过上限时阻止提交并提示。
+             if (ctx.R3 == 0 && NTRModern.VehicleDogRowHooks.SeatLimitExceededAtSubmit())
+                 ctx.R3 = NTRModern.VehicleDogRowHooks.SeatLimitWarningId;
++            if (ctx.R3 == 0 && NTRModern.BattleTransformHooks.BlocksBoardingSubmit?.Invoke() == true)
++                ctx.R3 = 0x34u;
+             // 02081618: cmp r3, #0x0
+             {
+                 uint rn = ctx.R3;
+diff --git a/ARM9/funcs_77.cs b/ARM9/funcs_77.cs
+--- a/ARM9/funcs_77.cs
++++ b/ARM9/funcs_77.cs
+@@ -26881,6 +26881,9 @@
+                 goto L_02088E24;
+             }
+         L_02088DE8:
++            // r1 is the current actor slot. Reject boarding before changing its combat record.
++            if (NTRModern.BattleTransformHooks.Controls(ctx.R1) && Memory.Read8(0x021A5EF4u + ctx.R3) == 0)
++                goto L_02088E24;
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02088DE0u, 4, true);
+             // 02088DE8: ldr r0, [pc, #0x50]
+             {
+diff --git a/ARM9/funcs_79.cs b/ARM9/funcs_79.cs
+--- a/ARM9/funcs_79.cs
++++ b/ARM9/funcs_79.cs
+@@ -47146,8 +47146,11 @@
+                 uint result = ctx.R2 & ctx.R4;
+                 ctx.Z = result == 0;
+             }
++            // The reversion scheduler checks bit 30 independently of command selection.
+             // 02090DFA: beq 0x02090e14
+-            if (ctx.Z)
++            if (ctx.Z && !(ctx.R2 == 0x40000000u &&
++                NTRModern.BattleTransformHooks.Controls(ctx.R5) &&
++                NTRModern.BattleTransformHooks.AllowAutomaticRelease?.Invoke() == true))
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x02090E14u, true);
+                 goto L_02090E14;
+diff --git a/ARM9/funcs_78.cs b/ARM9/funcs_78.cs
+--- a/ARM9/funcs_78.cs
++++ b/ARM9/funcs_78.cs
+@@ -18204,8 +18204,10 @@
+                 uint result = ctx.R0 & ctx.R1;
+                 ctx.Z = result == 0;
+             }
++            // The command menu clears bit 30 for player control.
+             // 0208AF74: bne 0x0208af7c
+-            if (!ctx.Z)
++            if (!ctx.Z || (ctx.R6 == 8 &&
++                NTRModern.BattleTransformHooks.Controls(Memory.Peek<uint>(0x021A5CFCu))))
+             {
+                 Scheduler.Cycles += CPUTiming.JumpCycles(0x0208AF7Cu, true);
+                 goto L_0208AF7C;
+@@ -18267,6 +18269,9 @@
+             ctx.R7 = 0x0u;
+         L_0208AF8E:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0208AF80u, 2, true);
++            if (ctx.R6 == 8 && NTRModern.BattleTransformHooks.Controls(Memory.Peek<uint>(0x021A5CFCu)) &&
++                NTRModern.BattleTransformHooks.AllowAutomaticRelease?.Invoke() != true)
++                ctx.R7 = 0;
+             // 0208AF8E: cmp r0, r7
+             {
+                 uint rn = ctx.R0;
+diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
+--- a/ARM9/funcs_76.cs
++++ b/ARM9/funcs_76.cs
+@@ -64283,6 +64283,14 @@
+             }
+         L_0208522A:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02085220u, 3, true);
++            // Reject the boarding command before committing the actor's turn.
++            if (Memory.Peek<uint>(ctx.R4 + 0x30u) == 1 &&
++                NTRModern.BattleTransformHooks.Controls(Memory.Peek<uint>(0x021A5CB0u)) &&
++                Memory.Peek<byte>(0x021A5EF4u) == 0)
++            {
++                ctx.R0 = Memory.Peek<uint>(0x021A5CB0u);
++                goto L_020853CA;
++            }
+             // 0208522A: add r0, sp, #0x1f0
+             ctx.R0 = ctx.R13 + 0x1F0u;
+             // 0208522C: bl 0x02079f7c
+diff --git a/ARM9/funcs_78.cs b/ARM9/funcs_78.cs
+--- a/ARM9/funcs_78.cs
++++ b/ARM9/funcs_78.cs
+@@ -18269,7 +18269,9 @@
+             ctx.R7 = 0x0u;
+         L_0208AF8E:
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0208AF80u, 2, true);
+-            if (ctx.R6 == 8 && NTRModern.BattleTransformHooks.Controls(Memory.Peek<uint>(0x021A5CFCu)) &&
++            if (Memory.Peek<uint>(ctx.R13 + 0x9Cu) == NTRModern.BattleTransformHooks.ManualReleaseReturn)
++                ctx.R7 = 101;
++            else if (ctx.R6 == 8 && NTRModern.BattleTransformHooks.Controls(Memory.Peek<uint>(0x021A5CFCu)) &&
+                 NTRModern.BattleTransformHooks.AllowAutomaticRelease?.Invoke() != true)
+                 ctx.R7 = 0;
+             // 0208AF8E: cmp r0, r7
+@@ -18609,7 +18611,13 @@
+                 ctx.Z = result == 0;
+             }
+             // 0208B02C: strh r2, [r0, r1]
+-            Memory.Write16(ctx.R0 + ctx.R1, (ushort)ctx.R2);
++            uint hpAddress = ctx.R0 + ctx.R1;
++            ushort releaseHp = (ushort)ctx.R2;
++            if (Memory.Peek<uint>(ctx.R13 + 0x9Cu) == NTRModern.BattleTransformHooks.ManualReleaseReturn)
++                releaseHp = NTRModern.BattleTransformHooks.HpAfterManualRelease(
++                    Memory.Peek<ushort>(hpAddress), Memory.Peek<ushort>(hpAddress + 2u),
++                    NTRModern.BattleTransformHooks.ManualReleaseHpPercent?.Invoke() ?? 0);
++            Memory.Write16(hpAddress, releaseHp);
+             // 0208B02E: ldr r0, [sp, #0x4]
+             ctx.R0 = Loads.Word(ctx.R13 + 0x4u);
+             // 0208B030: bl 0x020874ec
+diff --git a/ARM9/funcs_79.cs b/ARM9/funcs_79.cs
+--- a/ARM9/funcs_79.cs
++++ b/ARM9/funcs_79.cs
+@@ -2032,6 +2032,21 @@
+                 goto L_0208DE1E;
+             }
+         L_0208BE16:
++            // The sixth skill reuses the native transform action and its selection flow.
++            if (Memory.Peek<ushort>(ctx.R4 + 0xCu) == 501 &&
++                NTRModern.BattleTransformHooks.WantsManualRelease?.Invoke(Memory.Peek<uint>(0x021A5CFCu)) == true)
++            {
++                ctx.R0 = ctx.R4;
++                ctx.R1 = 8;
++                ctx.R2 = 101;
++                ctx.R3 = 0;
++                ctx.R14 = NTRModern.BattleTransformHooks.ManualReleaseReturn;
++                Recomp.PushActiveCall(0x0208D0C0u);
++                Funcs.FUN_0208AF20(ctx);
++                Recomp.PopActiveCall();
++                if (Recomp.IsUnwinding && !Recomp.TryResumeAt(0x0208D0C0u)) return;
++                goto L_0208D0C0;
++            }
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x0208BE00u, 5, true) + CPUTiming.FetchCycles(0x0208BE20u, 1, true);
+             // 0208BE16: adds r0, r0, r0
+             {
+diff --git a/ARM9/funcs_55.cs b/ARM9/funcs_55.cs
+--- a/ARM9/funcs_55.cs
++++ b/ARM9/funcs_55.cs
+@@ -4454,6 +4454,9 @@
+                 ctx.V = (int)((rn ^ result) & (operand ^ result)) < 0;
+                 ctx.R4 = result;
+             }
++            // Custom text uses the normal dialog format and the buffer allocated above.
++            if (NTRModern.NativeMessage.TryWrite(ctx.R6, ctx.R4))
++                goto L_0205CEF4;
+             // 0205CEBC: ldr r1, [pc, #0x4c]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x0205CF0Cu);
+diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
+--- a/ARM9/funcs_76.cs
++++ b/ARM9/funcs_76.cs
+@@ -32642,7 +32642,7 @@
+             if (ctx.R3 == 0 && NTRModern.VehicleDogRowHooks.SeatLimitExceededAtSubmit())
+                 ctx.R3 = NTRModern.VehicleDogRowHooks.SeatLimitWarningId;
+             if (ctx.R3 == 0 && NTRModern.BattleTransformHooks.BlocksBoardingSubmit?.Invoke() == true)
+-                ctx.R3 = 0x34u;
++                ctx.R3 = NTRModern.BattleTransformHooks.BoardingWarningId;
+             // 02081618: cmp r3, #0x0
+             {
+                 uint rn = ctx.R3;
+@@ -65242,7 +65242,9 @@
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x020853C0u, 3, true);
+             // 020853CE: movs r0, #0x8e
+             {
+-                uint result = 0x8Eu;
++                uint result = NTRModern.BattleTransformHooks.Controls(Memory.Peek<uint>(0x021A5CB0u)) &&
++                    Memory.Peek<byte>(0x021A5EF4u) == 0
++                    ? NTRModern.BattleTransformHooks.BoardingWarningId : 0x8Eu;
+                 ctx.N = (int)result < 0;
+                 ctx.Z = result == 0;
+                 ctx.R0 = result;
+
+diff --git a/ARM9/funcs_78.cs b/ARM9/funcs_78.cs
+--- a/ARM9/funcs_78.cs
++++ b/ARM9/funcs_78.cs
+@@ -15880,7 +15880,7 @@
+             // 0208AB7A: tst r0, r1
+             {
+                 uint result = ctx.R0 & ctx.R1;
+-                ctx.Z = result == 0;
++                ctx.Z = result == 0 && NTRModern.BattleTransformHooks.ResistsActionLock?.Invoke(ctx.R3, ctx.R4) != true;
+             }
+             // 0208AB7C: bne 0x0208abe6
+             if (!ctx.Z)
+
+diff --git a/ARM9/funcs_79.cs b/ARM9/funcs_79.cs
+--- a/ARM9/funcs_79.cs
++++ b/ARM9/funcs_79.cs
+@@ -47666,7 +47666,8 @@
+             // 02090EF6: movs r0, #0x0
+             ctx.R0 = 0x0u;
+             // 02090EF8: strh r0, [r6, #0x22]
+-            Memory.Write16(ctx.R6 + 0x22u, (ushort)ctx.R0);
++            if (NTRModern.BattleTransformHooks.KeepTransformAttackBonus?.Invoke(ctx.R5, ctx.R3) != true)
++                Memory.Write16(ctx.R6 + 0x22u, (ushort)ctx.R0);
+             // 02090EFA: adds r2, r2, #0x28
+             ctx.R2 = ctx.R2 + 0x28u;
+             // 02090EFC: strb r0, [r2]

@@ -827,7 +827,7 @@ internal static unsafe class Program
             Cheats.ApplyFrame((CheatFlags)(_settings.CheatFlags | s_forcedCheats), WanMultiplayer.IsActive);
             // 战斗调试(敌人入场 HP 覆盖 / 敌方伤害倍率)每帧复核:联机中强制关闭,
             // 避免两端数值不一致导致状态不同步。
-            BattleDebugOptions.ApplyLiveSettings(_settings, WanMultiplayer.IsActive);
+            ExperimentalFeatures.ApplyLiveSettings(_settings, WanMultiplayer.IsActive);
             // 自定义金手指（文件驱动 / AR 码）同样每帧执行；内部会按半秒节流检查文件热重载，
             // 联机激活时整体跳过，不影响内置金手指的联机零执行保证。
             CustomCheats.Apply();
@@ -967,6 +967,7 @@ internal static unsafe class Program
                 {
                     VehicleDogSeat.Reset();
                     VehiclePassengerCombat.ResetTransfers();
+                    BattleAttackMemory.ResetBattle();
                 }
                 Console.Error.WriteLine($"[SLOT] {(isSlotSave ? "save" : "load")} slot={slot} ok={ok} msg={slotMessage}");
             }
@@ -1061,6 +1062,7 @@ internal static unsafe class Program
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
             Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
             experiments.Install(Game.GetValidatedRomHash(GameId), IsInBattle);
+            BattleAttackMemory.ResetBattle();
             byte[]? startState = s_pendingLoadState;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
@@ -1907,6 +1909,7 @@ internal static unsafe class Program
             {
                 Volatile.Write(ref s_inBattle, false);
                 VehiclePassengerCombat.ResetTransfers();
+                BattleAttackMemory.ResetBattle();
                 Console.Error.WriteLine("[BATTLE] exit via FUN_020955B4");
             }
         };
