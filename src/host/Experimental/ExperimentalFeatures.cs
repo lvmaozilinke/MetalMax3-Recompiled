@@ -65,7 +65,8 @@ internal sealed class ExperimentalFeatures
     public void Install(string? romHash, Func<bool>? inBattle = null)
     {
         MetalMax3.NativeGame.NativeEncounterLauncher.Reset();
-        bool guideEncounter = Environment.GetEnvironmentVariable("MM3_GUIDE_ENCOUNTER") == "1";
+        // 图鉴诱敌是可直接使用的实验功能，默认启用。设置为 0 时关闭。
+        bool guideEncounter = Environment.GetEnvironmentVariable("MM3_GUIDE_ENCOUNTER") != "0";
         if (guideEncounter) GuideEncounter.Install();
         if (Environment.GetEnvironmentVariable("MM3_ENC_PROBE") == "1")
             EncounterProbe.Install(guideEncounter);
