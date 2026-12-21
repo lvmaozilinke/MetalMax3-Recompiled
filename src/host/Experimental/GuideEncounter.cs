@@ -8,11 +8,11 @@ internal static class GuideEncounter
 {
     private const string Prefix = "[GuideEncounter]";
     private const uint GuideInputResume = 0x01F00772u;
+    // 要去寻找怪物吗（中文版游戏字库码位）。
+    private static ReadOnlySpan<ushort> Question => [0x8981, 0x593E, 0x5CE9, 0x5CEA, 0x4ED8, 0x4ED9, 0x5132];
     internal static void Install()
     {
-        bool probeNativeConfirm = true;
-        bool probeGuideExit = true;
-        NativeConfirmation.Install();
+        NativeDialogTools.Install();
         uint exitingGuide = 0;
         EncounterParty? confirmedParty = null;
         bool closingMenu = false;
@@ -23,29 +23,25 @@ internal static class GuideEncounter
             if (isGuideInput && GuideEncounterInput.ReadSelect(ctx.R0) is { } party)
             {
                 Console.Error.WriteLine($"{Prefix} GUIDE SELECT monster={party.Groups[0].MonsterId}");
-                if (probeNativeConfirm)
+                uint r0 = ctx.R0, r1 = ctx.R1, r2 = ctx.R2, r3 = ctx.R3;
+                uint r12 = ctx.R12, lr = ctx.R14, flags = ctx.CPSR;
+                if (!NativeDialogTools.ShowMessageAndChoice(ctx, Question, GuideInputResume)) return;
+                Console.Error.WriteLine($"{Prefix} GUIDE CONFIRM result={ctx.R0}");
+                bool confirmed = NativeDialogTools.WasConfirmed(ctx);
+                ctx.R0 = r0;
+                ctx.R1 = r1;
+                ctx.R2 = r2;
+                ctx.R3 = r3;
+                ctx.R12 = r12;
+                ctx.R14 = lr;
+                ctx.WriteCPSR(flags, 8);
+                // 选择框关闭后通知图鉴重绘当前条目。
+                Memory.Poke<uint>(r0 + 0x2C) = 1;
+                if (confirmed)
                 {
-                    uint r0 = ctx.R0, r1 = ctx.R1, r2 = ctx.R2, r3 = ctx.R3;
-                    uint r12 = ctx.R12, lr = ctx.R14, flags = ctx.CPSR;
-                    if (!NativeConfirmation.ShowQuestion(ctx, GuideInputResume)) return;
-                    if (!NativeConfirmation.Call(ctx, GuideInputResume)) return;
-                    Console.Error.WriteLine($"{Prefix} GUIDE CONFIRM result={ctx.R0}");
-                    bool confirmed = NativeConfirmation.WasConfirmed(ctx);
-                    ctx.R0 = r0;
-                    ctx.R1 = r1;
-                    ctx.R2 = r2;
-                    ctx.R3 = r3;
-                    ctx.R12 = r12;
-                    ctx.R14 = lr;
-                    ctx.WriteCPSR(flags, 8);
-                    // 原版选择框会清理共享窗口，通知图鉴重绘当前条目。
-                    Memory.Poke<uint>(r0 + 0x2C) = 1;
-                    if (probeGuideExit && confirmed)
-                    {
-                        exitingGuide = r0;
-                        confirmedParty = party;
-                        GuideEncounterInput.RequestBack();
-                    }
+                    exitingGuide = r0;
+                    confirmedParty = party;
+                    GuideEncounterInput.RequestBack();
                 }
             }
             else if (isGuideInput && exitingGuide != 0 && ctx.R0 == exitingGuide &&
