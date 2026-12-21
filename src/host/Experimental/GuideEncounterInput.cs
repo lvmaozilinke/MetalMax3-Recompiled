@@ -18,14 +18,13 @@ internal static class GuideEncounterInput
     private const uint BountyEntrySize = 0x10;
     private const uint BountyCount = 30;
     private const uint BountyDefeated = 3;
-    private const uint BattleFormations = 0x020E9F68u;
-    private const uint BattleFormationSize = 0x16;
     private const uint CatalogRecordSize = 16;
     private const int NeighborRadius = 2;
     internal const int MaxCatalogEnemies = 6;
 
-    internal static EncounterParty? ReadBountySelect(uint page)
+    internal static EncounterParty? ReadBountySelect(uint page, out byte background)
     {
+        background = 0;
         if ((Memory.Peek<ushort>(PressedKeys) & Select) == 0 || page >= BountyCount / 6)
             return null;
 
@@ -51,7 +50,7 @@ internal static class GuideEncounterInput
         Span<EncounterEnemy> enemies = stackalloc EncounterEnemy[4];
         int groups = 0;
         int total = 0;
-        uint start = BattleFormations + formation * BattleFormationSize;
+        uint start = NativeEncounterBackground.FormationAddress(formation);
         for (uint offset = 0; offset < 16; offset += 4)
         {
             ushort monsterId = Memory.Peek<ushort>(start + offset);
@@ -66,7 +65,10 @@ internal static class GuideEncounterInput
             total += count;
         }
 
-        return groups == 0 ? null : EncounterParty.Create(enemies[..groups]);
+        if (groups == 0)
+            return null;
+        background = NativeEncounterBackground.ForFormation(start);
+        return EncounterParty.Create(enemies[..groups]);
     }
 
     // 图鉴更新函数会在本轮继续消费这次取消，按原版路径释放预览并返回上一层。
