@@ -1029,6 +1029,71 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _ => (viewHeight - screenHeight) / 2.0,
     };
 
+    /// <summary>
+    /// 生成一个严格落在目标渲染区域内的 blit。横屏双屏的缩放取整会让大屏矩形
+    /// 偶尔比目标区域高 1~2 像素（居中后目标 y 为负，或底部多出目标区域）；
+    /// vkCmdBlitImage 要求目标矩形完全位于目标子资源内，越界会触发未定义行为，
+    /// 部分驱动因此直接返回 VK_ERROR_DEVICE_LOST。裁剪目标矩形时按比例同步裁剪源矩形。
+    /// </summary>
+    private static bool TryBuildClippedBlit(
+        int srcX0, int srcY0, int srcX1, int srcY1,
+        int dstX0, int dstY0, int dstX1, int dstY1,
+        Rect2D clip, int sourceWidth, int sourceHeight,
+        out ImageBlit blit,
+        out int clippedX0, out int clippedY0, out int clippedX1, out int clippedY1)
+    {
+        blit = default;
+        clippedX0 = clippedY0 = clippedX1 = clippedY1 = 0;
+        if (sourceWidth <= 0 || sourceHeight <= 0 || dstX1 <= dstX0 || dstY1 <= dstY0)
+        {
+            return false;
+        }
+
+        srcX0 = Math.Clamp(srcX0, 0, sourceWidth - 1);
+        srcY0 = Math.Clamp(srcY0, 0, sourceHeight - 1);
+        srcX1 = Math.Clamp(srcX1, srcX0 + 1, sourceWidth);
+        srcY1 = Math.Clamp(srcY1, srcY0 + 1, sourceHeight);
+
+        int clipX0 = clip.Offset.X;
+        int clipY0 = clip.Offset.Y;
+        int clipX1 = clipX0 + (int)clip.Extent.Width;
+        int clipY1 = clipY0 + (int)clip.Extent.Height;
+        clippedX0 = Math.Max(dstX0, clipX0);
+        clippedY0 = Math.Max(dstY0, clipY0);
+        clippedX1 = Math.Min(dstX1, clipX1);
+        clippedY1 = Math.Min(dstY1, clipY1);
+        if (clippedX1 <= clippedX0 || clippedY1 <= clippedY0)
+        {
+            clippedX0 = clippedY0 = clippedX1 = clippedY1 = 0;
+            return false;
+        }
+
+        if (clippedX0 != dstX0 || clippedX1 != dstX1 || clippedY0 != dstY0 || clippedY1 != dstY1)
+        {
+            double scaleX = (double)(srcX1 - srcX0) / (dstX1 - dstX0);
+            double scaleY = (double)(srcY1 - srcY0) / (dstY1 - dstY0);
+            srcX0 += (int)Math.Floor((clippedX0 - dstX0) * scaleX);
+            srcX1 -= (int)Math.Ceiling((dstX1 - clippedX1) * scaleX);
+            srcY0 += (int)Math.Floor((clippedY0 - dstY0) * scaleY);
+            srcY1 -= (int)Math.Ceiling((dstY1 - clippedY1) * scaleY);
+            srcX0 = Math.Clamp(srcX0, 0, sourceWidth - 1);
+            srcY0 = Math.Clamp(srcY0, 0, sourceHeight - 1);
+            srcX1 = Math.Clamp(srcX1, srcX0 + 1, sourceWidth);
+            srcY1 = Math.Clamp(srcY1, srcY0 + 1, sourceHeight);
+        }
+
+        blit = new ImageBlit
+        {
+            SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+        };
+        blit.SrcOffsets[0] = new Offset3D(srcX0, srcY0, 0);
+        blit.SrcOffsets[1] = new Offset3D(srcX1, srcY1, 1);
+        blit.DstOffsets[0] = new Offset3D(clippedX0, clippedY0, 0);
+        blit.DstOffsets[1] = new Offset3D(clippedX1, clippedY1, 1);
+        return true;
+    }
+
     private static (uint Width, uint Height) ViewSize(ScreenSizing sizing, ViewMargins margins) => ViewSize(sizing, margins, default);
 
     private static (uint Width, uint Height) HorizontalViewSize(ViewMargins margins, ViewOptions options)
@@ -1280,32 +1345,34 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             int topY = dstY + (int)Math.Round(HorizontalScreenTop(destination.Extent.Height, dstTopH, topScale < bottomScale ? smallPos : 1));
             int bottomY = dstY + (int)Math.Round(HorizontalScreenTop(destination.Extent.Height, dstBottomH, bottomScale < topScale ? smallPos : 1));
 
+            // Screen 0 (top half of _output) -> left (or right if swapped)
+            int marginPx = _margins.Width > 0 ? (int)((ulong)_margins.Width * _outputWidth / topW) : 0;
+            // Screen 1 (bottom half of _output) -> right (or left if swapped);裁掉两侧扩展列,只取原版 256 像素。
             var blits = stackalloc ImageBlit[2];
-            for (int i = 0; i < 2; i++)
+            int blitCount = 0;
+            int topRectX0 = 0, topRectY0 = 0, topRectX1 = 0, topRectY1 = 0;
+            int bottomRectX0 = 0, bottomRectY0 = 0, bottomRectX1 = 0, bottomRectY1 = 0;
+            if (TryBuildClippedBlit(0, 0, (int)_outputWidth, srcHalfH,
+                    topX, topY, topX + dstTopW, topY + dstTopH,
+                    destination, (int)_outputWidth, (int)_outputHeight,
+                    out ImageBlit topBlit, out topRectX0, out topRectY0, out topRectX1, out topRectY1))
             {
-                blits[i] = new ImageBlit
-                {
-                    SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-                    DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-                };
+                blits[blitCount++] = topBlit;
+            }
+            if (TryBuildClippedBlit(marginPx, srcHalfH, Math.Max(marginPx + 1, (int)_outputWidth - marginPx), (int)_outputHeight,
+                    bottomX, bottomY, bottomX + dstBottomW, bottomY + dstBottomH,
+                    destination, (int)_outputWidth, (int)_outputHeight,
+                    out ImageBlit bottomBlit, out bottomRectX0, out bottomRectY0, out bottomRectX1, out bottomRectY1))
+            {
+                blits[blitCount++] = bottomBlit;
             }
 
-            // Screen 0 (top half of _output) -> left (or right if swapped)
-            blits[0].SrcOffsets[0] = new Offset3D(0, 0, 0);
-            blits[0].SrcOffsets[1] = new Offset3D((int)_outputWidth, srcHalfH, 1);
-            blits[0].DstOffsets[0] = new Offset3D(topX, topY, 0);
-            blits[0].DstOffsets[1] = new Offset3D(topX + dstTopW, topY + dstTopH, 1);
-
-            // Screen 1 (bottom half of _output) -> right (or left if swapped);裁掉两侧扩展列,只取原版 256 像素。
-            int marginPx = _margins.Width > 0 ? (int)((ulong)_margins.Width * _outputWidth / topW) : 0;
-            blits[1].SrcOffsets[0] = new Offset3D(marginPx, srcHalfH, 0);
-            blits[1].SrcOffsets[1] = new Offset3D(Math.Max(marginPx + 1, (int)_outputWidth - marginPx), (int)_outputHeight, 1);
-            blits[1].DstOffsets[0] = new Offset3D(bottomX, bottomY, 0);
-            blits[1].DstOffsets[1] = new Offset3D(bottomX + dstBottomW, bottomY + dstBottomH, 1);
-
-            SetScreenRects(topX, topY, topX + dstTopW, topY + dstTopH,
-                bottomX, bottomY, bottomX + dstBottomW, bottomY + dstBottomH);
-            _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 2, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
+            SetScreenRects(topRectX0, topRectY0, topRectX1, topRectY1,
+                bottomRectX0, bottomRectY0, bottomRectX1, bottomRectY1);
+            if (blitCount > 0)
+            {
+                _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, (uint)blitCount, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
+            }
             return;
         }
 
