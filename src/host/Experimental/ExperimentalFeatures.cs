@@ -28,7 +28,7 @@ internal sealed class ExperimentalFeatures
         BattleDebug.EnemyHpOverride.Install();
         BattleDebug.EnemyDamageMultiplier.Install();
         NTRModern.VehiclePassengerHooks.Enabled = _vehiclePassengers &&
-            inBattle != null && romHash is (RomVersions.ChineseMerged or RomVersions.ChineseBase or RomVersions.Japanese);
+            inBattle != null && romHash is (RomVersions.ChineseMerged or RomVersions.ChineseBase or RomVersions.Japanese or RomVersions.JapaneseMerged);
         // 各车座位上限：按配置写入（重启生效），摩托固定 1 席、其余裁剪到 1..4。
         Console.Error.WriteLine($"[VEHICLE] hash={romHash ?? "(null)"} requested={_vehiclePassengers} enabled={NTRModern.VehiclePassengerHooks.Enabled}");
         NTRModern.VehiclePassengerHooks.SetSeatLimits(_vehicleSeatLimits);

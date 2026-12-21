@@ -679,7 +679,7 @@ internal static unsafe class Program
         }
 
         Game.RegisterConfigPath(_dataFolder);
-        Game.Register(new GameEntry(GameId, "METALMAX3", RomVersions.Japanese, SaveType.EEPROM64K, null));
+        Game.Register(new GameEntry(GameId, "METALMAX3", RomVersions.Japanese, SaveType.EEPROM64K, RomVersions.JapaneseMerged));
         // 2R 对话框 / 图鉴资源注入：必须在 EnsureRomStored 之前登记，
         // 否则 SelectROM 直接缓存原始 ROM，StartEmulation 里的 transform 永远不会生效。
         Game.SetRomTransform(rom => GuideResourceInjector.Inject(rom, _dataFolder));
@@ -1931,23 +1931,9 @@ internal static unsafe class Program
             finally { Volatile.Write(ref s_suppressBattleHud, false); }
         };
 
-        // 汉化菜单实现引用的共享货架字面量池也需要写回 guest RAM。
-        var origShelfMenu = RecompiledFuncs.ARM9.Funcs.FUN_02080DE0_Impl;
-        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02080DE0 = ctx =>
-        {
-            NTRModern.ARM9.Memory.Write32(0x020F9218u, 0x020FA7E8u);
-            NTRModern.ARM9.Memory.Write32(0x020F921Cu, 0x021A1B8Cu);
-            origShelfMenu(ctx);
-        };
-
-        // 8dir 原地补丁的 PC 相对字面量池没有随代码写回 guest RAM,这里在调用前补回。
-        var orig8DirFunc = RecompiledFuncs.ARM9.Funcs.Original.FUN_0200ABE2;
-        RecompiledFuncs.ARM9.Funcs.Patches.FUN_0200ABE2 = ctx =>
-        {
-            NTRModern.ARM9.Memory.Write32(0x0200AF60u, 0x020C2A58u);
-            NTRModern.ARM9.Memory.Write32(0x0200AF64u, 0x00001D40u);
-            orig8DirFunc(ctx);
-        };
+        // 合并版(2R)已把这些补丁内置到重编译代码里,旧的运行时包装不再需要:
+        // - FUN_02080DE0: 2R hook 与共享货架字面量池已由 arm9.toml 在重编译期写入
+        // - 8dir: 已重定位到 EXT_FUN_01F20002,字面量池随 ROM 内置
 
         // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。默认开启;
         // MM3_DISABLE_FAST_PATCHES=1 可整体回退到原版重编译函数做 A/B 对比。
