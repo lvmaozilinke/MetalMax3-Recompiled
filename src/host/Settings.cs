@@ -107,6 +107,15 @@ internal sealed unsafe class HostSettings
     /// </summary>
     public int BattleAttackMemoryMode { get; set; }
     public int EnemyDamageMultiplier { get; set; } = 1;
+    /// <summary>战斗优化 · 变身可控（变身优化）：开启后变身形态仍由玩家下指令。默认关闭，联机时强制关闭。</summary>
+    public bool BattleTransformControl { get; set; } = false;
+    public bool BattleTransformAutoRelease { get; set; }
+    public int BattleTransformReleaseHpPercent { get; set; }
+    public int BattleRoarArmorPercent { get; set; } = 100;
+    public int BattleRoarExtraActionPercent { get; set; }
+    public int BattleSteelClawDamagePercent { get; set; } = 100;
+    public int BattleAtSlashDamagePercent { get; set; } = 100;
+    public int BattleHunterKillerDamagePercent { get; set; } = 100;
     /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
     public bool EncounterRateOpt { get; set; } = false;
     public bool ShowPerfOverlay { get; set; } = false;
@@ -230,6 +239,14 @@ internal sealed unsafe class HostSettings
             BattleEnemyHpOverride = Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride),
             BattleEnemyDamageMult = Math.Clamp(EnemyDamageMultiplier, 1, 5),
             BattleAttackMemoryMode = BattleAttackMemoryMode,
+            BattleTransformControl = BattleTransformControl ? 1 : 0,
+            BattleTransformAutoRelease = BattleTransformAutoRelease ? 1 : 0,
+            BattleTransformReleaseHpPercent = Math.Clamp(BattleTransformReleaseHpPercent, 0, 99),
+            BattleRoarArmorPercent = Math.Clamp(BattleRoarArmorPercent, 0, 100),
+            BattleRoarExtraActionPercent = Math.Clamp(BattleRoarExtraActionPercent, 0, 100),
+            BattleSteelClawDamagePercent = Math.Clamp(BattleSteelClawDamagePercent, 10, 300),
+            BattleAtSlashDamagePercent = Math.Clamp(BattleAtSlashDamagePercent, 10, 300),
+            BattleHunterKillerDamagePercent = Math.Clamp(BattleHunterKillerDamagePercent, 10, 300),
             // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),151 表示两屏等大。
             HorizontalSplitBias = Math.Clamp(HorizontalSplit + 151, 1, 301),
             HorizontalSmallPosBias = Math.Clamp(HorizontalSmallPos + 1, 1, 3),
@@ -304,6 +321,14 @@ internal sealed unsafe class HostSettings
                 VehicleSeatLimits[i] = Math.Clamp(vehicleNative.VehicleSeatLimits[i], 1, 4);
         }
         BattleAttackMemoryMode = Math.Clamp(n.BattleAttackMemoryMode, 0, 2);
+        BattleTransformControl = n.BattleTransformControl != 0;
+        BattleTransformAutoRelease = n.BattleTransformAutoRelease != 0;
+        BattleTransformReleaseHpPercent = Math.Clamp(n.BattleTransformReleaseHpPercent, 0, 99);
+        BattleRoarArmorPercent = Math.Clamp(n.BattleRoarArmorPercent, 0, 100);
+        BattleRoarExtraActionPercent = Math.Clamp(n.BattleRoarExtraActionPercent, 0, 100);
+        BattleSteelClawDamagePercent = Math.Clamp(n.BattleSteelClawDamagePercent, 10, 300);
+        BattleAtSlashDamagePercent = Math.Clamp(n.BattleAtSlashDamagePercent, 10, 300);
+        BattleHunterKillerDamagePercent = Math.Clamp(n.BattleHunterKillerDamagePercent, 10, 300);
         EnemyHpScope = Math.Clamp(n.EnemyHpScope, 0, 3);
         EnemyHpStyle = Math.Clamp(n.EnemyHpStyle, 0, 2);
         // 战斗调试两个字段是追加在末尾的:旧版 mm3_ui.dll 不会写它们(整块留 0),
@@ -657,6 +682,30 @@ internal sealed unsafe class HostSettings
                 case "battle.attack_memory":
                     if (int.TryParse(val, out int memoryMode)) s.BattleAttackMemoryMode = Math.Clamp(memoryMode, 0, 2);
                     break;
+                case "battle.steel_claw_damage_percent":
+                    if (int.TryParse(val, out int steelclawDamage)) s.BattleSteelClawDamagePercent = Math.Clamp(steelclawDamage, 10, 300);
+                    break;
+                case "battle.at_slash_damage_percent":
+                    if (int.TryParse(val, out int atslashDamage)) s.BattleAtSlashDamagePercent = Math.Clamp(atslashDamage, 10, 300);
+                    break;
+                case "battle.hunter_killer_damage_percent":
+                    if (int.TryParse(val, out int hunterkillerDamage)) s.BattleHunterKillerDamagePercent = Math.Clamp(hunterkillerDamage, 10, 300);
+                    break;
+                case "battle.roar_extra_action_percent":
+                    if (int.TryParse(val, out int extraActionPercent)) s.BattleRoarExtraActionPercent = Math.Clamp(extraActionPercent, 0, 100);
+                    break;
+                case "battle.roar_armor_percent":
+                    if (int.TryParse(val, out int roarArmorPercent)) s.BattleRoarArmorPercent = Math.Clamp(roarArmorPercent, 0, 100);
+                    break;
+                case "battle.transform_release_hp_percent":
+                    if (int.TryParse(val, out int releaseHpPercent)) s.BattleTransformReleaseHpPercent = Math.Clamp(releaseHpPercent, 0, 99);
+                    break;
+                case "battle.transform_auto_release":
+                    if (bool.TryParse(val, out bool autoRelease)) s.BattleTransformAutoRelease = autoRelease;
+                    break;
+                case "battle.transform_control":
+                    if (bool.TryParse(val, out bool transformControl)) s.BattleTransformControl = transformControl;
+                    break;
                 case "battle.enemy_damage_multiplier":
                     // 倍率范围 1..5(1 = 原版),非法值回落到 1。
                     if (int.TryParse(val, out int mult)) s.EnemyDamageMultiplier = Math.Clamp(mult, 1, 5);
@@ -801,6 +850,14 @@ internal sealed unsafe class HostSettings
             $"display.enemy_hp_style = {EnemyHpStyle}",
             $"battle.enemy_hp_override = {Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride)}",
             $"battle.attack_memory = {BattleAttackMemoryMode}",
+            $"battle.transform_control = {(BattleTransformControl ? "true" : "false")}",
+            $"battle.transform_auto_release = {(BattleTransformAutoRelease ? "true" : "false")}",
+            $"battle.transform_release_hp_percent = {Math.Clamp(BattleTransformReleaseHpPercent, 0, 99)}",
+            $"battle.roar_armor_percent = {Math.Clamp(BattleRoarArmorPercent, 0, 100)}",
+            $"battle.roar_extra_action_percent = {Math.Clamp(BattleRoarExtraActionPercent, 0, 100)}",
+            $"battle.steel_claw_damage_percent = {Math.Clamp(BattleSteelClawDamagePercent, 10, 300)}",
+            $"battle.at_slash_damage_percent = {Math.Clamp(BattleAtSlashDamagePercent, 10, 300)}",
+            $"battle.hunter_killer_damage_percent = {Math.Clamp(BattleHunterKillerDamagePercent, 10, 300)}",
             $"battle.enemy_damage_multiplier = {Math.Clamp(EnemyDamageMultiplier, 1, 5)}",
             $"gameplay.vehicle_passengers = {(VehiclePassengers ? "true" : "false")}",
             $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",

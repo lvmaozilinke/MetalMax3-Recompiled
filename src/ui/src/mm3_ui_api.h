@@ -140,6 +140,14 @@ struct Mm3UiSettings {
     int32_t battle_enemy_hp_override;
     int32_t battle_enemy_damage_mult;
     int32_t battle_attack_memory_mode;
+    int32_t battle_transform_control;
+    int32_t battle_transform_auto_release;
+    int32_t battle_transform_release_hp_percent;
+    int32_t battle_roar_armor_percent;
+    int32_t battle_roar_extra_action_percent;
+    int32_t battle_steel_claw_damage_percent;
+    int32_t battle_at_slash_damage_percent;
+    int32_t battle_hunter_killer_damage_percent;
 	};
 
 struct Mm3DebugTelemetry {

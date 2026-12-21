@@ -88,12 +88,13 @@ internal static class BattleAttackMemory
                 s_previewWidget = id == 0 ? 0 : ctx.R0;
                 if (id != 0)
                 {
-                    // 复用原版连射列表行的图标和名称参数，保留快捷框的位置与大小。
-                    uint icon = Memory.Peek<byte>(0x020EFC1Cu + Memory.Peek<byte>(0x020E6D51 + id * 14));
-                    Memory.Poke<uint>(ctx.R0 + 0x20) = icon;
+                    // 快捷框 +0x20 是战斗图标表的精灵编号，没有列表里的「战车」徽标。
+                    // 图标切换：这里写 0x2D = 绿色炮管，写 0 = 留空白（只显示名称），改这一行即可互换。
+                    // +0x24 写指令编号供名称与直接按 A 使用；+0x2C 写负数隐藏弹药，否则 0 会显示 ∞。
+                    Memory.Poke<uint>(ctx.R0 + 0x20) = 0;
                     Memory.Poke<uint>(ctx.R0 + 0x24) = id;
                     Memory.Poke<uint>(ctx.R0 + 0x28) = 0;
-                    Memory.Poke<uint>(ctx.R0 + 0x2C) = 0;
+                    Memory.Poke<uint>(ctx.R0 + 0x2C) = 0xFFFFFFFF;
                 }
             }
             preview(ctx);

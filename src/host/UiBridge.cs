@@ -127,6 +127,14 @@ internal static unsafe class UiBridge
         public int BattleEnemyHpOverride;
         public int BattleEnemyDamageMult;
         public int BattleAttackMemoryMode;
+        public int BattleTransformControl;
+        public int BattleTransformAutoRelease;
+        public int BattleTransformReleaseHpPercent;
+        public int BattleRoarArmorPercent;
+        public int BattleRoarExtraActionPercent;
+        public int BattleSteelClawDamagePercent;
+        public int BattleAtSlashDamagePercent;
+        public int BattleHunterKillerDamagePercent;
     }
 
     [StructLayout(LayoutKind.Sequential)]
