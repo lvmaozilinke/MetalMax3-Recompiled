@@ -12,6 +12,56 @@ internal static class GuideEncounterInput
     private const uint DiscoveryState = 0x01F06BC0u;
     private const uint DiscoveryStateMarker = 0x39343742u;
     private const uint DiscoveryBits = DiscoveryState + 8;
+    private const uint BountyRow = 0x021A4820u;
+    private const uint BountyEntries = 0x021A4A08u;
+    private const uint BountyDefinitions = 0x020E65F0u;
+    private const uint BountyEntrySize = 0x10;
+    private const uint BountyCount = 30;
+    private const uint BattleFormations = 0x020E9F68u;
+    private const uint BattleFormationSize = 0x16;
+
+    internal static EncounterParty? ReadBountySelect(uint page)
+    {
+        if ((Memory.Peek<ushort>(PressedKeys) & Select) == 0 || page >= BountyCount / 6)
+            return null;
+
+        uint row = Memory.Peek<uint>(BountyRow);
+        if (row >= 6)
+            return null;
+
+        // 赏金首列表的空记录显示问号。有名字的记录通过通缉定义表索引原版战斗编队。
+        uint bountyId = Memory.Peek<uint>(BountyEntries + (page * 6 + row) * BountyEntrySize);
+        if (bountyId is < 1 or > BountyCount)
+            return null;
+
+        byte formation = Memory.Peek<byte>(BountyDefinitions + bountyId * BountyEntrySize + 8);
+        // 通缉编号 12 的默认编队指向杂兵，使用同名首领（怪物 442）的原版编队。
+        if (bountyId == 12 && formation == 2)
+            formation = 91;
+        if (formation == 0)
+            return null;
+
+        // 原版编队最多四组，有些赏金首由多个敌人组成。
+        Span<EncounterEnemy> enemies = stackalloc EncounterEnemy[4];
+        int groups = 0;
+        int total = 0;
+        uint start = BattleFormations + formation * BattleFormationSize;
+        for (uint offset = 0; offset < 16; offset += 4)
+        {
+            ushort monsterId = Memory.Peek<ushort>(start + offset);
+            if (monsterId == 0)
+                break;
+
+            ushort count = Memory.Peek<ushort>(start + offset + 2);
+            if (monsterId > EncounterParty.MaxMonsterId || count == 0 || count > EncounterParty.MaxEnemies - total)
+                return null;
+
+            enemies[groups++] = new EncounterEnemy(monsterId, count);
+            total += count;
+        }
+
+        return groups == 0 ? null : EncounterParty.Create(enemies[..groups]);
+    }
 
     // 图鉴更新函数会在本轮继续消费这次取消，按原版路径释放预览并返回上一层。
     internal static void RequestBack() => Memory.Poke<ushort>(PressedKeys) |= Cancel;
