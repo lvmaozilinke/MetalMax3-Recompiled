@@ -62,6 +62,7 @@ internal static class BattleBackdropPack
             if (!File.Exists(manifestPath))
             {
                 dictCache = result;
+                stampCache = default;
                 return result;
             }
 
