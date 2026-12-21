@@ -1,4 +1,5 @@
 using System.Text;
+using MetalMax3.Experimental.EncounterLure;
 using NDSRenderer;
 using NTRModern;
 
@@ -81,6 +82,10 @@ internal sealed unsafe class HostSettings
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
     public bool TankMenuYSwitch { get; set; }
+    public bool GuideEncounter { get; set; } = true;
+    public bool BountyEncounter { get; set; } = true;
+    public bool GuideEncounterMixNeighbors { get; set; }
+    public int GuideEncounterMaxEnemies { get; set; } = 1;
     /// <summary>多人载具（允许同一辆战车乘坐多名人类乘员）。1.9.2 起默认开启，关闭后需重启恢复原版单席行为。</summary>
     public bool VehiclePassengers { get; set; } = true;
     /// <summary>允许狗乘坐战车。默认关闭，需要玩家自己在设置里打开。</summary>
@@ -235,6 +240,10 @@ internal sealed unsafe class HostSettings
             BattleCameraZoom = BattleCameraZoom,
             BattleHudSplit = BattleHudSplit ? 1 : 0,
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
+            GuideEncounter = GuideEncounter ? 1 : 0,
+            BountyEncounter = BountyEncounter ? 1 : 0,
+            GuideEncounterMixNeighbors = GuideEncounterMixNeighbors ? 1 : 0,
+            GuideEncounterMaxEnemies = Math.Clamp(GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies),
             VehiclePassengers = VehiclePassengers ? 1 : 0,
             AllowDogVehicle = AllowDogVehicle ? 1 : 0,
             HdStatusOverlay = HdStatusOverlay ? 1 : 0,
@@ -311,6 +320,10 @@ internal sealed unsafe class HostSettings
         BattleCameraZoom = Math.Clamp(n.BattleCameraZoom, 0, 3);
         BattleHudSplit = n.BattleHudSplit != 0;
         TankMenuYSwitch = n.TankMenuYSwitch != 0;
+        GuideEncounter = n.GuideEncounter != 0;
+        BountyEncounter = n.BountyEncounter != 0;
+        GuideEncounterMixNeighbors = n.GuideEncounterMixNeighbors != 0;
+        GuideEncounterMaxEnemies = Math.Clamp(n.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
         VehiclePassengers = n.VehiclePassengers != 0;
         // 载具乘坐调整子项:全 0 表示旧版 mm3_ui.dll 没有写这两个字段,保留 settings.ini 已加载的值。
         // 新 UI 写入的每个上限都在 1..4,不会全 0,所以不会把「允许狗上车=关」误判成旧版。
@@ -534,6 +547,7 @@ internal sealed unsafe class HostSettings
         var s = new HostSettings();
         if (!File.Exists(path)) return s;
 
+        bool? bountyEncounterOverride = null;
         foreach (string rawLine in File.ReadAllLines(path))
         {
             string line = rawLine.Trim();
@@ -733,6 +747,19 @@ internal sealed unsafe class HostSettings
                 case "gameplay.tank_menu_y_switch":
                     if (bool.TryParse(val, out bool tankY)) s.TankMenuYSwitch = tankY;
                     break;
+                case "gameplay.guide_encounter":
+                    if (bool.TryParse(val, out bool guideEncounter)) s.GuideEncounter = guideEncounter;
+                    break;
+                case "gameplay.bounty_encounter":
+                    if (bool.TryParse(val, out bool bountyEncounter)) bountyEncounterOverride = bountyEncounter;
+                    break;
+                case "gameplay.guide_encounter_mix_neighbors":
+                    if (bool.TryParse(val, out bool mixNeighbors)) s.GuideEncounterMixNeighbors = mixNeighbors;
+                    break;
+                case "gameplay.guide_encounter_max_enemies":
+                    if (int.TryParse(val, out int maxEnemies))
+                        s.GuideEncounterMaxEnemies = Math.Clamp(maxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
+                    break;
                 case "gameplay.encounter_rate_opt":
                     if (bool.TryParse(val, out bool ero)) s.EncounterRateOpt = ero;
                     break;
@@ -809,6 +836,8 @@ internal sealed unsafe class HostSettings
                     break;
             }
         }
+        // 旧配置的图鉴诱敌开关曾同时控制两个入口。
+        s.BountyEncounter = bountyEncounterOverride ?? s.GuideEncounter;
         return s;
     }
 
@@ -872,6 +901,10 @@ internal sealed unsafe class HostSettings
             $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",
             $"gameplay.vehicle_seat_limits = {string.Join(",", VehicleSeatLimits.Select(v => Math.Clamp(v, 1, 4)))}",
             $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
+            $"gameplay.guide_encounter = {(GuideEncounter ? "true" : "false")}",
+            $"gameplay.bounty_encounter = {(BountyEncounter ? "true" : "false")}",
+            $"gameplay.guide_encounter_mix_neighbors = {(GuideEncounterMixNeighbors ? "true" : "false")}",
+            $"gameplay.guide_encounter_max_enemies = {Math.Clamp(GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies)}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
             $"video.hd_status_overlay = {(HdStatusOverlay ? "true" : "false")}",
