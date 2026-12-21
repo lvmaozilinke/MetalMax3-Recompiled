@@ -55,52 +55,69 @@ public static class VramTextureDumper
         return DecodeTextures(frame, farBackgroundOnly: true);
     }
 
-    private static List<DumpedTexture> DecodeTextures(VideoFrame frame, bool farBackgroundOnly)
+    /// <summary>
+    /// 大世界(非战斗)远景背景贴图:同时包含主层多边形与 16:9 宽屏边距多边形。
+    /// 主层是原始 256 列画面,边距是 <c>GeometryEngine.RenderingMarginPolygons</c> 的横向延伸;
+    /// 两者都由着色器按 <c>isFarBackground</c> 走 HD 采样,所以按内容哈希匹配时必须一起统计。
+    /// </summary>
+    public static List<DumpedTexture> DecodeFieldTextures(VideoFrame frame)
+    {
+        return DecodeTextures(frame, farBackgroundOnly: true, includeMargins: true);
+    }
+
+    private static List<DumpedTexture> DecodeTextures(VideoFrame frame, bool farBackgroundOnly, bool includeMargins = false)
     {
         var results = new List<DumpedTexture>();
         var seen = new HashSet<(uint VramOfs, int Width, int Height, int Format, uint PaletteBase)>();
         var vram = new VramReader(frame);
 
-        foreach (var polygon in frame.Rendering.Polygons)
+        // 先主层、后边距层:同一个 (vramOfs,w,h,fmt,palBase) 只解一次。
+        // (VramReader 是 ref struct,不能捕获进局部函数,所以用 layer 循环而不是 lambda。)
+        int layers = includeMargins ? 2 : 1;
+        for (int layer = 0; layer < layers; layer++)
         {
-            if (farBackgroundOnly)
+            var polygons = layer == 0 ? frame.Rendering.Polygons : frame.Rendering.MarginPolygons;
+            foreach (var polygon in polygons)
             {
-                if (polygon.Depths.Length == 0)
+                if (farBackgroundOnly)
                 {
-                    continue;
-                }
-                bool isFarBackground = true;
-                foreach (int depth in polygon.Depths)
-                {
-                    if (depth < FarBackgroundDepth)
+                    if (polygon.Depths.Length == 0)
                     {
-                        isFarBackground = false;
-                        break;
+                        continue;
+                    }
+                    bool isFarBackground = true;
+                    foreach (int depth in polygon.Depths)
+                    {
+                        if (depth < FarBackgroundDepth)
+                        {
+                            isFarBackground = false;
+                            break;
+                        }
+                    }
+                    if (!isFarBackground)
+                    {
+                        continue;
                     }
                 }
-                if (!isFarBackground)
+
+                uint parameters = polygon.TextureParameters;
+                int format = (int)((parameters >> 26) & 7);
+                if (format == 0)
+                {
+                    continue; // 未开启纹理映射
+                }
+
+                int width = 8 << (int)((parameters >> 20) & 7);
+                int height = 8 << (int)((parameters >> 23) & 7);
+                uint vramOfs = (parameters & 0xFFFF) << 3;
+                uint paletteBase = polygon.PaletteBase;
+                if (!seen.Add((vramOfs, width, height, format, paletteBase)))
                 {
                     continue;
                 }
-            }
 
-            uint parameters = polygon.TextureParameters;
-            int format = (int)((parameters >> 26) & 7);
-            if (format == 0)
-            {
-                continue; // 未开启纹理映射
+                results.Add(new DumpedTexture(vramOfs, width, height, format, paletteBase, Decode(vram, parameters, paletteBase, width, height)));
             }
-
-            int width = 8 << (int)((parameters >> 20) & 7);
-            int height = 8 << (int)((parameters >> 23) & 7);
-            uint vramOfs = (parameters & 0xFFFF) << 3;
-            uint paletteBase = polygon.PaletteBase;
-            if (!seen.Add((vramOfs, width, height, format, paletteBase)))
-            {
-                continue;
-            }
-
-            results.Add(new DumpedTexture(vramOfs, width, height, format, paletteBase, Decode(vram, parameters, paletteBase, width, height)));
         }
 
         return results;
