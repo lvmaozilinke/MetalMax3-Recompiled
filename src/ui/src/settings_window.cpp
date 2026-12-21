@@ -1496,6 +1496,24 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                                      "在怪物資料中按 SELECT 尋找已遇見的怪物。",
                                      "Press SELECT in Monster Data to seek a monster you have encountered.",
                                      "モンスターデータでSELECTを押すと、遭遇済みのモンスターを探せます。"));
+            addToggle(i18n::pick("诱敌随机性", "誘敵隨機性", "Nearby Monsters", "周辺のモンスター"),
+                      &Mm3UiSettings::guide_encounter_mix_neighbors);
+            pane.add_text(i18n::pick("目标至少出现一只。其余名额可能混入图鉴前后各两条中的已遇见怪物。",
+                                     "目標至少出現一隻。其餘名額可能混入圖鑑前後各兩條中的已遇見怪物。",
+                                     "At least one target appears. Extra slots may draw from the two entries on either side that you have encountered.",
+                                     "対象は必ず1体以上出現します。残りは図鑑の前後2件にいる遭遇済みの敵が混ざることがあります。"));
+            auto& count = pane.add_select_button({
+                .key = i18n::pick("诱敌数量上限", "誘敵數量上限", "Maximum Enemies", "誘敵数の上限"),
+                .getValue = [] { return Rml::String(std::to_string(std::clamp(cfg().guide_encounter_max_enemies, 1, 6)).c_str()); },
+            });
+            count.on_pressed([] {
+                cfg().guide_encounter_max_enemies = std::clamp(cfg().guide_encounter_max_enemies, 1, 6) % 6 + 1;
+                commit();
+            });
+            pane.add_text(i18n::pick("每次随机出现 1 只到设定上限。设为 1 时只出现选中的怪物。",
+                                     "每次隨機出現 1 隻到設定上限。設為 1 時只出現選中的怪物。",
+                                     "Encounters contain a random count from 1 to the selected limit. At 1, only the selected monster appears.",
+                                     "出現数は1体から設定した上限の間でランダムです。1なら選んだ敵だけが出現します。"));
             addToggle(i18n::pick("赏金首", "賞金首", "Wanted List", "賞金首"),
                       &Mm3UiSettings::bounty_encounter);
             pane.add_text(i18n::pick("在赏金首列表中按 SELECT，再次挑战已击破的赏金首。",

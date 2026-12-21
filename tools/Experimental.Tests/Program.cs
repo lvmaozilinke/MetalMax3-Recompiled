@@ -370,7 +370,7 @@ finally
 // ---------------------------------------------------------------------------
 {
     // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
-    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 592,
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 600,
         "UI settings struct size matches the native layout");
 
     // 默认值：HP 覆盖关闭、伤害倍率 ×1。
