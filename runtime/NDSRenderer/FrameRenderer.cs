@@ -137,6 +137,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private bool _transitionTargetReady;
     private volatile bool _battleTransitionActive;
     private float _battleTransitionProgress = -1f;
+    /// <summary>战斗开始时下屏拆分卡的入场进度：负数表示未播放。</summary>
+    private volatile float _battleHudRevealProgress = -1f;
 
     private Buffer _renderingBuffer;
     private DeviceMemory _renderingMemory;
@@ -453,6 +455,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             _transitionCapturePending = true;
             _transitionFromValid = false;
+            _battleHudRevealProgress = -1f;
         }
         else if (!active)
         {
@@ -461,6 +464,14 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
         _battleTransitionProgress = progress;
         _battleTransitionActive = active;
+    }
+
+    /// <summary>
+    /// 设置战斗开场后下屏四张 HUD 卡片的依次闪入进度（0..1）；负数表示未播放。
+    /// </summary>
+    public void SetBattleHudRevealProgress(float progress)
+    {
+        _battleHudRevealProgress = progress;
     }
 
     /// <summary>
@@ -1273,6 +1284,15 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             mainBlit.DstOffsets[1] = new Offset3D(destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height, 1);
             _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &mainBlit, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
 
+            if (_battleTransitionActive && !swapped)
+            {
+                // 转场期间下屏由 compute shader 压黑；非交换布局里原本会重绘的 PiP / 战斗卡片也必须跳过。
+                SetScreenRects(destination.Offset.X, destination.Offset.Y,
+                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                    0, 0, 0, 0);
+                return;
+            }
+
             EnsurePipBorder();
             uint totalUnits = Width + (2 * _margins.Width);
             int pipMarginPx = totalUnits > 0 ? (int)((ulong)_margins.Width * _outputWidth / totalUnits) : 0;
@@ -1291,6 +1311,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 int cardX = destination.Offset.X + (int)destination.Extent.Width - cardW - pad;
                 int totalH = (4 * cardH) + (3 * gap);
                 int startY = destination.Offset.Y + Math.Max(pad, ((int)destination.Extent.Height - totalH) / 2);
+                float reveal = _battleHudRevealProgress;
 
                 // Rearrange each character's portrait + name + HP/LV from 256x192 into a clean compact rectangle:
                 // (avX0, avY0, avX1, avY1, nmX0, nmY0, nmX1, nmY1, stX0, stY0, stX1, stY1)
@@ -1309,16 +1330,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                     int srcY0 = pipSrcY0 + (int)Math.Round(dsH * (sy0 / (double)Video.VisibleLines));
                     int srcY1 = pipSrcY0 + (int)Math.Round(dsH * (sy1 / (double)Video.VisibleLines));
                     if (srcX1 <= srcX0 || srcY1 <= srcY0 || dx1 <= dx0 || dy1 <= dy0) return;
-
-                    var blit = new ImageBlit
-                    {
-                        SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-                        DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-                    };
-                    blit.SrcOffsets[0] = new Offset3D(srcX0, srcY0, 0);
-                    blit.SrcOffsets[1] = new Offset3D(srcX1, srcY1, 1);
-                    blit.DstOffsets[0] = new Offset3D(dx0, dy0, 0);
-                    blit.DstOffsets[1] = new Offset3D(dx1, dy1, 1);
+                    if (!TryBuildClippedBlit(srcX0, srcY0, srcX1, srcY1, dx0, dy0, dx1, dy1,
+                            destination, (int)_outputWidth, (int)_outputHeight, out var blit, out _, out _, out _, out _))
+                        return;
                     _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, ResolveFilter((uint)(dy1 - dy0), (uint)(srcY1 - srcY0)));
                 }
 
@@ -1326,27 +1340,41 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 {
                     var s = slots[i];
                     int cy = startY + i * (cardH + gap);
-
-                    int bbx0 = Math.Max(0, cardX - 2);
-                    int bby0 = Math.Max(0, cy - 2);
-                    int bbx1 = Math.Min((int)_swapchain!.Width, cardX + cardW + 2);
-                    int bby1 = Math.Min((int)_swapchain!.Height, cy + cardH + 2);
-                    Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
-                    var sb = new ImageBlit
+                    int drawX = cardX;
+                    if (reveal >= 0f)
                     {
-                        SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-                        DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-                    };
-                    sb.SrcOffsets[1] = new Offset3D(1, 1, 1);
-                    sb.DstOffsets[0] = new Offset3D(bbx0, bby0, 0);
-                    sb.DstOffsets[1] = new Offset3D(bbx1, bby1, 1);
-                    _vulkan.Api.CmdBlitImage(_commandBuffer, _pipBorderImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &sb, Filter.Nearest);
-                    Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+                        // 四张卡从上到下错峰，从右侧画外滑入并用欠阻尼弹簧回位。
+                        float t = Math.Clamp((reveal - (i * 0.16f)) / 0.52f, 0f, 1f);
+                        float remain = 1f - t;
+                        float eased = 1f - remain * MathF.Exp(-5.5f * t) * MathF.Cos(7.0f * t);
+                        drawX += (int)MathF.Round((1f - eased) * (cardW + pad + 12));
+                    }
+
+                    int destX1 = destination.Offset.X + (int)destination.Extent.Width;
+                    int destY1 = destination.Offset.Y + (int)destination.Extent.Height;
+                    int bbx0 = Math.Max(destination.Offset.X, drawX - 2);
+                    int bby0 = Math.Max(destination.Offset.Y, cy - 2);
+                    int bbx1 = Math.Min(destX1, drawX + cardW + 2);
+                    int bby1 = Math.Min(destY1, cy + cardH + 2);
+                    if (bbx1 > bbx0 && bby1 > bby0)
+                    {
+                        Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+                        var sb = new ImageBlit
+                        {
+                            SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                            DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                        };
+                        sb.SrcOffsets[1] = new Offset3D(1, 1, 1);
+                        sb.DstOffsets[0] = new Offset3D(bbx0, bby0, 0);
+                        sb.DstOffsets[1] = new Offset3D(bbx1, bby1, 1);
+                        _vulkan.Api.CmdBlitImage(_commandBuffer, _pipBorderImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &sb, Filter.Nearest);
+                        Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
+                    }
 
                     // Left: square portrait; Right top: name; Right bottom: HP/LV/EXP
-                    BlitCrop(s.avX0, s.avY0, s.avX1, s.avY1, cardX, cy, cardX + portW, cy + cardH);
-                    BlitCrop(s.nmX0, s.nmY0, s.nmX1, s.nmY1, cardX + portW, cy, cardX + cardW, cy + nameH);
-                    BlitCrop(s.stX0, s.stY0, s.stX1, s.stY1, cardX + portW, cy + nameH, cardX + cardW, cy + cardH);
+                    BlitCrop(s.avX0, s.avY0, s.avX1, s.avY1, drawX, cy, drawX + portW, cy + cardH);
+                    BlitCrop(s.nmX0, s.nmY0, s.nmX1, s.nmY1, drawX + portW, cy, drawX + cardW, cy + nameH);
+                    BlitCrop(s.stX0, s.stY0, s.stX1, s.stY1, drawX + portW, cy + nameH, drawX + cardW, cy + cardH);
                 }
                 // 主屏为主区域，下屏 HUD 卡片分布在右侧，滤镜矩形按主屏覆盖整块画面处理。
                 SetScreenRects(destination.Offset.X, destination.Offset.Y,
@@ -2877,7 +2905,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         int mode = _options.BattleTransitionMode;
         int strength = Math.Clamp(_options.BattleTransitionStrength, 0, 100);
         float progress = _battleTransitionProgress;
-        if (mode < 1 || mode > 4 || strength <= 0 || _outputWidth == 0 || _outputHeight == 0)
+        if (mode < 1 || mode > 9 || strength <= 0 || _outputWidth == 0 || _outputHeight == 0)
         {
             return _output;
         }
@@ -2893,7 +2921,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _transitionCapturePending = false;
             _transitionFromValid = true;
         }
-        if (progress <= 0f || progress >= 1f || !_transitionFromValid)
+        if (!_transitionFromValid)
         {
             return _output;
         }

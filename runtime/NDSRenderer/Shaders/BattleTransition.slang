@@ -1,5 +1,6 @@
-// 战斗进入转场：只作用于上屏，下屏及其他像素直接复制。
-// 模式：1=弹簧臂镜头推进，2=扫描线黑帘，3=EVA 风格警告 HUD，4=风车旋转揭示。
+// 战斗进入转场：只作用于上屏；转场期间下屏统一压黑，由宿主在切入战斗后决定下屏如何出现。
+// 模式：1=弹簧臂镜头推进，2=扫描线黑帘，3=EVA 风格警告 HUD，4=风车旋转揭示，
+//       5=超时空旋涡，6=墨染，7=像素崩解，8=镜面碎裂，9=显像管。
 // Amount 表示用户设置的转场强度 [0,1]；各模式的节奏与阶段由 Progress 驱动。
 
 struct BattleTransitionParameters
@@ -88,6 +89,47 @@ float4 SampleFrom(float2 uv)
     return lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y);
 }
 
+// 画面边缘做镜像延拓，镜头偏转或放大时不会把边缘像素无限拉伸成条纹。
+float2 MirrorUv(float2 uv)
+{
+    float2 a = abs(uv) * 0.5;
+    float2 f = (a - floor(a)) * 2.0;
+    return float2(f.x > 1.0 ? 2.0 - f.x : f.x,
+                  f.y > 1.0 ? 2.0 - f.y : f.y);
+}
+
+float Hash21(float2 p)
+{
+    float3 p3 = frac(float3(p.x, p.y, p.x) * 0.1031);
+    p3 += dot(p3, float3(p3.y, p3.z, p3.x) + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float ValueNoise(float2 p)
+{
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = Hash21(i);
+    float b = Hash21(i + float2(1.0, 0.0));
+    float c = Hash21(i + float2(0.0, 1.0));
+    float d = Hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float Fbm(float2 p)
+{
+    float sum = 0.0;
+    float amp = 0.55;
+    for (int i = 0; i < 4; i++)
+    {
+        sum += amp * ValueNoise(p);
+        p = p * 2.03 + float2(17.1, 9.3);
+        amp *= 0.5;
+    }
+    return sum;
+}
+
 float SdBox(float2 p, float2 b)
 {
     float2 d = abs(p) - b;
@@ -117,18 +159,19 @@ float Stroke(float signedDistance, float halfWidth, float aa)
 float4 CameraColor(float2 uv, float aspect, float k, float mixNew)
 {
     float2 centered = (uv - 0.5) * float2(aspect, 1.0);
-    float yaw = 0.43 * k;
-    float pitch = -0.15 * k;
-    float roll = 0.15 * k;
-    float zoom = 1.0 + 2.45 * k * k;
-    float2 shift = float2(0.115 * k, -0.050 * k * k);
-    float w = 1.0 + yaw * centered.x * 1.40 + pitch * centered.y * 1.70;
-    w = max(w, 0.36);
+    float yaw = 0.155 * k;
+    float pitch = -0.060 * k;
+    float roll = 0.090 * k;
+    // 镜头只做克制的推近/后拉；越界部分交给镜像延拓，避免把边缘拉成夸张的长条。
+    float zoom = 1.0 + 0.255 * max(k, 0.0) + 0.045 * max(-k, 0.0);
+    float2 shift = float2(0.040 * k, -0.032 * k * k);
+    float w = 1.0 + yaw * centered.x * 1.20 + pitch * centered.y * 1.40;
+    w = max(w, 0.68);
     float2 q = centered / w;
     q *= zoom;
     q = Rotate2(q, roll);
     q += shift;
-    float2 sampleUv = float2(q.x / aspect, q.y) + 0.5;
+    float2 sampleUv = MirrorUv(float2(q.x / aspect, q.y) + 0.5);
     float4 oldColor = SampleFrom(sampleUv);
     if (mixNew <= 0.0001)
     {
@@ -166,7 +209,7 @@ float3 RenderCamera(float2 uv, float progress, float strength, float aspect)
     float4 color;
     if (abs(k) > 0.001)
     {
-        float2 radial = centered * (0.022 * abs(k));
+        float2 radial = centered * (0.012 * abs(k));
         float2 blurUv = float2(radial.x / aspect, radial.y);
         float4 c0 = CameraColor(uv, aspect, k, mixNew);
         float4 c1 = CameraColor(uv - blurUv, aspect, k, mixNew);
@@ -179,7 +222,7 @@ float3 RenderCamera(float2 uv, float progress, float strength, float aspect)
     }
 
     float vignette = dot(centered, centered);
-    color.rgb *= 1.0 - 0.27 * abs(k) * vignette;
+    color.rgb *= 1.0 - 0.13 * abs(k) * vignette;
     return saturate(color.rgb);
 }
 
@@ -222,7 +265,8 @@ float3 RenderScanline(float2 uv, float progress, float strength, float aspect)
     else
     {
         float t = (progress - cut) / (1.0 - cut);
-        float e = EaseOutCubic(t);
+        // 全黑之后更快地从中心散开，避免切进战斗画面后还要等将近半秒。
+        float e = EaseOutCubic(saturate(t * 1.65));
         float radius = -0.12 + 1.28 * e;
         float inside = 0.0;
         if (radius > 0.0)
@@ -298,18 +342,39 @@ float3 RenderWarning(float2 uv, float progress, float strength, float aspect, fl
     float cut = 0.82;
     float pre = saturate(progress / cut);
     float post = saturate((progress - cut) / (1.0 - cut));
-    float3 baseColor;
+    float kSpring;
+    float mixNew;
+    if (progress < cut)
+    {
+        float dive = pow(pre, 2.25);
+        float wind = sin(3.14159265 * saturate(pre / 0.76));
+        float windFade = 1.0 - smoothstep(0.38, 0.82, pre);
+        kSpring = (dive - 0.065 * wind * windFade) * strength;
+        mixNew = 0.0;
+    }
+    else
+    {
+        float damp = exp(-4.3 * post) * (cos(12.5 * post) + (4.3 / 12.5) * sin(12.5 * post));
+        float tail = saturate(1.0 - post);
+        kSpring = damp * tail * tail * strength;
+        mixNew = smoothstep(cut, cut + 0.065, progress);
+    }
+
+    float2 centered = (uv - 0.5) * float2(aspect, 1.0);
+    float2 radial = centered * (0.010 * abs(kSpring));
+    float2 blurOffset = float2(radial.x / aspect, radial.y);
+    float3 baseColor = CameraColor(uv, aspect, kSpring, mixNew).rgb * 0.5
+        + CameraColor(uv - blurOffset, aspect, kSpring, mixNew).rgb * 0.25
+        + CameraColor(uv + blurOffset * 0.6, aspect, kSpring, mixNew).rgb * 0.25;
     float alert;
     float hudAlpha;
     if (progress < cut)
     {
-        baseColor = SampleFrom(uv).rgb;
         alert = smoothstep(0.0, 0.16, pre);
         hudAlpha = smoothstep(0.0, 0.07, pre);
     }
     else
     {
-        baseColor = SampleCurrent(uv).rgb;
         alert = 1.0 - smoothstep(0.0, 0.56, post);
         hudAlpha = 1.0 - smoothstep(0.46, 1.0, post);
     }
@@ -321,14 +386,22 @@ float3 RenderWarning(float2 uv, float progress, float strength, float aspect, fl
     float lum = dot(baseColor, float3(0.299, 0.587, 0.114));
     float3 graded = lerp(baseColor, float3(lum) * float3(1.12, 0.76, 0.56) + float3(0.035, 0.012, 0.006),
         alertTint * 0.26);
-    float2 screenCentered = (uv - 0.5) * float2(aspect, 1.0);
-    float vignette = smoothstep(0.22, 0.95, length(screenCentered) * 1.1);
-    graded *= 1.0 - 0.30 * alertTint * vignette;
+    float vignette = smoothstep(0.22, 0.95, length(centered) * 1.1);
+    graded *= 1.0 - 0.27 * abs(kSpring) * dot(centered, centered);
+    graded *= 1.0 - 0.24 * alertTint * vignette;
     float scan = 0.5 + 0.5 * cos(uv.y * topHeight * 3.14159265);
     graded *= 1.0 - 0.055 * alertTint * scan;
     float3 color = graded;
 
-    float2 s = float2((uv.x - 0.5) * aspect, uv.y);
+    // 警戒贴图整组入场：从右侧滑入并带回弹余摆，入场后仍随呼吸节奏轻轻游移，退场时向右上漂走。
+    float entry = 1.0 - EaseOutCubic(saturate(pre * 4.5));
+    float wave = progress * 6.2831853 * 3.0;
+    float jitter = 0.0045 * sin(progress * 6.2831853 * 17.0) * (1.0 - smoothstep(0.38, 0.82, pre));
+    float exit = smoothstep(0.15, 0.78, post);
+    float2 hudShift = float2(
+        0.235 * entry + 0.013 * sin(wave) + 0.006 * sin(wave * 2.0) + jitter + 0.14 * exit,
+        0.034 * entry + 0.009 * cos(wave * 0.75) - 0.024 * exit);
+    float2 s = float2((uv.x - 0.5) * aspect, uv.y) - hudShift;
     float aa = 1.2 / max(topHeight, 1.0);
 
     // 顶部警示条纹带：橙黑斜纹随呼吸明暗变化，不遮挡主体画面。
@@ -412,7 +485,7 @@ float3 RenderWarning(float2 uv, float progress, float strength, float aspect, fl
     color = lerp(color, float3(1.0, 0.52, 0.14), ruleMask * hud * (0.42 + 0.26 * breath));
 
     float sweepY = 0.012 + 0.27 * frac(progress * 3.3);
-    float sweepGlow = exp(-pow((uv.y - sweepY) / 0.013, 2.0));
+    float sweepGlow = exp(-pow((s.y - sweepY) / 0.013, 2.0));
     float sweepMask = 1.0 - smoothstep(0.68, 0.76, abs(s.x));
     color += float3(0.55, 0.25, 0.06) * sweepGlow * sweepMask * hud * (0.09 + 0.05 * breath);
     return saturate(color);
@@ -489,6 +562,250 @@ float3 RenderPinwheel(float2 uv, float progress, float strength, float aspect, f
     return saturate(color);
 }
 
+// 5) 超时空：世界被径向旋涡卷向中心，切屏后新场景从高扭转状态反向回正。
+float3 RenderWarp(float2 uv, float progress, float strength, float aspect)
+{
+    float cut = 0.82;
+    float2 centered = (uv - 0.5) * float2(aspect, 1.0);
+    float r = length(centered);
+    float angle = atan2(centered.y, centered.x);
+    float3 color;
+    if (progress < cut)
+    {
+        float t = saturate(progress / cut);
+        float drive = pow(t, 1.85);
+        float weight = 0.45 + 0.55 * strength;
+        float twist = 2.55 * drive * weight / (0.28 + r * 0.85);
+        float zoom = 1.0 + 0.82 * pow(t, 2.4) * (0.65 + 0.35 * strength);
+        float2 q = Rotate2(centered, twist) / zoom;
+        float2 suv = MirrorUv(float2(q.x / aspect, q.y) + 0.5);
+        float3 base = SampleFrom(suv).rgb;
+        float rays = pow(abs(sin(angle * 24.0 + r * 11.0 - t * 22.0)), 28.0);
+        float rayFade = smoothstep(0.08, 0.72, t) * smoothstep(0.04, 0.30, r);
+        float3 accent = lerp(float3(0.25, 0.65, 1.0), float3(0.88, 0.96, 1.0), t);
+        base += accent * rays * rayFade * (0.20 + 0.25 * strength);
+        base += float3(0.45, 0.80, 1.0) * exp(-r * r * 7.0) * pow(t, 4.0) * 0.55;
+        color = base;
+    }
+    else
+    {
+        float u = saturate((progress - cut) / (1.0 - cut));
+        float e = EaseOutCubic(u);
+        float settle = 1.0 - e;
+        float twist = 2.9 * settle * settle * (0.45 + 0.55 * strength) / (0.28 + r * 0.85);
+        float zoom = 1.0 + 0.95 * settle * (0.65 + 0.35 * strength);
+        float2 q = Rotate2(centered, twist) / zoom;
+        float2 suv = MirrorUv(float2(q.x / aspect, q.y) + 0.5);
+        float3 base = SampleCurrent(suv).rgb;
+        float flash = exp(-u * 9.0) * (1.0 - u);
+        float rays = pow(abs(sin(angle * 24.0 + r * 9.0 - u * 7.0)), 28.0)
+            * (1.0 - u) * smoothstep(0.02, 0.25, r);
+        base += float3(0.71, 0.90, 1.0) * (flash * 0.65 + rays * 0.22);
+        color = base;
+    }
+    return saturate(color);
+}
+
+// 6) 墨染：带分形噪声的墨迹从四周漫入，吞没画面后从中心洇开露出新场景。
+float3 RenderInk(float2 uv, float progress, float strength, float aspect)
+{
+    float cut = 0.82;
+    float2 centered = (uv - 0.5) * float2(aspect, 1.0);
+    float2 cuv = float2(uv.x * aspect, uv.y);
+    float r = length(centered);
+    float maxR = length(float2(aspect * 0.5, 0.5));
+    float3 color;
+    if (progress < cut)
+    {
+        float t = saturate(progress / cut);
+        float n = Fbm(cuv * 5.2 + float2(sin(t * 3.1) * 0.40, cos(t * 2.7) * 0.40));
+        float n2 = Fbm(cuv * 11.0 + float2(-t * 1.30, t * 0.80));
+        float field = r + (n - 0.5) * 0.44 + (n2 - 0.5) * 0.10;
+        float drive = pow(t, 1.55);
+        float threshold = -0.34 + (maxR + 0.88) * drive;
+        float inkMask = smoothstep(0.0, 0.035, t)
+            * (1.0 - smoothstep(threshold - 0.030, threshold + 0.030, field));
+        float3 ink = lerp(float3(0.006, 0.011, 0.024), float3(0.048, 0.060, 0.112), n * 0.8);
+        ink += float3(0.08, 0.15, 0.19) * n2 * 0.15;
+        color = lerp(SampleFrom(uv).rgb, ink, saturate(inkMask));
+        float rim = 1.0 - smoothstep(0.0, 0.035, abs(field - threshold));
+        color += float3(0.06, 0.19, 0.22) * rim * drive * (0.25 + 0.25 * strength);
+    }
+    else
+    {
+        float u = saturate((progress - cut) / (1.0 - cut));
+        float e = EaseOutCubic(u);
+        float n = Fbm(cuv * 5.0 + float2(1.7 + e * 0.40, 4.0 - e * 0.30));
+        float n2 = Fbm(cuv * 10.5 + float2(-e * 0.90, 2.2 + e * 0.50));
+        float field = r + (n - 0.5) * 0.44 + (n2 - 0.5) * 0.10;
+        float hole = -0.36 + (maxR + 0.92) * e;
+        float clear = smoothstep(0.0, 0.04, u)
+            * (1.0 - smoothstep(hole - 0.035, hole + 0.035, field));
+        float3 ink = lerp(float3(0.006, 0.011, 0.024), float3(0.048, 0.060, 0.112), n * 0.8);
+        ink += float3(0.08, 0.15, 0.19) * n2 * 0.15;
+        color = lerp(ink, SampleCurrent(uv).rgb, saturate(clear));
+        float rim = 1.0 - smoothstep(0.0, 0.035, abs(field - hole));
+        color += float3(0.09, 0.20, 0.24) * rim * (1.0 - u) * (0.25 + 0.25 * strength);
+    }
+    return saturate(color);
+}
+
+// 7) 像素崩解：画面先粗粒像素化，再按哈希错峰旋转缩小消失；新画面从中心像素块向外聚合复原。
+float3 RenderPixelBreak(float2 uv, float progress, float strength, float aspect)
+{
+    float cut = 0.82;
+    float rows = 12.0;
+    float cols = max(8.0, round(rows * aspect));
+    float2 cells = float2(cols, rows);
+    float2 g = uv * cells;
+    float2 id = floor(g);
+    float2 local = frac(g) - 0.5;
+    float2 center = (id + 0.5) / cells;
+    float h = Hash21(id + float2(11.3, 27.9));
+    float h2 = Hash21(id + float2(5.7, 3.1));
+    float aa = 1.2 / rows;
+    float3 color;
+    if (progress < cut)
+    {
+        float t = saturate(progress / cut);
+        float pixelMix = smoothstep(0.0, 0.30, t);
+        float3 c = SampleFrom(lerp(uv, center, pixelMix)).rgb;
+        float tt = saturate(t * (0.86 + 0.28 * strength));
+        float delay = h * 0.42;
+        float bt = saturate((tt - delay) / (1.0 - delay));
+        float scale = 1.0 - bt * bt * bt;
+        float rot = (h2 - 0.5) * 3.2 * bt * bt + (h - 0.5) * 0.5 * bt;
+        float2 p = Rotate2(local, rot) / max(scale, 0.01);
+        float extent = max(abs(p.x), abs(p.y));
+        float mask = (1.0 - smoothstep(0.5 - aa, 0.5 + aa, extent)) * step(0.015, scale);
+        float3 tint = lerp(float3(0.07, 0.12, 0.22), float3(0.30, 0.45, 0.65), h);
+        c = lerp(c, c * 0.55 + tint * 0.30, smoothstep(0.0, 0.80, bt));
+        color = lerp(float3(0.0, 0.0, 0.0), c, mask);
+    }
+    else
+    {
+        float u = saturate((progress - cut) / (1.0 - cut));
+        float tt = saturate(u * (0.86 + 0.28 * strength));
+        float e = EaseOutCubic(tt);
+        float pixelMix = 1.0 - smoothstep(0.55, 1.0, u);
+        float3 c = SampleCurrent(lerp(uv, center, pixelMix)).rgb;
+        float dist = length((center - 0.5) * float2(aspect, 1.0))
+            / length(float2(aspect * 0.5, 0.5));
+        float delay = clamp(dist * 0.55 + h * 0.20, 0.0, 0.76);
+        float bt = saturate((e - delay) / (1.0 - delay));
+        float scale = EaseOutCubic(bt);
+        float rot = (h2 - 0.5) * 3.4 * (1.0 - scale);
+        float2 p = Rotate2(local, rot) / max(scale, 0.01);
+        float extent = max(abs(p.x), abs(p.y));
+        float mask = (1.0 - smoothstep(0.5 - aa, 0.5 + aa, extent)) * step(0.001, scale);
+        c += float3(0.25, 0.45, 0.65) * ((1.0 - bt) * 0.35 * h) * (0.4 + 0.6 * strength);
+        color = lerp(float3(0.0, 0.0, 0.0), c, mask);
+    }
+    return saturate(color);
+}
+
+// 8) 镜面碎裂：每格沿对角线拆成两片三角玻璃，带冷色高光旋转、外推并逐片消失；再反向拼回新场景。
+float3 RenderMirrorBreak(float2 uv, float progress, float strength, float aspect)
+{
+    float cut = 0.82;
+    float rows = 9.0;
+    float cols = max(6.0, round(rows * aspect));
+    float2 cells = float2(cols, rows);
+    float2 g = uv * cells;
+    float2 id = floor(g);
+    float2 local = frac(g) - 0.5;
+    float side = local.x + local.y >= 0.0 ? 1.0 : -1.0;
+    float h = Hash21(id + float2(side * 17.3 + 2.1, side * 8.1 + 5.7));
+    float h2 = Hash21(id + float2(side * 3.7 + 9.3, side * 22.4 + 1.2));
+    float2 centroid = float2(side / 6.0, side / 6.0);
+    float2 screenCenter = (id + 0.5) / cells - 0.5;
+    float2 dir = screenCenter * float2(aspect, 1.0);
+    dir = normalize(dir + float2(0.0001, 0.0001));
+    dir = float2(dir.x / aspect, dir.y);
+    float aa = 1.1 / rows;
+    float3 color;
+    if (progress < cut)
+    {
+        float t = saturate(progress / cut);
+        float tt = saturate(t * (0.84 + 0.32 * strength));
+        float delay = h * 0.22;
+        float bt = saturate((tt - delay) / (1.0 - delay));
+        float fall = bt * bt;
+        float scale = 1.0 - fall;
+        float rot = (h2 - 0.5) * 2.6 * fall;
+        float2 push = dir * fall * (0.75 + 1.35 * h2);
+        float2 p = local - push - centroid;
+        float2 q = Rotate2(p, rot) / max(scale, 0.04) + centroid;
+        float edge = side * (q.x + q.y);
+        float extent = max(abs(q.x), abs(q.y));
+        float wedge = smoothstep(-aa, aa, edge);
+        float inside = 1.0 - smoothstep(0.5 - aa, 0.5 + aa, extent);
+        float mask = wedge * inside * step(0.03, scale);
+        float2 suv = (id + q) / cells;
+        float3 c = SampleFrom(MirrorUv(suv)).rgb;
+        float rim = (1.0 - smoothstep(0.0, 0.075, abs(edge))) * 0.65
+            + (1.0 - smoothstep(0.0, 0.085, abs(extent - 0.5))) * 0.40;
+        c += float3(0.35, 0.58, 0.78) * rim * fall * (0.40 + 0.30 * h);
+        c += float3(0.16, 0.23, 0.32) * fall * 0.20;
+        color = lerp(float3(0.0, 0.0, 0.0), c, mask);
+    }
+    else
+    {
+        float u = saturate((progress - cut) / (1.0 - cut));
+        float tt = saturate(u * (0.86 + 0.28 * strength));
+        float e = EaseOutCubic(tt);
+        float settle = 1.0 - e;
+        float scale = 0.22 + 0.78 * e;
+        float rot = (h2 - 0.5) * 2.6 * settle;
+        float2 push = dir * settle * settle * (1.05 + 1.25 * h2);
+        float2 p = local - push - centroid;
+        float2 q = Rotate2(p, rot) / scale + centroid;
+        float edge = side * (q.x + q.y);
+        float extent = max(abs(q.x), abs(q.y));
+        float wedge = smoothstep(-aa, aa, edge);
+        float inside = 1.0 - smoothstep(0.5 - aa, 0.5 + aa, extent);
+        float mask = wedge * inside;
+        float2 suv = (id + q) / cells;
+        float3 c = SampleCurrent(MirrorUv(suv)).rgb;
+        float rim = (1.0 - smoothstep(0.0, 0.075, abs(edge))) * 0.65
+            + (1.0 - smoothstep(0.0, 0.085, abs(extent - 0.5))) * 0.40;
+        c += float3(0.30, 0.52, 0.78) * rim * settle * (0.45 + 0.30 * h);
+        c += float3(0.20, 0.38, 0.55) * settle * settle * 0.22;
+        color = lerp(float3(0.0, 0.0, 0.0), c, mask);
+    }
+    return saturate(color);
+}
+
+// 9) 显像管：老电视关机，先纵向压成亮线，再横向收成光点；开机时反向从光点展开新画面。
+float3 RenderCRT(float2 uv, float progress, float strength, float aspect)
+{
+    float cut = 0.82;
+    float pre = saturate(progress / cut);
+    float post = saturate((progress - cut) / (1.0 - cut));
+    bool beforeCut = progress < cut;
+    float z = beforeCut ? pre : 1.0 - post;
+    float sy = 1.0 - 0.992 * pow(saturate(z / 0.62), 3.0);
+    float ax = saturate((z - 0.30) / 0.70);
+    float sx = 1.0 - 0.992 * pow(ax, 3.0);
+    sy = max(sy, 0.008);
+    sx = max(sx, 0.008);
+
+    float2 centered = (uv - 0.5) * float2(aspect, 1.0);
+    float2 q = float2(centered.x / sx, centered.y / sy);
+    float2 suv = MirrorUv(float2(q.x / aspect, q.y) + 0.5);
+    float4 sample = beforeCut ? SampleFrom(suv) : SampleCurrent(suv);
+    float2 box = abs(float2(centered.x / (sx * aspect * 0.5), centered.y / (sy * 0.5)));
+    float inside = (1.0 - smoothstep(1.0, 1.04, box.x))
+        * (1.0 - smoothstep(1.0, 1.04, box.y));
+    float crunch = smoothstep(0.12, 0.82, z);
+    float boost = 1.0 + 1.15 * crunch * (0.55 + 0.45 * strength);
+    float3 color = sample.rgb * inside * boost;
+    float lineH = exp(-abs(centered.y) / (0.0016 + sy * 0.008))
+        * exp(-pow(centered.x / (sx * aspect * 0.5 + 0.055), 2.0));
+    color += float3(0.56, 0.82, 1.0) * lineH * crunch * (0.42 + 0.28 * strength);
+    return saturate(color);
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -502,9 +819,8 @@ void main(uint3 id : SV_DispatchThreadID)
     uint topHeight = transition.TopHeight;
     if (pos.y >= topHeight)
     {
-        // 下屏不经过任何转场采样，逐像素复制原始画面。
-        float4 untouched = sourceImage[pos];
-        targetImage[pos] = float4(untouched.rgb, 1.0);
+        // 转场期间下屏保持纯黑，直到宿主结束转场或播放拆分下屏的逐卡入场动画。
+        targetImage[pos] = float4(0.0, 0.0, 0.0, 1.0);
         return;
     }
 
@@ -516,7 +832,12 @@ void main(uint3 id : SV_DispatchThreadID)
     uint mode = transition.Mode;
     float3 color;
 
-    if (mode == 1)
+    if (progress <= 0.0 || progress >= 1.0)
+    {
+        // 首尾两帧保持原画面；下屏仍然压黑，直到宿主正式结束转场。
+        color = sourceImage[pos].rgb;
+    }
+    else if (mode == 1)
     {
         color = RenderCamera(uv, progress, strength, aspect);
     }
@@ -528,9 +849,29 @@ void main(uint3 id : SV_DispatchThreadID)
     {
         color = RenderWarning(uv, progress, strength, aspect, topFloat);
     }
-    else
+    else if (mode == 4)
     {
         color = RenderPinwheel(uv, progress, strength, aspect, topFloat);
+    }
+    else if (mode == 5)
+    {
+        color = RenderWarp(uv, progress, strength, aspect);
+    }
+    else if (mode == 6)
+    {
+        color = RenderInk(uv, progress, strength, aspect);
+    }
+    else if (mode == 7)
+    {
+        color = RenderPixelBreak(uv, progress, strength, aspect);
+    }
+    else if (mode == 8)
+    {
+        color = RenderMirrorBreak(uv, progress, strength, aspect);
+    }
+    else
+    {
+        color = RenderCRT(uv, progress, strength, aspect);
     }
 
     targetImage[pos] = float4(color, 1.0);

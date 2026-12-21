@@ -32,6 +32,9 @@ internal static unsafe class Program
     /// </summary>
     private const int BattleTransitionDurationFrames = 170;
     private static int s_battleTransitionFrames;
+    /// <summary>转场结束后，下屏四张 HUD 卡片从上到下依次滑入的时长。</summary>
+    private const int BattleHudRevealDurationFrames = 40;
+    private static int s_battleHudRevealFrames = -1;
     /// <summary>遇敌入口只负责发请求；进度与渲染器状态统一在提交帧的线程推进。</summary>
     private static volatile bool s_battleTransitionRequested;
     private static volatile bool s_battleTransitionRunning;
@@ -75,6 +78,8 @@ internal static unsafe class Program
             if (!s_battleTransitionRunning && _settings.BattleTransitionMode != 0 && _settings.BattleTransitionStrength > 0)
             {
                 s_battleTransitionFrames = 0;
+                s_battleHudRevealFrames = -1;
+                _renderer.SetBattleHudRevealProgress(-1f);
                 _renderer.SetBattleTransitionProgress(0f);
                 s_battleTransitionRunning = true;
                 Console.Error.WriteLine($"[BATTLEFX] start via encounter transition frame={Interlocked.Read(ref s_frames)} mode={_settings.BattleTransitionMode} strength={_settings.BattleTransitionStrength}");
@@ -102,7 +107,47 @@ internal static unsafe class Program
             s_battleTransitionRunning = false;
             _renderer.SetBattleTransitionProgress(-1f);
             Console.Error.WriteLine($"[BATTLEFX] end frame={Interlocked.Read(ref s_frames)}");
+            StartBattleHudReveal();
         }
+    }
+
+    /// <summary>
+    /// 转场已经结束、正式进入战斗时，仅当启用战斗玩家信息布局优化才播放下屏四卡依次闪入。
+    /// </summary>
+    private static void StartBattleHudReveal()
+    {
+        if (_renderer is null) return;
+        if (!IsInBattle() || !_settings.BattleHudSplit)
+        {
+            s_battleHudRevealFrames = -1;
+            _renderer.SetBattleHudRevealProgress(-1f);
+            Console.Error.WriteLine($"[BATTLEFX] hud reveal skipped frame={Interlocked.Read(ref s_frames)} inBattle={IsInBattle()} split={_settings.BattleHudSplit}");
+            return;
+        }
+        s_battleHudRevealFrames = 0;
+        _renderer.SetBattleHudRevealProgress(0f);
+        Console.Error.WriteLine($"[BATTLEFX] hud reveal start frame={Interlocked.Read(ref s_frames)} duration={BattleHudRevealDurationFrames}");
+    }
+
+    private static void UpdateBattleHudReveal()
+    {
+        if (_renderer is null || s_battleHudRevealFrames < 0) return;
+        if (!IsInBattle() || !_settings.BattleHudSplit)
+        {
+            Console.Error.WriteLine($"[BATTLEFX] hud reveal cancel frame={Interlocked.Read(ref s_frames)} revealFrame={s_battleHudRevealFrames} inBattle={IsInBattle()} split={_settings.BattleHudSplit}");
+            s_battleHudRevealFrames = -1;
+            _renderer.SetBattleHudRevealProgress(-1f);
+            return;
+        }
+        s_battleHudRevealFrames++;
+        if (s_battleHudRevealFrames >= BattleHudRevealDurationFrames)
+        {
+            s_battleHudRevealFrames = -1;
+            _renderer.SetBattleHudRevealProgress(-1f);
+            Console.Error.WriteLine($"[BATTLEFX] hud reveal end frame={Interlocked.Read(ref s_frames)}");
+            return;
+        }
+        _renderer.SetBattleHudRevealProgress((float)s_battleHudRevealFrames / BattleHudRevealDurationFrames);
     }
 
     /// <summary>
@@ -985,6 +1030,7 @@ internal static unsafe class Program
                     diagFieldMs = (Stopwatch.GetTimestamp() - diagFieldT0) * 1000.0 / Stopwatch.Frequency;
                 }
                 ScreenSizing sizing = GetEffectiveSizing();
+                UpdateBattleHudReveal();
                 UpdateBattleTransition(frame, engineBWordOffset);
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
                     EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle));
