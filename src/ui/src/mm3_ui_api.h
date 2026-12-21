@@ -154,6 +154,9 @@ struct Mm3UiSettings {
     int32_t bounty_encounter;
     int32_t guide_encounter_mix_neighbors;
     int32_t guide_encounter_max_enemies;
+    // 战斗进入过渡字段:必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
+    int32_t battle_transition_mode;     // 0=旧版未写, 1=关闭, 2=漩涡, 3=波纹, 4=折镜, 5=故障
+    int32_t battle_transition_strength; // 0=旧版未写, 1..100=强度
 	};
 
 struct Mm3DebugTelemetry {

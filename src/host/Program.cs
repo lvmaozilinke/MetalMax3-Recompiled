@@ -26,6 +26,13 @@ internal static unsafe class Program
     private static long s_frames;
     private static bool s_inBattle;
     private static bool s_suppressBattleHud;
+    /// <summary>
+    /// 原版白闪从 BLDY 开始上升到回零实测共 138 帧：按模拟帧推进而不是墙钟，
+    /// 慢帧率/截图测试与真实运行时都能和原版淡入淡出保持同一节奏。
+    /// </summary>
+    private const int BattleTransitionDurationFrames = 138;
+    private static int s_battleTransitionFrames;
+    private static volatile bool s_battleTransitionRunning;
     /// <summary>战斗场景开场函数 <c>FUN_02095720</c> 的代码范围(0x02095720..0x02097110,长度 0x19F0)。</summary>
     private const uint BattleSceneStart = 0x02095720u;
     private const uint BattleSceneEnd = 0x02097110u;
@@ -41,6 +48,46 @@ internal static unsafe class Program
     private static bool IsInBattle()
     {
         return Volatile.Read(ref s_inBattle) && !Volatile.Read(ref s_suppressBattleHud);
+    }
+
+    /// <summary>
+    /// 在提交当前帧前识别原版遇敌白闪，并按模拟帧推进画面转场；仅在原版白闪结束后才停止屏蔽亮度寄存器。
+    /// 全程在渲染提交侧调用，避免 UI 线程与提交线程互相覆盖进度/活动状态。
+    /// </summary>
+    private static void UpdateBattleTransition(VideoFrame frame, int engineBWordOffset, bool inBattle)
+    {
+        if (_renderer is null) return;
+        uint bldyA = frame.Lines[21] & 0xFFFFu;
+        uint brightB = frame.Lines[engineBWordOffset + 27] & 0xFFFFu;
+        if (s_battleTransitionRunning)
+        {
+            // 原版白闪在战斗画面切入后仍会从 16 降到 0；必须等它归零，不能仅凭 IsInBattle() 提前恢复。
+            if (bldyA == 0 && brightB == 0)
+            {
+                s_battleTransitionRunning = false;
+                _renderer.SetBattleTransitionProgress(-1f);
+                Console.Error.WriteLine("[BATTLEFX] white flash ended; restored brightness");
+                return;
+            }
+            if (s_battleTransitionFrames < BattleTransitionDurationFrames)
+            {
+                s_battleTransitionFrames++;
+            }
+            float progress = Math.Clamp((float)s_battleTransitionFrames / BattleTransitionDurationFrames, 0.0f, 1.0f);
+            _renderer.SetBattleTransitionProgress(progress);
+            return;
+        }
+
+        // 本地实测遇敌序列：n37 起 bldyA=1..16 且 B 屏 MASTER_BRIGHT=0x4001..0x4010(fade-to-white)。
+        // 用原始帧寄存器识别，才能在白闪出现的第一帧就接管；此时距战斗锁存还有约 30 帧。
+        bool whiteFade = bldyA > 0 && (brightB >> 14) == 1 && (brightB & 0x1Fu) > 0;
+        if (!inBattle && whiteFade && _settings.BattleTransitionMode != 0 && _settings.BattleTransitionStrength > 0)
+        {
+            s_battleTransitionFrames = 0;
+            _renderer.SetBattleTransitionProgress(0f);
+            s_battleTransitionRunning = true;
+            Console.Error.WriteLine($"[BATTLEFX] start mode={_settings.BattleTransitionMode} strength={_settings.BattleTransitionStrength}");
+        }
     }
 
     /// <summary>
@@ -923,6 +970,7 @@ internal static unsafe class Program
                     diagFieldMs = (Stopwatch.GetTimestamp() - diagFieldT0) * 1000.0 / Stopwatch.Frequency;
                 }
                 ScreenSizing sizing = GetEffectiveSizing();
+                UpdateBattleTransition(frame, engineBWordOffset, inBattleNow);
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
                     EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle));
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -3674,7 +3722,7 @@ internal static unsafe class Program
     }
 
     private static ViewOptions GetViewOptions() =>
-        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit, _settings.HorizontalSplit, _settings.HorizontalSmallPos, _settings.FilterStrength, _settings.BottomFilter, _settings.BottomFilterStrength);
+        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit, _settings.HorizontalSplit, _settings.HorizontalSmallPos, _settings.FilterStrength, _settings.BottomFilter, _settings.BottomFilterStrength, _settings.BattleTransitionMode, _settings.BattleTransitionStrength);
 
     /// <summary>
     /// 实验性 120FPS 模式的统一落地点:把「设置开关 / <c>MM3_INTERP</c> 环境变量」同步到

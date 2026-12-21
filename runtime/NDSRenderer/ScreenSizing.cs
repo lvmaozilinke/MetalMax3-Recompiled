@@ -95,7 +95,9 @@ public readonly record struct ViewOptions(
     int HorizontalSmallPos = 1,
     int FilterStrength = 100,
     GraphicsFilter BottomFilter = GraphicsFilter.Auto,
-    int BottomFilterStrength = 100)
+    int BottomFilterStrength = 100,
+    int BattleTransitionMode = 0,
+    int BattleTransitionStrength = 75)
 {
     /// <summary>
     /// 左右并排(横屏)时上屏/下屏的相对缩放系数：<c>HorizontalSplit</c>=-150 时上屏 3/2、下屏 1/2；

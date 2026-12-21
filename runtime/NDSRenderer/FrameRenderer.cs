@@ -116,6 +116,21 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private ImageView _filterView;
     private uint _filterWidth;
     private uint _filterHeight;
+
+    // ---- 战斗进入转场：独立目标纹理 + compute pass，原帧保持不动以便重复采样 ----
+    private readonly DescriptorSetLayout _transitionDescriptorSetLayout;
+    private readonly PipelineLayout _transitionPipelineLayout;
+    private readonly Pipeline _transitionPipeline;
+    private readonly DescriptorPool _transitionDescriptorPool;
+    private readonly DescriptorSet _transitionDescriptorSet;
+    private Image _transitionImage;
+    private DeviceMemory _transitionMemory;
+    private ImageView _transitionView;
+    private uint _transitionWidth;
+    private uint _transitionHeight;
+    private volatile bool _battleTransitionActive;
+    private float _battleTransitionProgress = -1f;
+
     private Buffer _renderingBuffer;
     private DeviceMemory _renderingMemory;
     private DescriptorPool _descriptorPool;
@@ -142,6 +157,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private ImageView _outputView;
     private uint _outputWidth;
     private uint _outputHeight;
+    /// <summary>最近一次 Render/Present 实际交给显示链路的画面（含战斗转场），供截图读取。</summary>
+    private Image _lastScreenshotSource;
     private Image _pipBorderImage;
     private DeviceMemory _pipBorderMemory;
     private bool _pipBorderCleared;
@@ -229,6 +246,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _filterPipeline = CreatePipeline("PostFilter", _filterPipelineLayout);
         _filterDescriptorPool = CreateFilterDescriptorPool();
         _filterDescriptorSet = AllocateDescriptorSet(_filterDescriptorPool, _filterDescriptorSetLayout);
+        _transitionDescriptorSetLayout = CreateTransitionDescriptorSetLayout();
+        _transitionPipelineLayout = CreateTransitionPipelineLayout();
+        _transitionPipeline = CreatePipeline("BattleTransition", _transitionPipelineLayout);
+        _transitionDescriptorPool = CreateTransitionDescriptorPool();
+        _transitionDescriptorSet = AllocateDescriptorSet(_transitionDescriptorPool, _transitionDescriptorSetLayout);
         _descriptorPool = CreateDescriptorPool();
         _descriptorSet = AllocateMainDescriptorSet();
         _commandPool = CreateCommandPool();
@@ -349,6 +371,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
             var block = _frame.AsSpan(0, size);
             MemoryMarshal.AsBytes<uint>(frame.Lines).CopyTo(block);
+            if (_battleTransitionActive)
+            {
+                SuppressBattleFlash(MemoryMarshal.Cast<byte, uint>(block[..LinesSize]));
+            }
 
             var layoutOfLine = MemoryMarshal.Cast<byte, uint>(block.Slice(LayoutOfLineOffset, Video.VisibleLines * sizeof(uint)));
             for (int line = 0; line < Video.VisibleLines; line++)
@@ -410,6 +436,59 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     }
 
     /// <summary>
+    /// 设置战斗进入转场的进度（0..1）；负数表示转场未运行。转场开始时立即调用 0，
+    /// 这样 <see cref="Submit"/> 会从第一帧起屏蔽本作的白色闪光增强而保留原始画面供转场扭曲。
+    /// </summary>
+    public void SetBattleTransitionProgress(float progress)
+    {
+        _battleTransitionProgress = progress;
+        _battleTransitionActive = progress >= 0f && progress <= 1f;
+    }
+
+    /// <summary>
+    /// 战斗切换的白闪只靠 A 引擎 BLDCNT/BLDY 与 B 引擎 MASTER_BRIGHT 在整帧上叠加。
+    /// 转场期间在已拷贝的 GPU 帧缓冲里剥掉这一层，避免原版的白屏盖住转场。
+    /// </summary>
+    private static void SuppressBattleFlash(Span<uint> lines)
+    {
+        const int wordsPerLine = VideoFrame.WordsPerLine;
+        const int engineBWords = Engine2D.WordsPerLine;
+        const int bldyWord = 21;
+        const int masterBrightnessWord = 27;
+        const int bldyShift = 0;
+        const int masterBrightnessFade = 0x4000;
+
+        if (lines.Length < Video.VisibleLines * wordsPerLine)
+        {
+            return;
+        }
+
+        // 仅识别已经验证过的“全帧白闪”特征，避免误伤普通淡入淡出或战斗内其他亮度设置。
+        uint bldcnt = lines[20] & 0xFFFF;
+        uint factor = (lines[bldyWord] >> bldyShift) & 0x1F;
+        uint engineBMaster = lines[engineBWords + masterBrightnessWord] & 0xFFFF;
+        if (bldcnt != 0x00B7 || factor is < 1 or > 16 || engineBMaster != (masterBrightnessFade | factor))
+        {
+            return;
+        }
+
+        for (int line = 0; line < Video.VisibleLines; line++)
+        {
+            int baseOffset = line * wordsPerLine;
+            uint lineBldy = lines[baseOffset + bldyWord];
+            uint lineMaster = lines[baseOffset + engineBWords + masterBrightnessWord];
+            if (((lines[baseOffset + 20] & 0xFFFF) == 0x00B7) && (((lineBldy >> bldyShift) & 0x1F) == factor))
+            {
+                lines[baseOffset + bldyWord] = lineBldy & 0xFFFF0000u;
+            }
+            if ((lineMaster & 0xFFFF) == (masterBrightnessFade | factor))
+            {
+                lines[baseOffset + engineBWords + masterBrightnessWord] = lineMaster & 0xFFFF0000u;
+            }
+        }
+    }
+
+    /// <summary>
     /// F9 性能录制:<see cref="Present"/> 中 <c>WaitForGPU()</c> 的实测耗时(毫秒)。
     /// 该值大 = CPU 在等 GPU 空闲(典型的 GPU/驱动/垂直同步瓶颈);该值小 = 瓶颈在上游。
     /// </summary>
@@ -460,7 +539,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         if (_hasSubmittedFrame)
         {
-            Blit(usePostFilter ? _filterImage : target, RenderFrame(_swapchain.Width, _swapchain.Height));
+            var rendered = RenderFrame(_swapchain.Width, _swapchain.Height);
+            _lastScreenshotSource = rendered.Source;
+            Blit(usePostFilter ? _filterImage : target, rendered.Destination, rendered.Source);
         }
 
         if (usePostFilter)
@@ -495,7 +576,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         BeginRecording();
         if (_hasSubmittedFrame)
         {
-            RenderFrame((uint)width, (uint)height);
+            var rendered = RenderFrame((uint)width, (uint)height);
+            _lastScreenshotSource = rendered.Source;
         }
 
         EndRecording();
@@ -621,7 +703,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// <summary>Returns the last picture that was drawn, before it got scaled to fit the window. Returns null if nothing has been drawn yet.</summary>
     public Screenshot? TakeScreenshot()
     {
-        if (_output.Handle == 0)
+        var screenshotSource = _lastScreenshotSource.Handle != 0 ? _lastScreenshotSource : _output;
+        if (screenshotSource.Handle == 0)
         {
             return null;
         }
@@ -637,7 +720,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
                 ImageExtent = new Extent3D(_outputWidth, _outputHeight, 1),
             };
-            _vulkan.Api.CmdCopyImageToBuffer(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, buffer, 1, &region);
+            _vulkan.Api.CmdCopyImageToBuffer(_commandBuffer, screenshotSource, ImageLayout.TransferSrcOptimal, buffer, 1, &region);
             EndRecording();
 
             SubmitCommands(default, default);
@@ -670,24 +753,29 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         DestroyBackdrop();
         DestroyOutput();
         DestroyFilterImage();
+        DestroyTransitionImage();
         DestroyBuffers();
         _vulkan.Api.DestroyFence(_vulkan.Device, _fence, null);
         _vulkan.Api.DestroyCommandPool(_vulkan.Device, _commandPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _marginDescriptorPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _filterDescriptorPool, null);
+        _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _transitionDescriptorPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _descriptorPool, null);
         _vulkan.Api.DestroyBuffer(_vulkan.Device, _renderingBuffer, null);
         _vulkan.Api.FreeMemory(_vulkan.Device, _renderingMemory, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _fillMargins, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _filterPipeline, null);
+        _vulkan.Api.DestroyPipeline(_vulkan.Device, _transitionPipeline, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _rasterize, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _finishRendering, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawFrame, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _marginPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _filterPipelineLayout, null);
+        _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _transitionPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _pipelineLayout, null);
         _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _marginDescriptorSetLayout, null);
         _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _filterDescriptorSetLayout, null);
+        _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _transitionDescriptorSetLayout, null);
         _vulkan.Api.DestroyDescriptorSetLayout(_vulkan.Device, _descriptorSetLayout, null);
         _vulkan.Dispose();
     }
@@ -829,7 +917,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         return color5 == 0 ? 0 : (color5 << FinalColorShift) + FinalColorFraction;
     }
 
-    private Rect2D RenderFrame(uint targetWidth, uint targetHeight)
+    private (Rect2D Destination, Image Source) RenderFrame(uint targetWidth, uint targetHeight)
     {
         // 方案 A:先按当前时刻的混合系数重放 GX 命令流并把结果写回 _frame,
         // 这样有新帧时 TryUpload 的整帧上传就已经包含混合结果;没有新帧时新路径已在 Prepare 里补传渲染头 + 多边形区。
@@ -862,7 +950,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale), Scale3D = scale3D }, outputChanged);
         }
 
-        return destination;
+        return (destination, ApplyBattleTransition());
     }
 
     /// <summary>
@@ -1138,7 +1226,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _ => dstHeight == srcHeight ? Filter.Nearest : Filter.Linear,
     };
 
-    private void Blit(Image target, Rect2D destination)
+    private void Blit(Image target, Rect2D destination, Image presentSource)
     {
         if (IsCornerOverlay(_sizing))
         {
@@ -1158,7 +1246,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             mainBlit.SrcOffsets[1] = new Offset3D((int)_outputWidth, mainSrcY1, 1);
             mainBlit.DstOffsets[0] = new Offset3D(destination.Offset.X, destination.Offset.Y, 0);
             mainBlit.DstOffsets[1] = new Offset3D(destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height, 1);
-            _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &mainBlit, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
+            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &mainBlit, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
 
             EnsurePipBorder();
             uint totalUnits = Width + (2 * _margins.Width);
@@ -1206,7 +1294,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                     blit.SrcOffsets[1] = new Offset3D(srcX1, srcY1, 1);
                     blit.DstOffsets[0] = new Offset3D(dx0, dy0, 0);
                     blit.DstOffsets[1] = new Offset3D(dx1, dy1, 1);
-                    _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, ResolveFilter((uint)(dy1 - dy0), (uint)(srcY1 - srcY0)));
+                    _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, ResolveFilter((uint)(dy1 - dy0), (uint)(srcY1 - srcY0)));
                 }
 
                 for (int i = 0; i < slots.Length; i++)
@@ -1285,7 +1373,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             pipBlit.SrcOffsets[1] = new Offset3D(Math.Max(pipMarginPx + 1, (int)_outputWidth - pipMarginPx), pipSrcY1, 1);
             pipBlit.DstOffsets[0] = new Offset3D(pip.Offset.X, pip.Offset.Y, 0);
             pipBlit.DstOffsets[1] = new Offset3D(pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height, 1);
-            _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &pipBlit, ResolveFilter(pip.Extent.Height, (uint)srcHalfH));
+            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &pipBlit, ResolveFilter(pip.Extent.Height, (uint)srcHalfH));
             return;
         }
 
@@ -1319,7 +1407,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             blits[1].DstOffsets[1] = new Offset3D(bottomX + bottomW, destination.Offset.Y + topHalfH + bottomH, 1);
             SetScreenRects(destination.Offset.X, destination.Offset.Y, destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + topHalfH,
                 bottomX, destination.Offset.Y + topHalfH, bottomX + bottomW, destination.Offset.Y + topHalfH + bottomH);
-            _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 2, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
+            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 2, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
             return;
         }
 
@@ -1371,7 +1459,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 bottomRectX0, bottomRectY0, bottomRectX1, bottomRectY1);
             if (blitCount > 0)
             {
-                _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, (uint)blitCount, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
+                _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, (uint)blitCount, blits, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
             }
             return;
         }
@@ -1398,7 +1486,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
                 0, 0, 0, 0);
         }
-        _vulkan.Api.CmdBlitImage(_commandBuffer, _output, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, ResolveFilter(destination.Extent.Height, _outputHeight));
+        _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, ResolveFilter(destination.Extent.Height, _outputHeight));
     }
 
     public void SetBackdropImage(int width, int height, ReadOnlySpan<byte> rgba)
@@ -2156,6 +2244,18 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         };
         _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &write, 0, null);
 
+        var transitionImageInfo = new DescriptorImageInfo { ImageView = _outputView, ImageLayout = ImageLayout.General };
+        var transitionWrite = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _transitionDescriptorSet,
+            DstBinding = 0,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageImage,
+            PImageInfo = &transitionImageInfo,
+        };
+        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &transitionWrite, 0, null);
+
         if (_backdropView.Handle != 0)
         {
             var mWrite = new WriteDescriptorSet
@@ -2420,6 +2520,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         public uint BottomY1;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BattleTransitionParameters
+    {
+        public uint Mode;
+        public uint Width;
+        public uint Height;
+        public uint Reserved0;
+        public float Progress;
+        public float Amount;
+        public float Aspect;
+        public float Reserved1;
+    }
+
     // Blit 各分支记录的上/下屏目标矩形（中间纹理像素坐标），供滤镜按像素位置区分两块屏。
     private uint _topRectX0, _topRectY0, _topRectX1, _topRectY1;
     private uint _bottomRectX0, _bottomRectY0, _bottomRectX1, _bottomRectY1;
@@ -2606,6 +2719,169 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         blit.DstOffsets[0] = new Offset3D(0, 0, 0);
         blit.DstOffsets[1] = new Offset3D((int)_filterWidth, (int)_filterHeight, 1);
         _vulkan.Api.CmdBlitImage(_commandBuffer, _filterImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, Filter.Nearest);
+    }
+
+    private bool EnsureTransitionImage(uint width, uint height)
+    {
+        if (_transitionImage.Handle != 0 && _transitionWidth == width && _transitionHeight == height)
+        {
+            return false;
+        }
+
+        DestroyTransitionImage();
+        var info = new ImageCreateInfo
+        {
+            SType = StructureType.ImageCreateInfo,
+            ImageType = ImageType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            Extent = new Extent3D(width, height, 1),
+            MipLevels = 1,
+            ArrayLayers = 1,
+            Samples = SampleCountFlags.Count1Bit,
+            Tiling = ImageTiling.Optimal,
+            Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit,
+            SharingMode = SharingMode.Exclusive,
+            InitialLayout = ImageLayout.Undefined,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImage(_vulkan.Device, in info, null, out _transitionImage), "vkCreateImage(transition)");
+        _vulkan.Api.GetImageMemoryRequirements(_vulkan.Device, _transitionImage, out var requirements);
+        var allocation = new MemoryAllocateInfo
+        {
+            SType = StructureType.MemoryAllocateInfo,
+            AllocationSize = requirements.Size,
+            MemoryTypeIndex = _vulkan.FindMemoryType(requirements.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit),
+        };
+        VulkanDevice.Check(_vulkan.Api.AllocateMemory(_vulkan.Device, in allocation, null, out _transitionMemory), "vkAllocateMemory(transition)");
+        VulkanDevice.Check(_vulkan.Api.BindImageMemory(_vulkan.Device, _transitionImage, _transitionMemory, 0), "vkBindImageMemory(transition)");
+
+        var viewInfo = new ImageViewCreateInfo
+        {
+            SType = StructureType.ImageViewCreateInfo,
+            Image = _transitionImage,
+            ViewType = ImageViewType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImageView(_vulkan.Device, in viewInfo, null, out _transitionView), "vkCreateImageView(transition)");
+
+        var imageInfo = new DescriptorImageInfo { ImageView = _transitionView, ImageLayout = ImageLayout.General };
+        var write = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _transitionDescriptorSet,
+            DstBinding = 1,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageImage,
+            PImageInfo = &imageInfo,
+        };
+        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &write, 0, null);
+        (_transitionWidth, _transitionHeight) = (width, height);
+        return true;
+    }
+
+    private void DestroyTransitionImage()
+    {
+        if (_transitionView.Handle != 0) _vulkan.Api.DestroyImageView(_vulkan.Device, _transitionView, null);
+        if (_transitionImage.Handle != 0) _vulkan.Api.DestroyImage(_vulkan.Device, _transitionImage, null);
+        if (_transitionMemory.Handle != 0) _vulkan.Api.FreeMemory(_vulkan.Device, _transitionMemory, null);
+        (_transitionView, _transitionImage, _transitionMemory) = (default, default, default);
+        (_transitionWidth, _transitionHeight) = (0, 0);
+    }
+
+    private Image ApplyBattleTransition()
+    {
+        if (!_battleTransitionActive)
+        {
+            return _output;
+        }
+
+        int mode = _options.BattleTransitionMode;
+        int strength = Math.Clamp(_options.BattleTransitionStrength, 0, 100);
+        float progress = _battleTransitionProgress;
+        if (mode < 1 || mode > 4 || strength <= 0 || progress <= 0f || progress >= 1f || _outputWidth == 0 || _outputHeight == 0)
+        {
+            return _output;
+        }
+
+        bool created = EnsureTransitionImage(_outputWidth, _outputHeight);
+        float envelope = MathF.Pow(MathF.Max(MathF.Sin(MathF.PI * progress), 0f), 0.85f);
+        var parameters = new BattleTransitionParameters
+        {
+            Mode = (uint)mode,
+            Width = _outputWidth,
+            Height = _outputHeight,
+            Progress = progress,
+            Amount = (strength / 100f) * envelope,
+            Aspect = (float)_outputWidth / _outputHeight,
+        };
+
+        Barrier(_output, ImageLayout.TransferSrcOptimal, ImageLayout.General,
+            AccessFlags.TransferReadBit, AccessFlags.ShaderReadBit,
+            PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+        Barrier(_transitionImage, created ? ImageLayout.Undefined : ImageLayout.TransferSrcOptimal, ImageLayout.General,
+            created ? (AccessFlags)0 : AccessFlags.TransferReadBit, AccessFlags.ShaderWriteBit,
+            created ? PipelineStageFlags.TopOfPipeBit : PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+
+        var descriptorSet = _transitionDescriptorSet;
+        _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Compute, _transitionPipelineLayout, 0, 1, &descriptorSet, 0, null);
+        _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _transitionPipeline);
+        _vulkan.Api.CmdPushConstants(_commandBuffer, _transitionPipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(BattleTransitionParameters), &parameters);
+        _vulkan.Api.CmdDispatch(_commandBuffer, (_transitionWidth + 7) / 8, (_transitionHeight + 7) / 8, 1);
+
+        Barrier(_output, ImageLayout.General, ImageLayout.TransferSrcOptimal,
+            AccessFlags.ShaderReadBit, AccessFlags.TransferReadBit,
+            PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+        Barrier(_transitionImage, ImageLayout.General, ImageLayout.TransferSrcOptimal,
+            AccessFlags.ShaderWriteBit, AccessFlags.TransferReadBit,
+            PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+        return _transitionImage;
+    }
+
+    private DescriptorSetLayout CreateTransitionDescriptorSetLayout()
+    {
+        var bindings = stackalloc DescriptorSetLayoutBinding[]
+        {
+            new() { Binding = 0, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+            new() { Binding = 1, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        };
+        var info = new DescriptorSetLayoutCreateInfo
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo,
+            BindingCount = 2,
+            PBindings = bindings,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateDescriptorSetLayout(_vulkan.Device, in info, null, out var layout), "vkCreateDescriptorSetLayout(transition)");
+        return layout;
+    }
+
+    private PipelineLayout CreateTransitionPipelineLayout()
+    {
+        var descriptorSetLayout = _transitionDescriptorSetLayout;
+        var pushConstants = new PushConstantRange(ShaderStageFlags.ComputeBit, 0, (uint)sizeof(BattleTransitionParameters));
+        var info = new PipelineLayoutCreateInfo
+        {
+            SType = StructureType.PipelineLayoutCreateInfo,
+            SetLayoutCount = 1,
+            PSetLayouts = &descriptorSetLayout,
+            PushConstantRangeCount = 1,
+            PPushConstantRanges = &pushConstants,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreatePipelineLayout(_vulkan.Device, in info, null, out var layout), "vkCreatePipelineLayout(transition)");
+        return layout;
+    }
+
+    private DescriptorPool CreateTransitionDescriptorPool()
+    {
+        var size = new DescriptorPoolSize(DescriptorType.StorageImage, 2);
+        var info = new DescriptorPoolCreateInfo
+        {
+            SType = StructureType.DescriptorPoolCreateInfo,
+            MaxSets = 1,
+            PoolSizeCount = 1,
+            PPoolSizes = &size,
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateDescriptorPool(_vulkan.Device, in info, null, out var pool), "vkCreateDescriptorPool(transition)");
+        return pool;
     }
 
     private DescriptorSetLayout CreateMarginDescriptorSetLayout()

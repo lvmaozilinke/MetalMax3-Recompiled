@@ -150,6 +150,11 @@ internal static unsafe class UiBridge
         public int BountyEncounter;
         public int GuideEncounterMixNeighbors;
         public int GuideEncounterMaxEnemies;
+        // 战斗进入过渡:必须与 src/ui/src/mm3_ui_api.h 末尾字段顺序/类型完全一致。
+        // 0=旧版 UI 未写;1=关闭,2=漩涡,3=波纹,4=折镜,5=故障。
+        public int BattleTransitionMode;
+        // 0=旧版 UI 未写;1..100=强度。
+        public int BattleTransitionStrength;
     }
 
     [StructLayout(LayoutKind.Sequential)]
