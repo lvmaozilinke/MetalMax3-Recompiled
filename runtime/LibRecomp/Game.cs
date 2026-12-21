@@ -93,7 +93,10 @@ public static class Game
             return ROMValidationError.OtherError;
         }
 
-        _storedROM = (gameId, rom, sha1);
+        // 运行时镜像变换(如 2R 图鉴资源注入)必须同步应用到这次直接缓存的 ROM,
+        // 否则 SelectROM 路径会绕过 LoadStoredROM 的 transform,导致注入永不生效。
+        byte[] activeRom = _romTransform is not null ? _romTransform(rom) : rom;
+        _storedROM = (gameId, activeRom, sha1);
         return ROMValidationError.Good;
     }
 

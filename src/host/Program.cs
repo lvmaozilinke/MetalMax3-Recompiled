@@ -680,6 +680,9 @@ internal static unsafe class Program
 
         Game.RegisterConfigPath(_dataFolder);
         Game.Register(new GameEntry(GameId, "METALMAX3", RomVersions.Japanese, SaveType.EEPROM64K, null));
+        // 2R 对话框 / 图鉴资源注入：必须在 EnsureRomStored 之前登记，
+        // 否则 SelectROM 直接缓存原始 ROM，StartEmulation 里的 transform 永远不会生效。
+        Game.SetRomTransform(rom => GuideResourceInjector.Inject(rom, _dataFolder));
 
         LibRecomp.ARM9.Recomp.RegisterSections(
             RecompiledFuncs.ARM9.Funcs.Sections, RecompiledFuncs.ARM9.Funcs.OverlaySections);
@@ -1052,8 +1055,6 @@ internal static unsafe class Program
         bool StartEmulation()
         {
             if (_emulationStarted) return true;
-            // 图鉴资源注入会跳转到 RAM 中的常驻代码,当前重编译宿主无法执行;暂时关闭以避免读档路径崩溃。
-            // Game.SetRomTransform(rom => GuideResourceInjector.Inject(rom, _dataFolder));
             if (!Game.IsROMValid(GameId))
             {
                 if (!EnsureRomStored(_settings.CustomRomPath))
