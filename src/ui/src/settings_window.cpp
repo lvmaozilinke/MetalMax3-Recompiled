@@ -1348,6 +1348,61 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "Reduces back-to-back battles in areas with high encounter rates. Takes effect immediately.",
                    "敵の出現率が高い場所で、移動中の連戦を減らします。変更はすぐに反映されます。"));
 
+    // 进入战斗时的动态画面过渡（实验性）。
+    {
+        auto transition_label = [](int mode) -> Rml::String {
+            switch (mode) {
+            case 1: return i18n::pick("漩涡", "漩渦", "Swirl", "渦");
+            case 2: return i18n::pick("波纹", "波紋", "Ripple", "波紋");
+            case 3: return i18n::pick("折镜", "折鏡", "Kaleidoscope", "万華鏡");
+            case 4: return i18n::pick("故障", "故障", "Glitch", "グリッチ");
+            default: return i18n::pick("关闭", "關閉", "Off", "オフ");
+            }
+        };
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("战斗进入过渡（实验性）", "戰鬥進入過渡（實驗性）",
+                              "Battle Entry Transition (Experimental)", "戦闘開始トランジション（実験的）"),
+            .getValue = [transition_label] { return Rml::String(transition_label(cfg().battle_transition_mode)); },
+        });
+        left.register_control(btn, right, [transition_label](Pane& pane) {
+            pane.add_section(i18n::pick("效果风格", "效果風格", "Effect Style", "エフェクト"));
+            for (int mode : {1, 2, 3, 4, 0}) {
+                auto& opt = pane.add_button({
+                    .text = transition_label(mode),
+                    .isSelected = [mode] { return cfg().battle_transition_mode == mode; },
+                });
+                opt.on_pressed([mode] {
+                    play_sound(kSoundClick);
+                    cfg().battle_transition_mode = mode;
+                    commit();
+                });
+            }
+            pane.add_text(i18n::pick("过渡强度", "過渡強度", "Transition strength", "トランジション強度"));
+            pane.add_child<Slider>(Slider::Props{
+                .min = 10,
+                .max = 100,
+                .step = 5,
+                .suffix = "%",
+                .getValue = [] { return cfg().battle_transition_strength; },
+                .setValue = [](int v) {
+                    cfg().battle_transition_strength = std::clamp(v, 10, 100);
+                    apply_live();
+                },
+                .commit = [] { commit(); },
+                .isDisabled = [] { return cfg().battle_transition_mode == 0; },
+            });
+            pane.add_text(i18n::pick(
+                "进入战斗时用动态画面过渡替换原版白屏闪光；选择“关闭”可恢复原版效果。"
+                "强度越高，扭曲、折镜或错位效果越明显。",
+                "進入戰鬥時用動態畫面過渡替換原版白屏閃光；選擇「關閉」可恢復原版效果。"
+                "強度越高，扭曲、折鏡或錯位效果越明顯。",
+                "Replaces the original white battle-entry flash with a dynamic screen transition. "
+                "Choose Off to keep the original effect; higher strength makes the distortion or displacement stronger.",
+                "戦闘開始時の白いフラッシュを動的な画面トランジションに置き換えます。"
+                "オフで元の効果に戻ります。強度を上げるほど歪みやずれが強くなります。"));
+        });
+    }
+
     // 战斗优化二级设置集中放在右栏，之后可以继续添加独立选项。
     {
         auto mode_label = [] {

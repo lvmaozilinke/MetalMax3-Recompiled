@@ -81,6 +81,10 @@ internal sealed unsafe class HostSettings
     public int FieldCameraDist { get; set; } = 0; // 0=100%, 1=115%, 2=130%, 3=145%
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
+    /// <summary>进入战斗时的画面过渡：0=关闭，1=漩涡，2=波纹，3=折镜，4=故障。</summary>
+    public int BattleTransitionMode { get; set; } = 1;
+    /// <summary>进入战斗过渡效果强度（1..100）。</summary>
+    public int BattleTransitionStrength { get; set; } = 70;
     public bool TankMenuYSwitch { get; set; }
     public bool GuideEncounter { get; set; } = true;
     public bool BountyEncounter { get; set; } = true;
@@ -239,6 +243,9 @@ internal sealed unsafe class HostSettings
             FieldCameraDist = FieldCameraDist,
             BattleCameraZoom = BattleCameraZoom,
             BattleHudSplit = BattleHudSplit ? 1 : 0,
+            // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),1 表示关闭。
+            BattleTransitionMode = Math.Clamp(BattleTransitionMode, 0, 4) + 1,
+            BattleTransitionStrength = Math.Clamp(BattleTransitionStrength, 1, 100),
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
             GuideEncounter = GuideEncounter ? 1 : 0,
             BountyEncounter = BountyEncounter ? 1 : 0,
@@ -319,6 +326,11 @@ internal sealed unsafe class HostSettings
         FieldCameraDist = Math.Clamp(n.FieldCameraDist, 0, 3);
         BattleCameraZoom = Math.Clamp(n.BattleCameraZoom, 0, 3);
         BattleHudSplit = n.BattleHudSplit != 0;
+        // 0 = 旧版 mm3_ui.dll 未写该字段，保留 settings.ini 已加载值。
+        if (n.BattleTransitionMode is >= 1 and <= 5)
+            BattleTransitionMode = n.BattleTransitionMode - 1;
+        if (n.BattleTransitionStrength is >= 1 and <= 100)
+            BattleTransitionStrength = n.BattleTransitionStrength;
         TankMenuYSwitch = n.TankMenuYSwitch != 0;
         GuideEncounter = n.GuideEncounter != 0;
         BountyEncounter = n.BountyEncounter != 0;
@@ -689,6 +701,12 @@ internal sealed unsafe class HostSettings
                 case "display.battle_hud_split":
                     if (bool.TryParse(val, out bool bhs)) s.BattleHudSplit = bhs;
                     break;
+                case "display.battle_transition_mode":
+                    if (int.TryParse(val, out int btm) && btm is >= 0 and <= 4) s.BattleTransitionMode = btm;
+                    break;
+                case "display.battle_transition_strength":
+                    if (int.TryParse(val, out int bts)) s.BattleTransitionStrength = Math.Clamp(bts, 1, 100);
+                    break;
                 case "display.enemy_hp_scope":
                     if (int.TryParse(val, out int scope) && scope is >= 0 and <= 3) s.EnemyHpScope = scope;
                     break;
@@ -884,6 +902,8 @@ internal sealed unsafe class HostSettings
             $"display.field_camera_dist = {FieldCameraDist}",
             $"display.battle_camera_zoom = {BattleCameraZoom}",
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
+            $"display.battle_transition_mode = {Math.Clamp(BattleTransitionMode, 0, 4)}",
+            $"display.battle_transition_strength = {Math.Clamp(BattleTransitionStrength, 1, 100)}",
             $"display.enemy_hp_scope = {EnemyHpScope}",
             $"display.enemy_hp_style = {EnemyHpStyle}",
             $"battle.enemy_hp_override = {Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride)}",
