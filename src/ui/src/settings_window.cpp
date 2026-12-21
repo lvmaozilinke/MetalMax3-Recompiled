@@ -1471,6 +1471,8 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
                    "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
 
+    bool_row(left, right, i18n::pick("图鉴诱敌", "圖鑑誘敵", "Guide Encounter", "図鑑エンカウント"), [](auto& s) -> int32_t& { return s.guide_encounter; }, i18n::pick("在怪物图鉴中选中怪物后按 SELECT，确认后直接进入战斗。", "在怪物圖鑑中選中怪物後按 SELECT，確認後直接進入戰鬥。", "Press SELECT on a selected monster to confirm and start a battle.", "図鑑でモンスターを選びSELECTで確認すると戦闘を開始します。"));
+
     {
         // 左侧只保留入口，不再放开关本体，避免在列表里误按 A 把总开关切掉。
         // 开关本体（多人载具 / 允许狗上车）都挪到右侧详情页，按 A 才切换。
