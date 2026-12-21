@@ -299,7 +299,13 @@ ignored = [
         }
     } else {
         if ($isJapaneseRom) {
-            Write-Host "  (日文原版 ROM:跳过汉化版 ARM9 金手指补丁，保留 RAM 类金手指)"
+            $jpCheatScript = Join-Path $PSScriptRoot 'tools\CheatPatches\apply_jp_cheats.py'
+            if (-not (Test-Path -LiteralPath $jpCheatScript)) {
+                throw "Japanese cheat patch script not found: $jpCheatScript"
+            }
+            Write-Host "[3/4] Applying Japanese semantic cheat patch -> $jpCheatScript"
+            & python $jpCheatScript $recompOut
+            if ($LASTEXITCODE -ne 0) { throw "Applying Japanese cheat patch failed." }
         } else {
             Write-Warning "ARM9 cheat patch or generated marker not found; ARM9 cheat flags will be ineffective."
         }
