@@ -3,7 +3,7 @@ using LibRecomp.ARM9;
 using MetalMax3.NativeGame;
 using Memory = NTRModern.ARM9.Memory;
 using F = RecompiledFuncs.ARM9.Funcs;
-namespace MetalMax3.Experimental;
+namespace MetalMax3.Experimental.EncounterLure;
 internal static class GuideEncounter
 {
     private const string Prefix = "[GuideEncounter]";

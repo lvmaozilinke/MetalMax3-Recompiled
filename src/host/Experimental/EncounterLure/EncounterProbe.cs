@@ -4,7 +4,7 @@ using MetalMax3.NativeGame;
 using Memory = NTRModern.ARM9.Memory;
 using F = RecompiledFuncs.ARM9.Funcs;
 
-namespace MetalMax3.Experimental;
+namespace MetalMax3.Experimental.EncounterLure;
 
 /// <summary>临时诊断：记录图鉴/战斗相关候选函数调用，定位选中项解析与战斗入口。</summary>
 internal static class EncounterProbe

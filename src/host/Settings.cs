@@ -1,4 +1,5 @@
 using System.Text;
+using MetalMax3.Experimental.EncounterLure;
 using NDSRenderer;
 using NTRModern;
 
@@ -242,7 +243,7 @@ internal sealed unsafe class HostSettings
             GuideEncounter = GuideEncounter ? 1 : 0,
             BountyEncounter = BountyEncounter ? 1 : 0,
             GuideEncounterMixNeighbors = GuideEncounterMixNeighbors ? 1 : 0,
-            GuideEncounterMaxEnemies = Math.Clamp(GuideEncounterMaxEnemies, 1, Experimental.GuideEncounterInput.MaxCatalogEnemies),
+            GuideEncounterMaxEnemies = Math.Clamp(GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies),
             VehiclePassengers = VehiclePassengers ? 1 : 0,
             AllowDogVehicle = AllowDogVehicle ? 1 : 0,
             HdStatusOverlay = HdStatusOverlay ? 1 : 0,
@@ -322,7 +323,7 @@ internal sealed unsafe class HostSettings
         GuideEncounter = n.GuideEncounter != 0;
         BountyEncounter = n.BountyEncounter != 0;
         GuideEncounterMixNeighbors = n.GuideEncounterMixNeighbors != 0;
-        GuideEncounterMaxEnemies = Math.Clamp(n.GuideEncounterMaxEnemies, 1, Experimental.GuideEncounterInput.MaxCatalogEnemies);
+        GuideEncounterMaxEnemies = Math.Clamp(n.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
         VehiclePassengers = n.VehiclePassengers != 0;
         // 载具乘坐调整子项:全 0 表示旧版 mm3_ui.dll 没有写这两个字段,保留 settings.ini 已加载的值。
         // 新 UI 写入的每个上限都在 1..4,不会全 0,所以不会把「允许狗上车=关」误判成旧版。
@@ -757,7 +758,7 @@ internal sealed unsafe class HostSettings
                     break;
                 case "gameplay.guide_encounter_max_enemies":
                     if (int.TryParse(val, out int maxEnemies))
-                        s.GuideEncounterMaxEnemies = Math.Clamp(maxEnemies, 1, Experimental.GuideEncounterInput.MaxCatalogEnemies);
+                        s.GuideEncounterMaxEnemies = Math.Clamp(maxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
                     break;
                 case "gameplay.encounter_rate_opt":
                     if (bool.TryParse(val, out bool ero)) s.EncounterRateOpt = ero;
@@ -903,7 +904,7 @@ internal sealed unsafe class HostSettings
             $"gameplay.guide_encounter = {(GuideEncounter ? "true" : "false")}",
             $"gameplay.bounty_encounter = {(BountyEncounter ? "true" : "false")}",
             $"gameplay.guide_encounter_mix_neighbors = {(GuideEncounterMixNeighbors ? "true" : "false")}",
-            $"gameplay.guide_encounter_max_enemies = {Math.Clamp(GuideEncounterMaxEnemies, 1, Experimental.GuideEncounterInput.MaxCatalogEnemies)}",
+            $"gameplay.guide_encounter_max_enemies = {Math.Clamp(GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies)}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
             $"video.hd_status_overlay = {(HdStatusOverlay ? "true" : "false")}",
