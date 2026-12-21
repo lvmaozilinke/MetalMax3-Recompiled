@@ -15,6 +15,13 @@ internal static class EncounterProbe
 
     internal static void Install(bool guideEncounter = false)
     {
+        var startMusic = F.Patches.FUN_020CC800;
+        F.Patches.FUN_020CC800 = ctx =>
+        {
+            if (!Recomp.IsUnwinding && !Recomp.HasPendingResume)
+                Console.Error.WriteLine($"{Prefix} music sequence={ctx.R0} LR=0x{ctx.R14:X8}");
+            startMusic(ctx);
+        };
         var f93878 = F.Patches.FUN_02093878;
         F.Patches.FUN_02093878 = ctx =>
         {

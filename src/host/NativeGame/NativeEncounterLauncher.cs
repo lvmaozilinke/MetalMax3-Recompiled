@@ -7,20 +7,28 @@ namespace MetalMax3.NativeGame;
 internal static class NativeEncounterLauncher
 {
     private const uint Formation = 0x021A5E58u;
+    internal const int MaxVisibleEnemies = 6;
     private const uint FieldBackgroundReturn = 0x02066AA3u;
-    private sealed record Request(EncounterParty Party, byte Layout, byte Background);
+    private const uint FirstBattleMusicReturn = 0x02088897u;
+    private const uint LastBattleMusicReturn = 0x020888DFu;
+    private sealed record Request(EncounterParty Party, byte Layout, byte Background, byte? Bgm);
     private static Request? s_pending;
     private static byte s_preparedBackground;
+    private static byte? s_preparedBgm;
+    private static bool s_supported;
 
     internal static void Reset()
     {
         Interlocked.Exchange(ref s_pending, null);
         s_preparedBackground = 0;
+        s_preparedBgm = null;
+        s_supported = false;
         NTRModern.NativeEncounterHooks.PrepareRequestedParty = null;
     }
 
     internal static void Install()
     {
+        s_supported = true;
         var setBackground = F.Patches.FUN_02093708;
         F.Patches.FUN_02093708 = ctx =>
         {
@@ -33,15 +41,51 @@ internal static class NativeEncounterLauncher
             }
             setBackground(ctx);
         };
+
+        var playMusic = F.Patches.FUN_020CCD6C;
+        F.Patches.FUN_020CCD6C = ctx =>
+        {
+            // FUN_0208883C 启动战斗曲，保留原版转场音效和退场恢复音乐。
+            if (s_preparedBgm is { } bgm && ctx.R14 is >= FirstBattleMusicReturn and <= LastBattleMusicReturn &&
+                (ctx.R14 - FirstBattleMusicReturn) % 12 == 0 && !Recomp.HasPendingResume && !Recomp.IsUnwinding)
+            {
+                ctx.R0 = bgm;
+                s_preparedBgm = null;
+            }
+            playMusic(ctx);
+        };
+
+        var enterBattle = F.Patches.FUN_02092A80;
+        F.Patches.FUN_02092A80 = ctx =>
+        {
+            // 进场曲在这个入口之前播放。未消费的请求不能留给下一战。
+            if (!Recomp.HasPendingResume && !Recomp.IsUnwinding)
+                s_preparedBgm = null;
+            enterBattle(ctx);
+        };
     }
 
-    internal static bool TryRequest(EncounterParty party, byte layout = 0, byte background = 0)
+    internal static bool TryRequest(EncounterParty party, byte layout = 0, byte background = 0, byte? bgm = null)
     {
         ArgumentNullException.ThrowIfNull(party);
-        if (Interlocked.CompareExchange(ref s_pending, new Request(party, layout, background), null) is not null)
+        if (!s_supported)
+            return false;
+        if (background != 0 && NativeEncounterCatalog.GetBackground(background) is null)
+            throw new ArgumentOutOfRangeException(nameof(background));
+        if (bgm is { } track && NativeEncounterCatalog.GetBgm(track) is null)
+            throw new ArgumentOutOfRangeException(nameof(bgm));
+        if (Interlocked.CompareExchange(ref s_pending, new Request(party, layout, background, bgm), null) is not null)
             return false;
         NTRModern.NativeEncounterHooks.PrepareRequestedParty = PrepareParty;
         return true;
+    }
+
+    internal static bool TryRequest(ReadOnlySpan<EncounterEnemy> enemies, int maxEnemies = MaxVisibleEnemies,
+        byte background = 0, byte? bgm = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxEnemies, MaxVisibleEnemies);
+        EncounterParty party = EncounterParty.Create(enemies, maxEnemies);
+        return TryRequest(party, (byte)(party.TotalEnemies > 4 ? 1 : 0), background, bgm);
     }
 
     private static bool PrepareParty()
@@ -76,6 +120,7 @@ internal static class NativeEncounterLauncher
         }
 
         s_preparedBackground = request.Background;
+        s_preparedBgm = request.Bgm;
         return true;
     }
 }

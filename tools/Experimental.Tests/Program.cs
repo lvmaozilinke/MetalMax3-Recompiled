@@ -4,6 +4,7 @@ using LibRecomp;
 using MetalMax3;
 using MetalMax3.Experimental;
 using MetalMax3.Experimental.BattleDebug;
+using MetalMax3.NativeGame;
 using NTRModern;
 using F = RecompiledFuncs.ARM9.Funcs;
 using M = NTRModern.ARM9.Memory;
@@ -534,6 +535,55 @@ Check(BattleTransformHooks.HpAfterManualRelease(0, 1000, 20) == 0, "manual HP co
     Check(M.Peek<ushort>(buffer) == 0x4F1C && M.Peek<ushort>(buffer + 2) == 0x53CE &&
           M.Peek<ushort>(buffer + 4) == 0x000A && M.Peek<ushort>(buffer + 6) == 0x5121 &&
           M.Peek<ushort>(buffer + 8) == 0, "native message copying preserves codes and terminates the string");
+}
+
+{
+    Check(NativeEncounterCatalog.ListEnemies().Length == EncounterParty.MaxMonsterId, "all enemy IDs are indexed");
+    Check(NativeEncounterCatalog.GetEnemy(426) is { Name: "火星水母", Hp: 2500 }, "jellyfish ROM stats");
+    Check(NativeEncounterCatalog.GetBounty(7)?.FormationId == 86 &&
+          NativeEncounterCatalog.GetFormation(86) is { BgmId: 8, BackgroundId: null }, "jellyfish native formation");
+    Check(NativeEncounterCatalog.GetBackground(176)?.Asset == "BGB176", "native bounty background");
+    Check(NativeEncounterCatalog.ListBgm().Count() == 37 && NativeEncounterCatalog.GetBgm(28) is null &&
+          NativeEncounterCatalog.GetBgm(35)?.SequenceId == 10, "game BGM IDs and SDAT sequence IDs are distinct");
+
+    var originalMusic = F.Patches.FUN_020CCD6C;
+    var originalBackground = F.Patches.FUN_02093708;
+    var originalBattle = F.Patches.FUN_02092A80;
+    try
+    {
+        uint played = 0, background = 0;
+        F.Patches.FUN_020CCD6C = c => played = c.R0;
+        F.Patches.FUN_02093708 = c => background = c.R0;
+        F.Patches.FUN_02092A80 = _ => { };
+        NativeEncounterLauncher.Reset();
+        NativeEncounterLauncher.Install();
+        Check(NativeEncounterLauncher.TryRequest([new(426), new(1, 2)], background: 176, bgm: 0), "queue custom encounter");
+        Check(!NativeEncounterLauncher.TryRequest([new(1)]), "queued encounter is retained");
+        Check(NativeEncounterHooks.PrepareRequestedParty!(), "prepare custom encounter");
+        var call = new RecompContext(Processor.ARM9) { R0 = 2, R14 = 0x02066AA3 };
+        F.Patches.FUN_02093708(call);
+        Check(background == 176, "requested background reaches field setter");
+        call.R0 = 2;
+        F.Patches.FUN_02093708(call);
+        Check(background == 2, "background is consumed once");
+        call.R0 = 6;
+        call.R14 = 0x02057101;
+        F.Patches.FUN_020CCD6C(call);
+        Check(played == 6, "unrelated music request is preserved");
+        call.R14 = 0x020888DF;
+        F.Patches.FUN_020CCD6C(call);
+        Check(played == 0, "BGM zero is a valid override");
+        call.R0 = 6;
+        F.Patches.FUN_020CCD6C(call);
+        Check(played == 6, "BGM is consumed once");
+    }
+    finally
+    {
+        NativeEncounterLauncher.Reset();
+        F.Patches.FUN_020CCD6C = originalMusic;
+        F.Patches.FUN_02093708 = originalBackground;
+        F.Patches.FUN_02092A80 = originalBattle;
+    }
 }
 
 Console.WriteLine("Experimental features: ALL PASS");

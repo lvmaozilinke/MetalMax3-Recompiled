@@ -65,7 +65,9 @@ internal sealed class ExperimentalFeatures
     public void Install(string? romHash, Func<bool>? inBattle = null)
     {
         MetalMax3.NativeGame.NativeEncounterLauncher.Reset();
-        bool guideEncounter = romHash is (RomVersions.ChineseMerged or RomVersions.ChineseBase) &&
+        bool supportedRom = romHash is RomVersions.ChineseMerged or RomVersions.ChineseBase;
+        if (supportedRom) MetalMax3.NativeGame.NativeEncounterLauncher.Install();
+        bool guideEncounter = supportedRom &&
             Environment.GetEnvironmentVariable("MM3_GUIDE_ENCOUNTER") != "0";
         if (guideEncounter) GuideEncounter.Install();
         if (Environment.GetEnvironmentVariable("MM3_ENC_PROBE") == "1")
