@@ -1,3 +1,5 @@
+using MetalMax3.Experimental.EncounterLure;
+
 namespace MetalMax3.Experimental;
 
 /// <summary>启动前固定需要重启的设置。即时设置在启动器和游戏中都可以更新。</summary>
@@ -19,8 +21,60 @@ internal sealed class ExperimentalFeatures
         ApplyLiveSettings(settings);
     }
 
+    private static int s_armWatchCount;
+
+    private static void InstallArmWatch()
+    {
+        string? spec = Environment.GetEnvironmentVariable("MM3_ARM9_WATCH");
+        if (string.IsNullOrWhiteSpace(spec)) return;
+        string[] parts = spec.Split('-', 2);
+        if (!uint.TryParse(parts[0], System.Globalization.NumberStyles.HexNumber, null, out uint start)) return;
+        uint end = parts.Length > 1 && uint.TryParse(parts[1], System.Globalization.NumberStyles.HexNumber, null, out uint e) ? e : start + 4;
+        NTRModern.ARM9.Memory.WatchStart = start;
+        NTRModern.ARM9.Memory.WatchEnd = end;
+        var lastWord = new System.Collections.Concurrent.ConcurrentDictionary<uint, uint>();
+        NTRModern.ARM9.Memory.WatchCallback = (kind, addr, val, size) =>
+        {
+            uint key = addr & ~3u;
+            uint mask = size == 4 ? 0xFFFFFFFFu : size == 2 ? 0xFFFFu : 0xFFu;
+            int shift = size == 4 ? 0 : (int)(addr - key) * 8;
+            uint old = lastWord.TryGetValue(key, out uint lw) ? lw : 0;
+            uint cur = (old & ~(mask << shift)) | ((val & mask) << shift);
+            if (cur == old) return;
+            lastWord[key] = cur;
+            int n = Interlocked.Increment(ref s_armWatchCount);
+            if (n <= 600)
+                Console.Error.WriteLine($"[ARM9WATCH] #{n} {kind}{size} 0x{addr:X8} = 0x{val:X} (word 0x{cur:X8}) pc=0x{LibRecomp.ARM9.Recomp.LastPC:X8}");
+        };
+        if (Environment.GetEnvironmentVariable("MM3_ARM9_WATCH_READ") == "1")
+        {
+            uint lastPc = 0;
+            int n = 0;
+            NTRModern.ARM9.Memory.ReadWatchCallback = (kind, addr, val, size) =>
+            {
+                ushort peek = NTRModern.ARM9.Memory.Peek<ushort>(addr & ~1u);
+                if (peek == 0) return;
+                uint pc = LibRecomp.ARM9.Recomp.LastPC;
+                if (pc == lastPc) return;
+                lastPc = pc;
+                if (Interlocked.Increment(ref n) <= 300)
+                    Console.Error.WriteLine($"[ARM9WATCH-R] {kind}{size} 0x{addr:X8} peek={peek} pc=0x{pc:X8}");
+            };
+        }
+        Console.Error.WriteLine($"[ARM9WATCH] watching 0x{start:X8}-0x{end:X8}");
+    }
+
     public void Install(string? romHash, Func<bool>? inBattle = null)
     {
+        MetalMax3.NativeGame.NativeEncounterLauncher.Reset();
+        bool supportedRom = romHash is RomVersions.ChineseMerged or RomVersions.ChineseBase;
+        if (supportedRom) MetalMax3.NativeGame.NativeEncounterLauncher.Install();
+        bool guideEncounter = supportedRom &&
+            Environment.GetEnvironmentVariable("MM3_GUIDE_ENCOUNTER") != "0";
+        if (guideEncounter) GuideEncounter.Install();
+        if (Environment.GetEnvironmentVariable("MM3_ENC_PROBE") == "1")
+            EncounterProbe.Install(guideEncounter);
+        InstallArmWatch();
         EncounterRate.Install();
         EnemyHp.Install();
         // 战斗调试:敌人入场 HP 覆盖 + 敌方伤害倍率。两个钩子都只在战斗结算时读写战斗对象表,
@@ -56,6 +110,10 @@ internal sealed class ExperimentalFeatures
     /// <param name="multiplayerActive">联机中时，战斗调试两个开关都会被强制关闭。</param>
     public static void ApplyLiveSettings(HostSettings settings, bool multiplayerActive = false)
     {
+        GuideEncounter.CatalogEnabled = settings.GuideEncounter;
+        GuideEncounter.BountyEnabled = settings.BountyEncounter;
+        GuideEncounter.MixNeighbors = settings.GuideEncounterMixNeighbors;
+        GuideEncounter.MaxCatalogEnemies = Math.Clamp(settings.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
         EncounterRate.Enabled = settings.EncounterRateOpt;
         BattleAttackMemory.Mode = multiplayerActive ? 0 : settings.BattleAttackMemoryMode;
         // 首次启用时才安装钩子；关闭时保留原来的执行路径。
