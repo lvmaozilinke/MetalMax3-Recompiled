@@ -1,0 +1,446 @@
+// Android implementation of the minimal SDL3 surface declared in android_sdl_stub/.
+//
+// The managed Android host owns the window and input, so "window" here is just a bag of numbers pushed in through
+// mm3_ui_android_set_viewport(). Input events are synthesised from the same API and handed to the existing UI event
+// pipeline, which means the UI code itself stays identical to the desktop build.
+//
+// PNG decoding uses stb_image (public domain) because Android has no SDL_image; the only decoded asset is the
+// prelaunch backdrop.
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+
+#include "ui.hpp"
+
+#include "RmlUi_Platform_SDL.h"
+
+#include <SDL3/SDL.h>
+
+#include <android/log.h>
+
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <mutex>
+#include <string>
+
+namespace ui {
+std::recursive_mutex& api_mutex();
+}  // namespace ui
+
+namespace {
+
+struct WindowState {
+    int widthPx = 1280;
+    int heightPx = 720;
+    float scale = 1.0f;
+    SDL_Rect safe{0, 0, 0, 0};
+    float mouseX = 0.0f;
+    float mouseY = 0.0f;
+    bool mouseDown = false;
+};
+
+WindowState gWindow;
+SDL_Window* gToken = reinterpret_cast<SDL_Window*>(0x1);  // nobody dereferences it; it only has to be non-null
+
+struct MemoryIO {
+    const uint8_t* data;
+    size_t size;
+};
+
+int64_t NowNs() {
+    timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return int64_t(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+}
+
+const char* ScancodeName(SDL_Scancode sc) {
+    static char unknown[] = "";
+    static const char* letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    static const char* digits = "1234567890";
+    static char fbuf[2][4];
+    if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_A + 25) {
+        static char table[26][2];
+        for (int i = 0; i < 26; ++i) {
+            table[i][0] = letters[i];
+            table[i][1] = 0;
+        }
+        return table[sc - SDL_SCANCODE_A];
+    }
+    if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_0) {
+        static char table[10][2];
+        for (int i = 0; i < 10; ++i) {
+            table[i][0] = digits[i];
+            table[i][1] = 0;
+        }
+        return table[sc - SDL_SCANCODE_1];
+    }
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F12) {
+        static char table[12][4];
+        for (int i = 0; i < 12; ++i) {
+            table[i][0] = 'F';
+            table[i][1] = char('1' + (i < 9 ? i : i + 1 - 10));
+            table[i][2] = (i >= 9) ? char('0' + (i - 9)) : 0;
+            if (i == 9) {
+                table[i][1] = '1';
+                table[i][2] = '0';
+            }
+            table[i][3] = 0;
+        }
+        return table[sc - SDL_SCANCODE_F1];
+    }
+    switch (sc) {
+    case SDL_SCANCODE_RETURN: return "Return";
+    case SDL_SCANCODE_ESCAPE: return "Escape";
+    case SDL_SCANCODE_BACKSPACE: return "Backspace";
+    case SDL_SCANCODE_TAB: return "Tab";
+    case SDL_SCANCODE_SPACE: return "Space";
+    case SDL_SCANCODE_DELETE: return "Delete";
+    case SDL_SCANCODE_LEFT: return "Left";
+    case SDL_SCANCODE_RIGHT: return "Right";
+    case SDL_SCANCODE_UP: return "Up";
+    case SDL_SCANCODE_DOWN: return "Down";
+    default: return unknown;
+    }
+    (void)fbuf;
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------------------------- managed-host entry points
+extern "C" {
+
+// Called by AndroidHost whenever the surface size / DPI / safe area changes.
+void mm3_ui_android_set_viewport(int width_px, int height_px, float scale, int safe_l, int safe_t, int safe_r,
+                                 int safe_b) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
+    gWindow.widthPx = width_px > 0 ? width_px : gWindow.widthPx;
+    gWindow.heightPx = height_px > 0 ? height_px : gWindow.heightPx;
+    gWindow.scale = scale > 0.0f ? scale : 1.0f;
+    gWindow.safe = SDL_Rect{safe_l, safe_t, safe_r, safe_b};
+}
+
+// phase: 0 down, 1 move, 2 up, 3 cancel
+bool mm3_ui_android_pointer(int phase, float x, float y) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
+    SDL_Event ev{};
+    if (phase == 1) {
+        ev.type = SDL_EVENT_MOUSE_MOTION;
+        ev.motion.x = x;
+        ev.motion.y = y;
+        ev.motion.state = gWindow.mouseDown ? 1u : 0u;
+        gWindow.mouseX = x;
+        gWindow.mouseY = y;
+    } else if (phase == 2 || phase == 3) {
+        ev.type = SDL_EVENT_MOUSE_BUTTON_UP;
+        ev.button.button = 1;
+        ev.button.down = false;
+        ev.button.x = x;
+        ev.button.y = y;
+        gWindow.mouseDown = false;
+        gWindow.mouseX = x;
+        gWindow.mouseY = y;
+    } else {
+        // RmlUi hit-tests a button press against the last known mouse position, so a press must be preceded by a
+        // move to the same point (SDL always delivers motion before a click). Without this the UI sees every tap at
+        // (0,0) and nothing is ever clickable.
+        SDL_Event move{};
+        move.type = SDL_EVENT_MOUSE_MOTION;
+        move.motion.x = x;
+        move.motion.y = y;
+        move.motion.state = 0u;
+        gWindow.mouseX = x;
+        gWindow.mouseY = y;
+        ui::handle_event(move);
+
+        ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        ev.button.button = 1;
+        ev.button.down = true;
+        ev.button.x = x;
+        ev.button.y = y;
+        gWindow.mouseDown = true;
+    }
+    return ui::handle_event(ev);
+}
+
+bool mm3_ui_android_scroll(float dy) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
+    SDL_Event ev{};
+    ev.type = SDL_EVENT_MOUSE_WHEEL;
+    ev.wheel.y = dy;
+    return ui::handle_event(ev);
+}
+
+bool mm3_ui_android_key(int scancode, int down) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
+    SDL_Event ev{};
+    ev.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    ev.key.scancode = uint32_t(scancode);
+    ev.key.key = uint32_t(scancode);
+    ev.key.repeat = false;
+    return ui::handle_event(ev);
+}
+
+// The UI layer stores a window pointer for size/scale queries; on Android those come from set_viewport() above,
+// so a non-null token is all that is required.
+SDL_Window* mm3_ui_android_window() {
+    return gToken;
+}
+
+}  // extern "C"
+
+// ------------------------------------------------------------------------------------------------- SDL functions
+uint64_t SDL_GetTicks() {
+    return uint64_t(NowNs() / 1000000LL);
+}
+
+uint64_t SDL_GetTicksNS() {
+    return uint64_t(NowNs());
+}
+
+bool SDL_GetWindowSizeInPixels(SDL_Window*, int* w, int* h) {
+    if (w) *w = gWindow.widthPx;
+    if (h) *h = gWindow.heightPx;
+    return true;
+}
+
+float SDL_GetWindowDisplayScale(SDL_Window*) {
+    return gWindow.scale;
+}
+
+bool SDL_GetWindowSafeArea(SDL_Window*, SDL_Rect* rect) {
+    if (!rect) return false;
+    *rect = gWindow.safe;
+    return true;
+}
+
+uint32_t SDL_GetMouseState(float* x, float* y) {
+    if (x) *x = gWindow.mouseX;
+    if (y) *y = gWindow.mouseY;
+    return gWindow.mouseDown ? 1u : 0u;
+}
+
+SDL_JoystickID* SDL_GetGamepads(int* count) {
+    if (count) *count = 0;
+    return nullptr;
+}
+
+SDL_Gamepad* SDL_OpenGamepad(SDL_JoystickID) {
+    return nullptr;
+}
+
+SDL_Gamepad* SDL_GetGamepadFromID(SDL_JoystickID) {
+    return nullptr;
+}
+
+const char* SDL_GetGamepadName(SDL_Gamepad*) {
+    return "";
+}
+
+SDL_GamepadType SDL_GetGamepadType(SDL_Gamepad*) {
+    return SDL_GAMEPAD_TYPE_UNKNOWN;
+}
+
+const char* SDL_GetGamepadStringForButton(SDL_GamepadButton button) {
+    switch (button) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: return "South";
+    case SDL_GAMEPAD_BUTTON_EAST: return "East";
+    case SDL_GAMEPAD_BUTTON_WEST: return "West";
+    case SDL_GAMEPAD_BUTTON_NORTH: return "North";
+    case SDL_GAMEPAD_BUTTON_BACK: return "Back";
+    case SDL_GAMEPAD_BUTTON_START: return "Start";
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return "L1";
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return "R1";
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return "D-Up";
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return "D-Down";
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return "D-Left";
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return "D-Right";
+    default: return "";
+    }
+}
+
+const char* SDL_GetGamepadStringForAxis(SDL_GamepadAxis axis) {
+    switch (axis) {
+    case SDL_GAMEPAD_AXIS_LEFTX: return "LX";
+    case SDL_GAMEPAD_AXIS_LEFTY: return "LY";
+    case SDL_GAMEPAD_AXIS_RIGHTX: return "RX";
+    case SDL_GAMEPAD_AXIS_RIGHTY: return "RY";
+    case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: return "LT";
+    case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: return "RT";
+    default: return "";
+    }
+}
+
+SDL_Keycode SDL_GetKeyFromScancode(SDL_Scancode scancode, SDL_Keymod, bool) {
+    // Our synthetic events use the scancode as the keycode; this is only used for display.
+    return SDL_Keycode(scancode);
+}
+
+const char* SDL_GetKeyName(SDL_Keycode key) {
+    return ScancodeName(SDL_Scancode(key & 0xFFu));
+}
+
+const char* SDL_GetScancodeName(SDL_Scancode scancode) {
+    return ScancodeName(scancode);
+}
+
+SDL_IOStream* SDL_IOFromConstMem(const void* data, size_t size) {
+    if (!data || size == 0) return nullptr;
+    auto* io = static_cast<MemoryIO*>(std::malloc(sizeof(MemoryIO)));
+    if (!io) return nullptr;
+    io->data = static_cast<const uint8_t*>(data);
+    io->size = size;
+    return reinterpret_cast<SDL_IOStream*>(io);
+}
+
+SDL_Surface* SDL_LoadPNG_IO(SDL_IOStream* io, bool closeio) {
+    auto* mem = reinterpret_cast<MemoryIO*>(io);
+    if (!mem) return nullptr;
+
+    int w = 0, h = 0, channels = 0;
+    stbi_uc* pixels = stbi_load_from_memory(mem->data, int(mem->size), &w, &h, &channels, 4);
+    if (closeio) std::free(mem);
+    if (!pixels) {
+        __android_log_print(ANDROID_LOG_ERROR, "mm3_ui", "stb_image failed to decode PNG");
+        return nullptr;
+    }
+
+    auto* surface = static_cast<SDL_Surface*>(std::malloc(sizeof(SDL_Surface)));
+    if (!surface) {
+        stbi_image_free(pixels);
+        return nullptr;
+    }
+    surface->w = w;
+    surface->h = h;
+    surface->pitch = w * 4;
+    surface->pixels = pixels;
+    surface->format = SDL_PIXELFORMAT_RGBA32;
+    return surface;
+}
+
+SDL_Surface* SDL_ConvertSurface(SDL_Surface* surface, SDL_PixelFormat format) {
+    if (!surface) return nullptr;
+    if (surface->format == format) {
+        // Hand back an independent copy: callers destroy the source surface first.
+        auto* copy = static_cast<SDL_Surface*>(std::malloc(sizeof(SDL_Surface)));
+        if (!copy) return nullptr;
+        size_t bytes = size_t(surface->pitch) * size_t(surface->h);
+        auto* pixels = static_cast<uint8_t*>(std::malloc(bytes));
+        if (!pixels) {
+            std::free(copy);
+            return nullptr;
+        }
+        std::memcpy(pixels, surface->pixels, bytes);
+        copy->w = surface->w;
+        copy->h = surface->h;
+        copy->pitch = surface->pitch;
+        copy->pixels = pixels;
+        copy->format = surface->format;
+        return copy;
+    }
+    return nullptr;
+}
+
+void SDL_DestroySurface(SDL_Surface* surface) {
+    if (!surface) return;
+    stbi_image_free(surface->pixels);
+    std::free(surface);
+}
+
+void SDL_free(void* mem) {
+    std::free(mem);
+}
+
+char* SDL_GetClipboardText() {
+    // No clipboard bridge on Android in this port (the WAN window's "join from clipboard" therefore finds nothing).
+    // Returning nullptr is the documented SDL "no text" result and keeps the shared call site a no-op.
+    return nullptr;
+}
+
+// ------------------------------------------------------------------------------------------------- system interface
+SystemInterface_SDL::SystemInterface_SDL(SDL_Window* window_) : window(window_) {}
+
+SystemInterface_SDL::~SystemInterface_SDL() = default;
+
+double SystemInterface_SDL::GetElapsedTime() {
+    return double(NowNs()) / 1e9;
+}
+
+void SystemInterface_SDL::SetMouseCursor(const Rml::String&) {}
+
+void SystemInterface_SDL::SetClipboardText(const Rml::String&) {}
+
+void SystemInterface_SDL::GetClipboardText(Rml::String& text) {
+    text.clear();
+}
+
+void SystemInterface_SDL::ActivateKeyboard(Rml::Vector2f, float) {
+    // No soft keyboard on the Android UI yet; text entries are not used by the mobile menus.
+}
+
+void SystemInterface_SDL::DeactivateKeyboard() {}
+
+// ------------------------------------------------------------------------------------------------- event plumbing
+namespace RmlSDL {
+
+Rml::Input::KeyIdentifier ConvertKey(int sdl_key) {
+    // Accept either a raw scancode or an SDLK_ value (SDLK_Fn == 0x40000000 | scancode).
+    int sc = (sdl_key & 0x40000000) ? (sdl_key & 0xFF) : sdl_key;
+    if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_A + 25) {
+        return Rml::Input::KeyIdentifier(int(Rml::Input::KI_A) + (sc - SDL_SCANCODE_A));
+    }
+    if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9) {
+        return Rml::Input::KeyIdentifier(int(Rml::Input::KI_1) + (sc - SDL_SCANCODE_1));
+    }
+    if (sc == SDL_SCANCODE_0) return Rml::Input::KI_0;
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F12) {
+        return Rml::Input::KeyIdentifier(int(Rml::Input::KI_F1) + (sc - SDL_SCANCODE_F1));
+    }
+    switch (sc) {
+    case SDL_SCANCODE_RETURN: return Rml::Input::KI_RETURN;
+    case SDL_SCANCODE_ESCAPE: return Rml::Input::KI_ESCAPE;
+    case SDL_SCANCODE_BACKSPACE: return Rml::Input::KI_BACK;
+    case SDL_SCANCODE_TAB: return Rml::Input::KI_TAB;
+    case SDL_SCANCODE_SPACE: return Rml::Input::KI_SPACE;
+    case SDL_SCANCODE_DELETE: return Rml::Input::KI_DELETE;
+    case SDL_SCANCODE_LEFT: return Rml::Input::KI_LEFT;
+    case SDL_SCANCODE_RIGHT: return Rml::Input::KI_RIGHT;
+    case SDL_SCANCODE_UP: return Rml::Input::KI_UP;
+    case SDL_SCANCODE_DOWN: return Rml::Input::KI_DOWN;
+    case SDL_SCANCODE_HOME: return Rml::Input::KI_HOME;
+    case SDL_SCANCODE_END: return Rml::Input::KI_END;
+    case SDL_SCANCODE_PAGEUP: return Rml::Input::KI_PRIOR;
+    case SDL_SCANCODE_PAGEDOWN: return Rml::Input::KI_NEXT;
+    default: return Rml::Input::KI_UNKNOWN;
+    }
+}
+
+int ConvertMouseButton(int sdl_mouse_button) {
+    // SDL button 1 = left; RmlUi expects 0-based button indices with 0 = left.
+    return sdl_mouse_button > 0 ? sdl_mouse_button - 1 : 0;
+}
+
+int GetKeyModifierState() {
+    return 0;
+}
+
+bool InputEventHandler(Rml::Context* context, SDL_Window*, SDL_Event& ev) {
+    if (!context) return true;
+    switch (ev.type) {
+    case SDL_EVENT_MOUSE_MOTION:
+        return context->ProcessMouseMove(int(ev.motion.x), int(ev.motion.y), GetKeyModifierState());
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        return context->ProcessMouseButtonDown(ConvertMouseButton(ev.button.button), GetKeyModifierState());
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        return context->ProcessMouseButtonUp(ConvertMouseButton(ev.button.button), GetKeyModifierState());
+    case SDL_EVENT_MOUSE_WHEEL:
+        return context->ProcessMouseWheel(ev.wheel.y, GetKeyModifierState());
+    case SDL_EVENT_KEY_DOWN:
+        return context->ProcessKeyDown(ConvertKey(int(ev.key.scancode)), GetKeyModifierState());
+    case SDL_EVENT_KEY_UP:
+        return context->ProcessKeyUp(ConvertKey(int(ev.key.scancode)), GetKeyModifierState());
+    default:
+        return true;
+    }
+}
+
+}  // namespace RmlSDL

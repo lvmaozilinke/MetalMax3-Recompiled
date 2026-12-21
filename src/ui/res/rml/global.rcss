@@ -158,7 +158,7 @@ progress.retrying fill {
 }
 
 scrollbarvertical {
-    width: 8dp;
+    width: 12dp;
     margin: var(--space-xs) var(--space-xs) var(--space-xs) 0;
 }
 
@@ -169,14 +169,14 @@ scrollbarvertical sliderarrowinc {
 }
 
 scrollbarvertical slidertrack {
-    width: 8dp;
+    width: 12dp;
 }
 
 scrollbarvertical sliderbar {
-    width: 8dp;
-    min-height: 24dp;
-    background-color: rgba(var(--color-text-rgb), 45%);
-    border-radius: 2dp;
+    width: 12dp;
+    min-height: 36dp;
+    background-color: rgba(var(--color-text-rgb), 50%);
+    border-radius: 6dp;
     transition: background-color 0.2s cubic-in-out;
 }
 

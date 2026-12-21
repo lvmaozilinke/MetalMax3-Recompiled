@@ -133,10 +133,14 @@ private:
     VkDeviceSize mUboCapacity = 0;
     VkDeviceSize mUboStride = 256;
     VkDeviceSize mUboOffset = 0;
+    VkDeviceSize mUboFrameLimit = 0;
+    uint32_t mUboFrameIndex = 0;
 
     std::unordered_map<FramebufferKey, VkFramebuffer, FramebufferKeyHash> mFramebuffers;
     std::vector<Geometry*> mGarbageGeometry;
     std::vector<Texture*> mGarbageTextures;
+    std::vector<Geometry*> mPrevGarbageGeometry;
+    std::vector<Texture*> mPrevGarbageTextures;
 
     VkCommandBuffer mCmd = VK_NULL_HANDLE;
     uint32_t mWidth = 0;

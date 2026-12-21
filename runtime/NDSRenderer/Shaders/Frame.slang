@@ -108,54 +108,6 @@ uint TileColor256(uint line, uint engine, uint bg, uint index, uint palette)
     return ExtendedPaletteColor(line, EngineABGExtendedPalette + engine, slot * 0x1000 + palette * 256 + index);
 }
 
-uint TextBackgroundPixel(uint line, uint engine, uint bg, int2 pixel)
-{
-    uint control = Register(line, engine, BG0CNT + bg * 2);
-    uint area = EngineABG + engine;
-    uint characterBase = CharacterBase(line, engine, control);
-    uint screenBase = ScreenBase(line, engine, control);
-    uint size = control >> 14;
-
-    int scrollX = int(Register(line, engine, BG0HOFS + bg * 4) & 0x1FF);
-    int scrollY = int(Register(line, engine, BG0VOFS + bg * 4) & 0x1FF);
-    int mapX = pixel.x + scrollX;
-    int mapY = pixel.y + scrollY;
-    uint x = uint(mapX) & 0x1FF;
-    uint y = uint(mapY) & 0x1FF;
-
-    // 边距列只认宿主 Supply() 的图块(原生库约定)。文本图块映射是 512x512 周期性回绕的,
-    // 若对未供应的边距列回落标准卷轴映射,就会把中心 4:3 的对话文字整块复制到右侧扩展区 ——
-    // 这正是"对话文字出现在黑边里"的根因。未供应即整层透明。
-    uint entry = Transparent;
-    if (IsPastScreen(pixel.x))
-    {
-        entry = MarginEntry(engine, bg, (mapX >> 3) - (scrollX >> 3), (mapY >> 3) - (scrollY >> 3));
-        if (entry == Transparent)
-        {
-            return Transparent;
-        }
-    }
-    else
-    {
-        uint blockX = (size & 1) != 0 ? (x >> 8) & 1 : 0;
-        uint blockY = (size & 2) != 0 ? (y >> 8) & 1 : 0;
-        uint block = size == 3 ? blockY * 2 + blockX : blockX + blockY;
-        entry = VRAM16(line, area, screenBase + block * 0x800 + (((y >> 3) & 31) * 32 + ((x >> 3) & 31)) * 2);
-    }
-
-    uint tile = entry & 0x3FF;
-    uint tileX = (entry & 0x400) != 0 ? 7 - (x & 7) : x & 7;
-    uint tileY = (entry & 0x800) != 0 ? 7 - (y & 7) : y & 7;
-
-    if ((control & 0x80) != 0)
-    {
-        return TileColor256(line, engine, bg, VRAM8(line, area, characterBase + tile * 64 + tileY * 8 + tileX), entry >> 12);
-    }
-
-    uint index = (VRAM8(line, area, characterBase + tile * 32 + tileY * 4 + (tileX >> 1)) >> ((tileX & 1) * 4)) & 0xF;
-    return index == 0 ? Transparent : PaletteColor(line, engine, (entry >> 12) * 16 + index);
-}
-
 bool Wrap(inout int2 texel, int2 size, uint control)
 {
     if ((control & 0x2000) != 0)
@@ -177,7 +129,7 @@ static const uint Kind3D = 5;
 static const uint BitmapWidths[4] = { 128, 256, 512, 512 };
 static const uint BitmapHeights[4] = { 128, 256, 256, 512 };
 
-uint AffineBackgroundPixel(uint line, uint engine, uint bg, uint kind, int2 pixel)
+MM3_NOINL uint AffineBackgroundPixel(uint line, uint engine, uint bg, uint kind, int2 pixel)
 {
     uint control = Register(line, engine, BG0CNT + bg * 2);
     uint area = EngineABG + engine;
@@ -269,8 +221,24 @@ uint BackgroundKind(uint line, uint engine, uint bg)
     }
 }
 
-uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x)
+MM3_NOINL uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x)
 {
+    // 混合 2D 方案(debugFlags bit3):BG 层已由宿主 CPU 合成好，这里只取一次平面样本。
+    // 只接管"文字 BG + 屏幕内 + 未开马赛克"的情形；仿射 / 位图 / 边距列 / 马赛克都走原路径。
+    if ((parameters.debugFlags & 8u) != 0 && kind == KindText && x >= 0 && x < 256 && line < 192u &&
+        (Register(line, engine, BG0CNT + bg * 2) & 0x40) == 0)
+    {
+        // 平面布局与 CpuScanline.ComposeBgPlanes 一致：下标 = (engine*192 + 行) * 1024 + bg*256 + x。
+        uint packed = bgPlanes[((engine * 192u + line) * 1024u) + (bg * 256u) + uint(x)];
+        uint alpha = packed >> 24;
+        if (alpha != 0xFFu)
+        {
+            return alpha == 0 ? Transparent : (packed & 0x7FFFu);
+        }
+    }
+
+    // 原路径直接并在同一个函数里:省掉每层每像素一次函数调用(Adreno 不允许再加内联,
+    // 但可以用源码合并的方式少一层调用)。
     int2 pixel = int2(x, int(line));
     if ((Register(line, engine, BG0CNT + bg * 2) & 0x40) != 0)
     {
@@ -281,7 +249,47 @@ uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x)
 
     if (kind == KindText)
     {
-        return TextBackgroundPixel(line, engine, bg, pixel);
+        // 原 TextBackgroundPixel 的函数体并入:每层每像素省一次调用(Adreno 不允许再加内联)。
+        // 边距列只认宿主 Supply() 的图块(原生库约定)。文本图块映射是 512x512 周期性回绕的,
+        // 若对未供应的边距列回落标准卷轴映射,就会把中心 4:3 的对话文字整块复制到右侧扩展区。
+        uint textControl = Register(line, engine, BG0CNT + bg * 2);
+        uint textArea = EngineABG + engine;
+        uint characterBase = CharacterBase(line, engine, textControl);
+        uint screenBase = ScreenBase(line, engine, textControl);
+        uint textSize = textControl >> 14;
+        int scrollX = int(Register(line, engine, BG0HOFS + bg * 4) & 0x1FF);
+        int scrollY = int(Register(line, engine, BG0VOFS + bg * 4) & 0x1FF);
+        int mapX = pixel.x + scrollX;
+        int mapY = pixel.y + scrollY;
+        uint tx = uint(mapX) & 0x1FF;
+        uint ty = uint(mapY) & 0x1FF;
+        uint entry = Transparent;
+        if (IsPastScreen(pixel.x))
+        {
+            entry = MarginEntry(engine, bg, (mapX >> 3) - (scrollX >> 3), (mapY >> 3) - (scrollY >> 3));
+            if (entry == Transparent)
+            {
+                return Transparent;
+            }
+        }
+        else
+        {
+            uint blockX = (textSize & 1) != 0 ? (tx >> 8) & 1 : 0;
+            uint blockY = (textSize & 2) != 0 ? (ty >> 8) & 1 : 0;
+            uint block = textSize == 3 ? blockY * 2 + blockX : blockX + blockY;
+            entry = VRAM16(line, textArea, screenBase + block * 0x800 + (((ty >> 3) & 31) * 32 + ((tx >> 3) & 31)) * 2);
+        }
+
+        uint tile = entry & 0x3FF;
+        uint tileX = (entry & 0x400) != 0 ? 7 - (tx & 7) : tx & 7;
+        uint tileY = (entry & 0x800) != 0 ? 7 - (ty & 7) : ty & 7;
+        if ((textControl & 0x80) != 0)
+        {
+            return TileColor256(line, engine, bg, VRAM8(line, textArea, characterBase + tile * 64 + tileY * 8 + tileX), entry >> 12);
+        }
+
+        uint index = (VRAM8(line, textArea, characterBase + tile * 32 + tileY * 4 + (tileX >> 1)) >> ((tileX & 1) * 4)) & 0xF;
+        return index == 0 ? Transparent : PaletteColor(line, engine, (entry >> 12) * 16 + index);
     }
 
     // 仿射/扩展/大型 BG 在边距列一律透明:这些 BG 的采样坐标(参照点 + 仿射矩阵)对屏幕外 x 是连续的,
@@ -325,7 +333,7 @@ static const uint ModeSemiTransparent = 1;
 static const uint ModeWindow = 2;
 static const uint ModeBitmap = 3;
 
-uint ObjectTexel(uint line, uint engine, uint attribute0, uint attribute2, uint width, uint2 texel)
+MM3_NOINL uint ObjectTexel(uint line, uint engine, uint attribute0, uint attribute2, uint width, uint2 texel)
 {
     uint dispcnt = Register32(line, engine, DISPCNT);
     uint area = EngineAOBJ + engine;
@@ -388,7 +396,7 @@ ObjectPixel ObjectPixelAt(uint line, uint engine, int x)
     return ObjectPixelAt(line, engine, x, int(line), false, false);
 }
 
-ObjectPixel ObjectPixelAt(uint line, uint engine, int x, int objectLine, bool startsOnScreen, bool continues)
+MM3_NOINL ObjectPixel ObjectPixelAt(uint line, uint engine, int x, int objectLine, bool startsOnScreen, bool continues)
 {
     ObjectPixel result = NoObject();
     uint bestRank = 0xFFFFFFFF;
@@ -552,7 +560,7 @@ bool IsInsideWindow(uint line, uint engine, uint window, int x)
     return x >= x1 && x < x2;
 }
 
-uint WindowControl(uint line, uint engine, int x, bool isInObjectWindow)
+MM3_NOINL uint WindowControl(uint line, uint engine, int x, bool isInObjectWindow)
 {
     uint dispcnt = Register32(line, engine, DISPCNT);
     if ((dispcnt & 0xE000) == 0)
@@ -660,7 +668,7 @@ bool IsShownBackground(uint line, uint engine, uint bg, uint dispcnt, uint windo
     return (dispcnt & (0x100u << bg)) != 0 && (window & (1u << bg)) != 0 && BackgroundKind(line, engine, bg) != KindNone;
 }
 
-LayerPixel CoverPixel(uint engine, uint layers, float2 position)
+MM3_NOINL LayerPixel CoverPixel(uint engine, uint layers, float2 position)
 {
     float scale = (256.0 + 2.0 * float(parameters.margin)) / 256.0;
     float2 center = float2(128.0, float(Lines) / 2.0);
@@ -688,18 +696,21 @@ LayerPixel CoverPixel(uint engine, uint layers, float2 position)
     return TwoDPixel(PaletteColor(line, engine, 0), LayerBackdrop);
 }
 
-uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
+MM3_NOINL uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
 {
     uint covered = frame[CoveredLayersStart + engine];
     uint dispcnt = Register32(line, engine, DISPCNT) & ~((hiddenLayers | covered) << 8);
 
+    // 运行期诊断(debugFlags bit1 = 跳过 OBJ):把整条 OBJ 取址链从 2D 合成里摘掉，
+    // 用来在冻结场景里量"BG 占多少 / OBJ 占多少"，不重建。
+    bool objectsEnabled = (parameters.debugFlags & 2u) == 0;
     ObjectPixel object = NoObject();
-    if ((dispcnt & 0x1000) != 0)
+    if (objectsEnabled && (dispcnt & 0x1000) != 0)
     {
         object = ObjectPixelAt(line, engine, x, int(line), isBelowJoin, false);
     }
 
-    if (isBelowJoin && (Register32(Lines - 1, engine ^ 1, DISPCNT) & 0x1000) != 0)
+    if (objectsEnabled && isBelowJoin && (Register32(Lines - 1, engine ^ 1, DISPCNT) & 0x1000) != 0)
     {
         ObjectPixel above = ObjectPixelAt(Lines - 1, engine ^ 1, x, int(Lines + line), true, true);
         if (above.color != Transparent && (object.color == Transparent || above.priority <= object.priority))
@@ -759,7 +770,10 @@ uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBel
             }
             else
             {
-                uint color = BackgroundPixel(line, engine, bg, kind, x);
+                // 运行期诊断(debugFlags bit2 = 跳过 BG):整条 BG 取址链不执行，只剩 OBJ / 3D 层。
+                uint color = (parameters.debugFlags & 4u) != 0
+                                 ? Transparent
+                                 : BackgroundPixel(line, engine, bg, kind, x);
                 if (color == Transparent)
                 {
                     continue;
@@ -821,7 +835,7 @@ uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBel
 static const uint3 Black = uint3(0, 0, 0);
 static const uint3 White = uint3(63, 63, 63);
 
-uint3 VRAMDisplayColor(uint line, uint dispcnt, int x)
+MM3_NOINL uint3 VRAMDisplayColor(uint line, uint dispcnt, int x)
 {
     uint bank = (dispcnt >> 18) & 3;
     uint control = VRAMCNT(line, bank);
@@ -845,45 +859,9 @@ uint3 ApplyMasterBrightness(uint3 color, uint masterBright)
     }
 }
 
-uint3 ScreenColor(uint line, uint engine, int x, uint hiddenLayers, bool isBelowJoin, float2 position, int2 pixel3D)
-{
-    uint powcnt1 = LineWord(line, POWCNT1Word);
-    if ((powcnt1 & BothLCDsEnable) == 0)
-    {
-        return Black;
-    }
-
-    uint dispcnt = Register32(line, engine, DISPCNT);
-    uint displayMode = (dispcnt >> 16) & 3;
-    if (displayMode == 0)
-    {
-        return White;
-    }
-
-    uint3 color;
-    if (displayMode == 2)
-    {
-        color = VRAMDisplayColor(line, dispcnt, x);
-    }
-    else if ((powcnt1 & EnginePower[engine]) == 0)
-    {
-        color = engine == EngineA ? Black : White;
-    }
-    else if ((dispcnt & 0x80) != 0)
-    {
-        color = White;
-    }
-    else
-    {
-        color = GraphicsColor(line, engine, x, hiddenLayers, isBelowJoin, position, pixel3D);
-    }
-
-    return ApplyMasterBrightness(color, Register(line, engine, MASTER_BRIGHT));
-}
-
 static const uint InsetObjects = 1u << 4;
 
-uint3 Under3D(uint line, uint engine, int x, uint3 color, int2 pixel3D)
+MM3_NOINL uint3 Under3D(uint line, uint engine, int x, uint3 color, int2 pixel3D)
 {
     if ((Register32(line, engine, DISPCNT) & 0x100) == 0 || BackgroundKind(line, engine, 0) != Kind3D)
     {
@@ -896,7 +874,7 @@ uint3 Under3D(uint line, uint engine, int x, uint3 color, int2 pixel3D)
     return (rendered >> 24) == 0 ? color : eva == 32 ? over : ((over * eva) + (color * (32 - eva)) + 16) >> 5;
 }
 
-bool TryInsetColor(uint line, uint engine, int x, uint layers, out uint3 color, int2 pixel3D)
+MM3_NOINL bool TryInsetColor(uint line, uint engine, int x, uint layers, out uint3 color, int2 pixel3D)
 {
     color = Black;
     uint dispcnt = Register32(line, engine, DISPCNT);
@@ -947,37 +925,6 @@ bool TryInsetColor(uint line, uint engine, int x, uint layers, out uint3 color, 
     return false;
 }
 
-uint3 InsetsOver(uint3 color, float2 view, uint line, uint baseEngine, int x, int2 pixel3D)
-{
-    uint count = frame[InsetCountWord];
-    for (uint index = 0; index < count; index++)
-    {
-        uint start = InsetListStart + index * InsetWords;
-        uint engine = frame[start] & 0xFF;
-        uint layers = frame[start] >> 8;
-        int2 source = int2(int(frame[start + 1]), int(frame[start + 2]));
-        int2 size = int2(int(frame[start + 3]), int(frame[start + 4]));
-        float2 corner = float2(asfloat(frame[start + 5]), asfloat(frame[start + 6]));
-        float scale = asfloat(frame[start + 7]);
-        int2 texel = int2(floor((view - corner) / scale));
-        if (any(texel < int2(0, 0)) || any(texel >= size))
-        {
-            continue;
-        }
-
-        int2 pixel = source + texel;
-        uint3 insetColor;
-        if (pixel.y >= 0 && pixel.y < int(Lines) && TryInsetColor(uint(pixel.y), engine, pixel.x, layers, insetColor, pixel3D))
-        {
-            color = engine == baseEngine
-                ? ApplyMasterBrightness(insetColor, Register(uint(pixel.y), engine, MASTER_BRIGHT))
-                : ApplyMasterBrightness(Under3D(line, baseEngine, x, insetColor, pixel3D), Register(line, baseEngine, MASTER_BRIGHT));
-        }
-    }
-
-    return color;
-}
-
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void DrawFrame(uint3 id : SV_DispatchThreadID)
@@ -993,6 +940,8 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
     bool isStacked = parameters.sizing == SizingEven || isScrolled;
     y = isScrolled ? (id.y + parameters.scroll) / parameters.scale : y;
     uint line = y % Lines;
+    // Resolve the per-line VRAM bank configuration once per pixel (see PrepareVram in Common.slang).
+    PrepareVram(line);
     bool isTop = isStacked ? y < Lines : parameters.sizing == SizingTopOnly;
     bool isEngineAOnTop = (LineWord(line, POWCNT1Word) & DisplaySwap) != 0;
     uint engine = isEngineAOnTop == isTop ? EngineA : EngineB;
@@ -1009,6 +958,74 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
     int row3D = int(rowSource * scale3D / parameters.scale) % int(Lines3D());
     int2 pixel3D = int2(column3D, row3D);
 
-    uint3 color = ScreenColor(line, engine, x, frame[HiddenLayersStart + engine], showsBothScreens && !isTop, position, pixel3D);
-    output[id.xy] = float4(float3(InsetsOver(color, view, line, engine, x, pixel3D)) / 63.0, 1);
+    // ScreenColor 的函数体并入(唯一热调用点)：每像素再省一次函数调用。
+    uint hiddenLayers = frame[HiddenLayersStart + engine];
+    bool isBelowJoin = showsBothScreens && !isTop;
+    uint3 color;
+    {
+        uint powcnt1 = LineWord(line, POWCNT1Word);
+        if ((powcnt1 & BothLCDsEnable) == 0)
+        {
+            color = Black;
+        }
+        else
+        {
+            uint dispcnt = Register32(line, engine, DISPCNT);
+            uint displayMode = (dispcnt >> 16) & 3;
+            if (displayMode == 0)
+            {
+                color = White;
+            }
+            else
+            {
+                if (displayMode == 2)
+                {
+                    color = VRAMDisplayColor(line, dispcnt, x);
+                }
+                else if ((powcnt1 & EnginePower[engine]) == 0)
+                {
+                    color = engine == EngineA ? Black : White;
+                }
+                else if ((dispcnt & 0x80) != 0)
+                {
+                    color = White;
+                }
+                else
+                {
+                    color = GraphicsColor(line, engine, x, hiddenLayers, isBelowJoin, position, pixel3D);
+                }
+
+                color = ApplyMasterBrightness(color, Register(line, engine, MASTER_BRIGHT));
+            }
+        }
+    }
+    // InsetsOver 的函数体并入(唯一调用点)：每像素再省一次函数调用。
+    {
+        uint count = frame[InsetCountWord];
+        for (uint index = 0; index < count; index++)
+        {
+            uint start = InsetListStart + index * InsetWords;
+            uint insetEngine = frame[start] & 0xFF;
+            uint layers = frame[start] >> 8;
+            int2 source = int2(int(frame[start + 1]), int(frame[start + 2]));
+            int2 size = int2(int(frame[start + 3]), int(frame[start + 4]));
+            float2 corner = float2(asfloat(frame[start + 5]), asfloat(frame[start + 6]));
+            float scale = asfloat(frame[start + 7]);
+            int2 texel = int2(floor((view - corner) / scale));
+            if (any(texel < int2(0, 0)) || any(texel >= size))
+            {
+                continue;
+            }
+
+            int2 pixel = source + texel;
+            uint3 insetColor;
+            if (pixel.y >= 0 && pixel.y < int(Lines) && TryInsetColor(uint(pixel.y), insetEngine, pixel.x, layers, insetColor, pixel3D))
+            {
+                color = insetEngine == engine
+                    ? ApplyMasterBrightness(insetColor, Register(uint(pixel.y), insetEngine, MASTER_BRIGHT))
+                    : ApplyMasterBrightness(Under3D(line, engine, x, insetColor, pixel3D), Register(line, engine, MASTER_BRIGHT));
+            }
+        }
+    }
+    output[id.xy] = float4(float3(color) / 63.0, 1);
 }

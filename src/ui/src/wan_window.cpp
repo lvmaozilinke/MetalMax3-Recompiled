@@ -215,7 +215,22 @@ void WanWindow::build_tab(Rml::Element* content) {
             "The name shown on your chat messages (up to 10 characters). Click the row to edit, press Enter to confirm.",
             "チャットに表示される自分の名前(最大10文字)。項目をクリックして入力し、Enter で確定します。"));
 
-    // 3. 服务器地址:自由填写,支持 http(s)://host:port 或裸 host:port。
+    // 3. 服务器地址:PC 端点击条目直接键入; 安卓端 RmlUi 没有软键盘, 改为点击后由宿主弹出原生 EditText 对话框。
+#if defined(__ANDROID__) || defined(MM3_UI_ANDROID)
+    auto& urlRow = left.add_select_button({
+        .key = i18n::pick("服务器地址", "伺服器位址", "Server Address", "サーバーアドレス"),
+        .getValue = [] { return server_url_text(); },
+    });
+    urlRow.on_pressed([] {
+        play_sound(kSoundClick);
+        app().emit(MM3_ACT_WAN_EDIT_SERVER);
+    });
+    bind_help(urlRow,
+        i18n::pick("自定义联机服务器地址,默认 https://mm3.ffzsws.top:2053(支持 http:// 与 https://)。点击后弹出系统输入框编辑; 修改后立即写入设置,下次建房 / 加入生效。",
+            "自訂連線伺服器位址,預設 https://mm3.ffzsws.top:2053(支援 http:// 與 https://)。點擊後彈出系統輸入框編輯; 修改後立即寫入設定,下次建房 / 加入生效。",
+            "Custom relay server URL, default https://mm3.ffzsws.top:2053 (http:// and https:// supported). Tap to edit it in a native text dialog; saved immediately and used by the next host/join.",
+            "中継サーバーのアドレスを設定します(既定: https://mm3.ffzsws.top:2053、http:// と https:// に対応)。タップするとネイティブの入力ダイアログが開きます。次回の作成／参加から反映されます。"));
+#else
     auto& urlRow = left.add_child<StringButton>(StringButton::Props{
         .key = i18n::pick("服务器地址", "伺服器位址", "Server Address", "サーバーアドレス"),
         .getValue = [] { return server_url_text(); },
@@ -235,6 +250,7 @@ void WanWindow::build_tab(Rml::Element* content) {
             "自訂連線伺服器位址,預設 https://mm3.ffzsws.top:2053; 也可填區域網路 192.168.1.77:8787 或本機 127.0.0.1:8787。修改後立即寫入設定,下次建房 / 加入生效。",
             "Custom relay server URL, default https://mm3.ffzsws.top:2053; LAN 192.168.1.77:8787 and local 127.0.0.1:8787 are also supported. Saved immediately and used by the next host/join.",
             "中継サーバーのアドレスを設定します(既定: https://mm3.ffzsws.top:2053、LAN 192.168.1.77:8787 やローカル 127.0.0.1:8787 も可)。次回の作成／参加から反映されます。"));
+#endif
 
     // 4. 快捷预设服务器:点击在 公网 → 局域网 → 本机 间循环,并写入 wan_server_url。
     mPresetRow = &left.add_select_button({
@@ -339,6 +355,20 @@ void WanWindow::build_tab(Rml::Element* content) {
             "クリップボードの 6 桁ルームコードで参加します。参加後はゲーム内の「通信」メニューで「ホストを探す」を選んでください。"),
         [this] { do_join_from_clipboard(); });
 
+#if defined(__ANDROID__) || defined(MM3_UI_ANDROID)
+    // 9b. 安卓专属: 手动输入房间码加入。RmlUi 在安卓上没有软键盘, 由宿主弹出原生 EditText 对话框输入。
+    add_btn(i18n::pick("输入房间码加入", "輸入房間碼加入", "Enter Room Code & Join",
+                  "ルームコードを入力して参加"),
+        i18n::pick("点击后弹出输入框, 手动填入 6 位房间码(字母/数字)并加入房间, 无需先复制到剪贴板。入房成功后请在 MM3 原生「通信联机」菜单中选择「搜索主机」完成配对。",
+            "點擊後彈出輸入框, 手動填入 6 位房間碼(字母/數字)並加入房間, 無需先複製到剪貼簿。入房成功後請在 MM3 原生「通訊連線」選單選擇「搜尋主機」完成配對。",
+            "Opens a native input dialog where you type the 6-character room code (letters/digits) and join, no clipboard needed. Once joined, choose Search Host in the game's own Communication menu to finish pairing.",
+            "ネイティブの入力ダイアログで 6 桁のルームコード(英数字)を入力して参加します。参加後はゲーム内の「通信」メニューで「ホストを探す」を選んでください。"),
+        [this] {
+            play_sound(kSoundClick);
+            app().emit(MM3_ACT_WAN_JOIN_PROMPT);
+        });
+#endif
+
     // 10. 复制当前房间码。
     add_btn(i18n::pick("复制当前房间码", "複製目前房間碼", "Copy Room Code", "ルームコードをコピー"),
         i18n::pick("把当前 6 位房间码复制到系统剪贴板,方便发给队友。",
@@ -425,6 +455,14 @@ void WanWindow::do_join_from_clipboard() {
     }
 
     if (code.size() != kRoomCodeLength) {
+#if defined(__ANDROID__) || defined(MM3_UI_ANDROID)
+        // Android 端 SDL_GetClipboardText 是 stub (sdl_compat_android.cpp 返回 nullptr, 没有 JNI 剪贴板桥),
+        // 这里不能自己判定"剪贴板里没有房间码"。把空房间码交给宿主: AndroidUi.OnAction(WanJoin) →
+        // AndroidHost.WanJoin("") 会用 Android ClipboardManager 再读一次系统剪贴板, 校验 6 位码后加入房间,
+        // 成功/失败提示由宿主统一弹出 (文案与 PC 端一致)。
+        app().emit(MM3_ACT_WAN_JOIN, app().telemetry.wan_force_relay != 0 ? 1 : 0, "");
+        return;
+#else
         play_sound(kSoundWarning);
         mm3_ui_show_toast("warning",
             i18n::pick("无法加入房间", "無法加入房間", "Cannot Join", "参加できません"),
@@ -434,6 +472,7 @@ void WanWindow::do_join_from_clipboard() {
                 "先に 6 桁のルームコードをコピーしてください。ホストが「ルームコードをコピー」したコードをクリップボードへ入れてから再試行してください。"),
             2800);
         return;
+#endif
     }
 
     app().emit(MM3_ACT_WAN_JOIN, app().telemetry.wan_force_relay != 0 ? 1 : 0, code.c_str());

@@ -190,13 +190,14 @@ public static class Sound
     {
         for (long sampleAt = NextSampleAt; sampleAt <= now; sampleAt = NextSampleAt)
         {
-            foreach (var channel in Channels)
+            for (int i = 0; i < Channels.Length; i++)
             {
-                channel.AdvanceTo(sampleAt);
+                Channels[i].AdvanceTo(sampleAt);
             }
 
-            Buffer[_buffered++] = Mix(isLeft: true);
-            Buffer[_buffered++] = Mix(isLeft: false);
+            MixStereo(out short left, out short right);
+            Buffer[_buffered++] = left;
+            Buffer[_buffered++] = right;
             if (_buffered == Buffer.Length)
             {
                 SamplesReady?.Invoke(Buffer, SampleRate);
@@ -209,40 +210,78 @@ public static class Sound
             }
         }
 
-        foreach (var channel in Channels)
+        for (int i = 0; i < Channels.Length; i++)
         {
-            channel.AdvanceTo(now);
+            Channels[i].AdvanceTo(now);
         }
     }
 
-    private static short Mix(bool isLeft)
+    private static void MixStereo(out short left, out short right)
     {
         if ((_control & MasterEnable) == 0)
         {
-            return 0;
+            left = 0;
+            right = 0;
+            return;
         }
 
-        long channel1 = Channels[1].Output(isLeft);
-        long channel3 = Channels[3].Output(isLeft);
-        long mixer = ((_control & Channel1NotToMixer) != 0 ? 0 : channel1) + ((_control & Channel3NotToMixer) != 0 ? 0 : channel3);
-        for (int index = 0; index < Channels.Length; index++)
+        long ch1L = 0, ch1R = 0, ch3L = 0, ch3R = 0, mixerL = 0, mixerR = 0;
+        for (int i = 0; i < Channels.Length; i++)
         {
-            if (index is not (1 or 3))
+            var ch = Channels[i];
+            if (!ch.HasSample)
             {
-                mixer += Channels[index].Output(isLeft);
+                continue;
+            }
+
+            ch.OutputStereo(out long chL, out long chR);
+            if (i == 1)
+            {
+                ch1L = chL;
+                ch1R = chR;
+                if ((_control & Channel1NotToMixer) == 0)
+                {
+                    mixerL += chL;
+                    mixerR += chR;
+                }
+            }
+            else if (i == 3)
+            {
+                ch3L = chL;
+                ch3R = chR;
+                if ((_control & Channel3NotToMixer) == 0)
+                {
+                    mixerL += chL;
+                    mixerR += chR;
+                }
+            }
+            else
+            {
+                mixerL += chL;
+                mixerR += chR;
             }
         }
 
-        long selected = ((_control >> (isLeft ? 8 : 10)) & 3) switch
+        long selectedL = ((_control >> 8) & 3) switch
         {
-            0 => mixer,
-            1 => channel1,
-            2 => channel3,
-            _ => channel1 + channel3,
+            0 => mixerL,
+            1 => ch1L,
+            2 => ch3L,
+            _ => ch1L + ch3L,
+        };
+        long selectedR = ((_control >> 10) & 3) switch
+        {
+            0 => mixerR,
+            1 => ch1R,
+            2 => ch3R,
+            _ => ch1R + ch3R,
         };
 
-        int output = Math.Clamp((int)((selected * Factor(_control & 0x7Fu)) >> 21) + _bias, 0, 0x3FF);
-        return (short)Math.Clamp((output - _bias) << 6, short.MinValue, short.MaxValue);
+        int factor = Factor(_control & 0x7Fu);
+        int outL = Math.Clamp((int)((selectedL * factor) >> 21) + _bias, 0, 0x3FF);
+        int outR = Math.Clamp((int)((selectedR * factor) >> 21) + _bias, 0, 0x3FF);
+        left = (short)Math.Clamp((outL - _bias) << 6, short.MinValue, short.MaxValue);
+        right = (short)Math.Clamp((outR - _bias) << 6, short.MinValue, short.MaxValue);
     }
 
     private static int Factor(uint setting) => setting == 127 ? 128 : (int)setting;
@@ -266,6 +305,9 @@ public static class Sound
         /// </para>
         /// </summary>
         private static readonly long CyclesPerTick = SystemClock.ScaleCycles(2 * SystemClock.BusCycle);
+        private static readonly int CyclesPerTickShift = (CyclesPerTick > 0 && (CyclesPerTick & (CyclesPerTick - 1)) == 0)
+            ? System.Numerics.BitOperations.TrailingZeroCount((ulong)CyclesPerTick)
+            : -1;
         private const int Loop = 1;
         private const int OneShot = 2;
         private const int PCM8 = 0;
@@ -303,6 +345,9 @@ public static class Sound
         private int _loopValue;
         private int _loopIndex;
         private int _noise;
+        private int _dividerShift;
+        private int _leftGain;
+        private int _rightGain;
 
         public uint Source { get; set; }
 
@@ -318,11 +363,14 @@ public static class Sound
 
         public uint ReadControl() => _control | (_isBusy ? Busy : 0);
 
+        public bool HasSample => _sample != 0;
+
         public void WriteControl(uint value)
         {
             bool starts = !_isBusy && (value & Busy) != 0;
             bool stops = _isBusy && (value & Busy) == 0;
             _control = value & Writable;
+            UpdateGainCache();
             if (starts)
             {
                 Start();
@@ -337,19 +385,44 @@ public static class Sound
             }
         }
 
-        public long Output(bool isLeft)
+        private void UpdateGainCache()
         {
             int divider = (int)(_control >> 8) & 3;
-            long value = ((long)_sample << 4) >> (divider == 3 ? 4 : divider);
-            value *= Factor(_control & 0x7F);
-            int panning = Factor((_control >> 16) & 0x7F);
-            value *= isLeft ? 128 - panning : panning;
-            return value >> 10;
+            _dividerShift = divider == 3 ? 4 : divider;
+            int vol = Factor(_control & 0x7F);
+            int pan = Factor((_control >> 16) & 0x7F);
+            _leftGain = vol * (128 - pan);
+            _rightGain = vol * pan;
+        }
+
+        public void OutputStereo(out long left, out long right)
+        {
+            if (_sample == 0)
+            {
+                left = 0;
+                right = 0;
+                return;
+            }
+
+            long scaled = ((long)_sample << 4) >> _dividerShift;
+            left = (scaled * _leftGain) >> 10;
+            right = (scaled * _rightGain) >> 10;
         }
 
         public void AdvanceTo(long now)
         {
-            long ticks = (now / CyclesPerTick) - (_updatedAt / CyclesPerTick);
+            if (!_isPlaying)
+            {
+                if (now > _updatedAt)
+                {
+                    _updatedAt = now;
+                }
+                return;
+            }
+
+            long ticks = CyclesPerTickShift >= 0
+                ? (now >> CyclesPerTickShift) - (_updatedAt >> CyclesPerTickShift)
+                : (now / CyclesPerTick) - (_updatedAt / CyclesPerTick);
             _updatedAt = Math.Max(_updatedAt, now);
             while (_isPlaying && ticks > 0)
             {
@@ -371,6 +444,7 @@ public static class Sound
             (_control, Source, Timer, LoopStart, Length) = (0, 0, 0, 0, 0);
             (_isBusy, _isPlaying, _updatedAt, _counter, _dummySamples, _position, _sample) = (false, false, 0, 0, 0, 0, 0);
             (_adpcmValue, _adpcmIndex, _isLoopSaved, _loopValue, _loopIndex, _noise) = (0, 0, false, 0, 0, 0);
+            UpdateGainCache();
         }
 
         private void Start()

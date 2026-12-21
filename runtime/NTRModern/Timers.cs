@@ -62,7 +62,7 @@ internal sealed class Timers
         {
             _timers = timers;
             _index = index;
-            _overflow = SystemClock.CreateEvent(Overflow);
+            _overflow = SystemClock.CreateEvent(Overflow, "Timer.Overflow", arm9Only: timers._processor == Processor.ARM9);
         }
 
         public ushort Reload { get; set; }
