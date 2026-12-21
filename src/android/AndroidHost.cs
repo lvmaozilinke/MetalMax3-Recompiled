@@ -24,7 +24,7 @@ internal static unsafe class AndroidHost
 {
     private const int PR_SET_NAME = 15;
     private const string GameId = "mm3";
-    private const string RomSha1 = "BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0";
+    private const string RomSha1 = "E1B3EFF313B24C9975146500689D46AF93B822BB";
     private const string InternalName = "METALMAX3";
 
     [DllImport("libc", EntryPoint = "prctl")]

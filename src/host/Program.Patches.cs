@@ -46,6 +46,21 @@ internal static unsafe partial class Program
 
     internal static void InstallCleanPatches()
     {
+
+        // 8dir / 菜单补丁在语言 ROM 上依赖 PC 相对字面量池，安卓端同样需要补写。
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_0200ABE2 = ctx =>
+        {
+            NTRModern.ARM9.Memory.Write32(0x0200AF60u, 0x020C2A58u);
+            NTRModern.ARM9.Memory.Write32(0x0200AF64u, 0x00001D40u);
+            RecompiledFuncs.ARM9.Funcs.Original.FUN_0200ABE2(ctx);
+        };
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02080DE0 = ctx =>
+        {
+            NTRModern.ARM9.Memory.Write32(0x020F9218u, 0x020FA7E8u);
+            NTRModern.ARM9.Memory.Write32(0x020F921Cu, 0x021A1B8Cu);
+            RecompiledFuncs.ARM9.Funcs.FUN_02080DE0_Impl(ctx);
+        };
+
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_020036F8 =
             ctx => LibRecomp.ARM9.Recomp.SaveContext(ctx, RecompiledFuncs.ARM9.Funcs.Original.FUN_020036F8);
         RecompiledFuncs.ARM7.Funcs.Patches.FUN_037FCC18 =
