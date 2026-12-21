@@ -241,7 +241,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // 反复重建会导致 vkQueueSubmit ErrorDeviceLost(第二次进战斗崩溃)。
         _overlayCapacity = 2 * OverlayBytes;
         CreateBuffers(SmallestFrameSize);
-        CreateHdTextureBuffer(Math.Min(HdTexturesMaxBytes, 64 * 1024));
+        CreateHdTextureBuffer(Math.Min(HdTexturesMaxBytes, InitialHdTextureBytes));
         BindStorageBuffer(3, _hdTexturesBuffer);
         // 方案 A:读取 MM3_GX_VERIFY 等调试开关,并同步“是否需要录制 GX 命令流”。
         EnsureGxConfiguration();
@@ -1760,6 +1760,14 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// </summary>
     public static int HdTexturesMaxBytes { get; private set; } = 512 * 1024 * 1024;
 
+    /// <summary>
+    /// A2:HD 贴图表初始化容量(字节,默认 64 KiB)。宿主在创建渲染器前、当高清启用且存在
+    /// 大世界清单时可提前设为约一张 2048² 贴图的稳态容量(如 26 MiB),这样首次绑定高清贴图
+    /// 只需写入映射内存,不再在运行中 DeviceWaitIdle + 销毁重建 buffer(约 10ms 卡顿)。
+    /// 该内存只在高清开启时预占;稳态与首次绑定后实际所需容量一致,不额外增加峰值显存。
+    /// </summary>
+    public static int InitialHdTextureBytes = 64 * 1024;
+
     private static void ConfigureHdTextureBudget(VulkanDevice vulkan)
     {
         const int defaultMb = 512;
@@ -1901,6 +1909,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private void ApplyPendingHdTextures()
     {
+        // 性能诊断:上一次 Submit 内高清表上传耗时(仅 MM3_FIELD_DIAG 读取)。
+        LastHdApplyMs = 0.0;
+        LastHdApplyResized = false;
+        LastHdApplyBytes = 0;
         uint[]? words;
         lock (_submittedLock)
         {
@@ -1918,7 +1930,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             return;
         }
 
+        long applyT0 = System.Diagnostics.Stopwatch.GetTimestamp();
         int bytes = words.Length * sizeof(uint);
+        LastHdApplyBytes = bytes;
         if (_hdTexturesBuffer.Handle == 0 || bytes > _hdTexturesBytes)
         {
             // 首次收到真实贴图（或超出当前容量）时重建 buffer。销毁 + 更新描述符会改变 GPU 正在
@@ -1933,13 +1947,20 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             int alloc = (int)Math.Min(HdTexturesMaxBytes, (long)bytes + (bytes / 2));
             CreateHdTextureBuffer(alloc);
             BindStorageBuffer(3, _hdTexturesBuffer);
+            LastHdApplyResized = true;
         }
 
         void* mapped;
         VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _hdTexturesMemory, 0, (ulong)bytes, 0, &mapped), "vkMapMemory(hdTextures)");
         words.AsSpan().CopyTo(new Span<uint>(mapped, words.Length));
         _vulkan.Api.UnmapMemory(_vulkan.Device, _hdTexturesMemory);
+        LastHdApplyMs = (System.Diagnostics.Stopwatch.GetTimestamp() - applyT0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
     }
+
+    /// <summary>性能诊断:最近一次 <see cref="Submit"/> 内高清表上传的耗时/字节数/是否重建缓冲。</summary>
+    public static double LastHdApplyMs;
+    public static bool LastHdApplyResized;
+    public static int LastHdApplyBytes;
 
     private void CreateHdTextureBuffer(int size)
     {
