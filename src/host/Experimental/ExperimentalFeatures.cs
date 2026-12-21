@@ -6,6 +6,7 @@ internal sealed class ExperimentalFeatures
     private readonly bool _tankMenuY;
     private readonly bool _vehiclePassengers;
     private readonly bool _allowDogVehicle;
+    private readonly bool _guideEncounter;
     private readonly int[] _vehicleSeatLimits = new int[15];
     private static bool s_battleAttackMemorySupported;
     private static bool s_battleTransformControlSupported;
@@ -15,6 +16,7 @@ internal sealed class ExperimentalFeatures
         _tankMenuY = settings.TankMenuYSwitch;
         _vehiclePassengers = settings.VehiclePassengers;
         _allowDogVehicle = settings.AllowDogVehicle;
+        _guideEncounter = settings.GuideEncounter;
         Array.Copy(settings.VehicleSeatLimits, _vehicleSeatLimits, Math.Min(_vehicleSeatLimits.Length, settings.VehicleSeatLimits.Length));
         ApplyLiveSettings(settings);
     }
@@ -66,7 +68,7 @@ internal sealed class ExperimentalFeatures
     {
         MetalMax3.NativeGame.NativeEncounterLauncher.Reset();
         // 图鉴诱敌是可直接使用的实验功能，默认启用。设置为 0 时关闭。
-        bool guideEncounter = Environment.GetEnvironmentVariable("MM3_GUIDE_ENCOUNTER") != "0";
+        bool guideEncounter = _guideEncounter && Environment.GetEnvironmentVariable("MM3_GUIDE_ENCOUNTER") != "0";
         if (guideEncounter) GuideEncounter.Install();
         if (Environment.GetEnvironmentVariable("MM3_ENC_PROBE") == "1")
             EncounterProbe.Install(guideEncounter);
