@@ -98,6 +98,7 @@ internal sealed class ExperimentalFeatures
             VehiclePassengerField.Install(inBattle);
         }
         if (_tankMenuY) TankMenuSwitch.Install(romHash);
+        if (supportedRom) TankReplaceConfirm.Install();
         s_battleAttackMemorySupported = romHash is RomVersions.ChineseMerged or RomVersions.ChineseBase;
         s_battleTransformControlSupported = s_battleAttackMemorySupported;
         if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
@@ -112,6 +113,7 @@ internal sealed class ExperimentalFeatures
     {
         GuideEncounter.CatalogEnabled = settings.GuideEncounter;
         GuideEncounter.BountyEnabled = settings.BountyEncounter;
+        TankReplaceConfirm.Enabled = settings.TankReplaceConfirm;
         GuideEncounter.MixNeighbors = settings.GuideEncounterMixNeighbors;
         GuideEncounter.MaxCatalogEnemies = Math.Clamp(settings.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
         EncounterRate.Enabled = settings.EncounterRateOpt;
