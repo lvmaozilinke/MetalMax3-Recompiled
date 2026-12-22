@@ -2286,7 +2286,8 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
         for (int i = 0; i < itemCount; ++i) {
             if (d.item_category[i] != cat) continue;
             if (!lines.empty()) lines += "<br/>";
-            lines += std::format("槽 {:>3}　ID {:>4}　× {}", d.item_slot[i], d.item_id[i], d.item_quantity[i]);
+            lines += std::format("槽 {:>3}　ID {:>4}　× {}　{}", d.item_slot[i], d.item_id[i],
+                                 d.item_quantity[i], d.item_name[i]);
         }
         if (lines.empty()) {
             lines = i18n::pick("（当前分类为空）", "（目前分類為空）", "(This category is empty)",
@@ -2309,8 +2310,9 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
                 equip += std::format("{}　{}", equipment_slot_label(s),
                                      i18n::pick("（空）", "（空）", "(empty)", "（空き）"));
             } else {
-                equip += std::format("{}　ID {}　{} {}", equipment_slot_label(s), itemId,
-                                     i18n::pick("状态", "狀態", "status", "状態"), d.vehicle_equip_status[v][s]);
+                equip += std::format("{}　ID {}　{} {}　{}", equipment_slot_label(s), itemId,
+                                     i18n::pick("状态", "狀態", "status", "状態"),
+                                     d.vehicle_equip_status[v][s], d.vehicle_equip_name[v][s]);
             }
         }
         pane.add_rml(equip);
