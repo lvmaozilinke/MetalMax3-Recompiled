@@ -36,7 +36,8 @@ public:
                 mRoot->SetProperty("top", std::to_string(y0) + "px");
                 mRoot->SetProperty("width", std::to_string(x1 - x0) + "px");
                 mRoot->SetProperty("height", std::to_string(y1 - y0) + "px");
-                mRoot->SetProperty("font-size", std::to_string((y1 - y0) * 0.065f) + "px");
+                // 文字比原版略小；几何尺寸在 RCSS 中按 1/0.8 等比放大以保持框体像素不变。
+                mRoot->SetProperty("font-size", std::to_string((y1 - y0) * 0.052f) + "px");
             }
         }
         Modal::update();
