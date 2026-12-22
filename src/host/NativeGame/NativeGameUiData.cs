@@ -29,9 +29,19 @@ internal static unsafe class NativeGameUiData
     private static string? s_lastError;
     private static bool s_loggedFirstPush;
     private static bool s_forceRefresh;
+    // 默认关闭自动刷新：只有点击「刷新数据」按钮（ForceRefresh）才读取主存并推送。
+    // 这样编辑 ID / 数量时不会因为后台重绘把输入框销毁，也避免频繁读取干扰编辑。
+    private static bool s_autoRefresh;
 
     /// <summary>请求下一次 Update 立即强制重读并推送（忽略节流与「数据未变化」判断），供刷新按钮使用。</summary>
     internal static void ForceRefresh() => s_forceRefresh = true;
+
+    /// <summary>是否启用后台自动刷新（默认关闭，仅按钮触发）。</summary>
+    internal static bool AutoRefresh
+    {
+        get => s_autoRefresh;
+        set => s_autoRefresh = value;
+    }
 
     /// <summary>每帧调用：节流读取当前主存并推送给 UI（数据未变化时不重复推送）。</summary>
     /// <param name="gameRunning">游戏是否正在运行；为 false 时推送「未运行」空快照。</param>
@@ -39,6 +49,8 @@ internal static unsafe class NativeGameUiData
     {
         bool force = s_forceRefresh;
         s_forceRefresh = false;
+        // 关闭自动刷新时，除了首次推送（让界面有数据）外，只响应强制刷新。
+        if (!force && !s_autoRefresh && s_hasLast) return;
         long now = Environment.TickCount64;
         if (!force && now - s_lastPushMs < PushIntervalMs) return;
         s_lastPushMs = now;

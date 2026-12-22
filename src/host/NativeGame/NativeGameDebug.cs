@@ -87,6 +87,14 @@ internal static class NativeGameDebug
             {
                 sb.AppendLine($"  装备 槽{slot.Slot} {slot.Label,-4} ID={slot.ItemId,4} 状态={slot.Status,3}" +
                               (slot.IsEmpty ? " (空)" : ""));
+                // 诊断：装备槽 0x14 字节原始字段（用于对照游戏内属性：等级/弹药/耐久等）。
+                if (!slot.IsEmpty)
+                {
+                    var words = new List<string>();
+                    for (int off = 0; off + 2 <= slot.Raw.Count; off += 2)
+                        words.Add($"+{off:X}:{slot.Raw[off] | (slot.Raw[off + 1] << 8):X4}");
+                    sb.AppendLine("      原始字段 " + string.Join(" ", words));
+                }
             }
             for (int i = 0; i < vehicle.Cargo.Count; i++)
             {
