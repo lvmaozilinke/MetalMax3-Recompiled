@@ -134,6 +134,18 @@ internal static unsafe class NativeGameUiData
                             (ushort)(raw[w * 2] | (raw[w * 2 + 1] << 8));
                     for (int b = 0; b < 20 && b < raw.Count; b++)
                         data.VehicleEquipBytes[(equipBase + s) * 20 + b] = raw[b];
+                    // ROM 静态目录基础属性，供 UI 对照「基础值 → 当前值（含星级/改造）」。
+                    VehicleEquipmentEntry? baseEntry = VehicleEquipmentCatalog.Get(itemId);
+                    if (baseEntry is not null)
+                    {
+                        int eq = equipBase + s;
+                        data.VehicleEquipBaseAttack[eq] = (ushort)Math.Clamp(baseEntry.BaseAttack, 0, ushort.MaxValue);
+                        data.VehicleEquipBaseDefense[eq] = (ushort)Math.Clamp(baseEntry.BaseDefense, 0, ushort.MaxValue);
+                        data.VehicleEquipBaseAmmo[eq] = (ushort)Math.Clamp(baseEntry.BaseAmmo, 0, ushort.MaxValue);
+                        data.VehicleEquipBaseWeight[eq] = (ushort)Math.Clamp(baseEntry.WeightHundredths, 0, ushort.MaxValue);
+                        data.VehicleEquipRangeCode[eq] = (byte)Math.Clamp(baseEntry.RangeCode, 0, 255);
+                        data.VehicleEquipAttributeCode[eq] = (byte)Math.Clamp(baseEntry.AttributeCode, 0, 255);
+                    }
                     WriteFixedUtf8(equipNames + (equipBase + s) * NameBytes, NameBytes,
                         NativeItemCatalog.GetName(itemId));
                 }

@@ -243,6 +243,13 @@ struct Mm3NativeGameData {
     uint16_t vehicle_equip_raw[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][10];
     // 同一槽的 20 个字节视图（星级+9、当前弹+8、改造+2/+3/+4 等字节字段）
     uint8_t vehicle_equip_bytes[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][20];
+    // ROM 静态目录的基础属性（与实例值对照）；0 表示该装备无此项。
+    uint16_t vehicle_equip_base_attack[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint16_t vehicle_equip_base_defense[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint16_t vehicle_equip_base_ammo[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint16_t vehicle_equip_base_weight[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS]; // 0.01t
+    uint8_t vehicle_equip_range_code[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint8_t vehicle_equip_attribute_code[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
     uint16_t vehicle_cargo[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_CARGO_SLOTS];
     uint8_t vehicle_ammo_shell[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
     uint8_t vehicle_ammo_quantity[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
