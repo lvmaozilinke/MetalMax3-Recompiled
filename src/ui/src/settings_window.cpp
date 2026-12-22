@@ -20,6 +20,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <format>
 #include <functional>
 #include <iterator>
@@ -2391,59 +2393,70 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
         pane.add_text(std::format("{}：{} / {}", i18n::pick("容量", "容量", "Capacity", "積載量"),
                                   d.vehicle_used_capacity[v], d.vehicle_capacity[v]));
 
-        pane.add_section(i18n::pick("装备（点击 ID 可修改）", "裝備（點擊 ID 可修改）", "Equipment (click ID to edit)", "装備（IDをクリックで変更）"));
-        pane.add_text(i18n::pick("改任意字段：输入 槽:字偏移:值（字偏移=字节/2，例 4:5:100 改槽4的+A防御）",
-                                 "改任意欄位：輸入 槽:字偏移:值（字偏移=位元組/2，例 4:5:100 改槽4的+A防御）",
-                                 "Edit any field: slot:word:value (word=byte/2; e.g. 4:5:100 sets slot4 +A defense)",
-                                 "任意フィールド変更: スロット:ワード:値 (例 4:5:100 は槽4の+A防御)"));
-        {
-            static Rml::String s_rawText;
-            pane.add_child<StringButton>(StringButton::Props{
-                .key = i18n::pick("字段编辑", "欄位編輯", "Field edit", "フィールド編集"),
-                .getValue = [] { return s_rawText; },
-                .setValue = [v](Rml::String value) {
-                    s_rawText = std::move(value);
-                    const auto first = s_rawText.find_first_not_of(" \t\r\n");
-                    if (first == Rml::String::npos) return;
-                    const auto last = s_rawText.find_last_not_of(" \t\r\n");
-                    const Rml::String text = s_rawText.substr(first, last - first + 1);
-                    const auto c1 = text.find(':');
-                    if (c1 == Rml::String::npos) return;
-                    const auto c2 = text.find(':', c1 + 1);
-                    if (c2 == Rml::String::npos) return;
-                    const std::string path = std::string(text.substr(0, c2 + 1)) +
-                                             std::string(text.substr(c2 + 1));
-                    app().emit(MM3_ACT_NATIVE_SET_VEHICLE_RAW, v, path.c_str());
-                },
-                .maxLength = 24,
-            });
-        }
+        pane.add_section(i18n::pick("装备（点击数值即可修改）", "裝備（點擊數值即可修改）", "Equipment (click any value to edit)", "装備（数値をクリックで変更）"));
         for (int s = 0; s < MM3_NATIVE_EQUIP_SLOTS; ++s) {
             const uint16_t itemId = d.vehicle_equip_item_id[v][s];
-            Rml::String key = itemId == 0
+            const auto* raw = d.vehicle_equip_raw[v][s];
+            // 槽标题 + 名字
+            Rml::String title = itemId == 0
                 ? Rml::String(std::format("{}　{}", equipment_slot_label(s),
                                           i18n::pick("（空）", "（空）", "(empty)", "（空き）")))
                 : Rml::String(std::format("{}　{}　{} {}　ID", equipment_slot_label(s),
                                           d.vehicle_equip_name[v][s],
                                           i18n::pick("状态", "狀態", "status", "状態"),
                                           d.vehicle_equip_status[v][s]));
-            // 属性摘要 + 原始字段：+0 ID / +A 防御 / +C 攻击·命中 / +E 弹药·回避·载重 / +12 重量(÷100=t)
-            {
-                const auto* raw = d.vehicle_equip_raw[v][s];
-                std::string attrs = std::format("防御 {}　攻击/命中 {}　弹/避/载 {}　重量 {:.2f}t",
-                    raw[5], raw[6], raw[7], raw[9] / 100.0f);
-                std::string fields;
-                for (int w = 0; w < 10; ++w) fields += std::format("+{:X}:{:04X} ", w * 2, raw[w]);
-                pane.add_text(Rml::String(attrs + "\n" + fields));
-            }
-            auto& row = pane.add_child<StringButton>(StringButton::Props{
-                .key = std::move(key),
+            pane.add_text(std::move(title));
+
+            // 每个字段一个可点击按钮：点哪个改哪个。
+            // word: 0=ID 5=+A防御 6=+C攻击/命中 7=+E弹/避/载 9=+12重量
+            auto addField = [this, panePtr = &pane, v, s](const char* label, int word, int value,
+                                                          bool weight = false) {
+                Rml::String key;
+                if (weight) {
+                    key = Rml::String(std::format("{} {:.2f}t", i18n::pick(label, label, label, label),
+                                                  value / 100.0f));
+                } else {
+                    key = Rml::String(std::format("{} {}", i18n::pick(label, label, label, label), value));
+                }
+                panePtr->add_child<StringButton>(StringButton::Props{
+                    .key = std::move(key),
+                    .getValue = [this, v, s, word, weight] {
+                        const auto& cur = app().native_game_data;
+                        uint16_t val = cur.vehicle_equip_raw[v][s][word];
+                        if (weight) {
+                            char buf[32]; std::snprintf(buf, sizeof(buf), "%.0f", val / 100.0f);
+                            return Rml::String(buf);  // 重量按吨编辑，回填时×100
+                        }
+                        return Rml::String(std::to_string(val));
+                    },
+                    .setValue = [this, v, s, word, weight](Rml::String value) {
+                        const auto first = value.find_first_not_of(" \t\r\n");
+                        if (first == Rml::String::npos) return;
+                        const auto last = value.find_last_not_of(" \t\r\n");
+                        value = value.substr(first, last - first + 1);
+                        // 重量输入的是吨，转成 ×100
+                        int num = 0;
+                        if (weight) {
+                            double tons = std::strtod(value.c_str(), nullptr);
+                            num = static_cast<int>(tons * 100 + 0.5);
+                        } else {
+                            num = std::atoi(value.c_str());
+                        }
+                        const std::string path = std::format("{}:{}:{}", s, word, num);
+                        app().emit(MM3_ACT_NATIVE_SET_VEHICLE_RAW, v, path.c_str());
+                    },
+                    .maxLength = 10,
+                });
+            };
+
+            // ID 字段（word 0），走专门的 ID 编辑 action（保持兼容）
+            pane.add_child<StringButton>(StringButton::Props{
+                .key = Rml::String(std::format("{} {}", i18n::pick("ID", "ID", "ID", "ID"), itemId)),
                 .getValue = [v, s] {
                     const auto& cur = app().native_game_data;
                     return Rml::String(std::to_string(cur.vehicle_equip_item_id[v][s]));
                 },
                 .setValue = [v, s](Rml::String value) {
-                    // 去掉首尾空白
                     const auto first = value.find_first_not_of(" \t\r\n");
                     if (first == Rml::String::npos) return;
                     const auto last = value.find_last_not_of(" \t\r\n");
@@ -2453,7 +2466,10 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
                 },
                 .maxLength = 5,
             });
-            (void)row;
+            addField("防御", 5, raw[5]);
+            addField("攻击/命中", 6, raw[6]);
+            addField("弹/避/载", 7, raw[7]);
+            addField("重量", 9, raw[9], true);
         }
 
         pane.add_section(i18n::pick("容量道具（点击 ID 可修改）", "容量道具（點擊 ID 可修改）", "Cargo (click ID to edit)", "積載アイテム（IDをクリックで変更）"));
