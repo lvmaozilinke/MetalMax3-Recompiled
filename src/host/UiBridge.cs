@@ -267,6 +267,13 @@ internal static unsafe class UiBridge
         public fixed ushort VehicleEquipRaw[MaxVehicles * EquipSlots * 10];
         /// <summary>同一槽的 20 字节视图（星级+9、当前弹+8、改造档+2/+3/+4 等字节字段）。</summary>
         public fixed byte VehicleEquipBytes[MaxVehicles * EquipSlots * 20];
+        /// <summary>ROM 静态目录基础属性（与实例值对照）。</summary>
+        public fixed ushort VehicleEquipBaseAttack[MaxVehicles * EquipSlots];
+        public fixed ushort VehicleEquipBaseDefense[MaxVehicles * EquipSlots];
+        public fixed ushort VehicleEquipBaseAmmo[MaxVehicles * EquipSlots];
+        public fixed ushort VehicleEquipBaseWeight[MaxVehicles * EquipSlots];
+        public fixed byte VehicleEquipRangeCode[MaxVehicles * EquipSlots];
+        public fixed byte VehicleEquipAttributeCode[MaxVehicles * EquipSlots];
         public fixed ushort VehicleCargo[MaxVehicles * CargoSlots];
         public fixed byte VehicleAmmoShell[MaxVehicles * AmmoSlots];
         public fixed byte VehicleAmmoQuantity[MaxVehicles * AmmoSlots];

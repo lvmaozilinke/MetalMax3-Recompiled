@@ -2422,6 +2422,26 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
                                           d.vehicle_equip_status[v][s]));
             pane.add_text(std::move(title));
 
+            // ROM 基础属性 → 当前实例属性（含星级/改造）对照。
+            {
+                const auto* raw = d.vehicle_equip_raw[v][s];
+                int baseAtk = d.vehicle_equip_base_attack[v][s];
+                int baseDef = d.vehicle_equip_base_defense[v][s];
+                int baseAmmo = d.vehicle_equip_base_ammo[v][s];
+                int baseW = d.vehicle_equip_base_weight[v][s];
+                int curAtk = raw[6], curDef = raw[5], curAmmo = d.vehicle_equip_bytes[v][s][8], curW = raw[9];
+                if (baseAtk || baseDef || baseAmmo || baseW) {
+                    std::string cmp;
+                    if (baseAtk) cmp += std::format("攻击 {}(基础{}) ", curAtk, baseAtk);
+                    if (baseDef) cmp += std::format("防御 {}(基础{}) ", curDef, baseDef);
+                    if (baseAmmo) cmp += std::format("弹 {}(基础{}) ", curAmmo, baseAmmo);
+                    if (baseW) cmp += std::format("重量 {:.2f}t(基础{:.2f}t) ", curW / 100.0f, baseW / 100.0f);
+                    cmp += std::format("范围{} 属性{}", d.vehicle_equip_range_code[v][s],
+                                       d.vehicle_equip_attribute_code[v][s]);
+                    pane.add_text(Rml::String(cmp));
+                }
+            }
+
             // 文档已确认的语义字段（字节级），每个可点击编辑。
             {
                 const auto* bytes = d.vehicle_equip_bytes[v][s];
