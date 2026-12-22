@@ -2401,6 +2401,15 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
                                           d.vehicle_equip_name[v][s],
                                           i18n::pick("状态", "狀態", "status", "状態"),
                                           d.vehicle_equip_status[v][s]));
+            // 属性摘要 + 原始字段：+0 ID / +A 防御 / +C 攻击·命中 / +E 弹药·回避·载重 / +12 重量(÷100=t)
+            {
+                const auto* raw = d.vehicle_equip_raw[v][s];
+                std::string attrs = std::format("防御 {}　攻击/命中 {}　弹/避/载 {}　重量 {:.2f}t",
+                    raw[5], raw[6], raw[7], raw[9] / 100.0f);
+                std::string fields;
+                for (int w = 0; w < 10; ++w) fields += std::format("+{:X}:{:04X} ", w * 2, raw[w]);
+                pane.add_text(Rml::String(attrs + "\n" + fields));
+            }
             auto& row = pane.add_child<StringButton>(StringButton::Props{
                 .key = std::move(key),
                 .getValue = [v, s] {

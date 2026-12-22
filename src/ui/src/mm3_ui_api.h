@@ -237,6 +237,8 @@ struct Mm3NativeGameData {
     char vehicle_name[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_VEHICLE_NAME_BYTES];  // UTF-8, NUL 结尾
     uint16_t vehicle_equip_item_id[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
     uint16_t vehicle_equip_status[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    // 每个装备槽 0x14 字节的 10 个 u16 原始字段（对照游戏内属性用）
+    uint16_t vehicle_equip_raw[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][10];
     uint16_t vehicle_cargo[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_CARGO_SLOTS];
     uint8_t vehicle_ammo_shell[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
     uint8_t vehicle_ammo_quantity[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];

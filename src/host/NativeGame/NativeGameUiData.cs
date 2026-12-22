@@ -127,6 +127,11 @@ internal static unsafe class NativeGameUiData
                     data.VehicleEquipItemId[equipBase + s] = (ushort)Math.Clamp(itemId, 0, ushort.MaxValue);
                     data.VehicleEquipStatus[equipBase + s] =
                         (ushort)Math.Clamp(info.EquipmentSlots[s].Status, 0, ushort.MaxValue);
+                    // 装备槽 0x14 字节的 10 个 u16 原始字段，供对照游戏内属性。
+                    IReadOnlyList<byte> raw = info.EquipmentSlots[s].Raw;
+                    for (int w = 0; w < 10 && w * 2 + 1 < raw.Count; w++)
+                        data.VehicleEquipRaw[(equipBase + s) * 10 + w] =
+                            (ushort)(raw[w * 2] | (raw[w * 2 + 1] << 8));
                     WriteFixedUtf8(equipNames + (equipBase + s) * NameBytes, NameBytes,
                         NativeItemCatalog.GetName(itemId));
                 }
