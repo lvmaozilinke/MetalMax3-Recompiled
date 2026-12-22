@@ -69,8 +69,21 @@
     <Compile Include="..\host\Cheats.cs" Link="Cheats.cs" />
     <Compile Include="..\host\CustomCheats.cs" Link="CustomCheats.cs" />
     <Compile Include="..\host\BattleBackdropPack.cs" Link="BattleBackdropPack.cs" />
+    <!-- 1.9.2 主分支合并：大世界远景高清包与战斗/遇敌/变身强化（与桌面端共用同一份实现）。 -->
+    <Compile Include="..\host\FieldBackdropPack.cs" Link="FieldBackdropPack.cs" />
     <Compile Include="..\host\Experimental\EnemyHp.cs" Link="Experimental\EnemyHp.cs" />
     <Compile Include="..\host\Experimental\EncounterRate.cs" Link="Experimental\EncounterRate.cs" />
+    <Compile Include="..\host\Experimental\BattleAttackMemory.cs" Link="Experimental\BattleAttackMemory.cs" />
+    <Compile Include="..\host\Experimental\BattleSkillSlots.cs" Link="Experimental\BattleSkillSlots.cs" />
+    <Compile Include="..\host\Experimental\BattleTransformControl.cs" Link="Experimental\BattleTransformControl.cs" />
+    <Compile Include="..\host\Experimental\EncounterLure\EncounterProbe.cs" Link="Experimental\EncounterLure\EncounterProbe.cs" />
+    <Compile Include="..\host\Experimental\EncounterLure\GuideEncounter.cs" Link="Experimental\EncounterLure\GuideEncounter.cs" />
+    <Compile Include="..\host\Experimental\EncounterLure\GuideEncounterInput.cs" Link="Experimental\EncounterLure\GuideEncounterInput.cs" />
+    <Compile Include="..\host\NativeGame\EncounterParty.cs" Link="NativeGame\EncounterParty.cs" />
+    <Compile Include="..\host\NativeGame\NativeDialogTools.cs" Link="NativeGame\NativeDialogTools.cs" />
+    <Compile Include="..\host\NativeGame\NativeEncounterCatalog.cs" Link="NativeGame\NativeEncounterCatalog.cs" />
+    <Compile Include="..\host\NativeGame\NativeEncounterLauncher.cs" Link="NativeGame\NativeEncounterLauncher.cs" />
+    <EmbeddedResource Include="..\host\NativeGame\Resources\NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" WithCulture="false" />
     <!-- 战斗调试（敌人入场 HP 覆盖 / 敌方伤害倍率）与桌面端共用同一份宿主实现；联机中由 BattleDebugOptions 强制关闭。 -->
     <Compile Include="..\host\Experimental\BattleDebug\BattleDebugOptions.cs" Link="Experimental\BattleDebug\BattleDebugOptions.cs" />
     <Compile Include="..\host\Experimental\BattleDebug\EnemyHpOverride.cs" Link="Experimental\BattleDebug\EnemyHpOverride.cs" />
