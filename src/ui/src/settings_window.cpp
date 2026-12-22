@@ -778,9 +778,14 @@ void SettingsWindow::update() {
             refresh_active_tab();
         } else if (gd.revision != mGameDataRevision) {
             // 数据变化:左栏数值由 ControlledSelectButton 自动刷新,这里只重绘右侧详情。
-            mGameDataRevision = gd.revision;
-            if (mGameDataRightPane != nullptr) {
-                render_game_data_detail(*mGameDataRightPane);
+            // 有输入框正在编辑时暂停重绘,否则每 200ms 重建 DOM 会销毁输入框导致闪烁/无法输入。
+            if (BaseStringButton::any_editing()) {
+                // 延后到编辑结束后再同步版本号；期间保持右栏不变。
+            } else {
+                mGameDataRevision = gd.revision;
+                if (mGameDataRightPane != nullptr) {
+                    render_game_data_detail(*mGameDataRightPane);
+                }
             }
         }
     }
@@ -2348,8 +2353,37 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
                              "(No items match the filter)", "（条件に合う道具がありません）")
                 : i18n::pick("（当前分类为空）", "（目前分類為空）", "(This category is empty)",
                              "（この分類は空です）");
+            pane.add_rml(lines);
+        } else {
+            // 每行显示普通文本；数量编辑通过下方独立的“编辑数量”区域完成，避免大量按钮拖慢渲染。
+            pane.add_rml(lines);
+            pane.add_section(i18n::pick("修改数量（输入 槽位:数量）", "修改數量（輸入 槽位:數量）",
+                                        "Set quantity (slot:count)", "数量変更（スロット:数）"));
+            pane.add_text(i18n::pick(
+                "例如输入 0:50 表示把槽 0 的数量改为 50。槽位见上方列表第一列。",
+                "例如輸入 0:50 表示把槽 0 的數量改為 50。槽位見上方列表第一欄。",
+                "e.g. enter 0:50 to set slot 0's quantity to 50. Slot numbers are the first column above.",
+                "例: 0:50 と入力するとスロット0の数量を50に変更します。"));
+            static Rml::String s_qtyText;
+            auto& qtyRow = pane.add_child<StringButton>(StringButton::Props{
+                .key = i18n::pick("数量编辑", "數量編輯", "Quantity", "数量"),
+                .getValue = [] { return s_qtyText; },
+                .setValue = [cat](Rml::String value) {
+                    s_qtyText = std::move(value);
+                    const auto first = s_qtyText.find_first_not_of(" \t\r\n");
+                    if (first == Rml::String::npos) return;
+                    const auto last = s_qtyText.find_last_not_of(" \t\r\n");
+                    const Rml::String text = s_qtyText.substr(first, last - first + 1);
+                    const auto colon = text.find(':');
+                    if (colon == Rml::String::npos) return;
+                    const std::string path = std::string(text.substr(0, colon)) + ":" +
+                                             std::string(text.substr(colon + 1));
+                    app().emit(MM3_ACT_NATIVE_SET_ITEM_QUANTITY, cat, path.c_str());
+                },
+                .maxLength = 16,
+            });
+            (void)qtyRow;
         }
-        pane.add_rml(lines);
     } else {
         const int v = selection - 4;
         const std::string name = game_data_vehicle_name(d, v);

@@ -4,6 +4,8 @@
 
 namespace ui {
 
+int BaseStringButton::s_editingCount = 0;
+
 BaseStringButton::BaseStringButton(Rml::Element* parent, Props props)
     : BaseControlledSelectButton(parent, {std::move(props.key)}), mType(std::move(props.type)),
       mMaxLength(props.maxLength), mSetOnChange(props.setOnChange) {
@@ -35,6 +37,7 @@ void BaseStringButton::start_editing() {
     if (mInputElem == nullptr) {
         return;
     }
+    ++s_editingCount;
     mOriginalValue = input_value();
     mInputElem->SetAttribute("type", mType);
     mInputElem->SetAttribute("value", mOriginalValue);
@@ -142,6 +145,7 @@ void BaseStringButton::stop_editing(bool commit, bool refocusRoot) {
     mInputListeners.clear();
     mRoot->RemoveChild(mInputElem);
     mInputElem = nullptr;
+    if (s_editingCount > 0) --s_editingCount;
     mOriginalValue.clear();
 
     // Restore value element
