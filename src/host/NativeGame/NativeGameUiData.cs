@@ -26,13 +26,21 @@ internal static unsafe class NativeGameUiData
     private static bool s_hasLast;
     private static long s_lastPushMs;
     private static int s_revision;
+    private static string? s_lastError;
+    private static bool s_loggedFirstPush;
+    private static bool s_forceRefresh;
+
+    /// <summary>请求下一次 Update 立即强制重读并推送（忽略节流与「数据未变化」判断），供刷新按钮使用。</summary>
+    internal static void ForceRefresh() => s_forceRefresh = true;
 
     /// <summary>每帧调用：节流读取当前主存并推送给 UI（数据未变化时不重复推送）。</summary>
     /// <param name="gameRunning">游戏是否正在运行；为 false 时推送「未运行」空快照。</param>
     internal static void Update(bool gameRunning)
     {
+        bool force = s_forceRefresh;
+        s_forceRefresh = false;
         long now = Environment.TickCount64;
-        if (now - s_lastPushMs < PushIntervalMs) return;
+        if (!force && now - s_lastPushMs < PushIntervalMs) return;
         s_lastPushMs = now;
 
         UiBridge.Mm3NativeGameData data = default;
@@ -42,22 +50,34 @@ internal static unsafe class NativeGameUiData
             {
                 data.Running = 1;
                 Fill(ref data);
+                s_lastError = null;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // 启动 / 切换瞬间主存可能尚不可用：按未运行处理，下一轮再试。
+                if (s_lastError != ex.Message)
+                {
+                    s_lastError = ex.Message;
+                    GameLogger.Warn("NativeGame", "读取实时游戏数据失败: " + ex);
+                }
                 data = default;
             }
         }
 
         ReadOnlySpan<byte> newBytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref data, 1));
         ReadOnlySpan<byte> oldBytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref s_last, 1));
-        if (s_hasLast && newBytes.SequenceEqual(oldBytes)) return;
+        if (!force && s_hasLast && newBytes.SequenceEqual(oldBytes)) return;
 
         data.Revision = ++s_revision;
         s_last = data;
         s_hasLast = true;
         UiBridge.mm3_ui_set_native_game_data(&data);
+        if (!s_loggedFirstPush && (data.ItemCount > 0 || data.VehicleCount > 0))
+        {
+            s_loggedFirstPush = true;
+            GameLogger.Info("NativeGame",
+                $"实时游戏数据已推送: revision={data.Revision} items={data.ItemCount} vehicles={data.VehicleCount}");
+        }
     }
 
     /// <summary>从当前主存读取背包与战车并写入扁平化的 UI 结构。</summary>
@@ -132,7 +152,8 @@ internal static unsafe class NativeGameUiData
         byte[] bytes = Encoding.UTF8.GetBytes(value ?? "");
         int baseIndex = vehicleIndex * NameBytes;
         int len = Math.Min(bytes.Length, NameBytes - 1);
-        while (len > 0 && (bytes[len] & 0xC0) == 0x80) len--;
+        // 发生截断时回退到 UTF-8 字符边界；未截断时 len == bytes.Length，不需要检查 bytes[len]。
+        while (len > 0 && len < bytes.Length && (bytes[len] & 0xC0) == 0x80) len--;
         for (int i = 0; i < len; i++)
             data.VehicleName[baseIndex + i] = bytes[i];
         data.VehicleName[baseIndex + len] = 0;
