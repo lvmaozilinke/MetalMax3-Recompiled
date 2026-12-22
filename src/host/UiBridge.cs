@@ -274,6 +274,11 @@ internal static unsafe class UiBridge
         public fixed ushort VehicleEquipBaseWeight[MaxVehicles * EquipSlots];
         public fixed byte VehicleEquipRangeCode[MaxVehicles * EquipSlots];
         public fixed byte VehicleEquipAttributeCode[MaxVehicles * EquipSlots];
+        public fixed byte VehicleEquipKind[MaxVehicles * EquipSlots];
+        public fixed byte VehicleEquipStatusLevel[MaxVehicles * EquipSlots];
+        public fixed int VehicleEquipSellPrice[MaxVehicles * EquipSlots];
+        /// <summary>每槽 96 字节 UTF-8：类型/范围/属性/特性标签。</summary>
+        public fixed byte VehicleEquipTags[MaxVehicles * EquipSlots * 96];
         public fixed ushort VehicleCargo[MaxVehicles * CargoSlots];
         public fixed byte VehicleAmmoShell[MaxVehicles * AmmoSlots];
         public fixed byte VehicleAmmoQuantity[MaxVehicles * AmmoSlots];

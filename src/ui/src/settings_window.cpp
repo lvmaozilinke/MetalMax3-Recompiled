@@ -2425,21 +2425,38 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
             // ROM 基础属性 → 当前实例属性（含星级/改造）对照。
             {
                 const auto* raw = d.vehicle_equip_raw[v][s];
+                const int kind = d.vehicle_equip_kind[v][s];
                 int baseAtk = d.vehicle_equip_base_attack[v][s];
                 int baseDef = d.vehicle_equip_base_defense[v][s];
                 int baseAmmo = d.vehicle_equip_base_ammo[v][s];
                 int baseW = d.vehicle_equip_base_weight[v][s];
                 int curAtk = raw[6], curDef = raw[5], curAmmo = d.vehicle_equip_bytes[v][s][8], curW = raw[9];
-                if (baseAtk || baseDef || baseAmmo || baseW) {
-                    std::string cmp;
-                    if (baseAtk) cmp += std::format("攻击 {}(基础{}) ", curAtk, baseAtk);
-                    if (baseDef) cmp += std::format("防御 {}(基础{}) ", curDef, baseDef);
-                    if (baseAmmo) cmp += std::format("弹 {}(基础{}) ", curAmmo, baseAmmo);
-                    if (baseW) cmp += std::format("重量 {:.2f}t(基础{:.2f}t) ", curW / 100.0f, baseW / 100.0f);
-                    cmp += std::format("范围{} 属性{}", d.vehicle_equip_range_code[v][s],
-                                       d.vehicle_equip_attribute_code[v][s]);
-                    pane.add_text(Rml::String(cmp));
-                }
+                std::string cmp;
+                // +C 字段：武器=攻击，C装置=命中，引擎=载重(0.01t)
+                if (kind == 1 && baseAtk)
+                    cmp += std::format("攻击 {}(基础{}) ", curAtk, baseAtk);
+                else if (kind == 2)
+                    cmp += std::format("载重 {:.2f}t(基础{:.2f}t) ", curAtk / 100.0f, baseAtk / 100.0f);
+                else if (kind == 3)
+                    cmp += std::format("命中 {} ", curAtk);
+                if (baseDef) cmp += std::format("防御 {}(基础{}) ", curDef, baseDef);
+                // +E 字段：武器=当前弹，C装置=回避
+                if (kind == 1 && baseAmmo)
+                    cmp += std::format("弹药 {}(上限{}) ", curAmmo, raw[7]);
+                else if (kind == 3)
+                    cmp += std::format("回避 {} ", raw[7]);
+                if (baseW) cmp += std::format("重量 {:.2f}t(基础{:.2f}t) ", curW / 100.0f, baseW / 100.0f);
+                // 状态中文
+                const char* statusNames[] = {"正常", "损伤", "破损"};
+                int lvl = std::clamp<int>(d.vehicle_equip_status_level[v][s], 0, 2);
+                cmp += std::format("状态{} ", statusNames[lvl]);
+                // 卖价
+                if (d.vehicle_equip_sell_price[v][s] > 0)
+                    cmp += std::format("卖价{} ", d.vehicle_equip_sell_price[v][s]);
+                // 类型/范围/属性/特性中文标签（导出脚本已随目录生成）
+                const char* tags = d.vehicle_equip_tags[v][s];
+                if (tags[0]) cmp += std::format("[{}]", tags);
+                if (!cmp.empty()) pane.add_text(Rml::String(cmp));
             }
 
             // 文档已确认的语义字段（字节级），每个可点击编辑。
