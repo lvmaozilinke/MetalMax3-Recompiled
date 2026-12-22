@@ -155,6 +155,8 @@ internal static unsafe class UiBridge
         public int BattleTransitionMode;
         // 0=旧版 UI 未写;1..100=强度。
         public int BattleTransitionStrength;
+        // 0/1: 战车装载列表覆盖已有物品前弹出原生确认框。
+        public int TankReplaceConfirm;
     }
 
     [StructLayout(LayoutKind.Sequential)]
