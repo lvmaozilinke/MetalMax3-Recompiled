@@ -101,6 +101,39 @@ internal static unsafe class Program
     private static int s_lastPalNz;
     private static int s_lastOamNz;
 
+    /// <summary>
+    /// 无缝场景切换（设置 → 实验性功能 → 无缝场景切换；默认关闭 = 100% 原版基线）。
+    /// <para>
+    /// 原版在切地图 / 进出战斗时会把屏幕用 <c>MASTER_BRIGHT</c> 渐黑（0x8010）、在黑屏期间写入新场景 VRAM、
+    /// 再渐亮（0x0000）。本开关在该黑屏窗口内冻结上一帧画面（跳过 Submit，渲染器继续呈现上一帧），
+    /// 淡入完成立即恢复，视觉上得到“旧画面保持 → 新场景瞬间出现”，全程无黑窗。
+    /// </para>
+    /// <para>
+    /// 开关来源：<c>_settings.SeamlessTransition</c>（设置界面，即时生效）；
+    /// 环境变量 <c>MM3_SEAMLESS_TRANSITION=1</c> 作为自动化 / 窗口化测试的强制开启兜底。
+    /// </para>
+    /// </summary>
+    private static readonly bool s_seamlessTransitionEnv = ReadEnvFlag("MM3_SEAMLESS_TRANSITION");
+    /// <summary>当前是否正处于场景切换黑屏窗口（画面被冻结）。</summary>
+    private static bool s_transitionFrozen;
+    /// <summary>本次冻结起始帧号，用于日志与超时保护。</summary>
+    private static long s_transitionFreezeStartFrame;
+    /// <summary>本次冻结已持续的提交帧数，超过阈值强制解冻，防止异常 game 状态卡死画面。</summary>
+    private static int s_transitionFreezeFrames;
+    /// <summary>
+    /// 冻结超时保护上限（帧）。实测新游戏开场转场的亮度黑窗持续 1159 帧（≈19.3 秒），
+    /// 因此阈值设为 3600 帧（≈60 秒），只在 guest 亮度状态真正卡死时兜底，
+    /// 避免误伤正常长转场导致黑屏重现。
+    /// </summary>
+    private const int SeamlessFreezeMaxFrames = 3600;
+    /// <summary>
+    /// 冻结期间临时加速模拟线程。转场的渐黑/加载/渐亮帧原本按 60Hz 走完（实测镇内切房 58 帧、约 1 秒），
+    /// 这会把"旧画面保持"拖得很长；加速只用于等亮度归零，不提交这些过渡帧，恢复后仍呈现完整的新场景。
+    /// </summary>
+    private const float SeamlessTransitionSpeed = 8.0f;
+    /// <summary>冻结加速中（供模拟线程与 PollSdlInputs 共享，避免 UI 线程把速度改回 1x）。</summary>
+    private static volatile bool s_transitionBoostActive;
+
     private static nint _sdlWindow;
     private static int _width = 512;
     private static int _height = 768;
@@ -155,6 +188,17 @@ internal static unsafe class Program
     {
         Keypad.Pressed = buttons;
         s_autoPressed = buttons;
+    }
+
+    /// <summary>按用户快进状态与无缝转场临时加速合成实际节拍；用户选无限速时保持无限速，不降速。</summary>
+    private static void ApplyHostSpeedMultiplier()
+    {
+        float speed = _fastForwarding ? _settings.GetFastForwardMultiplier() : 1.0f;
+        if (s_transitionBoostActive && speed > 0f)
+        {
+            speed = MathF.Max(speed, SeamlessTransitionSpeed);
+        }
+        Video.SetSpeedMultiplier(speed);
     }
 
     /// <summary>调试写入(MM3_POKE=地址:宽度:值,...),每帧覆盖主存,用于除错地图等实验。</summary>
@@ -845,6 +889,71 @@ internal static unsafe class Program
             if (_renderer is not null)
             {
                 long subStart = System.Diagnostics.Stopwatch.GetTimestamp();
+
+                // 【无缝场景切换】检测原版 MASTER_BRIGHT 黑屏窗口（渐黑→加载→渐亮）。
+                // 黑窗期间跳过 Submit，渲染器继续呈现上一帧（切换前的清晰画面）；淡入完成立即恢复，
+                // 视觉上得到“旧画面保持 → 新场景瞬间出现”，全程无黑窗。开关关闭时零开销。
+                bool seamlessFreeze = false;
+                // 设置界面开关即时生效；环境变量为自动化/窗口化测试强制开启的兜底。
+                bool seamlessEnabled = (_settings.SeamlessTransition || s_seamlessTransitionEnv);
+                if (seamlessEnabled)
+                {
+                    // MASTER_BRIGHT 位于每行寄存器第 27 个 word；bit14-15=2 为 darken，bit0-4 为 factor。
+                    // 值 0x8010 = darken + factor16 = 全黑。装饰性微暗（0x8001/0x8002，画面几乎不变）
+                    // 不是场景切换，用 factor>=6 阈值排除；真正的切场景黑窗会冲到 factor 16。
+                    uint brightA = frame.Lines[27] & 0xFFFFu;
+                    uint brightB = frame.Lines[engineBWordOffset + 27] & 0xFFFFu;
+                    uint factorA = (brightA >> 14) == 2 ? (brightA & 0x1Fu) : 0u;
+                    uint factorB = (brightB >> 14) == 2 ? (brightB & 0x1Fu) : 0u;
+                    int darkFactor = (int)Math.Max(factorA, factorB);
+                    if (!s_transitionFrozen)
+                    {
+                        // 进入：接近全黑才确认是场景切换黑窗。
+                        if (darkFactor >= 6)
+                        {
+                            s_transitionFrozen = true;
+                            s_transitionBoostActive = true;
+                            s_transitionFreezeStartFrame = Volatile.Read(ref s_frames);
+                            s_transitionFreezeFrames = 0;
+                            Console.Error.WriteLine($"[SEAMLESS] 进入黑屏窗口，冻结画面并 {SeamlessTransitionSpeed:F0}x 快进转场 brightA=0x{brightA:X4} brightB=0x{brightB:X4} frame={s_transitionFreezeStartFrame}");
+                            seamlessFreeze = true;
+                        }
+                    }
+                    else
+                    {
+                        // 保持：一旦进入冻结，直到两个引擎的亮度 mode 都归零（0x0000，转场彻底结束）
+                        // 才解冻，让渐亮全程也保持冻结，恢复时直接是完整新场景。
+                        s_transitionFreezeFrames++;
+                        bool brightnessCleared = (brightA & 0xC000u) == 0 && (brightB & 0xC000u) == 0;
+                        if (brightnessCleared)
+                        {
+                            Console.Error.WriteLine($"[SEAMLESS] 淡入完成，恢复画面，本次冻结 {s_transitionFreezeFrames} 帧");
+                            s_transitionFrozen = false;
+                            s_transitionBoostActive = false;
+                        }
+                        else if (s_transitionFreezeFrames > SeamlessFreezeMaxFrames)
+                        {
+                            // 异常保护：game 状态异常时不能让画面永久冻结。
+                            s_transitionFrozen = false;
+                            s_transitionBoostActive = false;
+                            Console.Error.WriteLine($"[SEAMLESS] 冻结超过 {SeamlessFreezeMaxFrames} 帧，强制恢复画面（疑似 game 状态异常）");
+                        }
+                        else
+                        {
+                            seamlessFreeze = true;
+                        }
+                    }
+                }
+                else if (s_transitionFrozen)
+                {
+                    // 运行中通过设置关闭开关：立即解冻并恢复提交，避免状态残留影响下次开启。
+                    s_transitionFrozen = false;
+                    s_transitionBoostActive = false;
+                    Console.Error.WriteLine("[SEAMLESS] 开关已关闭，退出冻结状态");
+                }
+
+                if (!seamlessFreeze)
+                {
                 margins.Clear();
                 margins.Width = _settings.MarginWidth;
                 if (margins.Width > 0)
@@ -923,12 +1032,19 @@ internal static unsafe class Program
                     diagFieldMs = (Stopwatch.GetTimestamp() - diagFieldT0) * 1000.0 / Stopwatch.Frequency;
                 }
                 ScreenSizing sizing = GetEffectiveSizing();
-                _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
-                    EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle));
+                if (!seamlessFreeze)
+                {
+                    _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
+                        EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle));
+                }
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 diagApplyMs = FrameRenderer.LastHdApplyMs;
                 diagApplyResized = FrameRenderer.LastHdApplyResized;
                 diagApplyBytes = FrameRenderer.LastHdApplyBytes;
+                }
+                // 必须在 FrameFinished 内更新：返回后 Video 立即用当前 SpeedMultiplier 计算下一次 VBlank 等待。
+                // 淡入完成同一帧即恢复普通 1x / 用户快进值。
+                ApplyHostSpeedMultiplier();
             }
             long n = Interlocked.Increment(ref s_frames);
 
@@ -4601,7 +4717,7 @@ internal static unsafe class Program
         {
             _fastForwarding = false;
             _prevFfKey = false;
-            Video.SetSpeedMultiplier(1.0f);
+            ApplyHostSpeedMultiplier();
             Keypad.Pressed = Buttons.None;
             return;
         }
@@ -4642,7 +4758,7 @@ internal static unsafe class Program
             _fastForwarding = !_fastForwarding;
         }
         _prevFfKey = ffActive;
-        Video.SetSpeedMultiplier(_fastForwarding ? _settings.GetFastForwardMultiplier() : 1.0f);
+        ApplyHostSpeedMultiplier();
         if (s_autopressSequence is not null)
         {
             // 无人守测试:MM3_AUTOPRESS 脚本接管按键,不要被真实键盘的“全松开”覆盖。

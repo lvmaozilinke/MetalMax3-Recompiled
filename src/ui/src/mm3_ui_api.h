@@ -150,6 +150,8 @@ struct Mm3UiSettings {
     int32_t battle_steel_claw_damage_percent;
     int32_t battle_at_slash_damage_percent;
     int32_t battle_hunter_killer_damage_percent;
+    // 追加字段(第五批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
+    int32_t seamless_transition;      // 0/1: 无缝场景切换(消除切场景黑窗),默认 0
 	};
 
 struct Mm3DebugTelemetry {

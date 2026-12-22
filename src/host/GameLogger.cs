@@ -359,6 +359,7 @@ internal static class GameLogger
             $"language={s.Language} layout={s.Layout} swapScreens={(s.SwapScreens ? 1 : 0)} scale={s.Scale} " +
             $"fullscreen={(s.Fullscreen ? 1 : 0)} margin={s.MarginWidth} renderScale3D={s.RenderScale3D} " +
             $"filter={s.Filter} hdBattleBg={(s.HdBattleBg ? 1 : 0)} encounterOpt={(s.EncounterRateOpt ? 1 : 0)} " +
+            $"seamless={(s.SeamlessTransition ? 1 : 0)} " +
             $"perfOverlay={(s.ShowPerfOverlay ? 1 : 0)} overlayFlags=0x{s.OverlayFlags:X} fps120={(s.Fps120Experimental ? 1 : 0)}");
 
         Info("SETTINGS",

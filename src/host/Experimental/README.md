@@ -6,6 +6,7 @@
 | --- | --- | --- | --- |
 | 敌人血量 | `display.enemy_hp_scope`、`display.enemy_hp_style` | 即时 | [EnemyHp.cs](EnemyHp.cs) |
 | 遇敌率优化 | `gameplay.encounter_rate_opt` | 即时 | [EncounterRate.cs](EncounterRate.cs) |
+| 无缝场景切换（消除切场景黑窗） | `gameplay.seamless_transition` | 即时 | [Program.cs](../Program.cs) 帧回调（渲染层，非游戏逻辑补丁） |
 | 战车菜单：Y 切换，SELECT 整理 | `gameplay.tank_menu_y_switch` | 重启游戏后 | [TankMenuSwitch.cs](TankMenu/TankMenuSwitch.cs) |
 | 战斗调试：敌人入场 HP 覆盖 | `battle.enemy_hp_override` | 即时（只对之后入场的敌人生效） | [BattleDebug/EnemyHpOverride.cs](BattleDebug/EnemyHpOverride.cs) |
 | 战斗调试：敌方伤害倍率 | `battle.enemy_damage_multiplier` | 即时 | [BattleDebug/EnemyDamageMultiplier.cs](BattleDebug/EnemyDamageMultiplier.cs) |

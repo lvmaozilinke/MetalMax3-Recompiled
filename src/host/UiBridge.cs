@@ -146,6 +146,8 @@ internal static unsafe class UiBridge
         public int BattleAtSlashDamagePercent;
         /// <summary>猎手杀手伤害倍率百分比</summary>
         public int BattleHunterKillerDamagePercent;
+        // 追加字段(第五批):必须与 src/ui/src/mm3_ui_api.h 末尾字段顺序/类型完全一致。
+        public int SeamlessTransition;   // 0/1: 无缝场景切换(消除切场景黑窗),默认 0
     }
 
     [StructLayout(LayoutKind.Sequential)]

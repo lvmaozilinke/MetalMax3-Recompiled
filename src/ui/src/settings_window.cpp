@@ -1348,6 +1348,18 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "Reduces back-to-back battles in areas with high encounter rates. Takes effect immediately.",
                    "敵の出現率が高い場所で、移動中の連戦を減らします。変更はすぐに反映されます。"));
 
+    bool_row(left, right,
+        i18n::pick("无缝场景切换", "無縫場景切換", "Seamless Scene Transition", "シームレスな場面切替"),
+        [](auto& s) -> int32_t& { return s.seamless_transition; },
+        i18n::pick("消除切换地图 / 进出战斗时的黑屏过场：黑屏期间保持上一帧画面，后台加载完成后瞬间显示新场景。"
+                   "修改后立即生效。",
+                   "消除切換地圖 / 進出戰鬥時的黑屏過場：黑屏期間保持上一幀畫面，背景載入完成後瞬間顯示新場景。"
+                   "修改後立即生效。",
+                   "Removes the black fade when changing maps or entering/leaving battles: the last frame is held "
+                   "while the new scene loads in the background, then shown instantly. Takes effect immediately.",
+                   "マップ移動や戦闘出入りの黒画面を廃止します：Blackout中は前のフレームを保持し、"
+                   "背景で読み込んだ新シーンを即座に表示します。変更はすぐに反映されます。"));
+
     // 战斗优化二级设置集中放在右栏，之后可以继续添加独立选项。
     {
         auto mode_label = [] {

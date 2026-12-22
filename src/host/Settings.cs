@@ -119,6 +119,11 @@ internal sealed unsafe class HostSettings
     public int BattleHunterKillerDamagePercent { get; set; } = 100;
     /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
     public bool EncounterRateOpt { get; set; } = false;
+    /// <summary>
+    /// 无缝场景切换：切地图 / 进出战斗的黑屏窗口内冻结上一帧，后台加载完成后瞬间显示新场景，消除黑窗。
+    /// 默认关闭 = 100% 原版基线。修改后立即生效。
+    /// </summary>
+    public bool SeamlessTransition { get; set; } = false;
     public bool ShowPerfOverlay { get; set; } = false;
     /// <summary>战斗高清贴图加载状态叠加层(显示匹配数/缓存命中/解码耗时/缓存占用)。默认关闭。</summary>
     public bool HdStatusOverlay { get; set; } = false;
@@ -255,6 +260,7 @@ internal sealed unsafe class HostSettings
             HorizontalSplitBias = Math.Clamp(HorizontalSplit + 151, 1, 301),
             HorizontalSmallPosBias = Math.Clamp(HorizontalSmallPos + 1, 1, 3),
             EncounterRateOpt = EncounterRateOpt ? 1 : 0,
+            SeamlessTransition = SeamlessTransition ? 1 : 0,
             ShowPerfOverlay = ShowPerfOverlay ? 1 : 0,
             RenderScale3D = RenderScale3D,
             CpuBudgetMode = CpuBudgetMode,
@@ -354,6 +360,8 @@ internal sealed unsafe class HostSettings
             HorizontalSmallPos = n.HorizontalSmallPosBias - 1;
         }
         EncounterRateOpt = n.EncounterRateOpt != 0;
+        // 无缝场景切换：新 UI 写入 0/1;旧版 mm3_ui.dll 该字段落在末尾未初始化区,默认按关闭处理。
+        SeamlessTransition = n.SeamlessTransition != 0;
         ShowPerfOverlay = n.ShowPerfOverlay != 0;
         RenderScale3D = TryNormalizeRenderScale3D(n.RenderScale3D, out int renderScale) ? renderScale : 4;
         CpuBudgetMode = Math.Clamp(n.CpuBudgetMode, 0, 2);
@@ -736,6 +744,9 @@ internal sealed unsafe class HostSettings
                 case "gameplay.encounter_rate_opt":
                     if (bool.TryParse(val, out bool ero)) s.EncounterRateOpt = ero;
                     break;
+                case "gameplay.seamless_transition":
+                    if (bool.TryParse(val, out bool seamless)) s.SeamlessTransition = seamless;
+                    break;
                 case "display.perf_overlay":
                     if (bool.TryParse(val, out bool po)) s.ShowPerfOverlay = po;
                     break;
@@ -873,6 +884,7 @@ internal sealed unsafe class HostSettings
             $"gameplay.vehicle_seat_limits = {string.Join(",", VehicleSeatLimits.Select(v => Math.Clamp(v, 1, 4)))}",
             $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
+            $"gameplay.seamless_transition = {(SeamlessTransition ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
             $"video.hd_status_overlay = {(HdStatusOverlay ? "true" : "false")}",
             $"video.render_scale_3d = {RenderScale3D}",
