@@ -4,40 +4,8 @@ using MetalMax3.NativeGame.Entity.Item;
 namespace MetalMax3.NativeGame.Service;
 
 /// <summary>
-/// 背包数据访问服务（Service 层）：读取游戏原生的恢复/战斗/特殊/装备四类道具。
-///
-/// <para><b>怎么调用：</b></para>
-/// <code>
-/// using MetalMax3.NativeGame.Entity.Item;
-/// using MetalMax3.NativeGame.Service;
-///
-/// // 方式一：读当前运行中的游戏（UI 实时刷新用这个）
-/// InventorySnapshot bag = NativeInventoryService.FromLiveRam();
-///
-/// // 方式二：读 .mm3state 离线快照（不启动游戏，验证/测试用）
-/// InventorySnapshot offline = NativeInventoryService.FromStateFile(path);
-///
-/// // 取某一类（含空槽；ItemId == 0 表示空）
-/// foreach (NativeItem item in bag.Recovery) { ... }
-/// // 取某一类的非空条目
-/// foreach (NativeItem item in bag.ByCategory(ItemCategory.Equipment)) { ... }
-/// // 全部非空条目
-/// int total = bag.Filled.Count();
-/// </code>
-///
-/// <para><b>能获取到什么：</b></para>
-/// <list type="bullet">
-/// <item><see cref="InventorySnapshot.Recovery"/>：恢复道具，37 格（36 连续 + 1 尾槽）。</item>
-/// <item><see cref="InventorySnapshot.Battle"/>：战斗道具，44 格。</item>
-/// <item><see cref="InventorySnapshot.Special"/>：特殊/任务道具，178 格。</item>
-/// <item><see cref="InventorySnapshot.Equipment"/>：装备，297 格（185 + 112）。</item>
-/// <item>每条 <see cref="NativeItem"/> 含：ItemId、Quantity、Category、Slot、NameGlyphs、Name、IsEmpty。</item>
-/// </list>
-///
-/// <para>
-/// 数据来源是游戏自己的持久数组，金手指表与反编译代码交叉验证过地址，
-/// 与「光标停在分类上才生成」的二屏列表是同一份数据，不必去抓屏幕像素。
-/// </para>
+/// 背包数据访问服务：读取游戏原生的恢复/战斗/特殊/装备四类道具。
+/// 接口说明、调用示例与返回字段见同目录 <c>README.Item.md</c>。
 /// </summary>
 internal static class NativeInventoryService
 {
@@ -55,21 +23,14 @@ internal static class NativeInventoryService
     private const uint EquipmentBaseB = 0x021A0250u;
     private const int EquipmentCountB = 112;
 
-    /// <summary>
-    /// 从当前运行中的游戏主存读取背包。
-    /// </summary>
-    /// <returns>
-    /// <see cref="InventorySnapshot"/>：Recovery / Battle / Special / Equipment 四段，
-    /// 每段含全部槽位（空槽 ItemId=0）。
-    /// </returns>
+    /// <summary>从当前运行中的游戏主存读取背包。</summary>
+    /// <returns>四类道具的完整槽位快照（空槽 ItemId=0）。</returns>
     /// <exception cref="InvalidDataException">游戏主存尚未初始化。</exception>
     internal static InventorySnapshot FromLiveRam() => Parse(NativeGameMemory.ReadLiveRam());
 
-    /// <summary>
-    /// 直接从一个 .mm3state 即时存档读取背包（无需启动游戏）。
-    /// </summary>
-    /// <param name="path">.mm3state 文件路径，例如 <c>dist/data/saves/slots/slot1.mm3state</c>。</param>
-    /// <returns>与 <see cref="FromLiveRam"/> 相同结构的 <see cref="InventorySnapshot"/>。</returns>
+    /// <summary>直接从一个 .mm3state 即时存档读取背包（无需启动游戏）。</summary>
+    /// <param name="path">.mm3state 文件路径。</param>
+    /// <returns>与 <see cref="FromLiveRam"/> 相同结构的快照。</returns>
     /// <exception cref="InvalidDataException">文件不是有效的即时存档，或缺少 mainMemory 块。</exception>
     internal static InventorySnapshot FromStateFile(string path) => Parse(NativeGameMemory.ReadStateFile(path));
 
