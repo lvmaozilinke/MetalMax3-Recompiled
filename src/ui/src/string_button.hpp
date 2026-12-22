@@ -8,6 +8,9 @@ namespace ui {
 
 class BaseStringButton : public BaseControlledSelectButton {
 public:
+    // 当前正在编辑的输入框数量；数据页据此暂停自动重绘，避免输入框被销毁导致闪烁。
+    static int editing_count() { return s_editingCount; }
+    static bool any_editing() { return s_editingCount > 0; }
     struct Props {
         Rml::String key;
         Rml::String type = "text";
@@ -34,6 +37,7 @@ private:
     std::vector<std::unique_ptr<ScopedEventListener>> mInputListeners;
     Rml::String mType;
     int mMaxLength;
+    static int s_editingCount;
     int mPendingInputFocusFrames = 0;
     bool mPendingStopEditing = false;
     bool mPendingCommit = true;

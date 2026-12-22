@@ -104,6 +104,10 @@ internal static class NativeGameMemory
     internal static uint ReadU32(byte[] ram, uint address) =>
         BinaryPrimitives.ReadUInt32LittleEndian(ram.AsSpan((int)(address - MainMemoryBase), 4));
 
+    /// <summary>按 ARM9 绝对地址写入 4 字节（小端 u32）。直接修改运行中的主存。</summary>
+    internal static void WriteU32(byte[] ram, uint address, uint value) =>
+        BinaryPrimitives.WriteUInt32LittleEndian(ram.AsSpan((int)(address - MainMemoryBase), 4), value);
+
     /// <summary>按 ARM9 绝对地址读取指定长度的字节数组（拷贝）。</summary>
     internal static byte[] ReadBytes(byte[] ram, uint address, int length) =>
         ram.AsSpan((int)(address - MainMemoryBase), length).ToArray();
