@@ -4,20 +4,8 @@ using NTRModern;
 namespace MetalMax3.NativeGame.Service;
 
 /// <summary>
-/// 原生游戏主存的统一数据访问入口（Service 层基础服务）。
-///
-/// <para><b>怎么调用：</b></para>
-/// <code>
-/// // 取当前运行中的 4MB 主存
-/// byte[] ram = NativeGameMemory.ReadLiveRam();
-/// // 取 .mm3state 快照里的 4MB 主存（不启动游戏）
-/// byte[] offline = NativeGameMemory.ReadStateFile(path);
-/// // 按 ARM9 绝对地址读取（例如 0x021A5CA8 的金钱）
-/// uint money = NativeGameMemory.ReadU32(ram, 0x021A5CA8u);
-/// </code>
-///
-/// <para><b>能获取到什么：</b>完整的 4MB ARM9 主存（地址范围 0x02000000..0x023FFFFF），
-/// 以及按地址读取 u8/u16/u32/字节数组的辅助方法。背包、战车等业务服务都复用它。</para>
+/// 原生游戏主存的统一数据访问入口：读取运行中主存或 .mm3state 快照，
+/// 并按 ARM9 地址读取基本类型。用法见同目录 <c>README.md</c>。
 /// </summary>
 internal static class NativeGameMemory
 {
