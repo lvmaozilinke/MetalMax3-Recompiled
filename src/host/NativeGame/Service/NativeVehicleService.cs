@@ -1,9 +1,50 @@
-using MetalMax3.NativeGame.Entity;
+using MetalMax3.NativeGame.Entity.Vehicle;
 
 namespace MetalMax3.NativeGame.Service;
 
 /// <summary>
-/// 战车数据访问服务：读取「玩家当前能看到哪些战车、每辆车的装备与容量道具」。
+/// 战车数据访问服务（Service 层）：读取「玩家当前能看到哪些战车、每辆车的装备与容量道具」。
+///
+/// <para><b>怎么调用：</b></para>
+/// <code>
+/// using MetalMax3.NativeGame.Entity.Vehicle;
+/// using MetalMax3.NativeGame.Service;
+///
+/// // 1) 右侧车列表（只含当前玩家可见的战车）
+/// IReadOnlyList&lt;NativeVehicleInfo&gt; vehicles = NativeVehicleService.GetVehicleList();
+///
+/// // 2) 某一辆车的整套装备：底盘、C装置、引擎1、引擎2、装备1..5
+/// VehicleLoadout? loadout = NativeVehicleService.GetVehicleEquipment(4);
+/// NativeVehicleEquipment chassis = loadout.Chassis;   // 槽 0
+/// NativeVehicleEquipment cDevice = loadout.ControlDevice; // 槽 1
+/// NativeVehicleEquipment engine1 = loadout.Engine1;   // 槽 2
+/// NativeVehicleEquipment engine2 = loadout.Engine2;   // 槽 3
+/// NativeVehicleEquipment equip1 = loadout.Equipment1; // 槽 4 .. Equipment5 槽 8
+/// foreach (NativeVehicleEquipment slot in loadout.All) { ... }      // 9 槽含空
+/// foreach (NativeVehicleEquipment slot in loadout.Equipped) { ... } // 只含非空
+///
+/// // 3) 某一辆车的容量道具（长度 = 该车 Capacity，最多 18 格，含空槽）
+/// IReadOnlyList&lt;NativeVehicleCargoSlot&gt; cargo = NativeVehicleService.GetVehicleCargo(4);
+/// foreach (NativeVehicleCargoSlot slot in cargo) { ... }
+///
+/// // 4) 直接取某辆车对象（一次拿到上面所有数据）
+/// NativeVehicleInfo? v = NativeVehicleService.GetVehicle(4);
+/// // v.Id / v.Name / v.Capacity / v.UsedCapacity / v.Loadout / v.Cargo / v.CargoItems / v.Ammo
+///
+/// // 离线验证：不启动游戏，直接读 .mm3state
+/// IReadOnlyList&lt;NativeVehicleInfo&gt; offline = NativeVehicleService.FromStateFile(path);
+/// </code>
+///
+/// <para><b>能获取到什么：</b></para>
+/// <list type="bullet">
+/// <item><see cref="NativeVehicleInfo.Id"/>：车辆内部 ID（0..11，如 4 / 10 / 5）。</item>
+/// <item><see cref="NativeVehicleInfo.Name"/>：车名（如「狼一05」），由字形码位解码。</item>
+/// <item><see cref="NativeVehicleInfo.Capacity"/> / <see cref="NativeVehicleInfo.UsedCapacity"/>：容量与已用格数。</item>
+/// <item><see cref="NativeVehicleInfo.Loadout"/>：9 个装备槽（底盘/C装置/引擎1/引擎2/装备1..5）。</item>
+/// <item><see cref="NativeVehicleInfo.Cargo"/> / <see cref="NativeVehicleInfo.CargoItems"/>：容量格全部 / 仅非空。</item>
+/// <item><see cref="NativeVehicleInfo.Ammo"/>：13 组炮弹（弹种 + 数量）。</item>
+/// </list>
+///
 /// <para>
 /// 可见车辆列表来自战车菜单状态：<c>Menu(0x021A47F0)+0x98</c> 是行→车辆编号表，
 /// <c>Menu+0xC8</c> 是行类型表（type==2 表示这一行是战车）。这两个地址由项目现有的
@@ -31,37 +72,64 @@ internal static class NativeVehicleService
     private const int AmmoEntries = 13;
     private const int NameGlyphCount = 8;
 
-    /// <summary>从当前运行中的游戏读取可见战车。</summary>
+    /// <summary>
+    /// 从当前运行中的游戏主存读取当前玩家可见的战车列表。
+    /// </summary>
+    /// <returns>
+    /// 可见战车列表（按菜单行号升序）。每辆 <see cref="NativeVehicleInfo"/> 含
+    /// Row、Id、Name、NameGlyphs、Capacity、UsedCapacity、Loadout、EquipmentSlots、Cargo、CargoItems、Ammo。
+    /// </returns>
+    /// <exception cref="InvalidDataException">游戏主存尚未初始化。</exception>
     internal static IReadOnlyList<NativeVehicleInfo> FromLiveRam() => Parse(NativeGameMemory.ReadLiveRam());
 
-    /// <summary>直接从一个 .mm3state 快照读取可见战车（无需启动游戏）。</summary>
+    /// <summary>
+    /// 直接从一个 .mm3state 即时存档读取可见战车（无需启动游戏）。
+    /// </summary>
+    /// <param name="path">.mm3state 文件路径。</param>
+    /// <returns>与 <see cref="FromLiveRam"/> 相同结构的可见战车列表。</returns>
+    /// <exception cref="InvalidDataException">文件不是有效的即时存档，或缺少 mainMemory 块。</exception>
     internal static IReadOnlyList<NativeVehicleInfo> FromStateFile(string path) =>
         Parse(NativeGameMemory.ReadStateFile(path));
 
     /// <summary>
-    /// 获取当前玩家可见的战车列表（等价于 <see cref="FromLiveRam"/>，语义更直白）。
-    /// 每一辆都带名称、ID、容量、9 个装备槽与容量道具。
+    /// 获取当前玩家可见的战车列表（<see cref="FromLiveRam"/> 的语义化别名）。
+    /// <para>返回每辆车的：ID、车名、容量、已用容量格数、9 个装备槽、容量道具、炮弹。</para>
     /// </summary>
+    /// <returns>可见战车列表；没有可见战车时返回空列表。</returns>
+    /// <exception cref="InvalidDataException">游戏主存尚未初始化。</exception>
     internal static IReadOnlyList<NativeVehicleInfo> GetVehicleList() => FromLiveRam();
 
-    /// <summary>按车辆 ID 获取当前可见战车；不可见或不存在时返回 null。</summary>
+    /// <summary>
+    /// 按车辆 ID 获取当前可见的一辆车。
+    /// </summary>
+    /// <param name="vehicleId">车辆内部 ID（0..11，例如 slot1 中的 4 / 10 / 5）。</param>
+    /// <returns>找到时返回 <see cref="NativeVehicleInfo"/>；该车当前不可见或 ID 不存在时返回 null。</returns>
     internal static NativeVehicleInfo? GetVehicle(int vehicleId) =>
         FromLiveRam().FirstOrDefault(vehicle => vehicle.Id == vehicleId);
 
     /// <summary>
-    /// 获取指定可见战车当前的整套装备（底盘、C装置、引擎1、引擎2、装备1..5）。
-    /// 车辆不可见时返回 null。
+    /// 获取指定可见战车当前的整套装备。
     /// </summary>
+    /// <param name="vehicleId">车辆内部 ID。</param>
+    /// <returns>
+    /// <see cref="VehicleLoadout"/>（Chassis / ControlDevice / Engine1 / Engine2 / Equipment1..5，
+    /// 另有 All 与 Equipped）；车辆不可见时返回 null。
+    /// </returns>
     internal static VehicleLoadout? GetVehicleEquipment(int vehicleId) =>
         GetVehicle(vehicleId)?.Loadout;
 
     /// <summary>
-    /// 获取指定可见战车的容量道具列表（含空槽，长度等于该车 Capacity）。
-    /// 车辆不可见时返回空列表。
+    /// 获取指定可见战车的容量（载货槽）道具列表。
     /// </summary>
+    /// <param name="vehicleId">车辆内部 ID。</param>
+    /// <returns>
+    /// 容量槽列表，长度等于该车 Capacity（最多 18），含空槽（ItemId=0）；
+    /// 每项带 Slot、ItemId、Address、Raw、IsEmpty。车辆不可见时返回空列表。
+    /// </returns>
     internal static IReadOnlyList<NativeVehicleCargoSlot> GetVehicleCargo(int vehicleId) =>
         GetVehicle(vehicleId)?.Cargo ?? [];
 
+    /// <summary>把 4MB 主存解析成可见战车列表（车辆记录 + 装备槽 + 容量 + 炮弹）。</summary>
     private static IReadOnlyList<NativeVehicleInfo> Parse(byte[] ram)
     {
         var result = new List<NativeVehicleInfo>();
@@ -129,6 +197,7 @@ internal static class NativeVehicleService
         return result;
     }
 
+    /// <summary>把槽号 0..8 转成中文标签（底盘 / C装置 / 引擎1 / 引擎2 / 装备1..5）。</summary>
     private static string SlotLabel(int slot) => slot switch
     {
         0 => "底盘",

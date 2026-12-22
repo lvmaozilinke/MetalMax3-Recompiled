@@ -1,4 +1,4 @@
-namespace MetalMax3.NativeGame.Entity;
+namespace MetalMax3.NativeGame.Entity.Vehicle;
 
 /// <summary>战车 9 个装备槽的固定语义（枚举值即槽号 0..8）。</summary>
 internal enum VehicleEquipmentSlot

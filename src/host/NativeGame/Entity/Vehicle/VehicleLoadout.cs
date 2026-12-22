@@ -1,4 +1,4 @@
-namespace MetalMax3.NativeGame.Entity;
+namespace MetalMax3.NativeGame.Entity.Vehicle;
 
 /// <summary>
 /// 一辆战车当前的全套装备，按游戏槽位语义命名，供 UI 直接绑定。

@@ -1,4 +1,4 @@
-namespace MetalMax3.NativeGame.Entity;
+namespace MetalMax3.NativeGame.Entity.Vehicle;
 
 /// <summary>战车容量（载货槽）中的一个槽位。</summary>
 /// <param name="Slot">容量槽下标（从 0 开始，最多 18 格）。</param>

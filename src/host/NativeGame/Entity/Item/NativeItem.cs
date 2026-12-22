@@ -1,4 +1,4 @@
-namespace MetalMax3.NativeGame.Entity;
+namespace MetalMax3.NativeGame.Entity.Item;
 
 /// <summary>背包的一个物品条目：物品 ID、数量、来源分类与槽位下标。</summary>
 /// <param name="ItemId">游戏内部物品编号（0 表示空格）。</param>

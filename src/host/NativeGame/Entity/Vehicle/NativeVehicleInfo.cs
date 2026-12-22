@@ -1,4 +1,4 @@
-namespace MetalMax3.NativeGame.Entity;
+namespace MetalMax3.NativeGame.Entity.Vehicle;
 
 /// <summary>玩家当前能看到的一辆战车：显示名、车辆编号、载货上限、装备槽与容量道具。</summary>
 internal sealed record NativeVehicleInfo
