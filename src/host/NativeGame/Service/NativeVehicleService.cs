@@ -69,6 +69,19 @@ internal static class NativeVehicleService
         return address;
     }
 
+    /// <summary>把指定战车装备槽的某个字节写入运行中主存。</summary>
+    internal static uint? SetByte(int vehicleId, int slot, int byteOffset, int value)
+    {
+        if (vehicleId < 0 || vehicleId >= 20 || slot < 0 || slot >= EquipmentSlotCount ||
+            byteOffset < 0 || byteOffset >= EquipmentStride || value < 0 || value > 255)
+            return null;
+        byte[] ram = NativeGameMemory.ReadLiveRam();
+        uint address = EquipmentBase + (uint)vehicleId * VehicleRecordStride
+                       + (uint)slot * EquipmentStride + (uint)byteOffset;
+        NativeGameMemory.WriteU8(ram, address, (byte)value);
+        return address;
+    }
+
     /// <summary>从当前运行中的游戏主存读取可见战车列表。</summary>
     /// <returns>按菜单行号升序的可见战车列表。</returns>
     /// <exception cref="InvalidDataException">游戏主存尚未初始化。</exception>

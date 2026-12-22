@@ -64,6 +64,8 @@ internal enum Mm3Action : int
     NativeGameSetItemQuantity = 38,
     /// <summary>修改战车装备槽任意 u16 字段：arg=车辆ID，path="槽:字偏移:值"，字偏移=字节偏移/2。</summary>
     NativeGameSetVehicleRaw = 39,
+    /// <summary>修改战车装备槽任意字节：arg=车辆ID，path="槽:字节偏移:值"。</summary>
+    NativeGameSetVehicleByte = 40,
 }
 
 internal static unsafe class UiBridge
@@ -263,6 +265,8 @@ internal static unsafe class UiBridge
         public fixed ushort VehicleEquipStatus[MaxVehicles * EquipSlots];
         /// <summary>每个装备槽 0x14 字节的 10 个 u16 原始字段（对照游戏内属性用）。</summary>
         public fixed ushort VehicleEquipRaw[MaxVehicles * EquipSlots * 10];
+        /// <summary>同一槽的 20 字节视图（星级+9、当前弹+8、改造档+2/+3/+4 等字节字段）。</summary>
+        public fixed byte VehicleEquipBytes[MaxVehicles * EquipSlots * 20];
         public fixed ushort VehicleCargo[MaxVehicles * CargoSlots];
         public fixed byte VehicleAmmoShell[MaxVehicles * AmmoSlots];
         public fixed byte VehicleAmmoQuantity[MaxVehicles * AmmoSlots];

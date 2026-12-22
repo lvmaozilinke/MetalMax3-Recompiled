@@ -96,6 +96,10 @@ internal static class NativeGameMemory
     internal static ushort ReadU16(byte[] ram, uint address) =>
         BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan((int)(address - MainMemoryBase), 2));
 
+    /// <summary>按 ARM9 绝对地址写入 1 字节。直接修改运行中的主存。</summary>
+    internal static void WriteU8(byte[] ram, uint address, byte value) =>
+        ram[(int)(address - MainMemoryBase)] = value;
+
     /// <summary>按 ARM9 绝对地址写入 2 字节（小端 u16）。直接修改运行中的主存。</summary>
     internal static void WriteU16(byte[] ram, uint address, ushort value) =>
         BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan((int)(address - MainMemoryBase), 2), value);

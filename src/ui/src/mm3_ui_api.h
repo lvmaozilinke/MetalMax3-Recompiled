@@ -53,6 +53,7 @@ enum Mm3Action : int32_t {
     MM3_ACT_NATIVE_SET_VEHICLE_ITEM = 37,   // 改战车装备/容量ID: arg=车辆ID, path="E:槽:新ID" / "C:槽:新ID"
     MM3_ACT_NATIVE_SET_ITEM_QUANTITY = 38,  // 改背包数量: arg=分类(0..3), path="槽:数量"
     MM3_ACT_NATIVE_SET_VEHICLE_RAW = 39,    // 改装备槽u16字段: arg=车辆ID, path="槽:字偏移:值"
+    MM3_ACT_NATIVE_SET_VEHICLE_BYTE = 40,   // 改装备槽字节: arg=车辆ID, path="槽:字节偏移:值"
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -240,6 +241,8 @@ struct Mm3NativeGameData {
     uint16_t vehicle_equip_status[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
     // 每个装备槽 0x14 字节的 10 个 u16 原始字段（对照游戏内属性用）
     uint16_t vehicle_equip_raw[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][10];
+    // 同一槽的 20 个字节视图（星级+9、当前弹+8、改造+2/+3/+4 等字节字段）
+    uint8_t vehicle_equip_bytes[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][20];
     uint16_t vehicle_cargo[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_CARGO_SLOTS];
     uint8_t vehicle_ammo_shell[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
     uint8_t vehicle_ammo_quantity[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
