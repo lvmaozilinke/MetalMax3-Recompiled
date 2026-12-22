@@ -25,7 +25,7 @@ internal static unsafe class Program
 
     private static long s_frames;
     private static bool s_inBattle;
-    private static bool s_suppressBattleHud;
+    private static bool s_suppressBattleHudSplit;
     /// <summary>
     /// 从遇敌音效同帧起算约 170 帧：前约 140 帧用来完成镜头推进、扫描线收束、警戒闪烁或风车旋转，
     /// 后约 30 帧等待战斗画面搭建完成（约第 140 个模拟帧）后再揭示新场景。按模拟帧推进，不依赖墙钟或刷新率。
@@ -50,9 +50,18 @@ internal static unsafe class Program
     /// 或 <c>FUN_02027280</c>(大世界相机接管)精准清位。
     /// </para>
     /// </summary>
-    private static bool IsInBattle()
+    private static bool IsInBattle() => Volatile.Read(ref s_inBattle);
+
+    /// <summary>
+    /// 战斗 HUD 拆分当前是否生效。战斗结算进入掉落物获取阶段后，通过公共物品界面
+    /// <c>FUN_020856F8</c> 挂起拆分并保持原版下屏显示，直到本场战斗结束；
+    /// 普通物品入包、战车装备装载等掉落入库流程都会经过该函数（但调用点不止一个）。
+    /// 不能在每次 UI 调用返回时恢复拆分，否则物品逐件显示或等待确认期间会在两种布局间来回切换。
+    /// 这里只关掉下屏拆分，不能让整个战斗状态跟着退出，否则战斗背景也会突然变窄。
+    /// </summary>
+    private static bool IsBattleHudSplitActive()
     {
-        return Volatile.Read(ref s_inBattle) && !Volatile.Read(ref s_suppressBattleHud);
+        return IsInBattle() && _settings.BattleHudSplit && !Volatile.Read(ref s_suppressBattleHudSplit);
     }
 
     /// <summary>
@@ -117,11 +126,11 @@ internal static unsafe class Program
     private static void StartBattleHudReveal()
     {
         if (_renderer is null) return;
-        if (!IsInBattle() || !_settings.BattleHudSplit)
+        if (!IsBattleHudSplitActive())
         {
             s_battleHudRevealFrames = -1;
             _renderer.SetBattleHudRevealProgress(-1f);
-            Console.Error.WriteLine($"[BATTLEFX] hud reveal skipped frame={Interlocked.Read(ref s_frames)} inBattle={IsInBattle()} split={_settings.BattleHudSplit}");
+            Console.Error.WriteLine($"[BATTLEFX] hud reveal skipped frame={Interlocked.Read(ref s_frames)} inBattle={IsInBattle()} split={_settings.BattleHudSplit} suppressed={Volatile.Read(ref s_suppressBattleHudSplit)}");
             return;
         }
         s_battleHudRevealFrames = 0;
@@ -132,9 +141,9 @@ internal static unsafe class Program
     private static void UpdateBattleHudReveal()
     {
         if (_renderer is null || s_battleHudRevealFrames < 0) return;
-        if (!IsInBattle() || !_settings.BattleHudSplit)
+        if (!IsBattleHudSplitActive())
         {
-            Console.Error.WriteLine($"[BATTLEFX] hud reveal cancel frame={Interlocked.Read(ref s_frames)} revealFrame={s_battleHudRevealFrames} inBattle={IsInBattle()} split={_settings.BattleHudSplit}");
+            Console.Error.WriteLine($"[BATTLEFX] hud reveal cancel frame={Interlocked.Read(ref s_frames)} revealFrame={s_battleHudRevealFrames} inBattle={IsInBattle()} split={_settings.BattleHudSplit} suppressed={Volatile.Read(ref s_suppressBattleHudSplit)}");
             s_battleHudRevealFrames = -1;
             _renderer.SetBattleHudRevealProgress(-1f);
             return;
@@ -1953,6 +1962,8 @@ internal static unsafe class Program
                                        (caller >= BattleSceneStart && caller < BattleSceneEnd);
                 if (fromBattleScene)
                 {
+                    if (!Volatile.Read(ref s_inBattle))
+                        Volatile.Write(ref s_suppressBattleHudSplit, false);
                     Volatile.Write(ref s_inBattle, true);
                 }
                 // ★ 大世界相机重新接管 = 战斗结束:只认这几个精确返回地址(战斗背景不会走它们)。
@@ -1962,6 +1973,7 @@ internal static unsafe class Program
                     if (Volatile.Read(ref s_inBattle))
                     {
                         Volatile.Write(ref s_inBattle, false);
+                        Volatile.Write(ref s_suppressBattleHudSplit, false);
                         Console.Error.WriteLine($"[BATTLE] exit via FUN_02027280 R14=0x{ctx.R14:X8}");
                     }
                 }
@@ -1989,6 +2001,7 @@ internal static unsafe class Program
         {
             if (!LibRecomp.ARM9.Recomp.IsUnwinding && !Volatile.Read(ref s_inBattle))
             {
+                Volatile.Write(ref s_suppressBattleHudSplit, false);
                 Volatile.Write(ref s_inBattle, true);
                 Console.Error.WriteLine("[BATTLE] enter via FUN_02092A80");
             }
@@ -2015,6 +2028,7 @@ internal static unsafe class Program
         {
             if (!LibRecomp.ARM9.Recomp.IsUnwinding && !Volatile.Read(ref s_inBattle))
             {
+                Volatile.Write(ref s_suppressBattleHudSplit, false);
                 Volatile.Write(ref s_inBattle, true);
                 Console.Error.WriteLine("[BATTLE] enter via FUN_02095720");
             }
@@ -2029,6 +2043,7 @@ internal static unsafe class Program
             if (!LibRecomp.ARM9.Recomp.IsUnwinding && Volatile.Read(ref s_inBattle))
             {
                 Volatile.Write(ref s_inBattle, false);
+                Volatile.Write(ref s_suppressBattleHudSplit, false);
                 VehiclePassengerCombat.ResetTransfers();
                 BattleAttackMemory.ResetBattle();
                 Console.Error.WriteLine("[BATTLE] exit via FUN_020955B4");
@@ -2044,9 +2059,20 @@ internal static unsafe class Program
         var origDropShelfUi = RecompiledFuncs.ARM9.Funcs.Original.FUN_020856F8;
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_020856F8 = ctx =>
         {
-            Volatile.Write(ref s_suppressBattleHud, true);
-            try { origDropShelfUi(ctx); }
-            finally { Volatile.Write(ref s_suppressBattleHud, false); }
+            // FUN_020856F8 是战斗结算物品入包、战车装备装载等界面共用的物品 UI 入口。
+            // 不能只匹配普通物品的 0x02091EDF 返回地址，否则战车装备装载会漏掉，
+            // 优化布局仍把下屏拆成四块，装载界面就会变得零碎。
+            // 战斗中一进入物品界面就恢复原版下屏；保持到真正退场或下一场开始才复位，
+            // 切忌在本次函数返回时立刻恢复，否则掉落物逐件/等待确认期间会反复横跳。
+            if (Volatile.Read(ref s_inBattle))
+            {
+                if (!Volatile.Read(ref s_suppressBattleHudSplit))
+                {
+                    Console.Error.WriteLine($"[BATTLE] item UI R14=0x{ctx.R14:X8}: switch bottom screen to original layout");
+                }
+                Volatile.Write(ref s_suppressBattleHudSplit, true);
+            }
+            origDropShelfUi(ctx);
         };
 
         // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。默认开启;
@@ -3795,7 +3821,7 @@ internal static unsafe class Program
     }
 
     private static ViewOptions GetViewOptions() =>
-        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit, _settings.HorizontalSplit, _settings.HorizontalSmallPos, _settings.FilterStrength, _settings.BottomFilter, _settings.BottomFilterStrength, _settings.BattleTransitionMode, _settings.BattleTransitionStrength);
+        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), IsBattleHudSplitActive(), _settings.HorizontalSplit, _settings.HorizontalSmallPos, _settings.FilterStrength, _settings.BottomFilter, _settings.BottomFilterStrength, _settings.BattleTransitionMode, _settings.BattleTransitionStrength);
 
     /// <summary>
     /// 实验性 120FPS 模式的统一落地点:把「设置开关 / <c>MM3_INTERP</c> 环境变量」同步到
