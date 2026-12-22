@@ -250,6 +250,10 @@ struct Mm3NativeGameData {
     uint16_t vehicle_equip_base_weight[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS]; // 0.01t
     uint8_t vehicle_equip_range_code[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
     uint8_t vehicle_equip_attribute_code[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint8_t vehicle_equip_kind[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS]; // 1武器 2引擎 3C装置 4底盘
+    uint8_t vehicle_equip_status_level[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS]; // 0正常 1损伤 2破损
+    int32_t vehicle_equip_sell_price[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];     // 卖价=原价*0.75
+    char vehicle_equip_tags[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][96]; // UTF-8: 类型/范围/属性/特性
     uint16_t vehicle_cargo[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_CARGO_SLOTS];
     uint8_t vehicle_ammo_shell[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
     uint8_t vehicle_ammo_quantity[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];

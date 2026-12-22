@@ -17,6 +17,11 @@ namespace MetalMax3.NativeGame.Entity.Vehicle;
 /// <param name="AttributeCode">攻击属性显示码（仅武器）。</param>
 /// <param name="WeightHundredths">基础重量，单位 0.01 t。</param>
 /// <param name="LoadHundredths">基础载重，单位 0.01 t（仅引擎）。</param>
+/// <param name="TraitId">C 装置特性编号（0=无）。</param>
+/// <param name="RangeLabel">范围中文标签（仅武器）。</param>
+/// <param name="AttributeLabel">攻击属性中文标签（仅武器）。</param>
+/// <param name="TraitLabel">C 装置特性中文标签。</param>
+/// <param name="CategoryLabel">装备类型中文标签。</param>
 internal sealed record VehicleEquipmentEntry(
     int ItemId,
     string Name,
@@ -28,7 +33,12 @@ internal sealed record VehicleEquipmentEntry(
     int RangeCode,
     int AttributeCode,
     int WeightHundredths,
-    int LoadHundredths);
+    int LoadHundredths,
+    int TraitId,
+    string RangeLabel,
+    string AttributeLabel,
+    string TraitLabel,
+    string CategoryLabel);
 
 /// <summary>
 /// 战车装备静态目录服务：按物品 ID 查询 ROM 基础属性。
@@ -39,10 +49,17 @@ internal static class VehicleEquipmentCatalog
     private const string ResourceName = "VehicleEquipmentCatalog.json";
 
     private static readonly Lazy<Dictionary<int, VehicleEquipmentEntry>> s_items = new(Load);
-    private static readonly Lazy<int[]> s_starPercent = new(LoadStarPercent);
+    private static readonly Lazy<CatalogLabels> s_labels = new(LoadLabels);
+
+    /// <summary>状态分界与卖价系数等随目录导出的标签常量。</summary>
+    internal sealed record CatalogLabels(
+        int[] StarPercent, int NormalMax, int DamagedMax, double SellPriceFactor);
 
     /// <summary>星级倍率表：索引 0..3 对应 0..3 星，值为百分比（100=100%）。</summary>
-    internal static int[] StarPercent => s_starPercent.Value;
+    internal static int[] StarPercent => s_labels.Value.StarPercent;
+
+    /// <summary>卖价系数（原价格 × 此值）。</summary>
+    internal static double SellPriceFactor => s_labels.Value.SellPriceFactor;
 
     /// <summary>按物品 ID 查询目录条目；未收录返回 null。</summary>
     internal static VehicleEquipmentEntry? Get(int itemId) =>
@@ -53,7 +70,11 @@ internal static class VehicleEquipmentCatalog
 
     /// <summary>星级倍率：star=0..3，返回百分比（如 110）。越界返回 100。</summary>
     internal static int GetStarPercent(int star) =>
-        star >= 0 && star < s_starPercent.Value.Length ? s_starPercent.Value[star] : 100;
+        star >= 0 && star < s_labels.Value.StarPercent.Length ? s_labels.Value.StarPercent[star] : 100;
+
+    /// <summary>按装备槽状态字节（+0x06 u8）判断显示状态：0=正常 1=损伤 2=破损。</summary>
+    internal static int StatusLevel(int status) =>
+        status <= s_labels.Value.NormalMax ? 0 : status <= s_labels.Value.DamagedMax ? 1 : 2;
 
     private static Dictionary<int, VehicleEquipmentEntry> Load()
     {
@@ -66,7 +87,10 @@ internal static class VehicleEquipmentCatalog
         {
             JsonElement row = prop.Value;
             JsonElement stats = row.GetProperty("baseStats");
+            JsonElement labels = stats.TryGetProperty("labels", out JsonElement l) ? l : default;
             int GetStat(string name) => stats.TryGetProperty(name, out JsonElement v) ? v.GetInt32() : 0;
+            string GetLabel(string name) => labels.ValueKind == JsonValueKind.Object &&
+                labels.TryGetProperty(name, out JsonElement v) ? v.GetString() ?? "" : "";
             result[int.Parse(prop.Name)] = new VehicleEquipmentEntry(
                 row.GetProperty("itemId").GetInt32(),
                 row.GetProperty("name").GetString() ?? "",
@@ -78,17 +102,29 @@ internal static class VehicleEquipmentCatalog
                 GetStat("rangeCode"),
                 GetStat("attributeCode"),
                 GetStat("weightHundredths"),
-                GetStat("loadCapacityHundredths"));
+                GetStat("loadCapacityHundredths"),
+                GetStat("traitId"),
+                GetLabel("range"),
+                GetLabel("attribute"),
+                GetLabel("trait"),
+                GetLabel("category"));
         }
         return result;
     }
 
-    private static int[] LoadStarPercent()
+    private static CatalogLabels LoadLabels()
     {
         using var stream = typeof(VehicleEquipmentCatalog).Assembly.GetManifestResourceStream(ResourceName)
             ?? throw new InvalidDataException("Missing vehicle equipment catalog.");
         using var document = JsonDocument.Parse(stream);
-        return document.RootElement.GetProperty("starPercent").EnumerateArray()
+        JsonElement root = document.RootElement;
+        int[] starPercent = root.GetProperty("starPercent").EnumerateArray()
             .Select(v => v.GetInt32()).ToArray();
+        JsonElement labels = root.GetProperty("labels");
+        JsonElement status = labels.GetProperty("status");
+        int normalMax = status.GetProperty("normalMax").GetInt32();
+        int damagedMax = status.GetProperty("damagedMax").GetInt32();
+        double sellFactor = labels.GetProperty("sellPriceFactor").GetDouble();
+        return new CatalogLabels(starPercent, normalMax, damagedMax, sellFactor);
     }
 }

@@ -101,6 +101,7 @@ internal static unsafe class NativeGameUiData
         fixed (byte* itemNames = data.ItemName)
         fixed (byte* equipNames = data.VehicleEquipName)
         fixed (byte* vehicleNames = data.VehicleName)
+        fixed (byte* equipTags = data.VehicleEquipTags)
         {
             int count = 0;
             count = AddCategory(ref data, itemNames, bag.Recovery, 0, count);
@@ -135,19 +136,35 @@ internal static unsafe class NativeGameUiData
                     for (int b = 0; b < 20 && b < raw.Count; b++)
                         data.VehicleEquipBytes[(equipBase + s) * 20 + b] = raw[b];
                     // ROM 静态目录基础属性，供 UI 对照「基础值 → 当前值（含星级/改造）」。
+                    int eq = equipBase + s;
                     VehicleEquipmentEntry? baseEntry = VehicleEquipmentCatalog.Get(itemId);
                     if (baseEntry is not null)
                     {
-                        int eq = equipBase + s;
                         data.VehicleEquipBaseAttack[eq] = (ushort)Math.Clamp(baseEntry.BaseAttack, 0, ushort.MaxValue);
                         data.VehicleEquipBaseDefense[eq] = (ushort)Math.Clamp(baseEntry.BaseDefense, 0, ushort.MaxValue);
                         data.VehicleEquipBaseAmmo[eq] = (ushort)Math.Clamp(baseEntry.BaseAmmo, 0, ushort.MaxValue);
                         data.VehicleEquipBaseWeight[eq] = (ushort)Math.Clamp(baseEntry.WeightHundredths, 0, ushort.MaxValue);
                         data.VehicleEquipRangeCode[eq] = (byte)Math.Clamp(baseEntry.RangeCode, 0, 255);
                         data.VehicleEquipAttributeCode[eq] = (byte)Math.Clamp(baseEntry.AttributeCode, 0, 255);
+                        data.VehicleEquipKind[eq] = baseEntry.Kind switch
+                        {
+                            "weapon" => 1, "engine" => 2, "controlUnit" => 3, "chassis" => 4, _ => 0
+                        };
+                        // 类型/范围/属性/特性中文标签拼串
+                        var tagParts = new List<string>();
+                        if (!string.IsNullOrEmpty(baseEntry.CategoryLabel)) tagParts.Add(baseEntry.CategoryLabel);
+                        if (!string.IsNullOrEmpty(baseEntry.RangeLabel)) tagParts.Add(baseEntry.RangeLabel);
+                        if (!string.IsNullOrEmpty(baseEntry.AttributeLabel)) tagParts.Add(baseEntry.AttributeLabel);
+                        if (!string.IsNullOrEmpty(baseEntry.TraitLabel)) tagParts.Add(baseEntry.TraitLabel);
+                        WriteFixedUtf8(equipTags + eq * 96, 96, string.Join(" / ", tagParts));
                     }
-                    WriteFixedUtf8(equipNames + (equipBase + s) * NameBytes, NameBytes,
-                        NativeItemCatalog.GetName(itemId));
+                    // 状态等级（+0x06 u8 → 正常/损伤/破损）与卖价（原价 × 0.75）
+                    data.VehicleEquipStatusLevel[eq] = (byte)VehicleEquipmentCatalog.StatusLevel(info.EquipmentSlots[s].Status);
+                    NativeItemCatalogEntry? itemEntry = NativeItemCatalog.Get(itemId);
+                    if (itemEntry is not null)
+                        data.VehicleEquipSellPrice[eq] = (int)Math.Round(itemEntry.Price * VehicleEquipmentCatalog.SellPriceFactor);
+                    WriteFixedUtf8(equipNames + eq * NameBytes, NameBytes,
+                        itemEntry?.Name ?? "");
                 }
 
                 int cargoBase = v * CargoSlots;
