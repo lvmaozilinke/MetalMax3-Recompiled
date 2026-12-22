@@ -53,6 +53,28 @@ uint money = NativeGameMemory.ReadU32(ram, 0x021A5CA8u); // 例：金钱
 string text = NativeGlyphMap.Decode(glyphs); // 例：狼一05
 ```
 
+## 调试与验证
+
+`NativeGameDebug`（`src/host/NativeGame/NativeGameDebug.cs`）把背包 + 战车快照格式化成可读文本，宿主命令行提供了两个调试入口：
+
+```powershell
+# 离线：不启动游戏，直接读取 .mm3state 并打印背包/战车（内容同时写入 log/mm3_*.log）
+dist\mm3.exe --dump-native dist\data\saves\slots\slot1.mm3state
+
+# 运行中：每隔几秒把当前主存快照写入日志（配合 --load-state / --state-load 使用）
+dist\mm3.exe --load-state dist\data\saves\slots\slot1.mm3state --seconds 10 --dump-native-live
+```
+
+在自己的代码里调试时，可直接调用：
+
+```csharp
+// 抛异常版（适合脚本 / 探针）
+string text = NativeGameDebug.DumpLiveRam();
+
+// 安全版（主存未就绪静默跳过，读取结果写入日志）
+NativeGameDebug.TryLogLiveRam();
+```
+
 ## 通用约定
 
 - `FromLiveRam()` 读当前运行中的游戏，适合 UI 按需刷新；`FromStateFile(path)` 读离线快照，适合测试与验证。
