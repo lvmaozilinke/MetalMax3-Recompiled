@@ -29,5 +29,5 @@ if not "%RC%"=="0" (
     echo [OK] dist updated. Run dist\mm3.exe to test.
 )
 echo.
-pause
+if /I not "%~1"=="-NoPause" pause
 exit /b %RC%

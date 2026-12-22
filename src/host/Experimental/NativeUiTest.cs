@@ -78,7 +78,7 @@ internal static class NativeUiTest
 
     public static void Install()
     {
-        if (s_installed || Environment.GetEnvironmentVariable("MM3_NATIVE_UI_TEST") == "0") return;
+        if (s_installed || Environment.GetEnvironmentVariable("MM3_NATIVE_UI_TEST") != "1") return;
         s_installed = true;
 
         var auto = Environment.GetEnvironmentVariable("MM3_NATIVE_UI_AUTOTEST")?.Split(':');

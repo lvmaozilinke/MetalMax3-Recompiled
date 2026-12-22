@@ -82,6 +82,8 @@ internal sealed unsafe class HostSettings
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
     public bool TankMenuYSwitch { get; set; }
+    public bool RmiWindowed { get; set; }
+    public bool RmiWindowedDebug { get; set; }
     public bool GuideEncounter { get; set; } = true;
     public bool BountyEncounter { get; set; } = true;
     public bool GuideEncounterMixNeighbors { get; set; }
@@ -240,6 +242,8 @@ internal sealed unsafe class HostSettings
             BattleCameraZoom = BattleCameraZoom,
             BattleHudSplit = BattleHudSplit ? 1 : 0,
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
+            RmiWindowed = RmiWindowed ? 1 : 0,
+            RmiWindowedDebug = RmiWindowedDebug ? 1 : 0,
             GuideEncounter = GuideEncounter ? 1 : 0,
             BountyEncounter = BountyEncounter ? 1 : 0,
             GuideEncounterMixNeighbors = GuideEncounterMixNeighbors ? 1 : 0,
@@ -320,6 +324,8 @@ internal sealed unsafe class HostSettings
         BattleCameraZoom = Math.Clamp(n.BattleCameraZoom, 0, 3);
         BattleHudSplit = n.BattleHudSplit != 0;
         TankMenuYSwitch = n.TankMenuYSwitch != 0;
+        RmiWindowed = n.RmiWindowed != 0;
+        RmiWindowedDebug = n.RmiWindowedDebug != 0;
         GuideEncounter = n.GuideEncounter != 0;
         BountyEncounter = n.BountyEncounter != 0;
         GuideEncounterMixNeighbors = n.GuideEncounterMixNeighbors != 0;
@@ -744,6 +750,12 @@ internal sealed unsafe class HostSettings
                         if (int.TryParse(limitParts[i], out int seatLimit))
                             s.VehicleSeatLimits[i] = Math.Clamp(seatLimit, 1, 4);
                     break;
+                case "gameplay.rmi_windowed":
+                    if (bool.TryParse(val, out bool rmiWindowed)) s.RmiWindowed = rmiWindowed;
+                    break;
+                case "gameplay.rmi_windowed_debug":
+                    if (bool.TryParse(val, out bool rmiDebug)) s.RmiWindowedDebug = rmiDebug;
+                    break;
                 case "gameplay.tank_menu_y_switch":
                     if (bool.TryParse(val, out bool tankY)) s.TankMenuYSwitch = tankY;
                     break;
@@ -901,6 +913,8 @@ internal sealed unsafe class HostSettings
             $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",
             $"gameplay.vehicle_seat_limits = {string.Join(",", VehicleSeatLimits.Select(v => Math.Clamp(v, 1, 4)))}",
             $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
+            $"gameplay.rmi_windowed = {(RmiWindowed ? "true" : "false")}",
+            $"gameplay.rmi_windowed_debug = {(RmiWindowedDebug ? "true" : "false")}",
             $"gameplay.guide_encounter = {(GuideEncounter ? "true" : "false")}",
             $"gameplay.bounty_encounter = {(BountyEncounter ? "true" : "false")}",
             $"gameplay.guide_encounter_mix_neighbors = {(GuideEncounterMixNeighbors ? "true" : "false")}",
