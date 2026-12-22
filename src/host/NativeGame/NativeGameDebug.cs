@@ -47,6 +47,27 @@ internal static class NativeGameDebug
         }
     }
 
+    /// <summary>
+    /// 读取 FUN_020750A0 的 10 个名字缓存槽（0x0219F094 + i*0x1C），用于确认游戏当前加载的名字。
+    /// </summary>
+    internal static string DumpNameCache()
+    {
+        byte[] ram = NativeGameMemory.ReadLiveRam();
+        var sb = new StringBuilder();
+        for (int i = 0; i < 10; i++)
+        {
+            uint address = 0x0219F094u + (uint)i * 0x1Cu;
+            int id = NativeGameMemory.ReadU16(ram, address);
+            int used = NativeGameMemory.ReadU16(ram, address + 2);
+            var glyphs = new ushort[12];
+            for (int g = 0; g < glyphs.Length; g++)
+                glyphs[g] = NativeGameMemory.ReadU16(ram, address + 4 + (uint)g * 2);
+            sb.AppendLine($"槽{i} key=0x{id:X4} 引用={used} 字形=[{string.Join(",", glyphs.Select(x => $"0x{x:X4}"))}] " +
+                          $"文本={NativeGlyphMap.Decode(glyphs)}");
+        }
+        return sb.ToString();
+    }
+
     /// <summary>把一次背包 + 战车快照格式化为多行文本。</summary>
     internal static string Format(InventorySnapshot inventory, IReadOnlyList<NativeVehicleInfo> vehicles)
     {
