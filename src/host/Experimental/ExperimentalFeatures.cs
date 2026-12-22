@@ -71,6 +71,7 @@ internal sealed class ExperimentalFeatures
     public void Install(string? romHash, Func<bool>? inBattle = null)
     {
         NativeUiTest.Install();
+        NativeTextProbe.Install(romHash);
         if (_rmiWindowedDebug) NativeDialogTrace.Install(romHash);
         if (_rmiWindowed) ConfiguredNpcDialogs.Install(romHash, _rmiWindowedDebug);
         StampShopDialog.Install(romHash, _rmiWindowed, _rmiWindowedDebug);
