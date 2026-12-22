@@ -259,6 +259,8 @@ internal static unsafe class UiBridge
         public fixed byte VehicleName[MaxVehicles * NameBytes]; // 每车 32 字节 UTF-8，NUL 结尾
         public fixed ushort VehicleEquipItemId[MaxVehicles * EquipSlots];
         public fixed ushort VehicleEquipStatus[MaxVehicles * EquipSlots];
+        /// <summary>每个装备槽 0x14 字节的 10 个 u16 原始字段（对照游戏内属性用）。</summary>
+        public fixed ushort VehicleEquipRaw[MaxVehicles * EquipSlots * 10];
         public fixed ushort VehicleCargo[MaxVehicles * CargoSlots];
         public fixed byte VehicleAmmoShell[MaxVehicles * AmmoSlots];
         public fixed byte VehicleAmmoQuantity[MaxVehicles * AmmoSlots];
