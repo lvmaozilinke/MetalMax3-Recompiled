@@ -2179,6 +2179,12 @@ void SettingsWindow::build_game_data_tab(Rml::Element* content) {
     mGameDataRevision = gd.revision;
     mGameDataVehicleSig = game_data_vehicle_signature(gd);
 
+    auto& refreshBtn = left.add_button(i18n::pick("刷新数据", "重新整理資料", "Refresh", "更新"));
+    refreshBtn.on_pressed([] {
+        play_sound(kSoundClick);
+        app().emit(MM3_ACT_NATIVE_GAME_REFRESH);
+    });
+
     left.add_text(i18n::pick(
         "实时读取游戏主存中的背包与战车数据，游戏内发生变化时自动刷新（约 200 毫秒）。",
         "即時讀取遊戲主記憶體中的背包與戰車資料，遊戲內發生變化時自動重新整理（約 200 毫秒）。",

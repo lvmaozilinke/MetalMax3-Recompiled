@@ -4268,6 +4268,11 @@ internal static unsafe class Program
                     UiBridge.mm3_ui_show_toast(disabled ? "info" : "warning", "自定义金手指", disableSummary, 4500);
                     break;
                 }
+                case Mm3Action.NativeGameRefresh:
+                    NativeGameUiData.ForceRefresh();
+                    UiBridge.mm3_ui_show_toast("info", "游戏数据",
+                        _emulationStarted ? "已刷新背包与战车数据" : "游戏尚未运行", 1500);
+                    break;
                 case Mm3Action.NextSlot:
                     _saveSlot = _saveSlot % SaveSlots.Count + 1;
                     PublishSaveSlots();

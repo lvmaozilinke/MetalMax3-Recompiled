@@ -56,6 +56,8 @@ internal enum Mm3Action : int
     CustomCheatsToggle = 34,
     /// <summary>一键关闭所有自定义金手指分组：把每个分组标题写成 off 标记并重载。</summary>
     CustomCheatsDisableAll = 35,
+    /// <summary>立即强制重读背包/战车快照并推送给「游戏数据」页。</summary>
+    NativeGameRefresh = 36,
 }
 
 internal static unsafe class UiBridge

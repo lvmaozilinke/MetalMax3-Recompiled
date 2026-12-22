@@ -49,6 +49,7 @@ enum Mm3Action : int32_t {
     MM3_ACT_CUSTOM_CHEATS_OPEN = 33,   // 用系统默认编辑器打开自定义金手指文件
     MM3_ACT_CUSTOM_CHEATS_TOGGLE = 34, // arg=(分组索引<<1)|目标启用状态，path=分组标题
     MM3_ACT_CUSTOM_CHEATS_DISABLE_ALL = 35, // 一键关闭全部分组的自定义金手指（写回 off 标记并重载）
+    MM3_ACT_NATIVE_GAME_REFRESH = 36,       // 立即强制重读背包/战车数据并推送给「游戏数据」页
 };
 
 enum Mm3ControlIndex : int32_t {
