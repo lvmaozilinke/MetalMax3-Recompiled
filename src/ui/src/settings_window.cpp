@@ -2227,10 +2227,10 @@ void SettingsWindow::build_game_data_tab(Rml::Element* content) {
     });
 
     left.add_text(i18n::pick(
-        "实时读取游戏主存中的背包与战车数据，游戏内发生变化时自动刷新（约 200 毫秒）。",
-        "即時讀取遊戲主記憶體中的背包與戰車資料，遊戲內發生變化時自動重新整理（約 200 毫秒）。",
-        "Reads inventory and vehicle data from live game memory; updates automatically (about every 200 ms).",
-        "ゲームメモリのアイテム・戦車データをリアルタイムで読み取り、約200ミリ秒ごとに自動更新します。"));
+        "读取游戏主存中的背包与战车数据。采用手动刷新：修改游戏内数据后点「刷新数据」更新，避免编辑输入框时被自动重绘打断。",
+        "讀取遊戲主記憶體中的背包與戰車資料。採用手動重新整理：修改遊戲內資料後點「重新整理資料」更新，避免編輯輸入框時被自動重繪打斷。",
+        "Reads inventory and vehicle data from live game memory. Manual refresh: click Refresh after changing in-game data, so editing inputs is not interrupted by auto-redraw.",
+        "ゲームメモリのアイテム・戦車データを読み取ります。手動更新方式：ゲーム内で変更後に「更新」を押してください。"));
 
     if (gd.running == 0) {
         left.add_section(i18n::pick("游戏数据", "遊戲資料", "Game Data", "ゲームデータ"));
