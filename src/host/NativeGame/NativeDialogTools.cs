@@ -17,9 +17,12 @@ internal static class NativeDialogTools
     private static ReadOnlySpan<ushort> No => [0x4E5F, 0x50ED, 0];
     [ThreadStatic]
     private static bool s_combined;
+    private static bool s_installed;
 
     internal static void Install()
     {
+        if (s_installed) return;
+        s_installed = true;
         var readChoice = F.Patches.FUN_0205C97C;
         F.Patches.FUN_0205C97C = ctx =>
         {
@@ -45,13 +48,17 @@ internal static class NativeDialogTools
 
     /// <summary>将单行游戏字库文本与可操作的原版「是／不是」同时显示。</summary>
     internal static bool ShowMessageAndChoice(RecompContext ctx, ReadOnlySpan<ushort> question, uint resumePc)
+        => ShowMessageAndChoice(ctx, question, resumePc, No);
+
+    /// <summary>使用调用者指定的否选项文案显示原生消息和两选项窗口。</summary>
+    internal static bool ShowMessageAndChoice(RecompContext ctx, ReadOnlySpan<ushort> question, uint resumePc,
+        ReadOnlySpan<ushort> no)
     {
         if (question.IsEmpty || question.Length > 16 || question.Contains((ushort)0) || question.Contains((ushort)10))
             throw new ArgumentException("Expected a single line of 1–16 native glyphs.", nameof(question));
 
         // 三行文字都由组合框持有，避免读取当前地图对话资源里的选项。
         ReadOnlySpan<ushort> yes = Yes;
-        ReadOnlySpan<ushort> no = No;
         uint stack = ctx.R13;
         int bufferBytes = 16 + (question.Length + 1 + yes.Length + no.Length) * 2;
         uint rows = stack - (uint)((bufferBytes + 7) & ~7);

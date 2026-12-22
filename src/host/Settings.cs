@@ -86,6 +86,8 @@ internal sealed unsafe class HostSettings
     /// <summary>进入战斗过渡效果强度（1..100）。</summary>
     public int BattleTransitionStrength { get; set; } = 70;
     public bool TankMenuYSwitch { get; set; }
+    /// <summary>战车装载列表覆盖已有物品时先询问是否替换；默认开启，可即时关闭。</summary>
+    public bool TankReplaceConfirm { get; set; } = true;
     public bool GuideEncounter { get; set; } = true;
     public bool BountyEncounter { get; set; } = true;
     public bool GuideEncounterMixNeighbors { get; set; }
@@ -246,6 +248,7 @@ internal sealed unsafe class HostSettings
             // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),1 表示关闭。
             BattleTransitionMode = Math.Clamp(BattleTransitionMode, 0, 9) + 1,
             BattleTransitionStrength = Math.Clamp(BattleTransitionStrength, 1, 100),
+            TankReplaceConfirm = TankReplaceConfirm ? 1 : 0,
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
             GuideEncounter = GuideEncounter ? 1 : 0,
             BountyEncounter = BountyEncounter ? 1 : 0,
@@ -331,6 +334,7 @@ internal sealed unsafe class HostSettings
             BattleTransitionMode = n.BattleTransitionMode - 1;
         if (n.BattleTransitionStrength is >= 1 and <= 100)
             BattleTransitionStrength = n.BattleTransitionStrength;
+        TankReplaceConfirm = n.TankReplaceConfirm != 0;
         TankMenuYSwitch = n.TankMenuYSwitch != 0;
         GuideEncounter = n.GuideEncounter != 0;
         BountyEncounter = n.BountyEncounter != 0;
@@ -765,6 +769,9 @@ internal sealed unsafe class HostSettings
                 case "gameplay.tank_menu_y_switch":
                     if (bool.TryParse(val, out bool tankY)) s.TankMenuYSwitch = tankY;
                     break;
+                case "gameplay.tank_replace_confirm":
+                    if (bool.TryParse(val, out bool tankReplaceConfirm)) s.TankReplaceConfirm = tankReplaceConfirm;
+                    break;
                 case "gameplay.guide_encounter":
                     if (bool.TryParse(val, out bool guideEncounter)) s.GuideEncounter = guideEncounter;
                     break;
@@ -921,6 +928,7 @@ internal sealed unsafe class HostSettings
             $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",
             $"gameplay.vehicle_seat_limits = {string.Join(",", VehicleSeatLimits.Select(v => Math.Clamp(v, 1, 4)))}",
             $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
+            $"gameplay.tank_replace_confirm = {(TankReplaceConfirm ? "true" : "false")}",
             $"gameplay.guide_encounter = {(GuideEncounter ? "true" : "false")}",
             $"gameplay.bounty_encounter = {(BountyEncounter ? "true" : "false")}",
             $"gameplay.guide_encounter_mix_neighbors = {(GuideEncounterMixNeighbors ? "true" : "false")}",
