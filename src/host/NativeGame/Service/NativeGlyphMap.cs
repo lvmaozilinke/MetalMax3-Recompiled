@@ -3,8 +3,16 @@ using System.Text.Json;
 namespace MetalMax3.NativeGame.Service;
 
 /// <summary>
-/// 从「怪物图鉴/地图」字库表派生的 2 字节字形码位 → 汉字映射。
-/// 只对已出现过的字形有定义；物品专属字形未覆盖时保持「?」。
+/// 字库解码服务（Service 层）：把游戏的 2 字节自定义字形码位还原成中文文本。
+///
+/// <para><b>怎么调用：</b></para>
+/// <code>
+/// // glyphs 是游戏里直接读出的 u16 码位数组（0 表示结束）
+/// string text = NativeGlyphMap.Decode(glyphs); // 例：狼一05
+/// </code>
+///
+/// <para><b>能获取到什么：</b>字形码位对应的中文名；未收录的字形以「?」占位。
+/// 映射表内嵌在 <c>NativeGlyphMap.json</c>，由怪物/地图名字表反推并补充了数字与战车用字。</para>
 /// </summary>
 internal static class NativeGlyphMap
 {
@@ -21,6 +29,11 @@ internal static class NativeGlyphMap
         return map;
     });
 
+    /// <summary>
+    /// 把字形码位序列解码成中文文本。
+    /// </summary>
+    /// <param name="glyphs">u16 字形码位序列；遇到 0 提前结束。</param>
+    /// <returns>解码后的文本，未收录字形以「?」占位。</returns>
     internal static string Decode(ReadOnlySpan<ushort> glyphs)
     {
         var text = new System.Text.StringBuilder(glyphs.Length);

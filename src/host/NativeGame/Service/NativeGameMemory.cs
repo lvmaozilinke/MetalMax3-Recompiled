@@ -4,15 +4,34 @@ using NTRModern;
 namespace MetalMax3.NativeGame.Service;
 
 /// <summary>
-/// 原生游戏主存的统一数据访问入口：负责从运行中的游戏或 .mm3state 快照取出 4MB 主存，
-/// 并提供按 ARM9 地址读取基本类型的辅助方法。背包/战车等业务服务都复用它。
+/// 原生游戏主存的统一数据访问入口（Service 层基础服务）。
+///
+/// <para><b>怎么调用：</b></para>
+/// <code>
+/// // 取当前运行中的 4MB 主存
+/// byte[] ram = NativeGameMemory.ReadLiveRam();
+/// // 取 .mm3state 快照里的 4MB 主存（不启动游戏）
+/// byte[] offline = NativeGameMemory.ReadStateFile(path);
+/// // 按 ARM9 绝对地址读取（例如 0x021A5CA8 的金钱）
+/// uint money = NativeGameMemory.ReadU32(ram, 0x021A5CA8u);
+/// </code>
+///
+/// <para><b>能获取到什么：</b>完整的 4MB ARM9 主存（地址范围 0x02000000..0x023FFFFF），
+/// 以及按地址读取 u8/u16/u32/字节数组的辅助方法。背包、战车等业务服务都复用它。</para>
 /// </summary>
 internal static class NativeGameMemory
 {
+    /// <summary>ARM9 主存起始地址（0x02000000）。</summary>
     internal const uint MainMemoryBase = 0x02000000u;
+
+    /// <summary>主存大小（4MB）。</summary>
     internal const int MainMemorySize = 4 * 1024 * 1024;
 
-    /// <summary>读取当前运行中的游戏主存。</summary>
+    /// <summary>
+    /// 读取当前运行中的游戏主存。
+    /// </summary>
+    /// <returns>4MB 主存字节数组（直接引用，不拷贝）。</returns>
+    /// <exception cref="InvalidDataException">游戏主存尚未初始化。</exception>
     internal static byte[] ReadLiveRam()
     {
         byte[]? ram = WanHooks.MainRam;
@@ -21,7 +40,12 @@ internal static class NativeGameMemory
         return ram;
     }
 
-    /// <summary>读取一个 .mm3state 快照中的 4MB 主存（无需启动游戏）。</summary>
+    /// <summary>
+    /// 读取一个 .mm3state 即时存档中的 4MB 主存（无需启动游戏）。
+    /// </summary>
+    /// <param name="path">.mm3state 文件路径。</param>
+    /// <returns>4MB 主存字节数组。</returns>
+    /// <exception cref="InvalidDataException">文件不是有效的即时存档，或缺少 mainMemory 块。</exception>
     internal static byte[] ReadStateFile(string path)
     {
         byte[] file = File.ReadAllBytes(path);
@@ -32,7 +56,12 @@ internal static class NativeGameMemory
         return ram;
     }
 
-    /// <summary>从 MachineState 块中解出 4MB 主存（按 key 分块格式）。</summary>
+    /// <summary>
+    /// 从 MachineState 块中解出 4MB 主存（按 key/长度/数据分块的格式）。
+    /// </summary>
+    /// <param name="machine">Savestate 解出的 machine state 块。</param>
+    /// <param name="mainMemory">成功时输出 4MB 主存；失败时为 null。</param>
+    /// <returns>找到并成功解出 mainMemory 时返回 true。</returns>
     internal static bool TryExtractMainMemory(ReadOnlySpan<byte> machine, out byte[]? mainMemory)
     {
         mainMemory = null;
@@ -71,18 +100,23 @@ internal static class NativeGameMemory
         }
     }
 
+    /// <summary>按 ARM9 绝对地址读取 1 字节（u8）。</summary>
     internal static int ReadU8(byte[] ram, uint address) =>
         ram[(int)(address - MainMemoryBase)];
 
+    /// <summary>按 ARM9 绝对地址读取 2 字节（小端 u16）。</summary>
     internal static ushort ReadU16(byte[] ram, uint address) =>
         BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan((int)(address - MainMemoryBase), 2));
 
+    /// <summary>按 ARM9 绝对地址读取 4 字节（小端 u32）。</summary>
     internal static uint ReadU32(byte[] ram, uint address) =>
         BinaryPrimitives.ReadUInt32LittleEndian(ram.AsSpan((int)(address - MainMemoryBase), 4));
 
+    /// <summary>按 ARM9 绝对地址读取指定长度的字节数组（拷贝）。</summary>
     internal static byte[] ReadBytes(byte[] ram, uint address, int length) =>
         ram.AsSpan((int)(address - MainMemoryBase), length).ToArray();
 
+    /// <summary>从只读缓冲区按小端读取 u32 并推进偏移（仅用于解包 MachineState 块）。</summary>
     private static uint ReadU32(ReadOnlySpan<byte> data, ref int offset)
     {
         uint value = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(offset, 4));
@@ -90,6 +124,7 @@ internal static class NativeGameMemory
         return value;
     }
 
+    /// <summary>从只读缓冲区按小端读取 i32 并推进偏移（仅用于解包 MachineState 块）。</summary>
     private static int ReadI32(ReadOnlySpan<byte> data, ref int offset)
     {
         int value = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(offset, 4));

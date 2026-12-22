@@ -1,4 +1,4 @@
-namespace MetalMax3.NativeGame.Entity;
+namespace MetalMax3.NativeGame.Entity.Item;
 
 /// <summary>背包物品分类，对应游戏全局道具数组的四段。</summary>
 internal enum ItemCategory

@@ -1,4 +1,4 @@
-namespace MetalMax3.NativeGame.Entity;
+namespace MetalMax3.NativeGame.Entity.Item;
 
 /// <summary>一次完整的背包读取结果，按游戏分类组织，全是已解码的强类型条目。</summary>
 internal sealed record InventorySnapshot(
