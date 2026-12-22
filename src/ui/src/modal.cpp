@@ -33,8 +33,11 @@ Modal::Modal(Props props) : WindowSmall("modal"), mProps(std::move(props)) {
 
     mContentRoot = append(mDialog, "modal-content");
 
+    const bool dialogueOnly = mProps.variant == "game-dialog" && mProps.actions.size() == 1 &&
+        mProps.actions.front().label == "继续";  //继续
+    mRoot->SetClass("dialogue-only", dialogueOnly);
     auto* actions = append(mDialog, "modal-actions");
-    if (props.isVertical) {
+    if (mProps.isVertical) {
         actions->SetClass("vertical", true);
     }
 
@@ -75,6 +78,14 @@ void Modal::add_action(ModalAction action) {
                      .isDisabled = std::move(action.isDisabled),
                  });
     btn->root()->SetClass("modal-btn", true);
+    if (mProps.variant == "game-dialog") {
+        if (mRoot->IsClassSet("dialogue-only")) {
+            append_text(append(btn->root(), "continue-marker"), "▼");
+        } else {
+            auto* marker = append(btn->root(), "choice-marker");
+            marker->SetInnerRML("&#xE913;");
+        }
+    }
     if (!action.icon.empty()) {
         auto* icon = append(btn->root(), "icon");
         icon->SetClass(action.icon, true);
@@ -114,6 +125,10 @@ void Modal::set_icon(const Rml::String& icon) {
         iconElem = append(mDialog->QuerySelector("modal-header"), "icon");
     }
     iconElem->SetClassNames(icon);
+}
+
+bool Modal::focus_action(int index) {
+    return index >= 0 && static_cast<size_t>(index) < mButtons.size() && mButtons[index]->focus();
 }
 
 bool Modal::focus() {

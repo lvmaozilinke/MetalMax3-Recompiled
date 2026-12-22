@@ -153,7 +153,7 @@ internal static unsafe class Program
 
     private static void SetAutoPressed(Buttons buttons)
     {
-        Keypad.Pressed = buttons;
+        Keypad.Pressed = GameDialogs.RouteButtons(buttons) ? Buttons.None : buttons;
         s_autoPressed = buttons;
     }
 
@@ -603,6 +603,8 @@ internal static unsafe class Program
         }
 
         bool headless = hasSeconds && !forceWindow;
+        if (headless && autoNewGame && Environment.GetEnvironmentVariable("MM3_DIALOG_INPUT_TEST") == "1")
+            GameDialogs.EnableHeadlessTest();
         s_autoNewGame = autoNewGame;
         s_pendingSlotSave = slotSave;
         s_pendingSlotLoad = slotLoad;
@@ -1238,6 +1240,7 @@ internal static unsafe class Program
 
                 var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
                 SyncCustomCheatsUi(force: false);
+                GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default);
                 UiBridge.mm3_ui_update(&telemetry);
                 Sdl3Native.SDL_GetWindowSizeInPixels(_sdlWindow, out _width, out _height);
                 _renderer?.Present(_width, _height);
@@ -1469,6 +1472,7 @@ internal static unsafe class Program
         _renderer?.Dispose();
         if (_sdlWindow != 0)
         {
+            GameDialogs.Shutdown();
             UiBridge.mm3_ui_shutdown();
             Sdl3Native.SDL_DestroyWindow(_sdlWindow);
             Sdl3Native.SDL_Quit();
@@ -3990,6 +3994,7 @@ internal static unsafe class Program
                     if (_emulationStarted)
                     {
                         _paused = false;
+                        GameDialogs.CancelActive();
                         if (Game.StopForReload())
                         {
                             _emulationStarted = false;
@@ -4588,6 +4593,8 @@ internal static unsafe class Program
         held = down;
     }
 
+    private static bool s_releaseDialogButtons;
+
     private static void PollSdlInputs()
     {
         byte* keys = Sdl3Native.SDL_GetKeyboardState(out int numKeys);
@@ -4601,7 +4608,9 @@ internal static unsafe class Program
         }
         _prevFullscreenKey = fsDown;
 
-        bool menuOpen = UiBridge.mm3_ui_is_menu_open();
+        bool gameDialogOpen = GameDialogs.CapturesInput;
+        s_releaseDialogButtons |= gameDialogOpen;
+        bool menuOpen = gameDialogOpen || UiBridge.mm3_ui_is_menu_open();
         bool f2Down = Sdl3Native.SDL_SCANCODE_F2 < numKeys && keys[Sdl3Native.SDL_SCANCODE_F2] != 0;
         if (f2Down && !_prevF2Key && !menuOpen)
         {
@@ -4629,9 +4638,9 @@ internal static unsafe class Program
         PollSlot(ControlSlot.SlotSave, Mm3Action.SaveSlot, ref _saveHeld, keys, numKeys, allowSlots);
         PollSlot(ControlSlot.SlotPrev, Mm3Action.PrevSlot, ref _prevSlotHeld, keys, numKeys, allowSlots);
         PollSlot(ControlSlot.SlotNext, Mm3Action.NextSlot, ref _nextSlotHeld, keys, numKeys, allowSlots);
-        PollSlot(ControlSlot.SlotLoad, Mm3Action.LoadSlot, ref _loadHeld, keys, numKeys, allowSlots);
+        PollSlot(ControlSlot.SlotLoad, Mm3Action.LoadSlot, ref _loadHeld, keys, numKeys, allowSlots || (_emulationStarted && gameDialogOpen));
 
-        if (!_emulationStarted || menuOpen)
+        if (!_emulationStarted || (menuOpen && !gameDialogOpen))
         {
             _fastForwarding = false;
             _prevFfKey = false;
@@ -4671,6 +4680,11 @@ internal static unsafe class Program
             ffActive |= PadDown(_settings.PadBindings[(int)ControlSlot.FastForward]);
         }
 
+        if (s_autopressSequence is null && GameDialogs.RouteButtons(state))
+        {
+            Keypad.Pressed = Buttons.None;
+            return;
+        }
         if (ffActive && !_prevFfKey)
         {
             _fastForwarding = !_fastForwarding;
@@ -4683,6 +4697,12 @@ internal static unsafe class Program
             return;
         }
 
+        if (s_releaseDialogButtons)
+        {
+            const Buttons dialogButtons = Buttons.A | Buttons.B | Buttons.Up | Buttons.Down | Buttons.Left | Buttons.Right;
+            s_releaseDialogButtons = (state & dialogButtons) != 0;
+            state &= ~dialogButtons;
+        }
         Keypad.Pressed = s_autoNewGame ? s_autoPressed : state;
     }
 

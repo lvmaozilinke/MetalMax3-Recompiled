@@ -6,6 +6,8 @@ namespace MetalMax3.Experimental;
 internal sealed class ExperimentalFeatures
 {
     private readonly bool _tankMenuY;
+    private readonly bool _rmiWindowed;
+    private readonly bool _rmiWindowedDebug;
     private readonly bool _vehiclePassengers;
     private readonly bool _allowDogVehicle;
     private readonly int[] _vehicleSeatLimits = new int[15];
@@ -15,6 +17,8 @@ internal sealed class ExperimentalFeatures
     public ExperimentalFeatures(HostSettings settings)
     {
         _tankMenuY = settings.TankMenuYSwitch;
+        _rmiWindowed = settings.RmiWindowed;
+        _rmiWindowedDebug = settings.RmiWindowedDebug;
         _vehiclePassengers = settings.VehiclePassengers;
         _allowDogVehicle = settings.AllowDogVehicle;
         Array.Copy(settings.VehicleSeatLimits, _vehicleSeatLimits, Math.Min(_vehicleSeatLimits.Length, settings.VehicleSeatLimits.Length));
@@ -67,6 +71,9 @@ internal sealed class ExperimentalFeatures
     public void Install(string? romHash, Func<bool>? inBattle = null)
     {
         NativeUiTest.Install();
+        if (_rmiWindowedDebug) NativeDialogTrace.Install(romHash);
+        if (_rmiWindowed) ConfiguredNpcDialogs.Install(romHash, _rmiWindowedDebug);
+        StampShopDialog.Install(romHash, _rmiWindowed, _rmiWindowedDebug);
         MetalMax3.NativeGame.NativeEncounterLauncher.Reset();
         bool supportedRom = romHash is RomVersions.ChineseMerged or RomVersions.ChineseBase;
         if (supportedRom) MetalMax3.NativeGame.NativeEncounterLauncher.Install();

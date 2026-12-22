@@ -154,6 +154,8 @@ struct Mm3UiSettings {
     int32_t bounty_encounter;
     int32_t guide_encounter_mix_neighbors;
     int32_t guide_encounter_max_enemies;
+    int32_t rmi_windowed;
+    int32_t rmi_windowed_debug;
 	};
 
 struct Mm3DebugTelemetry {
@@ -222,6 +224,16 @@ MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t coun
 MM3_UI_API void mm3_ui_get_settings(Mm3UiSettings* outSettings);
 MM3_UI_API void mm3_ui_set_settings(const Mm3UiSettings* settings);
 MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const char* message, int32_t durationMs);
+// Dialog sessions are owned by the SDL UI thread. Text is copied before returning.
+struct Mm3DialogOption {
+    int32_t id;
+    const char* label;
+};
+typedef void (*Mm3DialogCallback)(uint64_t session, int32_t outcome, int32_t optionId);
+// Outcome: 0 = selected, 1 = cancelled. Closing by ID produces no callback.
+MM3_UI_API bool mm3_ui_open_dialog(uint64_t session, const char* title, const char* body,
+    const Mm3DialogOption* options, int32_t count, Mm3DialogCallback onResult);
+MM3_UI_API void mm3_ui_close_dialog(uint64_t session);
 MM3_UI_API bool mm3_ui_is_menu_open();
 MM3_UI_API bool mm3_ui_is_game_paused();
 MM3_UI_API void mm3_ui_open_prelaunch();

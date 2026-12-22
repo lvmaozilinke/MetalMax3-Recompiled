@@ -630,6 +630,8 @@ void SettingsWindow::snapshot_restart_settings() {
     mInitialRenderScale3D = cfg().render_scale_3d;
     mInitialHdBattleBg = cfg().hd_battle_bg;
     mInitialTankMenuY = cfg().tank_menu_y_switch;
+    mInitialRmiWindowed = cfg().rmi_windowed;
+    mInitialRmiWindowedDebug = cfg().rmi_windowed_debug;
     mInitialVehiclePassengers = cfg().vehicle_passengers;
     mInitialAllowDogVehicle = cfg().allow_dog_vehicle;
     for (size_t i = 0; i < mInitialVehicleSeatLimits.size(); ++i) {
@@ -661,6 +663,8 @@ void SettingsWindow::hide(bool close) {
     const bool needsRestart = close &&
         (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg ||
          cfg().tank_menu_y_switch != mInitialTankMenuY ||
+         cfg().rmi_windowed != mInitialRmiWindowed ||
+         cfg().rmi_windowed_debug != mInitialRmiWindowedDebug ||
          cfg().vehicle_passengers != mInitialVehiclePassengers ||
          cfg().allow_dog_vehicle != mInitialAllowDogVehicle || vehicleLimitsChanged);
     if (needsRestart) {
@@ -1461,6 +1465,19 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                        &Mm3UiSettings::battle_hunter_killer_damage_percent, 10, 300);
         });
     }
+
+    bool_row(left, right, i18n::pick("RMI窗口化", "RMI視窗化", "RMI Dialogs", "RMIダイアログ"),
+        [](auto& s) -> int32_t& { return s.rmi_windowed; },
+        i18n::pick("用框架显示已接入的游戏对话。当前支持集换印章店，重启后生效。",
+                   "以框架顯示已接入的遊戲對話。目前支援集換印章店，重啟後生效。",
+                   "Use framework dialogs at supported interactions. Currently supports the stamp shop. Requires restart.",
+                   "対応する会話をフレームワークで表示します。現在はスタンプ交換店に対応。要再起動。"));
+    bool_row(left, right, i18n::pick("RMI窗口化 Debug", "RMI視窗化 Debug", "RMI Dialog Debug", "RMIダイアログのデバッグ"),
+        [](auto& s) -> int32_t& { return s.rmi_windowed_debug; },
+        i18n::pick("记录窗口化对话的调用点和选择结果，重启后生效。",
+                   "記錄視窗化對話的呼叫點和選擇結果，重啟後生效。",
+                   "Log framework dialog call sites and results. Requires restart.",
+                   "会話の呼び出し元と選択結果をログに記録します。要再起動。"));
 
     bool_row(left, right,
         i18n::pick("战车菜单：Y 切换，SELECT 整理", "戰車選單：Y 切換，SELECT 整理",
