@@ -8,6 +8,7 @@ using System.Text;
 using LibRecomp;
 using MetalMax3.Experimental;
 using MetalMax3.Experimental.BattleDebug;
+using MetalMax3.Roguelike;
 using NDSRenderer;
 using NTRModern;
 
@@ -195,6 +196,7 @@ internal static unsafe class Program
     private static bool s_presentDumpStarted;
     private static int s_presentDumpSaved;
     private static bool s_presentDumpLoaded;
+    private static bool s_presentDumpHotkeyRequested;
 
     private static long s_prevFrameTs;
     private static double s_lastFrameMs;
@@ -759,6 +761,8 @@ internal static unsafe class Program
         // 自定义金手指：文件位于 data/cheats/custom.txt，不存在时自动生成模板。
         // 必须在 UI 初始化前加载，这样「设置 → 金手指」页打开即可看到状态与分组列表。
         CustomCheats.Initialize(_dataFolder);
+        // 肉鸽远征：独立存档位于 data/saves/roguelike，不占用原版存档槽。
+        RoguelikeRuntime.Initialize(_dataFolder);
         // 广域网服务器 / UDP 端口:命令行显式传入时同步覆盖 _settings(本次运行生效),
         // 否则反过来以 mm3.ini 里持久化的配置为准,保证 UI 面板与实际连接参数始终一致。
         if (wanServerOverride)
@@ -899,6 +903,7 @@ internal static unsafe class Program
                 UiBridge.mm3_ui_update(&initTelemetry);
                 PublishSaveSlots();
                 SyncCustomCheatsUi(force: true);
+                RoguelikeRuntime.BindUi();
             }
 
             _audioOut = new SdlAudioOut(Sound.SampleRate);
@@ -1180,6 +1185,8 @@ internal static unsafe class Program
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
             Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
             experiments.Install(Game.GetValidatedRomHash(GameId), IsInBattle);
+            // 战斗桥只包装一次原版函数；必须在遇敌启动器安装之后，保证外层调用顺序稳定。
+            RoguelikeBattleBridge.Install();
             BattleAttackMemory.ResetBattle();
             byte[]? startState = s_pendingLoadState;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
@@ -1356,7 +1363,16 @@ internal static unsafe class Program
 
                 var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
                 SyncCustomCheatsUi(force: false);
+                // 先消费本帧 UI 命令与肉鸽状态机（出击/结算/自动重开），再刷新 RmlUi 画面。
+                RoguelikeRuntime.Tick(IsInBattle(), _emulationStarted);
                 UiBridge.mm3_ui_update(&telemetry);
+                // 菜单栏可直接创建/关闭肉鸽覆盖层而不发 MM3_ACT_ROGUELIKE，这里轮询可见性同步宿主状态。
+                if (RoguelikeRuntime.IsInitialized)
+                {
+                    bool roguelikeOpen = UiBridge.mm3_ui_is_roguelike_open();
+                    if (roguelikeOpen) RoguelikeRuntime.NotifyOverlayOpenedExternally();
+                    else RoguelikeRuntime.NotifyOverlayClosedExternally();
+                }
                 Sdl3Native.SDL_GetWindowSizeInPixels(_sdlWindow, out _width, out _height);
                 _renderer?.Present(_width, _height);
                 presentFrames++;
@@ -2245,6 +2261,10 @@ internal static unsafe class Program
             }
 
             Directory.CreateDirectory(s_presentDumpDir);
+            if (_renderer is not null)
+            {
+                _renderer.CaptureFinalFrame = true;
+            }
             Console.Error.WriteLine($"[PRESENTDUMP] dir={s_presentDumpDir} startPresent={s_presentDumpStart} startFrame={s_presentDumpStartFrame} count={s_presentDumpCount}");
         }
     }
@@ -2254,6 +2274,20 @@ internal static unsafe class Program
     {
         if (s_presentDumpDir is null || s_presentDumpSaved >= s_presentDumpCount || _renderer is null)
         {
+            return;
+        }
+
+        // 调试热键(F9):按需把当前已呈现帧(含 RmlUi 叠加层)保存为 PNG,便于交互测试。
+        if (s_presentDumpHotkeyRequested)
+        {
+            s_presentDumpHotkeyRequested = false;
+            var hotShot = _renderer.TakeFinalScreenshot();
+            if (hotShot is not null)
+            {
+                string hotPath = Path.Combine(s_presentDumpDir, $"hot_{DateTime.Now:HHmmss_fff}.png");
+                WritePngRgba(hotPath, hotShot.Width, hotShot.Height, hotShot.Pixels);
+                Console.Error.WriteLine($"[PRESENTDUMP] hotkey saved {hotPath} frame={Interlocked.Read(ref s_frames)}");
+            }
             return;
         }
 
@@ -2284,7 +2318,7 @@ internal static unsafe class Program
         Console.Error.WriteLine($"[PRESENT] idx={s_presentDumpSaved} frame={Interlocked.Read(ref s_frames)} " +
                                 $"blended={FrameRenderer.GxDebugLastBlended} alpha={FrameRenderer.GxDebugLastAlpha:0.00} " +
                                 $"replayPolys={FrameRenderer.GxDebugLastPolygonCount} " + _renderer.DescribeGxState());
-        var shot = _renderer.TakeScreenshot();
+        var shot = _renderer.TakeFinalScreenshot();
         if (shot is null)
         {
             return;
@@ -4012,6 +4046,13 @@ internal static unsafe class Program
                 case Mm3Action.PauseGame:
                     _paused = !_paused;
                     break;
+                case Mm3Action.Roguelike:
+                {
+                    // 点击肉鸽面板里的按钮（命令串在 path）。出击只登记“下一场原版遇敌的敌群”，
+                    // 不接管战斗本身；原版模拟是否运行由游戏自己的状态决定。
+                    RoguelikeRuntime.HandleCommand(item.Path ?? "", _emulationStarted, IsInBattle());
+                    break;
+                }
                 case Mm3Action.StepFrame:
                     _paused = true;
                     Interlocked.Increment(ref _stepRequests);
@@ -4657,6 +4698,19 @@ internal static unsafe class Program
                     if (!isRepeat && scancode == SdlScancodeF9)
                     {
                         PerfRecorder.Toggle();
+                    }
+                }
+
+                // F9: 调试用按需导出当前最终帧(仅当设置了 MM3_GX_DUMP_PRESENTS 时启用)。
+                // 注意：F8 已被 UI 的 SlotLoad 占用，调试截图改用 F9 避免触发读档。
+                if (type == Sdl3Native.SDL_EVENT_KEY_DOWN && s_presentDumpDir is not null)
+                {
+                    int scancode = *(int*)(ev + 24);
+                    bool isRepeat = ev[37] != 0;
+                    if (!isRepeat && scancode == 66)
+                    {
+                        s_presentDumpHotkeyRequested = true;
+                        continue;
                     }
                 }
 

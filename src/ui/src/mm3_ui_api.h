@@ -49,6 +49,7 @@ enum Mm3Action : int32_t {
     MM3_ACT_CUSTOM_CHEATS_OPEN = 33,   // 用系统默认编辑器打开自定义金手指文件
     MM3_ACT_CUSTOM_CHEATS_TOGGLE = 34, // arg=(分组索引<<1)|目标启用状态，path=分组标题
     MM3_ACT_CUSTOM_CHEATS_DISABLE_ALL = 35, // 一键关闭全部分组的自定义金手指（写回 off 标记并重载）
+    MM3_ACT_ROGUELIKE = 36,          // arg=0, path=肉鸽命令（open/new/continue/route:... 等）
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -233,6 +234,14 @@ MM3_UI_API void mm3_ui_open_menu_bar();
 // 宿主把自定义金手指正文/加载状态同步给 UI（设置 → 金手指 页的编辑器、状态行与分组开关使用）。
 MM3_UI_API void mm3_ui_set_custom_cheats_text(const char* text);
 MM3_UI_API void mm3_ui_set_custom_cheats_status(const char* status);
+
+// 肉鸽（Roguelike）独立界面：宿主拥有玩法状态并生成完整 RML 标记，UI 负责覆盖显示与点击代理。
+// mm3_ui_set_roguelike_markup 可在窗口尚未打开时调用，最近一次标记会被缓存并在打开时显示。
+MM3_UI_API void mm3_ui_open_roguelike(void);
+MM3_UI_API void mm3_ui_set_roguelike_markup(const char* markup);
+MM3_UI_API void mm3_ui_set_roguelike_visible(bool visible);
+// 当前是否有可见（或处于其他窗口下方、未被关闭）的肉鸽覆盖层；关闭按钮/ESC 本地关闭后立即为 false。
+MM3_UI_API bool mm3_ui_is_roguelike_open(void);
 
 // Vulkan hooks (bridged from NDSRenderer.IRenderHooks)
 MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily);

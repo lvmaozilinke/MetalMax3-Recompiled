@@ -5,6 +5,7 @@
 #include "menu_bar.hpp"
 #include "overlay.hpp"
 #include "prelaunch.hpp"
+#include "roguelike_window.hpp"
 #include "ui.hpp"
 
 #include <SDL3/SDL.h>
@@ -183,6 +184,22 @@ MM3_UI_API void mm3_ui_set_custom_cheats_text(const char* text) {
 
 MM3_UI_API void mm3_ui_set_custom_cheats_status(const char* status) {
     ui::app().custom_cheats_status = status != nullptr ? status : "";
+}
+
+MM3_UI_API void mm3_ui_open_roguelike(void) {
+    ui::roguelike_open();
+}
+
+MM3_UI_API void mm3_ui_set_roguelike_markup(const char* markup) {
+    ui::roguelike_set_markup(markup != nullptr ? markup : "");
+}
+
+MM3_UI_API void mm3_ui_set_roguelike_visible(bool visible) {
+    ui::roguelike_set_visible(visible);
+}
+
+MM3_UI_API bool mm3_ui_is_roguelike_open(void) {
+    return ui::roguelike_is_open();
 }
 
 MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily) {

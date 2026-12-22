@@ -56,6 +56,8 @@ internal enum Mm3Action : int
     CustomCheatsToggle = 34,
     /// <summary>一键关闭所有自定义金手指分组：把每个分组标题写成 off 标记并重载。</summary>
     CustomCheatsDisableAll = 35,
+    /// <summary>肉鸽远征：arg 为宿主定义的内部命令串（见 RoguelikeRuntime.HandleCommand）。</summary>
+    Roguelike = 36,
 }
 
 internal static unsafe class UiBridge
@@ -277,6 +279,22 @@ internal static unsafe class UiBridge
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_set_custom_cheats_status(
         [MarshalAs(UnmanagedType.LPUTF8Str)] string status);
+
+    // ---- 肉鸽远征（独立 RmlUi 窗口，宿主生成标记） ----
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_open_roguelike();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_roguelike_markup(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string markup);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_roguelike_visible([MarshalAs(UnmanagedType.U1)] bool visible);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool mm3_ui_is_roguelike_open();
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
