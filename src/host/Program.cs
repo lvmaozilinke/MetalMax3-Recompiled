@@ -1383,6 +1383,7 @@ internal static unsafe class Program
 
                 var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
                 SyncCustomCheatsUi(force: false);
+                NativeGameUiData.Update(_emulationStarted);
                 UiBridge.mm3_ui_update(&telemetry);
                 Sdl3Native.SDL_GetWindowSizeInPixels(_sdlWindow, out _width, out _height);
                 _renderer?.Present(_width, _height);

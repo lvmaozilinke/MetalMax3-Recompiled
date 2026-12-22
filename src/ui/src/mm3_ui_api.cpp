@@ -116,6 +116,11 @@ MM3_UI_API void mm3_ui_update(const Mm3DebugTelemetry* telemetry) {
     ui::update();
 }
 
+MM3_UI_API void mm3_ui_set_native_game_data(const Mm3NativeGameData* data) {
+    if (!sUiReady || data == nullptr) return;
+    ui::app().native_game_data = *data;
+}
+
 MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t count, int32_t revision, int32_t currentSlot) {
     if (!sUiReady) return;
     auto& a = ui::app();

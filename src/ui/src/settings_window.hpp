@@ -40,6 +40,7 @@ private:
     void build_audio_tab(Rml::Element* content);
     void build_controls_tab(Rml::Element* content);
     void build_debug_tab(Rml::Element* content);
+    void build_game_data_tab(Rml::Element* content);
     void build_general_tab(Rml::Element* content);
     void build_cheats_tab(Rml::Element* content);
 
@@ -53,6 +54,10 @@ private:
     // 调试遥测(内嵌,不再弹出独立 DebugWindow)。
     void render_debug_telemetry(Pane& pane);
     void refresh_debug_telemetry();
+
+    // 「游戏数据」页签:实时显示背包与战车（宿主推送的 Mm3NativeGameData）。
+    void render_game_data_detail(Pane& pane);
+    void select_game_data(int selection);
 
     // 打开设置窗口那一刻的「需重启」项快照;关闭时若有变化就弹重启确认框。
     void snapshot_restart_settings();
@@ -79,6 +84,12 @@ private:
     std::vector<std::string> mCustomCheatTitles;
     std::vector<unsigned char> mCustomCheatEnabled;
     Uint64 mLastTelemetryRefreshMs = 0;
+    // 游戏数据页:左栏指针、已渲染的数据版本与可见战车签名,以及当前选中项(0..3 分类,4+ 战车下标)。
+    Pane* mGameDataLeftPane = nullptr;
+    Pane* mGameDataRightPane = nullptr;
+    int mGameDataRevision = -1;
+    int mGameDataVehicleSig = -1;
+    int mGameDataSelection = 0;
     // 语言切换回调里不能立刻销毁正在派发事件的按钮，推迟到下一次 update 重建。
     bool mLanguageRebuildPending = false;
 };

@@ -220,6 +220,44 @@ internal static unsafe class UiBridge
         public fixed byte ScreenshotPath[320];
     }
 
+    /// <summary>
+    /// UI「游戏数据」页使用的背包 / 战车实时快照。
+    /// 字段顺序与字节数必须与 src/ui/src/mm3_ui_api.h 的 Mm3NativeGameData 完全一致。
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct Mm3NativeGameData
+    {
+        public const int MaxItems = 560;
+        public const int MaxVehicles = 12;
+        public const int EquipSlots = 9;
+        public const int CargoSlots = 18;
+        public const int AmmoSlots = 16;
+        public const int NameBytes = 32;
+
+        public int Revision;
+        public int Running;       // 0=未运行/读取失败, 1=已读取
+        public int ItemCount;     // items 中有效条目数（仅非空道具）
+        public int VehicleCount;  // 当前可见战车数
+        public fixed int CategoryCount[4];  // 各分类非空件数：0恢复 1战斗 2特殊 3装备
+        public fixed int CategorySlots[4];  // 各分类总格数
+
+        public fixed ushort ItemSlot[MaxItems];
+        public fixed ushort ItemId[MaxItems];
+        public fixed ushort ItemQuantity[MaxItems];
+        public fixed ushort ItemCategory[MaxItems];
+
+        public fixed int VehicleRow[MaxVehicles];
+        public fixed int VehicleId[MaxVehicles];
+        public fixed int VehicleCapacity[MaxVehicles];
+        public fixed int VehicleUsedCapacity[MaxVehicles];
+        public fixed byte VehicleName[MaxVehicles * NameBytes]; // 每车 32 字节 UTF-8，NUL 结尾
+        public fixed ushort VehicleEquipItemId[MaxVehicles * EquipSlots];
+        public fixed ushort VehicleEquipStatus[MaxVehicles * EquipSlots];
+        public fixed ushort VehicleCargo[MaxVehicles * CargoSlots];
+        public fixed byte VehicleAmmoShell[MaxVehicles * AmmoSlots];
+        public fixed byte VehicleAmmoQuantity[MaxVehicles * AmmoSlots];
+    }
+
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool mm3_ui_init(
@@ -236,6 +274,9 @@ internal static unsafe class UiBridge
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_update(Mm3DebugTelemetry* telemetry);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_native_game_data(Mm3NativeGameData* data);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_set_save_slots(
