@@ -17,12 +17,22 @@ internal static class NativeEncounterLauncher
     private static byte? s_preparedBgm;
     private static bool s_supported;
 
+    /// <summary>是否有一个尚未被原版遇敌流程取走的调度请求（UI 线程读取）。</summary>
+    internal static bool HasPending => Volatile.Read(ref s_pending) != null;
+
     internal static void Reset()
     {
         Interlocked.Exchange(ref s_pending, null);
         s_preparedBackground = 0;
         s_preparedBgm = null;
         s_supported = false;
+        NTRModern.NativeEncounterHooks.PrepareRequestedParty = null;
+    }
+
+    /// <summary>取消尚未被原版遇敌流程取走的请求，不影响已安装的钩子与其它战斗。</summary>
+    internal static void CancelPending()
+    {
+        Interlocked.Exchange(ref s_pending, null);
         NTRModern.NativeEncounterHooks.PrepareRequestedParty = null;
     }
 
