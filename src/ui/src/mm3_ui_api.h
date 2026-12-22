@@ -52,6 +52,7 @@ enum Mm3Action : int32_t {
     MM3_ACT_NATIVE_GAME_REFRESH = 36,       // 立即强制重读背包/战车数据并推送给「游戏数据」页
     MM3_ACT_NATIVE_SET_VEHICLE_ITEM = 37,   // 改战车装备/容量ID: arg=车辆ID, path="E:槽:新ID" / "C:槽:新ID"
     MM3_ACT_NATIVE_SET_ITEM_QUANTITY = 38,  // 改背包数量: arg=分类(0..3), path="槽:数量"
+    MM3_ACT_NATIVE_SET_VEHICLE_RAW = 39,    // 改装备槽u16字段: arg=车辆ID, path="槽:字偏移:值"
 };
 
 enum Mm3ControlIndex : int32_t {

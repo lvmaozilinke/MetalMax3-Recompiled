@@ -4329,6 +4329,30 @@ internal static unsafe class Program
                     UiBridge.mm3_ui_show_toast("info", "道具数量", result, 3200);
                     break;
                 }
+                case Mm3Action.NativeGameSetVehicleRaw:
+                {
+                    string result = "游戏尚未运行";
+                    if (_emulationStarted)
+                    {
+                        try
+                        {
+                            string[] parts = item.Path?.Split(':') ?? [];
+                            if (parts.Length == 3 && int.TryParse(parts[0], out int slot) &&
+                                int.TryParse(parts[1], out int word) && int.TryParse(parts[2], out int value))
+                            {
+                                uint? address = NativeVehicleService.SetRawField(item.Arg, slot, word, value);
+                                result = address is null
+                                    ? "参数无效（槽/偏移/值超出范围）"
+                                    : $"已把槽 {slot} 的 +{word * 2:X} 改为 {value}（地址 0x{address.Value:X}）";
+                                NativeGameUiData.ForceRefresh();
+                            }
+                            else result = "参数格式错误";
+                        }
+                        catch (Exception ex) { result = "写入失败: " + ex.Message; }
+                    }
+                    UiBridge.mm3_ui_show_toast("info", "装备字段", result, 3200);
+                    break;
+                }
                 case Mm3Action.NativeGameRefresh:
                     NativeGameUiData.ForceRefresh();
                     UiBridge.mm3_ui_show_toast("info", "游戏数据",
