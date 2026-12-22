@@ -50,8 +50,12 @@ def main():
     nam = pak[OFFSETS[NAM_INDEX]:OFFSETS[NAM_INDEX] + SIZES[NAM_INDEX]]
 
     records = []
-    for item_id in range(1, (len(arr) - 12) // 12 + 1):
-        base = 12 + (item_id - 1) * 12
+    for record_index in range((len(arr) - 12) // 12):
+        # 实测：背包里的物品 ID = 数组下标 - 16（前 17 条是其它类型/占位）。
+        item_id = record_index - 16
+        if item_id < 1:
+            continue
+        base = 12 + record_index * 12
         name_off, category, price, unknown1, flags, unknown2 = struct.unpack_from('<6H', arr, base)
         glyphs = read_nam_string(nam, name_off) if name_off < len(nam) else []
         records.append(dict(Id=item_id, NameGlyphs=glyphs, Category=category,
