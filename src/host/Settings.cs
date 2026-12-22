@@ -1,4 +1,5 @@
 using System.Text;
+using MetalMax3.Experimental.EncounterLure;
 using NDSRenderer;
 using NTRModern;
 
@@ -80,8 +81,17 @@ internal sealed unsafe class HostSettings
     public int FieldCameraDist { get; set; } = 0; // 0=100%, 1=115%, 2=130%, 3=145%
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
+    /// <summary>进入战斗时的画面过渡：0=关闭，1..9=九种动态转场效果。</summary>
+    public int BattleTransitionMode { get; set; } = 3;
+    /// <summary>进入战斗过渡效果强度（1..100）。</summary>
+    public int BattleTransitionStrength { get; set; } = 70;
     public bool TankMenuYSwitch { get; set; }
-    public bool VehiclePassengers { get; set; }
+    public bool GuideEncounter { get; set; } = true;
+    public bool BountyEncounter { get; set; } = true;
+    public bool GuideEncounterMixNeighbors { get; set; }
+    public int GuideEncounterMaxEnemies { get; set; } = 1;
+    /// <summary>多人载具（允许同一辆战车乘坐多名人类乘员）。1.9.2 起默认开启，关闭后需重启恢复原版单席行为。</summary>
+    public bool VehiclePassengers { get; set; } = true;
     /// <summary>允许狗乘坐战车。默认关闭，需要玩家自己在设置里打开。</summary>
     public bool AllowDogVehicle { get; set; } = false;
     /// <summary>
@@ -105,7 +115,17 @@ internal sealed unsafe class HostSettings
     /// 战斗调试 · 敌方对我方的伤害倍率。1 = 原版，2 = ×2，5 = ×5。
     /// 联机时强制为 1（关闭）。
     /// </summary>
+    public int BattleAttackMemoryMode { get; set; } = 1;
     public int EnemyDamageMultiplier { get; set; } = 1;
+    /// <summary>战斗优化 · 变身可控（变身优化）：开启后变身形态仍由玩家下指令。默认关闭，联机时强制关闭。</summary>
+    public bool BattleTransformControl { get; set; } = true;
+    public bool BattleTransformAutoRelease { get; set; }
+    public int BattleTransformReleaseHpPercent { get; set; }
+    public int BattleRoarArmorPercent { get; set; } = 100;
+    public int BattleRoarExtraActionPercent { get; set; }
+    public int BattleSteelClawDamagePercent { get; set; } = 100;
+    public int BattleAtSlashDamagePercent { get; set; } = 100;
+    public int BattleHunterKillerDamagePercent { get; set; } = 100;
     /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
     public bool EncounterRateOpt { get; set; } = false;
     public bool ShowPerfOverlay { get; set; } = false;
@@ -223,7 +243,14 @@ internal sealed unsafe class HostSettings
             FieldCameraDist = FieldCameraDist,
             BattleCameraZoom = BattleCameraZoom,
             BattleHudSplit = BattleHudSplit ? 1 : 0,
+            // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),1 表示关闭。
+            BattleTransitionMode = Math.Clamp(BattleTransitionMode, 0, 9) + 1,
+            BattleTransitionStrength = Math.Clamp(BattleTransitionStrength, 1, 100),
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
+            GuideEncounter = GuideEncounter ? 1 : 0,
+            BountyEncounter = BountyEncounter ? 1 : 0,
+            GuideEncounterMixNeighbors = GuideEncounterMixNeighbors ? 1 : 0,
+            GuideEncounterMaxEnemies = Math.Clamp(GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies),
             VehiclePassengers = VehiclePassengers ? 1 : 0,
             AllowDogVehicle = AllowDogVehicle ? 1 : 0,
             HdStatusOverlay = HdStatusOverlay ? 1 : 0,
@@ -231,6 +258,15 @@ internal sealed unsafe class HostSettings
             EnemyHpStyle = EnemyHpStyle,
             BattleEnemyHpOverride = Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride),
             BattleEnemyDamageMult = Math.Clamp(EnemyDamageMultiplier, 1, 5),
+            BattleAttackMemoryMode = BattleAttackMemoryMode,
+            BattleTransformControl = BattleTransformControl ? 1 : 0,
+            BattleTransformAutoRelease = BattleTransformAutoRelease ? 1 : 0,
+            BattleTransformReleaseHpPercent = Math.Clamp(BattleTransformReleaseHpPercent, 0, 99),
+            BattleRoarArmorPercent = Math.Clamp(BattleRoarArmorPercent, 0, 100),
+            BattleRoarExtraActionPercent = Math.Clamp(BattleRoarExtraActionPercent, 0, 100),
+            BattleSteelClawDamagePercent = Math.Clamp(BattleSteelClawDamagePercent, 10, 300),
+            BattleAtSlashDamagePercent = Math.Clamp(BattleAtSlashDamagePercent, 10, 300),
+            BattleHunterKillerDamagePercent = Math.Clamp(BattleHunterKillerDamagePercent, 10, 300),
             // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),151 表示两屏等大。
             HorizontalSplitBias = Math.Clamp(HorizontalSplit + 151, 1, 301),
             HorizontalSmallPosBias = Math.Clamp(HorizontalSmallPos + 1, 1, 3),
@@ -290,7 +326,16 @@ internal sealed unsafe class HostSettings
         FieldCameraDist = Math.Clamp(n.FieldCameraDist, 0, 3);
         BattleCameraZoom = Math.Clamp(n.BattleCameraZoom, 0, 3);
         BattleHudSplit = n.BattleHudSplit != 0;
+        // 0 = 旧版 mm3_ui.dll 未写该字段，保留 settings.ini 已加载值。
+        if (n.BattleTransitionMode is >= 1 and <= 10)
+            BattleTransitionMode = n.BattleTransitionMode - 1;
+        if (n.BattleTransitionStrength is >= 1 and <= 100)
+            BattleTransitionStrength = n.BattleTransitionStrength;
         TankMenuYSwitch = n.TankMenuYSwitch != 0;
+        GuideEncounter = n.GuideEncounter != 0;
+        BountyEncounter = n.BountyEncounter != 0;
+        GuideEncounterMixNeighbors = n.GuideEncounterMixNeighbors != 0;
+        GuideEncounterMaxEnemies = Math.Clamp(n.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
         VehiclePassengers = n.VehiclePassengers != 0;
         // 载具乘坐调整子项:全 0 表示旧版 mm3_ui.dll 没有写这两个字段,保留 settings.ini 已加载的值。
         // 新 UI 写入的每个上限都在 1..4,不会全 0,所以不会把「允许狗上车=关」误判成旧版。
@@ -304,6 +349,15 @@ internal sealed unsafe class HostSettings
             for (int i = 0; i < VehicleSeatLimits.Length; i++)
                 VehicleSeatLimits[i] = Math.Clamp(vehicleNative.VehicleSeatLimits[i], 1, 4);
         }
+        BattleAttackMemoryMode = Math.Clamp(n.BattleAttackMemoryMode, 0, 2);
+        BattleTransformControl = n.BattleTransformControl != 0;
+        BattleTransformAutoRelease = n.BattleTransformAutoRelease != 0;
+        BattleTransformReleaseHpPercent = Math.Clamp(n.BattleTransformReleaseHpPercent, 0, 99);
+        BattleRoarArmorPercent = Math.Clamp(n.BattleRoarArmorPercent, 0, 100);
+        BattleRoarExtraActionPercent = Math.Clamp(n.BattleRoarExtraActionPercent, 0, 100);
+        BattleSteelClawDamagePercent = Math.Clamp(n.BattleSteelClawDamagePercent, 10, 300);
+        BattleAtSlashDamagePercent = Math.Clamp(n.BattleAtSlashDamagePercent, 10, 300);
+        BattleHunterKillerDamagePercent = Math.Clamp(n.BattleHunterKillerDamagePercent, 10, 300);
         EnemyHpScope = Math.Clamp(n.EnemyHpScope, 0, 3);
         EnemyHpStyle = Math.Clamp(n.EnemyHpStyle, 0, 2);
         // 战斗调试两个字段是追加在末尾的:旧版 mm3_ui.dll 不会写它们(整块留 0),
@@ -505,6 +559,7 @@ internal sealed unsafe class HostSettings
         var s = new HostSettings();
         if (!File.Exists(path)) return s;
 
+        bool? bountyEncounterOverride = null;
         foreach (string rawLine in File.ReadAllLines(path))
         {
             string line = rawLine.Trim();
@@ -646,6 +701,12 @@ internal sealed unsafe class HostSettings
                 case "display.battle_hud_split":
                     if (bool.TryParse(val, out bool bhs)) s.BattleHudSplit = bhs;
                     break;
+                case "display.battle_transition_mode":
+                    if (int.TryParse(val, out int btm) && btm is >= 0 and <= 9) s.BattleTransitionMode = btm;
+                    break;
+                case "display.battle_transition_strength":
+                    if (int.TryParse(val, out int bts)) s.BattleTransitionStrength = Math.Clamp(bts, 1, 100);
+                    break;
                 case "display.enemy_hp_scope":
                     if (int.TryParse(val, out int scope) && scope is >= 0 and <= 3) s.EnemyHpScope = scope;
                     break;
@@ -655,6 +716,33 @@ internal sealed unsafe class HostSettings
                 case "battle.enemy_hp_override":
                     // 0 = 关闭;上限 65535 与界面输入一致(敌人 HP 是 u16)。
                     if (int.TryParse(val, out int hpOverride)) s.EnemyHpOverride = Math.Clamp(hpOverride, 0, MaxEnemyHpOverride);
+                    break;
+                case "battle.attack_memory":
+                    if (int.TryParse(val, out int memoryMode)) s.BattleAttackMemoryMode = Math.Clamp(memoryMode, 0, 2);
+                    break;
+                case "battle.steel_claw_damage_percent":
+                    if (int.TryParse(val, out int steelclawDamage)) s.BattleSteelClawDamagePercent = Math.Clamp(steelclawDamage, 10, 300);
+                    break;
+                case "battle.at_slash_damage_percent":
+                    if (int.TryParse(val, out int atslashDamage)) s.BattleAtSlashDamagePercent = Math.Clamp(atslashDamage, 10, 300);
+                    break;
+                case "battle.hunter_killer_damage_percent":
+                    if (int.TryParse(val, out int hunterkillerDamage)) s.BattleHunterKillerDamagePercent = Math.Clamp(hunterkillerDamage, 10, 300);
+                    break;
+                case "battle.roar_extra_action_percent":
+                    if (int.TryParse(val, out int extraActionPercent)) s.BattleRoarExtraActionPercent = Math.Clamp(extraActionPercent, 0, 100);
+                    break;
+                case "battle.roar_armor_percent":
+                    if (int.TryParse(val, out int roarArmorPercent)) s.BattleRoarArmorPercent = Math.Clamp(roarArmorPercent, 0, 100);
+                    break;
+                case "battle.transform_release_hp_percent":
+                    if (int.TryParse(val, out int releaseHpPercent)) s.BattleTransformReleaseHpPercent = Math.Clamp(releaseHpPercent, 0, 99);
+                    break;
+                case "battle.transform_auto_release":
+                    if (bool.TryParse(val, out bool autoRelease)) s.BattleTransformAutoRelease = autoRelease;
+                    break;
+                case "battle.transform_control":
+                    if (bool.TryParse(val, out bool transformControl)) s.BattleTransformControl = transformControl;
                     break;
                 case "battle.enemy_damage_multiplier":
                     // 倍率范围 1..5(1 = 原版),非法值回落到 1。
@@ -676,6 +764,19 @@ internal sealed unsafe class HostSettings
                     break;
                 case "gameplay.tank_menu_y_switch":
                     if (bool.TryParse(val, out bool tankY)) s.TankMenuYSwitch = tankY;
+                    break;
+                case "gameplay.guide_encounter":
+                    if (bool.TryParse(val, out bool guideEncounter)) s.GuideEncounter = guideEncounter;
+                    break;
+                case "gameplay.bounty_encounter":
+                    if (bool.TryParse(val, out bool bountyEncounter)) bountyEncounterOverride = bountyEncounter;
+                    break;
+                case "gameplay.guide_encounter_mix_neighbors":
+                    if (bool.TryParse(val, out bool mixNeighbors)) s.GuideEncounterMixNeighbors = mixNeighbors;
+                    break;
+                case "gameplay.guide_encounter_max_enemies":
+                    if (int.TryParse(val, out int maxEnemies))
+                        s.GuideEncounterMaxEnemies = Math.Clamp(maxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
                     break;
                 case "gameplay.encounter_rate_opt":
                     if (bool.TryParse(val, out bool ero)) s.EncounterRateOpt = ero;
@@ -753,6 +854,8 @@ internal sealed unsafe class HostSettings
                     break;
             }
         }
+        // 旧配置的图鉴诱敌开关曾同时控制两个入口。
+        s.BountyEncounter = bountyEncounterOverride ?? s.GuideEncounter;
         return s;
     }
 
@@ -799,14 +902,29 @@ internal sealed unsafe class HostSettings
             $"display.field_camera_dist = {FieldCameraDist}",
             $"display.battle_camera_zoom = {BattleCameraZoom}",
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
+            $"display.battle_transition_mode = {Math.Clamp(BattleTransitionMode, 0, 9)}",
+            $"display.battle_transition_strength = {Math.Clamp(BattleTransitionStrength, 1, 100)}",
             $"display.enemy_hp_scope = {EnemyHpScope}",
             $"display.enemy_hp_style = {EnemyHpStyle}",
             $"battle.enemy_hp_override = {Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride)}",
+            $"battle.attack_memory = {BattleAttackMemoryMode}",
+            $"battle.transform_control = {(BattleTransformControl ? "true" : "false")}",
+            $"battle.transform_auto_release = {(BattleTransformAutoRelease ? "true" : "false")}",
+            $"battle.transform_release_hp_percent = {Math.Clamp(BattleTransformReleaseHpPercent, 0, 99)}",
+            $"battle.roar_armor_percent = {Math.Clamp(BattleRoarArmorPercent, 0, 100)}",
+            $"battle.roar_extra_action_percent = {Math.Clamp(BattleRoarExtraActionPercent, 0, 100)}",
+            $"battle.steel_claw_damage_percent = {Math.Clamp(BattleSteelClawDamagePercent, 10, 300)}",
+            $"battle.at_slash_damage_percent = {Math.Clamp(BattleAtSlashDamagePercent, 10, 300)}",
+            $"battle.hunter_killer_damage_percent = {Math.Clamp(BattleHunterKillerDamagePercent, 10, 300)}",
             $"battle.enemy_damage_multiplier = {Math.Clamp(EnemyDamageMultiplier, 1, 5)}",
             $"gameplay.vehicle_passengers = {(VehiclePassengers ? "true" : "false")}",
             $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",
             $"gameplay.vehicle_seat_limits = {string.Join(",", VehicleSeatLimits.Select(v => Math.Clamp(v, 1, 4)))}",
             $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
+            $"gameplay.guide_encounter = {(GuideEncounter ? "true" : "false")}",
+            $"gameplay.bounty_encounter = {(BountyEncounter ? "true" : "false")}",
+            $"gameplay.guide_encounter_mix_neighbors = {(GuideEncounterMixNeighbors ? "true" : "false")}",
+            $"gameplay.guide_encounter_max_enemies = {Math.Clamp(GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies)}",
             $"gameplay.encounter_rate_opt = {(EncounterRateOpt ? "true" : "false")}",
             $"display.perf_overlay = {(ShowPerfOverlay ? "true" : "false")}",
             $"video.hd_status_overlay = {(HdStatusOverlay ? "true" : "false")}",

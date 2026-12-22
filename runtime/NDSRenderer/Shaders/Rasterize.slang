@@ -155,6 +155,8 @@ struct Interpolator
     int w0d;
     int w1d;
     uint yfactor;
+    // 高精度(0..1)插值因子:仅供高清贴图采样(InterpolateHd),原版整数路径仍用 yfactor。
+    float yfactorF;
 };
 
 Interpolator MakeInterpolator(int x0, int x1, int w0, int w1, bool wbuffer, bool alongY)
@@ -184,6 +186,7 @@ Interpolator MakeInterpolator(int x0, int x1, int w0, int w1, bool wbuffer, bool
     }
 
     i.yfactor = 0;
+    i.yfactorF = 0.0;
     return i;
 }
 
@@ -201,12 +204,17 @@ void SetX(inout Interpolator i, int x)
             uint numerator = uint(x * i.w0n) << i.shift;
             uint denominator = uint(x * i.w0d) + uint((i.xdiff - x) * i.w1d);
             i.yfactor = denominator == 0u ? 0u : numerator / denominator;
+
+            float fnum = float(x) * float(i.w0n) * float(1u << i.shift);
+            float fden = float(x) * float(i.w0d) + float(i.xdiff - x) * float(i.w1d);
+            i.yfactorF = fden == 0.0 ? 0.0 : clamp(fnum / fden, 0.0, 1.0);
         }
         else
         {
             float num = float(x) * float(i.w0n) * float(1u << i.shift);
             float den = float(x) * float(i.w0d) + float(i.xdiff - x) * float(i.w1d);
             i.yfactor = den == 0.0 ? 0u : uint(clamp(num / den, 0.0, float(1u << i.shift)));
+            i.yfactorF = den == 0.0 ? 0.0 : clamp(num / den / float(1u << i.shift), 0.0, 1.0);
         }
     }
 }
@@ -303,6 +311,26 @@ int Interpolate(Interpolator i, int y0, int y1)
     return y0 < y1
         ? y0 + MulDiv(y1 - y0, i.x, i.xdiff)
         : y1 + MulDiv(y0 - y1, i.xdiff - i.x, i.xdiff);
+}
+
+/// 高精度(浮点插值因子)版本,仅供高清贴图采样:返回与原版相同的 12.4 定点纹理坐标(1/16 纹素),
+/// 但不再把横跨整个多边形的透视插值因子截断到 8 位(1/256)。原版 8 位 yfactor 在 16:9 宽屏的
+/// margin 多边形(±3W,跨度 3072px)上只产生 86 级 UV 台阶,每级约 1.5~1.8 个原版纹素;8x 高清下
+/// 就是每 12px 跳变约 12 个高清纹素,造成地面高清贴图的竖向条带/扭曲发糊。VRAM 原图路径继续
+/// 走 Interpolate(整数 yfactor),保持与 NDS 硬件/原版基线逐位一致。
+int InterpolateHd(Interpolator i, int y0, int y1)
+{
+    if (i.xdiff == 0 || y0 == y1)
+    {
+        return y0;
+    }
+
+    if (!i.linear || i.wbuffer)
+    {
+        return int(round(float(y0) + float(y1 - y0) * i.yfactorF));
+    }
+
+    return Interpolate(i, y0, y1);
 }
 
 int InterpolateZ(Interpolator i, int z0, int z1)
@@ -765,29 +793,66 @@ bool HdTextureLookup(uint vramOfsByte, uint origWidth, uint origHeight, int s, i
     return false;
 }
 
-void TextureLookup(uint parameters, uint paletteBase, int s, int t, bool isFarBackground, out uint color, out uint alpha)
+void TextureLookup(uint parameters, uint paletteBase, int s, int t, int sHd, int tHd, bool isFarBackground, out uint color, out uint alpha)
 {
     uint address = (parameters & 0xFFFF) << 3;
     int width = 8 << ((parameters >> 20) & 7);
     int height = 8 << ((parameters >> 23) & 7);
+    bool wrapS = (parameters & (1u << 16)) != 0;
+    bool wrapT = (parameters & (1u << 17)) != 0;
+    bool mirrorS = wrapS && (parameters & (1u << 18)) != 0;
+    bool mirrorT = wrapT && (parameters & (1u << 19)) != 0;
+
+    // A2:命中外部高清贴图则直接返回,未命中回落原 VRAM 路径。
+    // 注意单位:TEXIMAGE_PARAM 的低 16 位是 8 字节为单位,<<3 后才是字节地址。
+    // 高清路径使用高精度插值(InterpolateHd)得到的 12.4 定点坐标,按与 VRAM 路径完全相同的
+    // wrap/mirror/clamp 规则取整纹素 + 1/16 子纹素余量。这样 16:9 margin 多边形不再因原版
+    // 8 位 yfactor 的 1/256 量化而每 ~12px 跳一级 UV。
+    {
+        int sH = sHd >> 4;
+        int tH = tHd >> 4;
+        if (wrapS)
+        {
+            sH = (mirrorS && (sH & width) != 0) ? (width - 1) - (sH & (width - 1)) : sH & (width - 1);
+        }
+        else
+        {
+            sH = clamp(sH, 0, width - 1);
+        }
+
+        if (wrapT)
+        {
+            tH = (mirrorT && (tH & height) != 0) ? (height - 1) - (tH & (height - 1)) : tH & (height - 1);
+        }
+        else
+        {
+            tH = clamp(tH, 0, height - 1);
+        }
+
+        if (HdTextureLookup((parameters & 0xFFFF) << 3, uint(width), uint(height), sH, tH, sHd & 0xF, tHd & 0xF, isFarBackground, color, alpha))
+        {
+            return;
+        }
+    }
+
     // 保留 12.4 定点被截断的 1/16 余量:VRAM 路径仍用整纹素,高清路径用它做子纹素双线性。
     int sFrac = s & 0xF;
     int tFrac = t & 0xF;
     s >>= 4;
     t >>= 4;
 
-    if ((parameters & (1u << 16)) != 0)
+    if (wrapS)
     {
-        s = (parameters & (1u << 18)) != 0 && (s & width) != 0 ? (width - 1) - (s & (width - 1)) : s & (width - 1);
+        s = mirrorS && (s & width) != 0 ? (width - 1) - (s & (width - 1)) : s & (width - 1);
     }
     else
     {
         s = clamp(s, 0, width - 1);
     }
 
-    if ((parameters & (1u << 17)) != 0)
+    if (wrapT)
     {
-        t = (parameters & (1u << 19)) != 0 && (t & height) != 0 ? (height - 1) - (t & (height - 1)) : t & (height - 1);
+        t = mirrorT && (t & height) != 0 ? (height - 1) - (t & (height - 1)) : t & (height - 1);
     }
     else
     {
@@ -795,13 +860,6 @@ void TextureLookup(uint parameters, uint paletteBase, int s, int t, bool isFarBa
     }
 
     uint alpha0 = (parameters & (1u << 29)) != 0 ? 0 : 31;
-
-    // A2:命中外部高清贴图则直接返回,未命中回落原 VRAM 路径。
-    // 注意单位:TEXIMAGE_PARAM 的低 16 位是 8 字节为单位,<<3 后才是字节地址。
-    if (HdTextureLookup((parameters & 0xFFFF) << 3, uint(width), uint(height), s, t, sFrac, tFrac, isFarBackground, color, alpha))
-    {
-        return;
-    }
 
     uint texel = uint(t * width + s);
     switch ((parameters >> 26) & 7)
@@ -924,7 +982,7 @@ bool IsFarBackgroundPolygon(uint polygon)
     return true;
 }
 
-uint PolygonPixel(uint polygon, uint3 vertexColor, int s, int t)
+uint PolygonPixel(uint polygon, uint3 vertexColor, int s, int t, int sHd, int tHd)
 {
     uint attributes = PolygonWord(polygon, 0);
     uint parameters = PolygonWord(polygon, 1);
@@ -957,7 +1015,7 @@ uint PolygonPixel(uint polygon, uint3 vertexColor, int s, int t)
     uint textureColor;
     uint textureAlpha;
     bool farBackground = hdTextures[0] != 0 && IsFarBackgroundPolygon(polygon);
-    TextureLookup(parameters, PolygonWord(polygon, 2), s, t, farBackground, textureColor, textureAlpha);
+    TextureLookup(parameters, PolygonWord(polygon, 2), s, t, sHd, tHd, farBackground, textureColor, textureAlpha);
     uint3 texture = Unpack(ExpandColor(textureColor));
     uint textureAlpha6 = Expand(textureAlpha);
     uint modulatedAlpha = (((textureAlpha6 + 1) * (Expand(polygonAlpha) + 1) - 1) / 64) >> 1;
@@ -1334,11 +1392,15 @@ void Rasterize(uint3 id : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, ui
                     uint3 vertexColor;
                     int s;
                     int t;
+                    int sHd;
+                    int tHd;
                     if (isDot)
                     {
                         vertexColor = uint3(VertexColor(polygon, 0, 0), VertexColor(polygon, 0, 1), VertexColor(polygon, 0, 2)) >> 3;
                         s = VertexTexCoord(polygon, 0, 0);
                         t = VertexTexCoord(polygon, 0, 1);
+                        sHd = s;
+                        tHd = t;
                     }
                     else
                     {
@@ -1348,9 +1410,18 @@ void Rasterize(uint3 id : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, ui
                             uint(Interpolate(across, cs.colorL2, cs.colorR2)) >> 3);
                         s = SignExtend(uint(Interpolate(across, cs.texCoordL0, cs.texCoordR0)), 16);
                         t = SignExtend(uint(Interpolate(across, cs.texCoordL1, cs.texCoordR1)), 16);
+                        // 高清贴图采样用高精度 UV(只在已绑定高清贴图时计算):原版 8 位 yfactor 在
+                        // 16:9 margin 多边形上每 ~12px 才跳一级 UV,8x 高清下会变成条带/扭曲。
+                        sHd = s;
+                        tHd = t;
+                        if (hdTextures[0] != 0)
+                        {
+                            sHd = SignExtend(uint(InterpolateHd(across, cs.texCoordL0, cs.texCoordR0)), 16);
+                            tHd = SignExtend(uint(InterpolateHd(across, cs.texCoordL1, cs.texCoordR1)), 16);
+                        }
                     }
 
-                    color = PolygonPixel(polygon, vertexColor, s, t);
+                    color = PolygonPixel(polygon, vertexColor, s, t, sHd, tHd);
                     alpha = color >> 24;
                     draws = alpha > alphaReference;
                 }

@@ -22,6 +22,7 @@ internal static class VehiclePassengerCombat
     private const uint ManualRideCommand = 0x02088E13;
     private const uint VehicleWeaponAnnouncement = 0x0208F9ED;
     private static readonly Transfer?[] Transfers = new Transfer?[NTRModern.VehiclePassengerHooks.MaxVehicleSlots];
+    private static bool s_installed;
 
     /// <summary>
     /// 本场战斗开始时狗乘坐的车辆槽位（-1 为步行/未乘车）。
@@ -40,6 +41,9 @@ internal static class VehiclePassengerCombat
 
     public static void Install(Func<bool> isInBattle)
     {
+        if (s_installed) return;
+        s_installed = true;
+
         bool Active() => VehiclePassengerHooks.Enabled && isInBattle();
 
         VehiclePassengerHooks.ResolveArmorAddress = address =>

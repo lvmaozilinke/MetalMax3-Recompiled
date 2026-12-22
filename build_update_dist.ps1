@@ -129,6 +129,7 @@ function Test-NeedsRecomp {
     $ref = ($generated | Measure-Object -Property LastWriteTime -Maximum).Maximum
     $refFile = ($generated | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
     $inputDirs = @(
+        'build.ps1',
         'recomp',
         'tools\CheatPatches',
         'tools\ExternalPatches',
@@ -142,8 +143,12 @@ function Test-NeedsRecomp {
     foreach ($d in $inputDirs) {
         $p = Join-Path $root $d
         if (-not (Test-Path $p)) { continue }
-        $files = Get-ChildItem $p -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -notmatch '\\bin\\|\\obj\\' }
+        $files = if (Test-Path $p -PathType Leaf) {
+            @(Get-Item $p)
+        } else {
+            Get-ChildItem $p -Recurse -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -notmatch '\\bin\\|\\obj\\' }
+        }
         foreach ($f in $files) {
             if ($f.LastWriteTime -gt $ref -and (-not $newest -or $f.LastWriteTime -gt $newest)) {
                 $newest = $f.LastWriteTime

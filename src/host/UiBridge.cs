@@ -109,6 +109,7 @@ internal static unsafe class UiBridge
         // 实验性 120FPS:必须与 src/ui/src/mm3_ui_api.h 末尾的 int32_t fps_120_experimental; 严格一致。
         public int Fps120Experimental; // 0/1: 实验性 120FPS 模式(3D帧间插值+高刷呈现), 默认 0
         public int TankMenuYSwitch;
+        public int GuideEncounter;
         public int EnemyHpScope, EnemyHpStyle;
         // 左右并排(横屏)的上/下屏比例偏移:1..301 = -150..150,151=均等;0=旧版 mm3_ui.dll 未写该字段。
         public int HorizontalSplitBias;
@@ -131,6 +132,32 @@ internal static unsafe class UiBridge
         public int BattleEnemyDamageMult;
         // 追加字段(第四批):必须与 src/ui/src/mm3_ui_api.h 末尾字段顺序/类型完全一致。
         public int HdStatusOverlay;             // 0/1: 战斗中显示高清场景资产加载进度叠加层,默认 0(关)
+        /// <summary>战斗攻击记忆模式</summary>
+        public int BattleAttackMemoryMode;
+        /// <summary>变身控制开关（是否允许变身自主操控）</summary>
+        public int BattleTransformControl;
+        /// <summary>变身自动解除相关配置</summary>
+        public int BattleTransformAutoRelease;
+        /// <summary>变身解除后原生血量惩罚百分比</summary>
+        public int BattleTransformReleaseHpPercent;
+        /// <summary>咆哮护甲加成百分比</summary>
+        public int BattleRoarArmorPercent;
+        /// <summary>咆哮额外行动概率百分比</summary>
+        public int BattleRoarExtraActionPercent;
+        /// <summary>钢爪伤害倍率百分比</summary>
+        public int BattleSteelClawDamagePercent;
+        /// <summary>瞬斩伤害倍率百分比</summary>
+        public int BattleAtSlashDamagePercent;
+        /// <summary>猎手杀手伤害倍率百分比</summary>
+        public int BattleHunterKillerDamagePercent;
+        public int BountyEncounter;
+        public int GuideEncounterMixNeighbors;
+        public int GuideEncounterMaxEnemies;
+        // 战斗进入过渡:必须与 src/ui/src/mm3_ui_api.h 末尾字段顺序/类型完全一致。
+        // 0=旧版 UI 未写;1=关闭,2..10=九种动态转场(对应内部模式 1..9)。
+        public int BattleTransitionMode;
+        // 0=旧版 UI 未写;1..100=强度。
+        public int BattleTransitionStrength;
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -95,6 +95,7 @@ public static class Memory
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static byte Read8(uint address)
     {
+        CheckReadWatch('b', address, 1);
         if (FastTiming)
         {
             uint dtcmOff = address - CP15.DTCMBase;
@@ -190,6 +191,7 @@ public static class Memory
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Write8(uint address, byte value)
     {
+        CheckWatch('B', address, value, 1);
         if (FastTiming)
         {
             uint dtcmOff = address - CP15.DTCMBase;
@@ -406,6 +408,7 @@ public static class Memory
     private static uint Read32(uint address, bool isCPU)
     {
         address &= ~3u;
+        CheckReadWatch('w', address, 4);
         ref byte memory = ref Locate(address, isWrite: false, isCPU, size: 4, out long cycles);
         Scheduler.Cycles += ReadCycles(address, isCPU, cycles);
         if (Unsafe.IsNullRef(ref memory))
@@ -419,6 +422,7 @@ public static class Memory
     private static ushort Read16(uint address, bool isCPU)
     {
         address &= ~1u;
+        CheckReadWatch('h', address, 2);
         ref byte memory = ref Locate(address, isWrite: false, isCPU, size: 2, out long cycles);
         Scheduler.Cycles += ReadCycles(address, isCPU, cycles);
         if (Unsafe.IsNullRef(ref memory))
@@ -429,9 +433,34 @@ public static class Memory
         return Unsafe.ReadUnaligned<ushort>(ref memory);
     }
 
+    /// <summary>临时诊断：Observe writes overlapping [WatchStart, WatchEnd)。</summary>
+    public static uint WatchStart;
+    public static uint WatchEnd;
+    public static Action<char, uint, uint, uint>? WatchCallback;
+    public static Action<char, uint, uint, uint>? ReadWatchCallback;
+
+    private static void CheckReadWatch(char kind, uint address, uint size)
+    {
+        var cb = ReadWatchCallback;
+        if (cb is not null && address + size > WatchStart && address < WatchEnd)
+        {
+            cb(kind, address, 0, size);
+        }
+    }
+
+    private static void CheckWatch(char kind, uint address, uint value, uint size)
+    {
+        var cb = WatchCallback;
+        if (cb is not null && address + size > WatchStart && address < WatchEnd)
+        {
+            cb(kind, address, value, size);
+        }
+    }
+
     private static void Write32(uint address, uint value, bool isCPU)
     {
         address &= ~3u;
+        CheckWatch('W', address, value, 4);
         ref byte memory = ref Locate(address, isWrite: true, isCPU, size: 4, out long cycles);
         Scheduler.Cycles += WriteCycles(address, isCPU, cycles);
         if (Unsafe.IsNullRef(ref memory))
@@ -447,6 +476,7 @@ public static class Memory
     private static void Write16(uint address, ushort value, bool isCPU)
     {
         address &= ~1u;
+        CheckWatch('H', address, value, 2);
         ref byte memory = ref Locate(address, isWrite: true, isCPU, size: 2, out long cycles);
         Scheduler.Cycles += WriteCycles(address, isCPU, cycles);
         if (Unsafe.IsNullRef(ref memory))

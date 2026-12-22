@@ -4,6 +4,7 @@ using LibRecomp;
 using MetalMax3;
 using MetalMax3.Experimental;
 using MetalMax3.Experimental.BattleDebug;
+using MetalMax3.NativeGame;
 using NTRModern;
 using F = RecompiledFuncs.ARM9.Funcs;
 using M = NTRModern.ARM9.Memory;
@@ -54,12 +55,12 @@ TestRomCache();
 var ctx = new RecompContext(Processor.ARM9) { R14 = 0x0200AFE5 };
 var settings = new HostSettings();
 var startup = new ExperimentalFeatures(settings);
-var original = F.Patches.FUN_02024C38;
+var original = F.Patches.FUN_02079128;
 settings.TankMenuYSwitch = true;
 startup.Install(RomVersions.ChineseMerged);
-Check(F.Patches.FUN_02024C38 == original, "requires restart");
+Check(F.Patches.FUN_02079128 == original, "requires restart");
 new ExperimentalFeatures(settings).Install("unknown");
-Check(F.Patches.FUN_02024C38 == original, "unsupported ROM");
+Check(F.Patches.FUN_02079128 == original, "unsupported ROM");
 foreach (bool enabled in new[] { false, true, false })
 {
     settings.EncounterRateOpt = enabled;
@@ -282,6 +283,7 @@ try
     restoredSettings.FromNative(nativeSettings);
     Check(restoredSettings.VehiclePassengers, "vehicle settings survive the native UI bridge");
     // 新增设置:狗上车默认关闭(由玩家自己打开)、座位上限默认 4;ABI 往返保持一致。
+    Check(new HostSettings().VehiclePassengers, "multi-person vehicles default to on since 1.9.2");
     Check(!new HostSettings().AllowDogVehicle, "dog boarding defaults to off");
     Check(new HostSettings().VehicleSeatLimits.All(v => v == 4), "seat limits default to 4");
     var dogOff = new HostSettings { AllowDogVehicle = false, VehiclePassengers = true };
@@ -368,8 +370,8 @@ finally
 // 战斗调试：敌人入场 HP 覆盖 + 敌方伤害倍率
 // ---------------------------------------------------------------------------
 {
-    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致（末尾追加了两个 int32 字段）。
-    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 544,
+    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 600,
         "UI settings struct size matches the native layout");
 
     // 默认值：HP 覆盖关闭、伤害倍率 ×1。
@@ -378,12 +380,45 @@ finally
     Check(defaults.EnemyDamageMultiplier == 1, "enemy damage multiplier defaults to x1");
 
     // ABI 往返：数值能穿过原生 UI 桥。
-    var debug = new HostSettings { EnemyHpOverride = 500, EnemyDamageMultiplier = 3 };
+    var debug = new HostSettings
+    {
+        EnemyHpOverride = 500,
+        EnemyDamageMultiplier = 3,
+        BattleRoarArmorPercent = 30,
+        BattleRoarExtraActionPercent = 40,
+        BattleSteelClawDamagePercent = 140,
+        BattleAtSlashDamagePercent = 80,
+        BattleHunterKillerDamagePercent = 200,
+    };
     var restoredDebug = new HostSettings();
     restoredDebug.FromNative(debug.ToNative());
+    Check(restoredDebug.BattleRoarArmorPercent == 30 && restoredDebug.BattleRoarExtraActionPercent == 40,
+        "roar probabilities survive the native UI bridge");
+    Check(restoredDebug.BattleSteelClawDamagePercent == 140 && restoredDebug.BattleAtSlashDamagePercent == 80 &&
+        restoredDebug.BattleHunterKillerDamagePercent == 200, "Blade Tooth skills retain independent damage settings");
     Check(restoredDebug.EnemyHpOverride == 500, "enemy HP override survives the native UI bridge");
     Check(restoredDebug.EnemyDamageMultiplier == 3,
         "enemy damage multiplier survives the native UI bridge");
+
+    // 战斗光标记忆的三档设置应能原样穿过 UI 桥。
+    for (int mode = 0; mode <= 2; mode++)
+    {
+        var memory = new HostSettings { BattleAttackMemoryMode = mode };
+        var restoredMemory = new HostSettings();
+        restoredMemory.FromNative(memory.ToNative());
+        Check(restoredMemory.BattleAttackMemoryMode == mode, "battle attack memory mode survives the native UI bridge");
+    }
+
+    // 变身可控开关应能原样穿过 UI 桥。
+    foreach (bool enabled in new[] { false, true })
+    {
+        var transform = new HostSettings { BattleTransformControl = enabled, BattleTransformAutoRelease = !enabled, BattleTransformReleaseHpPercent = 20 };
+        var restoredTransform = new HostSettings();
+        restoredTransform.FromNative(transform.ToNative());
+        Check(restoredTransform.BattleTransformControl == enabled, "battle transform control survives the native UI bridge");
+        Check(restoredTransform.BattleTransformReleaseHpPercent == 20, "manual HP cost survives the native UI bridge");
+        Check(restoredTransform.BattleTransformAutoRelease == !enabled, "automatic reversion has a separate UI setting");
+    }
 
     // 越界值在 ToNative / FromNative 两端都会被裁剪到界面范围(敌人 HP 是 u16,上限 65535)。
     var wild = new HostSettings { EnemyHpOverride = 999999, EnemyDamageMultiplier = 99 };
@@ -430,6 +465,23 @@ finally
         var reloaded = HostSettings.Load(iniPath);
         Check(reloaded.EnemyHpOverride == 640, "saved enemy HP override survives a reload");
         Check(reloaded.EnemyDamageMultiplier == 2, "saved enemy damage multiplier survives a reload");
+
+        // 变身可控：INI 键 battle.transform_control 的读取/保存往返。
+        File.WriteAllText(iniPath, "battle.transform_control = true\n");
+        Check(HostSettings.Load(iniPath).BattleTransformControl, "INI battle.transform_control is parsed");
+        Check(!HostSettings.Load(iniPath).BattleTransformAutoRelease, "automatic reversion defaults off in existing INI files");
+        var savedTransform = new HostSettings { BattleTransformControl = true, BattleTransformAutoRelease = true, BattleTransformReleaseHpPercent = 99 };
+        savedTransform.Save(iniPath);
+        Check(HostSettings.Load(iniPath).BattleTransformControl, "saved battle.transform_control survives a reload");
+
+        Check(HostSettings.Load(iniPath).BattleTransformReleaseHpPercent == 99, "saved manual HP cost survives a reload");
+        Check(HostSettings.Load(iniPath).BattleTransformAutoRelease, "saved automatic reversion survives a reload");
+
+        debug.Save(iniPath);
+        var restoredForm = HostSettings.Load(iniPath);
+        Check(restoredForm.BattleRoarExtraActionPercent == 40 &&
+            restoredForm.BattleSteelClawDamagePercent == 140 && restoredForm.BattleAtSlashDamagePercent == 80 &&
+            restoredForm.BattleHunterKillerDamagePercent == 200, "Blade Tooth combat settings survive an INI reload");
     }
     finally
     {
@@ -445,6 +497,93 @@ finally
     Check(EnemyHpOverride.OverrideHp == 500, "single player applies the enemy HP override");
     Check(EnemyDamageMultiplier.Multiplier == 3,
         "single player applies the enemy damage multiplier");
+}
+
+{
+    const uint character = 0;
+    byte[] originalSkills = BattleSkillSlots.Capture(character);
+    try
+    {
+        BattleSkillSlots.Replace(character, [new(0x44, 99), new(0x45, 25), new(0x48, 1)]);
+        byte[] slots = BattleSkillSlots.Capture(character);
+        Check(slots.AsSpan(0, 6).SequenceEqual(new byte[] { 0x44, 99, 0x45, 25, 0x48, 1 }),
+            "native skill IDs and remaining uses are written as pairs");
+        Check(slots.Skip(6).All(value => value == 0), "replacing the skill list clears unused slots");
+        BattleSkillSlots.Remove(character, 1);
+        slots = BattleSkillSlots.Capture(character);
+        Check(slots[2] == 0 && slots[3] == 0 && slots[4] == 0x48,
+            "removing a native skill clears only its slot");
+    }
+    finally
+    {
+        BattleSkillSlots.Restore(character, originalSkills);
+    }
+    Check(BattleSkillSlots.Capture(character).SequenceEqual(originalSkills), "restoring skill slots preserves their raw state");
+}
+
+Check(BattleTransformHooks.HpAfterManualRelease(700, 1000, 20) == 500, "manual cost uses maximum HP");
+Check(BattleTransformHooks.HpAfterManualRelease(700, 1000, 0) == 700, "zero manual cost preserves HP");
+Check(BattleTransformHooks.HpAfterManualRelease(700, 1000, 99) == 1, "manual cost keeps a living actor at 1 HP");
+Check(BattleTransformHooks.HpAfterManualRelease(0, 1000, 20) == 0, "manual HP cost never revives an actor");
+
+{
+    const uint buffer = 0x02200000u;
+    uint id = NativeMessage.Register(0xFFFF, [0x4F1C, 0x53CE, 0x000A, 0x5121]);
+    M.Poke<ushort>(buffer + 8) = 0xFFFF;
+    Check(!NativeMessage.TryWrite(0x8E, buffer), "stock messages use the original resource loader");
+    Check(NativeMessage.TryWrite(id, buffer), "registered native messages can be copied into the dialog");
+    Check(M.Peek<ushort>(buffer) == 0x4F1C && M.Peek<ushort>(buffer + 2) == 0x53CE &&
+          M.Peek<ushort>(buffer + 4) == 0x000A && M.Peek<ushort>(buffer + 6) == 0x5121 &&
+          M.Peek<ushort>(buffer + 8) == 0, "native message copying preserves codes and terminates the string");
+}
+
+{
+    Check(NativeEncounterCatalog.ListEnemies().Length == EncounterParty.MaxMonsterId, "all enemy IDs are indexed");
+    Check(NativeEncounterCatalog.GetEnemy(426) is { Name: "火星水母", Hp: 2500 }, "jellyfish ROM stats");
+    Check(NativeEncounterCatalog.GetBounty(7)?.FormationId == 86 &&
+          NativeEncounterCatalog.GetFormation(86) is { BgmId: 8, BackgroundId: null }, "jellyfish native formation");
+    Check(NativeEncounterCatalog.GetBackground(176)?.Asset == "BGB176", "native bounty background");
+    Check(NativeEncounterCatalog.ListBgm().Count() == 37 && NativeEncounterCatalog.GetBgm(28) is null &&
+          NativeEncounterCatalog.GetBgm(35)?.SequenceId == 10, "game BGM IDs and SDAT sequence IDs are distinct");
+
+    var originalMusic = F.Patches.FUN_020CCD6C;
+    var originalBackground = F.Patches.FUN_02093708;
+    var originalBattle = F.Patches.FUN_02092A80;
+    try
+    {
+        uint played = 0, background = 0;
+        F.Patches.FUN_020CCD6C = c => played = c.R0;
+        F.Patches.FUN_02093708 = c => background = c.R0;
+        F.Patches.FUN_02092A80 = _ => { };
+        NativeEncounterLauncher.Reset();
+        NativeEncounterLauncher.Install();
+        Check(NativeEncounterLauncher.TryRequest([new(426), new(1, 2)], background: 176, bgm: 0), "queue custom encounter");
+        Check(!NativeEncounterLauncher.TryRequest([new(1)]), "queued encounter is retained");
+        Check(NativeEncounterHooks.PrepareRequestedParty!(), "prepare custom encounter");
+        var call = new RecompContext(Processor.ARM9) { R0 = 2, R14 = 0x02066AA3 };
+        F.Patches.FUN_02093708(call);
+        Check(background == 176, "requested background reaches field setter");
+        call.R0 = 2;
+        F.Patches.FUN_02093708(call);
+        Check(background == 2, "background is consumed once");
+        call.R0 = 6;
+        call.R14 = 0x02057101;
+        F.Patches.FUN_020CCD6C(call);
+        Check(played == 6, "unrelated music request is preserved");
+        call.R14 = 0x020888DF;
+        F.Patches.FUN_020CCD6C(call);
+        Check(played == 0, "BGM zero is a valid override");
+        call.R0 = 6;
+        F.Patches.FUN_020CCD6C(call);
+        Check(played == 6, "BGM is consumed once");
+    }
+    finally
+    {
+        NativeEncounterLauncher.Reset();
+        F.Patches.FUN_020CCD6C = originalMusic;
+        F.Patches.FUN_02093708 = originalBackground;
+        F.Patches.FUN_02092A80 = originalBattle;
+    }
 }
 
 Console.WriteLine("Experimental features: ALL PASS");
