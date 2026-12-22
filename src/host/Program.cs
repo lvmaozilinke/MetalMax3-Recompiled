@@ -8,6 +8,7 @@ using System.Text;
 using LibRecomp;
 using MetalMax3.Experimental;
 using MetalMax3.Experimental.BattleDebug;
+using MetalMax3.NativeGame;
 using NDSRenderer;
 using NTRModern;
 
@@ -612,6 +613,8 @@ internal static unsafe class Program
         bool autoStart = false;
         string? captureDir = null;
         string? romOverride = null;
+        string? dumpNativePath = null; // --dump-native <path>:离线打印背包/战车后直接退出
+        bool dumpNativeLive = false;   // --dump-native-live:运行中定时把背包/战车快照写入日志
         bool wanHostRequested = false;
         string? wanJoinCode = null;
         bool wanServerOverride = false;
@@ -632,6 +635,14 @@ internal static unsafe class Program
             else if (args[i] == "--rom" && i + 1 < args.Length)
             {
                 romOverride = args[++i];
+            }
+            else if (args[i] == "--dump-native" && i + 1 < args.Length)
+            {
+                dumpNativePath = args[++i];
+            }
+            else if (args[i] == "--dump-native-live")
+            {
+                dumpNativeLive = true;
             }
             else if (args[i] == "--window")
             {
@@ -706,6 +717,21 @@ internal static unsafe class Program
             else if (args[i] == "--wan-force-relay")
             {
                 s_wanForceRelay = true;
+            }
+        }
+
+        // --dump-native <path>:不启动游戏，离线读取 .mm3state 并打印背包/战车后退出。
+        if (dumpNativePath is not null)
+        {
+            try
+            {
+                Console.Out.WriteLine(NativeGameDebug.DumpStateFile(dumpNativePath));
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("[NativeGame] 读取失败: " + ex.Message);
+                return 1;
             }
         }
 
@@ -1269,6 +1295,10 @@ internal static unsafe class Program
                     {
                         Console.Error.WriteLine("[GXVERIFY] " + FrameRenderer.GxDiagnosticsReport());
                     }
+                    if (dumpNativeLive)
+                    {
+                        NativeGameDebug.TryLogLiveRam();
+                    }
                     nextTickMs += 2000;
                 }
             }
@@ -1286,6 +1316,7 @@ internal static unsafe class Program
             long lastFpsTimeMs = sw.ElapsedMilliseconds;
             long lastFpsFrames = 0;
             float measuredFps = 0.0f;
+            long nextNativeDumpMs = 2000;
 
             // 实验性 120FPS:120Hz 软限帧节拍。presentFrames 统计真实提交给交换链的帧数,
             // 叠加层用它的 500ms 窗口均值报告玩家真正看到的帧率(插值模式下 60 -> 120)。
@@ -1319,6 +1350,11 @@ internal static unsafe class Program
                 }
 
                 long nowMs = sw.ElapsedMilliseconds;
+                if (dumpNativeLive && _emulationStarted && nowMs >= nextNativeDumpMs)
+                {
+                    NativeGameDebug.TryLogLiveRam();
+                    nextNativeDumpMs = nowMs + 5000;
+                }
                 if (nowMs - lastFpsTimeMs >= 500)
                 {
                     long windowMs = nowMs - lastFpsTimeMs;
