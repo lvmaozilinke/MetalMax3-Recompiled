@@ -50,12 +50,11 @@ def main():
     nam = pak[OFFSETS[NAM_INDEX]:OFFSETS[NAM_INDEX] + SIZES[NAM_INDEX]]
 
     records = []
-    for record_index in range((len(arr) - 12) // 12):
-        # 实测：背包里的物品 ID = 数组下标 - 16（前 17 条是其它类型/占位）。
-        item_id = record_index - 16
-        if item_id < 1:
-            continue
-        base = 12 + record_index * 12
+    # 实测（玩家名单 × 存档槽位 ID × 字形长度三重核对）：背包 ID = 数组下标 + 1。
+    # 注意：0x0219F918 等槽位里写的就是真实物品 ID，金手指 0x6312 的低字节 0x12=18
+    # 对应游戏里显示的「变异萝卜的叶子」，即目录第 18 条。
+    for item_id in range(1, (len(arr) - 12) // 12 + 1):
+        base = 12 + (item_id - 1) * 12
         name_off, category, price, unknown1, flags, unknown2 = struct.unpack_from('<6H', arr, base)
         glyphs = read_nam_string(nam, name_off) if name_off < len(nam) else []
         records.append(dict(Id=item_id, NameGlyphs=glyphs, Category=category,
