@@ -238,6 +238,9 @@ struct Mm3NativeGameData {
     uint16_t vehicle_cargo[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_CARGO_SLOTS];
     uint8_t vehicle_ammo_shell[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
     uint8_t vehicle_ammo_quantity[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
+    // 物品目录名称（UTF-8, NUL 结尾），从 ROM 归档导出；与上面的条目一一对应。
+    char item_name[MM3_NATIVE_MAX_ITEMS][32];
+    char vehicle_equip_name[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][32];
 };
 
 // 即时存档槽位元数据：宿主每次保存/删除/切换槽位后更新，UI 直接显示缩略图与时间。

@@ -84,50 +84,58 @@ internal static unsafe class NativeGameUiData
     private static void Fill(ref UiBridge.Mm3NativeGameData data)
     {
         InventorySnapshot bag = NativeInventoryService.FromLiveRam();
-        int count = 0;
-        count = AddCategory(ref data, bag.Recovery, 0, count);
-        count = AddCategory(ref data, bag.Battle, 1, count);
-        count = AddCategory(ref data, bag.Special, 2, count);
-        count = AddCategory(ref data, bag.Equipment, 3, count);
-        data.ItemCount = count;
-
         IReadOnlyList<NativeVehicleInfo> vehicles = NativeVehicleService.FromLiveRam();
-        int vehicleCount = Math.Min(vehicles.Count, MaxVehicles);
-        data.VehicleCount = vehicleCount;
-        for (int v = 0; v < vehicleCount; v++)
+
+        fixed (byte* itemNames = data.ItemName)
+        fixed (byte* equipNames = data.VehicleEquipName)
+        fixed (byte* vehicleNames = data.VehicleName)
         {
-            NativeVehicleInfo info = vehicles[v];
-            data.VehicleRow[v] = info.Row;
-            data.VehicleId[v] = info.Id;
-            data.VehicleCapacity[v] = info.Capacity;
-            data.VehicleUsedCapacity[v] = info.UsedCapacity;
-            WriteUtf8(ref data, v, info.Name);
+            int count = 0;
+            count = AddCategory(ref data, itemNames, bag.Recovery, 0, count);
+            count = AddCategory(ref data, itemNames, bag.Battle, 1, count);
+            count = AddCategory(ref data, itemNames, bag.Special, 2, count);
+            count = AddCategory(ref data, itemNames, bag.Equipment, 3, count);
+            data.ItemCount = count;
 
-            int equipBase = v * EquipSlots;
-            for (int s = 0; s < EquipSlots && s < info.EquipmentSlots.Count; s++)
+            int vehicleCount = Math.Min(vehicles.Count, MaxVehicles);
+            data.VehicleCount = vehicleCount;
+            for (int v = 0; v < vehicleCount; v++)
             {
-                data.VehicleEquipItemId[equipBase + s] =
-                    (ushort)Math.Clamp(info.EquipmentSlots[s].ItemId, 0, ushort.MaxValue);
-                data.VehicleEquipStatus[equipBase + s] =
-                    (ushort)Math.Clamp(info.EquipmentSlots[s].Status, 0, ushort.MaxValue);
-            }
+                NativeVehicleInfo info = vehicles[v];
+                data.VehicleRow[v] = info.Row;
+                data.VehicleId[v] = info.Id;
+                data.VehicleCapacity[v] = info.Capacity;
+                data.VehicleUsedCapacity[v] = info.UsedCapacity;
+                WriteFixedUtf8(vehicleNames + v * NameBytes, NameBytes, info.Name);
 
-            int cargoBase = v * CargoSlots;
-            for (int c = 0; c < CargoSlots && c < info.Cargo.Count; c++)
-                data.VehicleCargo[cargoBase + c] = (ushort)Math.Clamp(info.Cargo[c].ItemId, 0, ushort.MaxValue);
+                int equipBase = v * EquipSlots;
+                for (int s = 0; s < EquipSlots && s < info.EquipmentSlots.Count; s++)
+                {
+                    int itemId = info.EquipmentSlots[s].ItemId;
+                    data.VehicleEquipItemId[equipBase + s] = (ushort)Math.Clamp(itemId, 0, ushort.MaxValue);
+                    data.VehicleEquipStatus[equipBase + s] =
+                        (ushort)Math.Clamp(info.EquipmentSlots[s].Status, 0, ushort.MaxValue);
+                    WriteFixedUtf8(equipNames + (equipBase + s) * NameBytes, NameBytes,
+                        NativeItemCatalog.GetName(itemId));
+                }
 
-            int ammoBase = v * AmmoSlots;
-            for (int a = 0; a < AmmoSlots && a < info.Ammo.Count; a++)
-            {
-                data.VehicleAmmoShell[ammoBase + a] = (byte)Math.Clamp(info.Ammo[a].ShellId, 0, byte.MaxValue);
-                data.VehicleAmmoQuantity[ammoBase + a] = (byte)Math.Clamp(info.Ammo[a].Quantity, 0, byte.MaxValue);
+                int cargoBase = v * CargoSlots;
+                for (int c = 0; c < CargoSlots && c < info.Cargo.Count; c++)
+                    data.VehicleCargo[cargoBase + c] = (ushort)Math.Clamp(info.Cargo[c].ItemId, 0, ushort.MaxValue);
+
+                int ammoBase = v * AmmoSlots;
+                for (int a = 0; a < AmmoSlots && a < info.Ammo.Count; a++)
+                {
+                    data.VehicleAmmoShell[ammoBase + a] = (byte)Math.Clamp(info.Ammo[a].ShellId, 0, byte.MaxValue);
+                    data.VehicleAmmoQuantity[ammoBase + a] = (byte)Math.Clamp(info.Ammo[a].Quantity, 0, byte.MaxValue);
+                }
             }
         }
     }
 
     /// <summary>追加一类背包道具的非空条目，返回新的条目总数。</summary>
-    private static int AddCategory(
-        ref UiBridge.Mm3NativeGameData data, IReadOnlyList<NativeItem> items, int category, int count)
+    private static int AddCategory(ref UiBridge.Mm3NativeGameData data, byte* itemNames,
+        IReadOnlyList<NativeItem> items, int category, int count)
     {
         int filled = 0;
         for (int i = 0; i < items.Count && count < MaxItems; i++)
@@ -138,6 +146,7 @@ internal static unsafe class NativeGameUiData
             data.ItemId[count] = (ushort)Math.Clamp(item.ItemId, 0, ushort.MaxValue);
             data.ItemQuantity[count] = (ushort)Math.Clamp(item.Quantity, 0, ushort.MaxValue);
             data.ItemCategory[count] = (ushort)category;
+            WriteFixedUtf8(itemNames + count * NameBytes, NameBytes, NativeItemCatalog.GetName(item.ItemId));
             count++;
             filled++;
         }
@@ -146,16 +155,14 @@ internal static unsafe class NativeGameUiData
         return count;
     }
 
-    /// <summary>把车名按 UTF-8 写入固定 32 字节槽位（NUL 结尾，截断时回退到字符边界）。</summary>
-    private static void WriteUtf8(ref UiBridge.Mm3NativeGameData data, int vehicleIndex, string value)
+    /// <summary>把 UTF-8 文本写入固定字节槽（NUL 结尾，截断时回退到字符边界）。</summary>
+    private static void WriteFixedUtf8(byte* dest, int capacity, string value)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(value ?? "");
-        int baseIndex = vehicleIndex * NameBytes;
-        int len = Math.Min(bytes.Length, NameBytes - 1);
+        int len = Math.Min(bytes.Length, capacity - 1);
         // 发生截断时回退到 UTF-8 字符边界；未截断时 len == bytes.Length，不需要检查 bytes[len]。
         while (len > 0 && len < bytes.Length && (bytes[len] & 0xC0) == 0x80) len--;
-        for (int i = 0; i < len; i++)
-            data.VehicleName[baseIndex + i] = bytes[i];
-        data.VehicleName[baseIndex + len] = 0;
+        for (int i = 0; i < len; i++) dest[i] = bytes[i];
+        dest[len] = 0;
     }
 }

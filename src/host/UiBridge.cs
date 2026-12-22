@@ -258,6 +258,10 @@ internal static unsafe class UiBridge
         public fixed ushort VehicleCargo[MaxVehicles * CargoSlots];
         public fixed byte VehicleAmmoShell[MaxVehicles * AmmoSlots];
         public fixed byte VehicleAmmoQuantity[MaxVehicles * AmmoSlots];
+
+        // 物品目录名称（UTF-8, NUL 结尾），从 ROM 归档导出；与上面的条目一一对应。
+        public fixed byte ItemName[MaxItems * 32];
+        public fixed byte VehicleEquipName[MaxVehicles * EquipSlots * 32];
     }
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
