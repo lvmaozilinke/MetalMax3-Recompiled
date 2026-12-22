@@ -207,6 +207,38 @@ struct Mm3DebugTelemetry {
     int32_t hd_cache_mb;      // 解码缓存占用(MB)
 };
 
+// 背包 / 战车实时快照（宿主每 200ms 仅在数据变化时推送一次）。
+// 字段顺序与字节数必须与 C# 端 UiBridge.Mm3NativeGameData 完全一致。
+#define MM3_NATIVE_MAX_ITEMS 560
+#define MM3_NATIVE_MAX_VEHICLES 12
+#define MM3_NATIVE_EQUIP_SLOTS 9
+#define MM3_NATIVE_CARGO_SLOTS 18
+#define MM3_NATIVE_AMMO_SLOTS 16
+#define MM3_NATIVE_VEHICLE_NAME_BYTES 32
+
+struct Mm3NativeGameData {
+    int32_t revision;
+    int32_t running;        // 0=未运行/读取失败, 1=已读取
+    int32_t item_count;     // items 中有效条目数（仅非空道具）
+    int32_t vehicle_count;  // 当前可见战车数
+    int32_t category_count[4];  // 各分类非空件数：0恢复 1战斗 2特殊 3装备
+    int32_t category_slots[4];  // 各分类总格数
+    uint16_t item_slot[MM3_NATIVE_MAX_ITEMS];
+    uint16_t item_id[MM3_NATIVE_MAX_ITEMS];
+    uint16_t item_quantity[MM3_NATIVE_MAX_ITEMS];
+    uint16_t item_category[MM3_NATIVE_MAX_ITEMS];
+    int32_t vehicle_row[MM3_NATIVE_MAX_VEHICLES];
+    int32_t vehicle_id[MM3_NATIVE_MAX_VEHICLES];
+    int32_t vehicle_capacity[MM3_NATIVE_MAX_VEHICLES];
+    int32_t vehicle_used_capacity[MM3_NATIVE_MAX_VEHICLES];
+    char vehicle_name[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_VEHICLE_NAME_BYTES];  // UTF-8, NUL 结尾
+    uint16_t vehicle_equip_item_id[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint16_t vehicle_equip_status[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint16_t vehicle_cargo[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_CARGO_SLOTS];
+    uint8_t vehicle_ammo_shell[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
+    uint8_t vehicle_ammo_quantity[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
+};
+
 // 即时存档槽位元数据：宿主每次保存/删除/切换槽位后更新，UI 直接显示缩略图与时间。
 struct Mm3SaveSlotInfo {
     int32_t exists;           // 0=空槽位, 1=已有即时存档
@@ -221,6 +253,7 @@ MM3_UI_API bool mm3_ui_init(void* sdlWindow, const Mm3UiSettings* initialSetting
 MM3_UI_API void mm3_ui_shutdown();
 MM3_UI_API bool mm3_ui_handle_event(const void* sdlEvent);
 MM3_UI_API void mm3_ui_update(const Mm3DebugTelemetry* telemetry);
+MM3_UI_API void mm3_ui_set_native_game_data(const Mm3NativeGameData* data);
 MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t count, int32_t revision, int32_t currentSlot);
 MM3_UI_API void mm3_ui_get_settings(Mm3UiSettings* outSettings);
 MM3_UI_API void mm3_ui_set_settings(const Mm3UiSettings* settings);

@@ -1,0 +1,140 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using MetalMax3.NativeGame.Entity.Item;
+using MetalMax3.NativeGame.Entity.Vehicle;
+using MetalMax3.NativeGame.Service;
+using NTRModern;
+
+namespace MetalMax3.NativeGame;
+
+/// <summary>
+/// 把背包 / 战车快照推送到原生 UI 的「调试 → 游戏数据」页。
+/// 由宿主主循环每帧调用 <see cref="Update"/>，内部按 200ms 节流；
+/// 只有快照内容变化时才递增 revision 并调用 <c>mm3_ui_set_native_game_data</c>。
+/// </summary>
+internal static unsafe class NativeGameUiData
+{
+    private const int PushIntervalMs = 200;
+    private const int MaxItems = UiBridge.Mm3NativeGameData.MaxItems;
+    private const int MaxVehicles = UiBridge.Mm3NativeGameData.MaxVehicles;
+    private const int EquipSlots = UiBridge.Mm3NativeGameData.EquipSlots;
+    private const int CargoSlots = UiBridge.Mm3NativeGameData.CargoSlots;
+    private const int AmmoSlots = UiBridge.Mm3NativeGameData.AmmoSlots;
+    private const int NameBytes = UiBridge.Mm3NativeGameData.NameBytes;
+
+    private static UiBridge.Mm3NativeGameData s_last;
+    private static bool s_hasLast;
+    private static long s_lastPushMs;
+    private static int s_revision;
+
+    /// <summary>每帧调用：节流读取当前主存并推送给 UI（数据未变化时不重复推送）。</summary>
+    /// <param name="gameRunning">游戏是否正在运行；为 false 时推送「未运行」空快照。</param>
+    internal static void Update(bool gameRunning)
+    {
+        long now = Environment.TickCount64;
+        if (now - s_lastPushMs < PushIntervalMs) return;
+        s_lastPushMs = now;
+
+        UiBridge.Mm3NativeGameData data = default;
+        if (gameRunning && WanHooks.MainRam is not null)
+        {
+            try
+            {
+                data.Running = 1;
+                Fill(ref data);
+            }
+            catch (Exception)
+            {
+                // 启动 / 切换瞬间主存可能尚不可用：按未运行处理，下一轮再试。
+                data = default;
+            }
+        }
+
+        ReadOnlySpan<byte> newBytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref data, 1));
+        ReadOnlySpan<byte> oldBytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref s_last, 1));
+        if (s_hasLast && newBytes.SequenceEqual(oldBytes)) return;
+
+        data.Revision = ++s_revision;
+        s_last = data;
+        s_hasLast = true;
+        UiBridge.mm3_ui_set_native_game_data(&data);
+    }
+
+    /// <summary>从当前主存读取背包与战车并写入扁平化的 UI 结构。</summary>
+    private static void Fill(ref UiBridge.Mm3NativeGameData data)
+    {
+        InventorySnapshot bag = NativeInventoryService.FromLiveRam();
+        int count = 0;
+        count = AddCategory(ref data, bag.Recovery, 0, count);
+        count = AddCategory(ref data, bag.Battle, 1, count);
+        count = AddCategory(ref data, bag.Special, 2, count);
+        count = AddCategory(ref data, bag.Equipment, 3, count);
+        data.ItemCount = count;
+
+        IReadOnlyList<NativeVehicleInfo> vehicles = NativeVehicleService.FromLiveRam();
+        int vehicleCount = Math.Min(vehicles.Count, MaxVehicles);
+        data.VehicleCount = vehicleCount;
+        for (int v = 0; v < vehicleCount; v++)
+        {
+            NativeVehicleInfo info = vehicles[v];
+            data.VehicleRow[v] = info.Row;
+            data.VehicleId[v] = info.Id;
+            data.VehicleCapacity[v] = info.Capacity;
+            data.VehicleUsedCapacity[v] = info.UsedCapacity;
+            WriteUtf8(ref data, v, info.Name);
+
+            int equipBase = v * EquipSlots;
+            for (int s = 0; s < EquipSlots && s < info.EquipmentSlots.Count; s++)
+            {
+                data.VehicleEquipItemId[equipBase + s] =
+                    (ushort)Math.Clamp(info.EquipmentSlots[s].ItemId, 0, ushort.MaxValue);
+                data.VehicleEquipStatus[equipBase + s] =
+                    (ushort)Math.Clamp(info.EquipmentSlots[s].Status, 0, ushort.MaxValue);
+            }
+
+            int cargoBase = v * CargoSlots;
+            for (int c = 0; c < CargoSlots && c < info.Cargo.Count; c++)
+                data.VehicleCargo[cargoBase + c] = (ushort)Math.Clamp(info.Cargo[c].ItemId, 0, ushort.MaxValue);
+
+            int ammoBase = v * AmmoSlots;
+            for (int a = 0; a < AmmoSlots && a < info.Ammo.Count; a++)
+            {
+                data.VehicleAmmoShell[ammoBase + a] = (byte)Math.Clamp(info.Ammo[a].ShellId, 0, byte.MaxValue);
+                data.VehicleAmmoQuantity[ammoBase + a] = (byte)Math.Clamp(info.Ammo[a].Quantity, 0, byte.MaxValue);
+            }
+        }
+    }
+
+    /// <summary>追加一类背包道具的非空条目，返回新的条目总数。</summary>
+    private static int AddCategory(
+        ref UiBridge.Mm3NativeGameData data, IReadOnlyList<NativeItem> items, int category, int count)
+    {
+        int filled = 0;
+        for (int i = 0; i < items.Count && count < MaxItems; i++)
+        {
+            NativeItem item = items[i];
+            if (item.ItemId == 0) continue;
+            data.ItemSlot[count] = (ushort)Math.Clamp(item.Slot, 0, ushort.MaxValue);
+            data.ItemId[count] = (ushort)Math.Clamp(item.ItemId, 0, ushort.MaxValue);
+            data.ItemQuantity[count] = (ushort)Math.Clamp(item.Quantity, 0, ushort.MaxValue);
+            data.ItemCategory[count] = (ushort)category;
+            count++;
+            filled++;
+        }
+        data.CategoryCount[category] = filled;
+        data.CategorySlots[category] = items.Count;
+        return count;
+    }
+
+    /// <summary>把车名按 UTF-8 写入固定 32 字节槽位（NUL 结尾，截断时回退到字符边界）。</summary>
+    private static void WriteUtf8(ref UiBridge.Mm3NativeGameData data, int vehicleIndex, string value)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(value ?? "");
+        int baseIndex = vehicleIndex * NameBytes;
+        int len = Math.Min(bytes.Length, NameBytes - 1);
+        while (len > 0 && (bytes[len] & 0xC0) == 0x80) len--;
+        for (int i = 0; i < len; i++)
+            data.VehicleName[baseIndex + i] = bytes[i];
+        data.VehicleName[baseIndex + len] = 0;
+    }
+}

@@ -53,6 +53,14 @@ uint money = NativeGameMemory.ReadU32(ram, 0x021A5CA8u); // 例：金钱
 string text = NativeGlyphMap.Decode(glyphs); // 例：狼一05
 ```
 
+## 游戏内实时查看
+
+游戏运行时打开 **设置 → 游戏数据** 页签即可边玩边看（数据约每 200ms 自动刷新）：
+
+- 左栏：背包四类（恢复 / 战斗 / 特殊 / 装备）与当前可见战车列表；
+- 右栏：选中分类后显示该分类全部道具（槽位 / ID / 数量），选中战车后显示装备 9 槽、容量道具与炮弹；
+- 宿主侧由 `NativeGameUiData.Update()` 把 Service 读到的快照推送给 UI（`mm3_ui_set_native_game_data`），仅数据变化时才推送。
+
 ## 调试与验证
 
 `NativeGameDebug`（`src/host/NativeGame/NativeGameDebug.cs`）把背包 + 战车快照格式化成可读文本，宿主命令行提供了两个调试入口：
