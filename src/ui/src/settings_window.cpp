@@ -2392,6 +2392,32 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
                                   d.vehicle_used_capacity[v], d.vehicle_capacity[v]));
 
         pane.add_section(i18n::pick("装备（点击 ID 可修改）", "裝備（點擊 ID 可修改）", "Equipment (click ID to edit)", "装備（IDをクリックで変更）"));
+        pane.add_text(i18n::pick("改任意字段：输入 槽:字偏移:值（字偏移=字节/2，例 4:5:100 改槽4的+A防御）",
+                                 "改任意欄位：輸入 槽:字偏移:值（字偏移=位元組/2，例 4:5:100 改槽4的+A防御）",
+                                 "Edit any field: slot:word:value (word=byte/2; e.g. 4:5:100 sets slot4 +A defense)",
+                                 "任意フィールド変更: スロット:ワード:値 (例 4:5:100 は槽4の+A防御)"));
+        {
+            static Rml::String s_rawText;
+            pane.add_child<StringButton>(StringButton::Props{
+                .key = i18n::pick("字段编辑", "欄位編輯", "Field edit", "フィールド編集"),
+                .getValue = [] { return s_rawText; },
+                .setValue = [v](Rml::String value) {
+                    s_rawText = std::move(value);
+                    const auto first = s_rawText.find_first_not_of(" \t\r\n");
+                    if (first == Rml::String::npos) return;
+                    const auto last = s_rawText.find_last_not_of(" \t\r\n");
+                    const Rml::String text = s_rawText.substr(first, last - first + 1);
+                    const auto c1 = text.find(':');
+                    if (c1 == Rml::String::npos) return;
+                    const auto c2 = text.find(':', c1 + 1);
+                    if (c2 == Rml::String::npos) return;
+                    const std::string path = std::string(text.substr(0, c2 + 1)) +
+                                             std::string(text.substr(c2 + 1));
+                    app().emit(MM3_ACT_NATIVE_SET_VEHICLE_RAW, v, path.c_str());
+                },
+                .maxLength = 24,
+            });
+        }
         for (int s = 0; s < MM3_NATIVE_EQUIP_SLOTS; ++s) {
             const uint16_t itemId = d.vehicle_equip_item_id[v][s];
             Rml::String key = itemId == 0

@@ -51,6 +51,24 @@ internal static class NativeVehicleService
         return address;
     }
 
+    /// <summary>把指定战车装备槽的某个 u16 字段写入运行中主存。</summary>
+    /// <param name="vehicleId">车辆内部 ID。</param>
+    /// <param name="slot">装备槽下标 0..8。</param>
+    /// <param name="wordIndex">u16 字偏移 0..9（对应字节偏移 +0/+2/.../+12）。</param>
+    /// <param name="value">新值 0..65535。</param>
+    /// <returns>写入成功返回主存地址；参数非法返回 null。</returns>
+    internal static uint? SetRawField(int vehicleId, int slot, int wordIndex, int value)
+    {
+        if (vehicleId < 0 || vehicleId >= 20 || slot < 0 || slot >= EquipmentSlotCount ||
+            wordIndex < 0 || wordIndex >= 10 || value < 0 || value > ushort.MaxValue)
+            return null;
+        byte[] ram = NativeGameMemory.ReadLiveRam();
+        uint address = EquipmentBase + (uint)vehicleId * VehicleRecordStride
+                       + (uint)slot * EquipmentStride + (uint)wordIndex * 2;
+        NativeGameMemory.WriteU16(ram, address, (ushort)value);
+        return address;
+    }
+
     /// <summary>从当前运行中的游戏主存读取可见战车列表。</summary>
     /// <returns>按菜单行号升序的可见战车列表。</returns>
     /// <exception cref="InvalidDataException">游戏主存尚未初始化。</exception>

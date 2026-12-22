@@ -62,6 +62,8 @@ internal enum Mm3Action : int
     NativeGameSetVehicleItem = 37,
     /// <summary>修改背包道具数量：arg=分类(0..3)，path=槽位下标，另需 arg2——用 path="槽:数量"。</summary>
     NativeGameSetItemQuantity = 38,
+    /// <summary>修改战车装备槽任意 u16 字段：arg=车辆ID，path="槽:字偏移:值"，字偏移=字节偏移/2。</summary>
+    NativeGameSetVehicleRaw = 39,
 }
 
 internal static unsafe class UiBridge
