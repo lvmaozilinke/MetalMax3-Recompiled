@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using MetalMax3;
+using MetalMax3.Experimental.EncounterLure;
 
 namespace MetalMax3.Android;
 
@@ -431,6 +432,22 @@ internal static unsafe class AndroidUi
         settings.EnemyHpScope = Math.Clamp(current.EnemyHpScope, 0, 3);
         settings.EnemyHpStyle = Math.Clamp(current.EnemyHpStyle, 0, 2);
         settings.EncounterRateOpt = current.EncounterRateOpt ? 1 : 0;
+        // 1.9.2 主分支合并：遇敌转场、图鉴/赏金首诱敌、快捷攻击记忆与变身控制（与桌面 Settings.ToNative 对齐）。
+        settings.BattleTransitionMode = Math.Clamp(current.BattleTransitionMode, 0, 9) + 1;
+        settings.BattleTransitionStrength = Math.Clamp(current.BattleTransitionStrength, 1, 100);
+        settings.GuideEncounter = current.GuideEncounter ? 1 : 0;
+        settings.BountyEncounter = current.BountyEncounter ? 1 : 0;
+        settings.GuideEncounterMixNeighbors = current.GuideEncounterMixNeighbors ? 1 : 0;
+        settings.GuideEncounterMaxEnemies = Math.Clamp(current.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
+        settings.BattleAttackMemoryMode = Math.Clamp(current.BattleAttackMemoryMode, 0, 2);
+        settings.BattleTransformControl = current.BattleTransformControl ? 1 : 0;
+        settings.BattleTransformAutoRelease = current.BattleTransformAutoRelease ? 1 : 0;
+        settings.BattleTransformReleaseHpPercent = Math.Clamp(current.BattleTransformReleaseHpPercent, 0, 99);
+        settings.BattleRoarArmorPercent = Math.Clamp(current.BattleRoarArmorPercent, 0, 100);
+        settings.BattleRoarExtraActionPercent = Math.Clamp(current.BattleRoarExtraActionPercent, 0, 100);
+        settings.BattleSteelClawDamagePercent = Math.Clamp(current.BattleSteelClawDamagePercent, 10, 300);
+        settings.BattleAtSlashDamagePercent = Math.Clamp(current.BattleAtSlashDamagePercent, 10, 300);
+        settings.BattleHunterKillerDamagePercent = Math.Clamp(current.BattleHunterKillerDamagePercent, 10, 300);
         // 战斗调试与 HD 加载状态叠加层：与桌面 Settings.ToNative 对齐。
         settings.BattleEnemyHpOverride = Math.Clamp(current.EnemyHpOverride, 0, 65535);
         settings.BattleEnemyDamageMult = Math.Clamp(current.EnemyDamageMultiplier, 1, 5);
@@ -507,6 +524,28 @@ internal static unsafe class AndroidUi
         current.EnemyHpScope = Math.Clamp(native.EnemyHpScope, 0, 3);
         current.EnemyHpStyle = Math.Clamp(native.EnemyHpStyle, 0, 2);
         current.EncounterRateOpt = native.EncounterRateOpt != 0;
+        // 与桌面 Settings.FromNative 对齐：模式 1..10 → 内部 0..9，强度 1..100；其余为直接映射。
+        if (native.BattleTransitionMode is >= 1 and <= 10)
+        {
+            current.BattleTransitionMode = native.BattleTransitionMode - 1;
+        }
+        if (native.BattleTransitionStrength is >= 1 and <= 100)
+        {
+            current.BattleTransitionStrength = native.BattleTransitionStrength;
+        }
+        current.GuideEncounter = native.GuideEncounter != 0;
+        current.BountyEncounter = native.BountyEncounter != 0;
+        current.GuideEncounterMixNeighbors = native.GuideEncounterMixNeighbors != 0;
+        current.GuideEncounterMaxEnemies = Math.Clamp(native.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
+        current.BattleAttackMemoryMode = Math.Clamp(native.BattleAttackMemoryMode, 0, 2);
+        current.BattleTransformControl = native.BattleTransformControl != 0;
+        current.BattleTransformAutoRelease = native.BattleTransformAutoRelease != 0;
+        current.BattleTransformReleaseHpPercent = Math.Clamp(native.BattleTransformReleaseHpPercent, 0, 99);
+        current.BattleRoarArmorPercent = Math.Clamp(native.BattleRoarArmorPercent, 0, 100);
+        current.BattleRoarExtraActionPercent = Math.Clamp(native.BattleRoarExtraActionPercent, 0, 100);
+        current.BattleSteelClawDamagePercent = Math.Clamp(native.BattleSteelClawDamagePercent, 10, 300);
+        current.BattleAtSlashDamagePercent = Math.Clamp(native.BattleAtSlashDamagePercent, 10, 300);
+        current.BattleHunterKillerDamagePercent = Math.Clamp(native.BattleHunterKillerDamagePercent, 10, 300);
         // 金手指：与桌面 Settings.FromNative 对齐，把 UI 勾选的位掩码写回 AndroidSettings（再落盘 android.ini）。
         current.CheatFlags = ((ulong)native.CheatFlags) |
                               (((ulong)(native.CheatFlagsHi & AndroidSettings.CheatFlagsHiMask)) << 32);

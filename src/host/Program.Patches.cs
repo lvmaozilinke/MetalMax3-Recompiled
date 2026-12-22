@@ -586,7 +586,11 @@ internal static unsafe partial class Program
         {
             if (!LibRecomp.ARM9.Recomp.IsUnwinding)
             {
+#if ANDROID
+                MetalMax3.Android.AndroidHost.RequestBattleTransition();
+#else
                 RequestBattleTransition();
+#endif
             }
             origEncounterTransition(ctx);
         };

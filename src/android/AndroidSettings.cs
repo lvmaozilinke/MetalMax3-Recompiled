@@ -1,3 +1,5 @@
+using MetalMax3.Experimental.EncounterLure;
+
 namespace MetalMax3.Android;
 
 /// <summary>
@@ -98,6 +100,40 @@ internal sealed class AndroidSettings
     public int EnemyHpScope { get; set; }
     public int EnemyHpStyle { get; set; }
     public bool EncounterRateOpt { get; set; }
+
+    // ---- 1.9.2 主分支合并：战斗转场 / 图鉴与赏金首诱敌 / 攻击记忆 / 变身控制（与 PC 端默认值一致） ----
+    /// <summary>遇敌转场样式（0..9；0=关闭，ToNative 时 +1 以兼容旧版原生 UI 的 0 占位）。</summary>
+    public int BattleTransitionMode { get; set; } = 3;
+
+    /// <summary>遇敌转场强度（1..100）。</summary>
+    public int BattleTransitionStrength { get; set; } = 70;
+
+    public bool GuideEncounter { get; set; } = true;
+
+    public bool BountyEncounter { get; set; } = true;
+
+    public bool GuideEncounterMixNeighbors { get; set; }
+
+    public int GuideEncounterMaxEnemies { get; set; } = 1;
+
+    /// <summary>0=关闭，1=快捷攻击记忆，2=手动展开也同步光标。</summary>
+    public int BattleAttackMemoryMode { get; set; } = 1;
+
+    public bool BattleTransformControl { get; set; } = true;
+
+    public bool BattleTransformAutoRelease { get; set; }
+
+    public int BattleTransformReleaseHpPercent { get; set; }
+
+    public int BattleRoarArmorPercent { get; set; } = 100;
+
+    public int BattleRoarExtraActionPercent { get; set; }
+
+    public int BattleSteelClawDamagePercent { get; set; } = 100;
+
+    public int BattleAtSlashDamagePercent { get; set; } = 100;
+
+    public int BattleHunterKillerDamagePercent { get; set; } = 100;
     // ---- 金手指（与 PC 端 Settings.cs 同名同默认值；持久化到 android.ini 的 cheats.flags） ----
     /// <summary>
     /// 金手指 64 位位掩码（默认全关，仅 bit0..bit54 有效）。持久化到 <c>cheats.flags</c>（十进制 ulong，
@@ -280,6 +316,21 @@ internal sealed class AndroidSettings
                     case "enemy_hp_scope": EnemyHpScope = Math.Clamp(Int(value, EnemyHpScope), 0, 3); break;
                     case "enemy_hp_style": EnemyHpStyle = Math.Clamp(Int(value, EnemyHpStyle), 0, 2); break;
                     case "encounter_rate_opt": EncounterRateOpt = Bool(value, EncounterRateOpt); break;
+                    case "battle_transition_mode": BattleTransitionMode = Math.Clamp(Int(value, BattleTransitionMode), 0, 9); break;
+                    case "battle_transition_strength": BattleTransitionStrength = Math.Clamp(Int(value, BattleTransitionStrength), 1, 100); break;
+                    case "guide_encounter": GuideEncounter = Bool(value, GuideEncounter); break;
+                    case "bounty_encounter": BountyEncounter = Bool(value, BountyEncounter); break;
+                    case "guide_encounter_mix_neighbors": GuideEncounterMixNeighbors = Bool(value, GuideEncounterMixNeighbors); break;
+                    case "guide_encounter_max_enemies": GuideEncounterMaxEnemies = Math.Clamp(Int(value, GuideEncounterMaxEnemies), 1, GuideEncounterInput.MaxCatalogEnemies); break;
+                    case "battle_attack_memory": BattleAttackMemoryMode = Math.Clamp(Int(value, BattleAttackMemoryMode), 0, 2); break;
+                    case "battle_transform_control": BattleTransformControl = Bool(value, BattleTransformControl); break;
+                    case "battle_transform_auto_release": BattleTransformAutoRelease = Bool(value, BattleTransformAutoRelease); break;
+                    case "battle_transform_release_hp_percent": BattleTransformReleaseHpPercent = Math.Clamp(Int(value, BattleTransformReleaseHpPercent), 0, 99); break;
+                    case "battle_roar_armor_percent": BattleRoarArmorPercent = Math.Clamp(Int(value, BattleRoarArmorPercent), 0, 100); break;
+                    case "battle_roar_extra_action_percent": BattleRoarExtraActionPercent = Math.Clamp(Int(value, BattleRoarExtraActionPercent), 0, 100); break;
+                    case "battle_steel_claw_damage_percent": BattleSteelClawDamagePercent = Math.Clamp(Int(value, BattleSteelClawDamagePercent), 10, 300); break;
+                    case "battle_at_slash_damage_percent": BattleAtSlashDamagePercent = Math.Clamp(Int(value, BattleAtSlashDamagePercent), 10, 300); break;
+                    case "battle_hunter_killer_damage_percent": BattleHunterKillerDamagePercent = Math.Clamp(Int(value, BattleHunterKillerDamagePercent), 10, 300); break;
                     case "cheats.flags":
                         if (TryParseCheatFlags(value, out ulong cheatFlags))
                         {
@@ -372,6 +423,21 @@ internal sealed class AndroidSettings
                 $"enemy_hp_scope={Math.Clamp(EnemyHpScope, 0, 3)}",
                 $"enemy_hp_style={Math.Clamp(EnemyHpStyle, 0, 2)}",
                 $"encounter_rate_opt={(EncounterRateOpt ? 1 : 0)}",
+                $"battle_transition_mode={Math.Clamp(BattleTransitionMode, 0, 9)}",
+                $"battle_transition_strength={Math.Clamp(BattleTransitionStrength, 1, 100)}",
+                $"guide_encounter={(GuideEncounter ? 1 : 0)}",
+                $"bounty_encounter={(BountyEncounter ? 1 : 0)}",
+                $"guide_encounter_mix_neighbors={(GuideEncounterMixNeighbors ? 1 : 0)}",
+                $"guide_encounter_max_enemies={Math.Clamp(GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies)}",
+                $"battle_attack_memory={Math.Clamp(BattleAttackMemoryMode, 0, 2)}",
+                $"battle_transform_control={(BattleTransformControl ? 1 : 0)}",
+                $"battle_transform_auto_release={(BattleTransformAutoRelease ? 1 : 0)}",
+                $"battle_transform_release_hp_percent={Math.Clamp(BattleTransformReleaseHpPercent, 0, 99)}",
+                $"battle_roar_armor_percent={Math.Clamp(BattleRoarArmorPercent, 0, 100)}",
+                $"battle_roar_extra_action_percent={Math.Clamp(BattleRoarExtraActionPercent, 0, 100)}",
+                $"battle_steel_claw_damage_percent={Math.Clamp(BattleSteelClawDamagePercent, 10, 300)}",
+                $"battle_at_slash_damage_percent={Math.Clamp(BattleAtSlashDamagePercent, 10, 300)}",
+                $"battle_hunter_killer_damage_percent={Math.Clamp(BattleHunterKillerDamagePercent, 10, 300)}",
                 $"cheats.flags={CheatFlags & CheatFlagsMask}",
                 $"battle_enemy_hp_override={Math.Clamp(EnemyHpOverride, 0, 65535)}",
                 $"battle_enemy_damage_multiplier={Math.Clamp(EnemyDamageMultiplier, 1, 5)}",

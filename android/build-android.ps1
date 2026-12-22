@@ -257,6 +257,22 @@ try {
             $hdCount = (Get-ChildItem (Join-Path $hdDest 'hd') -File | Measure-Object).Count
             Write-Host "      HD pack  -> $srcHd ($hdCount files)"
             if ($hdCount -lt 1) { throw "-EmbedHd: no texture files copied from '$srcHdFiles'." }
+
+            # A2-FIELD 大世界远景高清包与 battle_3d 同级，存在时一并打入 APK 并由宿主解包到 filesDir/texturepack/world_3d。
+            $worldSrc = Join-Path (Split-Path -Parent $srcHd) 'world_3d'
+            $worldManifest = Join-Path $worldSrc 'manifest.json'
+            $worldFiles = Join-Path $worldSrc 'hd'
+            if ((Test-Path $worldManifest) -and (Test-Path $worldFiles)) {
+                $worldDest = Join-Path $assetsDir 'texturepack\world_3d'
+                New-Item -ItemType Directory -Force -Path (Join-Path $worldDest 'hd') | Out-Null
+                Copy-Item $worldManifest (Join-Path $worldDest 'manifest.json') -Force
+                Copy-Item (Join-Path $worldFiles '*') (Join-Path $worldDest 'hd') -Force
+                $worldCount = (Get-ChildItem (Join-Path $worldDest 'hd') -File | Measure-Object).Count
+                Write-Host "      World HD -> $worldSrc ($worldCount files)"
+            }
+            else {
+                Write-Warning "world_3d HD pack not found next to '$srcHd'; the APK will only contain battle_3d."
+            }
         }
 
         Write-Warning "This APK embeds copyrighted game data from your own dump. Keep it on your own device; do not distribute it."

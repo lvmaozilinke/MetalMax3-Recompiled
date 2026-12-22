@@ -5,6 +5,10 @@ using Android.Provider;
 using Android.Views;
 using Android.Widget;
 using LibRecomp;
+using MetalMax3.Experimental;
+using MetalMax3.Experimental.BattleDebug;
+using MetalMax3.Experimental.EncounterLure;
+using MetalMax3.NativeGame;
 using NDSRenderer;
 using NTRModern;
 using System.Runtime.InteropServices;
@@ -392,6 +396,24 @@ internal static unsafe class AndroidHost
         // Shared battle HD backdrop pack & experimental features (same code as desktop host).
         BattleBackdropPack.RootOverride = Path.Combine(AndroidPaths.DataDir, "texturepack");
         BattleBackdropPack.Init();
+        // 1.9.2 主分支合并：图鉴/赏金首诱敌、快捷攻击记忆、变身控制与大世界远景高清（与桌面共用实现）。
+        bool supportedRom = RomSha1 is RomVersions.ChineseMerged or RomVersions.ChineseBase;
+        NativeEncounterLauncher.Reset();
+        if (supportedRom)
+        {
+            NativeEncounterLauncher.Install();
+            GuideEncounter.Install();
+            if (System.Environment.GetEnvironmentVariable("MM3_ENC_PROBE") == "1")
+            {
+                EncounterProbe.Install(true);
+            }
+        }
+        s_battleAttackMemorySupported = supportedRom;
+        s_battleTransformControlSupported = supportedRom;
+        if (supportedRom)
+        {
+            BattleTransformControl.Install();
+        }
         MetalMax3.Experimental.EncounterRate.Enabled = Settings.EncounterRateOpt;
         MetalMax3.Experimental.EncounterRate.Install();
         MetalMax3.Experimental.EnemyHp.Install();
@@ -419,6 +441,7 @@ internal static unsafe class AndroidHost
             MetalMax3.Experimental.VehiclePassengerCombat.Install(inBattle);
             MetalMax3.Experimental.VehiclePassengerField.Install(inBattle);
         }
+        ApplyLiveExperimentalSettings();
 
         LibRecomp.Game.OnMissingFunction = OnMissingFunction;
 
@@ -579,37 +602,44 @@ internal static unsafe class AndroidHost
     }
 
     /// <summary>
-    /// 安装 APK 内置的战斗高清素材包（assets/texturepack/battle_3d → filesDir/texturepack/battle_3d）。
+    /// 安装 APK 内置的高清素材包（battle_3d 战斗 + world_3d 大世界远景，
+    /// assets/texturepack/* → filesDir/texturepack/*）。
     /// manifest.json 最后落盘作为完成标记；已安装且 manifest 与 APK 内一致时跳过。普通（不含 HD）APK 无此目录，直接返回。
     /// </summary>
     private static void InstallEmbeddedHdPack(global::Android.Content.Res.AssetManager assets, Action<string> status)
     {
-        const string AssetRoot = "texturepack/battle_3d";
-        if (!AssetExists(assets, AssetRoot + "/manifest.json"))
+        InstallEmbeddedHdPackRoot(assets, "texturepack/battle_3d", status);
+        InstallEmbeddedHdPackRoot(assets, "texturepack/world_3d", status);
+    }
+
+    private static bool InstallEmbeddedHdPackRoot(
+        global::Android.Content.Res.AssetManager assets, string assetRoot, Action<string> status)
+    {
+        if (!AssetExists(assets, assetRoot + "/manifest.json"))
         {
-            return;
+            return false;
         }
 
-        string hdRoot = Path.Combine(AndroidPaths.DataDir, "texturepack", "battle_3d");
+        string hdRoot = Path.Combine(AndroidPaths.DataDir, "texturepack", assetRoot[(assetRoot.LastIndexOf('/') + 1)..]);
         string hdManifest = Path.Combine(hdRoot, "manifest.json");
         try
         {
-            if (File.Exists(hdManifest) && AssetMatchesFile(assets, AssetRoot + "/manifest.json", hdManifest))
+            if (File.Exists(hdManifest) && AssetMatchesFile(assets, assetRoot + "/manifest.json", hdManifest))
             {
-                AndroidLog.Info("Embedded HD pack already installed.");
-                return;
+                AndroidLog.Info($"Embedded HD pack already installed: {assetRoot}");
+                return true;
             }
 
             status("正在安装内置高清素材包…");
             Directory.CreateDirectory(Path.Combine(hdRoot, "hd"));
             string manifestTmp = hdManifest + ".tmp";
-            using (var src = assets.Open(AssetRoot + "/manifest.json"))
+            using (var src = assets.Open(assetRoot + "/manifest.json"))
             using (var dst = File.Create(manifestTmp))
             {
                 src.CopyTo(dst);
             }
 
-            string[] names = assets.List(AssetRoot + "/hd") ?? Array.Empty<string>();
+            string[] names = assets.List(assetRoot + "/hd") ?? Array.Empty<string>();
             int copied = 0;
             foreach (string name in names)
             {
@@ -619,7 +649,7 @@ internal static unsafe class AndroidHost
                 }
                 string dest = Path.Combine(hdRoot, "hd", name);
                 string tmp = dest + ".tmp";
-                using (var src = assets.Open(AssetRoot + "/hd/" + name))
+                using (var src = assets.Open(assetRoot + "/hd/" + name))
                 using (var dst = File.Create(tmp))
                 {
                     src.CopyTo(dst);
@@ -632,11 +662,13 @@ internal static unsafe class AndroidHost
             File.Move(manifestTmp, hdManifest, true);
             AndroidLog.Info($"Embedded HD pack installed: {copied} files -> {hdRoot}");
             status("高清素材包已就绪");
+            return true;
         }
         catch (Exception e)
         {
             AndroidLog.Error("Embedded HD pack install failed", e);
             status("高清素材包安装失败：" + e.Message);
+            return false;
         }
     }
 
@@ -899,6 +931,9 @@ internal static unsafe class AndroidHost
             ? Model.DS
             : Model.DSLite;
 
+        BattleAttackMemory.ResetBattle();
+        ResetBattleTransition();
+        ResetFieldHdAndroid();
         bool ok = Game.Start(GameId, model, userSettings, message =>
         {
             AndroidLog.Error("GAME ERROR: " + message);
@@ -1826,6 +1861,7 @@ internal static unsafe class AndroidHost
         // 两套引擎在联机激活（WanMultiplayer.IsActive）时都会自动停用：ActiveCheatFlags 清零、自定义码整体跳过。
         Cheats.ApplyFrame((CheatFlags)Settings.CheatFlags, WanMultiplayer.IsActive);
         CustomCheats.Apply();
+        ApplyLiveExperimentalSettings();
 
         // 狗座位每帧复核：车上没人（或只剩摩托）时狗自动回到步行（与桌面 FrameFinished 钩子同位置）。
         MetalMax3.Experimental.VehicleDogSeat.Update();
@@ -1925,16 +1961,19 @@ internal static unsafe class AndroidHost
             }
             bool inBattleNow = Program.IsInBattleNow;
             bool reloadBattle3D = BattleBackdropPack.OnFrame(inBattleNow, Margins.Width, FrameRenderer.LastFrameHasFarBackground);
+            FrameRenderer.MarginBackdropEnabled = !BattleBackdropPack.Enabled;
+            NTRModern.GeometryDebug.HideFarBackground = false;
             if (inBattleNow != s_prevBattleForHd)
             {
                 s_prevBattleForHd = inBattleNow;
                 s_hashHdDone = false;
+                ResetFieldHdAndroid();
                 if (!inBattleNow)
                 {
                     // 离开战斗时清掉上一场的高清加载状态，避免性能小窗显示过期信息。
                     HdStatusOverlay.Clear();
                 }
-                if (BattleBackdropPack.Enabled)
+                if (BattleBackdropPack.Enabled || FieldBackdropPack.Enabled)
                 {
                     renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
                 }
@@ -1942,6 +1981,7 @@ internal static unsafe class AndroidHost
             if (reloadBattle3D)
             {
                 s_hashHdDone = false;
+                ResetFieldHdAndroid();
                 if (BattleBackdropPack.Enabled && BattleBackdropPack.HasHashManifest)
                 {
                     renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
@@ -1964,6 +2004,13 @@ internal static unsafe class AndroidHost
                     s_hashHdDone = true;
                 }
             }
+            else if (!inBattleNow && FieldBackdropPack.Enabled && FieldBackdropPack.HasHashManifest)
+            {
+                FieldHdOnFrameAndroid(frame, renderer);
+            }
+            int engineBWordOffset = (VideoFrame.WordsPerLine - 4) / 2;
+            UpdateBattleHudReveal();
+            UpdateBattleTransition(frame, engineBWordOffset);
             renderer.Submit(frame, EffectiveSizing(), Margins, 0, null, ViewOptions(),
                 MetalMax3.Experimental.EnemyHp.TakeOverlay(inBattleNow, Settings.EnemyHpScope, Settings.EnemyHpStyle));
             // R10: NO wait for this frame's cpu2d here. Submit returns immediately; the snapshot
@@ -2442,7 +2489,9 @@ internal static unsafe class AndroidHost
         Settings.HorizontalSmallPos,
         Math.Clamp(Settings.FilterStrength, 0, 100),
         (GraphicsFilter)Math.Clamp(Settings.BottomFilter, 0, 12),
-        Math.Clamp(Settings.BottomFilterStrength, 0, 100));
+        Math.Clamp(Settings.BottomFilterStrength, 0, 100),
+        Math.Clamp(Settings.BattleTransitionMode, 0, 9),
+        Math.Clamp(Settings.BattleTransitionStrength, 1, 100));
 
     /// <summary>Touch on the game surface: map to an NDS stylus position (plan 搂8.4).</summary>
     /// <summary>
@@ -3366,10 +3415,302 @@ internal static unsafe class AndroidHost
         SaveAndApply();
     }
 
+    // ---- 1.9.2 主分支合并：战斗转场 / HUD 滑入 / 诱敌与战斗强化（与桌面 Program.cs 同步） ----
+    private const int BattleTransitionDurationFrames = 170;
+    private const int BattleHudRevealDurationFrames = 40;
+    private static int s_battleTransitionFrames;
+    private static int s_battleHudRevealFrames = -1;
+    private static volatile bool s_battleTransitionRequested;
+    private static volatile bool s_battleTransitionRunning;
+    private static bool s_battleAttackMemorySupported;
+    private static bool s_battleTransformControlSupported;
+
+    internal static void RequestBattleTransition()
+    {
+        Volatile.Write(ref s_battleTransitionRequested, true);
+    }
+
+    private static void ResetBattleTransition()
+    {
+        s_battleTransitionRequested = false;
+        s_battleTransitionRunning = false;
+        s_battleTransitionFrames = 0;
+        s_battleHudRevealFrames = -1;
+        _renderer?.SetBattleHudRevealProgress(-1f);
+        _renderer?.SetBattleTransitionProgress(-1f);
+    }
+
+    /// <summary>每帧 / 设置变更时同步新功能开关；联机中按桌面规则强制关闭战斗强化。</summary>
+    private static void ApplyLiveExperimentalSettings()
+    {
+        bool multiplayer = WanMultiplayer.IsActive;
+        GuideEncounter.CatalogEnabled = Settings.GuideEncounter;
+        GuideEncounter.BountyEnabled = Settings.BountyEncounter;
+        GuideEncounter.MixNeighbors = Settings.GuideEncounterMixNeighbors;
+        GuideEncounter.MaxCatalogEnemies = Math.Clamp(Settings.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
+        EncounterRate.Enabled = Settings.EncounterRateOpt;
+        BattleAttackMemory.Mode = multiplayer ? 0 : Math.Clamp(Settings.BattleAttackMemoryMode, 0, 2);
+        if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
+        {
+            BattleAttackMemory.Install();
+        }
+        BattleTransformControl.Enabled = !multiplayer && s_battleTransformControlSupported && Settings.BattleTransformControl;
+        BattleTransformControl.AutoRelease = Settings.BattleTransformAutoRelease;
+        BattleTransformControl.ReleaseHpPercent = Math.Clamp(Settings.BattleTransformReleaseHpPercent, 0, 99);
+        BattleTransformControl.RoarArmorPercent = Math.Clamp(Settings.BattleRoarArmorPercent, 0, 100);
+        BattleTransformControl.RoarExtraActionPercent = Math.Clamp(Settings.BattleRoarExtraActionPercent, 0, 100);
+        BattleTransformControl.SteelClawDamagePercent = Math.Clamp(Settings.BattleSteelClawDamagePercent, 10, 300);
+        BattleTransformControl.AtSlashDamagePercent = Math.Clamp(Settings.BattleAtSlashDamagePercent, 10, 300);
+        BattleTransformControl.HunterKillerDamagePercent = Math.Clamp(Settings.BattleHunterKillerDamagePercent, 10, 300);
+        BattleTransformControl.Update();
+        BattleDebugOptions.ApplyLiveSettings(Settings.EnemyHpOverride, Settings.EnemyDamageMultiplier, multiplayer);
+    }
+
+    private static void UpdateBattleTransition(VideoFrame frame, int engineBWordOffset)
+    {
+        if (_renderer is null) return;
+        if (Volatile.Read(ref s_battleTransitionRequested))
+        {
+            Volatile.Write(ref s_battleTransitionRequested, false);
+            if (!s_battleTransitionRunning && Settings.BattleTransitionMode != 0 && Settings.BattleTransitionStrength > 0)
+            {
+                s_battleTransitionFrames = 0;
+                s_battleHudRevealFrames = -1;
+                _renderer.SetBattleHudRevealProgress(-1f);
+                _renderer.SetBattleTransitionProgress(0f);
+                s_battleTransitionRunning = true;
+                AndroidLog.Info($"[BATTLEFX] start mode={Settings.BattleTransitionMode} strength={Settings.BattleTransitionStrength}");
+            }
+        }
+        if (!s_battleTransitionRunning) return;
+
+        if (s_battleTransitionFrames < BattleTransitionDurationFrames)
+        {
+            s_battleTransitionFrames++;
+            float progress = (float)s_battleTransitionFrames / BattleTransitionDurationFrames;
+            _renderer.SetBattleTransitionProgress(progress);
+            if (progress < 1f) return;
+        }
+        else
+        {
+            _renderer.SetBattleTransitionProgress(1f);
+        }
+        if ((frame.Lines[21] & 0xFFFFu) == 0 && (frame.Lines[engineBWordOffset + 27] & 0xFFFFu) == 0)
+        {
+            s_battleTransitionRunning = false;
+            _renderer.SetBattleTransitionProgress(-1f);
+            StartBattleHudReveal();
+        }
+    }
+
+    private static void StartBattleHudReveal()
+    {
+        if (_renderer is null) return;
+        if (!Program.IsInBattleNow || !Settings.BattleHudSplit)
+        {
+            s_battleHudRevealFrames = -1;
+            _renderer.SetBattleHudRevealProgress(-1f);
+            return;
+        }
+        s_battleHudRevealFrames = 0;
+        _renderer.SetBattleHudRevealProgress(0f);
+    }
+
+    private static void UpdateBattleHudReveal()
+    {
+        if (_renderer is null || s_battleHudRevealFrames < 0) return;
+        if (!Program.IsInBattleNow || !Settings.BattleHudSplit)
+        {
+            s_battleHudRevealFrames = -1;
+            _renderer.SetBattleHudRevealProgress(-1f);
+            return;
+        }
+        s_battleHudRevealFrames++;
+        if (s_battleHudRevealFrames >= BattleHudRevealDurationFrames)
+        {
+            s_battleHudRevealFrames = -1;
+            _renderer.SetBattleHudRevealProgress(-1f);
+            return;
+        }
+        _renderer.SetBattleHudRevealProgress((float)s_battleHudRevealFrames / BattleHudRevealDurationFrames);
+    }
+
     private static bool s_prevBattleForHd;
     private static bool s_hashHdDone;
     private static int s_hashHdLoading;
     private static FrameRenderer.HdTexture[]? s_pendingHdTextures;
+
+    // ---- A2-FIELD：大世界（非战斗）远景高清，按内容哈希匹配 texturepack/world_3d/manifest.json ----
+    private const int FieldHdPollIntervalFrames = 6;
+    private static readonly NDSRenderer.VramTextureDumper.FieldDecodeCache s_fieldDecodeCacheAndroid = new();
+    private static int s_fieldHdPollCountdown;
+    private static string? s_fieldHdBoundSig;
+    private static int s_fieldHdEpoch;
+    private static int s_fieldHdLoading;
+    private static long s_fieldHdLastErrorLogTs;
+
+    private static void ResetFieldHdAndroid()
+    {
+        Interlocked.Increment(ref s_fieldHdEpoch);
+        Interlocked.Exchange(ref s_pendingHdTextures, null);
+        s_fieldHdPollCountdown = 0;
+        s_fieldHdBoundSig = null;
+    }
+
+    private static string FormatFieldHdSignatureAndroid(
+        List<(string Hash, NDSRenderer.VramTextureDumper.DumpedTexture Texture)> keys)
+    {
+        var sig = new System.Text.StringBuilder(160);
+        sig.Append('v').Append(FieldBackdropPack.ManifestVersion).Append('|');
+        foreach (var (hash, bg) in keys)
+        {
+            sig.Append(hash, 0, 16).Append('@').Append(bg.VramOfs.ToString("X")).Append(':')
+                .Append(bg.Width).Append('x').Append(bg.Height).Append('f').Append(bg.Format).Append(';');
+        }
+        return sig.ToString();
+    }
+
+    /// <summary>
+    /// 轮询当前帧全部远景贴图（主层+宽屏边距），哈希命中 world_3d 清单后由后台线程解码 PNG，
+    /// 帧线程只上传一次 HdTexture 表；匹配集合变化或退回无匹配时撤销旧绑定，防止跨地图串图。
+    /// </summary>
+    private static void FieldHdOnFrameAndroid(VideoFrame frame, FrameRenderer renderer)
+    {
+        if (s_fieldHdPollCountdown > 0)
+        {
+            s_fieldHdPollCountdown--;
+            return;
+        }
+        s_fieldHdPollCountdown = FieldHdPollIntervalFrames;
+
+        List<NDSRenderer.VramTextureDumper.DumpedTexture> fieldTextures;
+        try
+        {
+            fieldTextures = NDSRenderer.VramTextureDumper.DecodeFieldTextures(frame, s_fieldDecodeCacheAndroid);
+        }
+        catch (Exception ex)
+        {
+            long now = System.Environment.TickCount64;
+            if (now - s_fieldHdLastErrorLogTs > 5000)
+            {
+                s_fieldHdLastErrorLogTs = now;
+                AndroidLog.Warn($"[WORLD-HASH] DecodeFieldTextures failed: {ex.Message}");
+            }
+            return;
+        }
+
+        var manifest = FieldBackdropPack.LoadHashManifest();
+        var keys = new List<(string Hash, NDSRenderer.VramTextureDumper.DumpedTexture Texture)>();
+        foreach (var bg in fieldTextures)
+        {
+            string hash = ComputeBackgroundHashAndroid(bg.Rgba, bg.Format);
+            if (manifest.ContainsKey(hash))
+            {
+                keys.Add((hash, bg));
+            }
+        }
+        if (keys.Count > 1)
+        {
+            keys.Sort(static (a, b) =>
+            {
+                int c = a.Texture.VramOfs.CompareTo(b.Texture.VramOfs);
+                if (c != 0) return c;
+                c = a.Texture.Width.CompareTo(b.Texture.Width);
+                if (c != 0) return c;
+                c = a.Texture.Height.CompareTo(b.Texture.Height);
+                if (c != 0) return c;
+                c = a.Texture.Format.CompareTo(b.Texture.Format);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.Hash, b.Hash);
+            });
+        }
+        string sig = FormatFieldHdSignatureAndroid(keys);
+        if (string.Equals(sig, s_fieldHdBoundSig, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        // 场景切换：作废正在进行的旧后台任务，并撤掉上一张地图的绑定。
+        Interlocked.Increment(ref s_fieldHdEpoch);
+        Interlocked.Exchange(ref s_pendingHdTextures, null);
+        if (keys.Count == 0)
+        {
+            if (s_fieldHdBoundSig is { Length: > 0 })
+            {
+                renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+            }
+            s_fieldHdBoundSig = sig;
+            return;
+        }
+        if (s_fieldHdBoundSig is { Length: > 0 })
+        {
+            renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+        }
+        if (Interlocked.CompareExchange(ref s_fieldHdLoading, 1, 0) != 0)
+        {
+            s_fieldHdBoundSig = null;
+            s_fieldHdPollCountdown = 0;
+            return;
+        }
+
+        int epoch = Interlocked.Increment(ref s_fieldHdEpoch);
+        s_fieldHdBoundSig = sig;
+        int totalFieldTextures = fieldTextures.Count;
+        int matchCount = keys.Count;
+        var worker = new Thread(() =>
+        {
+            bool ok = false;
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            HdStatusOverlay.Begin(matchCount);
+            try
+            {
+                var currentManifest = FieldBackdropPack.LoadHashManifest();
+                var loaded = new List<FrameRenderer.HdTexture>(matchCount);
+                foreach (var (hash, bg) in keys)
+                {
+                    if (!currentManifest.TryGetValue(hash, out var entry))
+                    {
+                        continue;
+                    }
+                    if (!TryDecodePngRgbaAndroid(entry.FullPath, out int hdW, out int hdH, out byte[] rgba))
+                    {
+                        AndroidLog.Warn($"[WORLD-HASH] PNG decode failed: {entry.FullPath}");
+                        continue;
+                    }
+                    loaded.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba));
+                }
+                if (Volatile.Read(ref s_fieldHdEpoch) != epoch)
+                {
+                    return;
+                }
+                Interlocked.Exchange(ref s_pendingHdTextures, [.. loaded]);
+                ok = true;
+                HdStatusOverlay.Finish(loaded.Count, totalFieldTextures, 0,
+                    (long)((System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency));
+                HdStatusOverlay.SetCacheBytes(0);
+                AndroidLog.Info($"[WORLD-HASH] field textures={totalFieldTextures} matched={loaded.Count}");
+            }
+            catch (Exception ex)
+            {
+                AndroidLog.Warn($"[WORLD-HASH] load failed: {ex.Message}");
+                HdStatusOverlay.Finish(0, matchCount, 0,
+                    (long)((System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency));
+            }
+            finally
+            {
+                if (!ok && Volatile.Read(ref s_fieldHdEpoch) == epoch)
+                {
+                    s_fieldHdBoundSig = null;
+                }
+                Interlocked.Exchange(ref s_fieldHdLoading, 0);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "mm3-world-hd",
+        };
+        worker.Start();
+    }
 
     private static bool TryDecodePngRgbaAndroid(string path, out int width, out int height, out byte[] rgba)
     {
@@ -3526,14 +3867,11 @@ internal static unsafe class AndroidHost
     private static void SaveAndApply()
     {
         Settings.Save(Path.Combine(AndroidPaths.DataDir, "android.ini"));
-        MetalMax3.Experimental.EncounterRate.Enabled = Settings.EncounterRateOpt;
+        ApplyLiveExperimentalSettings();
         ApplyDisplayOptions();
         _audio?.SetVolume(Settings.Volume, Settings.Muted);
         // 侧边抽屉的「游戏速度」切换：帧节拍倍率，立即生效。
         Video.SetSpeedMultiplier(Settings.GameSpeedMultiplier);
-        // 战斗调试开关即时生效（联机中由 BattleDebugOptions 强制关闭）。
-        MetalMax3.Experimental.BattleDebug.BattleDebugOptions.ApplyLiveSettings(
-            Settings.EnemyHpOverride, Settings.EnemyDamageMultiplier, WanMultiplayer.IsActive);
     }
 
     /// <summary>
@@ -3773,6 +4111,9 @@ internal static unsafe class AndroidHost
             // 与桌面读档路径一致：清理宿主侧共乘暂存状态与狗的乘车记录。
             MetalMax3.Experimental.VehicleDogSeat.Reset();
             MetalMax3.Experimental.VehiclePassengerCombat.ResetTransfers();
+            BattleAttackMemory.ResetBattle();
+            ResetBattleTransition();
+            ResetFieldHdAndroid();
             AndroidLog.Info($"[STATE] loaded slot {slot} in process");
             PublishSaveSlots();
             AndroidUi.ShowToast("即时存档槽位", $"已读取槽位 {slot}。", "info", 2600);
