@@ -2442,7 +2442,9 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
                         value = value.substr(first, last - first + 1);
                         int num = std::atoi(value.c_str());
                         const std::string path = std::format("{}:{}:{}", s, w, num);
-                        app().emit(MM3_ACT_NATIVE_SET_VEHICLE_RAW, v, path.c_str());
+                        // 必须用真实车辆ID（d.vehicle_id[v]），v 是列表索引，宿主按车辆ID算地址。
+                        const int realVehicleId = app().native_game_data.vehicle_id[v];
+                        app().emit(MM3_ACT_NATIVE_SET_VEHICLE_RAW, realVehicleId, path.c_str());
                     },
                     .maxLength = 6,
                 });
@@ -2471,7 +2473,8 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
                         const auto last = value.find_last_not_of(" \t\r\n");
                         value = value.substr(first, last - first + 1);
                         const std::string path = std::format("C:{}:{}", c, value.c_str());
-                        app().emit(MM3_ACT_NATIVE_SET_VEHICLE_ITEM, v, path.c_str());
+                        const int realVehicleId = app().native_game_data.vehicle_id[v];
+                        app().emit(MM3_ACT_NATIVE_SET_VEHICLE_ITEM, realVehicleId, path.c_str());
                     },
                     .maxLength = 5,
                 });
