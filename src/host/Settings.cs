@@ -82,7 +82,7 @@ internal sealed unsafe class HostSettings
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
     public bool BattleHudSplit { get; set; } = false;
     /// <summary>进入战斗时的画面过渡：0=关闭，1..9=九种动态转场效果。</summary>
-    public int BattleTransitionMode { get; set; } = 1;
+    public int BattleTransitionMode { get; set; } = 3;
     /// <summary>进入战斗过渡效果强度（1..100）。</summary>
     public int BattleTransitionStrength { get; set; } = 70;
     public bool TankMenuYSwitch { get; set; }
@@ -115,10 +115,10 @@ internal sealed unsafe class HostSettings
     /// 战斗调试 · 敌方对我方的伤害倍率。1 = 原版，2 = ×2，5 = ×5。
     /// 联机时强制为 1（关闭）。
     /// </summary>
-    public int BattleAttackMemoryMode { get; set; }
+    public int BattleAttackMemoryMode { get; set; } = 1;
     public int EnemyDamageMultiplier { get; set; } = 1;
     /// <summary>战斗优化 · 变身可控（变身优化）：开启后变身形态仍由玩家下指令。默认关闭，联机时强制关闭。</summary>
-    public bool BattleTransformControl { get; set; } = false;
+    public bool BattleTransformControl { get; set; } = true;
     public bool BattleTransformAutoRelease { get; set; }
     public int BattleTransformReleaseHpPercent { get; set; }
     public int BattleRoarArmorPercent { get; set; } = 100;
