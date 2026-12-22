@@ -579,6 +579,18 @@ internal static unsafe partial class Program
             origBattleMachine(ctx);
         };
 
+        // 真正的遇敌转场入口：此处进入时同帧就会启动遇敌音效，而标题/厂商界面的普通淡变不会经过这里。
+        // 只投递请求，不直接在 ARM 回调里操作渲染器；进度由帧循环在全屏提交前推进。
+        var origEncounterTransition = RecompiledFuncs.ARM9.Funcs.Patches.FUN_02062678;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02062678 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding)
+            {
+                RequestBattleTransition();
+            }
+            origEncounterTransition(ctx);
+        };
+
         // 战斗开场/场景建立 (FUN_02095720): 仅在入口置位,绝不在返回时清位。
         var origBattleScene = RecompiledFuncs.ARM9.Funcs.Original.FUN_02095720;
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_02095720 = ctx =>
@@ -600,6 +612,7 @@ internal static unsafe partial class Program
             {
                 Volatile.Write(ref s_inBattle, false);
                 VehiclePassengerCombat.ResetTransfers();
+                BattleAttackMemory.ResetBattle();
                 Console.Error.WriteLine("[BATTLE] exit via FUN_020955B4");
             }
         };

@@ -41,6 +41,7 @@
     <ShaderEntry Include="Hw3DFrag" Source="Hw3D.frag.slang" />
     <ShaderEntry Include="Hw3DPackVert" Source="Hw3DPack.vert.slang" />
     <ShaderEntry Include="Hw3DPackFrag" Source="Hw3DPack.frag.slang" />
+    <ShaderEntry Include="BattleTransition" Source="BattleTransition.slang" />
   </ItemGroup>
 
   <Target Name="LocateShaders">

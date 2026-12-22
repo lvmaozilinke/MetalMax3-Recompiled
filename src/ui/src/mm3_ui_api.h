@@ -120,6 +120,7 @@ char wan_server_url[128];  // 可配置联机服务器 URL(默认 "https://mm3.f
     // 追加字段(第三批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
     int32_t fps_120_experimental; // 0/1: 实验性 120FPS 模式(3D 帧间插值 + 高刷呈现), 默认 0
     int32_t tank_menu_y_switch;
+    int32_t guide_encounter;
     int32_t enemy_hp_scope, enemy_hp_style;
     // 左右并排(横屏)的上/下屏比例偏移:1..301 = -150..150,151=均等;0=旧版宿主未写该字段。
     int32_t horizontal_split_bias;
@@ -142,6 +143,21 @@ char wan_server_url[128];  // 可配置联机服务器 URL(默认 "https://mm3.f
     int32_t battle_enemy_damage_mult;
     // 追加字段(第四批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
     int32_t hd_status_overlay;        // 0/1: 战斗中显示高清场景资产加载进度叠加层,默认 0(关)
+    int32_t battle_attack_memory_mode;
+    int32_t battle_transform_control;
+    int32_t battle_transform_auto_release;
+    int32_t battle_transform_release_hp_percent;
+    int32_t battle_roar_armor_percent;
+    int32_t battle_roar_extra_action_percent;
+    int32_t battle_steel_claw_damage_percent;
+    int32_t battle_at_slash_damage_percent;
+    int32_t battle_hunter_killer_damage_percent;
+    int32_t bounty_encounter;
+    int32_t guide_encounter_mix_neighbors;
+    int32_t guide_encounter_max_enemies;
+    // 战斗进入过渡字段:必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
+    int32_t battle_transition_mode;     // 0=旧版未写, 1=关闭, 2..10=九种转场(2弹簧臂/3波纹/4EVA警戒/5风车/6超时空/7墨染/8像素崩解/9镜面碎裂/10显像管)
+    int32_t battle_transition_strength; // 0=旧版未写, 1..100=强度
 };
 
 struct Mm3DebugTelemetry {

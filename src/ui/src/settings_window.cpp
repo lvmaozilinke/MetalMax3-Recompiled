@@ -1348,6 +1348,184 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "Reduces back-to-back battles in areas with high encounter rates. Takes effect immediately.",
                    "敵の出現率が高い場所で、移動中の連戦を減らします。変更はすぐに反映されます。"));
 
+    // 进入战斗时的动态画面过渡（实验性）。
+    {
+        auto transition_label = [](int mode) -> Rml::String {
+            switch (mode) {
+            case 1: return i18n::pick("关闭", "關閉", "Off", "オフ");
+            case 2: return i18n::pick("弹簧臂", "彈簧臂", "Spring Arm", "スプリングアーム");
+            case 3: return i18n::pick("波纹", "波紋", "Ripple", "波紋");
+            case 4: return i18n::pick("EVA警戒", "EVA警戒", "EVA Alert", "EVA警戒");
+            case 5: return i18n::pick("风车", "風車", "Pinwheel", "風車");
+            case 6: return i18n::pick("超时空", "超時空", "Warp", "ワープ");
+            case 7: return i18n::pick("墨染", "墨染", "Ink Bleed", "墨染め");
+            case 8: return i18n::pick("像素崩解", "像素崩解", "Pixel Break", "ピクセル崩壊");
+            case 9: return i18n::pick("镜面碎裂", "鏡面碎裂", "Mirror Break", "鏡面破砕");
+            case 10: return i18n::pick("显像管", "顯像管", "CRT", "ブラウン管");
+            default: return i18n::pick("关闭", "關閉", "Off", "オフ");
+            }
+        };
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("战斗进入过渡（实验性）", "戰鬥進入過渡（實驗性）",
+                              "Battle Entry Transition (Experimental)", "戦闘開始トランジション（実験的）"),
+            .getValue = [transition_label] { return Rml::String(transition_label(cfg().battle_transition_mode)); },
+        });
+        left.register_control(btn, right, [transition_label](Pane& pane) {
+            pane.add_section(i18n::pick("效果风格", "效果風格", "Effect Style", "エフェクト"));
+            // 传回的编码:1=关闭, 2..10=内部模式 1..9。
+            for (int mode : {2, 3, 4, 5, 6, 7, 8, 9, 10, 1}) {
+                auto& opt = pane.add_button({
+                    .text = transition_label(mode),
+                    .isSelected = [mode] { return cfg().battle_transition_mode == mode; },
+                });
+                opt.on_pressed([mode] {
+                    play_sound(kSoundClick);
+                    cfg().battle_transition_mode = mode;
+                    commit();
+                });
+            }
+            pane.add_text(i18n::pick("过渡强度", "過渡強度", "Transition strength", "トランジション強度"));
+            pane.add_child<Slider>(Slider::Props{
+                .min = 10,
+                .max = 100,
+                .step = 5,
+                .suffix = "%",
+                .getValue = [] { return cfg().battle_transition_strength; },
+                .setValue = [](int v) {
+                    cfg().battle_transition_strength = std::clamp(v, 10, 100);
+                    apply_live();
+                },
+                .commit = [] { commit(); },
+                .isDisabled = [] { return cfg().battle_transition_mode == 0; },
+            });
+            pane.add_text(i18n::pick(
+                "启用动态转场时只过渡上屏并先隐藏下屏；转场结束后若开启战斗玩家信息布局优化，"
+                "四张角色信息卡会从右侧从上到下依次闪入。共九种效果，选择“关闭”可恢复原版白屏闪光。",
+                "啟用動態轉場時只過渡上屏並先隱藏下屏；轉場結束後若開啟戰鬥玩家資訊佈局優化，"
+                "四張角色資訊卡會從右側從上到下依次閃入。共九種效果，選擇「關閉」可恢復原版白屏閃光。",
+                "With a dynamic transition enabled, only the top screen transitions while the bottom screen is hidden. "
+                "When the battle player info layout "
+                "optimization is enabled, its four cards flash in from the right in order after the transition. "
+                "Choose Off to keep the original white flash; strength controls distortion and displacement.",
+                "動的トランジション有効時は上画面だけを遷移させ、下画面は隠します。戦闘プレイヤー情報レイアウト最適化が有効な場合、"
+                "遷移後に4枚のカードが右から順にスライドインします。オフで元の白いフラッシュに戻ります。"));
+        });
+    }
+
+    // 战斗优化二级设置集中放在右栏，之后可以继续添加独立选项。
+    {
+        auto mode_label = [] {
+            switch (cfg().battle_attack_memory_mode) {
+            case 1: return i18n::pick("单场战斗记忆", "單場戰鬥記憶", "Current Battle", "戦闘ごと");
+            case 2: return i18n::pick("全局战斗记忆", "全域戰鬥記憶", "Across Battles", "戦闘をまたぐ");
+            default: return i18n::pick("关闭", "關閉", "Off", "オフ");
+            }
+        };
+        auto& battle = left.add_select_button({
+            .key = i18n::pick("战斗优化", "戰鬥最佳化", "Battle Optimizations", "戦闘の最適化"),
+            .getValue = [mode_label] {
+                Rml::String text = mode_label();
+                if (cfg().battle_transform_control)
+                    text += i18n::pick(" · 变身可控", " · 變身可控", " + Transform Control", "・変身制御");
+                return text;
+            },
+        });
+        left.register_control(battle, right, [mode_label](Pane& pane) {
+            pane.add_section(i18n::pick("回合记忆", "回合記憶", "Battle Memory", "戦闘記憶"));
+            auto& memory = pane.add_select_button({
+                .key = i18n::pick("战斗内回合光标记忆（连射装置）", "戰鬥內回合游標記憶（連射裝置）",
+                                  "Battle Cursor Memory (Rapid Fire)", "戦闘カーソル記憶（連射装置）"),
+                .getValue = [mode_label] { return Rml::String(mode_label()); },
+            });
+            memory.on_pressed([] {
+                cfg().battle_attack_memory_mode = (std::clamp(cfg().battle_attack_memory_mode, 0, 2) + 1) % 3;
+                commit();
+            });
+            pane.add_text(i18n::pick("将战斗中使用连射装置也加入回合记忆。",
+                                     "將戰鬥中使用連射裝置也加入回合記憶。",
+                                     "Includes rapid-fire commands in battle turn memory.",
+                                     "戦闘中の連射装置の使用もターン記憶に含めます。"));
+
+            pane.add_section(i18n::pick("剑齿虎变身", "劍齒虎變身", "Sabertooth Transformation", "サーベルタイガー変身"));
+            auto transform_label = [] {
+                return Rml::String(cfg().battle_transform_control
+                    ? i18n::pick("开启", "開啟", "On", "オン")
+                    : i18n::pick("关闭", "關閉", "Off", "オフ"));
+            };
+            auto& transform = pane.add_select_button({
+                .key = i18n::pick("变身可控（变身优化）", "變身可控（變身優化）",
+                                  "Transform Control", "変身制御"),
+                .getValue = [transform_label] { return Rml::String(transform_label()); },
+            });
+            transform.on_pressed([] {
+                cfg().battle_transform_control = cfg().battle_transform_control != 0 ? 0 : 1;
+                commit();
+            });
+
+            pane.add_text(i18n::pick("变身后玩家可自主操控，不会像原版那样失控。注意：变身状态主动撤退会卸下手部武器，需要手动重新装备；该功能在联机模式下不生效。",
+                                     "變身後玩家可自主操控，不會像原版那樣失控。注意：變身狀態主動撤退會卸下手部武器，需要手動重新裝備；該功能在連機模式下不生效。",
+                                     "Retain control after transforming, unlike the vanilla version. Warning: retreating while transformed unequips your hand weapon and requires manual re-equipping. This feature does not work in online mode.",
+                                     "変身後はプレイヤーが操作可能で、原作のように制御不能になりません。注意：変身中に撤退すると手持ち武器が外れ、手動で装備し直す必要があります。この機能はオンラインモードでは無効です。"));
+
+            auto& autoRelease = pane.add_select_button({
+                .key = i18n::pick("原版自动解除变身", "原版自動解除變身",
+                                  "Original Automatic Reversion", "原作の自動変身解除"),
+                .getValue = [] {
+                    return Rml::String(cfg().battle_transform_auto_release
+                        ? i18n::pick("开启", "開啟", "On", "オン")
+                        : i18n::pick("关闭", "關閉", "Off", "オフ"));
+                },
+            });
+            autoRelease.on_pressed([] {
+                cfg().battle_transform_auto_release = cfg().battle_transform_auto_release != 0 ? 0 : 1;
+                commit();
+            });
+            pane.add_text(i18n::pick("变身行动6个回合后有概率自动解除变身并血量跌落至个位数。",
+                                     "變身行動6個回合後有機率自動解除變身並血量跌落至個位數。",
+                                     "After six turns transformed, there is a chance of reverting automatically and dropping to single-digit HP.",
+                                     "変身状態で6ターン行動すると、一定確率で変身が解除され、HPが1桁になります。"));
+            auto addPercent = [&pane](const char* label, int32_t Mm3UiSettings::*setting, int min, int max) {
+                pane.add_child<NumberButton>(NumberButton::Props{
+                    .key = label,
+                    .getValue = [setting] { return cfg().*setting; },
+                    .setValue = [setting](int value) {
+                        if (cfg().*setting == value) return;
+                        cfg().*setting = value;
+                        commit();
+                    },
+                    .min = min,
+                    .max = max,
+                    .suffix = "%",
+                });
+            };
+            addPercent(i18n::pick("手动解除变身惩罚", "手動解除變身懲罰",
+                                  "Manual Reversion Penalty", "手動変身解除のペナルティ"),
+                       &Mm3UiSettings::battle_transform_release_hp_percent, 0, 99);
+            pane.add_text(i18n::pick("解除变身后按比例扣除原身血量作为惩罚。",
+                                     "解除變身後按比例扣除原身血量作為懲罰。",
+                                     "A percentage of your base HP will be deducted when reverting.",
+                                     "変身解除時に素体のHPが割合で減少します。"));
+            addPercent(i18n::pick("咆哮霸体概率", "咆哮霸體機率", "Roar Status Resistance", "咆哮の状態異常耐性"),
+                       &Mm3UiSettings::battle_roar_armor_percent, 0, 100);
+            pane.add_text(i18n::pick("咆哮后有 5 回合可以抵抗麻痹、睡眠、昏迷等控制效果，伤害照常结算。",
+                                     "咆哮後有 5 回合可以抵抗麻痺、睡眠、昏迷等控制效果，傷害照常結算。",
+                                     "Roar grants five turns of resistance to disabling statuses. Damage still applies.",
+                                     "咆哮を使うと5ターンの間、行動を妨げる状態異常に抵抗します。ダメージは通常どおり受けます。"));
+            addPercent(i18n::pick("额外行动概率", "額外行動機率", "Extra Action Chance", "追加行動の確率"),
+                       &Mm3UiSettings::battle_roar_extra_action_percent, 0, 100);
+            pane.add_text(i18n::pick("仅在咆哮霸体期间生效，每回合最多额外选择一次指令。",
+                                     "僅在咆哮霸體期間生效，每回合最多額外選擇一次指令。",
+                                     "During Roar, choose up to one bonus command per round.",
+                                     "咆哮の効果中は、各ターンに最大1回の追加行動を選べます。"));
+            addPercent(i18n::pick("裂钢爪伤害", "裂鋼爪傷害", "Steel Claw Damage", "鋼裂爪のダメージ"),
+                       &Mm3UiSettings::battle_steel_claw_damage_percent, 10, 300);
+            addPercent(i18n::pick("AT斩击伤害", "AT斬擊傷害", "AT Slash Damage", "AT斬撃のダメージ"),
+                       &Mm3UiSettings::battle_at_slash_damage_percent, 10, 300);
+            addPercent(i18n::pick("猎人杀手伤害", "獵人殺手傷害", "Hunter Killer Damage", "ハンターキラーのダメージ"),
+                       &Mm3UiSettings::battle_hunter_killer_damage_percent, 10, 300);
+        });
+    }
+
     bool_row(left, right,
         i18n::pick("战车菜单：Y 切换，SELECT 整理", "戰車選單：Y 切換，SELECT 整理",
                    "Vehicle Menu: Y to Switch, SELECT to Sort", "戦車メニュー：Yで切替、SELECTで整理"),
@@ -1356,6 +1534,58 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "開啟後，可像《重裝機兵2R》一樣，按 Y 在戰車裝備清單和道具清單之間快速切換。整理道具的按鍵由 Y 改為 SELECT。重新啟動遊戲後生效，僅支援中文版 ROM。",
                    "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
                    "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
+
+    {
+        auto& encounters = left.add_select_button({
+            .key = i18n::pick("图鉴诱敌", "圖鑑誘敵", "Guide Encounters", "図鑑エンカウント"),
+        });
+        left.register_control(encounters, right, [](Pane& pane) {
+            auto addToggle = [&pane](const char* title, int32_t Mm3UiSettings::*field) {
+                auto& toggle = pane.add_select_button({
+                    .key = title,
+                    .getValue = [field] {
+                        return Rml::String(cfg().*field
+                            ? i18n::pick("开启", "開啟", "On", "オン")
+                            : i18n::pick("关闭", "關閉", "Off", "オフ"));
+                    },
+                });
+                toggle.on_pressed([field] {
+                    cfg().*field = cfg().*field == 0 ? 1 : 0;
+                    commit();
+                });
+            };
+            addToggle(i18n::pick("调查图鉴", "調查圖鑑", "Monster Guide", "モンスター図鑑"),
+                      &Mm3UiSettings::guide_encounter);
+            pane.add_text(i18n::pick("在怪物数据中按 SELECT 寻找已遇见的怪物。",
+                                     "在怪物資料中按 SELECT 尋找已遇見的怪物。",
+                                     "Press SELECT in Monster Data to seek a monster you have encountered.",
+                                     "モンスターデータでSELECTを押すと、遭遇済みのモンスターを探せます。"));
+            addToggle(i18n::pick("诱敌随机性", "誘敵隨機性", "Nearby Monsters", "周辺のモンスター"),
+                      &Mm3UiSettings::guide_encounter_mix_neighbors);
+            pane.add_text(i18n::pick("目标至少出现一只。其余名额可能混入图鉴前后各两条中的已遇见怪物。",
+                                     "目標至少出現一隻。其餘名額可能混入圖鑑前後各兩條中的已遇見怪物。",
+                                     "At least one target appears. Extra slots may draw from the two entries on either side that you have encountered.",
+                                     "対象は必ず1体以上出現します。残りは図鑑の前後2件にいる遭遇済みの敵が混ざることがあります。"));
+            auto& count = pane.add_select_button({
+                .key = i18n::pick("诱敌数量上限", "誘敵數量上限", "Maximum Enemies", "誘敵数の上限"),
+                .getValue = [] { return Rml::String(std::to_string(std::clamp(cfg().guide_encounter_max_enemies, 1, 6)).c_str()); },
+            });
+            count.on_pressed([] {
+                cfg().guide_encounter_max_enemies = std::clamp(cfg().guide_encounter_max_enemies, 1, 6) % 6 + 1;
+                commit();
+            });
+            pane.add_text(i18n::pick("每次随机出现 1 只到设定上限。设为 1 时只出现选中的怪物。",
+                                     "每次隨機出現 1 隻到設定上限。設為 1 時只出現選中的怪物。",
+                                     "Encounters contain a random count from 1 to the selected limit. At 1, only the selected monster appears.",
+                                     "出現数は1体から設定した上限の間でランダムです。1なら選んだ敵だけが出現します。"));
+            addToggle(i18n::pick("赏金首", "賞金首", "Wanted List", "賞金首"),
+                      &Mm3UiSettings::bounty_encounter);
+            pane.add_text(i18n::pick("在赏金首列表中按 SELECT，再次挑战已击破的赏金首。",
+                                     "在賞金首清單中按 SELECT，再次挑戰已擊破的賞金首。",
+                                     "Press SELECT in the Wanted List to rematch a defeated target.",
+                                     "賞金首リストでSELECTを押すと、撃破済みの賞金首に再挑戦できます。"));
+        });
+    }
 
     {
         // 左侧只保留入口，不再放开关本体，避免在列表里误按 A 把总开关切掉。
