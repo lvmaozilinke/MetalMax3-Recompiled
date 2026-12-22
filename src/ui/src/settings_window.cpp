@@ -1535,6 +1535,15 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
                    "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
 
+    bool_row(left, right,
+        i18n::pick("装载物品替换前确认", "裝載物品替換前確認",
+                   "Confirm Item Replacement", "アイテム入れ替え確認"),
+        [](auto& s) -> int32_t& { return s.tank_replace_confirm; },
+        i18n::pick("在战车装载列表覆盖已有物品前，先弹出原生“是／否”确认框。关闭后按 A 会像原版一样直接替换。即时生效，仅支持中文版 ROM。",
+                   "在戰車裝載清單覆蓋已有物品前，先跳出原生「是／否」確認框。關閉後按 A 會像原版一樣直接替換。即時生效，僅支援中文版 ROM。",
+                   "When replacing an occupied slot in the vehicle loading list, ask for confirmation with a native Yes/No dialog. When off, pressing A replaces immediately as before. Applies immediately. Chinese ROM only.",
+                   "戦車の積載リストで既存のアイテムを上書きする前に、ネイティブの「はい／いいえ」確認を表示します。オフでは従来どおりAですぐに置き換えます。即時反映。中国語版ROMのみ対応。"));
+
     {
         auto& encounters = left.add_select_button({
             .key = i18n::pick("图鉴诱敌", "圖鑑誘敵", "Guide Encounters", "図鑑エンカウント"),
