@@ -27,6 +27,30 @@ internal static class NativeVehicleService
     private const int AmmoEntries = 13;
     private const int NameGlyphCount = 8;
 
+    /// <summary>把指定战车的装备槽或容量槽物品 ID 写入运行中主存。</summary>
+    /// <param name="vehicleId">车辆内部 ID。</param>
+    /// <param name="kind">'E'=装备槽，'C'=容量道具槽。</param>
+    /// <param name="slot">槽下标。</param>
+    /// <param name="itemId">新物品 ID（0=清空）。</param>
+    /// <returns>写入成功返回新的主存地址；参数非法返回 null。</returns>
+    internal static uint? SetItemId(int vehicleId, char kind, int slot, int itemId)
+    {
+        if (vehicleId < 0 || vehicleId >= 20 || slot < 0 || itemId < 0 || itemId > ushort.MaxValue)
+            return null;
+        if (kind == 'E' && slot >= EquipmentSlotCount) return null;
+        if (kind == 'C' && slot >= MaxCargoSlots) return null;
+
+        byte[] ram = NativeGameMemory.ReadLiveRam();
+        uint record = VehicleRecordBase + (uint)vehicleId * VehicleRecordStride;
+        uint address = kind == 'E'
+            ? EquipmentBase + (uint)vehicleId * VehicleRecordStride + (uint)slot * EquipmentStride
+            : record + CargoOffset + (uint)slot * CargoStride;
+        if (address + 2 > NativeGameMemory.MainMemoryBase + NativeGameMemory.MainMemorySize)
+            return null;
+        NativeGameMemory.WriteU16(ram, address, (ushort)itemId);
+        return address;
+    }
+
     /// <summary>从当前运行中的游戏主存读取可见战车列表。</summary>
     /// <returns>按菜单行号升序的可见战车列表。</returns>
     /// <exception cref="InvalidDataException">游戏主存尚未初始化。</exception>
