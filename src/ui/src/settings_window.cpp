@@ -2422,6 +2422,37 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
                                           d.vehicle_equip_status[v][s]));
             pane.add_text(std::move(title));
 
+            // 文档已确认的语义字段（字节级），每个可点击编辑。
+            {
+                const auto* bytes = d.vehicle_equip_bytes[v][s];
+                auto addByteField = [panePtr = &pane, v, s](const char* label, int byteOff, int value) {
+                    Rml::String key = Rml::String(std::format("{} {}", label, value));
+                    panePtr->add_child<StringButton>(StringButton::Props{
+                        .key = std::move(key),
+                        .getValue = [v, s, byteOff] {
+                            const auto& cur = app().native_game_data;
+                            return Rml::String(std::to_string(cur.vehicle_equip_bytes[v][s][byteOff]));
+                        },
+                        .setValue = [v, s, byteOff](Rml::String value) {
+                            const auto first = value.find_first_not_of(" \t\r\n");
+                            if (first == Rml::String::npos) return;
+                            const auto last = value.find_last_not_of(" \t\r\n");
+                            value = value.substr(first, last - first + 1);
+                            int num = std::atoi(value.c_str());
+                            const int realVehicleId = app().native_game_data.vehicle_id[v];
+                            const std::string path = std::format("{}:{}:{}", s, byteOff, num);
+                            app().emit(MM3_ACT_NATIVE_SET_VEHICLE_BYTE, realVehicleId, path.c_str());
+                        },
+                        .maxLength = 4,
+                    });
+                };
+                addByteField("星级", 9, bytes[9]);
+                addByteField("当前弹", 8, bytes[8]);
+                addByteField("改造防", 2, (int8_t)bytes[2]);
+                addByteField("改造攻", 3, (int8_t)bytes[3]);
+                addByteField("改造弹", 4, (int8_t)bytes[4]);
+            }
+
             // 全部 10 个 u16 字段，每个都可点击编辑（十进制输入，显示 十进制(十六进制)）。
             for (int w = 0; w < 10; ++w) {
                 const uint16_t val = raw[w];

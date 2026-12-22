@@ -132,6 +132,8 @@ internal static unsafe class NativeGameUiData
                     for (int w = 0; w < 10 && w * 2 + 1 < raw.Count; w++)
                         data.VehicleEquipRaw[(equipBase + s) * 10 + w] =
                             (ushort)(raw[w * 2] | (raw[w * 2 + 1] << 8));
+                    for (int b = 0; b < 20 && b < raw.Count; b++)
+                        data.VehicleEquipBytes[(equipBase + s) * 20 + b] = raw[b];
                     WriteFixedUtf8(equipNames + (equipBase + s) * NameBytes, NameBytes,
                         NativeItemCatalog.GetName(itemId));
                 }
