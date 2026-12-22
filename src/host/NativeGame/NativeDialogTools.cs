@@ -48,11 +48,18 @@ internal static class NativeDialogTools
 
     /// <summary>将单行游戏字库文本与可操作的原版「是／不是」同时显示。</summary>
     internal static bool ShowMessageAndChoice(RecompContext ctx, ReadOnlySpan<ushort> question, uint resumePc)
-        => ShowMessageAndChoice(ctx, question, resumePc, No);
+        => ShowMessageAndChoice(ctx, question, resumePc, No, noFirst: false);
 
-    /// <summary>使用调用者指定的否选项文案显示原生消息和两选项窗口。</summary>
+    /// <summary>
+    /// 使用调用者指定的否选项文案显示原生消息和两选项窗口。
+    /// 否放在第一项并默认选中，避免连按 A 直接确认；确认结果仍以 R0=1 表示。
+    /// </summary>
     internal static bool ShowMessageAndChoice(RecompContext ctx, ReadOnlySpan<ushort> question, uint resumePc,
         ReadOnlySpan<ushort> no)
+        => ShowMessageAndChoice(ctx, question, resumePc, no, noFirst: true);
+
+    private static bool ShowMessageAndChoice(RecompContext ctx, ReadOnlySpan<ushort> question, uint resumePc,
+        ReadOnlySpan<ushort> no, bool noFirst)
     {
         if (question.IsEmpty || question.Length > 16 || question.Contains((ushort)0) || question.Contains((ushort)10))
             throw new ArgumentException("Expected a single line of 1–16 native glyphs.", nameof(question));
@@ -63,15 +70,15 @@ internal static class NativeDialogTools
         int bufferBytes = 16 + (question.Length + 1 + yes.Length + no.Length) * 2;
         uint rows = stack - (uint)((bufferBytes + 7) & ~7);
         uint text = rows + 16;
-        uint yesText = text + (uint)(question.Length + 1) * 2;
-        uint noText = yesText + (uint)yes.Length * 2;
+        uint firstText = text + (uint)(question.Length + 1) * 2;
+        uint secondText = firstText + (uint)yes.Length * 2;
         WriteGlyphs(text, question);
-        Memory.Write16(yesText - 2, 0);
-        WriteGlyphs(yesText, yes);
-        WriteGlyphs(noText, no);
+        Memory.Write16(firstText - 2, 0);
+        WriteGlyphs(firstText, noFirst ? no : yes);
+        WriteGlyphs(secondText, noFirst ? yes : no);
         Memory.Write32(rows, text);
-        Memory.Write32(rows + 4, yesText);
-        Memory.Write32(rows + 8, noText);
+        Memory.Write32(rows + 4, firstText);
+        Memory.Write32(rows + 8, secondText);
         Memory.Write32(rows + 12, 0);
 
         bool previousCombined = s_combined;
@@ -87,7 +94,9 @@ internal static class NativeDialogTools
             {
                 ctx.R13 = stack;
                 // 窗口返回从零起算的选项，转换成 ShowChoice 的返回值。
-                if (completed) ctx.R0 = ctx.R0 == 0 ? 1u : 2u;
+                // 默认顺序是「是」在前；防误触重载把「否」放在第一项，
+                // 所以只有原版顺序才把索引 0 当作确认。
+                if (completed) ctx.R0 = ctx.R0 == (noFirst ? 1u : 0u) ? 1u : 2u;
             }
             return completed;
         }

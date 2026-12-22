@@ -8,12 +8,16 @@ namespace MetalMax3.Experimental;
 
 /// <summary>
 /// 在战车装载列表按 A 确认替换已有装备时，先弹出中文版原生选择框。
+/// 同时把装载列表的初始光标放到当前战车的第一个空装备栏。
 /// 只包装 FUN_02025A28 的 0x02085CA2 返回点调用，其他调用原样通过。
 /// </summary>
 internal static class TankReplaceConfirm
 {
     private const string Prefix = "[TankReplaceConfirm]";
     private const uint ReturnAddress = 0x02085CA3u;
+    private const uint Menu = 0x021A47F0u;
+    private const uint TankBase = 0x021A1B8Cu;
+    private const uint VehicleStride = 0x256u;
     private const uint SlotCount = 0x12u;
     private const uint SlotSize = 0x14u;
     private const uint EquipmentOffset = 0xC8u;
@@ -31,6 +35,7 @@ internal static class TankReplaceConfirm
         if (s_installed) return;
         s_installed = true;
         NativeDialogTools.Install();
+        AttachInitialCursor();
 
         var original = F.Patches.FUN_02025A28;
         F.Patches.FUN_02025A28 = ctx =>
@@ -75,6 +80,53 @@ internal static class TankReplaceConfirm
             if (trace)
                 Console.Error.WriteLine($"{Prefix} REPLACE tank=0x{tankBase:X8} slot={slot} old={oldId} cancelled");
         };
+    }
+
+    private static bool s_menuCursorHandled;
+
+    private static void AttachInitialCursor()
+    {
+        // 菜单由函数表派发，不会经过 FUN_020856F8 的补丁槽。这里在每轮输入轮询后、
+        // 菜单处理本轮按键前，等初始化把 f3c 从 0 推到 2，再设置当前战车的首个空栏。
+        var poll = F.Patches.FUN_02024C38;
+        F.Patches.FUN_02024C38 = ctx =>
+        {
+            bool menuPoll = ctx.R14 == 0x02024B83u;
+            poll(ctx);
+            if (!menuPoll || Recomp.IsUnwinding) return;
+            if (!Enabled || Memory.Peek<uint>(Menu + 0x50u) != 0xC8u)
+            {
+                s_menuCursorHandled = false;
+                return;
+            }
+            uint state = Memory.Peek<uint>(Menu + 0x3Cu);
+            if (state == 0u)
+            {
+                // 这一屏每次重新初始化时都重新应用默认空栏；取消确认后回到同一屏
+                // （状态不再经过 0）则保留原光标。
+                s_menuCursorHandled = false;
+                return;
+            }
+            if (state != 2u || s_menuCursorHandled) return;
+            s_menuCursorHandled = true;
+            SelectFirstEmptySlot();
+        };
+    }
+
+    private static void SelectFirstEmptySlot()
+    {
+        uint row = Memory.Peek<uint>(Menu + 0x20u);
+        if (row >= 12u) return;
+        uint vehicleId = Memory.Peek<uint>(Menu + 0x98u + row * 4u);
+        if (vehicleId >= 0x20u) return;
+        uint tank = TankBase + vehicleId * VehicleStride;
+        for (uint slot = 0; slot < SlotCount; slot++)
+        {
+            if (Memory.Read16(tank + EquipmentOffset + slot * SlotSize) != 0) continue;
+            Memory.Write32(Menu + 0x30u, slot);
+            Memory.Write32(Menu + 0x2Cu, slot);
+            return;
+        }
     }
 
     private static bool Confirm(RecompContext ctx, uint resumePc, out bool confirmed)
