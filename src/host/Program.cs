@@ -9,6 +9,7 @@ using LibRecomp;
 using MetalMax3.Experimental;
 using MetalMax3.Experimental.BattleDebug;
 using MetalMax3.NativeGame;
+using MetalMax3.NativeGame.Service;
 using NDSRenderer;
 using NTRModern;
 
@@ -4278,6 +4279,30 @@ internal static unsafe class Program
                     bool disabled = CustomCheats.DisableAllSections(out string disableSummary);
                     SyncCustomCheatsUi(force: true);
                     UiBridge.mm3_ui_show_toast(disabled ? "info" : "warning", "自定义金手指", disableSummary, 4500);
+                    break;
+                }
+                case Mm3Action.NativeGameSetVehicleItem:
+                {
+                    string result = "游戏尚未运行";
+                    if (_emulationStarted)
+                    {
+                        try
+                        {
+                            string[] parts = item.Path?.Split(':') ?? [];
+                            if (parts.Length == 3 && parts[0].Length == 1 &&
+                                int.TryParse(parts[1], out int slot) && int.TryParse(parts[2], out int newId))
+                            {
+                                uint? address = NativeVehicleService.SetItemId(item.Arg, parts[0][0], slot, newId);
+                                result = address is null
+                                    ? "参数无效（车辆/槽位/ID 超出范围）"
+                                    : $"已把槽位 {slot} 改为 ID {newId}（地址 0x{address.Value:X}，原版可能需要重新载入装备才生效）";
+                                NativeGameUiData.ForceRefresh();
+                            }
+                            else result = "参数格式错误";
+                        }
+                        catch (Exception ex) { result = "写入失败: " + ex.Message; }
+                    }
+                    UiBridge.mm3_ui_show_toast("info", "战车道具 ID", result, 3200);
                     break;
                 }
                 case Mm3Action.NativeGameRefresh:

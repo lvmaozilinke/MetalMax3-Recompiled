@@ -58,6 +58,8 @@ internal enum Mm3Action : int
     CustomCheatsDisableAll = 35,
     /// <summary>立即强制重读背包/战车快照并推送给「游戏数据」页。</summary>
     NativeGameRefresh = 36,
+    /// <summary>修改战车装备/容量道具 ID：arg=车辆 ID，path="E:槽:新ID" 或 "C:槽:新ID"。</summary>
+    NativeGameSetVehicleItem = 37,
 }
 
 internal static unsafe class UiBridge
@@ -261,6 +263,7 @@ internal static unsafe class UiBridge
 
         // 物品目录名称（UTF-8, NUL 结尾），从 ROM 归档导出；与上面的条目一一对应。
         public fixed byte ItemName[MaxItems * 32];
+        public fixed byte ItemDescription[MaxItems * 128];
         public fixed byte VehicleEquipName[MaxVehicles * EquipSlots * 32];
     }
 

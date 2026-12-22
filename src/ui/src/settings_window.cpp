@@ -8,6 +8,7 @@
 #include "number_button.hpp"
 #include "pane.hpp"
 #include "slider.hpp"
+#include "string_button.hpp"
 #include "ui.hpp"
 #include "ui_i18n.hpp"
 
@@ -536,6 +537,14 @@ std::string trim_space(const std::string& text) {
         --end;
     }
     return text.substr(begin, end - begin);
+}
+
+// 只把 ASCII 字母转小写（UTF-8 多字节保持不变，用于不区分大小写的筛选）。
+std::string lower_utf8_ascii(std::string text) {
+    for (char& c : text) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return text;
 }
 
 bool starts_with_off_marker(const std::string& text) {
@@ -2185,6 +2194,33 @@ void SettingsWindow::build_game_data_tab(Rml::Element* content) {
         app().emit(MM3_ACT_NATIVE_GAME_REFRESH);
     });
 
+    // 筛选：输入关键字按名字/ID/介绍过滤；开关「只看缺字」快速列出尚未解出中文的条目。
+    auto& filterRow = left.add_child<StringButton>(StringButton::Props{
+        .key = i18n::pick("筛选关键字", "篩選關鍵字", "Filter", "絞り込み"),
+        .getValue = [this] { return mGameDataFilter; },
+        .setValue = [this](Rml::String value) {
+            mGameDataFilter = std::move(value);
+            if (mGameDataRightPane != nullptr) render_game_data_detail(*mGameDataRightPane);
+        },
+        .maxLength = 32,
+    });
+    filterRow.listen(Rml::EventId::Mouseover, [](Rml::Event&) {
+        // 悬停提示由 RmlUi title 属性提供；此处仅保留占位以便后续接入统一帮助面板。
+    });
+    left.add_text(i18n::pick("按名字 / ID 筛选；留空显示全部。输入 ? 可只看缺字条目。",
+                             "按名字 / ID 篩選；留空顯示全部。輸入 ? 可只看缺字條目。",
+                             "Filter by name / ID; leave empty for all. Enter ? for undecoded names.",
+                             "名前/IDで絞り込み。空欄で全表示、? で未解読のみ。"));
+
+    auto& missingBtn = left.add_child<BoolButton>(BoolButton::Props{
+        .key = i18n::pick("只看缺字", "只看缺字", "Undecoded only", "未解読のみ"),
+        .getValue = [this] { return mGameDataOnlyMissing; },
+        .setValue = [this](bool value) {
+            mGameDataOnlyMissing = value;
+            if (mGameDataRightPane != nullptr) render_game_data_detail(*mGameDataRightPane);
+        },
+    });
+
     left.add_text(i18n::pick(
         "实时读取游戏主存中的背包与战车数据，游戏内发生变化时自动刷新（约 200 毫秒）。",
         "即時讀取遊戲主記憶體中的背包與戰車資料，遊戲內發生變化時自動重新整理（約 200 毫秒）。",
@@ -2282,16 +2318,36 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
         const int cat = selection;
         pane.add_section(std::format("{}（{} 件 / {} 格）", item_category_label(cat),
                                      d.category_count[cat], d.category_slots[cat]));
+        // 筛选条件：关键字匹配名字/ID/介绍；「只看缺字」与输入 ? 等价。
+        const std::string filter = lower_utf8_ascii(std::string(mGameDataFilter));
+        const bool onlyMissing = mGameDataOnlyMissing || filter.find('?') != std::string::npos;
+        std::string needle = filter;
+        if (!needle.empty()) needle.erase(std::remove(needle.begin(), needle.end(), '?'), needle.end());
+
         std::string lines;
+        int shown = 0;
         for (int i = 0; i < itemCount; ++i) {
             if (d.item_category[i] != cat) continue;
+            const std::string name = d.item_name[i];
+            if (onlyMissing && name.find('?') == std::string::npos) continue;
+            if (!needle.empty()) {
+                const std::string idText = lower_utf8_ascii(std::to_string(d.item_id[i]));
+                const std::string desc = lower_utf8_ascii(std::string(d.item_description[i]));
+                if (lower_utf8_ascii(name).find(needle) == std::string::npos &&
+                    idText.find(needle) == std::string::npos &&
+                    desc.find(needle) == std::string::npos) continue;
+            }
             if (!lines.empty()) lines += "<br/>";
             lines += std::format("槽 {:>3}　ID {:>4}　× {}　{}", d.item_slot[i], d.item_id[i],
-                                 d.item_quantity[i], d.item_name[i]);
+                                 d.item_quantity[i], name);
+            ++shown;
         }
         if (lines.empty()) {
-            lines = i18n::pick("（当前分类为空）", "（目前分類為空）", "(This category is empty)",
-                               "（この分類は空です）");
+            lines = (onlyMissing || !needle.empty())
+                ? i18n::pick("（没有符合条件的道具）", "（沒有符合條件的道具）",
+                             "(No items match the filter)", "（条件に合う道具がありません）")
+                : i18n::pick("（当前分类为空）", "（目前分類為空）", "(This category is empty)",
+                             "（この分類は空です）");
         }
         pane.add_rml(lines);
     } else {
@@ -2301,38 +2357,64 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
         pane.add_text(std::format("{}：{} / {}", i18n::pick("容量", "容量", "Capacity", "積載量"),
                                   d.vehicle_used_capacity[v], d.vehicle_capacity[v]));
 
-        pane.add_section(i18n::pick("装备", "裝備", "Equipment", "装備"));
-        std::string equip;
+        pane.add_section(i18n::pick("装备（点击 ID 可修改）", "裝備（點擊 ID 可修改）", "Equipment (click ID to edit)", "装備（IDをクリックで変更）"));
         for (int s = 0; s < MM3_NATIVE_EQUIP_SLOTS; ++s) {
-            if (!equip.empty()) equip += "<br/>";
             const uint16_t itemId = d.vehicle_equip_item_id[v][s];
-            if (itemId == 0) {
-                equip += std::format("{}　{}", equipment_slot_label(s),
-                                     i18n::pick("（空）", "（空）", "(empty)", "（空き）"));
-            } else {
-                equip += std::format("{}　ID {}　{} {}　{}", equipment_slot_label(s), itemId,
-                                     i18n::pick("状态", "狀態", "status", "状態"),
-                                     d.vehicle_equip_status[v][s], d.vehicle_equip_name[v][s]);
-            }
+            Rml::String key = itemId == 0
+                ? Rml::String(std::format("{}　{}", equipment_slot_label(s),
+                                          i18n::pick("（空）", "（空）", "(empty)", "（空き）")))
+                : Rml::String(std::format("{}　{}　{} {}　ID", equipment_slot_label(s),
+                                          d.vehicle_equip_name[v][s],
+                                          i18n::pick("状态", "狀態", "status", "状態"),
+                                          d.vehicle_equip_status[v][s]));
+            auto& row = pane.add_child<StringButton>(StringButton::Props{
+                .key = std::move(key),
+                .getValue = [v, s] {
+                    const auto& cur = app().native_game_data;
+                    return Rml::String(std::to_string(cur.vehicle_equip_item_id[v][s]));
+                },
+                .setValue = [v, s](Rml::String value) {
+                    // 去掉首尾空白
+                    const auto first = value.find_first_not_of(" \t\r\n");
+                    if (first == Rml::String::npos) return;
+                    const auto last = value.find_last_not_of(" \t\r\n");
+                    value = value.substr(first, last - first + 1);
+                    const std::string path = std::format("E:{}:{}", s, value.c_str());
+                    app().emit(MM3_ACT_NATIVE_SET_VEHICLE_ITEM, v, path.c_str());
+                },
+                .maxLength = 5,
+            });
+            (void)row;
         }
-        pane.add_rml(equip);
 
-        pane.add_section(i18n::pick("容量道具", "容量道具", "Cargo", "積載アイテム"));
-        std::string cargo;
+        pane.add_section(i18n::pick("容量道具（点击 ID 可修改）", "容量道具（點擊 ID 可修改）", "Cargo (click ID to edit)", "積載アイテム（IDをクリックで変更）"));
         const int capacity = std::clamp(d.vehicle_capacity[v], 0, MM3_NATIVE_CARGO_SLOTS);
-        for (int c = 0; c < capacity; ++c) {
-            if (!cargo.empty()) cargo += "<br/>";
-            const uint16_t itemId = d.vehicle_cargo[v][c];
-            if (itemId == 0) {
-                cargo += std::format("{:>2}　{}", c, i18n::pick("（空）", "（空）", "(empty)", "（空き）"));
-            } else {
-                cargo += std::format("{:>2}　ID {}", c, itemId);
+        if (capacity == 0) {
+            pane.add_text(i18n::pick("（无容量格）", "（無容量格）", "(no cargo slots)", "（積載枠なし）"));
+        } else {
+            for (int c = 0; c < capacity; ++c) {
+                const uint16_t itemId = d.vehicle_cargo[v][c];
+                Rml::String key = itemId == 0
+                    ? Rml::String(std::format("{:>2}　{}", c, i18n::pick("（空）", "（空）", "(empty)", "（空き）")))
+                    : Rml::String(std::format("{:>2}　ID", c));
+                pane.add_child<StringButton>(StringButton::Props{
+                    .key = std::move(key),
+                    .getValue = [v, c] {
+                        const auto& cur = app().native_game_data;
+                        return Rml::String(std::to_string(cur.vehicle_cargo[v][c]));
+                    },
+                    .setValue = [v, c](Rml::String value) {
+                        const auto first = value.find_first_not_of(" \t\r\n");
+                        if (first == Rml::String::npos) return;
+                        const auto last = value.find_last_not_of(" \t\r\n");
+                        value = value.substr(first, last - first + 1);
+                        const std::string path = std::format("C:{}:{}", c, value.c_str());
+                        app().emit(MM3_ACT_NATIVE_SET_VEHICLE_ITEM, v, path.c_str());
+                    },
+                    .maxLength = 5,
+                });
             }
         }
-        if (cargo.empty()) {
-            cargo = i18n::pick("（无容量格）", "（無容量格）", "(no cargo slots)", "（積載枠なし）");
-        }
-        pane.add_rml(cargo);
 
         pane.add_section(i18n::pick("炮弹", "砲彈", "Ammo", "砲弾"));
         std::string ammo;

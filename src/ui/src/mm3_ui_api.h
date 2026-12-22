@@ -50,6 +50,7 @@ enum Mm3Action : int32_t {
     MM3_ACT_CUSTOM_CHEATS_TOGGLE = 34, // arg=(分组索引<<1)|目标启用状态，path=分组标题
     MM3_ACT_CUSTOM_CHEATS_DISABLE_ALL = 35, // 一键关闭全部分组的自定义金手指（写回 off 标记并重载）
     MM3_ACT_NATIVE_GAME_REFRESH = 36,       // 立即强制重读背包/战车数据并推送给「游戏数据」页
+    MM3_ACT_NATIVE_SET_VEHICLE_ITEM = 37,   // 改战车装备/容量ID: arg=车辆ID, path="E:槽:新ID" / "C:槽:新ID"
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -240,6 +241,7 @@ struct Mm3NativeGameData {
     uint8_t vehicle_ammo_quantity[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
     // 物品目录名称（UTF-8, NUL 结尾），从 ROM 归档导出；与上面的条目一一对应。
     char item_name[MM3_NATIVE_MAX_ITEMS][32];
+    char item_description[MM3_NATIVE_MAX_ITEMS][128];
     char vehicle_equip_name[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][32];
 };
 

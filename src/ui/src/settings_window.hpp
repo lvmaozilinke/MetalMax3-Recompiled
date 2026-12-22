@@ -90,6 +90,9 @@ private:
     int mGameDataRevision = -1;
     int mGameDataVehicleSig = -1;
     int mGameDataSelection = 0;
+    // 游戏数据页筛选条件：名字/ID/介绍关键字，以及「只看带 ? 的缺字条目」开关。
+    Rml::String mGameDataFilter;
+    bool mGameDataOnlyMissing = false;
     // 语言切换回调里不能立刻销毁正在派发事件的按钮，推迟到下一次 update 重建。
     bool mLanguageRebuildPending = false;
 };
