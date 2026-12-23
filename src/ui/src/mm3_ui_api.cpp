@@ -168,6 +168,13 @@ MM3_UI_API void mm3_ui_open_prelaunch() {
     ui::pop_to_or_push<ui::Prelaunch>([](auto&) {});
 }
 
+MM3_UI_API void mm3_ui_hide_prelaunch() {
+    if (!sUiReady) return;
+    if (auto* doc = ui::find_document(ui::DocumentScope::Prelaunch)) {
+        static_cast<ui::Prelaunch*>(doc)->hide(true);
+    }
+}
+
 MM3_UI_API void mm3_ui_open_menu_bar() {
     if (!sUiReady) return;
     if (auto* mb = ui::find_document(ui::DocumentScope::MenuBar)) {

@@ -65,6 +65,7 @@ private:
     static Snapshot snapshot();
     void apply_content(const Snapshot& state);
     void on_click(Rml::Event& event);
+    void on_change(Rml::Event& event);
     void request_close();
 
     Rml::Element* mMount = nullptr;

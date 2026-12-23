@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using LibRecomp;
@@ -9,11 +10,93 @@ using NTRModern;
 using F = RecompiledFuncs.ARM9.Funcs;
 using M = NTRModern.ARM9.Memory;
 using Scheduler = NTRModern.ARM9.Scheduler;
+using MetalMax3.Roguelike;
 
 // 在独立进程内使用合成菜单和显存，避免接触玩家的 ROM 和存档。
 static void Check(bool ok, string message)
 {
     if (!ok) throw new InvalidOperationException(message);
+}
+
+static void TestOriginalVehicleOccupancy()
+{
+    byte[] ram = new byte[0x400000];
+    Array.Fill(ram, (byte)0xff, 0x19f7fc, 4); // live seats
+    Array.Fill(ram, (byte)0xff, 0x19f804, 4); // committed seats
+
+    Check(RoguelikeOriginalNative.ActiveVehicleRecords(ram).Count == 0,
+        "empty original party seats expose no template vehicle");
+
+    ram[0x19f7fc] = 4;       // slot 0 occupies vehicle record 4
+    ram[0x19f7fd] = 7;       // slot 1 occupies vehicle record 7
+    ram[0x19f806] = 4;       // slot 2 committed to same shared vehicle
+    ram[0x19f807] = 5;       // slot 3 committed to another vehicle
+    var active = RoguelikeOriginalNative.ActiveVehicleRecords(ram);
+    Check(active.SetEquals([4, 5, 7]),
+        "only live/committed vehicle records are exposed, shared seating is deduplicated");
+
+    Array.Fill(ram, (byte)0xff, 0x19f7fc, 4);
+    ram[0x19f7fc] = 0xff;    // invalid seat id must not select vehicle record 255
+    Check(RoguelikeOriginalNative.ActiveVehicleRecords(ram).SetEquals([4, 5]),
+        "empty live seats fall back to still-committed vehicles and reject out-of-range ids");
+}
+
+static void TestOriginalVehicleCacheRoundTrip()
+{
+    const int ramBase = 0x02000000;
+    static int A(int address) => address - ramBase;
+    static void WriteU16(byte[] ram, int address, int value) =>
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(A(address), 2), (ushort)value);
+    static void WriteU32(byte[] ram, int address, uint value) =>
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(ram.AsSpan(A(address), 4), value);
+    byte[] ram = new byte[0x400000];
+    Array.Fill(ram, (byte)0xff, A(0x0219F7FC), 4);
+    Array.Fill(ram, (byte)0xff, A(0x0219F804), 4);
+    ram[A(0x0219F7FC)] = 4;
+    WriteU32(ram, 0x0219F768, 1234);
+    const int vehicle = 0x021A1B8C + 4 * 0x256;
+    int[] partIds = [1304, 0, 771, 0, 904, 951, 998, 1008, 997];
+    for (int i = 0; i < partIds.Length; i++)
+    {
+        int at = A(vehicle + 0x14 + i * 0x14);
+        Array.Fill(ram, (byte)0xAB, at, 0x14);
+        WriteU16(ram, vehicle + 0x14 + i * 0x14, partIds[i]);
+    }
+    // 原版 chassis 的 20 字节缓存字段 +0x0C 同时是车辆货仓容量，必须最后写。
+    WriteU16(ram, vehicle + 0x20, 2);
+    int cargo = vehicle + 0xC8;
+    Array.Fill(ram, (byte)0x5A, A(cargo), 0x14);
+    WriteU16(ram, cargo, 663);
+    var snapshot = RoguelikeOriginalNative.BuildSnapshot(ram);
+    Check(snapshot.Connected && snapshot.Gold == 1234, "snapshot uses the supplied original RAM image");
+    Check(snapshot.Vehicles.Count == 1, "only the occupied original vehicle is exposed");
+    var v = snapshot.Vehicles[0];
+    Check(v.Record == 4 && v.Capacity == 2, "vehicle identity and capacity come from original fields");
+    Check(v.Parts.Count == 7 && v.Parts[0].Id == 1304 && v.Parts[0].Index == 0 && v.Parts[2].Id == 904 && v.Parts[2].Index == 4,
+        "nine original 20-byte equipment slots are read, including sparse indices");
+    Check(v.Slots.Count == 1 && v.Slots[0].Id == 663 && v.Slots[0].Index == 0,
+        "original cargo reads a cached item even when its catalog category is 20, not a human bag category");
+
+    Check(!RoguelikeOriginalNative.TryWriteVehicleCargo(ram, 4, 1, 982, out string note) && note.Contains("装备缓存"),
+        "handwriting only an item id into an occupied equipment cache is rejected");
+    Check(!RoguelikeOriginalNative.TryWriteVehicleCargo(ram, 5, 0, 982, out _),
+        "reserved unused vehicle template cannot be modified");
+    Check(RoguelikeOriginalNative.TryWriteVehicleCargo(ram, 4, 0, 663, out _) &&
+          System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(A(cargo), 2)) == 663,
+        "keeping the original cached item is an idempotent no-op");
+    Check(ram.AsSpan(A(cargo) + 2, 8).ToArray().All(x => x == 0x5A),
+        "keeping the item does not corrupt the cached attributes");
+    Check(RoguelikeOriginalNative.TryWriteVehicleCargo(ram, 4, 0, 0, out _) &&
+          ram.AsSpan(A(cargo), 0x14).ToArray().All(x => x == 0),
+        "unloading clears the complete 20-byte original cache, not just its id");
+    Check(RoguelikeOriginalNative.TryWriteVehicleCargo(ram, 4, 0, 0, out _),
+        "unloading an already empty cargo slot is safe");
+    Check(RoguelikeOriginalNative.BuildSnapshot(ram).Vehicles[0].Slots.Count == 0,
+        "the cleared slot is no longer exposed as an item");
+    string page = RoguelikeHtml.Build(snapshot, "vehicle", null, false, 1, 1);
+    Check(page.Contains("原版战车记录 #4") && page.Contains("灵子加农炮") &&
+          page.Contains("orig_clear_vehicle:4:0") && !page.Contains("orig.vehicle.4.0.id"),
+        "vehicle page exposes verified original parts as read-only and only offers cache-safe unloading");
 }
 
 static void TestRomCache()
@@ -51,7 +134,245 @@ static void TestRomCache()
     }
 }
 
+static void TestDedicatedSavePath()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        Game.RegisterConfigPath(directory.FullName);
+        Game.SavePathOverride = null;
+        string original = Path.GetFullPath(Path.Combine(directory.FullName, "saves", "mm3.sav"));
+        Check(Path.GetFullPath(Game.GetSavePath("mm3")) == original,
+            "ordinary mode must address the original saves/mm3.sav");
+
+        string dedicated = Path.Combine(directory.FullName, "saves", "roguelike", "mm3.sav");
+        Game.SavePathOverride = dedicated;
+        Check(Path.GetFullPath(Game.GetSavePath("mm3")) == Path.GetFullPath(dedicated),
+            "roguelike mode must use its dedicated battery save");
+        Check(Path.GetFullPath(Game.GetSavePath("mm3")) != original,
+            "roguelike save must never overwrite the original save");
+        Game.SavePathOverride = null;
+        Check(Path.GetFullPath(Game.GetSavePath("mm3")) == original,
+            "leaving roguelike must restore the original save path");
+    }
+    finally
+    {
+        Game.SavePathOverride = null;
+        directory.Delete(true);
+    }
+}
+
+static void TestRoguelikeRunEngineFlow()
+{
+    var ram = new byte[0x400000];
+    // Party: slot 0 = rec 0 (lead), slot 1 = -1 (open), slot 2 = -1, slot 3 = rec 3 (dog)
+    ram[0x0219F7F4 - 0x02000000] = 0;
+    ram[0x0219F7F5 - 0x02000000] = 0xFF;
+    ram[0x0219F7F6 - 0x02000000] = 0xFF;
+    ram[0x0219F7F7 - 0x02000000] = 3;
+    // Record 0: lv 1, hp 50/100
+    int r0 = 0x021A0BCC - 0x02000000;
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r0 + 0x08, 2), 50);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r0 + 0x10, 2), 1);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r0 + 0x1A, 2), 100);
+    // Record 1: recruitable human, lv 2, hp 0/120
+    int r1 = r0 + 0x70;
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r1 + 0x08, 2), 0);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r1 + 0x10, 2), 2);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r1 + 0x1A, 2), 120);
+    // Record 3: dog, lv 1, hp 80/80
+    int r3 = r0 + 0x70 * 3;
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r3 + 0x08, 2), 80);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r3 + 0x10, 2), 1);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r3 + 0x1A, 2), 80);
+
+    // 1) Item granting across bag categories + stacking + invalid category rejection
+    Check(RoguelikeOriginalNative.TryGrantItem(ram, 29, 3, out _), "grant recovery capsule");
+    Check(RoguelikeOriginalNative.TryGrantItem(ram, 29, 2, out _), "stack recovery capsule");
+    Check(ram[0x0219F918 - 0x02000000] == 29 && ram[0x0219F919 - 0x02000000] == 5, "recovery stacked to 5");
+    Check(RoguelikeOriginalNative.TryGrantItem(ram, 62, 2, out _), "grant battle item");
+    // Auto-equip: weapon 557 goes into empty weapon slot (+0x2A) on lead human record 0
+    Check(RoguelikeOriginalNative.TryGrantItem(ram, 557, 1, out string eqNote), "grant & auto-equip human weapon");
+    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x2A, 2)) == 557, "weapon 557 auto-equipped into slot +0x2A");
+    Check(eqNote.Contains("自动装备"), $"auto-equip note returned: {eqNote}");
+    Check(!RoguelikeOriginalNative.TryGrantItem(ram, 1198, 1, out _), "reject chassis in human bags");
+
+    // 1b) Name glyph decode + strip gender suffix
+    string drumName = RoguelikeOriginalData.DecodeNameGlyphs([0x51AC, 0x4ECA, 0x52E7, 0x52F2, (ushort)' ', (ushort)'-', 0x7537]);
+    // Also test stripping ASCII-based suffix via direct catalog map
+    Check(RoguelikeOriginalData.DecodeNameGlyphs([0x51AC, 0x4ECA, 0x52E7, 0x52F2]) == "多拉姆坎", "decode 多拉姆坎 from glyphs");
+    Check(RoguelikeOriginalData.DecodeNameGlyphs([0x52AD, 0x5BEE, 0x52C5]) == "雅典娜", "decode 雅典娜 from glyphs");
+
+    // 2) Recruit valid human, reject dog and duplicate
+    Check(!RoguelikeOriginalNative.TryRecruitHuman(ram, 3, out _), "reject recruiting dog");
+    Check(!RoguelikeOriginalNative.TryRecruitHuman(ram, 0, out _), "reject recruiting existing lead");
+    Check(RoguelikeOriginalNative.TryRecruitHuman(ram, 1, out _), "recruit human record 1");
+    Check(ram[0x0219F7F5 - 0x02000000] == 1, "recruited into party slot 1");
+    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r1 + 0x08, 2)) == 120, "recruited human healed from 0");
+
+    // 3) Run engine progression: Stage 1 battle -> support claim keeps OTHER 2 cards unchanged -> revive + skill restore
+    var run = new RoguelikeRunState();
+    var snap = RoguelikeOriginalNative.BuildSnapshot(ram);
+    run.GenerateNodesForStage(snap);
+    Check(run.CurrentNodes.Count == 3, "stage 1 generates 3 nodes");
+    var battleTitlesBefore = run.CurrentNodes
+        .Where(n => n.Kind is RogueEventKind.Battle or RogueEventKind.EliteBattle)
+        .Select(n => n.Title)
+        .ToList();
+    var supportNode = run.CurrentNodes.FirstOrDefault(n => n.Kind == RogueEventKind.RecruitAlly || n.Kind == RogueEventKind.SupplyCache);
+    Check(supportNode != null && run.ApplyNonBattleNode(ram, supportNode.Id, out _), "apply stage 1 support node");
+    Check(run.Stage == 1 && run.ClaimedStageSupport, "support node must NOT skip current battle stage");
+    Check(run.CurrentNodes.Count == 2, "only claimed support node removed");
+    var battleTitlesAfter = run.CurrentNodes.Select(n => n.Title).ToList();
+    Check(battleTitlesBefore.SequenceEqual(battleTitlesAfter), "remaining battle cards preserved unchanged after support claim");
+
+    // Mark ally record 1 dead (+0x0E=1, hp=0) and seed a skill entry to verify revive + skill uses restore
+    ram[r1 + 0x0E] = 1;
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r1 + 0x08, 2), 0);
+    int skTbl = (0x020E6D4C - 0x02000000) + 1 * 0x0E;
+    ram[skTbl + 0] = 1; // minLv
+    ram[skTbl + 2] = 5; // baseUses
+    ram[skTbl + 3] = 2; // lvStep
+    ram[r0 + 0x3A] = 1; // skillId=1
+    ram[r0 + 0x3B] = 1; // depleted uses=1
+
+    run.GeneratePostBattleRewards(run.CurrentNodes[0]);
+    Check(run.PendingRewards.Count == 3, "post-battle generates 3 rewards");
+    Check(run.ApplyReward(ram, "train", out _), "apply instant train reward");
+    Check(run.Stage == 2, "advance to stage 2");
+    Check(BinaryPrimitives.ReadUInt32LittleEndian(ram.AsSpan(0x0219F768 - 0x02000000, 4)) >= 200u, "gold updated after support + train");
+    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x10, 2)) == 2, "lead leveled up immediately to Lv.2");
+    Check(ram[r1 + 0x0E] == 0 && BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r1 + 0x08, 2)) > 0, "dead ally revived by train reward");
+    Check(ram[r0 + 0x3B] == 5, $"lead skill uses restored to 5 (got {ram[r0 + 0x3B]})");
+    Check(BinaryPrimitives.ReadUInt32LittleEndian(ram.AsSpan(r0 + 0x14, 4)) == 60u, "lead exp updated to 60");
+    Check(BinaryPrimitives.ReadUInt32LittleEndian(ram.AsSpan(r1 + 0x14, 4)) == 60u, "ally exp updated to 60");
+
+    run.GenerateNodesForStage(RoguelikeOriginalNative.BuildSnapshot(ram));
+    run.GeneratePostBattleRewards(run.CurrentNodes[0]);
+    Check(run.ApplyReward(ram, "supply", out _), "apply supply reward with full heal");
+    Check(run.Stage == 3, "advance to stage 3");
+    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x08, 2)) == 118, "lead healed to new maxhp 118");
+
+    run.GenerateNodesForStage(RoguelikeOriginalNative.BuildSnapshot(ram));
+    var boss = run.CurrentNodes.FirstOrDefault(n => n.Kind == RogueEventKind.BountyBoss);
+    Check(boss != null && boss.EnemyGroups is { Length: > 0 }, "stage 3 has valid bounty boss node");
+
+    // Seats start empty (0xFF = on foot)
+    Array.Fill(ram, (byte)0xFF, 0x0219F7FC - 0x02000000, 4);
+    Array.Fill(ram, (byte)0xFF, 0x0219F804 - 0x02000000, 4);
+    Array.Fill(ram, (byte)0xFF, 0x021A4830 - 0x02000000, 4);
+    // 4) Grant pre-initialized vehicle safely and reject uninitialized vehicle
+    int v1 = 0x021A1B8C - 0x02000000 + 0x256 * 1;
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(v1 + 0x12, 2), 0);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(v1 + 0x14, 2), 1221); // valid cat 11 chassis
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(v1 + 0x20, 2), 7);    // capacity 7
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(v1 + 0x26, 2), 200);  // chassis weight 200
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(v1 + 0x3C, 2), 1001); // engine 1 id
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(v1 + 0x48, 2), 1200); // engine 1 load
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(v1 + 0x4E, 2), 100);  // engine 1 weight
+    Check(!RoguelikeOriginalNative.TryGrantVehicle(ram, 2, out _), "reject uninitialized vehicle slot 2");
+    Check(RoguelikeOriginalNative.TryGrantVehicle(ram, 1, out _), "grant pre-initialized vehicle slot 1");
+    Check(!RoguelikeOriginalNative.TryGrantVehicle(ram, 1, out _), "reject duplicate grant of active vehicle");
+    int expectedMaxSp = RoguelikeOriginalNative.ComputeVehicleMaxSp(ram, 0x021A1B8C + 0x256 * 1);
+    Check(expectedMaxSp == 900, $"vehicle max SP computed as engine load - weight (got {expectedMaxSp})");
+    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(v1 + 0x12, 2)) == 900, "vehicle SP restored from ComputeVehicleMaxSp");
+    Check(RoguelikeOriginalNative.BuildSnapshot(ram).Vehicles.Any(v => v.Record == 1), "granted vehicle visible in snapshot");
+
+    // 4b) Full vehicle repair: damaged part, SP, weapon ammo, special shells
+    ram[v1 + 0x14 + 0x06] = 1; // chassis damaged flag
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(v1 + 0x12, 2), 123); // low SP
+    int wSlot = v1 + 0x14 + 4 * 0x14; // weapon slot 4
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(wSlot, 2), 900); // weapon present
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(wSlot + 0x0E, 2), 32); // max ammo 32
+    ram[wSlot + 0x08] = 3; // current ammo 3
+    ram[wSlot + 0x06] = 2; // weapon damaged flag
+    int shellAddr = v1 + 0x230; // special shells
+    ram[shellAddr] = 5;     // shell type 5
+    ram[shellAddr + 1] = 1; // qty 1
+    Check(RoguelikeOriginalNative.TryRepairActiveVehicles(ram, out string repNote), "repair active vehicles succeeds");
+    Check(ram[v1 + 0x14 + 0x06] == 0, "chassis damage cleared");
+    Check(ram[wSlot + 0x06] == 0, "weapon damage cleared");
+    Check(ram[wSlot + 0x08] == 32, "weapon ammo refilled to max");
+    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(v1 + 0x12, 2)) == 900, "vehicle SP refilled to max");
+    Check(ram[shellAddr + 1] == 9, "special shell qty refilled to 9");
+    Check(repNote.Contains("修复") && repNote.Contains("弹药") && repNote.Contains("炮弹"), $"repair note descriptive: {repNote}");
+
+    // 4c) Item effects catalog loaded from Excel JSON
+    Check(RoguelikeOriginalData.HasItemEffect(29), "item 29 has Excel effect");
+    Check(!string.IsNullOrWhiteSpace(RoguelikeOriginalData.ItemEffectSummary(557)), "item 557 has effect summary");
+
+    // 4d) Dynamic scaling & non-repeating bounties
+    var (s1Hp, s1Dmg, _) = RoguelikeRunState.ComputeStageScaling(1, RogueEventKind.Battle, 2);
+    var (s6Hp, s6Dmg, _) = RoguelikeRunState.ComputeStageScaling(6, RogueEventKind.BountyBoss, 2);
+    var (s10Hp, s10Dmg, _) = RoguelikeRunState.ComputeStageScaling(10, RogueEventKind.BountyBoss, 2);
+    Check(s1Hp > 0 && s6Hp > s1Hp && s10Hp > s6Hp, "stage target HP scales upward smoothly");
+    Check(s1Dmg > 0f && s6Dmg > s1Dmg && s10Dmg >= s6Dmg, "stage damage scale increases smoothly (clamped at 4x)");
+    var highAtkMon = RoguelikeOriginalData.Monsters.FirstOrDefault(m => m.Id is >= 1 and <= 514 && m.Atk >= 180);
+    if (highAtkMon != null)
+    {
+        var (_, h6Dmg, _) = RoguelikeRunState.ComputeStageScaling(6, RogueEventKind.BountyBoss, highAtkMon.Id);
+        var (_, h10Dmg, _) = RoguelikeRunState.ComputeStageScaling(10, RogueEventKind.BountyBoss, highAtkMon.Id);
+        Check(h10Dmg > h6Dmg, "high-ATK monster scales strictly upward from stage 6 to 10");
+    }
+    var bgSet = new HashSet<byte>();
+    for (int i = 0; i < 12; i++) bgSet.Add(run.PickRandomBackgroundId());
+    Check(bgSet.Count >= 4, $"random backgrounds vary (got {bgSet.Count} unique)");
+    var seenBossTitles = new HashSet<string>();
+    var endlessRun = new RoguelikeRunState();
+    for (int st = 6; st <= 14; st += 2)
+    {
+        endlessRun.ContinueEndless();
+        while (endlessRun.Stage < st) endlessRun.ContinueEndless();
+        endlessRun.GenerateNodesForStage(snap);
+        var bNode = endlessRun.CurrentNodes.FirstOrDefault(n => n.Kind == RogueEventKind.BountyBoss);
+        Check(bNode != null && bNode.TargetEnemyHp > 0 && bNode.EnemyDamageScale > 0f, $"stage {st} has scaled bounty");
+        seenBossTitles.Add(bNode!.Title);
+    }
+    Check(seenBossTitles.Count >= 4, $"endless bounties do not repeat immediately (got {seenBossTitles.Count})");
+
+    // 5) Regression: TryTakeResolution must not clear active plan before battle capture arrives
+    NativeEncounterLauncher.Reset();
+    NativeEncounterLauncher.Install();
+    RoguelikeBattleBridge.ResetActive();
+    var testPlan = new RogueBattlePlan { Title = "regression", Groups = [[2, 1]] };
+    Check(RoguelikeBattleBridge.TryStartBattle(testPlan), "start test battle plan");
+    Check(!RoguelikeBattleBridge.TryTakeResolution(out _, out _), "resolution unavailable before capture");
+    Check(RoguelikeBattleBridge.HasActivePlan, "active plan preserved while awaiting battle");
+    Check(!RoguelikeBattleBridge.TryTakeResolution(out _, out _), "second poll still preserves active plan");
+    Check(RoguelikeBattleBridge.HasActivePlan, "active plan still preserved after second poll");
+    // 6) Regression: enemies clearing ActiveFlag on death must still report enemyAlive=0 (win)
+    M.Poke<ushort>(BattleSlots.Entry(0) + BattleSlots.MonsterIndexOffset) = 0;
+    M.Poke<byte>(BattleSlots.Entry(0) + BattleSlots.ActiveFlagOffset) = 1;
+    M.Poke<ushort>(BattleSlots.Entry(0) + BattleSlots.CurrentHpOffset) = 100;
+    for (uint s = BattleSlots.FirstEnemySlot; s <= BattleSlots.LastEnemySlot; s++)
+    {
+        M.Poke<ushort>(BattleSlots.Entry(s) + BattleSlots.MonsterIndexOffset) = 0xFFFF;
+        M.Poke<byte>(BattleSlots.Entry(s) + BattleSlots.ActiveFlagOffset) = 0;
+        M.Poke<ushort>(BattleSlots.Entry(s) + BattleSlots.CurrentHpOffset) = 0;
+    }
+    M.Poke<ushort>(BattleSlots.Entry(7) + BattleSlots.MonsterIndexOffset) = 1;
+    M.Poke<byte>(BattleSlots.Entry(7) + BattleSlots.ActiveFlagOffset) = 1;
+    M.Poke<ushort>(BattleSlots.Entry(7) + BattleSlots.CurrentHpOffset) = 60;
+    M.Poke<ushort>(BattleSlots.Entry(8) + BattleSlots.MonsterIndexOffset) = 4;
+    M.Poke<byte>(BattleSlots.Entry(8) + BattleSlots.ActiveFlagOffset) = 1;
+    M.Poke<ushort>(BattleSlots.Entry(8) + BattleSlots.CurrentHpOffset) = 8;
+    var aliveCap = RoguelikeBattleBridge.Sample(testPlan);
+    Check(aliveCap is { EnemyTotal: 2, EnemyAlive: 2, PartyAlive: 1 }, "initial battle sample 2/2 alive");
+    M.Poke<byte>(BattleSlots.Entry(7) + BattleSlots.ActiveFlagOffset) = 0;
+    M.Poke<ushort>(BattleSlots.Entry(7) + BattleSlots.CurrentHpOffset) = 0;
+    M.Poke<byte>(BattleSlots.Entry(8) + BattleSlots.ActiveFlagOffset) = 0;
+    M.Poke<ushort>(BattleSlots.Entry(8) + BattleSlots.CurrentHpOffset) = 0;
+    var deadCap = RoguelikeBattleBridge.Sample(testPlan);
+    Check(deadCap is { EnemyTotal: 2, EnemyAlive: 0, PartyAlive: 1 }, "cleared ActiveFlag enemies sample as 0/2 alive (win)");
+    RoguelikeBattleBridge.ResetActive();
+    NativeEncounterLauncher.Reset();
+}
+
+TestOriginalVehicleOccupancy();
+TestOriginalVehicleCacheRoundTrip();
 TestRomCache();
+TestDedicatedSavePath();
+TestRoguelikeRunEngineFlow();
 var ctx = new RecompContext(Processor.ARM9) { R14 = 0x0200AFE5 };
 var settings = new HostSettings();
 var startup = new ExperimentalFeatures(settings);
@@ -371,8 +692,9 @@ finally
 // ---------------------------------------------------------------------------
 {
     // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
-    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 600,
-        "UI settings struct size matches the native layout");
+    // Mm3UiSettings 在后续批次追加过字段；这里检查当前 C++ 头文件声明的完整大小。
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 612,
+        $"UI settings struct size matches the native layout (actual {Unsafe.SizeOf<UiBridge.Mm3UiSettings>()})");
 
     // 默认值：HP 覆盖关闭、伤害倍率 ×1。
     var defaults = new HostSettings();

@@ -17,6 +17,10 @@
     <InternalsVisibleTo Include="Experimental.Tests" />
     <EmbeddedResource Include="Experimental/TankMenu/Resources/*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="NativeGame/Resources/NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" />
+    <EmbeddedResource Include="Roguelike/roguelike_catalog.json" LogicalName="roguelike_catalog.json" />
+    <EmbeddedResource Include="Roguelike/roguelike_item_effects.json" LogicalName="roguelike_item_effects.json" />
+    <EmbeddedResource Include="Roguelike/roguelike_glyph_map.json" LogicalName="roguelike_glyph_map.json" />
+    <EmbeddedResource Include="Roguelike/Resources/roguelike_seed.bin" LogicalName="roguelike_seed.bin" />
     <ProjectReference Include="..\recompiled_lib\mm3_recompiled.csproj" />
     <ProjectReference Include="..\recompiled_lib_arm7\mm3_recompiled_arm7.csproj" />
     <ProjectReference Include="..\..\runtime\NTRModern\NTRModern.csproj" />
@@ -41,5 +45,9 @@
     <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
   </Target>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="native_test" />
+  </ItemGroup>
 
 </Project>

@@ -41,6 +41,14 @@ internal static class EnemyDamageMultiplier
     /// <summary>UI 线程写入、ARM9 线程读取。1 = 原版。</summary>
     internal static volatile int Multiplier = 1;
 
+    /// <summary>肉鸽模式动态敌方伤害缩放倍率。1.0f = 原版。</summary>
+    internal static volatile float RoguelikeScale = 1.0f;
+
+    /// <summary>肉鸽模式我方破防增伤倍率（用于早期遭遇原版高防怪物时保证伤害正常）。1.0f = 原版。</summary>
+    internal static volatile float RoguelikePlayerBoost = 1.0f;
+
+    private static double EffectiveScale => Multiplier > 1 ? Multiplier : (double)RoguelikeScale;
+
     /// <summary>我方槽位数量（0..6），SP 快照只需要覆盖这些槽位。</summary>
     private const int PartySlotCount = 7;
 
@@ -49,8 +57,12 @@ internal static class EnemyDamageMultiplier
         var applyDamage = F.Patches.FUN_0208A268;
         F.Patches.FUN_0208A268 = ctx =>
         {
-            int mult = Multiplier;
-            bool ours = mult > 1 && IsEnemyAttackingParty();
+            double enemyScale = EffectiveScale;
+            double playerBoost = (double)RoguelikePlayerBoost;
+            bool enemyAttack = Math.Abs(enemyScale - 1.0) > 0.001 && IsEnemyAttackingParty();
+            bool playerAttack = !enemyAttack && playerBoost > 1.01 && IsPartyAttackingEnemy();
+            bool ours = enemyAttack || playerAttack;
+            double scale = enemyAttack ? enemyScale : playerBoost;
             uint victimSlot = ours
                 ? Memory.Peek<uint>(BattleSlots.BattleState + BattleSlots.VictimSlotOffset)
                 : 0;
@@ -62,18 +74,17 @@ internal static class EnemyDamageMultiplier
                 ? Memory.Peek<ushort>(victimEntry + BattleSlots.CurrentHpOffset)
                 : (ushort)0;
 
-            // 路径 A：伤害值已经写在 +0x30 里且非 0，直接在入口放大。
-            // 原版的护甲、防御池、部件损坏、强制退车流程会照常作用在放大后的数值上。
+            // 路径 A：伤害值已经写在 +0x30 里且非 0，直接在入口按倍率缩放。
             if (ours && raw > 0)
             {
-                long scaled = Math.Min((long)raw * mult, int.MaxValue);
+                int scaled = (int)Math.Clamp(Math.Round(raw * scale), 1, int.MaxValue);
                 if (BattleDebugOptions.TraceEnabled)
                 {
                     GameLogger.Info("BATTLEDBG",
                         $"damage mult attacker={Memory.Peek<uint>(BattleSlots.BattleState + BattleSlots.AttackerSlotOffset)} " +
-                        $"victim={victimSlot} raw={raw} x{mult} -> {scaled}");
+                        $"victim={victimSlot} raw={raw} x{scale:0.##} -> {scaled}");
                 }
-                Memory.Poke<int>(BattleSlots.BattleState + BattleSlots.DamageOffset) = (int)scaled;
+                Memory.Poke<int>(BattleSlots.BattleState + BattleSlots.DamageOffset) = scaled;
             }
 
             applyDamage(ctx);
@@ -81,24 +92,25 @@ internal static class EnemyDamageMultiplier
             if (!ours) return;
             if (raw > 0) return;
 
-            // 路径 B：+0x30 为 0，原版走兜底伤害分支，那个值在函数内部算出来，
-            // 入口放大不到，这里按实际掉血量把差额补扣回去。
+            // 路径 B：+0x30 为 0，原版走兜底伤害分支，按实际掉血量重新应用倍率。
             ushort hpAfter = Memory.Peek<ushort>(victimEntry + BattleSlots.CurrentHpOffset);
             if (hpAfter >= hpBefore) return;
             int loss = hpBefore - hpAfter;
-            int hp = hpAfter - loss * (mult - 1);
+            int scaledLoss = Math.Max(1, (int)Math.Round(loss * scale));
+            int targetHp = Math.Clamp(hpBefore - scaledLoss, 0, ushort.MaxValue);
             if (BattleDebugOptions.TraceEnabled)
             {
                 GameLogger.Info("BATTLEDBG",
-                    $"fallback damage victim={victimSlot} loss={loss} x{mult} -> hp {hpAfter}->{hp}");
+                    $"fallback damage victim={victimSlot} loss={loss} x{scale:0.##} -> hp {hpAfter}->{targetHp}");
             }
-            Memory.Poke<ushort>(victimEntry + BattleSlots.CurrentHpOffset) = (ushort)Math.Max(hp, 0);
+            Memory.Poke<ushort>(victimEntry + BattleSlots.CurrentHpOffset) = (ushort)targetHp;
         };
 
         var resolveAttack = F.Patches.FUN_0208BCA8;
         F.Patches.FUN_0208BCA8 = ctx =>
         {
-            bool track = BattleDebugOptions.TraceEnabled && Multiplier > 1;
+            double scale = EffectiveScale;
+            bool track = Math.Abs(scale - 1.0) > 0.001;
             Span<ushort> before = stackalloc ushort[PartySlotCount];
             if (track)
             {
@@ -112,7 +124,7 @@ internal static class EnemyDamageMultiplier
             resolveAttack(ctx);
 
             if (Recomp.IsUnwinding || !track) return;
-            ScaleSpDrain(before);
+            ScaleSpDrain(before, scale);
         };
     }
 
@@ -126,10 +138,9 @@ internal static class EnemyDamageMultiplier
     /// 把实际减少的那部分按倍率补扣回去；SP 没减少（普通攻击、回血）时不动手。
     /// </para>
     /// </summary>
-    private static void ScaleSpDrain(ReadOnlySpan<ushort> before)
+    private static void ScaleSpDrain(ReadOnlySpan<ushort> before, double scale)
     {
-        int mult = Multiplier;
-        if (mult <= 1) return;
+        if (Math.Abs(scale - 1.0) <= 0.001) return;
 
         uint attacker = Memory.Peek<uint>(BattleSlots.BattleState + BattleSlots.AttackerSlotOffset);
         if (!BattleSlots.IsEnemySlot(attacker)) return;
@@ -141,12 +152,12 @@ internal static class EnemyDamageMultiplier
             if (now >= was) continue;
 
             int drain = was - now;
-            long scaled = (long)was - (long)drain * mult;
-            ushort result = (ushort)Math.Clamp(scaled, 0, ushort.MaxValue);
+            int scaledDrain = Math.Max(1, (int)Math.Round(drain * scale));
+            ushort result = (ushort)Math.Clamp(was - scaledDrain, 0, ushort.MaxValue);
             if (BattleDebugOptions.TraceEnabled)
             {
                 GameLogger.Info("BATTLEDBG",
-                    $"sp mult attacker={attacker} slot={slot} drain={drain} x{mult} -> {result}");
+                    $"sp mult attacker={attacker} slot={slot} drain={drain} x{scale:0.##} -> {result}");
             }
             Memory.Poke<ushort>(BattleSlots.Entry(slot) + BattleSlots.CurrentSpOffset) = result;
         }
@@ -161,5 +172,14 @@ internal static class EnemyDamageMultiplier
         // 解析后是人类槽位（0/1/2），两者都属我方。
         uint victim = Memory.Peek<uint>(BattleSlots.BattleState + BattleSlots.VictimSlotOffset);
         return BattleSlots.IsPartySlot(victim);
+    }
+
+    /// <summary>当前这一次结算是否是「我方攻击敌方」。</summary>
+    private static bool IsPartyAttackingEnemy()
+    {
+        uint attacker = Memory.Peek<uint>(BattleSlots.BattleState + BattleSlots.AttackerSlotOffset);
+        if (!BattleSlots.IsPartySlot(attacker)) return false;
+        uint victim = Memory.Peek<uint>(BattleSlots.BattleState + BattleSlots.VictimSlotOffset);
+        return BattleSlots.IsEnemySlot(victim);
     }
 }
