@@ -988,6 +988,12 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
         });
     }
 
+    left.add_text(i18n::pick(
+        "叠加视口专属：按 F12 进入下屏聚焦布局编辑。左键拖动移动，右键拖动缩放；Q/E 调下屏不透明度，Z/C 调上屏不透明度，方向键微调位置；再次按 F12 把当前下屏画面绑定到该布局，Esc 取消。之后游戏出现同一画面时自动应用，离开后自动还原；窗口缩放时位置按比例保持准确。",
+        "疊加視口專屬：按 F12 進入下屏聚焦佈局編輯。左鍵拖動移動，右鍵拖動縮放；Q/E 調下屏不透明度，Z/C 調上屏不透明度，方向鍵微調位置；再次按 F12 把當前下屏畫面綁定到該佈局，Esc 取消。之後遊戲出現同一畫面時自動套用，離開後自動還原；視窗縮放時位置按比例保持準確。",
+        "Corner Overlay only: press F12 to edit a focus layout for the bottom screen. Left-drag to move, right-drag to resize; Q/E adjusts bottom opacity and Z/C adjusts top opacity; arrow keys nudge. Press F12 again to bind this layout to the current bottom-screen image, or Esc to cancel. It is applied automatically when that image appears and restored when it leaves; positions scale with the window.",
+        "ピクチャーインピクチャー専用：F12 で下画面のフォーカスレイアウトを編集します。左ドラッグで移動、右ドラッグでサイズ変更、Q/E で下画面、Z/C で上画面の不透明度、方向キーで微調整。もう一度 F12 で現在の下画面画像にバインド、Esc で取消。同じ画像が表示されると自動適用され、消えると元に戻ります。"));
+
     bool_row(left, right,
         i18n::pick("下屏优先外置黑边", "下屏優先外置黑邊", "Place PiP in Sidebars", "下画面を黒帯へ外出し"),
         [](auto& s) -> int32_t& { return s.pip_prefer_outside; },
