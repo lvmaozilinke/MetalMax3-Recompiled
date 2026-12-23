@@ -102,6 +102,7 @@ internal static unsafe class NativeGameUiData
         fixed (byte* equipNames = data.VehicleEquipName)
         fixed (byte* vehicleNames = data.VehicleName)
         fixed (byte* equipTags = data.VehicleEquipTags)
+        fixed (byte* cargoNames = data.VehicleCargoName)
         {
             int count = 0;
             count = AddCategory(ref data, itemNames, bag.Recovery, 0, count);
@@ -169,7 +170,15 @@ internal static unsafe class NativeGameUiData
 
                 int cargoBase = v * CargoSlots;
                 for (int c = 0; c < CargoSlots && c < info.Cargo.Count; c++)
-                    data.VehicleCargo[cargoBase + c] = (ushort)Math.Clamp(info.Cargo[c].ItemId, 0, ushort.MaxValue);
+                {
+                    int cargoId = info.Cargo[c].ItemId;
+                    data.VehicleCargo[cargoBase + c] = (ushort)Math.Clamp(cargoId, 0, ushort.MaxValue);
+                    // 统一接口查询货舱道具：中文名 + 重量（0.01t）
+                    NativeItemInfo cargoInfo = NativeItemInfoService.Get(cargoId);
+                    data.VehicleCargoWeight[cargoBase + c] =
+                        (ushort)Math.Clamp(cargoInfo.WeightHundredths, 0, ushort.MaxValue);
+                    WriteFixedUtf8(cargoNames + (cargoBase + c) * NameBytes, NameBytes, cargoInfo.Name);
+                }
 
                 int ammoBase = v * AmmoSlots;
                 for (int a = 0; a < AmmoSlots && a < info.Ammo.Count; a++)

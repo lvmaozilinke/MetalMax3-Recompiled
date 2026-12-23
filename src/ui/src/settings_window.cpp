@@ -2528,7 +2528,8 @@ void SettingsWindow::render_game_data_detail(Pane& pane) {
                 const uint16_t itemId = d.vehicle_cargo[v][c];
                 Rml::String key = itemId == 0
                     ? Rml::String(std::format("{:>2}　{}", c, i18n::pick("（空）", "（空）", "(empty)", "（空き）")))
-                    : Rml::String(std::format("{:>2}　ID", c));
+                    : Rml::String(std::format("{:>2}　{}　{:.2f}t　ID", c, d.vehicle_cargo_name[v][c],
+                                             d.vehicle_cargo_weight[v][c] / 100.0f));
                 pane.add_child<StringButton>(StringButton::Props{
                     .key = std::move(key),
                     .getValue = [v, c] {
