@@ -4,6 +4,15 @@
 装备槽和货舱格都用物品 ID。这里按 FUN_02075D08 的类别映射挑出
 战车道具（表类型 8），再按 FUN_0207604C 的方式读取成员 4。
 已卸下的装备也可能放进货舱，它们的型号数据仍在战车装备目录。
+
+输出示例（当前中文 ROM）：
+  663 装甲包LL：重量 0，使用判定值 100，效果号 45。
+  672 接地链：重量 0.01 t，使用判定值 0，效果号 46。
+  678 废铁：重量 0.75 t，使用判定值和效果号均为 0。
+同名道具可有多条记录，例如废铁有不同的重量和价格，查找时要用
+itemId。itemsById 包含专用战车道具，也保留 ROM 中的预留条目；
+是否能通过正常流程取得，要再查商店、掉落或事件。成员第 0 行是
+名为「空」的占位，单列为 emptyRecord。
 """
 
 import argparse
@@ -41,22 +50,35 @@ def build_catalog(rom, glyph_map):
     items = {}
     empty_record = None
     for item_id in range(1, len(item_table) // 12):
+        # 物品表每条 12 字节，全部是小端 u16。
+        # +00 名称在名称表内的字节偏移，用于读取以零结尾的字形串。
+        # +02 原版物品类别，用于选择战车道具表。
+        # +04 价格原值。商店界面里的最终金额由商店逻辑处理。
+        # +06 尚未解码，保留在 itemRecordHex。
+        # +08 原始标志位，尚未逐位解释。
+        # +0A 战车道具表行号，乘以 6 即得成员内字节偏移。
         item_offset = item_id * 12
         name_offset, category, price, _, flags, row = struct.unpack_from('<6H', item_table, item_offset)
         if category not in cargo_categories:
             continue
         offset = row * CARGO_STRIDE
-        # +00 是游戏拷入槽内重量的 u16（0.01 t）。+02 参与道具
-        # 使用的判定，+03 供使用逻辑分派效果，+04 保留原值。
+        # 战车道具表每条 6 字节，由 FUN_0207604C 读取。
+        # +00 u16 基础重量，单位 0.01 t，75 表示 0.75 t。
+        # +02 u8 使用判定值。FUN_0207E5xx 路径在该值介于 1 和 99
+        # 时，与 0–99 的随机值比较；0 和 100 走各自的分支。
+        # 不能仅凭这里的值断定道具能否使用、使用次数或最终效果。
+        # +03 u8 使用效果编号。0x0208074C 读取后进入原版分派；
+        # 编号用于选择逻辑。例如装甲包 LL 的 45 并非回复 45 点。
+        # +04 u16 含义未确认，按小端原值导出。
         weight, threshold, effect, trailing = struct.unpack_from('<HBBH', cargo_table, offset)
         glyphs = read_nam_string(names, name_offset)
         item = {
-            'itemId': item_id,
-            'name': ''.join(glyph_map.get(str(glyph), '?') for glyph in glyphs),
-            'nameGlyphs': glyphs,
-            'category': category,
-            'priceField': price,
-            'itemFlags': flags,
+            'itemId': item_id,  # 与货舱格中的 ID 对应
+            'name': ''.join(glyph_map.get(str(glyph), '?') for glyph in glyphs),  # 缺字显示 ?
+            'nameGlyphs': glyphs,  # 原始字形编号，可用于补字库
+            'category': category,  # 游戏内部分类编号
+            'priceField': price,  # 物品表价格原值
+            'itemFlags': flags,  # 物品表标志位原值
             'baseStats': {
                 'weightHundredths': weight,
                 'useCheckThreshold': threshold,
@@ -64,6 +86,8 @@ def build_catalog(rom, glyph_map):
                 'unknownU16At04': trailing,
             },
             'source': {
+                # PakOffset 均以归档起点为基准。成员和行号从 0 开始。
+                # RecordHex 保存整条记录的原始字节，可用于复核和补解码。
                 'itemRecordPakOffset': members[ARR_INDEX]['Offset'] + item_offset,
                 'itemRecordHex': item_table[item_offset:item_offset + 12].hex(),
                 'cargoMember': CARGO_MEMBER,
@@ -78,6 +102,7 @@ def build_catalog(rom, glyph_map):
             items[str(item_id)] = item
 
     return {
+        # count 统计 itemsById 内的条目，不含「空」记录。
         'formatVersion': 1,
         'romId': rom.idCode.decode('ascii'),
         'archive': ARCHIVE,
