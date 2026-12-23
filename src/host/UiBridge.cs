@@ -157,6 +157,8 @@ internal static unsafe class UiBridge
         public int BattleTransitionStrength;
         // 0/1: 战车装载列表覆盖已有物品前弹出原生确认框。
         public int TankReplaceConfirm;
+        // 1=荒原终端（新版）, 2=经典版；0=旧版 UI 未写该字段。
+        public int UiStyle;
     }
 
     [StructLayout(LayoutKind.Sequential)]

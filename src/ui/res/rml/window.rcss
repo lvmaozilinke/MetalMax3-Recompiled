@@ -2,7 +2,7 @@ body {
     display: flex;
     width: 100%;
     height: 100%;
-    padding: 64dp;
+    padding: 32dp;
     font-family: var(--font-family-body);
     font-weight: normal;
     font-style: normal;
@@ -19,11 +19,13 @@ window {
     max-width: 1088dp;
     max-height: 768dp;
     margin: auto;
-    border-radius: var(--radius-window);
+    border-radius: 0dp;
     overflow: hidden;
     border-width: 2dp;
-    border-color: #88A870;
-    decorator: vertical-gradient(#587848F0 #283828F5);
+    border-color: #8FA16B;
+    border-top-width: 4dp;
+    border-top-color: var(--color-accent);
+    decorator: vertical-gradient(#192C21FA #0A130EFA);
     opacity: 0;
     transform: scale(0.9);
     transform-origin: center;
@@ -48,6 +50,50 @@ window.modal {
 window[open] {
     opacity: 1;
     transform: scale(1);
+}
+
+/* Console plate, rivets and tiny type — the pixel-era counterpart of a glass title bar. */
+window-plate {
+    display: flex;
+    flex: 0 0 27dp;
+    height: 27dp;
+    align-items: center;
+    gap: 9dp;
+    padding: 0dp 10dp;
+    background-color: #09130E;
+    border-bottom-width: 1dp;
+    border-bottom-color: #40533A;
+    color: #AAB88D;
+    font-size: 13dp;
+    letter-spacing: 1.1dp;
+}
+
+window-mark {
+    display: block;
+    padding: 1dp 6dp;
+    background-color: var(--color-accent);
+    color: #152116;
+    font-size: 16dp;
+    font-weight: bold;
+    letter-spacing: 1dp;
+}
+
+window-kicker {
+    color: #C9C69F;
+    white-space: nowrap;
+}
+
+window-rule {
+    display: block;
+    flex: 1 1 0;
+    height: 1dp;
+    background-color: #344733;
+}
+
+window-code {
+    padding-right: 44dp;
+    color: #9DAA80;
+    white-space: nowrap;
 }
 
 @media (max-height: 640dp) {
@@ -100,16 +146,36 @@ window[open] {
 window tab-bar {
     flex: 0 0 var(--toolbar-height);
     height: var(--toolbar-height);
-    background-color: rgba(var(--color-neutral-rgb), 10%);
+    background-color: #0C1913;
     font-family: var(--font-family-heading);
-    font-weight: bold;
-    font-size: var(--font-size-xl);
+    font-weight: normal;
+    font-size: 18dp;
     border-bottom-width: 2dp;
-    border-bottom-color: var(--color-border);
+    border-bottom-color: #B59653;
 }
 
 window tab-bar tab {
-    opacity: 0.25;
+    padding: 0dp 11dp;
+    font-size: 18dp;
+    letter-spacing: 0.3dp;
+    opacity: 0.66;
+    color: #D4D6B8;
+    border-right-width: 1dp;
+    border-right-color: #26392B;
+}
+
+window tab-bar tab:selected {
+    opacity: 1;
+    color: #FFE49A;
+    background-color: #34452C;
+    border-bottom-color: var(--color-accent);
+}
+
+window tab-bar tab:hover,
+window tab-bar tab:focus-visible {
+    opacity: 1;
+    color: #FFECAF;
+    background-color: #2B3D2E;
 }
 
 window content {
@@ -134,25 +200,24 @@ window content pane {
     max-width: 100%;
     max-height: 100%;
     box-sizing: border-box;
-    padding: var(--space-md);
-    gap: var(--space-xs);
+    padding: 14dp;
+    gap: 4dp;
     /* 左右两侧列表(按键映射 15 行、画质/显示各项)必须在窗口内滚动,绝不溢出上下边界。 */
     overflow-x: hidden;
     overflow-y: auto;
-    font-size: var(--font-size-xl);
-    font-effect: shadow(1dp 1dp #0E140E);
+    font-size: 18dp;
+    line-height: 1.18;
 }
 
 window content pane:not(:last-of-type) {
-    border-right-width: 1dp;
-    border-right-color: #88A870;
-    decorator: vertical-gradient(#445E38E8 #202E20F4);
+    border-right-width: 2dp;
+    border-right-color: #4D6241;
+    decorator: vertical-gradient(#172B20FA #0C1912FA);
 }
 
 window content pane:last-of-type {
-    border-top-width: 1dp;
-    border-top-color: #C0B070;
-    decorator: vertical-gradient(#6C5F32E0 #302A12F0);
+    border-top-width: 0dp;
+    decorator: vertical-gradient(#27251AFA #151710FA);
 }
 
 window content pane > * {
@@ -307,14 +372,18 @@ scrollbarhorizontal sliderbar {
 
 section-heading {
     font-family: var(--font-family-heading);
-    font-weight: bold;
-    text-transform: uppercase;
-    font-size: var(--font-size-3xl);
-    opacity: 0.25;
+    font-weight: normal;
+    font-size: 18dp;
+    letter-spacing: 1dp;
+    color: var(--color-accent);
+    opacity: 0.82;
+    padding-bottom: 2dp;
+    border-bottom-width: 1dp;
+    border-bottom-color: #526343;
 }
 
 section-heading:not(:first-of-type) {
-    padding-top: var(--space-md);
+    padding-top: 8dp;
 }
 
 button.modal-btn {
@@ -390,7 +459,7 @@ modal-title {
     font-weight: bold;
     text-transform: uppercase;
     font-size: var(--font-size-xl);
-    color: var(--color-border);
+    color: var(--color-accent);
     flex: 1 1 auto;
 }
 
@@ -405,8 +474,8 @@ modal-body {
     max-width: 100%;
     flex: 0 0 auto;
     min-width: 0;
-    font-size: var(--font-size-2xl);
-    color: var(--color-white);
+    font-size: 20dp;
+    color: #F4EBCF;
     font-weight: normal;
     /* 中文正文没有空格:RmlUi 必须开 word-break: break-all 才会逐字换行,
        否则长句子会直接冲出弹窗右侧边框。max-width 再兜一层,绝不溢出。 */

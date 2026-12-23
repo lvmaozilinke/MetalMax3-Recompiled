@@ -34,6 +34,7 @@ public:
     bool focus() override;
     bool visible() const override;
     bool set_active_tab(int index);
+    void silence_initial_open() noexcept { mInitialOpen = false; }
 
 protected:
     void request_close();

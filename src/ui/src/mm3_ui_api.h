@@ -158,6 +158,7 @@ struct Mm3UiSettings {
     int32_t battle_transition_mode;     // 0=旧版未写, 1=关闭, 2..10=九种转场(2弹簧臂/3波纹/4EVA警戒/5风车/6超时空/7墨染/8像素崩解/9镜面碎裂/10显像管)
     int32_t battle_transition_strength; // 0=旧版未写, 1..100=强度
     int32_t tank_replace_confirm;       // 0/1: 战车装载列表覆盖已有物品前弹出原生确认框
+    int32_t ui_style;                   // 1=荒原终端（新版）, 2=经典版；0=旧版 UI 未写。
 	};
 
 struct Mm3DebugTelemetry {

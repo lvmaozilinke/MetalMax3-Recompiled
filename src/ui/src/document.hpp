@@ -70,6 +70,8 @@ public:
 
     bool pending_close() const { return mPendingClose; }
     bool closed() const { return mClosed; }
+    bool was_visible_before_cover() const noexcept { return mWasVisible; }
+    void restore_cover_state(bool wasVisibleBeforeCover) noexcept { mWasVisible = wasVisibleBeforeCover; }
     Rml::ElementDocument* raw() const noexcept { return mDocument; }
     bool owns_element(const Rml::Element* element) const {
         return element != nullptr && element->GetOwnerDocument() == mDocument;

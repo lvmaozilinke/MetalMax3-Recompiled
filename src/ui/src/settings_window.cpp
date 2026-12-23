@@ -826,6 +826,10 @@ void SettingsWindow::open_cheats_tab() {
     set_active_tab(kCheatsTabIndex);
 }
 
+int SettingsWindow::active_tab_index() const noexcept {
+    return mTabBar ? mTabBar->active_tab_index() : -1;
+}
+
 void SettingsWindow::build_tabs() {
     add_tab(i18n::pick("显示布局", "顯示佈局", "Display Layout", "画面レイアウト"),
             [this](Rml::Element* c) { build_display_tab(c); });
@@ -2133,6 +2137,42 @@ void SettingsWindow::build_general_tab(Rml::Element* content) {
                         // 选项按钮（以及它的 lambda 闭包），切到繁中/日文时容易崩溃。
                         // 推迟到 SettingsWindow::update() 下一帧再重建页签。
                         mLanguageRebuildPending = true;
+                    }
+                });
+            }
+            pane.add_text(help);
+        });
+    }
+
+    // Interface Style
+    {
+        auto help = Rml::String(i18n::pick(
+            "切换标题、设置与游戏菜单的界面风格，立即生效并保存到 settings.ini。",
+            "切換標題、設定與遊戲選單的介面風格，立即生效並儲存到 settings.ini。",
+            "Switch the title, settings and in-game menu appearance. Applied immediately and saved to settings.ini.",
+            "タイトル、設定、ゲームメニューの外観を切り替えます。すぐに反映され、settings.ini に保存されます。"));
+        auto styleValue = []() { return cfg().ui_style == 2 ? 2 : 1; };
+        auto& btn = left.add_select_button({
+            .key = i18n::pick("界面风格", "介面風格", "Interface Style", "UIスタイル"),
+            .getValue = [styleValue] {
+                return styleValue() == 2
+                    ? Rml::String(i18n::pick("经典版", "經典版", "Classic", "クラシック"))
+                    : Rml::String(i18n::pick("荒原终端", "荒原終端", "Wasteland Terminal", "ウェイストランド端末"));
+            },
+        });
+        left.register_control(btn, right, [help, styleValue](Pane& pane) {
+            for (int style : {2, 1}) {
+                auto& opt = pane.add_button({
+                    .text = style == 2
+                        ? Rml::String(i18n::pick("经典版", "經典版", "Classic", "クラシック"))
+                        : Rml::String(i18n::pick("荒原终端", "荒原終端", "Wasteland Terminal", "ウェイストランド端末")),
+                    .isSelected = [style, styleValue] { return styleValue() == style; },
+                });
+                opt.on_pressed([style] {
+                    play_sound(kSoundClick);
+                    if ((cfg().ui_style == 2 ? 2 : 1) != style) {
+                        cfg().ui_style = style;
+                        commit();
                     }
                 });
             }

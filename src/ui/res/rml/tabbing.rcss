@@ -1,3 +1,4 @@
+/* Square cartridge tabs. Kept scrollable because localized tab names can be long. */
 tab-bar {
     display: flex;
     position: relative;
@@ -18,12 +19,18 @@ tab-bar scrollbarhorizontal sliderbar {
 
 tab-bar tab {
     flex: 0 0 auto;
-    padding: 0 var(--space-xl);
+    padding: 0dp 11dp;
     line-height: var(--toolbar-height);
     white-space: nowrap;
-    font-weight: bold;
-    decorator: vertical-gradient(rgba(var(--color-accent-rgb), 0%) rgba(var(--color-accent-rgb), 0%));
-    transition: decorator 0.1s linear-in-out, opacity 0.1s linear-in-out;
+    font-family: var(--font-family-heading);
+    font-weight: normal;
+    font-size: 18dp;
+    letter-spacing: 0.3dp;
+    transition: background-color 0.08s linear-in-out, color 0.08s linear-in-out, opacity 0.08s linear-in-out;
+    border-right-width: 1dp;
+    border-right-color: #263B2C;
+    opacity: 0.68;
+    color: #D6DABC;
     cursor: pointer;
 }
 
@@ -31,18 +38,20 @@ tab-bar tab:selected {
     opacity: 1;
     border-bottom-width: 4dp;
     border-bottom-color: var(--color-accent);
-    font-effect: glow(0dp 4dp 0dp 4dp black);
+    color: #FFE49A;
+    background-color: #34452C;
 }
 
 tab-bar tab:focus-visible,
 tab-bar tab:hover {
     opacity: 1;
-    font-effect: glow(0dp 4dp 0dp 4dp black);
-    decorator: vertical-gradient(rgba(var(--color-accent-rgb), 0) rgba(var(--color-accent-rgb), 38));
+    color: #FFECAF;
+    background-color: #2D412F;
 }
 
 tab-bar tab:active {
-    decorator: vertical-gradient(rgba(var(--color-accent-rgb), 16) rgba(var(--color-accent-rgb), 64));
+    background-color: #4A5733;
+    color: #FFF4C6;
 }
 
 tab-bar update-badge {
@@ -60,39 +69,35 @@ tab-bar[closable] close,
 window > close {
     display: block;
     position: fixed;
-    top: 8dp;
+    top: 6dp;
     right: 8dp;
     z-index: 2;
-    width: 48dp;
-    height: 48dp;
+    width: 38dp;
+    height: 38dp;
     font-family: var(--font-family-icons);
     font-weight: normal;
-    font-size: var(--font-size-4xl);
-    color: rgba(var(--color-text-rgb), 70%);
-    border-radius: 6dp;
+    font-size: 28dp;
+    color: #E6CC8D;
+    border-radius: 0dp;
+    border-width: 1dp;
+    border-color: #665B37;
+    background-color: #14241A;
     decorator: text("&#xe5cd;" center center);
-    transition: color background-color 0.12s linear-in-out;
+    transition: color background-color 0.08s linear-in-out;
     cursor: pointer;
-}
-
-window.image-header > close {
 }
 
 tab-bar[closable] close:hover,
 tab-bar[closable] close:focus-visible,
 window > close:hover,
 window > close:focus-visible {
-    color: var(--color-white);
-    background-color: rgba(var(--color-accent-rgb), 24%);
-}
-
-window > close {
-    top: 16dp;
-    right: 16dp;
+    color: #131C12;
+    background-color: var(--color-accent);
+    border-color: #FFF0A8;
 }
 
 tab-bar[closable] close:active,
 window > close:active {
-    color: var(--color-white);
-    background-color: rgba(var(--color-accent-rgb), 40%);
+    color: #131C12;
+    background-color: #FFF0A8;
 }
