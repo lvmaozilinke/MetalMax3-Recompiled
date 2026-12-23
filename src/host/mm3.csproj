@@ -46,4 +46,8 @@
     <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
   </Target>
 
+  <ItemGroup>
+    <None Remove="DialogContent/**/*.json" />
+    <EmbeddedResource Include="DialogContent/**/*.json" LogicalName="DialogContent/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

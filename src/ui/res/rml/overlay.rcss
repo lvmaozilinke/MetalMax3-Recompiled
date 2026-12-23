@@ -282,3 +282,13 @@ menu-notif-wrap {
         top: 16dp;
     }
 }
+
+toast.rmi-debug[open] {
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+toast.rmi-debug copy-label {
+    display: block;
+    color: var(--color-accent);
+}

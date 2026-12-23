@@ -159,7 +159,10 @@ struct Mm3UiSettings {
     int32_t bounty_encounter;
     int32_t guide_encounter_mix_neighbors;
     int32_t guide_encounter_max_enemies;
-    // 战斗进入过渡字段:必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
+	int32_t rmi_windowed;
+    int32_t rmi_windowed_debug;
+	
+	// 战斗进入过渡字段:必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
     int32_t battle_transition_mode;     // 0=旧版未写, 1=关闭, 2..10=九种转场(2弹簧臂/3波纹/4EVA警戒/5风车/6超时空/7墨染/8像素崩解/9镜面碎裂/10显像管)
     int32_t battle_transition_strength; // 0=旧版未写, 1..100=强度
 	};
@@ -284,6 +287,16 @@ MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t coun
 MM3_UI_API void mm3_ui_get_settings(Mm3UiSettings* outSettings);
 MM3_UI_API void mm3_ui_set_settings(const Mm3UiSettings* settings);
 MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const char* message, int32_t durationMs);
+// Dialog sessions are owned by the SDL UI thread. Text is copied before returning.
+struct Mm3DialogOption {
+    int32_t id;
+    const char* label;
+};
+typedef void (*Mm3DialogCallback)(uint64_t session, int32_t outcome, int32_t optionId);
+// Outcome: 0 = selected, 1 = cancelled. Closing by ID produces no callback.
+MM3_UI_API bool mm3_ui_open_dialog(uint64_t session, const char* title, const char* body,
+    const Mm3DialogOption* options, int32_t count, Mm3DialogCallback onResult);
+MM3_UI_API void mm3_ui_close_dialog(uint64_t session);
 MM3_UI_API bool mm3_ui_is_menu_open();
 MM3_UI_API bool mm3_ui_is_game_paused();
 MM3_UI_API void mm3_ui_open_prelaunch();

@@ -66,6 +66,8 @@ private:
     int32_t mInitialRenderScale3D = 0;
     int32_t mInitialHdBattleBg = 0;
     int32_t mInitialTankMenuY = 0;
+    int32_t mInitialRmiWindowed = 0;
+    int32_t mInitialRmiWindowedDebug = 0;
     int32_t mInitialVehiclePassengers = 0;
     int32_t mInitialAllowDogVehicle = 0;
     std::array<int32_t, 15> mInitialVehicleSeatLimits{};
