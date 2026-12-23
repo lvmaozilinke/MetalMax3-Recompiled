@@ -1,3 +1,5 @@
+using MetalMax3.NativeGame.Entity.Item;
+
 namespace MetalMax3.NativeGame.Entity.Vehicle;
 
 /// <summary>战车容量（载货槽）中的一个槽位。</summary>
@@ -13,4 +15,10 @@ internal sealed record NativeVehicleCargoSlot(
 {
     /// <summary>是否为空槽。</summary>
     public bool IsEmpty => ItemId == 0;
+
+    /// <summary>按物品 ID 从统一目录查询到的中文名；空槽返回空串。</summary>
+    public string Name => IsEmpty ? "" : NativeItemInfoService.Get(ItemId).Name;
+
+    /// <summary>按物品 ID 从统一目录查询到的完整信息（ID/中文名/重量/类型等）。</summary>
+    public NativeItemInfo Info => NativeItemInfoService.Get(ItemId);
 }

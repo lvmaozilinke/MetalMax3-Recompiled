@@ -1,3 +1,5 @@
+using MetalMax3.NativeGame.Entity.Item;
+
 namespace MetalMax3.NativeGame.Entity.Vehicle;
 
 /// <summary>一辆战车上的一个装备槽（游戏实际使用 9 个槽，下标 0..8）。</summary>
@@ -17,4 +19,10 @@ internal sealed record NativeVehicleEquipment(
 {
     /// <summary>是否为空槽。</summary>
     public bool IsEmpty => ItemId == 0;
+
+    /// <summary>按物品 ID 从统一目录查询到的中文名；空槽返回空串。</summary>
+    public string Name => IsEmpty ? "" : NativeItemInfoService.Get(ItemId).Name;
+
+    /// <summary>按物品 ID 从统一目录查询到的完整信息（ID/中文名/重量/类型等）。</summary>
+    public NativeItemInfo Info => NativeItemInfoService.Get(ItemId);
 }

@@ -86,7 +86,7 @@ internal static class NativeGameDebug
             foreach (NativeVehicleEquipment slot in vehicle.Loadout.All)
             {
                 sb.AppendLine($"  装备 槽{slot.Slot} {slot.Label,-4} ID={slot.ItemId,4} 状态={slot.Status,3}" +
-                              (slot.IsEmpty ? " (空)" : ""));
+                              (slot.IsEmpty ? " (空)" : $" {slot.Name}"));
                 // 诊断：装备槽 0x14 字节原始字段（用于对照游戏内属性：等级/弹药/耐久等）。
                 if (!slot.IsEmpty)
                 {
@@ -99,7 +99,7 @@ internal static class NativeGameDebug
             for (int i = 0; i < vehicle.Cargo.Count; i++)
             {
                 NativeVehicleCargoSlot cargo = vehicle.Cargo[i];
-                sb.AppendLine($"  容量 {i,2} {(cargo.IsEmpty ? "空" : $"ID={cargo.ItemId}")}");
+                sb.AppendLine($"  容量 {i,2} {(cargo.IsEmpty ? "空" : $"ID={cargo.ItemId} {cargo.Name} {cargo.Info.WeightHundredths / 100.0f:0.00}t")}");
             }
             if (vehicle.Ammo.Count > 0)
             {
