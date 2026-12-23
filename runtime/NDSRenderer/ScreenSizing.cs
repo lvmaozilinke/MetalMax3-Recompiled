@@ -93,7 +93,11 @@ public readonly record struct OverlayLayout(
     float Width,
     float Height,
     float BottomOpacity = 1f,
-    float TopOpacity = 1f);
+    float TopOpacity = 1f,
+    float TopX = 0f,
+    float TopY = 0f,
+    float TopWidth = 1f,
+    float TopHeight = 1f);
 
 /// <summary>Presentation options for Picture-in-Picture corner overlay and texture filtering.</summary>
 public readonly record struct ViewOptions(

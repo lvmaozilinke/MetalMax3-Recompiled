@@ -226,6 +226,7 @@ MM3_UI_API void mm3_ui_update(const Mm3DebugTelemetry* telemetry);
 MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t count, int32_t revision, int32_t currentSlot);
 MM3_UI_API void mm3_ui_get_settings(Mm3UiSettings* outSettings);
 MM3_UI_API void mm3_ui_set_settings(const Mm3UiSettings* settings);
+// durationMs < 0 表示常驻提示，直到下一条普通提示替换或调用方再次推送新提示。
 MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const char* message, int32_t durationMs);
 MM3_UI_API bool mm3_ui_is_menu_open();
 MM3_UI_API bool mm3_ui_is_game_paused();

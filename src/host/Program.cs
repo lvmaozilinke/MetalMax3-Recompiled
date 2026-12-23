@@ -26,6 +26,7 @@ internal static unsafe class Program
     private const int SdlScancodeE = 8;
     private const int SdlScancodeZ = 29;
     private const int SdlScancodeC = 6;
+    private const int SdlScancodeTab = 43;
     private const int SdlScancodeLeft = 80;
     private const int SdlScancodeRight = 79;
     private const int SdlScancodeUp = 82;
@@ -38,11 +39,11 @@ internal static unsafe class Program
     private static float s_overlayEditorDragStartX;
     private static float s_overlayEditorDragStartY;
     private static OverlayLayout s_overlayEditorDragStartLayout;
+    private static bool s_overlayEditorTopTarget;
     private static int s_overlayActivePreset = -1;
-    private static int s_overlayMatchStreak;
-    private static int s_overlayMissStreak;
     private static long s_overlayNextDetectTicks;
-    private static readonly long OverlayDetectIntervalTicks = Stopwatch.Frequency / 5; // 每 200ms 采样一次
+    private const int OverlayDetectIntervalMs = 40;
+    private static readonly long OverlayDetectIntervalTicks = Stopwatch.Frequency * OverlayDetectIntervalMs / 1000;
 
     private static readonly int[] DefaultCaptureMilestones = [150, 390, 600, 860, 1000, 1150, 1400, 1650];
 
@@ -4683,8 +4684,24 @@ internal static unsafe class Program
     {
         if (_uiReady)
         {
-            UiBridge.mm3_ui_show_toast(type, "下屏聚焦布局", message, durationMs);
+            UiBridge.mm3_ui_show_toast(type, "叠加窗口布局", message, durationMs);
         }
+    }
+
+    private static void ShowOverlayEditorHint(string note = "")
+    {
+        if (!s_overlayEditorActive)
+        {
+            return;
+        }
+        var l = s_overlayEditorLayout;
+        string target = s_overlayEditorTopTarget ? "上屏" : "下屏";
+        float x = s_overlayEditorTopTarget ? l.TopX : l.X;
+        float y = s_overlayEditorTopTarget ? l.TopY : l.Y;
+        float w = s_overlayEditorTopTarget ? l.TopWidth : l.Width;
+        float h = s_overlayEditorTopTarget ? l.TopHeight : l.Height;
+        string prefix = string.IsNullOrWhiteSpace(note) ? "" : note + " ";
+        ShowOverlayToast("info", $"{prefix}正在编辑{target}：位置 {x * 100f:F0}%, {y * 100f:F0}%；尺寸 {w * 100f:F0}% × {h * 100f:F0}%。左键拖动移动，右键拖动等比缩放，方向键微调。Tab 切换编辑目标；Q/E 下屏不透明度 {l.BottomOpacity * 100f:F0}%；Z/C 上屏不透明度 {l.TopOpacity * 100f:F0}%。再按 F12 保存绑定，Esc 取消。", -1);
     }
 
     private static void RefreshOverlayDisplayOptions()
@@ -4725,12 +4742,11 @@ internal static unsafe class Program
         s_overlayEditorLayout = OverlayLayoutStore.Normalize(layout);
         _renderer.CancelOverlayScreenshot();
         s_overlayEditorActive = true;
+        s_overlayEditorTopTarget = false;
         s_overlayEditorDragMode = 0;
-        s_overlayMatchStreak = 0;
-        s_overlayMissStreak = 0;
         RefreshOverlayDisplayOptions();
-        ShowOverlayToast("info", "左键拖动移动 / 右键拖动等比缩放；Q/E 下屏不透明度，Z/C 上屏不透明度；方向键微调位置；再按 F12 绑定当前下屏画面，Esc 取消。", 6500);
-        GameLogger.Info("OVERLAY", $"开始编辑下屏布局 x={s_overlayEditorLayout.X:F3} y={s_overlayEditorLayout.Y:F3} w={s_overlayEditorLayout.Width:F3} h={s_overlayEditorLayout.Height:F3} bottomOpacity={s_overlayEditorLayout.BottomOpacity:F2} topOpacity={s_overlayEditorLayout.TopOpacity:F2}");
+        ShowOverlayEditorHint();
+        GameLogger.Info("OVERLAY", $"开始编辑叠加窗口布局 x={s_overlayEditorLayout.X:F3} y={s_overlayEditorLayout.Y:F3} w={s_overlayEditorLayout.Width:F3} h={s_overlayEditorLayout.Height:F3} bottomOpacity={s_overlayEditorLayout.BottomOpacity:F2} topOpacity={s_overlayEditorLayout.TopOpacity:F2} topX={s_overlayEditorLayout.TopX:F3} topY={s_overlayEditorLayout.TopY:F3} topW={s_overlayEditorLayout.TopWidth:F3} topH={s_overlayEditorLayout.TopHeight:F3}");
     }
 
     private static void CommitOverlayLayoutEditor()
@@ -4744,29 +4760,37 @@ internal static unsafe class Program
         byte[] fingerprint = shot is null ? [] : OverlayFingerprint.Compute(shot);
         if (fingerprint.Length == 0)
         {
-            ShowOverlayToast("warning", "无法读取当前下屏画面，请稍后再按 F12。");
+            ShowOverlayEditorHint("暂时无法读取当前画面（修改仍保留），请稍后再按 F12。");
             return;
         }
         bool added = s_overlayLayouts.Upsert(fingerprint, s_overlayEditorLayout);
         _settings.OverlayLayouts = s_overlayLayouts.Serialize();
+        string? saveError = null;
         try
         {
             _settings.Save(_settingsPath);
         }
         catch (Exception ex)
         {
+            saveError = ex.Message;
             GameLogger.Error("OVERLAY", "保存下屏布局失败", ex);
-            ShowOverlayToast("warning", $"布局已生效，但保存 settings.ini 失败：{ex.Message}", 5000);
         }
         s_overlayActivePreset = s_overlayLayouts.FindBest(fingerprint, out double error);
         s_overlayEditorActive = false;
+        s_overlayEditorTopTarget = false;
         s_overlayEditorDragMode = 0;
-        s_overlayMatchStreak = 0;
-        s_overlayMissStreak = 0;
         RefreshOverlayDisplayOptions();
-        ShowOverlayToast("info", added
+        string message = added
             ? $"已绑定当前下屏画面（共 {s_overlayLayouts.Presets.Count} 个布局）。游戏画面匹配时自动应用，离开该画面后自动还原。"
-            : $"已更新当前下屏画面的布局（共 {s_overlayLayouts.Presets.Count} 个布局）。");
+            : $"已更新当前下屏画面的布局（共 {s_overlayLayouts.Presets.Count} 个布局）。";
+        if (saveError is null)
+        {
+            ShowOverlayToast("info", message);
+        }
+        else
+        {
+            ShowOverlayToast("warning", $"{message} 但保存 settings.ini 失败：{saveError}", -1);
+        }
         GameLogger.Info("OVERLAY", $"保存下屏布局: {(added ? "新增" : "更新")} count={s_overlayLayouts.Presets.Count} matchError={error:F2}");
     }
 
@@ -4777,29 +4801,48 @@ internal static unsafe class Program
             return;
         }
         s_overlayEditorActive = false;
+        s_overlayEditorTopTarget = false;
         s_overlayEditorDragMode = 0;
         RefreshOverlayDisplayOptions();
         ShowOverlayToast("info", "已取消下屏聚焦布局编辑。");
         GameLogger.Info("OVERLAY", "取消编辑下屏布局");
     }
 
-    private static void AdjustOverlayEditor(float dx, float dy, float dw, float dh, float dBottomOpacity, float dTopOpacity)
+    private static bool AdjustOverlayEditor(float dx, float dy, float dw, float dh, float dBottomOpacity, float dTopOpacity)
     {
         if (!s_overlayEditorActive)
         {
-            return;
+            return false;
         }
         var l = s_overlayEditorLayout;
-        s_overlayEditorLayout = OverlayLayoutStore.Normalize(l with
+        var updated = l with
         {
-            X = l.X + dx,
-            Y = l.Y + dy,
-            Width = l.Width + dw,
-            Height = l.Height + dh,
             BottomOpacity = l.BottomOpacity + dBottomOpacity,
             TopOpacity = l.TopOpacity + dTopOpacity,
-        });
+        };
+        updated = s_overlayEditorTopTarget
+            ? updated with
+            {
+                TopX = l.TopX + dx,
+                TopY = l.TopY + dy,
+                TopWidth = l.TopWidth + dw,
+                TopHeight = l.TopHeight + dh,
+            }
+            : updated with
+            {
+                X = l.X + dx,
+                Y = l.Y + dy,
+                Width = l.Width + dw,
+                Height = l.Height + dh,
+            };
+        updated = OverlayLayoutStore.Normalize(updated);
+        if (updated == l)
+        {
+            return false;
+        }
+        s_overlayEditorLayout = updated;
         RefreshOverlayDisplayOptions();
+        return true;
     }
 
     private static bool TryGetOverlayNormalizedPoint(float windowX, float windowY, out float nx, out float ny, bool clamp = false)
@@ -4845,16 +4888,27 @@ internal static unsafe class Program
                 CancelOverlayLayoutEditor();
                 return true;
             }
+            if (!isRepeat && scancode == SdlScancodeTab)
+            {
+                s_overlayEditorTopTarget = !s_overlayEditorTopTarget;
+                ShowOverlayEditorHint();
+                return true;
+            }
+            bool adjusted = false;
             switch (scancode)
             {
-                case SdlScancodeQ: AdjustOverlayEditor(0, 0, 0, 0, -0.05f, 0); break;
-                case SdlScancodeE: AdjustOverlayEditor(0, 0, 0, 0, 0.05f, 0); break;
-                case SdlScancodeZ: AdjustOverlayEditor(0, 0, 0, 0, 0, -0.05f); break;
-                case SdlScancodeC: AdjustOverlayEditor(0, 0, 0, 0, 0, 0.05f); break;
-                case SdlScancodeLeft: AdjustOverlayEditor(-0.005f, 0, 0, 0, 0, 0); break;
-                case SdlScancodeRight: AdjustOverlayEditor(0.005f, 0, 0, 0, 0, 0); break;
-                case SdlScancodeUp: AdjustOverlayEditor(0, -0.005f, 0, 0, 0, 0); break;
-                case SdlScancodeDown: AdjustOverlayEditor(0, 0.005f, 0, 0, 0, 0); break;
+                case SdlScancodeQ: adjusted = AdjustOverlayEditor(0, 0, 0, 0, -0.05f, 0); break;
+                case SdlScancodeE: adjusted = AdjustOverlayEditor(0, 0, 0, 0, 0.05f, 0); break;
+                case SdlScancodeZ: adjusted = AdjustOverlayEditor(0, 0, 0, 0, 0, -0.05f); break;
+                case SdlScancodeC: adjusted = AdjustOverlayEditor(0, 0, 0, 0, 0, 0.05f); break;
+                case SdlScancodeLeft: adjusted = AdjustOverlayEditor(-0.005f, 0, 0, 0, 0, 0); break;
+                case SdlScancodeRight: adjusted = AdjustOverlayEditor(0.005f, 0, 0, 0, 0, 0); break;
+                case SdlScancodeUp: adjusted = AdjustOverlayEditor(0, -0.005f, 0, 0, 0, 0); break;
+                case SdlScancodeDown: adjusted = AdjustOverlayEditor(0, 0.005f, 0, 0, 0, 0); break;
+            }
+            if (adjusted)
+            {
+                ShowOverlayEditorHint();
             }
             return true;
         }
@@ -4887,23 +4941,35 @@ internal static unsafe class Program
             var start = s_overlayEditorDragStartLayout;
             if (s_overlayEditorDragMode == 1)
             {
-                s_overlayEditorLayout = OverlayLayoutStore.Normalize(start with { X = start.X + dx, Y = start.Y + dy });
+                s_overlayEditorLayout = OverlayLayoutStore.Normalize(s_overlayEditorTopTarget
+                    ? start with { TopX = start.TopX + dx, TopY = start.TopY + dy }
+                    : start with { X = start.X + dx, Y = start.Y + dy });
             }
             else
             {
                 // 等比缩放：以左上角为锚点，取相对变化更大的轴作为统一缩放系数，
                 // 再按画面边界和最小尺寸限制比例，避免归一化各自截断后把宽高比拉歪。
-                float scaleX = (start.Width + dx) / start.Width;
-                float scaleY = (start.Height + dy) / start.Height;
+                float baseW = s_overlayEditorTopTarget ? start.TopWidth : start.Width;
+                float baseH = s_overlayEditorTopTarget ? start.TopHeight : start.Height;
+                float startX = s_overlayEditorTopTarget ? start.TopX : start.X;
+                float startY = s_overlayEditorTopTarget ? start.TopY : start.Y;
+                float scaleX = (baseW + dx) / baseW;
+                float scaleY = (baseH + dy) / baseH;
                 float scale = MathF.Abs(scaleX - 1f) >= MathF.Abs(scaleY - 1f) ? scaleX : scaleY;
-                float minScale = MathF.Max(0.03f / start.Width, 0.03f / start.Height);
-                float maxScale = MathF.Min((1f - start.X) / start.Width, (1f - start.Y) / start.Height);
+                float minScale = MathF.Max(0.03f / baseW, 0.03f / baseH);
+                float maxScale = MathF.Min((1f - startX) / baseW, (1f - startY) / baseH);
                 scale = Math.Clamp(scale, minScale, MathF.Max(minScale, maxScale));
-                s_overlayEditorLayout = OverlayLayoutStore.Normalize(start with
-                {
-                    Width = start.Width * scale,
-                    Height = start.Height * scale,
-                });
+                s_overlayEditorLayout = OverlayLayoutStore.Normalize(s_overlayEditorTopTarget
+                    ? start with
+                    {
+                        TopWidth = start.TopWidth * scale,
+                        TopHeight = start.TopHeight * scale,
+                    }
+                    : start with
+                    {
+                        Width = start.Width * scale,
+                        Height = start.Height * scale,
+                    });
             }
             RefreshOverlayDisplayOptions();
             return true;
@@ -4914,6 +4980,7 @@ internal static unsafe class Program
             if ((s_overlayEditorDragMode == 1 && button == 1) || (s_overlayEditorDragMode == 2 && button == 3))
             {
                 s_overlayEditorDragMode = 0;
+                ShowOverlayEditorHint();
             }
             return true;
         }
@@ -4921,7 +4988,7 @@ internal static unsafe class Program
         return type >= 0x400u && type < 0x500u;
     }
 
-    /// <summary>定时检查下屏指纹；命中已录制的布局时应用，离开该画面后恢复普通 PiP。</summary>
+    /// <summary>检查下屏指纹；命中已录制的布局时立即应用，离开该画面后恢复普通 PiP。</summary>
     private static void UpdateOverlayLayoutDetection()
     {
         if (_renderer is null)
@@ -4943,52 +5010,41 @@ internal static unsafe class Program
         {
             _renderer.CancelOverlayScreenshot();
             s_overlayActivePreset = -1;
-            s_overlayMatchStreak = 0;
-            s_overlayMissStreak = 0;
             return;
         }
         long now = Stopwatch.GetTimestamp();
-        if (now < s_overlayNextDetectTicks)
-        {
-            return;
-        }
-        s_overlayNextDetectTicks = now + OverlayDetectIntervalTicks;
         Screenshot? shot = _renderer.ConsumeOverlayScreenshot();
+        if (now >= s_overlayNextDetectTicks)
+        {
+            // 截图请求仍按较短的固定间隔节流：持续每帧回读缓存内存会让 120Hz 呈现掉帧。
+            // 截好即在新结果到达的下一轮循环立即比对，不再累计命中/丢失次数，也不需要等下一次采样。
+            s_overlayNextDetectTicks = now + OverlayDetectIntervalTicks;
+            _renderer.RequestOverlayScreenshot();
+        }
         if (shot is null)
         {
-            // 由正常 Present 顺带拷贝；这里只登记请求，不在轮询线程同步等待 GPU。
-            _renderer.RequestOverlayScreenshot();
             return;
         }
-        _renderer.RequestOverlayScreenshot();
         byte[] fingerprint = OverlayFingerprint.Compute(shot);
         int best = s_overlayLayouts.FindBest(fingerprint, out double error);
-        bool match = best >= 0 && error <= OverlayLayoutStore.MatchThreshold;
-        if (match)
+        int next = best >= 0 && error <= OverlayLayoutStore.MatchThreshold ? best : -1;
+        if (next == s_overlayActivePreset)
         {
-            s_overlayMissStreak = 0;
-            if (s_overlayActivePreset == best)
-            {
-                s_overlayMatchStreak = 0;
-                return;
-            }
-            if (++s_overlayMatchStreak >= 2)
-            {
-                s_overlayActivePreset = best;
-                s_overlayMatchStreak = 0;
-                RefreshOverlayDisplayOptions();
-                GameLogger.Info("OVERLAY", $"命中布局 #{best + 1}/{s_overlayLayouts.Presets.Count} error={error:F2}");
-            }
             return;
         }
-        s_overlayMatchStreak = 0;
-        if (s_overlayActivePreset >= 0 && ++s_overlayMissStreak >= 3)
+        int previous = s_overlayActivePreset;
+        s_overlayActivePreset = next;
+        if (next >= 0)
         {
-            GameLogger.Info("OVERLAY", $"离开布局 #{s_overlayActivePreset + 1}，恢复普通 PiP error={error:F2}");
-            s_overlayActivePreset = -1;
-            s_overlayMissStreak = 0;
-            RefreshOverlayDisplayOptions();
+            GameLogger.Info("OVERLAY", previous >= 0
+                ? $"布局切换 #{previous + 1}→#{next + 1}/{s_overlayLayouts.Presets.Count} error={error:F2}"
+                : $"命中布局 #{next + 1}/{s_overlayLayouts.Presets.Count} error={error:F2}");
         }
+        else if (previous >= 0)
+        {
+            GameLogger.Info("OVERLAY", $"离开布局 #{previous + 1}，恢复普通 PiP error={error:F2}");
+        }
+        RefreshOverlayDisplayOptions();
     }
 
     private static void PumpSdlEvents()

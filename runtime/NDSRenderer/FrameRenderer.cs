@@ -723,8 +723,22 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 }
             }
 
+            if (!swapped && options.OverlayLayout is OverlayLayout topLayout)
+            {
+                Rect2D topArea = ComputeOverlayTopRect(picture, topLayout);
+                if (windowX < topArea.Offset.X || windowX >= topArea.Offset.X + topArea.Extent.Width ||
+                    windowY < topArea.Offset.Y || windowY >= topArea.Offset.Y + topArea.Extent.Height)
+                {
+                    return false;
+                }
+                float topCol = (windowX - topArea.Offset.X) * Width / topArea.Extent.Width;
+                float topRow = (windowY - topArea.Offset.Y) * Video.VisibleLines / topArea.Extent.Height;
+                (x, y) = (Math.Clamp((int)topCol, 0, Width - 1), Math.Clamp((int)topRow, 0, Video.VisibleLines - 1));
+                return true;
+            }
+
             float mCol = ((windowX - picture.Offset.X) * viewWidth / picture.Extent.Width) - margins.Width;
-            float mRow = (windowY - picture.Offset.Y) * viewHeight / picture.Extent.Height;
+            float mRow = ((windowY - picture.Offset.Y) * viewHeight / picture.Extent.Height);
             if (mCol < 0 || mCol >= Width || mRow < 0 || mRow >= Video.VisibleLines)
             {
                 return false;
@@ -1387,16 +1401,22 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// 把归一化下屏布局映射到当前呈现区域（已扣除黑边）。归一化坐标保存的是相对完整游戏画面的比例，
     /// 因此窗口缩放或全屏后仍然落在相同的相对位置。
     /// </summary>
-    internal static Rect2D ComputeOverlayRect(Rect2D destination, OverlayLayout layout)
+    internal static Rect2D ComputeOverlayRect(Rect2D destination, OverlayLayout layout) =>
+        ComputeNormalizedRect(destination, layout.X, layout.Y, layout.Width, layout.Height);
+
+    internal static Rect2D ComputeOverlayTopRect(Rect2D destination, OverlayLayout layout) =>
+        ComputeNormalizedRect(destination, layout.TopX, layout.TopY, layout.TopWidth, layout.TopHeight);
+
+    private static Rect2D ComputeNormalizedRect(Rect2D destination, float nx, float ny, float nw, float nh)
     {
         int dstX0 = destination.Offset.X;
         int dstY0 = destination.Offset.Y;
         int dstW = (int)destination.Extent.Width;
         int dstH = (int)destination.Extent.Height;
-        int x = dstX0 + (int)MathF.Round(Math.Clamp(layout.X, 0f, 1f) * dstW);
-        int y = dstY0 + (int)MathF.Round(Math.Clamp(layout.Y, 0f, 1f) * dstH);
-        int w = Math.Max(1, (int)MathF.Round(Math.Clamp(layout.Width, 0.01f, 1f) * dstW));
-        int h = Math.Max(1, (int)MathF.Round(Math.Clamp(layout.Height, 0.01f, 1f) * dstH));
+        int x = dstX0 + (int)MathF.Round(Math.Clamp(nx, 0f, 1f) * dstW);
+        int y = dstY0 + (int)MathF.Round(Math.Clamp(ny, 0f, 1f) * dstH);
+        int w = Math.Max(1, (int)MathF.Round(Math.Clamp(nw, 0.01f, 1f) * dstW));
+        int h = Math.Max(1, (int)MathF.Round(Math.Clamp(nh, 0.01f, 1f) * dstH));
         x = Math.Clamp(x, dstX0, Math.Max(dstX0, dstX0 + dstW - 1));
         y = Math.Clamp(y, dstY0, Math.Max(dstY0, dstY0 + dstH - 1));
         w = Math.Min(w, dstX0 + dstW - x);
@@ -1531,6 +1551,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             int mainSrcY1 = swapped ? (int)_outputHeight : srcHalfH;
             int pipSrcY0 = swapped ? 0 : srcHalfH;
             int pipSrcY1 = swapped ? srcHalfH : (int)_outputHeight;
+            Rect2D topRect = !swapped && _options.OverlayLayout is OverlayLayout topLayout
+                ? ComputeOverlayTopRect(destination, topLayout)
+                : destination;
 
             var mainBlit = new ImageBlit
             {
@@ -1539,14 +1562,14 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             };
             mainBlit.SrcOffsets[0] = new Offset3D(0, mainSrcY0, 0);
             mainBlit.SrcOffsets[1] = new Offset3D((int)_outputWidth, mainSrcY1, 1);
-            mainBlit.DstOffsets[0] = new Offset3D(destination.Offset.X, destination.Offset.Y, 0);
-            mainBlit.DstOffsets[1] = new Offset3D(destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height, 1);
-            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &mainBlit, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
+            mainBlit.DstOffsets[0] = new Offset3D(topRect.Offset.X, topRect.Offset.Y, 0);
+            mainBlit.DstOffsets[1] = new Offset3D(topRect.Offset.X + (int)topRect.Extent.Width, topRect.Offset.Y + (int)topRect.Extent.Height, 1);
+            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &mainBlit, ResolveFilter(topRect.Extent.Height, (uint)srcHalfH));
 
             if (topOnly)
             {
-                SetScreenRects(destination.Offset.X, destination.Offset.Y,
-                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                SetScreenRects(topRect.Offset.X, topRect.Offset.Y,
+                    topRect.Offset.X + (int)topRect.Extent.Width, topRect.Offset.Y + (int)topRect.Extent.Height,
                     0, 0, 0, 0);
                 return;
             }
@@ -1554,8 +1577,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             if (_battleTransitionActive && !swapped)
             {
                 // 转场期间下屏由 compute shader 压黑；非交换布局里原本会重绘的 PiP / 战斗卡片也必须跳过。
-                SetScreenRects(destination.Offset.X, destination.Offset.Y,
-                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                SetScreenRects(topRect.Offset.X, topRect.Offset.Y,
+                    topRect.Offset.X + (int)topRect.Extent.Width, topRect.Offset.Y + (int)topRect.Extent.Height,
                     0, 0, 0, 0);
                 return;
             }
@@ -1644,8 +1667,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                     BlitCrop(s.stX0, s.stY0, s.stX1, s.stY1, drawX + portW, cy + nameH, drawX + cardW, cy + cardH);
                 }
                 // 主屏为主区域，下屏 HUD 卡片分布在右侧，滤镜矩形按主屏覆盖整块画面处理。
-                SetScreenRects(destination.Offset.X, destination.Offset.Y,
-                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                SetScreenRects(topRect.Offset.X, topRect.Offset.Y,
+                    topRect.Offset.X + (int)topRect.Extent.Width, topRect.Offset.Y + (int)topRect.Extent.Height,
                     0, 0, 0, 0);
                 return;
             }
@@ -1656,8 +1679,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             // 主屏矩形 = 整个画面；副屏矩形 = PiP 小块（swapped 时二者对调）。
             if (!swapped)
             {
-                SetScreenRects(destination.Offset.X, destination.Offset.Y,
-                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                SetScreenRects(topRect.Offset.X, topRect.Offset.Y,
+                    topRect.Offset.X + (int)topRect.Extent.Width, topRect.Offset.Y + (int)topRect.Extent.Height,
                     pip.Offset.X, pip.Offset.Y, pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height);
             }
             else

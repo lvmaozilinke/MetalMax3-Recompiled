@@ -150,7 +150,9 @@ MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const cha
         type ? type : "info",
         title ? title : "",
         message ? message : "",
-        std::chrono::milliseconds(durationMs > 0 ? durationMs : 2500),
+        // durationMs < 0：常驻提示（由下一条普通提示或新的常驻提示替换）；
+        // durationMs == 0 对旧调用方仍表示使用默认时长。
+        std::chrono::milliseconds(durationMs < 0 ? 0 : (durationMs == 0 ? 2500 : durationMs)),
     });
 }
 
