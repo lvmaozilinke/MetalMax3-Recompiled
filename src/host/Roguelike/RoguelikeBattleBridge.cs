@@ -124,11 +124,22 @@ internal static class RoguelikeBattleBridge
         EnemyHpOverride.RoguelikeTargetHp = plan.TargetEnemyHp;
         EnemyDamageMultiplier.RoguelikeScale = plan.EnemyDamageScale;
         EnemyDamageMultiplier.RoguelikePlayerBoost = plan.PlayerDamageBoost;
+        EnemyDamageMultiplier.RoguelikeTargetAtk = plan.TargetEnemyAtk;
+        EnemyDamageMultiplier.RoguelikeTargetDef = plan.TargetEnemyDef;
+        try
+        {
+            byte[]? ram = NTRModern.WanHooks.MainRam;
+            if (ram != null && ram.Length >= 0x400000)
+                RoguelikeOriginalNative.SyncVehicleSeatsBeforeBattle(ram);
+        }
+        catch { }
         if (!NativeEncounterLauncher.TryRequest(groups.ToArray(), NativeEncounterLauncher.MaxVisibleEnemies, plan.BackgroundId, plan.BgmId))
         {
             EnemyHpOverride.RoguelikeTargetHp = 0;
             EnemyDamageMultiplier.RoguelikeScale = 1.0f;
             EnemyDamageMultiplier.RoguelikePlayerBoost = 1.0f;
+            EnemyDamageMultiplier.RoguelikeTargetAtk = 0f;
+            EnemyDamageMultiplier.RoguelikeTargetDef = 0f;
             return false;
         }
         Volatile.Write(ref s_requestTick, Environment.TickCount64);
@@ -147,6 +158,8 @@ internal static class RoguelikeBattleBridge
         EnemyHpOverride.RoguelikeTargetHp = 0;
         EnemyDamageMultiplier.RoguelikeScale = 1.0f;
         EnemyDamageMultiplier.RoguelikePlayerBoost = 1.0f;
+        EnemyDamageMultiplier.RoguelikeTargetAtk = 0f;
+        EnemyDamageMultiplier.RoguelikeTargetDef = 0f;
     }
 
     internal static bool TryTakeResolution(out RogueBattlePlan? plan, out RogueBattleCapture? capture)
@@ -164,6 +177,8 @@ internal static class RoguelikeBattleBridge
         EnemyHpOverride.RoguelikeTargetHp = 0;
         EnemyDamageMultiplier.RoguelikeScale = 1.0f;
         EnemyDamageMultiplier.RoguelikePlayerBoost = 1.0f;
+        EnemyDamageMultiplier.RoguelikeTargetAtk = 0f;
+        EnemyDamageMultiplier.RoguelikeTargetDef = 0f;
         return plan != null && capture != null;
     }
 

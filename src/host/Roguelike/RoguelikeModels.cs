@@ -18,6 +18,8 @@ internal sealed class RogueBattlePlan
     public int TargetEnemyHp { get; init; }
     public float EnemyDamageScale { get; init; } = 1.0f;
     public float PlayerDamageBoost { get; init; } = 1.0f;
+    public float TargetEnemyAtk { get; init; }
+    public float TargetEnemyDef { get; init; }
 }
 
 /// <summary>原版战斗清理前的实际双方存活数，仅用于显示约战结果。</summary>

@@ -1,5 +1,5 @@
 /* 《重装机兵3》荒野远征 · 战术 RPG 三段式终端（RmlUi 6.3）
- * 布局：顶部战区导航条 + 中央分色三列指令卡 + 底部居中双排队员大血条与资源栏。 */
+ * 底部三排 Dock：第 1 排金钱 → 第 2 排队员（职业 + 原生 progress 血条 + 乘降）→ 第 3 排战车（独立 SP progress 条与部件）。 */
 body {
     width: 100%;
     height: 100%;
@@ -48,124 +48,59 @@ body {
 }
 
 /* =====================================================================
-   主游戏界面（.gm-*）：三段式布局
+   主游戏界面（.gm-*）
    ===================================================================== */
 .gm-shell {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: 12dp;
-    padding: 16dp 26dp 16dp 26dp;
+    gap: 10dp;
+    padding: 14dp 24dp 14dp 24dp;
     decorator: vertical-gradient(#121a24F2 #070b11F8);
     color: #f2f5f8;
     overflow: hidden;
 }
 
-/* 顶部精简导航条 */
 .gm-hud {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 14dp;
-    padding-bottom: 10dp;
+    gap: 12dp;
+    padding-bottom: 8dp;
     border-bottom: 2dp solid #263647;
     flex: 0 0 auto;
 }
 
-.gm-brand {
-    display: flex;
-    align-items: center;
-    gap: 18dp;
-}
-
-.gm-title-wrap {
-    display: flex;
-    flex-direction: column;
-    gap: 1dp;
-}
-
-.gm-kicker {
-    color: #38bdf8;
-    font-size: 13dp;
-    font-weight: bold;
-    letter-spacing: 2dp;
-}
-
-.gm-title {
-    color: #ffffff;
-    font-size: 28dp;
-    font-weight: bold;
-    letter-spacing: 2dp;
-}
-
-.gm-hud-actions {
-    display: flex;
-    align-items: center;
-    gap: 8dp;
-}
+.gm-brand { display: flex; align-items: center; gap: 16dp; }
+.gm-title-wrap { display: flex; flex-direction: column; gap: 1dp; }
+.gm-kicker { color: #38bdf8; font-size: 12dp; font-weight: bold; letter-spacing: 2dp; }
+.gm-title { color: #ffffff; font-size: 26dp; font-weight: bold; letter-spacing: 2dp; }
+.gm-hud-actions { display: flex; align-items: center; gap: 8dp; }
 
 /* 6 战区进度轨 */
 .gm-track {
     display: flex;
     align-items: center;
     gap: 5dp;
-    padding: 5dp 10dp;
+    padding: 4dp 9dp;
     border: 1dp solid #2a3c4f;
     border-radius: 4dp;
     background-color: #091018;
 }
-
 .gm-step {
-    min-width: 34dp;
-    height: 26dp;
-    padding: 0 6dp;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 3dp;
-    border: 1dp solid #34485c;
-    background-color: #131e29;
-    color: #8ca2b5;
-    font-size: 15dp;
-    font-weight: bold;
-    white-space: nowrap;
+    min-width: 32dp; height: 24dp; padding: 0 6dp;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 3dp; border: 1dp solid #34485c; background-color: #131e29;
+    color: #8ca2b5; font-size: 14dp; font-weight: bold; white-space: nowrap;
 }
+.gm-step-done { border-color: #10b981; background-color: #0d2b22; color: #6ee7b7; }
+.gm-step-boss { border-color: #881337; background-color: #291019; color: #fda4af; }
+.gm-step-cur { border: 2dp solid #f59e0b; background-color: #f59e0b; color: #0b0803; }
+.gm-step-boss.gm-step-cur { border-color: #f43f5e; background-color: #f43f5e; color: #ffffff; }
+.gm-step-sep { width: 7dp; height: 2dp; background-color: #263748; }
+.gm-step-sep-done { background-color: #10b981; }
 
-.gm-step-done {
-    border-color: #10b981;
-    background-color: #0d2b22;
-    color: #6ee7b7;
-}
-
-.gm-step-boss {
-    border-color: #881337;
-    background-color: #291019;
-    color: #fda4af;
-}
-
-.gm-step-cur {
-    border: 2dp solid #f59e0b;
-    background-color: #f59e0b;
-    color: #0b0803;
-}
-
-.gm-step-boss.gm-step-cur {
-    border-color: #f43f5e;
-    background-color: #f43f5e;
-    color: #ffffff;
-}
-
-.gm-step-sep {
-    width: 8dp;
-    height: 2dp;
-    background-color: #263748;
-}
-
-.gm-step-sep-done {
-    background-color: #10b981;
-}
-
-/* 中央战术舞台 */
+/* 中央舞台 */
 .gm-arena {
     flex: 1 1 auto;
     min-height: 0;
@@ -174,173 +109,64 @@ body {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 12dp;
-    padding: 4dp 2dp;
+    gap: 10dp;
+    padding: 2dp;
 }
 
-/* 游戏化消息胶囊（取代生硬日志条） */
 .gm-banner {
-    display: flex;
-    align-items: center;
-    gap: 10dp;
-    padding: 7dp 18dp;
-    border-radius: 16dp;
+    display: flex; align-items: center; gap: 10dp;
+    padding: 6dp 16dp; border-radius: 16dp;
     border: 1dp solid #14b8a6;
     decorator: horizontal-gradient(#0d2828E8 #0c1f24E8);
-    color: #a7f3d0;
-    font-size: 16dp;
-    font-weight: bold;
+    color: #a7f3d0; font-size: 15dp; font-weight: bold;
 }
+.gm-banner-pip { width: 8dp; height: 8dp; border-radius: 4dp; background-color: #2dd4bf; flex: 0 0 auto; }
+.gm-banner-error { border-color: #f43f5e; decorator: horizontal-gradient(#310e19E8 #240c14E8); color: #fecdd3; }
+.gm-banner-error .gm-banner-pip { background-color: #fb7185; }
+.gm-banner-text { white-space: nowrap; }
 
-.gm-banner-pip {
-    width: 9dp;
-    height: 9dp;
-    border-radius: 5dp;
-    background-color: #2dd4bf;
-    flex: 0 0 auto;
-}
-
-.gm-banner-error {
-    border-color: #f43f5e;
-    decorator: horizontal-gradient(#310e19E8 #240c14E8);
-    color: #fecdd3;
-}
-
-.gm-banner-error .gm-banner-pip {
-    background-color: #fb7185;
-}
-
-.gm-banner-text {
-    white-space: nowrap;
-}
-
-/* 战败读档再战横幅 */
 .gm-retry-banner {
-    display: flex;
-    align-items: center;
-    gap: 16dp;
-    padding: 10dp 20dp;
-    border-radius: 6dp;
-    border: 2dp solid #f43f5e;
+    display: flex; align-items: center; gap: 14dp;
+    padding: 8dp 18dp; border-radius: 6dp; border: 2dp solid #f43f5e;
     decorator: horizontal-gradient(#330d18F0 #1f0a10F0);
 }
+.gm-retry-text { color: #ffe4e6; font-size: 17dp; font-weight: bold; white-space: nowrap; }
 
-.gm-retry-text {
-    color: #ffe4e6;
-    font-size: 18dp;
-    font-weight: bold;
-    white-space: nowrap;
-}
+.gm-hero { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 2dp; }
+.gm-hero-title { color: #ffffff; font-size: 24dp; font-weight: bold; letter-spacing: 2dp; }
+.gm-hero-sub { color: #9cb4c9; font-size: 15dp; }
 
-.gm-hero {
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3dp;
-}
-
-.gm-hero-title {
-    color: #ffffff;
-    font-size: 26dp;
-    font-weight: bold;
-    letter-spacing: 2dp;
-}
-
-.gm-hero-sub {
-    color: #9cb4c9;
-    font-size: 16dp;
-}
-
-/* 三列指令卡牌容器 */
+/* 三列指令卡 */
 .gm-deck {
-    width: 100%;
-    max-width: 1480dp;
-    display: flex;
-    flex-direction: row;
-    gap: 18dp;
-    align-items: stretch;
-    justify-content: center;
+    width: 100%; max-width: 1480dp;
+    display: flex; flex-direction: row; gap: 16dp;
+    align-items: stretch; justify-content: center;
 }
-
 .gm-card {
-    flex: 1 1 0;
-    min-width: 0;
-    max-width: 460dp;
-    min-height: 290dp;
-    padding: 16dp 18dp;
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: 9dp;
-    overflow: hidden;
-    border: 2dp solid #2c4054;
-    border-top: 5dp solid #38bdf8;
-    border-radius: 6dp;
+    flex: 1 1 0; min-width: 0; max-width: 460dp; min-height: 260dp;
+    padding: 14dp 16dp; box-sizing: border-box;
+    display: flex; flex-direction: column; gap: 8dp; overflow: hidden;
+    border: 2dp solid #2c4054; border-top: 5dp solid #38bdf8; border-radius: 6dp;
     decorator: vertical-gradient(#162230F2 #0b1119F8);
-    transition: border-color 0.12s linear;
 }
-
-/* 6 种事件专属配色主题 */
-.gm-card-battle {
-    border-color: #1e4b6e;
-    border-top-color: #38bdf8;
-    decorator: vertical-gradient(#102436F2 #09121CF8);
-}
+.gm-card-battle { border-color: #1e4b6e; border-top-color: #38bdf8; decorator: vertical-gradient(#102436F2 #09121CF8); }
 .gm-card-battle:hover { border-color: #38bdf8; }
-
-.gm-card-elite {
-    border-color: #5b2c87;
-    border-top-color: #a855f7;
-    decorator: vertical-gradient(#221438F2 #0E0A19F8);
-}
+.gm-card-elite { border-color: #5b2c87; border-top-color: #a855f7; decorator: vertical-gradient(#221438F2 #0E0A19F8); }
 .gm-card-elite:hover { border-color: #a855f7; }
-
-.gm-card-boss {
-    border-color: #881337;
-    border-top-color: #f43f5e;
-    decorator: vertical-gradient(#2d101BF2 #12070CF8);
-}
+.gm-card-boss { border-color: #881337; border-top-color: #f43f5e; decorator: vertical-gradient(#2d101BF2 #12070CF8); }
 .gm-card-boss:hover { border-color: #f43f5e; }
-
-.gm-card-recruit {
-    border-color: #065f46;
-    border-top-color: #10b981;
-    decorator: vertical-gradient(#0E2B22F2 #071411F8);
-}
+.gm-card-recruit { border-color: #065f46; border-top-color: #10b981; decorator: vertical-gradient(#0E2B22F2 #071411F8); }
 .gm-card-recruit:hover { border-color: #10b981; }
-
-.gm-card-vehicle {
-    border-color: #78350f;
-    border-top-color: #f59e0b;
-    decorator: vertical-gradient(#291B0BF2 #120D06F8);
-}
+.gm-card-vehicle { border-color: #78350f; border-top-color: #f59e0b; decorator: vertical-gradient(#291B0BF2 #120D06F8); }
 .gm-card-vehicle:hover { border-color: #f59e0b; }
-
-.gm-card-supply {
-    border-color: #115e59;
-    border-top-color: #14b8a6;
-    decorator: vertical-gradient(#0E2828F2 #071416F8);
-}
+.gm-card-supply { border-color: #115e59; border-top-color: #14b8a6; decorator: vertical-gradient(#0E2828F2 #071416F8); }
 .gm-card-supply:hover { border-color: #14b8a6; }
 
 .gm-card-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8dp;
-    padding-bottom: 6dp;
-    border-bottom: 1dp solid rgba(255, 255, 255, 12%);
-    min-width: 0;
+    display: flex; justify-content: space-between; align-items: center; gap: 8dp;
+    padding-bottom: 5dp; border-bottom: 1dp solid rgba(255, 255, 255, 12%); min-width: 0;
 }
-
-.gm-card-code {
-    font-size: 14dp;
-    font-weight: bold;
-    letter-spacing: 1.5dp;
-    color: #93c5fd;
-    white-space: nowrap;
-}
+.gm-card-code { font-size: 13dp; font-weight: bold; letter-spacing: 1.5dp; color: #93c5fd; white-space: nowrap; }
 .gm-card-elite .gm-card-code { color: #d8b4fe; }
 .gm-card-boss .gm-card-code { color: #fda4af; }
 .gm-card-recruit .gm-card-code { color: #6ee7b7; }
@@ -348,15 +174,9 @@ body {
 .gm-card-supply .gm-card-code { color: #5eead4; }
 
 .gm-card-tag {
-    padding: 3dp 10dp;
-    border-radius: 3dp;
-    font-size: 14dp;
-    font-weight: bold;
-    white-space: nowrap;
-    flex-shrink: 0;
-    background-color: #0e2a40;
-    color: #7dd3fc;
-    border: 1dp solid #38bdf8;
+    padding: 2dp 9dp; border-radius: 3dp; font-size: 13dp; font-weight: bold;
+    white-space: nowrap; flex-shrink: 0;
+    background-color: #0e2a40; color: #7dd3fc; border: 1dp solid #38bdf8;
 }
 .gm-card-elite .gm-card-tag { background-color: #291342; color: #e9d5ff; border-color: #a855f7; }
 .gm-card-boss .gm-card-tag { background-color: #380d1b; color: #fecdd3; border-color: #f43f5e; }
@@ -364,377 +184,175 @@ body {
 .gm-card-vehicle .gm-card-tag { background-color: #332006; color: #fde68a; border-color: #f59e0b; }
 .gm-card-supply .gm-card-tag { background-color: #0c2b29; color: #99f6e4; border-color: #14b8a6; }
 
-.gm-card-title {
-    color: #ffffff;
-    font-size: 21dp;
-    font-weight: bold;
-    line-height: 27dp;
-    min-width: 0;
-    overflow: hidden;
-}
+.gm-card-title { color: #ffffff; font-size: 20dp; font-weight: bold; line-height: 25dp; min-width: 0; overflow: hidden; }
 
-/* 怪物立绘肖像框 */
 .gm-mon-frame {
-    width: 100%;
-    height: 112dp;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background-color: rgba(4, 7, 12, 70%);
-    border: 1dp solid rgba(255, 255, 255, 10%);
-    border-radius: 4dp;
-    overflow: hidden;
+    width: 100%; height: 96dp;
+    display: flex; align-items: center; justify-content: center;
+    background-color: rgba(4, 7, 12, 70%); border: 1dp solid rgba(255, 255, 255, 10%);
+    border-radius: 4dp; overflow: hidden;
 }
+.gm-mon-img { max-width: 100%; max-height: 90dp; }
 
-.gm-mon-img {
-    max-width: 100%;
-    max-height: 104dp;
-}
-
-/* 横排胶囊（禁止竖向折叠） */
-.gm-pills {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 6dp;
-    min-width: 0;
-}
-
+.gm-pills { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6dp; min-width: 0; }
 .gm-pill {
-    padding: 4dp 10dp;
-    border-radius: 3dp;
-    background-color: rgba(8, 13, 20, 85%);
-    border: 1dp solid #364e63;
-    color: #e2edf5;
-    font-size: 15dp;
-    font-weight: bold;
-    white-space: nowrap;
-    flex-shrink: 0;
+    padding: 3dp 9dp; border-radius: 3dp;
+    background-color: rgba(8, 13, 20, 85%); border: 1dp solid #364e63;
+    color: #e2edf5; font-size: 14dp; font-weight: bold; white-space: nowrap; flex-shrink: 0;
 }
+.gm-pill-gold { border-color: #d97706; color: #fde68a; background-color: #291a05; }
+.gm-pill-stat { border-color: #476b85; color: #dbeafe; }
 
-.gm-pill-gold {
-    border-color: #d97706;
-    color: #fde68a;
-    background-color: #291a05;
-}
-
-.gm-pill-stat {
-    border-color: #476b85;
-    color: #dbeafe;
-}
-
-/* 装备与道具效果说明列表 */
-.gm-item-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6dp;
-    min-width: 0;
-    overflow: hidden;
-}
-
+.gm-item-list { display: flex; flex-direction: column; gap: 5dp; min-width: 0; overflow: hidden; }
 .gm-item-box {
-    padding: 7dp 10dp;
-    box-sizing: border-box;
-    border: 1dp solid rgba(255, 255, 255, 10%);
-    border-left: 3dp solid #f59e0b;
-    border-radius: 3dp;
-    background-color: rgba(6, 10, 16, 75%);
-    display: flex;
-    flex-direction: column;
-    gap: 2dp;
-    min-width: 0;
-    overflow: hidden;
+    padding: 6dp 9dp; box-sizing: border-box;
+    border: 1dp solid rgba(255, 255, 255, 10%); border-left: 3dp solid #f59e0b;
+    border-radius: 3dp; background-color: rgba(6, 10, 16, 75%);
+    display: flex; flex-direction: column; gap: 2dp; min-width: 0; overflow: hidden;
 }
+.gm-item-top { display: flex; justify-content: space-between; align-items: center; gap: 6dp; min-width: 0; }
+.gm-item-name { color: #fef3c7; font-size: 15dp; font-weight: bold; min-width: 0; overflow: hidden; }
+.gm-item-cat { color: #5eead4; font-size: 12dp; font-weight: bold; white-space: nowrap; flex-shrink: 0; }
+.gm-item-effect { color: #b9cedf; font-size: 13dp; line-height: 18dp; min-width: 0; overflow: hidden; }
+.gm-card-desc { color: #bdd1e0; font-size: 14dp; line-height: 20dp; min-width: 0; overflow: hidden; }
+.gm-spacer { flex: 1 1 auto; min-height: 4dp; }
 
-.gm-item-top {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 6dp;
-    min-width: 0;
+/* 装备交易所 2x3 网格 */
+.gm-shop-grid {
+    width: 100%; max-width: 1400dp;
+    display: flex; flex-direction: row; flex-wrap: wrap;
+    gap: 14dp; justify-content: center;
 }
-
-.gm-item-name {
-    color: #fef3c7;
-    font-size: 16dp;
-    font-weight: bold;
-    min-width: 0;
-    overflow: hidden;
+.gm-shop-card {
+    width: 31%; min-width: 280dp; min-height: 170dp;
+    padding: 12dp 15dp; box-sizing: border-box;
+    display: flex; flex-direction: column; gap: 6dp; overflow: hidden;
+    border: 2dp solid #78350f; border-top: 4dp solid #f59e0b; border-radius: 5dp;
+    decorator: vertical-gradient(#241a0dF2 #0f0b06F8);
 }
+.gm-shop-sold { opacity: 0.52; border-color: #3a4652; border-top-color: #5b6978; }
+.gm-shop-name { color: #fff4d1; font-size: 19dp; font-weight: bold; min-width: 0; overflow: hidden; }
 
-.gm-item-cat {
-    color: #5eead4;
-    font-size: 13dp;
-    font-weight: bold;
-    white-space: nowrap;
-    flex-shrink: 0;
-}
-
-.gm-item-effect {
-    color: #b9cedf;
-    font-size: 14dp;
-    line-height: 19dp;
-    min-width: 0;
-    overflow: hidden;
-}
-
-.gm-card-desc {
-    color: #bdd1e0;
-    font-size: 15dp;
-    line-height: 22dp;
-    min-width: 0;
-    overflow: hidden;
-}
-
-.gm-spacer {
-    flex: 1 1 auto;
-    min-height: 4dp;
-}
-
-/* 分色主操作按钮 */
+/* 按钮 */
 .gm-cta {
-    width: 100%;
-    padding: 11dp 14dp;
-    box-sizing: border-box;
-    border-radius: 4dp;
-    border: 2dp solid #38bdf8;
-    background-color: #0284c7;
-    color: #ffffff;
-    font-size: 18dp;
-    font-weight: bold;
-    letter-spacing: 2dp;
-    text-align: center;
-    white-space: nowrap;
-    cursor: pointer;
+    width: 100%; padding: 9dp 12dp; box-sizing: border-box;
+    border-radius: 4dp; border: 2dp solid #38bdf8;
+    background-color: #0284c7; color: #ffffff;
+    font-size: 17dp; font-weight: bold; letter-spacing: 2dp;
+    text-align: center; white-space: nowrap; cursor: pointer;
 }
 .gm-cta:hover { background-color: #0ea5e9; border-color: #bae6fd; }
-
-.gm-cta-battle { background-color: #0284c7; border-color: #38bdf8; color: #ffffff; }
-.gm-cta-battle:hover { background-color: #0ea5e9; border-color: #bae6fd; }
-
-.gm-cta-elite { background-color: #7e22ce; border-color: #c084fc; color: #ffffff; }
-.gm-cta-elite:hover { background-color: #9333ea; border-color: #e9d5ff; }
-
-.gm-cta-boss { background-color: #e11d48; border-color: #fb7185; color: #ffffff; }
-.gm-cta-boss:hover { background-color: #f43f5e; border-color: #fecdd3; }
-
-.gm-cta-recruit { background-color: #059669; border-color: #34d399; color: #ffffff; }
-.gm-cta-recruit:hover { background-color: #10b981; border-color: #a7f3d0; }
-
+.gm-cta-battle { background-color: #0284c7; border-color: #38bdf8; }
+.gm-cta-elite { background-color: #7e22ce; border-color: #c084fc; }
+.gm-cta-boss { background-color: #e11d48; border-color: #fb7185; }
+.gm-cta-recruit { background-color: #059669; border-color: #34d399; }
 .gm-cta-vehicle { background-color: #d97706; border-color: #fbbf24; color: #0a0602; }
-.gm-cta-vehicle:hover { background-color: #f59e0b; border-color: #fef08a; }
+.gm-cta-supply { background-color: #0d9488; border-color: #2dd4bf; }
+.gm-cta-disabled { background-color: #1e2833; border-color: #415061; color: #7e90a3; cursor: default; }
+.gm-cta-retry { width: auto; padding: 7dp 16dp; font-size: 15dp; background-color: #e11d48; border-color: #fda4af; }
 
-.gm-cta-supply { background-color: #0d9488; border-color: #2dd4bf; color: #ffffff; }
-.gm-cta-supply:hover { background-color: #14b8a6; border-color: #99f6e4; }
-
-.gm-cta-retry {
-    width: auto;
-    padding: 8dp 18dp;
-    font-size: 16dp;
-    background-color: #e11d48;
-    border-color: #fda4af;
-    color: #ffffff;
-}
-.gm-cta-retry:hover { background-color: #f43f5e; }
-
-/* 顶部按钮 */
 .gm-btn {
-    padding: 7dp 13dp;
-    border-radius: 3dp;
-    border: 1dp solid #455c73;
-    background-color: #131e2b;
-    color: #edf3f7;
-    font-size: 16dp;
-    font-weight: bold;
-    white-space: nowrap;
+    padding: 6dp 12dp; border-radius: 3dp; border: 1dp solid #455c73;
+    background-color: #131e2b; color: #edf3f7; font-size: 15dp; font-weight: bold; white-space: nowrap;
 }
 .gm-btn:hover { background-color: #1f3042; border-color: #38bdf8; }
-
-.gm-btn-gold { border-color: #f59e0b; background-color: #2b1d07; color: #fde68a; }
-.gm-btn-gold:hover { background-color: #422c0a; border-color: #fef08a; }
-
+.gm-btn-shop { border-color: #f59e0b; background-color: #2e1e05; color: #fde68a; }
+.gm-btn-shop:hover { background-color: #472e08; border-color: #fef08a; }
+.gm-btn-gold { border-color: #10b981; background-color: #0d2b22; color: #a7f3d0; }
+.gm-btn-gold:hover { background-color: #134032; border-color: #6ee7b7; }
 .gm-btn-retry { border-color: #f43f5e; background-color: #330f1a; color: #fecdd3; }
-.gm-btn-retry:hover { background-color: #4d1627; border-color: #ffe4e6; }
-
 .gm-btn-quiet { background-color: #0d151e; border-color: #334659; color: #b8cbdc; }
-.gm-btn-quiet:hover { background-color: #1a2634; color: #ffffff; }
 
-/* 底部居中双排 Dock（第一排队员大血条，第二排金币与战车状态） */
+/* =====================================================================
+   底部居中三排 Dock：1 金钱 → 2 角色(职业+progress HP) → 3 战车(独立 progress SP)
+   ===================================================================== */
 .gm-dock {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 8dp;
-    padding-top: 10dp;
-    border-top: 2dp solid #233344;
-    flex: 0 0 auto;
+    display: flex; flex-direction: column; align-items: center; gap: 6dp;
+    padding-top: 8dp; border-top: 2dp solid #233344; flex: 0 0 auto;
 }
-
-.gm-members {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    gap: 12dp;
-    flex-wrap: wrap;
-}
-
-.gm-member {
-    width: 224dp;
-    min-width: 200dp;
-    max-width: 250dp;
-    padding: 8dp 14dp;
-    box-sizing: border-box;
-    border: 1dp solid #2e455c;
-    border-left: 5dp solid #10b981;
-    border-radius: 4dp;
-    decorator: vertical-gradient(#12202cF2 #091119F8);
-    display: flex;
-    flex-direction: column;
-    gap: 5dp;
-}
-
-.gm-member-dead {
-    border-color: #881337;
-    border-left-color: #f43f5e;
-    decorator: vertical-gradient(#2b1019F2 #12070BF8);
-}
-
-.gm-member-top {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8dp;
-}
-
-.gm-member-name {
-    color: #ffffff;
-    font-size: 20dp;
-    font-weight: bold;
-    white-space: nowrap;
-}
-
-.gm-member-lv {
-    color: #fbbf24;
-    font-size: 16dp;
-    font-weight: bold;
-    white-space: nowrap;
-}
-
-.gm-member-dead-tag {
-    color: #fda4af;
-    font-size: 15dp;
-    font-weight: bold;
-    padding: 1dp 6dp;
-    border: 1dp solid #f43f5e;
-    border-radius: 2dp;
-    background-color: #380d1b;
-    white-space: nowrap;
-}
-
-.gm-hp-track {
-    width: 100%;
-    height: 14dp;
-    border-radius: 3dp;
-    background-color: #09131a;
-    border: 1dp solid #334e61;
-    overflow: hidden;
-}
-
-.gm-hp-fill {
-    height: 100%;
-    background-color: #10b981;
-}
-
-.gm-hp-mid {
-    background-color: #f59e0b;
-}
-
-.gm-hp-low {
-    background-color: #f43f5e;
-}
-
-.gm-member-hp {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-size: 16dp;
-    font-weight: bold;
-}
-
-.gm-hp-label {
-    color: #6ee7b7;
-    font-size: 14dp;
-    letter-spacing: 1dp;
-}
-
-.gm-member-dead .gm-hp-label {
-    color: #fda4af;
-}
-
-.gm-hp-num {
-    color: #e8f2f7;
-    white-space: nowrap;
-}
-
-.gm-resources {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    gap: 12dp;
-}
+.gm-dock-gold { display: flex; flex-direction: row; justify-content: center; align-items: center; gap: 10dp; }
 
 .gm-chip {
-    padding: 6dp 18dp;
-    border-radius: 4dp;
-    border: 1dp solid #365066;
-    background-color: #0e1924;
-    font-size: 18dp;
-    font-weight: bold;
-    color: #e6f0f7;
-    white-space: nowrap;
-    flex-shrink: 0;
+    padding: 4dp 18dp; border-radius: 4dp; border: 1dp solid #365066;
+    background-color: #0e1924; font-size: 17dp; font-weight: bold;
+    color: #e6f0f7; white-space: nowrap; flex-shrink: 0;
+}
+.gm-gold-chip { border-color: #f59e0b; background-color: #291c06; color: #fde68a; }
+
+.gm-members {
+    display: flex; flex-direction: row; align-items: stretch; justify-content: center;
+    gap: 10dp; flex-wrap: wrap;
+}
+.gm-member {
+    width: 248dp; min-width: 220dp; max-width: 270dp;
+    padding: 6dp 12dp; box-sizing: border-box;
+    border: 1dp solid #2e455c; border-left: 5dp solid #10b981; border-radius: 4dp;
+    decorator: vertical-gradient(#12202cF2 #091119F8);
+    display: flex; flex-direction: column; gap: 4dp;
+}
+.gm-member-dead { border-color: #881337; border-left-color: #f43f5e; decorator: vertical-gradient(#2b1019F2 #12070BF8); }
+.gm-member-top { display: flex; justify-content: space-between; align-items: center; gap: 6dp; }
+.gm-member-id { display: flex; align-items: center; gap: 6dp; min-width: 0; }
+.gm-member-name { color: #ffffff; font-size: 18dp; font-weight: bold; white-space: nowrap; }
+.gm-job-tag {
+    padding: 1dp 6dp; border-radius: 2dp; font-size: 12dp; font-weight: bold;
+    background-color: #152b3b; color: #7dd3fc; border: 1dp solid #38bdf8; white-space: nowrap;
+}
+.gm-member-lv { color: #fbbf24; font-size: 15dp; font-weight: bold; white-space: nowrap; }
+.gm-member-dead-tag {
+    color: #fda4af; font-size: 13dp; font-weight: bold; padding: 1dp 6dp;
+    border: 1dp solid #f43f5e; border-radius: 2dp; background-color: #380d1b; white-space: nowrap;
 }
 
-.gm-gold-chip {
-    border-color: #f59e0b;
-    background-color: #291c06;
-    color: #fde68a;
+/* 原生 RmlUi <progress> 进度条 */
+progress.gm-hp-bar, progress.gm-sp-bar {
+    display: block;
+    width: 100%;
+    height: 12dp;
+    border-radius: 3dp;
+    background-color: #0b141c;
+    border: 1dp solid #355066;
 }
+progress.gm-hp-bar fill { border-radius: 2dp; background-color: #10b981; }
+progress.gm-sp-bar fill { border-radius: 2dp; background-color: #38bdf8; }
+progress.gm-bar-ok fill { background-color: #10b981; }
+progress.gm-bar-sp fill { background-color: #38bdf8; }
+progress.gm-bar-mid fill { background-color: #f59e0b; }
+progress.gm-bar-low fill { background-color: #f43f5e; }
 
-.gm-veh-chip {
-    border-color: #14b8a6;
-    background-color: #0c2624;
-    color: #99f6e4;
+.gm-member-hp { display: flex; justify-content: space-between; align-items: center; gap: 6dp; font-size: 14dp; font-weight: bold; }
+.gm-hp-num { color: #e8f2f7; white-space: nowrap; }
+.gm-ride-tag { color: #99f6e4; font-size: 12dp; white-space: nowrap; overflow: hidden; }
+
+/* 第 3 排：每台战车独立卡片 */
+.gm-vehicles {
+    display: flex; flex-direction: row; align-items: stretch; justify-content: center;
+    gap: 10dp; flex-wrap: wrap;
 }
+.gm-veh-card {
+    width: 290dp; min-width: 240dp; max-width: 340dp;
+    padding: 5dp 11dp; box-sizing: border-box;
+    border: 1dp solid #2a5966; border-left: 5dp solid #38bdf8; border-radius: 4dp;
+    decorator: vertical-gradient(#0d212bF2 #08131aF8);
+    display: flex; flex-direction: column; gap: 3dp; overflow: hidden;
+}
+.gm-veh-top { display: flex; justify-content: space-between; align-items: center; gap: 6dp; }
+.gm-veh-name { color: #bae6fd; font-size: 16dp; font-weight: bold; white-space: nowrap; }
+.gm-veh-rider { color: #fde68a; font-size: 13dp; font-weight: bold; white-space: nowrap; }
+.gm-veh-sp { color: #e0f2fe; font-size: 13dp; font-weight: bold; white-space: nowrap; }
+.gm-veh-parts { color: #94b4c7; font-size: 12dp; white-space: nowrap; overflow: hidden; }
 
 /* 通关与加载面板 */
 .gm-victory {
-    width: 100%;
-    max-width: 720dp;
-    padding: 30dp 34dp;
-    box-sizing: border-box;
-    border: 2dp solid #f59e0b;
-    border-radius: 6dp;
+    width: 100%; max-width: 720dp; padding: 30dp 34dp; box-sizing: border-box;
+    border: 2dp solid #f59e0b; border-radius: 6dp;
     decorator: vertical-gradient(#261b0aF5 #0d0a05FA);
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 16dp;
+    text-align: center; display: flex; flex-direction: column; align-items: center; gap: 16dp;
 }
-
-.gm-victory-actions {
-    display: flex;
-    gap: 16dp;
-    width: 100%;
-    justify-content: center;
-}
+.gm-victory-actions { display: flex; gap: 16dp; width: 100%; justify-content: center; }
 
 /* =====================================================================
-   数据工具视图（.ow-*）：保留原有原始内存编辑页签
+   数据工具视图（.ow-*）
    ===================================================================== */
 .ow-shell { display: flex; flex-direction: column; gap: 14dp; padding: 24dp; color: #edf3f5; font-size: 21dp; background-color: #0b0f14; }
 .ow-head { display: flex; justify-content: space-between; align-items: center; gap: 12dp; border-bottom: 2dp solid #10b981; padding-bottom: 12dp; }

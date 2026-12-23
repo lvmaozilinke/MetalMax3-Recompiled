@@ -283,14 +283,32 @@ internal static class RoguelikeRuntime
                 Render();
                 return RogueCommandOutcome.None;
             case "orig_tab":
-                if (arg is "run" or "char" or "pair" or "bag" or "vehicle" or "enemy")
+                if (arg is "run" or "shop" or "char" or "pair" or "bag" or "vehicle" or "enemy")
                 {
                     s_originalTab = arg;
                     s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                    if (arg == "shop" && s_runState.ShopOffers.Count == 0)
+                        s_runState.GenerateShopOffers(s_originalSnapshot);
                     if (!s_originalSnapshot.Connected) s_originalError = true;
                 }
                 Render();
                 return RogueCommandOutcome.None;
+            case "orig_buy":
+            {
+                byte[]? ram = NTRModern.WanHooks.MainRam;
+                if (ram == null || ram.Length < 0x400000)
+                {
+                    s_originalError = true;
+                    s_originalStatus = "主存尚未就绪，无法购买。";
+                }
+                else
+                {
+                    s_originalError = !s_runState.TryBuyShopOffer(ram, arg.Trim(), out s_originalStatus);
+                    s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                }
+                Render();
+                return RogueCommandOutcome.None;
+            }
             case "orig_fight":
                 return CommandOriginalFight(gameRunning, inBattle);
             case "orig_native_menu":
@@ -499,6 +517,8 @@ internal static class RoguelikeRuntime
             TargetEnemyHp = node.TargetEnemyHp,
             EnemyDamageScale = node.EnemyDamageScale,
             PlayerDamageBoost = node.PlayerDamageBoost,
+            TargetEnemyAtk = node.TargetEnemyAtk,
+            TargetEnemyDef = node.TargetEnemyDef,
         };
         if (!RoguelikeBattleBridge.TryStartBattle(plan))
         {
@@ -742,6 +762,13 @@ internal static class RoguelikeRuntime
         s_autoBootFrames++;
         if (RoguelikeBattleBridge.FieldTickCount >= 3)
         {
+            try
+            {
+                byte[]? liveRam = NTRModern.WanHooks.MainRam;
+                if (liveRam != null && liveRam.Length >= 0x400000)
+                    RoguelikeOriginalNative.InitializeRunStartInRam(liveRam, 15);
+            }
+            catch { }
             RogueOriginalSnapshot snap = RoguelikeOriginalNative.Snapshot();
             if (snap.Connected && snap.Humans.Count > 0 && snap.Party.Length > 0 && snap.Party[0] >= 0)
             {
@@ -846,7 +873,8 @@ internal static class RoguelikeRuntime
             if (won && s_runState.ActiveBattleNode is { } clearedNode)
             {
                 s_lastBattleLost = false;
-                s_runState.GeneratePostBattleRewards(clearedNode);
+                s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                s_runState.GeneratePostBattleRewards(clearedNode, s_originalSnapshot);
                 s_phase = RogueRunPhase.RewardSelect;
                 s_originalTab = "run";
                 s_originalOpen = true;

@@ -26,6 +26,9 @@ internal static class EnemyHpOverride
     /// <summary>肉鸽模式动态层数缩放目标 HP（以本场最高原版 MaxHp 敌人为基准按比例缩放）。0 = 关闭。</summary>
     internal static volatile int RoguelikeTargetHp;
 
+    /// <summary>当前战斗中已被缩放过的敌方槽位（7..16）位掩码，防止增援触发时把受伤敌人回满血。</summary>
+    private static uint s_scaledEnemyMask;
+
     public static void Install()
     {
         var originalScene = F.Patches.FUN_02095720;
@@ -33,7 +36,8 @@ internal static class EnemyHpOverride
         {
             originalScene(ctx);
             if (Recomp.IsUnwinding) return;
-            ApplyToAllEnemies();
+            s_scaledEnemyMask = 0;
+            ApplyToAllEnemies(isBattleStart: true);
         };
 
         var originalInit = F.Patches.FUN_020882B4;
@@ -41,12 +45,12 @@ internal static class EnemyHpOverride
         {
             originalInit(ctx);
             if (Recomp.IsUnwinding) return;
-            ApplyToAllEnemies();
+            ApplyToAllEnemies(isBattleStart: false);
         };
     }
 
     /// <summary>把当前在场的敌人（槽位 7..16）的当前 HP 与最大 HP 一起改成设定值，或按肉鸽目标 HP 比例缩放。</summary>
-    private static void ApplyToAllEnemies()
+    private static void ApplyToAllEnemies(bool isBattleStart)
     {
         int hp = OverrideHp;
         if (hp > 0)
@@ -78,27 +82,50 @@ internal static class EnemyHpOverride
         int targetHp = RoguelikeTargetHp;
         if (targetHp <= 0) return;
 
-        int maxNativeHp = 0;
-        for (uint slot = BattleSlots.FirstEnemySlot; slot <= BattleSlots.LastEnemySlot; slot++)
+        if (isBattleStart)
         {
-            uint entry = BattleSlots.Entry(slot);
-            if ((short)Memory.Peek<ushort>(entry + BattleSlots.MonsterIndexOffset) == -1) continue;
-            if (Memory.Peek<byte>(entry + BattleSlots.ActiveFlagOffset) == 0) continue;
-            int nativeMax = Memory.Peek<ushort>(entry + BattleSlots.MaxHpOffset);
-            if (nativeMax > maxNativeHp) maxNativeHp = nativeMax;
-        }
-        if (maxNativeHp <= 0) return;
+            int maxNativeHp = 0;
+            for (uint slot = BattleSlots.FirstEnemySlot; slot <= BattleSlots.LastEnemySlot; slot++)
+            {
+                uint entry = BattleSlots.Entry(slot);
+                if ((short)Memory.Peek<ushort>(entry + BattleSlots.MonsterIndexOffset) == -1) continue;
+                if (Memory.Peek<byte>(entry + BattleSlots.ActiveFlagOffset) == 0) continue;
+                int nativeMax = Memory.Peek<ushort>(entry + BattleSlots.MaxHpOffset);
+                if (nativeMax > maxNativeHp) maxNativeHp = nativeMax;
+            }
+            if (maxNativeHp <= 0) return;
 
-        double ratio = (double)targetHp / maxNativeHp;
+            double ratio = (double)targetHp / maxNativeHp;
+            for (uint slot = BattleSlots.FirstEnemySlot; slot <= BattleSlots.LastEnemySlot; slot++)
+            {
+                uint entry = BattleSlots.Entry(slot);
+                if ((short)Memory.Peek<ushort>(entry + BattleSlots.MonsterIndexOffset) == -1) continue;
+                if (Memory.Peek<byte>(entry + BattleSlots.ActiveFlagOffset) == 0) continue;
+                int nativeMax = Math.Max(1, (int)Memory.Peek<ushort>(entry + BattleSlots.MaxHpOffset));
+                ushort scaled = (ushort)Math.Clamp((int)Math.Round(nativeMax * ratio), 1, ushort.MaxValue);
+                Memory.Poke<ushort>(entry + BattleSlots.CurrentHpOffset) = scaled;
+                Memory.Poke<ushort>(entry + BattleSlots.MaxHpOffset) = scaled;
+                s_scaledEnemyMask |= 1u << (int)(slot - BattleSlots.FirstEnemySlot);
+            }
+            return;
+        }
+
+        // 中途增援：仅缩放尚未处理过的新敌方槽位，绝不把已受伤的敌人回满血，且上限不超过 targetHp。
         for (uint slot = BattleSlots.FirstEnemySlot; slot <= BattleSlots.LastEnemySlot; slot++)
         {
+            uint bit = 1u << (int)(slot - BattleSlots.FirstEnemySlot);
+            if ((s_scaledEnemyMask & bit) != 0) continue;
             uint entry = BattleSlots.Entry(slot);
             if ((short)Memory.Peek<ushort>(entry + BattleSlots.MonsterIndexOffset) == -1) continue;
             if (Memory.Peek<byte>(entry + BattleSlots.ActiveFlagOffset) == 0) continue;
             int nativeMax = Math.Max(1, (int)Memory.Peek<ushort>(entry + BattleSlots.MaxHpOffset));
-            ushort scaled = (ushort)Math.Clamp((int)Math.Round(nativeMax * ratio), 1, ushort.MaxValue);
-            Memory.Poke<ushort>(entry + BattleSlots.CurrentHpOffset) = scaled;
-            Memory.Poke<ushort>(entry + BattleSlots.MaxHpOffset) = scaled;
+            if (nativeMax > targetHp)
+            {
+                ushort capped = (ushort)Math.Clamp(targetHp, 1, ushort.MaxValue);
+                Memory.Poke<ushort>(entry + BattleSlots.CurrentHpOffset) = capped;
+                Memory.Poke<ushort>(entry + BattleSlots.MaxHpOffset) = capped;
+            }
+            s_scaledEnemyMask |= bit;
         }
     }
 }
