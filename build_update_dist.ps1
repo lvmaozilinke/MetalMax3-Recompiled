@@ -226,13 +226,13 @@ if (Test-Path $overlaySettingsPath) {
         Where-Object { $_ -match '^display\.overlay_layouts\s*=\s*(.*)$' } | Select-Object -First 1
     if ($overlayLine -and $overlayLine -match '^display\.overlay_layouts\s*=\s*(.*)$') {
         $overlayValue = $Matches[1].Trim()
-        if ($overlayValue.StartsWith('v1;')) {
+        if ($overlayValue -match '^v\d+;') {
             $repoOverlayFile = Join-Path $root 'config\overlay_layouts.txt'
             $oldOverlayValue = if (Test-Path $repoOverlayFile) { [IO.File]::ReadAllText($repoOverlayFile).Trim() } else { '' }
             if ($oldOverlayValue -ne $overlayValue) {
                 New-Item -ItemType Directory -Force -Path (Split-Path $repoOverlayFile -Parent) | Out-Null
                 [IO.File]::WriteAllText($repoOverlayFile, $overlayValue + "`n", [Text.UTF8Encoding]::new($false))
-                Write-Host "  已同步 F12 下屏布局到随包默认配置: config\overlay_layouts.txt"
+                Write-Host "  已同步 F12 叠加窗口布局到随包默认配置: config\overlay_layouts.txt"
             }
         }
     }

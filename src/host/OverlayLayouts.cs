@@ -83,7 +83,8 @@ internal static class OverlayFingerprint
 
 /// <summary>
 /// 已录制的下屏聚焦布局。键是下屏画面的低频指纹；命中时应用布局，指纹不再匹配后恢复普通 PiP。
-/// 文本格式：v1;{指纹HEX},{x},{y},{w},{h},{bottomOpacity},{topOpacity};...
+/// 文本格式：v2;{指纹HEX},{x},{y},{w},{h},{bottomOpacity},{topOpacity},{topX},{topY},{topWidth},{topHeight};...
+/// 仍可读取旧版 v1（上屏默认铺满完整游戏画面）。
 /// </summary>
 internal sealed class OverlayLayoutStore
 {
@@ -101,7 +102,11 @@ internal sealed class OverlayLayoutStore
         float y = Math.Clamp(float.IsFinite(layout.Y) ? layout.Y : 0f, 0f, Math.Max(0f, 1f - h));
         float bo = Math.Clamp(float.IsFinite(layout.BottomOpacity) ? layout.BottomOpacity : 1f, 0f, 1f);
         float to = Math.Clamp(float.IsFinite(layout.TopOpacity) ? layout.TopOpacity : 1f, 0f, 1f);
-        return new OverlayLayout(x, y, w, h, bo, to);
+        float tw = Math.Clamp(float.IsFinite(layout.TopWidth) ? layout.TopWidth : 1f, 0.03f, 1f);
+        float th = Math.Clamp(float.IsFinite(layout.TopHeight) ? layout.TopHeight : 1f, 0.03f, 1f);
+        float tx = Math.Clamp(float.IsFinite(layout.TopX) ? layout.TopX : 0f, 0f, Math.Max(0f, 1f - tw));
+        float ty = Math.Clamp(float.IsFinite(layout.TopY) ? layout.TopY : 0f, 0f, Math.Max(0f, 1f - th));
+        return new OverlayLayout(x, y, w, h, bo, to, tx, ty, tw, th);
     }
 
     public static OverlayLayoutStore Load(string? text)
@@ -112,15 +117,16 @@ internal sealed class OverlayLayoutStore
             return store;
         }
         string[] entries = text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (entries.Length == 0 || entries[0] != "v1")
+        if (entries.Length == 0 || (entries[0] != "v1" && entries[0] != "v2"))
         {
             return store;
         }
+        bool hasTopRect = entries[0] == "v2";
         var inv = CultureInfo.InvariantCulture;
         for (int i = 1; i < entries.Length && store.Presets.Count < MaxPresets; i++)
         {
             string[] parts = entries[i].Split(',');
-            if (parts.Length != 7)
+            if (parts.Length != (hasTopRect ? 11 : 7))
             {
                 continue;
             }
@@ -146,10 +152,19 @@ internal sealed class OverlayLayoutStore
             {
                 continue;
             }
+            float topX = 0f, topY = 0f, topWidth = 1f, topHeight = 1f;
+            if (hasTopRect
+                && (!float.TryParse(parts[7], NumberStyles.Float, inv, out topX)
+                    || !float.TryParse(parts[8], NumberStyles.Float, inv, out topY)
+                    || !float.TryParse(parts[9], NumberStyles.Float, inv, out topWidth)
+                    || !float.TryParse(parts[10], NumberStyles.Float, inv, out topHeight)))
+            {
+                continue;
+            }
             store.Presets.Add(new OverlayLayoutPreset
             {
                 Fingerprint = fingerprint,
-                Layout = Normalize(new OverlayLayout(x, y, w, h, bottomOpacity, topOpacity)),
+                Layout = Normalize(new OverlayLayout(x, y, w, h, bottomOpacity, topOpacity, topX, topY, topWidth, topHeight)),
             });
         }
         return store;
@@ -158,7 +173,7 @@ internal sealed class OverlayLayoutStore
     public string Serialize()
     {
         var inv = CultureInfo.InvariantCulture;
-        var parts = new List<string>(Presets.Count + 1) { "v1" };
+        var parts = new List<string>(Presets.Count + 1) { "v2" };
         foreach (var preset in Presets)
         {
             var l = preset.Layout;
@@ -169,7 +184,11 @@ internal sealed class OverlayLayoutStore
                 l.Width.ToString("R", inv),
                 l.Height.ToString("R", inv),
                 l.BottomOpacity.ToString("R", inv),
-                l.TopOpacity.ToString("R", inv)));
+                l.TopOpacity.ToString("R", inv),
+                l.TopX.ToString("R", inv),
+                l.TopY.ToString("R", inv),
+                l.TopWidth.ToString("R", inv),
+                l.TopHeight.ToString("R", inv)));
         }
         return string.Join(';', parts);
     }

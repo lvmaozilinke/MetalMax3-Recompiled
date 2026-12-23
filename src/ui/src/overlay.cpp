@@ -351,7 +351,7 @@ void Overlay::update_toasts() {
             float rem = 1.0f - float(elapsed.count()) / float(t.duration.count());
             t.progress->SetAttribute("value", std::clamp(rem, 0.0f, 1.0f));
         }
-        if (!t.hiding && elapsed >= t.duration && t.element && t.element->HasAttribute("open")) {
+        if (!t.hiding && t.duration.count() > 0 && elapsed >= t.duration && t.element && t.element->HasAttribute("open")) {
             t.element->RemoveAttribute("open");
             t.hiding = true;
             t.hideStartedAt = now;
