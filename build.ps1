@@ -144,7 +144,17 @@ ctx.R3 = savedR3;
 [[patches.hook]]
 func = "EXT_FUN_01F20002"
 before_address = 0x01F20160
-text = "return;"
+text = """
+// 斜向移动时若 Y 轴有进展而 X 轴被挡，原补丁会保留旧状态 1（先垂直后水平）。
+// 这样下一帧最后一次水平请求仍会被墙挡住，相机和行走动画不会推进。
+// 根据本帧实际位移把状态改回 0（先水平后垂直），让成功的垂直请求收尾。
+if (Memory.Peek<uint>(ctx.R5 + 0x7Cu) != Memory.Peek<uint>(0x01F201C8u) &&
+    Memory.Peek<uint>(ctx.R5 + 0x74u) == Memory.Peek<uint>(0x01F201C4u))
+{
+    Memory.Write32(0x01F201C0u, 0u);
+}
+return;
+"""
 
 [[patches.hook]]
 func = "FUN_020C2718"
@@ -200,7 +210,7 @@ if ((ctx.R3 & ~1u) == 0x02081372u)
         if (-not $hasMergedSymbols) {
             Write-Host "  (基础底包 ROM:跳过仅合并版可用的 EXT_FUN_01F2xxxx / FUN_01FFC804 / 八方向 补丁)"
             $arm9Toml = $arm9Toml -replace '(?m)^noreturn_funcs = \["EXT_FUN_01F20338"\]\r?$', 'noreturn_funcs = []'
-            $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "EXT_FUN_01F20002"\r?\nbefore_address = 0x01F20160\r?\ntext = "return;"\r?\n\r?\n', ''
+            $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "EXT_FUN_01F20002"\r?\nbefore_address = 0x01F20160\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
             $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "FUN_01FFC804"\r?\nbefore_address = 0x01FFC81A\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
             # 八方向补丁依赖 1.5.4 合并版新增的 FUN_020F91C0;基础底包没有该符号,必须整组去掉。
             $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.instruction\]\]\r?\nfunc = "FUN_02080DE0"\r?\naddress = 0x02082862\r?\nvalue = 0xF002\r?\n\r?\n\[\[patches\.instruction\]\]\r?\nfunc = "FUN_02080DE0"\r?\naddress = 0x02082864\r?\nvalue = 0xFE67\r?\n\r?\n\[\[patches\.hook\]\]\r?\nfunc = "FUN_02080DE0"\r?\nbefore_address = 0x02082862\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
