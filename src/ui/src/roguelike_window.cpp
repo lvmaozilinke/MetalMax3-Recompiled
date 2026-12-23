@@ -9,6 +9,7 @@
 #include "ui.hpp"
 
 #include <RmlUi/Core.h>
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
 
 #include <cctype>
 #include <mutex>
@@ -55,67 +56,9 @@ constexpr const char* kDocumentSource = R"RML(
 
 // Shown until the host publishes its first markup fragment (and whenever it publishes an
 // empty one). It doubles as a reference for the expected class names and data attributes.
+// Shown briefly until the host publishes a snapshot-backed original-data page.
 constexpr const char* kFallbackMarkup = R"RML(
-<div class="rl-shell">
-    <div class="rl-topbar">
-        <div class="rl-brand"><span class="rl-brand-mark">MM3</span><span>肉鸽远征</span><span class="rl-brand-sub">ROGUELIKE EXPEDITION</span></div>
-        <div class="rl-resources">
-            <span class="rl-chip"><span class="rl-muted">金币</span><span class="rl-gold">120</span></span>
-            <span class="rl-chip"><span class="rl-muted">生命</span><span class="rl-hp">86 / 100</span></span>
-            <span class="rl-chip"><span class="rl-muted">护甲</span><span class="rl-armor">24</span></span>
-            <button class="rl-btn rl-btn-ghost rl-btn-small" data-roguelike="close">关闭</button>
-        </div>
-    </div>
-    <div class="rl-body">
-        <div class="rl-side">
-            <div class="rl-panel">
-                <div class="rl-panel-title">远征档案</div>
-                <div class="rl-stat-row"><span class="rl-stat-label">当前区域</span><span class="rl-stat-value">废铁回廊</span></div>
-                <div class="rl-stat-row"><span class="rl-stat-label">生命</span><span class="rl-stat-value rl-hp">86 / 100</span></div>
-                <div class="rl-bar"><div class="rl-bar-fill rl-hp" style="width: 86%;"></div></div>
-                <div class="rl-stat-row"><span class="rl-stat-label">护甲</span><span class="rl-stat-value rl-armor">24 / 50</span></div>
-                <div class="rl-bar"><div class="rl-bar-fill rl-armor" style="width: 48%;"></div></div>
-                <div class="rl-stat-row"><span class="rl-stat-label">弹药</span><span class="rl-stat-value rl-gold">32 / 50</span></div>
-                <div class="rl-bar"><div class="rl-bar-fill rl-gold" style="width: 64%;"></div></div>
-            </div>
-            <div class="rl-panel">
-                <div class="rl-panel-title">战利品</div>
-                <div class="rl-list">
-                    <div class="rl-item"><div class="rl-item-title">生锈的齿轮</div><div class="rl-item-desc">可拆解为 3 个废铁。</div></div>
-                    <div class="rl-item"><div class="rl-item-title">猎人徽章</div><div class="rl-item-desc">下一场战斗先手 +1。</div></div>
-                    <div class="rl-item"><div class="rl-item-title">裂开的燃料罐</div><div class="rl-item-desc">战斗胜利后额外恢复 4 点弹药。</div></div>
-                </div>
-            </div>
-        </div>
-        <div class="rl-main">
-            <div class="rl-panel">
-                <div class="rl-big-title">肉鸽远征 · 待命中</div>
-                <div class="rl-route"><span class="rl-tag">第 1 层</span><span class="rl-muted">→</span><span class="rl-tag">废铁回廊</span><span class="rl-muted">→</span><span class="rl-tag rl-danger">首领：锈蚀巨像</span></div>
-                <div class="rl-stage">远征队正在回收战车残骸。接入宿主数据后，这里会显示当前房间、事件与战斗情报。</div>
-                <div class="rl-grid">
-                    <button class="rl-choice-card" data-roguelike="fallback:recon">
-                        <span class="rl-choice-icon">侦</span>
-                        <span class="rl-choice-title">侦察前路</span>
-                        <span class="rl-choice-desc">花 1 点行动力查看下一房间与敌人配置，并标记一条安全路线。</span>
-                        <span class="rl-choice-tag">行动 · 消耗 1</span>
-                    </button>
-                    <button class="rl-choice-card" data-roguelike="fallback:rest">
-                        <span class="rl-choice-icon">整</span>
-                        <span class="rl-choice-title">整备战车</span>
-                        <span class="rl-choice-desc">恢复 25% 生命，护甲补满，并清除一层负面状态。</span>
-                        <span class="rl-choice-tag">休整 · 安全</span>
-                    </button>
-                    <button class="rl-choice-card" data-roguelike="close">
-                        <span class="rl-choice-icon">撤</span>
-                        <span class="rl-choice-title">撤离远征</span>
-                        <span class="rl-choice-desc">结束本次远征并返回大世界，保留已获得的战利品。</span>
-                        <span class="rl-choice-tag rl-danger">危险 · 放弃剩余奖励</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
+<div class="rl-shell"><div class="rl-loading">正在读取原版游戏数据…</div></div>
 )RML";
 
 std::string trim_command(const Rml::String& raw) {
@@ -194,6 +137,9 @@ RoguelikeWindow::RoguelikeWindow() : Document(kDocumentSource, false, DocumentSc
     }
     mMount = mDocument->GetElementById("roguelike-mount");
     listen(Rml::EventId::Click, [this](Rml::Event& event) { on_click(event); });
+    // RmlUi 6.3 对每次插入/删除都会派发 Change；只有单行输入框回车时 linebreak 才为 true。
+    // 仅在回车提交时上送，避免每次按键重建整页（会替换输入框导致中文输入丢焦点）。
+    listen(Rml::EventId::Change, [this](Rml::Event& event) { on_change(event); });
     apply_content(snapshot());
 }
 
@@ -355,6 +301,27 @@ void RoguelikeWindow::on_click(Rml::Event& event) {
         app().emit(MM3_ACT_ROGUELIKE, 0, payload.c_str());
         return;
     }
+}
+
+void RoguelikeWindow::on_change(Rml::Event& event) {
+    Rml::Element* target = event.GetTargetElement();
+    if (target == nullptr || target == mMount) {
+        return;
+    }
+    if (!event.GetParameter<bool>("linebreak", false)) {
+        return;
+    }
+    const Rml::String path = target->GetAttribute<Rml::String>("data-roguelike-field", "");
+    if (path.empty() || attribute_marks_disabled(*target)) {
+        return;
+    }
+    Rml::String value = target->GetAttribute<Rml::String>("value", "");
+    if (const auto* input = dynamic_cast<const Rml::ElementFormControlInput*>(target)) {
+        value = input->GetValue();
+    }
+    event.StopPropagation();
+    const std::string payload = "field:" + path + "|" + value;
+    app().emit(MM3_ACT_ROGUELIKE, 0, payload.c_str());
 }
 
 void RoguelikeWindow::request_close() {

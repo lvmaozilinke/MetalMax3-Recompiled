@@ -99,8 +99,31 @@ void Prelaunch::build_menu_buttons() {
         hide(true);
     });
 
+    // 标题界面直接进入肉鸽远征：宿主打开独立 RmlUi 覆盖层并使用自己的存档，
+    // 不要求先启动原版旅程，也不会改写原版存档槽。
+    mRoguelikeButton = std::make_unique<Button>(mMenuList, "");
+    apply_delay(mRoguelikeButton->root(), "delay-2");
+    mRoguelikeButton->on_pressed([this] {
+        if (!app().telemetry.rom_ready) {
+            play_sound(kSoundWarning);
+            app().emit(MM3_ACT_SELECT_ROM);
+            return;
+        }
+        play_sound(kSoundWindowOpen);
+        if (app().telemetry.game_running) {
+            app().emit(MM3_ACT_ROGUELIKE, 0, "open");
+        } else {
+            // 先让宿主启动原版模拟器并把本次会话绑定到独立肉鸽电池存档，
+            // 随后打开基于原版主存的整备台；不再进入废弃的自造数值远征。
+            app().emit(MM3_ACT_LAUNCH_GAME, 0, "roguelike");
+            app().emit(MM3_ACT_ROGUELIKE, 0, "open");
+            ui::show_menu_notification();
+        }
+        hide(true);
+    });
+
     mSettingsButton = std::make_unique<Button>(mMenuList, "");
-    apply_delay(mSettingsButton->root(), "delay-2");
+    apply_delay(mSettingsButton->root(), "delay-3");
     mSettingsButton->on_pressed([] {
         play_sound(kSoundWindowOpen);
         pop_to_or_push<SettingsWindow>([](auto& w) { w.rebuild_for_language(); });
@@ -134,6 +157,7 @@ void Prelaunch::rebuild_text() {
         mPlayButton->set_text(playLbl);
     }
     if (mSettingsButton) mSettingsButton->set_text(i18n::pick("系统设置", "系統設定", "Settings", "システム設定"));
+    if (mRoguelikeButton) mRoguelikeButton->set_text(i18n::pick("肉鸽远征", "肉鴿遠征", "Roguelike Expedition", "ローグライク遠征"));
     if (mSelectRomButton) mSelectRomButton->set_text(i18n::pick("选择 ROM...", "選擇 ROM...", "Select ROM...", "ROMを選択..."));
     if (mQuitButton) mQuitButton->set_text(i18n::pick("退出", "結束", "Quit", "終了"));
     mLastLang = app().settings.language;

@@ -621,6 +621,9 @@ internal static unsafe class Program
         byte[]? loadState = null; // --load-state <path>:启动时直接恢复即时存档
         bool autoNewGame = false;
         bool autoStart = false;
+        bool roguelike = false;
+        bool roguelikeReset = false;
+        int roguelikeTestBattle = 0;
         string? captureDir = null;
         string? romOverride = null;
         bool wanHostRequested = false;
@@ -655,6 +658,21 @@ internal static unsafe class Program
             else if (args[i] == "--autostart")
             {
                 autoStart = true;
+            }
+            else if (args[i] == "--roguelike")
+            {
+                roguelike = true;
+            }
+            else if (args[i] == "--roguelike-reset")
+            {
+                roguelike = true;
+                roguelikeReset = true;
+            }
+            else if (args[i] == "--roguelike-test-battle" && i + 1 < args.Length && int.TryParse(args[i + 1], out int rlBattleId))
+            {
+                roguelike = true;
+                roguelikeTestBattle = rlBattleId;
+                i++;
             }
             else if (args[i] == "--slot-save" && i + 1 < args.Length && int.TryParse(args[i + 1], out int slotSaveArg))
             {
@@ -763,6 +781,15 @@ internal static unsafe class Program
         CustomCheats.Initialize(_dataFolder);
         // 肉鸽远征：独立存档位于 data/saves/roguelike，不占用原版存档槽。
         RoguelikeRuntime.Initialize(_dataFolder);
+        if (roguelike)
+        {
+            RoguelikeRuntime.PrepareDedicatedSave(resetToSeed: roguelikeReset);
+            if (roguelikeTestBattle > 0)
+            {
+                RoguelikeRuntime.ConfigureHeadlessBattleTest(roguelikeTestBattle);
+            }
+            autoStart = true;
+        }
         // 广域网服务器 / UDP 端口:命令行显式传入时同步覆盖 _settings(本次运行生效),
         // 否则反过来以 mm3.ini 里持久化的配置为准,保证 UI 面板与实际连接参数始终一致。
         if (wanServerOverride)
@@ -1188,6 +1215,8 @@ internal static unsafe class Program
             // 战斗桥只包装一次原版函数；必须在遇敌启动器安装之后，保证外层调用顺序稳定。
             RoguelikeBattleBridge.Install();
             BattleAttackMemory.ResetBattle();
+            // 只有启动器的肉鸽入口可以切换电池存档；普通入口始终使用原版 mm3.sav。
+            Game.SavePathOverride = RoguelikeRuntime.DedicatedSavePathForStartup;
             byte[]? startState = s_pendingLoadState;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
@@ -1222,7 +1251,13 @@ internal static unsafe class Program
                 UiBridge.mm3_ui_show_toast("info", Tr("存档", "存檔", "Save", "セーブ"),
                     Tr("已加载所选 .sav 存档并启动游戏。", "已載入所選 .sav 存檔並啟動遊戲。",
                        "Loaded the selected .sav save and started the game.",
-                       "選択した .sav を読み込み、ゲームを起動しました。"), 2500);
+                        "選択した .sav を読み込み、ゲームを起動しました。"), 2500);
+            }
+            // --auto-newgame / --autostart 绕过原生启动器按钮直接启动；若仍留着启动器，
+            // 其不透明覆盖层会遮住真实模拟画面，也会截走窗口定向输入。
+            if ((autoNewGame || autoStart) && !headless)
+            {
+                UiBridge.mm3_ui_hide_prelaunch();
             }
         }
 
@@ -1236,6 +1271,9 @@ internal static unsafe class Program
             long targetMs = seconds * 1000L;
             while (sw.ElapsedMilliseconds < targetMs && !errorSignal.IsSet)
             {
+                // 无头模式也由宿主状态机驱动自动进图与原生菜单脉冲；此处每次循环视为一个输入帧。
+                Keypad.Pressed = RoguelikeRuntime.GetSyntheticButtons();
+                RoguelikeRuntime.Tick(IsInBattle(), _emulationStarted);
                 MaybeCaptureSavestate();
                 CheckHangWatchdog();
                 errorSignal.Wait(40);
@@ -4031,6 +4069,10 @@ internal static unsafe class Program
             {
                 case Mm3Action.LaunchGame:
                 {
+                    if (string.Equals(item.Path, "roguelike", StringComparison.OrdinalIgnoreCase))
+                    {
+                        RoguelikeRuntime.PrepareDedicatedSave();
+                    }
                     bool ok = startEmulation();
                     Console.Error.WriteLine($"UI: LaunchGame -> StartEmulation={ok}");
                     if (!ok)
@@ -4048,9 +4090,39 @@ internal static unsafe class Program
                     break;
                 case Mm3Action.Roguelike:
                 {
-                    // 点击肉鸽面板里的按钮（命令串在 path）。出击只登记“下一场原版遇敌的敌群”，
-                    // 不接管战斗本身；原版模拟是否运行由游戏自己的状态决定。
-                    RoguelikeRuntime.HandleCommand(item.Path ?? "", _emulationStarted, IsInBattle());
+                    var outcome = RoguelikeRuntime.HandleCommand(item.Path ?? "", _emulationStarted, IsInBattle());
+                    if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.EngageBattle && _emulationStarted && !IsInBattle())
+                    {
+                        if (SaveSlots.SaveStateToPath(RoguelikeRuntime.PreBattleSavePath, out string snapMsg))
+                            GameLogger.Info("ROGUELIKE", snapMsg);
+                        else
+                            GameLogger.Warn("ROGUELIKE", snapMsg);
+                    }
+                    else if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.LoadPreBattleSave)
+                    {
+                        string prePath = RoguelikeRuntime.PreBattleSavePath;
+                        if (File.Exists(prePath))
+                        {
+                            try
+                            {
+                                byte[] candidate = File.ReadAllBytes(prePath);
+                                _paused = false;
+                                if (!_emulationStarted || Game.StopForReload())
+                                {
+                                    _emulationStarted = false;
+                                    ResetRecompiledFunctionTables();
+                                    s_pendingLoadState = candidate;
+                                    bool ok = startEmulation();
+                                    if (ok) RoguelikeRuntime.OnPreBattleSaveRestored();
+                                    else s_pendingLoadState = null;
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                GameLogger.Error("ROGUELIKE", "读取战前即时存档失败：" + ex.Message, ex);
+                            }
+                        }
+                    }
                     break;
                 }
                 case Mm3Action.StepFrame:
@@ -4884,7 +4956,7 @@ internal static unsafe class Program
             return;
         }
 
-        Keypad.Pressed = s_autoNewGame ? s_autoPressed : state;
+        Keypad.Pressed = (s_autoNewGame ? s_autoPressed : state) | RoguelikeRuntime.GetSyntheticButtons();
     }
 
     private static void HandleTouchAtWindowPoint(float windowX, float windowY)

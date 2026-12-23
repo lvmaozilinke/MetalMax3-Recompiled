@@ -124,7 +124,7 @@ public static class Game
 
         _storedROM = null;
         Current = game;
-        var saveFile = new SaveFile(Path.Combine(ConfigPath, "saves", $"{gameId}.sav"), Path.Combine(ConfigPath, "saves", $"{gameId}.{model}.firmware"));
+        var saveFile = new SaveFile(ResolveSavePath(gameId), Path.Combine(ConfigPath, "saves", $"{gameId}.{model}.firmware"));
         _saveFile = saveFile;
         _isQuitting = false;
         // 进程内重载时会重新 Start：先移除旧订阅，避免同一个帧回调被重复调用。
@@ -191,8 +191,19 @@ public static class Game
         return true;
     }
 
-    /// <summary>Returns the stored battery save path for <paramref name="gameId"/>.</summary>
-    public static string GetSavePath(string gameId) => Path.Combine(ConfigPath, "saves", $"{gameId}.sav");
+    /// <summary>
+    /// 可选的活动存档路径。肉鸽模式由宿主指向独立的 saves/roguelike/mm3.sav，
+    /// 使存档、导入与导出均不会读写原版 mm3.sav；普通模式必须保持为 null。
+    /// </summary>
+    public static string? SavePathOverride { get; set; }
+
+    private static string ResolveSavePath(string gameId) =>
+        string.IsNullOrWhiteSpace(SavePathOverride)
+            ? Path.Combine(ConfigPath, "saves", $"{gameId}.sav")
+            : Path.GetFullPath(SavePathOverride);
+
+    /// <summary>Returns the active battery save path for <paramref name="gameId"/>.</summary>
+    public static string GetSavePath(string gameId) => ResolveSavePath(gameId);
 
     /// <summary>Immediately writes active battery save RAM to disk (preserving <c>.bak</c>).</summary>
     public static bool FlushSave()

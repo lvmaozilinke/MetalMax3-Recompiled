@@ -270,6 +270,9 @@ internal static unsafe class UiBridge
     public static extern void mm3_ui_open_prelaunch();
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_hide_prelaunch();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_open_menu_bar();
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]

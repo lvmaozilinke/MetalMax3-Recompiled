@@ -230,6 +230,8 @@ MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const cha
 MM3_UI_API bool mm3_ui_is_menu_open();
 MM3_UI_API bool mm3_ui_is_game_paused();
 MM3_UI_API void mm3_ui_open_prelaunch();
+// 自动加载/自动验证的启动路径不经过启动器按钮；模拟已开始后收起原生覆盖层。
+MM3_UI_API void mm3_ui_hide_prelaunch();
 MM3_UI_API void mm3_ui_open_menu_bar();
 // 宿主把自定义金手指正文/加载状态同步给 UI（设置 → 金手指 页的编辑器、状态行与分组开关使用）。
 MM3_UI_API void mm3_ui_set_custom_cheats_text(const char* text);
