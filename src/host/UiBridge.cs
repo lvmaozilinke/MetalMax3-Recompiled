@@ -159,6 +159,8 @@ internal static unsafe class UiBridge
         public int TankReplaceConfirm;
         // 1=荒原终端（新版）, 2=经典版；0=旧版 UI 未写该字段。
         public int UiStyle;
+        // 下屏叠加黑边宽度，偏移编码：0=旧版 UI 未写，1..65 对应 -32..+32 像素，37 为默认 +4。
+        public int PipBorderWidthBias;
     }
 
     [StructLayout(LayoutKind.Sequential)]

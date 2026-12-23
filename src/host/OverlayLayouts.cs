@@ -109,6 +109,60 @@ internal sealed class OverlayLayoutStore
         return new OverlayLayout(x, y, w, h, bo, to, tx, ty, tw, th);
     }
 
+    /// <summary>F12 编辑器中 Ctrl+C 写入剪贴板的布局文本（不带画面指纹，便于粘贴到其他画面）。</summary>
+    public const string ClipboardPrefix = "MM3-OVERLAY-LAYOUT/1:";
+
+    public static string SerializeClipboard(OverlayLayout layout)
+    {
+        layout = Normalize(layout);
+        var inv = CultureInfo.InvariantCulture;
+        return ClipboardPrefix + string.Join(',',
+            layout.X.ToString("R", inv),
+            layout.Y.ToString("R", inv),
+            layout.Width.ToString("R", inv),
+            layout.Height.ToString("R", inv),
+            layout.BottomOpacity.ToString("R", inv),
+            layout.TopOpacity.ToString("R", inv),
+            layout.TopX.ToString("R", inv),
+            layout.TopY.ToString("R", inv),
+            layout.TopWidth.ToString("R", inv),
+            layout.TopHeight.ToString("R", inv));
+    }
+
+    /// <summary>只接受本工具复制出的格式；限制必须是有限数值，避免把外部文本变成非法布局。</summary>
+    public static bool TryParseClipboard(string? text, out OverlayLayout layout)
+    {
+        layout = default;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+        string trimmed = text.Trim();
+        if (!trimmed.StartsWith(ClipboardPrefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        string[] parts = trimmed[ClipboardPrefix.Length..].Split(',');
+        if (parts.Length != 10)
+        {
+            return false;
+        }
+        var values = new float[parts.Length];
+        var inv = CultureInfo.InvariantCulture;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (!float.TryParse(parts[i].Trim(), NumberStyles.Float, inv, out float value) || !float.IsFinite(value))
+            {
+                return false;
+            }
+            values[i] = value;
+        }
+        layout = Normalize(new OverlayLayout(
+            values[0], values[1], values[2], values[3], values[4], values[5],
+            values[6], values[7], values[8], values[9]));
+        return true;
+    }
+
     public static OverlayLayoutStore Load(string? text)
     {
         var store = new OverlayLayoutStore();

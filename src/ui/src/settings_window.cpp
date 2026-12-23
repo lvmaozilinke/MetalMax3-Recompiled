@@ -988,11 +988,49 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
         });
     }
 
+    // PiP border width (Corner Overlay)
+    {
+        auto help = Rml::String(i18n::pick(
+            "调整画中画叠加时副屏四周黑边的宽度（-32~32 像素，默认 +4）：负值向内收窄，0 为无黑边，正值向外扩展。改的是 PC 实际像素，窗口缩放后宽度不变；仅在画中画叠加布局下生效。",
+            "調整畫中畫疊加時副螢幕四周黑邊的寬度（-32~32 像素，預設 +4）：負值向內收窄，0 為無黑邊，正值向外擴展。改的是 PC 實際像素，視窗縮放後寬度不變；僅在畫中畫疊加配置下生效。",
+            "Width of the black border around the overlaid screen in Corner Overlay (-32..32 px, default +4): negative values inset the picture, 0 removes the border, positive values expand it outward. This is in physical window pixels and does not scale with the window. Only applies to Corner Overlay.",
+            "ピクチャーインピクチャー時に重ねた画面の周囲の黒縁幅（-32〜32 ピクセル、既定 +4）。負値は内側へ収め、0 は縁なし、正値は外側へ広げます。ウィンドウの物理ピクセル単位で、レイアウトは Corner Overlay のみ有効です。"));
+        auto& row = left.add_child<NumberButton>(NumberButton::Props{
+            .key = i18n::pick("下屏叠加黑边", "下屏疊加黑邊", "PiP Border Width", "下画面の縁取り幅"),
+            .getValue = [] { return std::clamp(cfg().pip_border_width_bias, 1, 65) - 33; },
+            .setValue = [](int v) {
+                cfg().pip_border_width_bias = std::clamp(v + 33, 1, 65);
+                commit();
+            },
+            .isDisabled = [] { return cfg().screen_layout != 5; },
+            .min = -32,
+            .max = 32,
+            .step = 1,
+            .suffix = " px",
+        });
+        left.register_control(row, right, [help](Pane& pane) {
+            pane.add_child<Slider>(Slider::Props{
+                .min = -32,
+                .max = 32,
+                .step = 1,
+                .suffix = " px",
+                .getValue = [] { return std::clamp(cfg().pip_border_width_bias, 1, 65) - 33; },
+                .setValue = [](int v) {
+                    cfg().pip_border_width_bias = std::clamp(v + 33, 1, 65);
+                    apply_live();
+                },
+                .commit = [] { commit(); },
+                .isDisabled = [] { return cfg().screen_layout != 5; },
+            });
+            pane.add_text(help);
+        });
+    }
+
     left.add_text(i18n::pick(
-        "叠加视口专属：按 F12 进入下屏聚焦布局编辑。左键拖动移动，右键拖动缩放；Q/E 调下屏不透明度，Z/C 调上屏不透明度，方向键微调位置；再次按 F12 把当前下屏画面绑定到该布局，Esc 取消。之后游戏出现同一画面时自动应用，离开后自动还原；窗口缩放时位置按比例保持准确。",
-        "疊加視口專屬：按 F12 進入下屏聚焦佈局編輯。左鍵拖動移動，右鍵拖動縮放；Q/E 調下屏不透明度，Z/C 調上屏不透明度，方向鍵微調位置；再次按 F12 把當前下屏畫面綁定到該佈局，Esc 取消。之後遊戲出現同一畫面時自動套用，離開後自動還原；視窗縮放時位置按比例保持準確。",
-        "Corner Overlay only: press F12 to edit a focus layout for the bottom screen. Left-drag to move, right-drag to resize; Q/E adjusts bottom opacity and Z/C adjusts top opacity; arrow keys nudge. Press F12 again to bind this layout to the current bottom-screen image, or Esc to cancel. It is applied automatically when that image appears and restored when it leaves; positions scale with the window.",
-        "ピクチャーインピクチャー専用：F12 で下画面のフォーカスレイアウトを編集します。左ドラッグで移動、右ドラッグでサイズ変更、Q/E で下画面、Z/C で上画面の不透明度、方向キーで微調整。もう一度 F12 で現在の下画面画像にバインド、Esc で取消。同じ画像が表示されると自動適用され、消えると元に戻ります。"));
+        "叠加视口专属：按 F12 进入下屏聚焦布局编辑。左键拖动移动，右键拖动缩放；Q/E 调下屏不透明度，Z/C 调上屏不透明度，方向键微调位置；Ctrl+C 复制布局，Ctrl+V 粘贴布局（只复制布局参数，不绑定画面，按 F12 保存时绑定当前画面）；再次按 F12 把当前下屏画面绑定到该布局，Esc 取消。之后游戏出现同一画面时自动应用，离开后自动还原；窗口缩放时位置按比例保持准确。",
+        "疊加視口專屬：按 F12 進入下屏聚焦佈局編輯。左鍵拖動移動，右鍵拖動縮放；Q/E 調下屏不透明度，Z/C 調上屏不透明度，方向鍵微調位置；Ctrl+C 複製佈局，Ctrl+V 貼上佈局（只複製佈局參數，不綁定畫面，按 F12 儲存時綁定目前畫面）；再次按 F12 把當前下屏畫面綁定到該佈局，Esc 取消。之後遊戲出現同一畫面時自動套用，離開後自動還原；視窗縮放時位置按比例保持準確。",
+        "Corner Overlay only: press F12 to edit a focus layout for the bottom screen. Left-drag to move, right-drag to resize; Q/E adjusts bottom opacity and Z/C adjusts top opacity; arrow keys nudge. Ctrl+C copies the layout and Ctrl+V pastes it (layout parameters only, not the image binding; F12 binds it to the current image). Press F12 again to bind this layout to the current bottom-screen image, or Esc to cancel. It is applied automatically when that image appears and restored when it leaves; positions scale with the window.",
+        "ピクチャーインピクチャー専用：F12 で下画面のフォーカスレイアウトを編集します。左ドラッグで移動、右ドラッグでサイズ変更、Q/E で下画面、Z/C で上画面の不透明度、方向キーで微調整。Ctrl+C でレイアウトをコピー、Ctrl+V で貼り付け（画像の紐付けはコピーせず、F12 で現在の画像に保存）。もう一度 F12 で現在の下画面画像にバインド、Esc で取消。同じ画像が表示されると自動適用され、消えると元に戻ります。"));
 
     bool_row(left, right,
         i18n::pick("下屏优先外置黑边", "下屏優先外置黑邊", "Place PiP in Sidebars", "下画面を黒帯へ外出し"),

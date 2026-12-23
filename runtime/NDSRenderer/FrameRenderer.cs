@@ -1676,36 +1676,50 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             var pip = !swapped && _options.OverlayLayout is OverlayLayout overlayLayout
                 ? ComputeOverlayRect(destination, overlayLayout)
                 : ComputePipRect(destination, _swapchain!.Width, _swapchain!.Height, _options);
+            int pipX = (int)pip.Offset.X;
+            int pipY = (int)pip.Offset.Y;
+            int pipW = (int)pip.Extent.Width;
+            int pipH = (int)pip.Extent.Height;
+            // 黑边宽度可由设置滑条实时调整：正值在原画面外扩，负值把游戏画面向同一 PiP 矩形内收。
+            int border = Math.Clamp(_options.PipBorderWidth,
+                ViewOptions.MinPipBorderWidth, ViewOptions.MaxPipBorderWidth);
+            int inset = border < 0 ? Math.Min(-border, Math.Max(0, (Math.Min(pipW, pipH) - 1) / 2)) : 0;
+            int screenX = pipX + inset;
+            int screenY = pipY + inset;
+            int screenW = Math.Max(1, pipW - inset * 2);
+            int screenH = Math.Max(1, pipH - inset * 2);
             // 主屏矩形 = 整个画面；副屏矩形 = PiP 小块（swapped 时二者对调）。
             if (!swapped)
             {
                 SetScreenRects(topRect.Offset.X, topRect.Offset.Y,
                     topRect.Offset.X + (int)topRect.Extent.Width, topRect.Offset.Y + (int)topRect.Extent.Height,
-                    pip.Offset.X, pip.Offset.Y, pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height);
+                    screenX, screenY, screenX + screenW, screenY + screenH);
             }
             else
             {
-                SetScreenRects(pip.Offset.X, pip.Offset.Y, pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height,
+                SetScreenRects(screenX, screenY, screenX + screenW, screenY + screenH,
                     destination.Offset.X, destination.Offset.Y,
                     destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height);
             }
-            int border = Math.Clamp(Math.Min((int)pip.Extent.Width, (int)pip.Extent.Height) / 64, 2, 4);
-            int bx0 = Math.Max(0, pip.Offset.X - border);
-            int by0 = Math.Max(0, pip.Offset.Y - border);
-            int bx1 = Math.Min((int)_swapchain!.Width, pip.Offset.X + (int)pip.Extent.Width + border);
-            int by1 = Math.Min((int)_swapchain!.Height, pip.Offset.Y + (int)pip.Extent.Height + border);
+            int bx0 = Math.Max(0, pipX - Math.Max(0, border));
+            int by0 = Math.Max(0, pipY - Math.Max(0, border));
+            int bx1 = Math.Min((int)_swapchain!.Width, pipX + pipW + Math.Max(0, border));
+            int by1 = Math.Min((int)_swapchain!.Height, pipY + pipH + Math.Max(0, border));
 
             Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
 
-            var borderBlit = new ImageBlit
+            if (border != 0)
             {
-                SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-                DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-            };
-            borderBlit.SrcOffsets[1] = new Offset3D(1, 1, 1);
-            borderBlit.DstOffsets[0] = new Offset3D(bx0, by0, 0);
-            borderBlit.DstOffsets[1] = new Offset3D(bx1, by1, 1);
-            _vulkan.Api.CmdBlitImage(_commandBuffer, _pipBorderImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &borderBlit, Filter.Nearest);
+                var borderBlit = new ImageBlit
+                {
+                    SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                    DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                };
+                borderBlit.SrcOffsets[1] = new Offset3D(1, 1, 1);
+                borderBlit.DstOffsets[0] = new Offset3D(bx0, by0, 0);
+                borderBlit.DstOffsets[1] = new Offset3D(bx1, by1, 1);
+                _vulkan.Api.CmdBlitImage(_commandBuffer, _pipBorderImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &borderBlit, Filter.Nearest);
+            }
 
             Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
 
@@ -1716,8 +1730,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             };
             pipBlit.SrcOffsets[0] = new Offset3D(pipMarginPx, pipSrcY0, 0);
             pipBlit.SrcOffsets[1] = new Offset3D(Math.Max(pipMarginPx + 1, (int)_outputWidth - pipMarginPx), pipSrcY1, 1);
-            pipBlit.DstOffsets[0] = new Offset3D(pip.Offset.X, pip.Offset.Y, 0);
-            pipBlit.DstOffsets[1] = new Offset3D(pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height, 1);
+            pipBlit.DstOffsets[0] = new Offset3D(screenX, screenY, 0);
+            pipBlit.DstOffsets[1] = new Offset3D(screenX + screenW, screenY + screenH, 1);
             _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &pipBlit, ResolveFilter(pip.Extent.Height, (uint)srcHalfH));
             return;
         }

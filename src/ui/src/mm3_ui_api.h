@@ -159,6 +159,8 @@ struct Mm3UiSettings {
     int32_t battle_transition_strength; // 0=旧版未写, 1..100=强度
     int32_t tank_replace_confirm;       // 0/1: 战车装载列表覆盖已有物品前弹出原生确认框
     int32_t ui_style;                   // 1=荒原终端（新版）, 2=经典版；0=旧版 UI 未写。
+    // 5: 下屏叠加黑边宽度，偏移编码：0=旧版 UI 未写，1..65 对应 -32..+32 像素，37=默认 +4。
+    int32_t pip_border_width_bias;
 	};
 
 struct Mm3DebugTelemetry {
