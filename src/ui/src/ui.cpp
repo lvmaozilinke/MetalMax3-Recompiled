@@ -5,6 +5,7 @@
 #include "host.hpp"
 #include "input.hpp"
 #include "menu_bar.hpp"
+#include "overlay.hpp"
 #include "prelaunch.hpp"
 #include "settings_window.hpp"
 #include "ui_i18n.hpp"
@@ -23,6 +24,7 @@ namespace {
 
 bool sInitialized = false;
 bool sCheatsAxisHeld = false;
+int sUiStyleInUse = 1;
 
 bool cheats_pressed(const SDL_Event& event, const ::input::Bindings& bindings) noexcept {
     constexpr int slot = int(::input::Action::OpenCheats);
@@ -56,11 +58,91 @@ EventCapture sEventCapture;
 std::deque<Toast> sToasts;
 bool sMenuNotificationRequested = false;
 
+struct StyleDocumentSnapshot {
+    enum class Kind { MenuBar, Prelaunch, Settings, Overlay } kind;
+    bool visible = false;
+    bool wasVisibleBeforeCover = false;
+    int tab = -1;
+};
+
+// RmlUi 会把样式表烘焙进文档，所以切换整套外观时要在下一帧重建文档。
+// 这里只负责设置窗口与标题菜单互相切换时可能同时存在的文档；若有其它窗口挡住，延迟重试。
+bool rebuild_documents_for_style(int desiredStyle) noexcept {
+    std::vector<StyleDocumentSnapshot> snapshots;
+    snapshots.reserve(sDocumentStack.size());
+    for (const auto& entry : sDocumentStack) {
+        Document* doc = entry.get();
+        StyleDocumentSnapshot snapshot;
+        snapshot.visible = doc->visible();
+        snapshot.wasVisibleBeforeCover = doc->was_visible_before_cover();
+        if (dynamic_cast<MenuBar*>(doc) != nullptr) {
+            snapshot.kind = StyleDocumentSnapshot::Kind::MenuBar;
+        } else if (dynamic_cast<Prelaunch*>(doc) != nullptr) {
+            snapshot.kind = StyleDocumentSnapshot::Kind::Prelaunch;
+        } else if (auto* settings = dynamic_cast<SettingsWindow*>(doc)) {
+            snapshot.kind = StyleDocumentSnapshot::Kind::Settings;
+            snapshot.tab = settings->active_tab_index();
+        } else {
+            return false;
+        }
+        snapshots.push_back(snapshot);
+    }
+    if (sPassiveDocuments.size() > 1) return false;
+    for (const auto& entry : sPassiveDocuments) {
+        if (dynamic_cast<Overlay*>(entry.get()) == nullptr) return false;
+    }
+
+    sUiStyleInUse = desiredStyle;
+    std::vector<std::unique_ptr<Document>> rebuilt;
+    rebuilt.reserve(snapshots.size());
+    for (const auto& snapshot : snapshots) {
+        switch (snapshot.kind) {
+        case StyleDocumentSnapshot::Kind::MenuBar: {
+            auto doc = std::make_unique<MenuBar>();
+            doc->restore_cover_state(snapshot.wasVisibleBeforeCover);
+            if (snapshot.visible) doc->show();
+            rebuilt.push_back(std::move(doc));
+            break;
+        }
+        case StyleDocumentSnapshot::Kind::Prelaunch: {
+            auto doc = std::make_unique<Prelaunch>();
+            doc->restore_cover_state(snapshot.wasVisibleBeforeCover);
+            if (snapshot.visible) doc->show();
+            rebuilt.push_back(std::move(doc));
+            break;
+        }
+        case StyleDocumentSnapshot::Kind::Settings: {
+            auto doc = std::make_unique<SettingsWindow>();
+            doc->restore_cover_state(snapshot.wasVisibleBeforeCover);
+            doc->silence_initial_open();
+            if (snapshot.visible) doc->show();
+            if (snapshot.tab >= 0) doc->set_active_tab(snapshot.tab);
+            if (snapshot.visible) doc->focus();
+            rebuilt.push_back(std::move(doc));
+            break;
+        }
+        case StyleDocumentSnapshot::Kind::Overlay:
+            break;
+        }
+    }
+    std::vector<std::unique_ptr<Document>> rebuiltPassive;
+    for (std::size_t i = 0; i < sPassiveDocuments.size(); ++i) {
+        auto doc = std::make_unique<Overlay>();
+        doc->show();
+        rebuiltPassive.push_back(std::move(doc));
+    }
+    sDocumentStack = std::move(rebuilt);
+    sPassiveDocuments = std::move(rebuiltPassive);
+    input::sync_input_block();
+    return true;
+}
+
 }  // namespace
 
 bool initialize() noexcept {
     if (sInitialized) return true;
     if (!host::is_initialized()) return false;
+    sUiStyleInUse = app().settings.ui_style == 2 ? 2 : 1;
     apply_scale();
     sInitialized = true;
     return true;
@@ -73,6 +155,7 @@ void shutdown() noexcept {
     input::reset_input_state();
     input::release_input_block();
     sCheatsAxisHeld = false;
+    sUiStyleInUse = 1;
     sInitialized = false;
 }
 
@@ -291,6 +374,10 @@ Document* top_document() noexcept {
 void update() noexcept {
     if (!host::is_initialized()) return;
 
+    const int desiredUiStyle = app().settings.ui_style == 2 ? 2 : 1;
+    if (desiredUiStyle != sUiStyleInUse) {
+        rebuild_documents_for_style(desiredUiStyle);
+    }
     input::update_input();
     const auto update_documents = [](auto& documents) {
         const size_t count = documents.size();
@@ -457,6 +544,10 @@ void apply_scale() noexcept {
         scale = userScale * (displayScale > 0.0f ? displayScale : 1.0f);
     }
     host::set_ui_scale(scale);
+}
+
+bool is_classic_style() noexcept {
+    return sUiStyleInUse == 2;
 }
 
 void rebuild_localized_documents() noexcept {

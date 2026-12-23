@@ -1,24 +1,26 @@
-/* Metal Max 3 Static Recompilation Theme (based on Dusklight CC0, RCSS palette customized for MM3).
-   Wasteland gunmetal steel, weathered brass/gold accents, amber interactive highlights. */
+/* MM3 Wasteland Field Terminal — a square, cartridge-era pixel UI.
+   Palette: black-green steel, olive phosphor, salvaged brass and warning amber. */
 body {
+    /* Keep the pixel face for display lettering. Small Chinese and Latin UI text
+       needs a text face: rendering Fusion Pixel at fractional sizes blurs it. */
     --font-family-body: Alegreya Sans;
-    --font-family-heading: Cinzel;
+    --font-family-heading: Alegreya Sans;
     --font-family-monospace: Alegreya Sans;
+    --font-family-display: Fusion Pixel 12;
     --font-family-icons: Material Symbols Rounded;
-    --font-family-display: Cinzel;
 
     --font-size-3xs: 13dp;
     --font-size-2xs: 14dp;
     --font-size-xs: 15dp;
     --font-size-sm: 16dp;
-    --font-size-base: 17dp;
+    --font-size-base: 18dp;
     --font-size-md: 18dp;
-    --font-size-lg: 19dp;
+    --font-size-lg: 20dp;
     --font-size-xl: 20dp;
-    --font-size-2xl: 22dp;
-    --font-size-3xl: 24dp;
-    --font-size-4xl: 26dp;
-    --font-size-5xl: 30dp;
+    --font-size-2xl: 20dp;
+    --font-size-3xl: 22dp;
+    --font-size-4xl: 24dp;
+    --font-size-5xl: 28dp;
     --font-size-6xl: 34dp;
 
     --space-2xs: 2dp;
@@ -29,48 +31,49 @@ body {
     --space-xl: 24dp;
     --space-2xl: 32dp;
 
-    --radius-small: 4dp;
-    --radius-control: 7dp;
-    --radius-panel: 8dp;
-    --radius-window: 14dp;
+    /* Hand-drawn pixel panels have hard corners, never glassy rounding. */
+    --radius-small: 0dp;
+    --radius-control: 0dp;
+    --radius-panel: 0dp;
+    --radius-window: 0dp;
 
-    --toolbar-height: 64dp;
-    --toolbar-hidden-offset: -64dp;
+    --toolbar-height: 56dp;
+    --toolbar-hidden-offset: -56dp;
 
-    --color-text-rgb: 255, 255, 252;
+    --color-text-rgb: 244, 235, 204;
     --color-text: rgb(var(--color-text-rgb));
-    --color-accent-rgb: 242, 218, 138;
+    --color-accent-rgb: 242, 201, 107;
     --color-accent: rgb(var(--color-accent-rgb));
-    --color-border-rgb: 136, 168, 112;
+    --color-border-rgb: 137, 164, 112;
     --color-border: rgb(var(--color-border-rgb));
-    --color-surface-rgb: 32, 46, 32;
-    --color-interactive-rgb: 192, 176, 112;
-    --color-control-rgb: 18, 26, 18;
-    --color-neutral-rgb: 232, 230, 224;
+    --color-surface-rgb: 18, 31, 23;
+    --color-interactive-rgb: 172, 145, 78;
+    --color-control-rgb: 12, 23, 18;
+    --color-control: rgb(var(--color-control-rgb));
+    --color-neutral-rgb: 230, 225, 200;
     --color-neutral: rgb(var(--color-neutral-rgb));
-    --color-white-rgb: 255, 255, 255;
+    --color-white-rgb: 255, 251, 231;
     --color-white: rgb(var(--color-white-rgb));
-    --color-black-rgb: 0, 0, 0;
+    --color-black-rgb: 3, 8, 7;
     --color-black: rgb(var(--color-black-rgb));
 
-    --color-success-rgb: 92, 208, 112;
+    --color-success-rgb: 132, 216, 113;
     --color-success: rgb(var(--color-success-rgb));
-    --color-info-rgb: 120, 204, 240;
+    --color-info-rgb: 121, 198, 190;
     --color-info: rgb(var(--color-info-rgb));
-    --color-warning-rgb: 255, 168, 38;
+    --color-warning-rgb: 255, 180, 66;
     --color-warning: rgb(var(--color-warning-rgb));
-    --color-error-rgb: 218, 78, 72;
+    --color-error-rgb: 236, 91, 70;
     --color-error: rgb(var(--color-error-rgb));
-
-    --color-danger-border: #852221;
-    --color-danger-heading: #B3261E;
+    --color-danger-border: #B44836;
+    --color-danger-heading: #FF816B;
 
     --button-color: var(--color-text);
-    --button-background: rgba(var(--color-control-rgb), 72%);
-    --button-background-hover: rgba(var(--color-interactive-rgb), 28%);
-    --button-background-selected: rgba(var(--color-interactive-rgb), 44%);
-    --button-background-active: rgba(var(--color-interactive-rgb), 52%);
+    --button-background: rgba(var(--color-control-rgb), 90%);
+    --button-background-hover: #39462A;
+    --button-background-selected: #4C4A2B;
+    --button-background-active: #5D522F;
 
-    --toast-border-color: var(--color-border);
-    --toast-heading-color: var(--color-border);
+    --toast-border-color: var(--color-accent);
+    --toast-heading-color: var(--color-accent);
 }

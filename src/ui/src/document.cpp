@@ -14,9 +14,23 @@ Rml::ElementDocument* load_document(const Rml::String& source) {
     if (context == nullptr) {
         return nullptr;
     }
-    auto* document = context->LoadDocumentFromMemory(source);
+    Rml::String stylesheet_source = source;
+    const bool classic = is_classic_style();
+    const char* global_path = classic ? "res/rml/classic_global.rcss" : "res/rml/global.rcss";
+    if (classic) {
+        for (const char* name : {"theme", "controls", "tabbing", "popup", "prelaunch", "window", "global"}) {
+            const Rml::String from = std::string("res/rml/") + name + ".rcss";
+            const Rml::String to = std::string("res/rml/classic_") + name + ".rcss";
+            std::size_t pos = 0;
+            while ((pos = stylesheet_source.find(from, pos)) != Rml::String::npos) {
+                stylesheet_source.replace(pos, from.size(), to);
+                pos += to.size();
+            }
+        }
+    }
+    auto* document = context->LoadDocumentFromMemory(stylesheet_source);
     if (document != nullptr) {
-        if (auto global = Rml::Factory::InstanceStyleSheetFile("res/rml/global.rcss")) {
+        if (auto global = Rml::Factory::InstanceStyleSheetFile(global_path)) {
             if (const auto* local = document->GetStyleSheetContainer()) {
                 global = global->CombineStyleSheetContainer(*local);
             }

@@ -1,0 +1,501 @@
+body {
+    --color-prelaunch-accent: #F2BC4E;
+    --color-prelaunch-muted: #A6A09B;
+    --color-rom-error: #FFC9C9;
+    --color-rom-mismatch: #FFD6A7;
+    --color-ready: #D8F999;
+    --menu-button-decorator: horizontal-gradient(rgba(var(--color-black-rgb), 0%) rgba(var(--color-black-rgb), 0%));
+    --menu-button-decorator-hover: horizontal-gradient(#F2BC4EFF #F2BC4E00);
+
+    width: 100%;
+    height: 100%;
+    font-family: var(--font-family-body);
+    font-weight: normal;
+    font-size: var(--font-size-2xl);
+    color: var(--color-white);
+    opacity: 1;
+    transition: opacity 0.18s linear-in-out;
+    z-index: 0;
+}
+
+body.mirrored {
+    --menu-button-decorator-hover: horizontal-gradient(#E6C77F00 #E6C77FFF);
+}
+
+prelaunch-gradient {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    decorator: horizontal-gradient(rgba(var(--color-black-rgb), 88%) rgba(var(--color-black-rgb), 12%));
+}
+
+body.mirrored prelaunch-gradient {
+    decorator: horizontal-gradient(rgba(var(--color-black-rgb), 12%) rgba(var(--color-black-rgb), 88%));
+}
+
+prelaunch-background {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    decorator: image("../images/classic_prelaunch-bg.png" cover);
+    opacity: 1;
+    transition: opacity 0.25s linear-in-out;
+}
+
+body.game-running prelaunch-background {
+    opacity: 0;
+}
+
+content {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    opacity: 1;
+    transition: opacity 0.18s linear-in-out;
+}
+
+menu {
+    position: relative;
+    margin-left: 72dp;
+    width: 520dp;
+    max-width: 55%;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 28dp;
+}
+
+body.mirrored content {
+    justify-content: flex-end;
+}
+
+body.mirrored menu {
+    margin-left: 0;
+    margin-right: 72dp;
+}
+
+hero {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-xs);
+}
+
+body.mirrored hero {
+    align-items: flex-end;
+}
+
+eyebrow {
+    font-family: var(--font-family-display);
+    font-size: var(--font-size-6xl);
+}
+
+@media (min-width: 1216dp) {
+    eyebrow {
+        /* Same logic as .menu, 32/1216 */
+        font-size: 2.631579vw;
+    }
+}
+
+hero title-text {
+    display: block;
+    font-family: var(--font-family-display);
+    font-size: 64dp;
+    line-height: 1.1;
+    color: var(--color-accent);
+    font-effect: glow(0dp 4dp 0dp 4dp black);
+}
+
+@media (min-width: 1216dp) {
+    hero title-text {
+        /* Same logic as eyebrow, 64/1216 */
+        font-size: 5.263158vw;
+    }
+}
+
+menu-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+    align-items: flex-start;
+}
+
+#menu-list button {
+    width: 428dp;
+    height: 54dp;
+    padding: var(--space-sm) var(--space-lg);
+    border-radius: var(--radius-panel);
+    border-width: 0dp;
+    background-color: rgba(10, 14, 18, 52%);
+    text-align: left;
+    text-transform: uppercase;
+    font-family: var(--font-family-heading);
+    font-size: var(--font-size-6xl);
+    font-weight: normal;
+    cursor: pointer;
+    /* Define a fully transparent gradient as the default state, otherwise a white flash occurs */
+    decorator: var(--menu-button-decorator);
+}
+
+#menu-list button:disabled {
+    opacity: 0.65;
+    cursor: default;
+    decorator: var(--menu-button-decorator);
+}
+
+#menu-list button.anim-done {
+    transition: decorator color opacity 0.1s linear-in-out;
+}
+
+#menu-list button:not(:disabled):hover,
+#menu-list button:not(:disabled):focus-visible {
+    color: var(--color-black);
+    background-color: transparent;
+    border-width: 0dp;
+    decorator: var(--menu-button-decorator-hover);
+}
+
+body.mirrored #menu-list {
+    align-items: flex-end;
+}
+
+body.mirrored #menu-list button {
+    text-align: right;
+}
+
+rom-info {
+    position: absolute;
+    left: 96dp;
+    right: auto;
+    bottom: 72dp;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+    font-size: var(--font-size-4xl);
+    font-effect: glow(0dp 4dp 0dp 4dp black);
+    text-align: left;
+}
+
+body.mirrored rom-info {
+    left: auto;
+    right: 96dp;
+    text-align: right;
+}
+
+version-info {
+    position: absolute;
+    right: 96dp;
+    left: auto;
+    bottom: 72dp;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+    text-align: right;
+    font-size: var(--font-size-4xl);
+    font-effect: glow(0dp 4dp 0dp 4dp black);
+    text-align: right;
+}
+
+body.mirrored version-info {
+    right: auto;
+    left: 96dp;
+    text-align: left;
+}
+
+#rom-status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+}
+
+#rom-status[status=good] {
+    color: var(--color-ready);
+}
+
+#rom-status[status=bad] {
+    color: var(--color-rom-error);
+}
+
+#rom-status[status=verifying] {
+    color: var(--color-white);
+}
+
+#rom-status[status=mismatch] {
+    color: var(--color-rom-mismatch);
+}
+
+#rom-status[status=unknown] {
+    color: rgba(var(--color-text-rgb), 65%);
+}
+
+#rom-status[status=pending] {
+    color: var(--color-prelaunch-accent);
+}
+
+#rom-status icon {
+    display: none;
+    width: 24dp;
+    height: 24dp;
+    font-size: var(--font-size-4xl);
+}
+
+#rom-status[status] icon {
+    display: block;
+}
+
+#rom-status[status=good] icon {
+    decorator: text("&#xe5ca;" center center);
+}
+
+#rom-status[status=bad] icon {
+    decorator: text("&#xe5cd;" center center);
+}
+
+#rom-status[status=verifying] icon {
+    decorator: text("&#xe8b5;" center center);
+}
+
+#rom-status[status=mismatch] icon {
+    decorator: text("&#xe002;" center center);
+}
+
+#rom-status[status=unknown] icon {
+    decorator: text("&#xe887;" center center);
+}
+
+#rom-status[status=pending] icon {
+    decorator: text("&#xe863;" center center);
+}
+
+#rom-version {
+    font-size: var(--font-size-2xl);
+}
+
+rom-version {
+    color: var(--color-prelaunch-muted);
+}
+
+/* Visible by default; avoid stuck opacity:0 states */
+.intro-item {
+    opacity: 1;
+}
+
+/* Narrow width layout (when taller than 640dp but narrow width) */
+@media (max-width: 899dp) {
+    menu {
+        margin-left: 32dp;
+        margin-right: 32dp;
+        width: 100%;
+        max-width: none;
+        gap: 20dp;
+    }
+
+    hero title-text {
+        font-size: 40dp;
+    }
+
+    eyebrow {
+        font-size: var(--font-size-xl);
+    }
+
+    menu-list {
+        gap: var(--space-sm);
+    }
+
+    #menu-list button {
+        width: 100%;
+        max-width: 400dp;
+        height: 44dp;
+        padding: var(--space-xs) var(--space-md);
+        font-size: var(--font-size-2xl);
+    }
+
+    rom-info {
+        left: 32dp;
+        bottom: 24dp;
+        font-size: var(--font-size-md);
+        gap: var(--space-xs);
+    }
+
+    #rom-version {
+        font-size: var(--font-size-sm);
+    }
+
+    version-info {
+        right: 32dp;
+        top: 24dp;
+        bottom: auto;
+        font-size: var(--font-size-md);
+    }
+}
+
+/* Compact landscape / short height layout */
+@media (max-height: 640dp) {
+    body {
+        --menu-button-decorator-hover: horizontal-gradient(#E6C77F00 #E6C77FFF);
+    }
+
+    body.mirrored {
+        --menu-button-decorator-hover: horizontal-gradient(#E6C77FFF #E6C77F00);
+    }
+
+    prelaunch-gradient {
+        decorator: horizontal-gradient(rgba(var(--color-black-rgb), 55%) rgba(var(--color-black-rgb), 85%));
+    }
+
+    body.mirrored prelaunch-gradient {
+        decorator: horizontal-gradient(rgba(var(--color-black-rgb), 85%) rgba(var(--color-black-rgb), 55%));
+    }
+
+    menu {
+        margin-left: 32dp;
+        margin-right: 32dp;
+        width: 100%;
+        max-width: none;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-lg);
+    }
+
+    body.mirrored menu {
+        margin-left: 32dp;
+        margin-right: 32dp;
+        flex-direction: row-reverse;
+    }
+
+    hero {
+        flex: 1 1 0;
+        min-width: 0;
+        max-width: 48%;
+        margin-left: var(--space-lg);
+    }
+
+    hero title-text {
+        font-size: 44dp;
+    }
+
+    body.mirrored hero {
+        align-items: flex-end;
+    }
+
+    #menu-list {
+        flex: 1 1 0;
+        min-width: 0;
+        max-width: 46%;
+        gap: 6dp;
+        align-items: flex-end;
+    }
+
+    #menu-list button {
+        width: 100%;
+        max-width: 340dp;
+        height: 40dp;
+        padding: 4dp var(--space-md);
+        font-size: var(--font-size-xl);
+        text-align: right;
+    }
+
+    body.mirrored #menu-list {
+        align-items: flex-start;
+    }
+
+    body.mirrored #menu-list button {
+        text-align: left;
+    }
+
+    eyebrow {
+        font-size: var(--font-size-md);
+    }
+
+    rom-info {
+        left: 32dp;
+        right: auto;
+        bottom: 20dp;
+        top: auto;
+        text-align: left;
+        font-size: var(--font-size-md);
+        gap: var(--space-xs);
+    }
+
+    #rom-status {
+        justify-content: flex-start;
+    }
+
+    #rom-status icon {
+        font-size: var(--font-size-2xl);
+    }
+
+    #rom-version {
+        font-size: var(--font-size-sm);
+    }
+
+    version-info {
+        right: 32dp;
+        left: auto;
+        bottom: auto;
+        top: 20dp;
+        text-align: right;
+        font-size: var(--font-size-md);
+        gap: var(--space-xs);
+    }
+
+    body.mirrored rom-info {
+        right: auto;
+        left: 32dp;
+        bottom: 32dp;
+        top: auto;
+        text-align: left;
+    }
+
+    body.mirrored version-info {
+        right: auto;
+        left: 32dp;
+        bottom: auto;
+        top: 32dp;
+        text-align: left;
+    }
+
+    body.mirrored #rom-status {
+        justify-content: flex-start;
+    }
+}
+
+/* A newer release: shown once the update check has found one (the Download button is in the menu). */
+update-banner {
+    display: none;
+    position: absolute;
+    right: 96dp;
+    left: auto;
+    top: 72dp;
+    width: 440dp;
+    padding: var(--space-lg);
+    flex-direction: column;
+    gap: var(--space-sm);
+    border-radius: var(--radius-panel);
+    background-color: rgba(var(--color-surface-rgb), 80%);
+    font-size: var(--font-size-md);
+    text-align: left;
+}
+
+body.mirrored update-banner {
+    right: auto;
+    left: 96dp;
+}
+
+body.has-update update-banner {
+    display: flex;
+}
+
+update-title {
+    display: block;
+    font-size: var(--font-size-xl);
+    color: var(--color-prelaunch-accent);
+}
+
+update-notes {
+    display: block;
+    color: rgba(var(--color-text-rgb), 85%);
+}
