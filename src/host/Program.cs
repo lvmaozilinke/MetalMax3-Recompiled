@@ -26,11 +26,19 @@ internal static unsafe class Program
     private const int SdlScancodeE = 8;
     private const int SdlScancodeZ = 29;
     private const int SdlScancodeC = 6;
+    private const int SdlScancodeV = 25;
     private const int SdlScancodeTab = 43;
     private const int SdlScancodeLeft = 80;
     private const int SdlScancodeRight = 79;
     private const int SdlScancodeUp = 82;
     private const int SdlScancodeDown = 81;
+    // 字段偏移按当前随包 SDL3.dll 的实际事件布局校准（已用运行日志逐字节核对）。
+    private const int SdlKeyboardScancodeOffset = 24;
+    private const int SdlKeyboardModOffset = 32;
+    private const int SdlKeyboardRepeatOffset = 37;
+    private const int SdlMouseButtonOffset = 24;
+    private const int SdlMouseXOffset = 28;
+    private const int SdlMouseYOffset = 32;
 
     private static OverlayLayoutStore s_overlayLayouts = new();
     private static bool s_overlayEditorActive;
@@ -3862,7 +3870,8 @@ internal static unsafe class Program
         return new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside,
             IsInBattle(), battleHudSplit, _settings.HorizontalSplit, _settings.HorizontalSmallPos,
             _settings.FilterStrength, _settings.BottomFilter, _settings.BottomFilterStrength,
-            _settings.BattleTransitionMode, _settings.BattleTransitionStrength, overlay);
+            _settings.BattleTransitionMode, _settings.BattleTransitionStrength, overlay,
+            _settings.PipBorderWidth);
     }
 
     private static OverlayLayout? GetActiveOverlayLayout()
@@ -4701,7 +4710,7 @@ internal static unsafe class Program
         float w = s_overlayEditorTopTarget ? l.TopWidth : l.Width;
         float h = s_overlayEditorTopTarget ? l.TopHeight : l.Height;
         string prefix = string.IsNullOrWhiteSpace(note) ? "" : note + " ";
-        ShowOverlayToast("info", $"{prefix}正在编辑{target}：位置 {x * 100f:F0}%, {y * 100f:F0}%；尺寸 {w * 100f:F0}% × {h * 100f:F0}%。左键拖动移动，右键拖动等比缩放，方向键微调。Tab 切换编辑目标；Q/E 下屏不透明度 {l.BottomOpacity * 100f:F0}%；Z/C 上屏不透明度 {l.TopOpacity * 100f:F0}%。再按 F12 保存绑定，Esc 取消。", -1);
+        ShowOverlayToast("info", $"{prefix}正在编辑{target}：位置 {x * 100f:F0}%, {y * 100f:F0}%；尺寸 {w * 100f:F0}% × {h * 100f:F0}%。左键拖动移动，右键拖动等比缩放，方向键微调。Tab 切换编辑目标；Q/E 下屏不透明度 {l.BottomOpacity * 100f:F0}%；Z/C 上屏不透明度 {l.TopOpacity * 100f:F0}%。Ctrl+C 复制布局，Ctrl+V 粘贴布局；再按 F12 保存绑定，Esc 取消。", -1);
     }
 
     private static void RefreshOverlayDisplayOptions()
@@ -4862,12 +4871,70 @@ internal static unsafe class Program
         return _renderer.TryMapOverlayWindowPoint(px, py, out nx, out ny, clamp);
     }
 
+    private static void CopyOverlayEditorLayout()
+    {
+        if (!s_overlayEditorActive)
+        {
+            return;
+        }
+        try
+        {
+            string text = OverlayLayoutStore.SerializeClipboard(s_overlayEditorLayout);
+            if (Sdl3Native.SDL_SetClipboardText(text))
+            {
+                ShowOverlayEditorHint("已复制当前叠加布局（尚未保存）。");
+                GameLogger.Info("OVERLAY", "复制叠加布局到剪贴板");
+            }
+            else
+            {
+                ShowOverlayEditorHint($"复制布局失败：{Sdl3Native.GetErrorString()}");
+            }
+        }
+        catch (Exception ex)
+        {
+            GameLogger.Error("OVERLAY", "复制叠加布局失败", ex);
+            ShowOverlayEditorHint("复制布局失败，请查看日志。");
+        }
+    }
+
+    private static void PasteOverlayEditorLayout()
+    {
+        if (!s_overlayEditorActive)
+        {
+            return;
+        }
+        try
+        {
+            string text = Sdl3Native.GetClipboardText();
+            if (!OverlayLayoutStore.TryParseClipboard(text, out OverlayLayout layout))
+            {
+                ShowOverlayEditorHint("剪贴板为空或不是有效的 MM3 叠加布局。");
+                return;
+            }
+            if (layout == s_overlayEditorLayout)
+            {
+                ShowOverlayEditorHint("剪贴板中的叠加布局与当前布局相同。");
+                return;
+            }
+            s_overlayEditorLayout = layout;
+            s_overlayEditorDragMode = 0;
+            RefreshOverlayDisplayOptions();
+            ShowOverlayEditorHint("已从剪贴板粘贴布局（尚未保存，按 F12 绑定当前画面）。");
+            GameLogger.Info("OVERLAY", $"粘贴叠加布局 x={layout.X:F3} y={layout.Y:F3} w={layout.Width:F3} h={layout.Height:F3} bottomOpacity={layout.BottomOpacity:F2} topOpacity={layout.TopOpacity:F2} topX={layout.TopX:F3} topY={layout.TopY:F3} topW={layout.TopWidth:F3} topH={layout.TopHeight:F3}");
+        }
+        catch (Exception ex)
+        {
+            GameLogger.Error("OVERLAY", "粘贴叠加布局失败", ex);
+            ShowOverlayEditorHint("粘贴布局失败，请查看日志。");
+        }
+    }
+
     private static bool TryHandleOverlayEditorEvent(uint type, byte* ev)
     {
         if (type == Sdl3Native.SDL_EVENT_KEY_DOWN && _emulationStarted)
         {
-            int scancode = *(int*)(ev + 24);
-            bool isRepeat = ev[37] != 0;
+            int scancode = *(int*)(ev + SdlKeyboardScancodeOffset);
+            bool isRepeat = ev[SdlKeyboardRepeatOffset] != 0;
             if (!s_overlayEditorActive)
             {
                 // F12 必须能在游戏内菜单打开时进入编辑器：这样保存的才是该菜单画面的指纹。
@@ -4877,6 +4944,17 @@ internal static unsafe class Program
                     return true;
                 }
                 return false;
+            }
+            bool ctrl = (*(ushort*)(ev + SdlKeyboardModOffset) & Sdl3Native.SDL_KMOD_CTRL) != 0;
+            if (!isRepeat && ctrl && scancode == SdlScancodeC)
+            {
+                CopyOverlayEditorLayout();
+                return true;
+            }
+            if (!isRepeat && ctrl && scancode == SdlScancodeV)
+            {
+                PasteOverlayEditorLayout();
+                return true;
             }
             if (!isRepeat && scancode == SdlScancodeF12)
             {
@@ -4918,9 +4996,9 @@ internal static unsafe class Program
         }
         if (type == Sdl3Native.SDL_EVENT_MOUSE_BUTTON_DOWN)
         {
-            byte button = ev[24];
-            float mx = *(float*)(ev + 28);
-            float my = *(float*)(ev + 32);
+            byte button = ev[SdlMouseButtonOffset];
+            float mx = *(float*)(ev + SdlMouseXOffset);
+            float my = *(float*)(ev + SdlMouseYOffset);
             if ((button == 1 || button == 3) && TryGetOverlayNormalizedPoint(mx, my, out float nx, out float ny))
             {
                 s_overlayEditorDragMode = button == 3 ? 2 : 1;
@@ -4932,8 +5010,8 @@ internal static unsafe class Program
         }
         if (type == Sdl3Native.SDL_EVENT_MOUSE_MOTION && s_overlayEditorDragMode != 0)
         {
-            float mx = *(float*)(ev + 28);
-            float my = *(float*)(ev + 32);
+            float mx = *(float*)(ev + SdlMouseXOffset);
+            float my = *(float*)(ev + SdlMouseYOffset);
             // 拖出游戏画面时按边界钳制，避免指针越界后坐标突然跳回 0 造成下屏瞬移或缩成最小尺寸。
             TryGetOverlayNormalizedPoint(mx, my, out float nx, out float ny, clamp: true);
             float dx = nx - s_overlayEditorDragStartX;
@@ -4976,7 +5054,7 @@ internal static unsafe class Program
         }
         if (type == Sdl3Native.SDL_EVENT_MOUSE_BUTTON_UP)
         {
-            byte button = ev[24];
+            byte button = ev[SdlMouseButtonOffset];
             if ((s_overlayEditorDragMode == 1 && button == 1) || (s_overlayEditorDragMode == 2 && button == 3))
             {
                 s_overlayEditorDragMode = 0;
@@ -5074,8 +5152,8 @@ internal static unsafe class Program
                 // 只处理非 repeat 的 KEY_DOWN(长按不会反复切换),菜单打开时不抢键。
                 if (type == Sdl3Native.SDL_EVENT_KEY_DOWN && _emulationStarted && !UiBridge.mm3_ui_is_menu_open())
                 {
-                    int scancode = *(int*)(ev + 24);
-                    bool isRepeat = ev[37] != 0;
+                    int scancode = *(int*)(ev + SdlKeyboardScancodeOffset);
+                    bool isRepeat = ev[SdlKeyboardRepeatOffset] != 0;
                     if (!isRepeat && scancode == SdlScancodeF9)
                     {
                         PerfRecorder.Toggle();
@@ -5100,9 +5178,9 @@ internal static unsafe class Program
 
                 if (type == Sdl3Native.SDL_EVENT_MOUSE_BUTTON_DOWN)
                 {
-                    byte button = ev[24];
-                    float mx = *(float*)(ev + 28);
-                    float my = *(float*)(ev + 32);
+                    byte button = ev[SdlMouseButtonOffset];
+                    float mx = *(float*)(ev + SdlMouseXOffset);
+                    float my = *(float*)(ev + SdlMouseYOffset);
                     if (button == 1)
                     {
                         _mouseDown = true;
@@ -5111,13 +5189,13 @@ internal static unsafe class Program
                 }
                 else if (type == Sdl3Native.SDL_EVENT_MOUSE_MOTION && _mouseDown)
                 {
-                    float mx = *(float*)(ev + 28);
-                    float my = *(float*)(ev + 32);
+                    float mx = *(float*)(ev + SdlMouseXOffset);
+                    float my = *(float*)(ev + SdlMouseYOffset);
                     HandleTouchAtWindowPoint(mx, my);
                 }
                 else if (type == Sdl3Native.SDL_EVENT_MOUSE_BUTTON_UP)
                 {
-                    byte button = ev[24];
+                    byte button = ev[SdlMouseButtonOffset];
                     if (button == 1)
                     {
                         _mouseDown = false;
