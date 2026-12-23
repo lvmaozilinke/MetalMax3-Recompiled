@@ -164,6 +164,20 @@ if ((ctx.R3 & ~1u) == 0x020C2AF6u) goto L_020C2AF6;
 """
 
 [[patches.hook]]
+func = "FUN_02032B14"
+before_address = 0x02032B14
+text = """
+NTRModern.NativeMovementAnimationHooks.ObserveAnimationModeSet(ctx.R0, ctx.R1);
+"""
+
+[[patches.hook]]
+func = "FUN_0202CC0C"
+before_address = 0x0202CC0C
+text = """
+NTRModern.NativeMovementAnimationHooks.BeforeAnimationUpdate(ctx.R0);
+"""
+
+[[patches.hook]]
 func = "FUN_02065CBC"
 before_address = 0x02065CC8
 text = """
