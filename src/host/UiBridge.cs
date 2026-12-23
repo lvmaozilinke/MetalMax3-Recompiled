@@ -280,6 +280,9 @@ internal static unsafe class UiBridge
         /// <summary>每槽 96 字节 UTF-8：类型/范围/属性/特性标签。</summary>
         public fixed byte VehicleEquipTags[MaxVehicles * EquipSlots * 96];
         public fixed ushort VehicleCargo[MaxVehicles * CargoSlots];
+        public fixed ushort VehicleCargoWeight[MaxVehicles * CargoSlots];
+        /// <summary>每货舱格 32 字节 UTF-8 中文名。</summary>
+        public fixed byte VehicleCargoName[MaxVehicles * CargoSlots * 32];
         public fixed byte VehicleAmmoShell[MaxVehicles * AmmoSlots];
         public fixed byte VehicleAmmoQuantity[MaxVehicles * AmmoSlots];
 

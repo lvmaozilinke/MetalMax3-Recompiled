@@ -255,6 +255,8 @@ struct Mm3NativeGameData {
     int32_t vehicle_equip_sell_price[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];     // 卖价=原价*0.75
     char vehicle_equip_tags[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][96]; // UTF-8: 类型/范围/属性/特性
     uint16_t vehicle_cargo[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_CARGO_SLOTS];
+    uint16_t vehicle_cargo_weight[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_CARGO_SLOTS]; // 0.01t
+    char vehicle_cargo_name[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_CARGO_SLOTS][32]; // UTF-8 中文名
     uint8_t vehicle_ammo_shell[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
     uint8_t vehicle_ammo_quantity[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
     // 物品目录名称（UTF-8, NUL 结尾），从 ROM 归档导出；与上面的条目一一对应。
