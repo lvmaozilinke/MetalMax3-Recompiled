@@ -117,8 +117,51 @@ internal static class NativeVehicleService
     internal static IReadOnlyList<NativeVehicleCargoSlot> GetVehicleCargo(int vehicleId) =>
         GetVehicle(vehicleId)?.Cargo ?? [];
 
+    /// <summary>返回该车当前可用的货舱格数。不可见时返回 null。</summary>
+    internal static int? GetVehicleCargoCapacity(int vehicleId) =>
+        GetVehicle(vehicleId)?.Cargo.Count;
+
+    /// <summary>
+    /// 在 ARM9 菜单回调中调用，交换同一辆战车的两个货舱格。
+    /// 槽索引从 0 开始。若目标为空则相当于移动。返回 false 时没有写入。
+    /// </summary>
+    /// <remarks>
+    /// 原版 0x020821A8、0x020821C4、0x020821D6 用 FUN_02080A40
+    /// 复制完整部件记录。这里按同一布局交换主存，调用方负责刷新列表。
+    /// </remarks>
+    internal static bool TrySwapVehicleCargoSlots(int vehicleId, int fromSlot, int toSlot) =>
+        TrySwapVehicleCargoSlots(NativeGameMemory.ReadLiveRam(), vehicleId, fromSlot, toSlot);
+
+    internal static bool TrySwapVehicleCargoSlots(byte[] ram, int vehicleId, int fromSlot, int toSlot)
+    {
+        if ((uint)vehicleId >= 20 || fromSlot < 0 || toSlot < 0 || fromSlot == toSlot)
+            return false;
+
+        if (!Enumerable.Range(0, Rows).Any(row =>
+            NativeGameMemory.ReadU32(ram, Types + (uint)row * 4) == 2 &&
+            NativeGameMemory.ReadU32(ram, Vehicles + (uint)row * 4) == vehicleId))
+            return false;
+
+        uint record = VehicleRecordBase + (uint)vehicleId * VehicleRecordStride;
+        int capacity = Math.Min(MaxCargoSlots, NativeGameMemory.ReadU8(ram, record + CapacityOffset));
+        if (fromSlot >= capacity || toSlot >= capacity)
+            return false;
+
+        int cargo = (int)(record + CargoOffset - NativeGameMemory.MainMemoryBase);
+        Span<byte> from = ram.AsSpan(cargo + fromSlot * (int)CargoStride, (int)CargoStride);
+        Span<byte> to = ram.AsSpan(cargo + toSlot * (int)CargoStride, (int)CargoStride);
+        if ((from[0] | from[1]) == 0)
+            return false;
+
+        Span<byte> previous = stackalloc byte[(int)CargoStride];
+        from.CopyTo(previous);
+        to.CopyTo(from);
+        previous.CopyTo(to);
+        return true;
+    }
+
     /// <summary>把 4MB 主存解析成可见战车列表（车辆记录 + 装备槽 + 容量 + 炮弹）。</summary>
-    private static IReadOnlyList<NativeVehicleInfo> Parse(byte[] ram)
+    internal static IReadOnlyList<NativeVehicleInfo> Parse(byte[] ram)
     {
         var result = new List<NativeVehicleInfo>();
         for (int row = 0; row < Rows; row++)

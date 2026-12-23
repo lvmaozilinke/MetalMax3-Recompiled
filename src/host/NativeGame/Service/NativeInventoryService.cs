@@ -34,6 +34,16 @@ internal static class NativeInventoryService
     /// <exception cref="InvalidDataException">文件不是有效的即时存档，或缺少 mainMemory 块。</exception>
     internal static InventorySnapshot FromStateFile(string path) => Parse(NativeGameMemory.ReadStateFile(path));
 
+    /// <summary>读取指定恢复道具格中的物品编号，没有库存时返回 0。</summary>
+    internal static int ReadRecoveryItemId(byte[] ram, int slot)
+    {
+        if ((uint)slot > RecoveryCount * 2)
+            return 0;
+        uint address = slot == RecoveryCount * 2 ? RecoveryTail : RecoveryBase + (uint)slot * 2;
+        ushort packed = NativeGameMemory.ReadU16(ram, address);
+        return (packed >> 8) > 0 ? packed & 0xFF : 0;
+    }
+
     /// <summary>把 4MB 主存解析成四类道具数组。</summary>
     private static InventorySnapshot Parse(byte[] ram)
     {
