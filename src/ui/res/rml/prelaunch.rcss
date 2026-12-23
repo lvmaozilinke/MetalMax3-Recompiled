@@ -1,36 +1,19 @@
+/* Wasteland Field Terminal title screen. Artwork: original 4x nearest-neighbour pixel art. */
 body {
-    --color-prelaunch-accent: #F2BC4E;
-    --color-prelaunch-muted: #A6A09B;
-    --color-rom-error: #FFC9C9;
-    --color-rom-mismatch: #FFD6A7;
-    --color-ready: #D8F999;
-    --menu-button-decorator: horizontal-gradient(rgba(var(--color-black-rgb), 0%) rgba(var(--color-black-rgb), 0%));
-    --menu-button-decorator-hover: horizontal-gradient(#F2BC4EFF #F2BC4E00);
-
+    --color-prelaunch-accent: #F2C96B;
+    --color-prelaunch-muted: #B1B592;
+    --color-rom-error: #FFC1AE;
+    --color-rom-mismatch: #FFD28C;
+    --color-ready: #B6E57E;
     width: 100%;
     height: 100%;
     font-family: var(--font-family-body);
     font-weight: normal;
-    font-size: var(--font-size-2xl);
-    color: var(--color-white);
+    font-size: var(--font-size-md);
+    color: var(--color-text);
     opacity: 1;
     transition: opacity 0.18s linear-in-out;
     z-index: 0;
-}
-
-body.mirrored {
-    --menu-button-decorator-hover: horizontal-gradient(#E6C77F00 #E6C77FFF);
-}
-
-prelaunch-gradient {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    decorator: horizontal-gradient(rgba(var(--color-black-rgb), 88%) rgba(var(--color-black-rgb), 12%));
-}
-
-body.mirrored prelaunch-gradient {
-    decorator: horizontal-gradient(rgba(var(--color-black-rgb), 12%) rgba(var(--color-black-rgb), 88%));
 }
 
 prelaunch-background {
@@ -46,6 +29,116 @@ body.game-running prelaunch-background {
     opacity: 0;
 }
 
+prelaunch-gradient {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    decorator: horizontal-gradient(rgba(3, 9, 8, 94%) rgba(3, 9, 8, 5%));
+}
+
+body.mirrored prelaunch-gradient {
+    decorator: horizontal-gradient(rgba(3, 9, 8, 5%) rgba(3, 9, 8, 94%));
+}
+
+terminal-top {
+    display: flex;
+    position: absolute;
+    top: 20dp;
+    left: 30dp;
+    right: 30dp;
+    height: 28dp;
+    align-items: center;
+    justify-content: space-between;
+    color: #B8C49A;
+    font-size: 14dp;
+    letter-spacing: 1.2dp;
+    text-shadow: 2dp 2dp #060C09;
+}
+
+terminal-chip {
+    display: flex;
+    align-items: center;
+    gap: 10dp;
+}
+
+terminal-chip badge {
+    display: block;
+    padding: 2dp 7dp;
+    background-color: var(--color-prelaunch-accent);
+    color: #172015;
+    font-weight: bold;
+    letter-spacing: 1dp;
+}
+
+terminal-serial {
+    color: #AEB98D;
+    font-size: 13dp;
+}
+
+terminal-serial .online-dot {
+    margin-left: 12dp;
+    color: var(--color-ready);
+}
+
+terminal-side {
+    display: flex;
+    position: absolute;
+    right: 64dp;
+    bottom: 104dp;
+    width: 280dp;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10dp;
+}
+
+wanted-stamp {
+    display: block;
+    width: 250dp;
+    padding: 8dp 12dp 9dp 12dp;
+    background-color: rgba(11, 20, 16, 92%);
+    border-width: 2dp;
+    border-color: #C5A358;
+    border-left-width: 7dp;
+    border-left-color: #B34D39;
+    color: var(--color-accent);
+}
+
+wanted-kicker {
+    display: block;
+    font-size: 14dp;
+    letter-spacing: 1dp;
+    color: #E4BA69;
+}
+
+wanted-number {
+    display: block;
+    font-size: 64dp;
+    line-height: 1.0;
+    letter-spacing: 3dp;
+    color: #F1CD76;
+    font-effect: shadow(4dp 4dp #43291E);
+}
+
+wanted-caption {
+    display: block;
+    font-size: 12dp;
+    letter-spacing: 0.8dp;
+    color: #B7B58E;
+}
+
+field-data {
+    display: block;
+    width: 250dp;
+    padding: 7dp 12dp;
+    background-color: rgba(11, 20, 16, 82%);
+    border-left-width: 3dp;
+    border-left-color: #748762;
+    color: #C6CAA5;
+    font-size: 13dp;
+    line-height: 1.6;
+    letter-spacing: 0.7dp;
+}
+
 content {
     display: flex;
     flex-direction: row;
@@ -58,13 +151,13 @@ content {
 
 menu {
     position: relative;
-    margin-left: 72dp;
-    width: 520dp;
+    margin-left: 64dp;
+    width: 560dp;
     max-width: 55%;
     height: auto;
     display: flex;
     flex-direction: column;
-    gap: 28dp;
+    gap: 26dp;
 }
 
 body.mirrored content {
@@ -73,14 +166,14 @@ body.mirrored content {
 
 body.mirrored menu {
     margin-left: 0;
-    margin-right: 72dp;
+    margin-right: 64dp;
 }
 
 hero {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: var(--space-xs);
+    gap: 8dp;
 }
 
 body.mirrored hero {
@@ -88,73 +181,94 @@ body.mirrored hero {
 }
 
 eyebrow {
+    padding-left: 10dp;
+    border-left-width: 4dp;
+    border-left-color: var(--color-prelaunch-accent);
     font-family: var(--font-family-display);
-    font-size: var(--font-size-6xl);
-}
-
-@media (min-width: 1216dp) {
-    eyebrow {
-        /* Same logic as .menu, 32/1216 */
-        font-size: 2.631579vw;
-    }
+    font-size: 24dp;
+    line-height: 1.3;
+    letter-spacing: 1dp;
+    color: #B9C89E;
+    text-shadow: 2dp 2dp #07100B;
 }
 
 hero title-text {
     display: block;
     font-family: var(--font-family-display);
-    font-size: 64dp;
-    line-height: 1.1;
-    color: var(--color-accent);
-    font-effect: glow(0dp 4dp 0dp 4dp black);
+    font-size: 72dp;
+    line-height: 1.0;
+    letter-spacing: 2dp;
+    text-transform: uppercase;
+    color: #F1CE77;
+    font-effect: shadow(5dp 5dp #35231A);
 }
 
-@media (min-width: 1216dp) {
-    hero title-text {
-        /* Same logic as eyebrow, 64/1216 */
-        font-size: 5.263158vw;
-    }
+title-meta {
+    display: flex;
+    align-items: center;
+    gap: 10dp;
+    padding-top: 2dp;
+    font-size: 15dp;
+    letter-spacing: 2.2dp;
+    color: #D6BC7A;
+    text-shadow: 2dp 2dp #07100B;
+}
+
+title-meta i {
+    display: block;
+    width: 6dp;
+    height: 6dp;
+    background-color: #BE6D43;
 }
 
 menu-list {
     display: flex;
     flex-direction: column;
-    gap: var(--space-md);
+    gap: 9dp;
     align-items: flex-start;
+    width: 100%;
 }
 
 #menu-list button {
-    width: 428dp;
+    width: 510dp;
+    max-width: 100%;
     height: 54dp;
-    padding: var(--space-sm) var(--space-lg);
-    border-radius: var(--radius-panel);
-    border-width: 0dp;
-    background-color: rgba(10, 14, 18, 52%);
+    padding: 0dp 22dp;
+    border-radius: 0dp;
+    border-width: 2dp;
+    border-color: rgba(145, 170, 119, 72%);
+    border-left-width: 6dp;
+    border-left-color: var(--color-prelaunch-accent);
+    background-color: rgba(10, 21, 15, 92%);
+    color: #F5EBCF;
     text-align: left;
     text-transform: uppercase;
     font-family: var(--font-family-heading);
-    font-size: var(--font-size-6xl);
+    font-size: 28dp;
     font-weight: normal;
+    letter-spacing: 1.3dp;
+    line-height: 1.1;
     cursor: pointer;
-    /* Define a fully transparent gradient as the default state, otherwise a white flash occurs */
-    decorator: var(--menu-button-decorator);
+    transition: background-color 0.08s linear-in-out, color 0.08s linear-in-out;
 }
 
 #menu-list button:disabled {
-    opacity: 0.65;
+    opacity: 0.55;
     cursor: default;
-    decorator: var(--menu-button-decorator);
-}
-
-#menu-list button.anim-done {
-    transition: decorator color opacity 0.1s linear-in-out;
 }
 
 #menu-list button:not(:disabled):hover,
-#menu-list button:not(:disabled):focus-visible {
-    color: var(--color-black);
-    background-color: transparent;
-    border-width: 0dp;
-    decorator: var(--menu-button-decorator-hover);
+#menu-list button:not(:disabled):focus-visible,
+#menu-list button:not(:disabled):focus {
+    color: #182116;
+    background-color: var(--color-prelaunch-accent);
+    border-color: #FFF0A9;
+    border-left-color: #FFF0A9;
+}
+
+#menu-list button:not(:disabled):active {
+    background-color: #FFF0A9;
+    color: #101A12;
 }
 
 body.mirrored #menu-list {
@@ -163,192 +277,118 @@ body.mirrored #menu-list {
 
 body.mirrored #menu-list button {
     text-align: right;
+    border-left-width: 2dp;
+    border-left-color: rgba(145, 170, 119, 72%);
+    border-right-width: 6dp;
+    border-right-color: var(--color-prelaunch-accent);
 }
 
 rom-info {
-    position: absolute;
-    left: 96dp;
-    right: auto;
-    bottom: 72dp;
     display: flex;
+    position: absolute;
+    left: 64dp;
+    bottom: 24dp;
     flex-direction: column;
-    gap: var(--space-md);
-    font-size: var(--font-size-4xl);
-    font-effect: glow(0dp 4dp 0dp 4dp black);
+    gap: 4dp;
+    max-width: 54%;
+    padding: 6dp 12dp;
+    background-color: rgba(6, 14, 10, 86%);
+    border-left-width: 4dp;
+    border-left-color: var(--color-prelaunch-accent);
+    font-size: 18dp;
+    color: #E8DFC1;
     text-align: left;
 }
 
 body.mirrored rom-info {
     left: auto;
-    right: 96dp;
+    right: 64dp;
+    border-left-width: 0dp;
+    border-right-width: 4dp;
+    border-right-color: var(--color-prelaunch-accent);
     text-align: right;
 }
 
 version-info {
     position: absolute;
-    right: 96dp;
-    left: auto;
-    bottom: 72dp;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-md);
+    right: 64dp;
+    bottom: 24dp;
+    display: block;
+    max-width: 36%;
+    color: #A2AF8C;
     text-align: right;
-    font-size: var(--font-size-4xl);
-    font-effect: glow(0dp 4dp 0dp 4dp black);
-    text-align: right;
+    font-size: 14dp;
+    letter-spacing: 0.6dp;
 }
 
 body.mirrored version-info {
     right: auto;
-    left: 96dp;
+    left: 64dp;
     text-align: left;
 }
 
 #rom-status {
     display: flex;
     align-items: center;
-    gap: var(--space-sm);
-}
-
-#rom-status[status=good] {
+    gap: 8dp;
     color: var(--color-ready);
 }
 
-#rom-status[status=bad] {
-    color: var(--color-rom-error);
-}
-
-#rom-status[status=verifying] {
-    color: var(--color-white);
-}
-
-#rom-status[status=mismatch] {
-    color: var(--color-rom-mismatch);
-}
-
-#rom-status[status=unknown] {
-    color: rgba(var(--color-text-rgb), 65%);
-}
-
-#rom-status[status=pending] {
-    color: var(--color-prelaunch-accent);
-}
+#rom-status[status=good], #rom-status.ready { color: var(--color-ready); }
+#rom-status[status=bad], #rom-status.error { color: var(--color-rom-error); }
+#rom-status[status=verifying] { color: var(--color-text); }
+#rom-status[status=mismatch] { color: var(--color-rom-mismatch); }
+#rom-status[status=unknown] { color: rgba(var(--color-text-rgb), 70%); }
+#rom-status[status=pending] { color: var(--color-prelaunch-accent); }
 
 #rom-status icon {
     display: none;
-    width: 24dp;
-    height: 24dp;
-    font-size: var(--font-size-4xl);
+    width: 22dp;
+    height: 22dp;
+    font-size: 22dp;
 }
 
 #rom-status[status] icon {
     display: block;
 }
 
-#rom-status[status=good] icon {
-    decorator: text("&#xe5ca;" center center);
-}
-
-#rom-status[status=bad] icon {
-    decorator: text("&#xe5cd;" center center);
-}
-
-#rom-status[status=verifying] icon {
-    decorator: text("&#xe8b5;" center center);
-}
-
-#rom-status[status=mismatch] icon {
-    decorator: text("&#xe002;" center center);
-}
-
-#rom-status[status=unknown] icon {
-    decorator: text("&#xe887;" center center);
-}
-
-#rom-status[status=pending] icon {
-    decorator: text("&#xe863;" center center);
-}
+#rom-status[status=good] icon { decorator: text("&#xe5ca;" center center); }
+#rom-status[status=bad] icon { decorator: text("&#xe5cd;" center center); }
+#rom-status[status=verifying] icon { decorator: text("&#xe8b5;" center center); }
+#rom-status[status=mismatch] icon { decorator: text("&#xe002;" center center); }
+#rom-status[status=unknown] icon { decorator: text("&#xe887;" center center); }
+#rom-status[status=pending] icon { decorator: text("&#xe863;" center center); }
 
 #rom-version {
-    font-size: var(--font-size-2xl);
+    font-size: 15dp;
+    color: #A6B592;
 }
 
-rom-version {
-    color: var(--color-prelaunch-muted);
-}
-
-/* Visible by default; avoid stuck opacity:0 states */
 .intro-item {
     opacity: 1;
 }
 
-/* Narrow width layout (when taller than 640dp but narrow width) */
 @media (max-width: 899dp) {
-    menu {
-        margin-left: 32dp;
-        margin-right: 32dp;
-        width: 100%;
-        max-width: none;
-        gap: 20dp;
-    }
-
-    hero title-text {
-        font-size: 40dp;
-    }
-
-    eyebrow {
-        font-size: var(--font-size-xl);
-    }
-
-    menu-list {
-        gap: var(--space-sm);
-    }
-
-    #menu-list button {
-        width: 100%;
-        max-width: 400dp;
-        height: 44dp;
-        padding: var(--space-xs) var(--space-md);
-        font-size: var(--font-size-2xl);
-    }
-
-    rom-info {
-        left: 32dp;
-        bottom: 24dp;
-        font-size: var(--font-size-md);
-        gap: var(--space-xs);
-    }
-
-    #rom-version {
-        font-size: var(--font-size-sm);
-    }
-
-    version-info {
-        right: 32dp;
-        top: 24dp;
-        bottom: auto;
-        font-size: var(--font-size-md);
-    }
+    terminal-top { left: 18dp; right: 18dp; }
+    terminal-serial { display: none; }
+    terminal-side { right: 24dp; bottom: 86dp; }
+    field-data { display: none; }
+    wanted-stamp { width: 190dp; padding: 6dp 10dp; }
+    wanted-number { font-size: 48dp; }
+    menu { margin-left: 24dp; width: 440dp; max-width: 66%; gap: 20dp; }
+    eyebrow { font-size: 16dp; }
+    hero title-text { font-size: 48dp; letter-spacing: 1dp; }
+    title-meta { font-size: 13dp; gap: 7dp; }
+    #menu-list button { height: 46dp; font-size: 24dp; padding: 0dp 16dp; }
+    rom-info { left: 24dp; bottom: 18dp; font-size: 16dp; }
+    #rom-version { font-size: 13dp; }
+    version-info { right: 24dp; bottom: 18dp; font-size: 13dp; }
 }
 
-/* Compact landscape / short height layout */
 @media (max-height: 640dp) {
-    body {
-        --menu-button-decorator-hover: horizontal-gradient(#E6C77F00 #E6C77FFF);
-    }
-
-    body.mirrored {
-        --menu-button-decorator-hover: horizontal-gradient(#E6C77FFF #E6C77F00);
-    }
-
-    prelaunch-gradient {
-        decorator: horizontal-gradient(rgba(var(--color-black-rgb), 55%) rgba(var(--color-black-rgb), 85%));
-    }
-
-    body.mirrored prelaunch-gradient {
-        decorator: horizontal-gradient(rgba(var(--color-black-rgb), 85%) rgba(var(--color-black-rgb), 55%));
-    }
-
+    terminal-top { top: 10dp; left: 22dp; right: 22dp; height: 22dp; font-size: 12dp; }
+    terminal-side { display: none; }
+    prelaunch-gradient { decorator: horizontal-gradient(rgba(3, 9, 8, 95%) rgba(3, 9, 8, 32%)); }
     menu {
         margin-left: 32dp;
         margin-right: 32dp;
@@ -357,145 +397,44 @@ rom-version {
         flex-direction: row;
         align-items: center;
         justify-content: space-between;
-        gap: var(--space-lg);
+        gap: 18dp;
     }
-
     body.mirrored menu {
         margin-left: 32dp;
         margin-right: 32dp;
         flex-direction: row-reverse;
     }
-
-    hero {
-        flex: 1 1 0;
-        min-width: 0;
-        max-width: 48%;
-        margin-left: var(--space-lg);
-    }
-
-    hero title-text {
-        font-size: 44dp;
-    }
-
-    body.mirrored hero {
-        align-items: flex-end;
-    }
-
-    #menu-list {
-        flex: 1 1 0;
-        min-width: 0;
-        max-width: 46%;
-        gap: 6dp;
-        align-items: flex-end;
-    }
-
-    #menu-list button {
-        width: 100%;
-        max-width: 340dp;
-        height: 40dp;
-        padding: 4dp var(--space-md);
-        font-size: var(--font-size-xl);
-        text-align: right;
-    }
-
-    body.mirrored #menu-list {
-        align-items: flex-start;
-    }
-
-    body.mirrored #menu-list button {
-        text-align: left;
-    }
-
-    eyebrow {
-        font-size: var(--font-size-md);
-    }
-
-    rom-info {
-        left: 32dp;
-        right: auto;
-        bottom: 20dp;
-        top: auto;
-        text-align: left;
-        font-size: var(--font-size-md);
-        gap: var(--space-xs);
-    }
-
-    #rom-status {
-        justify-content: flex-start;
-    }
-
-    #rom-status icon {
-        font-size: var(--font-size-2xl);
-    }
-
-    #rom-version {
-        font-size: var(--font-size-sm);
-    }
-
-    version-info {
-        right: 32dp;
-        left: auto;
-        bottom: auto;
-        top: 20dp;
-        text-align: right;
-        font-size: var(--font-size-md);
-        gap: var(--space-xs);
-    }
-
-    body.mirrored rom-info {
-        right: auto;
-        left: 32dp;
-        bottom: 32dp;
-        top: auto;
-        text-align: left;
-    }
-
-    body.mirrored version-info {
-        right: auto;
-        left: 32dp;
-        bottom: auto;
-        top: 32dp;
-        text-align: left;
-    }
-
-    body.mirrored #rom-status {
-        justify-content: flex-start;
-    }
+    hero { flex: 1 1 0; min-width: 0; max-width: 48%; gap: 5dp; }
+    hero title-text { font-size: 36dp; letter-spacing: 1dp; }
+    title-meta { display: none; }
+    #menu-list { flex: 1 1 0; min-width: 0; max-width: 46%; gap: 6dp; }
+    #menu-list button { width: 100%; height: 42dp; padding: 0dp 14dp; font-size: 22dp; text-align: right; }
+    body.mirrored #menu-list { align-items: flex-start; }
+    body.mirrored #menu-list button { text-align: left; }
+    eyebrow { font-size: 12dp; padding-left: 7dp; }
+    rom-info { left: 24dp; bottom: 16dp; font-size: 15dp; gap: 2dp; padding: 4dp 9dp; }
+    #rom-version { font-size: 12dp; }
+    version-info { right: 22dp; bottom: 16dp; font-size: 12dp; }
 }
 
-/* A newer release: shown once the update check has found one (the Download button is in the menu). */
 update-banner {
     display: none;
     position: absolute;
-    right: 96dp;
-    left: auto;
-    top: 72dp;
-    width: 440dp;
-    padding: var(--space-lg);
+    right: 64dp;
+    top: 76dp;
+    width: 410dp;
+    padding: 14dp;
     flex-direction: column;
-    gap: var(--space-sm);
-    border-radius: var(--radius-panel);
-    background-color: rgba(var(--color-surface-rgb), 80%);
+    gap: 8dp;
+    border-width: 2dp;
+    border-color: var(--color-prelaunch-accent);
+    border-left-width: 6dp;
+    background-color: rgba(12, 24, 17, 95%);
     font-size: var(--font-size-md);
     text-align: left;
 }
 
-body.mirrored update-banner {
-    right: auto;
-    left: 96dp;
-}
-
-body.has-update update-banner {
-    display: flex;
-}
-
-update-title {
-    display: block;
-    font-size: var(--font-size-xl);
-    color: var(--color-prelaunch-accent);
-}
-
-update-notes {
-    display: block;
-    color: rgba(var(--color-text-rgb), 85%);
-}
+body.mirrored update-banner { right: auto; left: 64dp; }
+body.has-update update-banner { display: flex; }
+update-title { display: block; font-size: var(--font-size-xl); color: var(--color-prelaunch-accent); }
+update-notes { display: block; color: rgba(var(--color-text-rgb), 85%); }

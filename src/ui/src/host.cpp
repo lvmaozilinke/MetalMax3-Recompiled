@@ -168,6 +168,8 @@ void load_fonts() {
         bool fallback;
     };
     for (const FontDesc& f : {
+             FontDesc{"res/fonts/FusionPixel12-ZH.ttf", "Fusion Pixel 12", Rml::Style::FontWeight::Normal, false},
+             FontDesc{"res/fonts/FusionPixel12-ZH.ttf", "Fusion Pixel 12", Rml::Style::FontWeight::Bold, false},
              FontDesc{"res/fonts/AlegreyaSans-Regular.ttf", "Alegreya Sans", Rml::Style::FontWeight::Normal, true},
              FontDesc{"res/fonts/AlegreyaSans-Bold.ttf", "Alegreya Sans", Rml::Style::FontWeight::Bold, false},
              FontDesc{"res/fonts/Cinzel.ttf", "Cinzel", Rml::Style::FontWeight::Auto, false},

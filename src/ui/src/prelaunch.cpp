@@ -22,11 +22,28 @@ const Rml::String kDocumentSource = R"RML(
 <body>
     <prelaunch-background />
     <prelaunch-gradient />
+    <terminal-top>
+        <terminal-chip><badge>MM3</badge><span>RECOMP</span></terminal-chip>
+        <terminal-serial>NDS-03 // CARAVAN NET <span class="online-dot">ONLINE</span></terminal-serial>
+    </terminal-top>
+    <terminal-side>
+        <wanted-stamp>
+            <wanted-kicker>WANTED // 悬赏通缉</wanted-kicker>
+            <wanted-number>03</wanted-number>
+            <wanted-caption>BOUNTY HEAD / HUNTER LICENSE</wanted-caption>
+        </wanted-stamp>
+        <field-data>
+            <span>RIG</span><b>ARMORED CARAVAN</b>
+            <span>CREW</span><b>HUNTER + WAR DOG</b>
+            <span>POWER</span><b>NDS // 03</b>
+        </field-data>
+    </terminal-side>
     <content id="root" open>
         <menu>
             <hero class="intro-item delay-0">
                 <eyebrow id="eyebrow">Metal Max 3 Static Recompilation</eyebrow>
                 <title-text id="title-text">METAL MAX 3</title-text>
+                <title-meta><span>WAR DOG</span><i></i><span>TANK</span><i></i><span>BOUNTY</span></title-meta>
             </hero>
             <menu-list id="menu-list" />
         </menu>
@@ -106,6 +123,14 @@ void Prelaunch::build_menu_buttons() {
         pop_to_or_push<SettingsWindow>([](auto& w) { w.rebuild_for_language(); });
     });
 
+    mStyleButton = std::make_unique<Button>(mMenuList, "");
+    apply_delay(mStyleButton->root(), "delay-3");
+    mStyleButton->on_pressed([] {
+        play_sound(kSoundClick);
+        app().settings.ui_style = app().settings.ui_style == 2 ? 1 : 2;
+        app().emit(MM3_ACT_SETTINGS_CHANGED);
+    });
+
     mSelectRomButton = std::make_unique<Button>(mMenuList, "");
     apply_delay(mSelectRomButton->root(), "delay-5");
     mSelectRomButton->on_pressed([] {
@@ -134,6 +159,11 @@ void Prelaunch::rebuild_text() {
         mPlayButton->set_text(playLbl);
     }
     if (mSettingsButton) mSettingsButton->set_text(i18n::pick("系统设置", "系統設定", "Settings", "システム設定"));
+    if (mStyleButton) {
+        mStyleButton->set_text(app().settings.ui_style == 2
+            ? i18n::pick("界面风格：经典版", "介面風格：經典版", "Interface style: Classic", "UIスタイル：クラシック")
+            : i18n::pick("界面风格：荒原终端", "介面風格：荒原終端", "Interface style: Terminal", "UIスタイル：ターミナル"));
+    }
     if (mSelectRomButton) mSelectRomButton->set_text(i18n::pick("选择 ROM...", "選擇 ROM...", "Select ROM...", "ROMを選択..."));
     if (mQuitButton) mQuitButton->set_text(i18n::pick("退出", "結束", "Quit", "終了"));
     mLastLang = app().settings.language;

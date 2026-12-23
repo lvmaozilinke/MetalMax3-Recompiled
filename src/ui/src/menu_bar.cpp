@@ -32,7 +32,9 @@ const Rml::String kDocumentSource = R"RML(
     <link type="text/rcss" href="res/rml/popup.rcss" />
 </head>
 <body>
-    <popup id="popup" />
+    <popup id="popup">
+        <popup-brand><badge>MM3</badge><span>RECOMP</span></popup-brand>
+    </popup>
 </body>
 </rml>
 )RML";
