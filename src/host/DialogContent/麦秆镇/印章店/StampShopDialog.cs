@@ -1,5 +1,6 @@
 using LibRecomp;
 using LibRecomp.ARM9;
+using MetalMax3.Ui;
 using F = RecompiledFuncs.ARM9.Funcs;
 
 namespace MetalMax3.Experimental;

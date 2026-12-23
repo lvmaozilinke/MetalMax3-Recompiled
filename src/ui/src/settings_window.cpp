@@ -698,6 +698,8 @@ void SettingsWindow::snapshot_restart_settings() {
     mInitialTankMenuY = cfg().tank_menu_y_switch;
     mInitialRmiWindowed = cfg().rmi_windowed;
     mInitialRmiWindowedDebug = cfg().rmi_windowed_debug;
+    mInitialStampShopSellUi = cfg().stamp_shop_sell_ui;
+    mInitialStampShopSellUiDebug = cfg().stamp_shop_sell_ui_debug;
     mInitialVehiclePassengers = cfg().vehicle_passengers;
     mInitialAllowDogVehicle = cfg().allow_dog_vehicle;
     for (size_t i = 0; i < mInitialVehicleSeatLimits.size(); ++i) {
@@ -733,6 +735,8 @@ void SettingsWindow::hide(bool close) {
          cfg().tank_menu_y_switch != mInitialTankMenuY ||
          cfg().rmi_windowed != mInitialRmiWindowed ||
          cfg().rmi_windowed_debug != mInitialRmiWindowedDebug ||
+         cfg().stamp_shop_sell_ui != mInitialStampShopSellUi ||
+         cfg().stamp_shop_sell_ui_debug != mInitialStampShopSellUiDebug ||
          cfg().vehicle_passengers != mInitialVehiclePassengers ||
          cfg().allow_dog_vehicle != mInitialAllowDogVehicle || vehicleLimitsChanged);
     if (needsRestart) {
@@ -1635,6 +1639,47 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "記錄視窗化對話的呼叫點和選擇結果，重啟後生效。",
                    "Log framework dialog call sites and results. Requires restart.",
                    "会話の呼び出し元と選択結果をログに記録します。要再起動。"));
+
+    {
+        auto& sellUi = left.add_select_button({
+            .key = i18n::pick("优化售出界面", "優化售出介面", "Enhanced Sell UI", "売却画面の最適化"),
+            .getValue = [] {
+                return Rml::String(cfg().stamp_shop_sell_ui
+                    ? i18n::pick("开启", "開啟", "On", "オン")
+                    : i18n::pick("关闭", "關閉", "Off", "オフ"));
+            },
+        });
+        left.register_control(sellUi, right, [](Pane& pane) {
+            auto addToggle = [&pane](const char* title, int32_t Mm3UiSettings::*field) {
+                auto& toggle = pane.add_select_button({
+                    .key = title,
+                    .getValue = [field] {
+                        return Rml::String(cfg().*field
+                            ? i18n::pick("开启", "開啟", "On", "オン")
+                            : i18n::pick("关闭", "關閉", "Off", "オフ"));
+                    },
+                });
+                toggle.on_pressed([field] {
+                    cfg().*field = cfg().*field == 0 ? 1 : 0;
+                    commit();
+                });
+            };
+            addToggle(i18n::pick("优化售出界面", "優化售出介面", "Enhanced Sell UI", "売却画面の最適化"),
+                      &Mm3UiSettings::stamp_shop_sell_ui);
+            pane.add_text(i18n::pick(
+                "用 1:1 像素窗口显示商店的卖东西列表：支持多选 OK、数量选择、Y 批量卖出、战车 L/R 切换。重启后生效。",
+                "用 1:1 像素視窗顯示商店的賣東西清單：支援多選 OK、數量選擇、Y 批次賣出、戰車 L/R 切換。重新啟動後生效。",
+                "Show shop selling lists in a 1:1 pixel window with multi-select, quantity picker, batch sell and vehicle switching. Requires restart.",
+                "1:1のピクセルウィンドウで商店の売却リストを表示します（複数選択・数量選択・一括売却・戦車切替）。再起動後に反映されます。"));
+            addToggle(i18n::pick("Debug 日志模式", "Debug 日誌模式", "Debug Log", "デバッグログ"),
+                      &Mm3UiSettings::stamp_shop_sell_ui_debug);
+            pane.add_text(i18n::pick(
+                "输出出售窗口的调用点、切车、确认与结算日志（[STAMP-SELL]），排查问题时开启。重启后生效。",
+                "輸出出售視窗的呼叫點、切車、確認與結算日誌（[STAMP-SELL]），排查問題時開啟。重新啟動後生效。",
+                "Log sell-window call sites, vehicle switching and settlement under [STAMP-SELL]. Requires restart.",
+                "売却ウィンドウの呼び出し元・戦車切替・精算ログ（[STAMP-SELL]）を出力します。再起動後に反映されます。"));
+        });
+    }
 
     bool_row(left, right,
         i18n::pick("战车菜单：Y 切换，SELECT 整理", "戰車選單：Y 切換，SELECT 整理",

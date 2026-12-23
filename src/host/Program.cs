@@ -8,6 +8,7 @@ using System.Text;
 using LibRecomp;
 using MetalMax3.Experimental;
 using MetalMax3.Experimental.BattleDebug;
+using MetalMax3.Ui;
 using MetalMax3.NativeGame;
 using MetalMax3.NativeGame.Service;
 using NDSRenderer;
@@ -1400,7 +1401,9 @@ internal static unsafe class Program
                 SyncCustomCheatsUi(force: false);
 
 				NativeGameUiData.Update(_emulationStarted);
-				GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default);                UiBridge.mm3_ui_update(&telemetry);
+				GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default, _renderer?.SubScreenBounds ?? default);
+                BitmapOverlay.Flush();
+                UiBridge.mm3_ui_update(&telemetry);
                 Sdl3Native.SDL_GetWindowSizeInPixels(_sdlWindow, out _width, out _height);
                 _renderer?.Present(_width, _height);
                 presentFrames++;
@@ -4970,7 +4973,7 @@ internal static unsafe class Program
 
         if (s_releaseDialogButtons)
         {
-            const Buttons dialogButtons = Buttons.A | Buttons.B | Buttons.Up | Buttons.Down | Buttons.Left | Buttons.Right;
+            const Buttons dialogButtons = Buttons.A | Buttons.B | Buttons.X | Buttons.Y | Buttons.Up | Buttons.Down | Buttons.Left | Buttons.Right | Buttons.L | Buttons.R;
             s_releaseDialogButtons = (state & dialogButtons) != 0;
             state &= ~dialogButtons;
         }

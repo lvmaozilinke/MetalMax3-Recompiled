@@ -14,11 +14,14 @@
 
 
   <ItemGroup>
+    <!-- 印章店 1:1 出售窗口位图绘制器使用 System.Drawing.Common (GDI+)。 -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <InternalsVisibleTo Include="Experimental.Tests" />
     <EmbeddedResource Include="Experimental/TankMenu/Resources/*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="NativeGame/Resources/NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeGlyphMap.json" LogicalName="NativeGlyphMap.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeItemCatalog.json" LogicalName="NativeItemCatalog.json" />
+    <EmbeddedResource Include="NativeGame/Resources/sell_cursor.png" LogicalName="SellCursor.png" />
     <EmbeddedResource Include="NativeGame/Resources/vehicle-equipment-catalog.json" LogicalName="VehicleEquipmentCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/vehicle-cargo-catalog.json" LogicalName="VehicleCargoCatalog.json" />
     <ProjectReference Include="..\recompiled_lib\mm3_recompiled.csproj" />
@@ -49,5 +52,18 @@
   <ItemGroup>
     <None Remove="DialogContent/**/*.json" />
     <EmbeddedResource Include="DialogContent/**/*.json" LogicalName="DialogContent/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- 出售功能包的可调配色 theme.css（运行时读取；缺失回退默认色）。 -->
+    <Content Include="Features/StampShopSell/theme.css">
+      <Link>theme.css</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- 图标覆盖源目录：把 PNG 放到 Features/StampShopSell/icons/ 下，编译/发布时整目录复制到输出 icons/。 -->
+    <Content Include="Features/StampShopSell/icons/**/*">
+      <Link>icons/%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
   </ItemGroup>
 </Project>

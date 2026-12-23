@@ -2591,6 +2591,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     public (uint X0, uint Y0, uint X1, uint Y1) MainScreenBounds =>
         (_topRectX0, _topRectY0, _topRectX1, _topRectY1);
 
+    // 最近一次合成使用的下屏范围，单位为交换链像素（供自绘下屏窗口定位）。
+    public (uint X0, uint Y0, uint X1, uint Y1) SubScreenBounds =>
+        (_bottomRectX0, _bottomRectY0, _bottomRectX1, _bottomRectY1);
+
     private uint _topRectX0, _topRectY0, _topRectX1, _topRectY1;
     private uint _bottomRectX0, _bottomRectY0, _bottomRectX1, _bottomRectY1;
 

@@ -256,6 +256,8 @@ void vk_draw(void* vkCommandBuffer, void* vkImage, void* vkImageView, uint32_t v
             static_cast<VkFormat>(vkFormat),
             width, height,
             static_cast<VkImageLayout>(currentLayout))) {
+        // 先画通用位图 overlay，再画 RmlUi：保证设置窗口/对话框/Toast 永远盖在 overlay 之上。
+        s.renderer->RenderOverlay();
         s.context->Render();
         s.renderer->EndFrame();
     }
@@ -265,6 +267,20 @@ void vk_deinit() {
     if (s.renderer) {
         s.renderer->Shutdown();
     }
+}
+
+bool set_overlay_bitmap(int32_t slot, const uint8_t* rgba, int32_t width, int32_t height,
+                      uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+    if (!s.renderer) return false;
+    return s.renderer->SetOverlay(slot, rgba, width, height, x0, y0, x1, y1);
+}
+
+void set_overlay_offset(int32_t slot, float offsetX, float offsetY) {
+    if (s.renderer) s.renderer->SetOverlayOffset(slot, offsetX, offsetY);
+}
+
+void clear_overlay(int32_t slot) {
+    if (s.renderer) s.renderer->ClearOverlay(slot);
 }
 
 WindowSize window_size() {
