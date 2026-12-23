@@ -55,6 +55,7 @@ framemem*.bin
 log_*.txt
 /tmp/
 .workbuddy/
+.workbuddy-ai/
 recomp/mm3_merged.xmap
 # === 编辑器 ===
 .idea/

@@ -192,9 +192,12 @@ MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const cha
     });
 }
 
-MM3_UI_API bool mm3_ui_open_dialog(uint64_t session, const char* title, const char* body,
-    const Mm3DialogOption* options, int32_t count, Mm3DialogCallback onResult) {
-    if (!sUiReady || session == 0 || !options || count <= 0 || count > 8 || !onResult ||
+namespace {
+
+bool open_dialog_impl(uint64_t session, const char* title, const char* body,
+    const Mm3DialogOption* options, int32_t count, Mm3DialogCallback onResult,
+    const char* variant) {
+    if (!sUiReady || session == 0 || !options || count <= 0 || count > 12 || !onResult ||
         ui::any_document_visible()) return false;
 
     const auto finish = [session, onResult](ui::Modal& modal, int32_t outcome, int32_t id) {
@@ -207,7 +210,7 @@ MM3_UI_API bool mm3_ui_open_dialog(uint64_t session, const char* title, const ch
     ui::Modal::Props props{};
     props.title = title ? title : "";
     props.bodyText = body ? body : "";
-    props.variant = "game-dialog";
+    props.variant = variant;
     props.isVertical = true;
     props.onDismiss = [finish](ui::Modal& modal) { finish(modal, 1, 0); };
     for (int32_t i = 0; i < count; ++i) {
@@ -219,6 +222,13 @@ MM3_UI_API bool mm3_ui_open_dialog(uint64_t session, const char* title, const ch
     }
     ui::push_document(std::make_unique<GameDialog>(std::move(props), session));
     return true;
+}
+
+}  // namespace
+
+MM3_UI_API bool mm3_ui_open_dialog(uint64_t session, const char* title, const char* body,
+    const Mm3DialogOption* options, int32_t count, Mm3DialogCallback onResult) {
+    return open_dialog_impl(session, title, body, options, count, onResult, "game-dialog");
 }
 
 MM3_UI_API void mm3_ui_set_dialog_screen(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
@@ -270,6 +280,19 @@ MM3_UI_API void mm3_ui_set_custom_cheats_text(const char* text) {
 
 MM3_UI_API void mm3_ui_set_custom_cheats_status(const char* status) {
     ui::app().custom_cheats_status = status != nullptr ? status : "";
+}
+
+MM3_UI_API bool mm3_ui_overlay_set_bitmap(int32_t slot, const uint8_t* rgba, int32_t width, int32_t height,
+                                        uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+    return ui::host::set_overlay_bitmap(slot, rgba, width, height, x0, y0, x1, y1);
+}
+
+MM3_UI_API void mm3_ui_overlay_set_offset(int32_t slot, float offsetX, float offsetY) {
+    ui::host::set_overlay_offset(slot, offsetX, offsetY);
+}
+
+MM3_UI_API void mm3_ui_overlay_clear(int32_t slot) {
+    ui::host::clear_overlay(slot);
 }
 
 MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily) {

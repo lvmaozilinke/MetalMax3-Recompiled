@@ -161,14 +161,17 @@ internal static unsafe class UiBridge
         public int GuideEncounterMixNeighbors;
         public int GuideEncounterMaxEnemies;
 		
-		// 战斗进入过渡:必须与 src/ui/src/mm3_ui_api.h 末尾字段顺序/类型完全一致。
-        // 0=旧版 UI 未写;1=关闭,2..10=九种动态转场(对应内部模式 1..9)。
+		// 顺序必须与 src/ui/src/mm3_ui_api.h 的 Mm3UiSettings 末尾字段完全一致：
+		// RmiWindowed/RmiWindowedDebug 在战斗转场字段之前。
+		public int RmiWindowed;
+        public int RmiWindowedDebug;
+		// 战斗进入过渡:0=旧版 UI 未写;1=关闭,2..10=九种动态转场(对应内部模式 1..9)。
         public int BattleTransitionMode;
         // 0=旧版 UI 未写;1..100=强度。
         public int BattleTransitionStrength;
-		
-		public int RmiWindowed;
-        public int RmiWindowedDebug;
+        // 追加字段(第五批):优化售出界面与调试日志（重启后生效）。
+        public int StampShopSellUi;
+        public int StampShopSellUiDebug;
 	}
 
     [StructLayout(LayoutKind.Sequential)]
@@ -325,6 +328,18 @@ internal static unsafe class UiBridge
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void mm3_ui_set_dialog_screen(uint x0, uint y0, uint x1, uint y1);
+
+    // 通用位图 overlay 槽（交换链像素坐标）：slot 0/1/2 由功能自定义用途（如列表/顶部面板/光标）。
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static extern unsafe bool mm3_ui_overlay_set_bitmap(int slot, byte* rgba, int width, int height,
+        uint x0, uint y0, uint x1, uint y1);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_overlay_set_offset(int slot, float offsetX, float offsetY);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_overlay_clear(int slot);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void mm3_ui_focus_dialog(ulong session, int option);

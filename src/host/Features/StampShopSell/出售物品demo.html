@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>重装机兵 背包系统 · 1:1 HTML 复刻（含出售模式）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: #171a17;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    font-family: "SimHei", "Microsoft YaHei", sans-serif;
+    color: #d8ddd4;
+    padding: 18px;
+  }
+
+  .tabs {
+    width: 640px;
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .tab-group, .mode-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+  .tab-btn, .mode-btn, .act-btn {
+    background: #232b20;
+    border: 1px solid #4c6441;
+    color: #b7c9af;
+    padding: 5px 11px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+    font-family: inherit;
+    transition: all .15s;
+  }
+  .tab-btn:hover, .mode-btn:hover, .act-btn:hover { background: #303d2b; color: #fff; }
+  .tab-btn.active {
+    background: #466835;
+    border-color: #8fb77a;
+    color: #fff;
+    box-shadow: 0 0 0 1px #1d3716 inset;
+  }
+  .mode-btn.active-bag {
+    background: #3b5e2c;
+    border-color: #8fb77a;
+    color: #fff;
+  }
+  .mode-btn.active-sell {
+    background: #9c4500;
+    border-color: #ff9c38;
+    color: #ffe999;
+  }
+
+  .sell-bar {
+    width: 640px;
+    max-width: 100%;
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: #281b10;
+    border: 1px solid #9c5218;
+    border-radius: 4px;
+    padding: 6px 12px;
+    font-size: 13px;
+    color: #ffd599;
+  }
+  .sell-bar.visible { display: flex; }
+  .act-btn.sell-confirm {
+    background: #b84a00;
+    border-color: #ffa640;
+    color: #fff;
+  }
+  .act-btn.sell-confirm:hover { background: #d45800; }
+
+  .key-tip { font-size: 12px; color: #8fa189; }
+  kbd {
+    background: #283026;
+    border: 1px solid #55664f;
+    border-radius: 3px;
+    padding: 1px 5px;
+    color: #e6eee2;
+    font-family: monospace;
+    font-size: 11px;
+  }
+
+  .stage {
+    position: relative;
+    width: 640px;
+    max-width: 100%;
+    aspect-ratio: 4 / 3;
+    background: #000;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, .65);
+    user-select: none;
+  }
+  .screen-svg { width: 100%; height: 100%; display: block; }
+
+  .pixel-txt {
+    font-family: "SimHei", "黑体", monospace, sans-serif;
+    font-weight: 400;
+    white-space: pre;
+  }
+  .clickable { cursor: pointer; }
+
+  @keyframes cursorWiggle {
+    0%, 100% { transform: translateX(0); }
+    25%      { transform: translateX(-3px); }
+    75%      { transform: translateX(4px); }
+  }
+  .wiggle-active { animation: cursorWiggle .9s ease-in-out infinite; }
+  #cursorGroup, #menuCursorGroup { transition: transform .08s ease-out; }
+
+  @keyframes swapPulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: .35; }
+  }
+  .swap-highlight { animation: swapPulse .7s ease-in-out infinite; }
+
+  .desc-panel { width: 640px; max-width: 100%; display: none; }
+  .desc-panel.visible { display: block; }
+  .desc-svg { width: 100%; height: auto; display: block; }
+
+  .hint-bar {
+    width: 640px;
+    max-width: 100%;
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: #8b9688;
+  }
+</style>
+</head>
+<body>
+
+<div class="tabs">
+  <div class="tab-group" id="tabBar">
+    <button class="tab-btn active" data-cat="items">道具</button>
+    <button class="tab-btn" data-cat="recovery">恢复</button>
+    <button class="tab-btn" data-cat="battle">战斗</button>
+    <button class="tab-btn" data-cat="equip">装备</button>
+    <button class="tab-btn" data-cat="tank">战车</button>
+  </div>
+  <div class="mode-group">
+    <button class="mode-btn active-bag" id="btnModeBag">背包模式</button>
+    <button class="mode-btn" id="btnModeSell">出售模式</button>
+  </div>
+</div>
+
+<!-- 出售模式专属快捷条 -->
+<div class="sell-bar" id="sellBar">
+  <span id="sellSummary">出售模式：点击物品或按 Enter 标记 [OK]（当前已选 0 件）</span>
+  <div class="mode-group">
+    <button class="act-btn" id="btnClearSell">清空选中</button>
+    <button class="act-btn sell-confirm" id="btnConfirmSell">确认出售</button>
+  </div>
+</div>
+
+<div class="stage">
+  <svg class="screen-svg" id="screenSvg" viewBox="0 0 768 576" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+    <defs>
+      <linearGradient id="shoulderBg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#cbc6aa"/>
+        <stop offset="1" stop-color="#8d896f"/>
+      </linearGradient>
+      <linearGradient id="selectBg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#6b7466"/>
+        <stop offset="0.5" stop-color="#4b5247"/>
+        <stop offset="1" stop-color="#353b32"/>
+      </linearGradient>
+      <linearGradient id="labelBg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#364331"/>
+        <stop offset="1" stop-color="#192117"/>
+      </linearGradient>
+    </defs>
+
+    <!-- 纯黑底色 -->
+    <rect x="0" y="0" width="768" height="576" fill="#000000"/>
+
+    <!-- ==================== 顶部标题栏 ==================== -->
+    <g id="headerFrame">
+      <polygon points="27,15 753,15 756,18 756,66 24,66 24,18" fill="#566b2d"/>
+      <rect x="27" y="15" width="726" height="3" fill="#7c964e"/>
+      <rect x="24" y="18" width="3" height="45" fill="#2f3d17"/>
+      <rect x="753" y="18" width="3" height="45" fill="#2f3d17"/>
+      <rect x="24" y="63" width="732" height="3" fill="#1d280e"/>
+      <rect x="24" y="66" width="732" height="3" fill="#000000"/>
+    </g>
+
+    <!-- 非战车分类顶部 -->
+    <g id="headerNormal">
+      <g id="catIconHolder" transform="translate(123, 12)"></g>
+      <text id="catTitleShadow" class="pixel-txt" x="180" y="53" font-size="32" fill="#000000">道具</text>
+      <text id="catTitleText"   class="pixel-txt" x="178" y="51" font-size="32" fill="#ffffff">道具</text>
+    </g>
+
+    <!-- 战车分类顶部 -->
+    <g id="headerTank" style="display:none">
+      <g class="clickable" id="btnL">
+        <polygon points="33,18 69,18 72,21 72,57 69,60 33,60 30,57 30,21" fill="#000000"/>
+        <rect x="33" y="21" width="36" height="36" fill="url(#shoulderBg)"/>
+        <rect x="33" y="21" width="36" height="3" fill="#efecd8"/>
+        <rect x="33" y="21" width="3" height="36" fill="#efecd8"/>
+        <rect x="33" y="54" width="36" height="3" fill="#6d6952"/>
+        <rect x="66" y="21" width="3" height="36" fill="#6d6952"/>
+        <text class="pixel-txt" x="45" y="47" font-size="22" fill="#2c2b22">L</text>
+        <text class="pixel-txt" x="44" y="46" font-size="22" fill="#ffffff">L</text>
+      </g>
+
+      <g id="tankSilhouette" transform="translate(75, 18)">
+        <rect x="33" y="0" width="24" height="6" fill="#000000"/>
+        <rect x="57" y="9" width="36" height="6" fill="#000000"/>
+        <polygon points="21,6 60,6 66,18 15,18" fill="#000000"/>
+        <polygon points="6,18 87,18 93,27 93,36 84,42 9,42 0,36 0,24" fill="#000000"/>
+        <text id="tankNoText" class="pixel-txt" x="18" y="34" font-size="16" font-weight="bold" fill="#ffffff" letter-spacing="1">NO. 5</text>
+      </g>
+
+      <text id="tankNameShadow" class="pixel-txt" x="188" y="53" font-size="32" fill="#000000">狼－05</text>
+      <text id="tankNameText"   class="pixel-txt" x="186" y="51" font-size="32" fill="#ffffff">狼－05</text>
+
+      <g class="clickable" id="btnR">
+        <polygon points="495,18 531,18 534,21 534,57 531,60 495,60 492,57 492,21" fill="#000000"/>
+        <rect x="495" y="21" width="36" height="36" fill="url(#shoulderBg)"/>
+        <rect x="495" y="21" width="36" height="3" fill="#efecd8"/>
+        <rect x="495" y="21" width="3" height="36" fill="#efecd8"/>
+        <rect x="495" y="54" width="36" height="3" fill="#6d6952"/>
+        <rect x="528" y="21" width="3" height="36" fill="#6d6952"/>
+        <text class="pixel-txt" x="506" y="47" font-size="22" fill="#2c2b22">R</text>
+        <text class="pixel-txt" x="505" y="46" font-size="22" fill="#ffffff">R</text>
+      </g>
+    </g>
+
+    <!-- 右上角翻页控件 -->
+    <g id="pagerWidget">
+      <g class="clickable" id="btnPrevPage">
+        <rect x="537" y="18" width="36" height="42" fill="transparent"/>
+        <polygon points="546,39 567,24 567,54" fill="#000000"/>
+        <polygon points="549,39 564,28 564,50" fill="#e60000"/>
+        <polygon points="549,39 564,39 564,50" fill="#a80000"/>
+      </g>
+
+      <rect x="573" y="21" width="132" height="39" fill="#000000"/>
+      <rect x="576" y="21" width="129" height="3" fill="#46573b"/>
+      <rect x="576" y="21" width="3" height="36" fill="#46573b"/>
+      <rect x="576" y="57" width="129" height="3" fill="#9eb48c"/>
+      <rect x="702" y="24" width="3" height="36" fill="#9eb48c"/>
+      <rect x="579" y="24" width="123" height="33" fill="#000000"/>
+      <text id="pageText" class="pixel-txt" x="640" y="49" font-size="22" text-anchor="middle" fill="#85f527" letter-spacing="2">1/21</text>
+
+      <g class="clickable" id="btnNextPage">
+        <rect x="708" y="18" width="36" height="42" fill="transparent"/>
+        <polygon points="735,39 714,24 714,54" fill="#000000"/>
+        <polygon points="732,39 717,28 717,50" fill="#e60000"/>
+        <polygon points="732,39 717,39 717,50" fill="#a80000"/>
+      </g>
+    </g>
+
+    <!-- ==================== 主绿面板 & 黑色列表框 ==================== -->
+    <g id="mainPanel">
+      <rect x="24" y="69" width="732" height="489" fill="#3a6326"/>
+      <rect x="24" y="69" width="732" height="3" fill="#639045"/>
+      <rect x="24" y="69" width="3" height="489" fill="#639045"/>
+      <rect x="27" y="555" width="729" height="3" fill="#213915"/>
+      <rect x="753" y="72" width="3" height="486" fill="#213915"/>
+
+      <!-- 黑色列表容器 (x:114..666, w:552，左右绿边距均 90px) -->
+      <rect x="111" y="84" width="558" height="447" fill="#182b10"/>
+      <rect x="114" y="528" width="555" height="3" fill="#58823e"/>
+      <rect x="666" y="87" width="3" height="444" fill="#58823e"/>
+      <rect x="114" y="87" width="552" height="441" fill="#060805"/>
+
+      <!-- 8 条行分割线 -->
+      <g id="rowDividers"></g>
+
+      <!-- 9 行动态渲染区 -->
+      <g id="itemRows"></g>
+
+      <!-- 交换模式高亮框 -->
+      <rect id="swapMarker" x="117" y="90" width="546" height="45" fill="none" stroke="#ffd83b" stroke-width="3" stroke-dasharray="9 6" style="display:none"/>
+
+      <!-- 列表手指光标 -->
+      <g id="cursorGroup" transform="translate(58, 93)">
+        <g id="cursorWiggle" class="wiggle-active">
+          <image href="data:image/png;base64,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" width="46" height="41" style="image-rendering:pixelated"/>
+        </g>
+      </g>
+    </g>
+
+    <!-- ==================== 底部操作提示栏 ==================== -->
+    <g id="footerBar"></g>
+
+    <!-- ==================== 点击道具弹出的操作菜单层 ==================== -->
+    <g id="contextMenuOverlay" style="display:none">
+      <rect id="menuBackdrop" x="0" y="0" width="768" height="576" fill="transparent"/>
+
+      <g id="menuBox" transform="translate(477, 90)">
+        <rect x="0" y="0" width="204" height="240" fill="#000000"/>
+        <rect x="3" y="3" width="198" height="234" fill="#8b9057"/>
+        <rect x="3" y="3" width="198" height="3" fill="#aeb475"/>
+        <rect x="3" y="3" width="3" height="234" fill="#aeb475"/>
+        <rect x="3" y="234" width="198" height="3" fill="#5e6237"/>
+        <rect x="198" y="3" width="3" height="234" fill="#5e6237"/>
+
+        <g id="menuOptions"></g>
+
+        <g id="menuCursorGroup" transform="translate(-32, 12)">
+          <g class="wiggle-active">
+            <image href="data:image/png;base64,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" width="46" height="41" style="image-rendering:pixelated"/>
+          </g>
+        </g>
+      </g>
+    </g>
+  </svg>
+</div>
+
+<!-- 可开关的底部说明面板 -->
+<div class="desc-panel" id="descPanel">
+  <svg class="desc-svg" viewBox="0 0 768 156" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="descMainBody" x1="0" y1="36" x2="0" y2="148" gradientUnits="userSpaceOnUse">
+        <stop offset="0"    stop-color="#50723d"/>
+        <stop offset="0.16" stop-color="#3d582f"/>
+        <stop offset="0.86" stop-color="#3e5931"/>
+        <stop offset="1"    stop-color="#598347"/>
+      </linearGradient>
+      <linearGradient id="descTitleBody" x1="0" y1="8" x2="0" y2="44" gradientUnits="userSpaceOnUse">
+        <stop offset="0"    stop-color="#597f45"/>
+        <stop offset="0.22" stop-color="#39572f"/>
+        <stop offset="0.84" stop-color="#37542f"/>
+        <stop offset="1"    stop-color="#4d7240"/>
+      </linearGradient>
+    </defs>
+
+    <polygon id="dTitleBlack" points="10,4 280,4 290,46 10,46" fill="#000000"/>
+    <polygon id="dTitleDark"  points="12,6 279,6 288,44 12,44" fill="#1d3716"/>
+    <polygon id="dTitleHi"    points="14,8 277,8 286,42 14,42" fill="#8bb278"/>
+    <polygon id="dTitleFill"  points="16,10 275,10 284,40 16,40" fill="url(#descTitleBody)"/>
+    <text id="dTitleShadow" class="pixel-txt" x="30" y="34" font-size="24" fill="#000" stroke="#000" stroke-width="2" stroke-linejoin="round">物品说明</text>
+    <text id="dTitleText"   class="pixel-txt" x="28" y="32" font-size="24" fill="#fff" stroke="#000" stroke-width="2" stroke-linejoin="round" paint-order="stroke fill">物品说明</text>
+
+    <polygon points="19,50 748,50 758,60 758,142 748,152 19,152 10,142 10,60" fill="#000000"/>
+    <polygon points="20,52 747,52 756,61 756,141 747,150 20,150 12,141 12,61" fill="#1d3716"/>
+    <polygon points="21,54 746,54 754,62 754,140 746,148 21,148 14,140 14,62" fill="#8fb77a"/>
+    <polygon points="22,56 745,56 752,63 752,139 745,146 22,146 16,139 16,63" fill="url(#descMainBody)"/>
+
+    <text id="dLine1Shadow" class="pixel-txt" x="35" y="94" font-size="24" fill="#000" stroke="#000" stroke-width="2"></text>
+    <text id="dLine1Text"   class="pixel-txt" x="33" y="92" font-size="24" fill="#fff" stroke="#000" stroke-width="2" paint-order="stroke fill"></text>
+    <text id="dLine2Shadow" class="pixel-txt" x="35" y="128" font-size="24" fill="#000" stroke="#000" stroke-width="2"></text>
+    <text id="dLine2Text"   class="pixel-txt" x="33" y="126" font-size="24" fill="#d9f2c7" stroke="#000" stroke-width="2" paint-order="stroke fill"></text>
+  </svg>
+</div>
+
+<div class="hint-bar">
+  <span id="statusText">当前：道具 第 1/21 页</span>
+  <span><kbd>Q</kbd>/<kbd>E</kbd> 分类 <kbd>←</kbd>/<kbd>→</kbd> 分页 <kbd>M</kbd> 背包/出售模式 <kbd>X</kbd> 说明</span>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+  /* ==================== 1. 像素 SVG 图标生成 ==================== */
+  const HEADER_ICONS = {
+    items: `
+      <rect x="12" y="6" width="24" height="6" fill="#000"/>
+      <rect x="15" y="9" width="18" height="3" fill="#6b8048"/>
+      <polygon points="9,12 39,12 45,21 45,42 39,45 9,45 3,42 3,21" fill="#000"/>
+      <rect x="9" y="15" width="30" height="27" fill="#7d9652"/>
+      <rect x="12" y="15" width="24" height="12" fill="#94ad68"/>
+      <rect x="12" y="27" width="24" height="3" fill="#32411d"/>
+      <rect x="15" y="24" width="6" height="9" fill="#d7d29f"/>
+      <rect x="27" y="24" width="6" height="9" fill="#d7d29f"/>
+      <rect x="6" y="21" width="6" height="18" fill="#5e723d"/>
+      <rect x="36" y="21" width="6" height="18" fill="#5e723d"/>
+    `,
+    recovery: `
+      <rect x="9" y="6" width="12" height="6" fill="#000"/>
+      <rect x="12" y="9" width="6" height="3" fill="#fff"/>
+      <rect x="6" y="12" width="18" height="24" fill="#000"/>
+      <rect x="9" y="15" width="12" height="18" fill="#c81e1e"/>
+      <rect x="12" y="18" width="3" height="12" fill="#f05a5a"/>
+      <rect x="24" y="6" width="15" height="6" fill="#000"/>
+      <rect x="21" y="12" width="24" height="24" fill="#000"/>
+      <rect x="24" y="15" width="18" height="18" fill="#4f944f"/>
+      <rect x="27" y="18" width="12" height="12" fill="#6fb96f"/>
+      <rect x="15" y="27" width="21" height="15" fill="#000"/>
+      <rect x="18" y="30" width="15" height="9" fill="#ececec"/>
+      <rect x="21" y="33" width="9" height="3" fill="#b4b4b4"/>
+    `,
+    battle: `
+      <polygon points="15,3 24,12 36,3 33,15 45,18 36,27 42,36 27,33 18,42 15,30 3,33 9,21 3,12 12,15" fill="#f2cf24"/>
+      <circle cx="15" cy="24" r="9" fill="#000"/>
+      <circle cx="15" cy="24" r="6" fill="#e52521"/>
+      <rect x="12" y="21" width="3" height="3" fill="#fff"/>
+      <rect x="18" y="21" width="3" height="3" fill="#fff"/>
+      <rect x="33" y="21" width="12" height="3" fill="#000"/>
+      <rect x="27" y="24" width="12" height="6" fill="#1e6bd6"/>
+      <rect x="24" y="30" width="21" height="9" fill="#000"/>
+      <rect x="27" y="33" width="15" height="3" fill="#4da1ff"/>
+    `,
+    equip: `
+      <polygon points="9,6 18,6 18,12 30,12 30,6 39,6 42,15 42,42 6,42 6,15" fill="#000"/>
+      <polygon points="12,9 15,9 15,15 33,15 33,9 36,9 39,18 39,39 9,39 9,18" fill="#5e6468"/>
+      <rect x="12" y="18" width="24" height="18" fill="#464b4f"/>
+      <rect x="15" y="21" width="6" height="9" fill="#7c8287"/>
+      <rect x="27" y="21" width="6" height="9" fill="#7c8287"/>
+      <rect x="15" y="33" width="18" height="3" fill="#2c3033"/>
+    `
+  };
+
+  function rowIconSvg(type) {
+    switch (type) {
+      case "ok": // 1:1 复刻截图中的橙黄像素 OK 选中图标 (42×36)
+        return `
+          <!-- 外框：圆角切角深橙边框 + 橙色底色 -->
+          <polygon points="3,0 39,0 42,3 42,33 39,36 3,36 0,33 0,3" fill="#9a3200"/>
+          <rect x="3" y="3" width="36" height="30" fill="#c84c00"/>
+          <rect x="3" y="3" width="36" height="3" fill="#f07e18"/>
+          <rect x="3" y="3" width="3" height="30" fill="#f07e18"/>
+          <!-- 字母 O (左) -->
+          <rect x="9" y="6" width="6" height="3" fill="#fff699"/>
+          <rect x="6" y="9" width="3" height="18" fill="#ffd832"/>
+          <rect x="15" y="9" width="3" height="18" fill="#ffb818"/>
+          <rect x="9" y="27" width="6" height="3" fill="#ffa800"/>
+          <!-- 字母 K (右) -->
+          <rect x="24" y="6" width="3" height="24" fill="#fff280"/>
+          <rect x="33" y="6" width="3" height="6" fill="#ffd832"/>
+          <rect x="30" y="12" width="3" height="6" fill="#ffd832"/>
+          <rect x="27" y="15" width="3" height="6" fill="#ffb818"/>
+          <rect x="30" y="21" width="3" height="6" fill="#ffb818"/>
+          <rect x="33" y="24" width="3" height="6" fill="#ffa800"/>
+        `;
+      case "bag":
+        return `
+          <rect x="12" y="0" width="18" height="6" fill="#7d8400"/>
+          <rect x="15" y="3" width="12" height="3" fill="#eef018"/>
+          <rect x="9" y="6" width="24" height="3" fill="#6b7200"/>
+          <polygon points="6,9 36,9 39,15 39,30 33,36 9,36 3,30 3,15" fill="#828a00"/>
+          <polygon points="9,12 33,12 36,18 36,27 30,33 12,33 6,27 6,18" fill="#cdd400"/>
+          <rect x="12" y="15" width="15" height="6" fill="#f0f626"/>
+          <rect x="9" y="24" width="21" height="3" fill="#9ea600"/>
+        `;
+      case "med":
+        return `
+          <rect x="12" y="0" width="18" height="6" fill="#7d8400"/>
+          <rect x="15" y="3" width="12" height="3" fill="#ced400"/>
+          <polygon points="6,6 36,6 39,12 39,33 36,36 6,36 3,33 3,12" fill="#7d8400"/>
+          <rect x="6" y="9" width="30" height="24" fill="#d0d800"/>
+          <rect x="9" y="12" width="24" height="18" fill="#e5ec14"/>
+          <rect x="18" y="15" width="6" height="12" fill="#7d8400"/>
+          <rect x="15" y="18" width="12" height="6" fill="#7d8400"/>
+          <rect x="18" y="15" width="6" height="12" fill="#9da600"/>
+        `;
+      case "grenade":
+        return `
+          <rect x="15" y="0" width="15" height="6" fill="#7d8400"/>
+          <rect x="27" y="3" width="9" height="9" fill="#b4bc00"/>
+          <polygon points="9,6 30,6 36,15 36,30 30,36 9,36 3,30 3,15" fill="#7d8400"/>
+          <polygon points="12,9 27,9 33,18 33,27 27,33 12,33 6,27 6,18" fill="#d4dc00"/>
+          <rect x="12" y="15" width="15" height="3" fill="#eef62a"/>
+          <rect x="15" y="21" width="12" height="6" fill="#a2aa00"/>
+        `;
+      case "equip":
+        return `
+          <polygon points="12,3 30,3 36,9 36,30 30,36 21,36 21,27 12,27 6,21 6,9" fill="#00559c"/>
+          <polygon points="12,6 27,6 33,12 33,27 27,33 24,33 24,24 12,24 9,18 9,12" fill="#009cff"/>
+          <rect x="15" y="9" width="12" height="6" fill="#3cc4ff"/>
+          <rect x="12" y="15" width="9" height="6" fill="#0073c8"/>
+        `;
+      case "tankBox":
+        return `
+          <polygon points="3,12 12,3 39,3 39,27 30,33 3,33" fill="#007262"/>
+          <polygon points="6,12 12,6 36,6 36,24 30,30 6,30" fill="#00b49a"/>
+          <rect x="9" y="9" width="21" height="6" fill="#00dcb8"/>
+          <rect x="6" y="18" width="21" height="3" fill="#00826f"/>
+          <rect x="9" y="24" width="15" height="3" fill="#006e5e"/>
+        `;
+      case "tankChain":
+        return `
+          <polygon points="3,9 15,3 39,9 27,15" fill="#00dcb8"/>
+          <polygon points="3,15 15,9 39,15 27,21" fill="#009a84"/>
+          <polygon points="3,21 15,15 39,21 27,27" fill="#00dcb8"/>
+          <polygon points="3,27 15,21 39,27 27,33" fill="#008470"/>
+        `;
+      case "tankScrap":
+        return `
+          <polygon points="3,30 9,12 18,6 30,9 39,21 39,30 33,33 9,33" fill="#007867"/>
+          <polygon points="6,27 12,15 18,9 27,12 36,21 36,27 30,30 12,30" fill="#00b49a"/>
+          <rect x="15" y="15" width="6" height="3" fill="#00dcb8"/>
+          <rect x="24" y="21" width="6" height="3" fill="#007867"/>
+          <rect x="12" y="24" width="6" height="3" fill="#008d78"/>
+        `;
+      case "tankShield":
+        return `
+          <polygon points="6,27 6,15 15,9 24,3 36,9 42,15 42,27 36,33 12,33" fill="#007a68"/>
+          <polygon points="9,24 9,18 15,12 24,6 33,12 39,18 39,24 33,30 15,30" fill="#00dcb8"/>
+          <polygon points="12,24 12,18 18,12 24,9 30,12 36,18 36,24 30,27 18,27" fill="#060805"/>
+          <rect x="27" y="12" width="12" height="3" fill="#00b49a"/>
+          <rect x="15" y="18" width="15" height="6" fill="#008a76"/>
+        `;
+      default:
+        return "";
+    }
+  }
+
+  /* ==================== 2. JS 循环构建分类数据 & 分割线 ==================== */
+  const TANKS = [
+    { no: "NO. 5", name: "狼－05" },
+    { no: "NO. 1", name: "蓝魔" },
+    { no: "NO. 2", name: "猛犸象" },
+    { no: "NO. 3", name: "莫斯科" },
+    { no: "NO. 4", name: "波奇号" }
+  ];
+
+  const RAW_CONFIG = {
+    items: {
+      title: "道具", totalPages: 21, mode: "qty", defaultIcon: "bag", defaultVal: 95,
+      page1: [
+        ["诅咒短信",       "会让人心里发毛的神秘短信数据，据说转发给别人就能解除诅咒。"],
+        ["垃圾短信",       "塞满毫无用处广告推销信息的废数据。"],
+        ["迷之请求书",     "不知何人寄来的奇怪委托书，或许和某个赏金首有关。"],
+        ["ｉ护镜",         "能查看周边设施数据与地图信息的高科技电子护目镜。"],
+        ["ＢＳ控制器",     "可随时访问传送机、赏金首情报与战绩统计的便携终端。"],
+        ["超级金属探测器", "能够精准扫描大范围地下埋藏物的高性能探测器。"],
+        ["金属探测器",     "对地下的金属反应灵敏，寻宝猎人必备的探测装置。"],
+        ["电子锁破解器",   "可以强行破解旧文明遗迹电子门锁的精密黑客工具。"],
+        ["游戏君",         "大破坏前流传下来的掌上游戏机，里面装着好几款小游戏。"]
+      ],
+      pool: [
+        ["传输装置",       "记录曾经去过的城镇坐标，可将全队瞬间传送过去的便利装置。"],
+        ["战车召唤器",     "能够把停放在车库中的主力战车远程呼叫到身边的信号器。"],
+        ["牵引钩",         "用来拖拽故障或陷入泥沼的战车时必不可少的强力钢钩。"],
+        ["修理工具箱",     "机械师随身携带的维修工具组，可修复轻度破损的部件。"],
+        ["旧世纪硬币",     "印有大破坏前图案的纪念金属币，收藏家出价不菲。"],
+        ["破损的芯片",     "从大型机械残骸里回收的演算芯片，可以卖给废品商。"],
+        ["通行证Ａ",       "进入高危封锁区域或秘密基地所需的身份验证磁卡。"],
+        ["赏金首照片",     "印着凶恶通缉犯容貌的照片，击破后记得去猎人办事处领赏。"],
+        ["防尘滤芯",       "在沙尘暴区域长时间行动时用于维持设备正常运转的耗材。"]
+      ]
+    },
+    recovery: {
+      title: "恢复", totalPages: 4, mode: "qty", defaultIcon: "med", defaultVal: 95,
+      page1: [
+        ["变异萝卜的叶子", "味道虽然有点苦涩，但能够有效恢复大量体力。"],
+        ["全恢复饮料",     "喝下一口就能让精疲力竭的战士瞬间恢复全部 HP。"],
+        ["恢复饮料ＥＸ",   "浓缩型高效营养恢复剂，大幅恢复单个同伴的生命值。"],
+        ["能量注射器",     "通过高速注射强心剂与营养液来紧急恢复体力。"],
+        ["能量胶囊",       "方便吞服的压缩能量丸，旅行途中随时补充体力。"],
+        ["ＶＭ－Ｘ",       "带有微弱麻痹感的强力复活药剂，能让濒死同伴重新站起。"],
+        ["恢复饮料",       "荒野中最常见、性价比最高的体力恢复饮品。"],
+        ["感克星Ｚ",       "特效感冒与发烧治疗药，对各类异常状态也有舒缓效果。"],
+        ["净化水",         "经过多重过滤的纯净饮用水，可清除毒素并少量回血。"]
+      ],
+      pool: [
+        ["解毒剂",         "中和生物毒素与化学毒气的急救药剂。"],
+        ["麻痹解除药",     "迅速消除神经麻痹、恢复行动能力的针剂。"],
+        ["军用急救包",     "包含止血带与抗生素，可供全体同伴恢复生命。"],
+        ["狗粮罐头",       "波奇最爱吃的特制肉罐头，也能用来补充生命值。"],
+        ["大麦茶",         "冰镇后格外爽口，喝完感觉整个人神清气爽。"],
+        ["苏醒喷雾",       "强烈的薄荷刺激气味，能立即唤醒陷入睡眠的同伴。"]
+      ]
+    },
+    battle: {
+      title: "战斗", totalPages: 5, mode: "qty", defaultIcon: "grenade", defaultVal: 95,
+      page1: [
+        ["观察仪",         "战斗中用来侦测单个敌人的弱点、抗性与剩余耐久度。"],
+        ["侦察仪",         "扫描敌方全体配置并分析其行动模式与护甲数据。"],
+        ["蛾翅",           "散播令人昏昏欲睡的鳞粉，有几率使敌人陷入睡眠。"],
+        ["ＤＤＴ喷雾",     "强力杀虫化学喷雾，对虫系生物怪物能造成致命伤害。"],
+        ["浓缩甲基",       "投掷后产生剧毒腐蚀雾气，让生物敌人持续损失生命。"],
+        ["冰冻酒瓶ＤＸ",   "超低温液氮强化型燃烧瓶，可对敌人造成猛烈冰冻伤害。"],
+        ["冰冻酒瓶",       "装有急速冷冻液的玻璃瓶，掷出后会瞬间冻结目标。"],
+        ["硝化酒瓶ＤＸ",   "高爆高热强化型燃烧瓶，对广范围敌人造成强力火伤。"],
+        ["硝化酒瓶",       "猎人常备的简易火攻投掷武器，对弱火怪物非常有效。"]
+      ],
+      pool: [
+        ["手榴弹",         "标准破片手雷，步兵战中可靠的范围爆炸武器。"],
+        ["高爆手雷",       "装药量翻倍的强化手雷，能炸穿轻型机械装甲。"],
+        ["烟雾弹",         "制造浓密烟幕掩护队伍撤退或降低敌人命中率。"],
+        ["电磁脉冲弹",     "释放强力 EMP 脉冲，让机械系敌人暂时瘫痪。"],
+        ["酸液瓶",         "强酸玻璃瓶，投掷后能大幅削弱敌方装甲防御力。"],
+        ["闪光弹",         "爆发出刺眼强光与巨响，令敌人目眩无法精准攻击。"]
+      ]
+    },
+    equip: {
+      title: "装备", totalPages: 33, mode: "qty", defaultIcon: "equip", defaultVal: 95,
+      page1: [
+        ["男人味头巾",     "散发着浓厚硬汉气息的红色头巾，戴上后魅力与防御略微提升。"],
+        ["藤壶眼镜",       "外形奇特的深海风格眼镜，能有效阻挡风沙吹入眼睛。"],
+        ["锅盖",           "虽然原本是厨房用具，但拿在手里或顶在头上意外地结实。"],
+        ["棒球帽",         "大破坏前流行的运动帽，戴起来十分轻便舒适。"],
+        ["虎纹帽",         "印有猛虎花纹的野性帽子，让人气势十足。"],
+        ["波奇围巾",       "专门为战斗犬波奇缝制的保暖小围巾，帅气又实用。"],
+        ["缪特假发",       "做工精致的金色长发假发，戴上后会变成另一种画风。"],
+        ["波奇护目镜",     "犬类专用的防风防尘护目镜，高速乘车时不可或缺。"],
+        ["护目镜帽",       "飞行员风格的皮革帽配金属护目镜，机械师最爱佩戴。"]
+      ],
+      pool: [
+        ["防弹背心",       "采用高强度纤维编织而成的标准防护背心。"],
+        ["猎人夹克",       "耐磨耐脏的荒野长风衣，兼具防风与轻度防弹性能。"],
+        ["合金护腕",       "穿戴在双臂上的强化金属护具，格斗时也能增加威力。"],
+        ["战斗靴",         "钢制鞋头的厚重军靴，翻越废墟碎石时稳固可靠。"],
+        ["防毒面具",       "能过滤有毒瓦斯与剧毒粉尘的专业呼吸防护罩。"],
+        ["钛合金头盔",     "由稀有钛合金锻造的重型头盔，防护性能极佳。"],
+        ["绝缘手套",       "可大幅减轻雷电与电击攻击伤害的橡胶防护手套。"]
+      ]
+    },
+    tank: {
+      title: "战车", totalPages: 2, mode: "weight", defaultIcon: "tankBox", defaultVal: "0.00t",
+      page1: [
+        ["装甲包ＬＬ",     "超大容量备用装甲片套装，可立即补充战车大量受损装甲（SP）。", "tankBox",    "0.00t"],
+        null,
+        null,
+        ["露营好帮手",     "车载自动野营套件，在野外露营时能同时修复战车并让乘员休息。", "tankBox",    "1.00t"],
+        ["接地链",         "拖在车尾的导电金属链条，用于泄放电磁干扰与雷电伤害。",       "tankChain",  "0.01t"],
+        ["废铁",           "沉甸甸的废旧金属块，可以卖给商人换钱或由机械师改造加工。",   "tankScrap",  "0.75t"],
+        ["镜面防护膜",     "贴附于车体表面的特殊反射膜，可大幅反弹或削弱激光武器攻击。", "tankShield", "0.01t"],
+        ["装甲包Ｌ",       "大容量备用装甲补给箱，战斗中能迅速补充战车装甲。",           "tankBox",    "0.00t"],
+        ["装甲包５００",   "标准装填 500 点装甲值的便携式紧急补甲单元。",                 "tankBox",    "0.00t"]
+      ],
+      pool: [
+        ["装甲包１００",   "能立即补充 100 点战车装甲值的便携补给品。",                 "tankBox",    "0.00t"],
+        ["灭火器",         "一旦战车底盘或引擎起火时，用于紧急扑灭火焰的车载装置。",     "tankBox",    "0.15t"],
+        ["防酸涂层",       "保护战车表面不被强酸粘液腐蚀的特殊化学保护膜。",             "tankShield", "0.02t"],
+        ["备用引擎核心",   "拆下来的重型动力零件，关键时刻可用于紧急改装或出售。",       "tankScrap",  "1.80t"],
+        ["战车雷达",       "增强索敌能力并提升主炮在恶劣天气下的命中精度。",             "tankChain",  "0.30t"],
+        null, null, null, null
+      ]
+    }
+  };
+
+  const DATA = {};
+  for (const [catKey, raw] of Object.entries(RAW_CONFIG)) {
+    const toItem = row => {
+      if (!row) return null;
+      const [name, desc, icon = raw.defaultIcon, val = raw.defaultVal] = row;
+      return raw.mode === "weight"
+        ? { name, desc, icon, weight: val, reg: false, sellSelected: false }
+        : { name, desc, icon, qty: val, reg: false, sellSelected: false };
+    };
+
+    const pages = [];
+    for (let p = 0; p < raw.totalPages; p++) {
+      const pageRows = [];
+      for (let r = 0; r < 9; r++) {
+        if (p === 0) {
+          pageRows.push(toItem(raw.page1[r]));
+        } else {
+          const idx = ((p - 1) * 9 + r) % raw.pool.length;
+          pageRows.push(toItem(raw.pool[idx]));
+        }
+      }
+      pages.push(pageRows);
+    }
+
+    DATA[catKey] = {
+      title: raw.title,
+      totalPages: raw.totalPages,
+      mode: raw.mode,
+      tankIdx: 0,
+      pages
+    };
+  }
+
+  let dividerHtml = "";
+  for (let i = 1; i <= 8; i++) {
+    dividerHtml += `<rect x="117" y="${90 + i * 48}" width="546" height="3" fill="#192a12"/>`;
+  }
+  $("rowDividers").innerHTML = dividerHtml;
+
+  const CAT_ORDER = ["items", "recovery", "battle", "equip", "tank"];
+  const MENU_ITEMS = [
+    { id: "use",      label: "使用" },
+    { id: "swap",     label: "交换" },
+    { id: "drop",     label: "丢弃" },
+    { id: "register", label: "登记" }
+  ];
+
+  const state = {
+    mode: "bag", // "bag" 背包模式 | "sell" 出售模式
+    cat: "items",
+    page: 0,
+    row: 0,
+    showDesc: false,
+    menuOpen: false,
+    menuRow: 0,
+    swapSource: null,
+    toast: ""
+  };
+
+  /* ==================== 3. 主渲染逻辑 ==================== */
+  function countSellSelected() {
+    let count = 0;
+    for (const cfg of Object.values(DATA)) {
+      for (const page of cfg.pages) {
+        for (const item of page) {
+          if (item && item.sellSelected) count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  function render() {
+    const cfg = DATA[state.cat];
+    const isTank = state.cat === "tank";
+    const rows = cfg.pages[state.page] || [];
+
+    // 模式按钮与出售快捷条同步
+    $("btnModeBag").className  = "mode-btn" + (state.mode === "bag"  ? " active-bag"  : "");
+    $("btnModeSell").className = "mode-btn" + (state.mode === "sell" ? " active-sell" : "");
+    $("sellBar").classList.toggle("visible", state.mode === "sell");
+    if (state.mode === "sell") {
+      const selCount = countSellSelected();
+      $("sellSummary").textContent = `出售模式：点击物品或按 Enter 标记 [OK]（当前已选 ${selCount} 件）`;
+    }
+
+    $("headerNormal").style.display = isTank ? "none" : "inline";
+    $("headerTank").style.display   = isTank ? "inline" : "none";
+
+    if (isTank) {
+      const t = TANKS[cfg.tankIdx];
+      $("tankNoText").textContent = t.no;
+      $("tankNameShadow").textContent = t.name;
+      $("tankNameText").textContent   = t.name;
+    } else {
+      $("catIconHolder").innerHTML = HEADER_ICONS[state.cat] || "";
+      $("catTitleShadow").textContent = cfg.title;
+      $("catTitleText").textContent   = cfg.title;
+    }
+
+    $("pageText").textContent = `${state.page + 1}/${cfg.totalPages}`;
+
+    // 9 行列表循环渲染
+    let html = "";
+    for (let i = 0; i < 9; i++) {
+      const yTop = 90 + i * 48;
+      const item = rows[i];
+      html += `<g class="clickable" data-row="${i}">`;
+      html += `<rect x="114" y="${yTop}" width="552" height="45" fill="transparent"/>`;
+      if (item) {
+        // 出售模式且被选中时，最左侧图标变成橙黄色 OK 徽章
+        const iconType = (state.mode === "sell" && item.sellSelected) ? "ok" : item.icon;
+        html += `<g transform="translate(123, ${yTop + 6})">${rowIconSvg(iconType)}</g>`;
+        if (item.reg && iconType !== "ok") {
+          html += `<text class="pixel-txt" x="116" y="${yTop + 21}" font-size="16" fill="#ffe14d">★</text>`;
+        }
+        html += `<text class="pixel-txt" x="180" y="${yTop + 36}" font-size="31" letter-spacing="1" fill="#102804">${esc(item.name)}</text>`;
+        html += `<text class="pixel-txt" x="178" y="${yTop + 34}" font-size="31" letter-spacing="1" fill="#82ee22">${esc(item.name)}</text>`;
+
+        if (cfg.mode === "weight") {
+          html += `<text class="pixel-txt" x="656" y="${yTop + 36}" font-size="28" text-anchor="end" fill="#102804">${esc(item.weight)}</text>`;
+          html += `<text class="pixel-txt" x="654" y="${yTop + 34}" font-size="28" text-anchor="end" fill="#82ee22">${esc(item.weight)}</text>`;
+        } else {
+          html += `<text class="pixel-txt" x="608" y="${yTop + 36}" font-size="28" fill="#102804">:</text>`;
+          html += `<text class="pixel-txt" x="606" y="${yTop + 34}" font-size="28" fill="#82ee22">:</text>`;
+          html += `<text class="pixel-txt" x="656" y="${yTop + 36}" font-size="28" text-anchor="end" fill="#102804">${esc(item.qty)}</text>`;
+          html += `<text class="pixel-txt" x="654" y="${yTop + 34}" font-size="28" text-anchor="end" fill="#82ee22">${esc(item.qty)}</text>`;
+        }
+      }
+      html += `</g>`;
+    }
+    $("itemRows").innerHTML = html;
+
+    $("itemRows").querySelectorAll("[data-row]").forEach(g => {
+      g.addEventListener("click", () => {
+        handleRowActivate(Number(g.dataset.row));
+      });
+    });
+
+    const swapEl = $("swapMarker");
+    if (state.swapSource && state.swapSource.cat === state.cat && state.swapSource.page === state.page) {
+      swapEl.style.display = "inline";
+      swapEl.setAttribute("y", 90 + state.swapSource.row * 48);
+      swapEl.classList.add("swap-highlight");
+    } else {
+      swapEl.style.display = "none";
+      swapEl.classList.remove("swap-highlight");
+    }
+
+    renderFooter(isTank);
+    renderContextMenu();
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.cat === state.cat);
+    });
+
+    updateCursorAndDesc();
+  }
+
+  function handleRowActivate(rowIdx) {
+    if (state.swapSource) {
+      state.row = rowIdx;
+      executeSwap();
+      return;
+    }
+    state.row = rowIdx;
+    const item = (DATA[state.cat].pages[state.page] || [])[rowIdx];
+
+    if (state.mode === "sell") {
+      if (!item) {
+        state.toast = "空栏位无法选中出售";
+        updateCursorAndDesc();
+        return;
+      }
+      item.sellSelected = !item.sellSelected;
+      state.toast = item.sellSelected
+        ? `已选中「${item.name}」（标记 OK）`
+        : `已取消选中「${item.name}」`;
+      render();
+      return;
+    }
+
+    // 背包模式：打开使用/交换/丢弃/登记菜单
+    if (item) {
+      openContextMenu();
+    } else {
+      state.toast = "空栏位无法打开操作菜单";
+      updateCursorAndDesc();
+    }
+  }
+
+  function renderFooter(isTank) {
+    const selectX = isTank ? 174 : 309;
+    const sortX   = isTank ? 306 : 441;
+
+    let f = `
+      <g class="clickable" id="btnSort">
+        <polygon points="${selectX+3},537 ${selectX+126},537 ${selectX+129},540 ${selectX+129},570 ${selectX+126},573 ${selectX+3},573 ${selectX},570 ${selectX},540" fill="#000"/>
+        <rect x="${selectX+3}" y="540" width="123" height="30" fill="url(#selectBg)"/>
+        <rect x="${selectX+3}" y="540" width="123" height="3" fill="#9ea899"/>
+        <text class="pixel-txt" x="${selectX+65}" y="564" font-size="20" text-anchor="middle" fill="#ffffff" letter-spacing="1">SELECT</text>
+
+        <rect x="${sortX}" y="537" width="90" height="36" fill="#000"/>
+        <rect x="${sortX+3}" y="540" width="84" height="30" fill="url(#labelBg)"/>
+        <rect x="${sortX+3}" y="540" width="84" height="3" fill="#88a27b"/>
+        <text class="pixel-txt" x="${sortX+45}" y="564" font-size="24" text-anchor="middle" fill="#ffffff">整理</text>
+      </g>
+    `;
+
+    if (isTank) {
+      f += `
+        <g class="clickable" id="btnSwitchTank">
+          <circle cx="417" cy="555" r="18" fill="#000"/>
+          <circle cx="417" cy="555" r="15" fill="url(#selectBg)"/>
+          <circle cx="417" cy="555" r="12" fill="none" stroke="#9ea899" stroke-width="2"/>
+          <text class="pixel-txt" x="417" y="563" font-size="21" text-anchor="middle" fill="#fff">Y</text>
+
+          <rect x="438" y="537" width="90" height="36" fill="#000"/>
+          <rect x="441" y="540" width="84" height="30" fill="url(#labelBg)"/>
+          <rect x="441" y="540" width="84" height="3" fill="#88a27b"/>
+          <text class="pixel-txt" x="483" y="564" font-size="24" text-anchor="middle" fill="#ffffff">切换</text>
+        </g>
+      `;
+    }
+
+    f += `
+      <g class="clickable" id="btnDescToggle">
+        <circle cx="552" cy="555" r="18" fill="#000"/>
+        <circle cx="552" cy="555" r="15" fill="url(#selectBg)"/>
+        <circle cx="552" cy="555" r="12" fill="none" stroke="#9ea899" stroke-width="2"/>
+        <text class="pixel-txt" x="552" y="563" font-size="21" text-anchor="middle" fill="#fff">X</text>
+
+        <rect x="573" y="537" width="177" height="36" fill="#000"/>
+        <rect x="576" y="540" width="171" height="30" fill="url(#labelBg)"/>
+        <rect x="576" y="540" width="171" height="3" fill="${state.showDesc ? '#a5e459' : '#88a27b'}"/>
+        <text class="pixel-txt" x="662" y="564" font-size="22" text-anchor="middle" fill="${state.showDesc ? '#9ef542' : '#ffffff'}">说明ON/OFF</text>
+      </g>
+    `;
+
+    $("footerBar").innerHTML = f;
+
+    $("btnSort").addEventListener("click", sortCurrentList);
+    $("btnDescToggle").addEventListener("click", toggleDesc);
+    if ($("btnSwitchTank")) {
+      $("btnSwitchTank").addEventListener("click", () => switchTank(1));
+    }
+  }
+
+  /* ==================== 4. 弹出菜单渲染 ==================== */
+  function renderContextMenu() {
+    const overlay = $("contextMenuOverlay");
+    const listCursor = $("cursorGroup");
+
+    if (!state.menuOpen) {
+      overlay.style.display = "none";
+      listCursor.style.display = "inline";
+      $("cursorWiggle").classList.add("wiggle-active");
+      return;
+    }
+
+    overlay.style.display = "inline";
+    listCursor.style.display = "none";
+    $("cursorWiggle").classList.remove("wiggle-active");
+
+    const menuY = Math.min(285, Math.max(90, 90 + state.row * 48 - 12));
+    $("menuBox").setAttribute("transform", `translate(477, ${menuY})`);
+
+    let optHtml = "";
+    MENU_ITEMS.forEach((opt, idx) => {
+      const cy = 12 + idx * 54;
+      const fill = idx === state.menuRow ? "#736c3c" : "#686135";
+      optHtml += `
+        <g class="clickable" data-m="${idx}">
+          <rect x="12" y="${cy}" width="180" height="48" fill="${fill}"/>
+          <rect x="12" y="${cy}" width="180" height="3" fill="#322e16"/>
+          <rect x="12" y="${cy}" width="3" height="48" fill="#322e16"/>
+          <rect x="12" y="${cy + 45}" width="180" height="3" fill="#9f9962"/>
+          <rect x="189" y="${cy}" width="3" height="48" fill="#9f9962"/>
+          <text class="pixel-txt" x="51" y="${cy + 36}" font-size="30" fill="#000000" letter-spacing="4">${opt.label}</text>
+          <text class="pixel-txt" x="48" y="${cy + 33}" font-size="30" fill="#ffffff" letter-spacing="4">${opt.label}</text>
+        </g>
+      `;
+    });
+    $("menuOptions").innerHTML = optHtml;
+
+    $("menuOptions").querySelectorAll("[data-m]").forEach(el => {
+      el.addEventListener("mouseenter", () => {
+        state.menuRow = Number(el.dataset.m);
+        updateMenuCursor();
+      });
+      el.addEventListener("click", e => {
+        e.stopPropagation();
+        state.menuRow = Number(el.dataset.m);
+        confirmMenuAction();
+      });
+    });
+
+    updateMenuCursor();
+  }
+
+  function updateMenuCursor() {
+    $("menuCursorGroup").setAttribute("transform", `translate(-32, ${14 + state.menuRow * 54})`);
+    $("menuOptions").querySelectorAll("[data-m]").forEach(el => {
+      const idx = Number(el.dataset.m);
+      el.querySelector("rect").setAttribute("fill", idx === state.menuRow ? "#756e3d" : "#686135");
+    });
+  }
+
+  function openContextMenu() {
+    const item = (DATA[state.cat].pages[state.page] || [])[state.row];
+    if (!item) return;
+    state.menuOpen = true;
+    state.menuRow = 0;
+    state.toast = "";
+    render();
+  }
+
+  function closeContextMenu() {
+    state.menuOpen = false;
+    render();
+  }
+
+  function confirmMenuAction() {
+    const cfg = DATA[state.cat];
+    const rows = cfg.pages[state.page];
+    const item = rows[state.row];
+    if (!item) { closeContextMenu(); return; }
+
+    const action = MENU_ITEMS[state.menuRow].id;
+    state.menuOpen = false;
+
+    if (action === "use") {
+      if (cfg.mode === "qty") {
+        if (item.qty > 1) {
+          item.qty -= 1;
+          state.toast = `使用了「${item.name}」（剩余 ${item.qty}）`;
+        } else {
+          rows[state.row] = null;
+          state.toast = `使用了最后一个「${item.name}」`;
+        }
+      } else {
+        if (item.name.includes("装甲包")) {
+          rows[state.row] = null;
+          state.toast = `为战车使用了「${item.name}」，SP 装甲已补充！`;
+        } else {
+          state.toast = `已启用战车装备「${item.name}」`;
+        }
+      }
+      render();
+    } else if (action === "swap") {
+      state.swapSource = { cat: state.cat, page: state.page, row: state.row };
+      state.toast = `请选择要与「${item.name}」交换位置的目标格（可翻页，Esc 取消）`;
+      render();
+    } else if (action === "drop") {
+      rows[state.row] = null;
+      state.toast = `已丢弃「${item.name}」`;
+      render();
+    } else if (action === "register") {
+      item.reg = !item.reg;
+      state.toast = item.reg ? `已将「${item.name}」登记（★）` : `已取消登记「${item.name}」`;
+      render();
+    }
+  }
+
+  function executeSwap() {
+    if (!state.swapSource) return;
+    const src = state.swapSource;
+    if (src.cat !== state.cat) {
+      state.toast = "请在同一分类内选择交换目标（Esc 取消）";
+      updateCursorAndDesc();
+      return;
+    }
+    const srcArr = DATA[src.cat].pages[src.page];
+    const dstArr = DATA[state.cat].pages[state.page];
+    [srcArr[src.row], dstArr[state.row]] = [dstArr[state.row], srcArr[src.row]];
+
+    state.swapSource = null;
+    state.toast = "交换位置完成！";
+    render();
+  }
+
+  /* ==================== 5. 出售模式相关操作 ==================== */
+  function setMode(mode) {
+    if (state.mode === mode) return;
+    state.mode = mode;
+    state.menuOpen = false;
+    state.swapSource = null;
+    state.toast = mode === "sell"
+      ? "已切换至「出售模式」：点击道具可标记为 OK"
+      : "已切换回「背包模式」";
+    render();
+  }
+
+  function clearSellSelection() {
+    let cleared = 0;
+    for (const cfg of Object.values(DATA)) {
+      for (const page of cfg.pages) {
+        for (const item of page) {
+          if (item && item.sellSelected) {
+            item.sellSelected = false;
+            cleared++;
+          }
+        }
+      }
+    }
+    state.toast = cleared ? `已清空 ${cleared} 件待出售物品的选中状态` : "当前没有已选中的物品";
+    render();
+  }
+
+  function confirmSellSelected() {
+    let sold = 0;
+    for (const cfg of Object.values(DATA)) {
+      for (const page of cfg.pages) {
+        for (let i = 0; i < page.length; i++) {
+          if (page[i] && page[i].sellSelected) {
+            page[i] = null;
+            sold++;
+          }
+        }
+      }
+    }
+    state.toast = sold ? `成功出售了 ${sold} 件标记 [OK] 的物品！` : "请先选择至少 1 件物品再出售";
+    render();
+  }
+
+  /* ==================== 6. 光标与底部状态更新 ==================== */
+  function updateCursorAndDesc() {
+    $("cursorGroup").setAttribute("transform", `translate(58, ${93 + state.row * 48})`);
+
+    const cfg = DATA[state.cat];
+    const rows = cfg.pages[state.page] || [];
+    const item = rows[state.row];
+    const catLabel = state.cat === "tank" ? TANKS[cfg.tankIdx].name : cfg.title;
+    const modeLabel = state.mode === "sell" ? "[出售模式]" : "[背包模式]";
+
+    $("statusText").textContent = state.toast || (
+      `${modeLabel} ${catLabel} 第 ${state.page + 1}/${cfg.totalPages} 页 · 第 ${state.row + 1} 格` +
+      (item ? `（${item.name}${state.mode === "sell" && item.sellSelected ? " [OK]" : (item.reg ? " ★" : "")}）` : "（空）")
+    );
+
+    $("descPanel").classList.toggle("visible", state.showDesc);
+    if (state.showDesc) {
+      const title = item ? item.name : "空栏位";
+      const okTag = state.mode === "sell" && item && item.sellSelected ? "   [待出售 OK]" : "";
+      const regTag = item && item.reg ? "   [已登记]" : "";
+      const d1 = item
+        ? (cfg.mode === "weight" ? `重量：${item.weight}   归属：${catLabel}${okTag}${regTag}` : `持有数量：${item.qty}   分类：${catLabel}${okTag}${regTag}`)
+        : "此处目前没有放置任何道具或战车装备。";
+      const d2 = state.toast || (item ? item.desc : "可以通过商店购买、战斗掉落或使用「交换」移动物品至此。");
+
+      $("dTitleShadow").textContent = $("dTitleText").textContent = title;
+      const len = $("dTitleText").getComputedTextLength();
+      const R = Math.max(120, Math.min(700, Math.round(28 + len + 26)));
+      $("dTitleBlack").setAttribute("points", `10,4 ${R},4 ${R+10},46 10,46`);
+      $("dTitleDark").setAttribute("points",  `12,6 ${R-1},6 ${R+8},44 12,44`);
+      $("dTitleHi").setAttribute("points",    `14,8 ${R-3},8 ${R+6},42 14,42`);
+      $("dTitleFill").setAttribute("points",  `16,10 ${R-5},10 ${R+4},40 16,40`);
+
+      $("dLine1Shadow").textContent = $("dLine1Text").textContent = d1;
+      $("dLine2Shadow").textContent = $("dLine2Text").textContent = d2;
+    }
+  }
+
+  /* ==================== 7. 导航与整理功能 ==================== */
+  function switchCategory(step) {
+    if (state.menuOpen || state.swapSource) return;
+    const idx = CAT_ORDER.indexOf(state.cat);
+    state.cat = CAT_ORDER[(idx + step + CAT_ORDER.length) % CAT_ORDER.length];
+    state.page = 0;
+    state.row = 0;
+    state.toast = "";
+    render();
+  }
+
+  function switchPage(step) {
+    if (state.menuOpen) return;
+    const total = DATA[state.cat].totalPages;
+    state.page = (state.page + step + total) % total;
+    if (!state.swapSource) state.toast = "";
+    render();
+  }
+
+  function moveRow(step) {
+    if (state.menuOpen) {
+      state.menuRow = (state.menuRow + step + MENU_ITEMS.length) % MENU_ITEMS.length;
+      updateMenuCursor();
+      return;
+    }
+    state.row = (state.row + step + 9) % 9;
+    if (!state.swapSource) state.toast = "";
+    updateCursorAndDesc();
+  }
+
+  function switchTank(step) {
+    if (state.cat !== "tank" || state.menuOpen) return;
+    const cfg = DATA.tank;
+    cfg.tankIdx = (cfg.tankIdx + step + TANKS.length) % TANKS.length;
+    state.toast = "";
+    render();
+  }
+
+  function toggleDesc() {
+    state.showDesc = !state.showDesc;
+    updateCursorAndDesc();
+    renderFooter(state.cat === "tank");
+  }
+
+  function sortCurrentList() {
+    if (state.menuOpen || state.swapSource) return;
+    const cfg = DATA[state.cat];
+    const rows = cfg.pages[state.page];
+    const filled = rows.filter(Boolean);
+    const empties = new Array(9 - filled.length).fill(null);
+    const alreadyCompact = rows.slice(0, filled.length).every(Boolean);
+    if (alreadyCompact) {
+      filled.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+    }
+    cfg.pages[state.page] = filled.concat(empties);
+    state.toast = "已整理当前页！";
+    render();
+  }
+
+  /* ==================== 8. 事件绑定 ==================== */
+  $("btnModeBag").addEventListener("click", () => setMode("bag"));
+  $("btnModeSell").addEventListener("click", () => setMode("sell"));
+  $("btnClearSell").addEventListener("click", clearSellSelection);
+  $("btnConfirmSell").addEventListener("click", confirmSellSelected);
+
+  $("menuBackdrop").addEventListener("click", closeContextMenu);
+  $("btnPrevPage").addEventListener("click", () => switchPage(-1));
+  $("btnNextPage").addEventListener("click", () => switchPage(1));
+  $("btnL").addEventListener("click", () => switchTank(-1));
+  $("btnR").addEventListener("click", () => switchTank(1));
+
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.menuOpen = false;
+      state.swapSource = null;
+      state.cat = btn.dataset.cat;
+      state.page = 0;
+      state.row = 0;
+      state.toast = "";
+      render();
+    });
+  });
+
+  document.addEventListener("keydown", e => {
+    const k = e.key.toLowerCase();
+
+    if (e.key === "Escape" || e.key === "Backspace") {
+      if (state.menuOpen) {
+        e.preventDefault();
+        closeContextMenu();
+        return;
+      }
+      if (state.swapSource) {
+        e.preventDefault();
+        state.swapSource = null;
+        state.toast = "已取消交换";
+        render();
+        return;
+      }
+    }
+
+    if (e.key === "Enter" || k === "z") {
+      e.preventDefault();
+      if (state.menuOpen) {
+        confirmMenuAction();
+      } else {
+        handleRowActivate(state.row);
+      }
+      return;
+    }
+
+    if (e.key === "ArrowLeft")       { e.preventDefault(); switchPage(-1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); switchPage(1); }
+    else if (e.key === "ArrowUp")    { e.preventDefault(); moveRow(-1); }
+    else if (e.key === "ArrowDown")  { e.preventDefault(); moveRow(1); }
+    else if (k === "q")              { e.preventDefault(); switchCategory(-1); }
+    else if (k === "e")              { e.preventDefault(); switchCategory(1); }
+    else if (k === "m")              { e.preventDefault(); setMode(state.mode === "bag" ? "sell" : "bag"); }
+    else if (k === "x")              { e.preventDefault(); toggleDesc(); }
+    else if (k === "y" && state.cat === "tank") { e.preventDefault(); switchTank(1); }
+    else if (e.key === " ")          { e.preventDefault(); sortCurrentList(); }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

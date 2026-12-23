@@ -88,6 +88,10 @@ internal sealed unsafe class HostSettings
     public bool TankMenuYSwitch { get; set; }
     public bool RmiWindowed { get; set; }
     public bool RmiWindowedDebug { get; set; }
+    /// <summary>优化售出界面：用 1:1 下屏像素窗口显示商店批量出售（重启后生效）。</summary>
+    public bool StampShopSellUi { get; set; }
+    /// <summary>优化售出界面 Debug：输出 [STAMP-SELL] 日志（重启后生效）。</summary>
+    public bool StampShopSellUiDebug { get; set; }
     public bool GuideEncounter { get; set; } = true;
     public bool BountyEncounter { get; set; } = true;
     public bool GuideEncounterMixNeighbors { get; set; }
@@ -251,6 +255,8 @@ internal sealed unsafe class HostSettings
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
             RmiWindowed = RmiWindowed ? 1 : 0,
             RmiWindowedDebug = RmiWindowedDebug ? 1 : 0,
+            StampShopSellUi = StampShopSellUi ? 1 : 0,
+            StampShopSellUiDebug = StampShopSellUiDebug ? 1 : 0,
             GuideEncounter = GuideEncounter ? 1 : 0,
             BountyEncounter = BountyEncounter ? 1 : 0,
             GuideEncounterMixNeighbors = GuideEncounterMixNeighbors ? 1 : 0,
@@ -338,6 +344,8 @@ internal sealed unsafe class HostSettings
         TankMenuYSwitch = n.TankMenuYSwitch != 0;
         RmiWindowed = n.RmiWindowed != 0;
         RmiWindowedDebug = n.RmiWindowedDebug != 0;
+        StampShopSellUi = n.StampShopSellUi != 0;
+        StampShopSellUiDebug = n.StampShopSellUiDebug != 0;
         GuideEncounter = n.GuideEncounter != 0;
         BountyEncounter = n.BountyEncounter != 0;
         GuideEncounterMixNeighbors = n.GuideEncounterMixNeighbors != 0;
@@ -774,6 +782,12 @@ internal sealed unsafe class HostSettings
                 case "gameplay.rmi_windowed_debug":
                     if (bool.TryParse(val, out bool rmiDebug)) s.RmiWindowedDebug = rmiDebug;
                     break;
+                case "gameplay.stamp_shop_sell_ui":
+                    if (bool.TryParse(val, out bool sellUi)) s.StampShopSellUi = sellUi;
+                    break;
+                case "gameplay.stamp_shop_sell_ui_debug":
+                    if (bool.TryParse(val, out bool sellUiDebug)) s.StampShopSellUiDebug = sellUiDebug;
+                    break;
                 case "gameplay.tank_menu_y_switch":
                     if (bool.TryParse(val, out bool tankY)) s.TankMenuYSwitch = tankY;
                     break;
@@ -935,6 +949,8 @@ internal sealed unsafe class HostSettings
             $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
             $"gameplay.rmi_windowed = {(RmiWindowed ? "true" : "false")}",
             $"gameplay.rmi_windowed_debug = {(RmiWindowedDebug ? "true" : "false")}",
+            $"gameplay.stamp_shop_sell_ui = {(StampShopSellUi ? "true" : "false")}",
+            $"gameplay.stamp_shop_sell_ui_debug = {(StampShopSellUiDebug ? "true" : "false")}",
             $"gameplay.guide_encounter = {(GuideEncounter ? "true" : "false")}",
             $"gameplay.bounty_encounter = {(BountyEncounter ? "true" : "false")}",
             $"gameplay.guide_encounter_mix_neighbors = {(GuideEncounterMixNeighbors ? "true" : "false")}",
