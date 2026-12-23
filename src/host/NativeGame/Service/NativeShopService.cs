@@ -6,28 +6,37 @@ namespace MetalMax3.NativeGame.Service;
 internal static class NativeShopService
 {
     private const uint StampTotalAddress = 0x0219F7BE;
+    private const uint NextRewardIndexAddress = 0x0219F7D3;
     private const uint RewardTableAddress = 0x020FDE40;
     private const int RewardCount = 24;
 
     internal const int StampTotalMax = ushort.MaxValue;
 
     internal sealed record SaleQuote(int ItemId, int Quantity, int UnitPrice, int TotalPrice, int EarnedStamps);
-    internal sealed record StampReward(int ItemId, int RequiredStamps);
-    internal sealed record StampProgress(int Total, int MaxTotal, IReadOnlyList<StampReward> Rewards);
+    internal enum StampRewardStatus { Locked, Pending, Claimed }
+    internal sealed record StampReward(int Index, int ItemId, int RequiredStamps, StampRewardStatus Status);
+    internal sealed record StampProgress(int Total, int MaxTotal, int ClaimedCount, IReadOnlyList<StampReward> Rewards);
 
-    /// <summary>读取累计印章及奖励门槛。奖励门槛不表示礼品已领取。</summary>
+    /// <summary>读取累计印章和每档奖品的已发放、达标未发放或未达标状态。</summary>
     internal static StampProgress GetStampProgress() => ReadStampProgress(NativeGameMemory.ReadLiveRam());
 
     internal static StampProgress ReadStampProgress(byte[] ram)
     {
+        int total = NativeGameMemory.ReadU16(ram, StampTotalAddress);
+        // FUN_0204B01C 发放成功后递增这个索引。小于它的所有档位都已发放。
+        int nextRewardIndex = (sbyte)NativeGameMemory.ReadU8(ram, NextRewardIndexAddress);
+        int claimedCount = Math.Clamp(nextRewardIndex, 0, RewardCount);
         var rewards = new StampReward[RewardCount];
         for (int i = 0; i < rewards.Length; i++)
         {
             uint row = RewardTableAddress + (uint)i * 4;
-            rewards[i] = new StampReward(NativeGameMemory.ReadU16(ram, row),
-                NativeGameMemory.ReadU16(ram, row + 2));
+            int requiredStamps = NativeGameMemory.ReadU16(ram, row + 2);
+            StampRewardStatus status = i < claimedCount
+                ? StampRewardStatus.Claimed
+                : total >= requiredStamps ? StampRewardStatus.Pending : StampRewardStatus.Locked;
+            rewards[i] = new StampReward(i, NativeGameMemory.ReadU16(ram, row), requiredStamps, status);
         }
-        return new StampProgress(NativeGameMemory.ReadU16(ram, StampTotalAddress), StampTotalMax, rewards);
+        return new StampProgress(total, StampTotalMax, claimedCount, rewards);
     }
 
     /// <summary>
