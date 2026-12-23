@@ -19,9 +19,23 @@ internal static class RoguelikeHtml
         int enemyCount)
     {
         snap ??= new RogueOriginalSnapshot { Connected = false, Status = "正在连接游戏世界…" };
+        if (RoguelikeRuntime.IsAutoBootActive || (RoguelikeRuntime.CurrentPhase == RogueRunPhase.AwaitingBoot && tab == "run"))
+            return BuildBootCover(snap.Status);
         if (tab == "run" || tab == "shop")
             return BuildGameView(snap, tab, status, error);
         return BuildDataToolsView(snap, tab, status, error, enemyId, enemyCount);
+    }
+
+    private static string BuildBootCover(string? status)
+    {
+        var sb = new StringBuilder(1024);
+        sb.Append("<div class=\"gm-boot-cover\"><div class=\"gm-boot-panel\">")
+            .Append("<div class=\"gm-kicker\">METAL MAX 3 // EXPEDITION</div>")
+            .Append("<div class=\"gm-boot-title\">荒野远征 · 正在进入战场</div>")
+            .Append($"<div class=\"gm-boot-sub\">{E(string.IsNullOrWhiteSpace(status) ? "正在自动载入肉鸽专属存档、初始化 15 级主角与职业技能，请稍候…" : status)}</div>")
+            .Append("<div class=\"gm-boot-steps\">自动读档 → 同步 Lv.15 与职业技能 → 展开战区指令</div>")
+            .Append("</div></div>");
+        return sb.ToString();
     }
 
     private static string BuildGameView(RogueOriginalSnapshot snap, string tab, string? status, bool error)

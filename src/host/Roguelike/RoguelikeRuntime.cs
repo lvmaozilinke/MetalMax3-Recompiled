@@ -50,8 +50,20 @@ internal static class RoguelikeRuntime
     internal static bool HasPreBattleSave => !string.IsNullOrWhiteSpace(s_preBattleSavePath) && File.Exists(s_preBattleSavePath);
     internal static bool LastBattleLost => s_lastBattleLost;
     internal static bool IsDedicatedSaveSession => s_launchDedicatedSave;
+    internal static bool IsAutoBootActive => Volatile.Read(ref s_autoBootActive);
     internal static string? DedicatedSavePathForStartup =>
         s_launchDedicatedSave && !string.IsNullOrWhiteSpace(s_dedicatedSavePath) ? s_dedicatedSavePath : null;
+
+    internal static void ShowBootCover()
+    {
+        if (!s_autoBootActive) return;
+        s_originalTab = "run";
+        s_originalOpen = true;
+        s_originalAwaitingGame = true;
+        s_originalStatus = "正在自动载入肉鸽专属存档、初始化 15 级主角与职业技能，请稍候…";
+        s_originalError = false;
+        ShowOverlay();
+    }
 
     /// <summary>
     /// 从启动器选择肉鸽时、启动模拟器之前调用。此后原版自己的电池存档读写
@@ -435,6 +447,13 @@ internal static class RoguelikeRuntime
             GameLogger.Warn("ROGUELIKE", status);
             return false;
         }
+        try
+        {
+            byte[]? liveRam = NTRModern.WanHooks.MainRam;
+            if (liveRam != null && liveRam.Length >= 0x400000)
+                RoguelikeOriginalNative.InitializeRunStartInRam(liveRam, 15);
+        }
+        catch { }
         var notes = new List<string> { healNote };
         if (!RoguelikeOriginalNative.TryAddGold(kit.BonusGold, out string goldNote))
         {
@@ -800,7 +819,7 @@ internal static class RoguelikeRuntime
                 return;
             }
         }
-        if (s_autoBootFrames > 1800)
+        if (s_autoBootFrames > 6000)
         {
             s_autoBootActive = false;
             s_openOnBootReady = false;

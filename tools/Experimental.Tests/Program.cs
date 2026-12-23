@@ -478,6 +478,8 @@ static void TestPlaytestSixFixes()
             run.GenerateNodesForStage(null);
             Check(!run.CurrentNodes.Any(n => n.LeadMonsterId == 513 || (n.EnemyGroups != null && n.EnemyGroups.Any(g => g[0] == 513))),
                 $"stage {stage} must not roll 激钢钻虎 (513)");
+            Check(!run.CurrentNodes.Any(n => n.LeadMonsterId is 328 or 344 || (n.EnemyGroups != null && n.EnemyGroups.Any(g => g[0] is 328 or 344))),
+                $"stage {stage} without vehicles must not roll 不安定粘液怪 (328) or 复制粘液怪 (344)");
         }
     }
 }
