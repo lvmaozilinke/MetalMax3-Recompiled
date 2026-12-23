@@ -18,6 +18,7 @@ public:
 
     void rebuild_for_language();
     void open_cheats_tab();
+    int active_tab_index() const noexcept;
 
     void show() override;
     void hide(bool close) override;

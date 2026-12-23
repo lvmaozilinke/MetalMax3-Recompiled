@@ -105,5 +105,6 @@ bool consume_menu_notification_request() noexcept;
 
 void apply_scale() noexcept;
 void rebuild_localized_documents() noexcept;
+bool is_classic_style() noexcept;
 
 }  // namespace ui

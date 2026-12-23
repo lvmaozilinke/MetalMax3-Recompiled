@@ -88,6 +88,8 @@ internal sealed unsafe class HostSettings
     public bool TankMenuYSwitch { get; set; }
     /// <summary>战车装载列表覆盖已有物品时先询问是否替换；默认开启，可即时关闭。</summary>
     public bool TankReplaceConfirm { get; set; } = true;
+    /// <summary>界面风格：1=荒原终端（新版），2=经典版。可即时切换并保存。</summary>
+    public int UiStyle { get; set; } = 1;
     public bool GuideEncounter { get; set; } = true;
     public bool BountyEncounter { get; set; } = true;
     public bool GuideEncounterMixNeighbors { get; set; }
@@ -249,6 +251,7 @@ internal sealed unsafe class HostSettings
             BattleTransitionMode = Math.Clamp(BattleTransitionMode, 0, 9) + 1,
             BattleTransitionStrength = Math.Clamp(BattleTransitionStrength, 1, 100),
             TankReplaceConfirm = TankReplaceConfirm ? 1 : 0,
+            UiStyle = UiStyle == 2 ? 2 : 1,
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
             GuideEncounter = GuideEncounter ? 1 : 0,
             BountyEncounter = BountyEncounter ? 1 : 0,
@@ -335,6 +338,9 @@ internal sealed unsafe class HostSettings
         if (n.BattleTransitionStrength is >= 1 and <= 100)
             BattleTransitionStrength = n.BattleTransitionStrength;
         TankReplaceConfirm = n.TankReplaceConfirm != 0;
+        // 0 = 旧版 mm3_ui.dll 未写该字段，保留 settings.ini 已加载值。
+        if (n.UiStyle is 1 or 2)
+            UiStyle = n.UiStyle;
         TankMenuYSwitch = n.TankMenuYSwitch != 0;
         GuideEncounter = n.GuideEncounter != 0;
         BountyEncounter = n.BountyEncounter != 0;
@@ -772,6 +778,12 @@ internal sealed unsafe class HostSettings
                 case "gameplay.tank_replace_confirm":
                     if (bool.TryParse(val, out bool tankReplaceConfirm)) s.TankReplaceConfirm = tankReplaceConfirm;
                     break;
+                case "ui.style":
+                    if (val.Equals("classic", StringComparison.OrdinalIgnoreCase) || val == "2")
+                        s.UiStyle = 2;
+                    else if (val.Equals("terminal", StringComparison.OrdinalIgnoreCase) || val == "1")
+                        s.UiStyle = 1;
+                    break;
                 case "gameplay.guide_encounter":
                     if (bool.TryParse(val, out bool guideEncounter)) s.GuideEncounter = guideEncounter;
                     break;
@@ -911,6 +923,7 @@ internal sealed unsafe class HostSettings
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
             $"display.battle_transition_mode = {Math.Clamp(BattleTransitionMode, 0, 9)}",
             $"display.battle_transition_strength = {Math.Clamp(BattleTransitionStrength, 1, 100)}",
+            $"ui.style = {(UiStyle == 2 ? "classic" : "terminal")}",
             $"display.enemy_hp_scope = {EnemyHpScope}",
             $"display.enemy_hp_style = {EnemyHpStyle}",
             $"battle.enemy_hp_override = {Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride)}",

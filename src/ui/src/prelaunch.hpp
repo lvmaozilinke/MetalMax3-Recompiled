@@ -39,6 +39,7 @@ private:
 
     std::unique_ptr<Button> mPlayButton;
     std::unique_ptr<Button> mSettingsButton;
+    std::unique_ptr<Button> mStyleButton;
     std::unique_ptr<Button> mSelectRomButton;
     std::unique_ptr<Button> mQuitButton;
 

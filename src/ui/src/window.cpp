@@ -20,7 +20,7 @@ float base_body_padding(Rml::Context* context) noexcept {
     if (heightDp <= 640.0f) {
         return 16.0f * dpRatio;
     }
-    return 64.0f * dpRatio;
+    return 32.0f * dpRatio;
 }
 
 Rml::String window_document_source(const std::vector<Rml::String>& styleSheets) {
@@ -65,6 +65,14 @@ Window::Window(Props props)
     : Document(window_document_source(props.styleSheets), false, DocumentScope::Window),
       mRoot(mDocument->GetElementById("window")) {
     if (props.tabBar) {
+        // A narrow field-terminal header plate above the cartridge-tab rail.
+        auto plate = mDocument->CreateElement("window-plate");
+        plate->SetInnerRML(
+            "<window-mark>MM3</window-mark>"
+            "<window-kicker>重编译版设置界面</window-kicker>"
+            "<window-rule></window-rule>"
+            "<window-code>CONFIG // NDS-03</window-code>");
+        mRoot->AppendChild(std::move(plate));
         mTabBar = std::make_unique<TabBar>(mRoot, TabBar::Props{
                                                       .onClose = [this] { request_close(); },
                                                       .selectedTabIndex = 0,
