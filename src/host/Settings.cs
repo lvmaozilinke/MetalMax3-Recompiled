@@ -170,6 +170,8 @@ internal sealed unsafe class HostSettings
     /// <summary>联机昵称(默认「猎人」)。</summary>
     public string WanNickname { get; set; } = WanMultiplayer.DefaultNickname;
     public string? CustomRomPath { get; set; }
+    /// <summary>叠加视口下屏布局录制（F12 保存）。空字符串表示尚未录制任何聚焦布局。</summary>
+    public string OverlayLayouts { get; set; } = "";
 
     /// <summary><c>wan_server_url</c> 固定缓冲容量(必须与 ABI 的 <c>char[128]</c> 一致)。</summary>
     public const int WanServerUrlCapacity = 128;
@@ -717,6 +719,9 @@ internal sealed unsafe class HostSettings
                 case "display.battle_transition_strength":
                     if (int.TryParse(val, out int bts)) s.BattleTransitionStrength = Math.Clamp(bts, 1, 100);
                     break;
+                case "display.overlay_layouts":
+                    s.OverlayLayouts = val ?? "";
+                    break;
                 case "display.enemy_hp_scope":
                     if (int.TryParse(val, out int scope) && scope is >= 0 and <= 3) s.EnemyHpScope = scope;
                     break;
@@ -923,6 +928,7 @@ internal sealed unsafe class HostSettings
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
             $"display.battle_transition_mode = {Math.Clamp(BattleTransitionMode, 0, 9)}",
             $"display.battle_transition_strength = {Math.Clamp(BattleTransitionStrength, 1, 100)}",
+            $"display.overlay_layouts = {OverlayLayouts}",
             $"ui.style = {(UiStyle == 2 ? "classic" : "terminal")}",
             $"display.enemy_hp_scope = {EnemyHpScope}",
             $"display.enemy_hp_style = {EnemyHpStyle}",
