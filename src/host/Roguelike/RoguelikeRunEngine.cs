@@ -338,8 +338,9 @@ internal sealed class RoguelikeRunState
             return;
         }
 
-        var normalNode = CreateRandomMonsterNode($"s{Stage}_normal", RogueEventKind.Battle, "遭遇战");
-        var eliteNode = CreateRandomMonsterNode($"s{Stage}_elite", RogueEventKind.EliteBattle, "精英战");
+        bool hasVehicle = snap?.Vehicles.Count > 0;
+        var normalNode = CreateRandomMonsterNode($"s{Stage}_normal", RogueEventKind.Battle, "遭遇战", hasVehicle);
+        var eliteNode = CreateRandomMonsterNode($"s{Stage}_elite", RogueEventKind.EliteBattle, "精英战", hasVehicle);
         CurrentNodes.Add(normalNode);
         CurrentNodes.Add(eliteNode);
 
@@ -543,10 +544,11 @@ internal sealed class RoguelikeRunState
         return false;
     }
 
-    private RogueEventNode CreateRandomMonsterNode(string id, RogueEventKind kind, string label)
+    private RogueEventNode CreateRandomMonsterNode(string id, RogueEventKind kind, string label, bool hasVehicle)
     {
         var allValid = RoguelikeOriginalData.Monsters
             .Where(m => m.Id is >= 1 and <= RoguelikeOriginalData.MaxNativeBattleMonsterId && m.Lvl > 0 && m.Hp > 0 && !string.IsNullOrWhiteSpace(m.Name))
+            .Where(m => hasVehicle || m.Id is not (328 or 344))
             .ToList();
 
         var tiered = Stage switch

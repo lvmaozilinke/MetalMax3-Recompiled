@@ -4075,6 +4075,8 @@ internal static unsafe class Program
                     }
                     bool ok = startEmulation();
                     Console.Error.WriteLine($"UI: LaunchGame -> StartEmulation={ok}");
+                    if (ok && RoguelikeRuntime.IsDedicatedSaveSession)
+                        RoguelikeRuntime.ShowBootCover();
                     if (!ok)
                     {
                         UiBridge.mm3_ui_show_toast("warning", "ROM", "Failed to start game: select a valid Metal Max 3 .nds ROM.", 3500);
@@ -4909,7 +4911,9 @@ internal static unsafe class Program
             _fastForwarding = false;
             _prevFfKey = false;
             Video.SetSpeedMultiplier(1.0f);
-            Keypad.Pressed = Buttons.None;
+            Keypad.Pressed = _emulationStarted && RoguelikeRuntime.IsAutoBootActive
+                ? RoguelikeRuntime.GetSyntheticButtons()
+                : Buttons.None;
             return;
         }
 

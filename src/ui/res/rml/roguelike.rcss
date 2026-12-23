@@ -54,8 +54,8 @@ body {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: 10dp;
-    padding: 14dp 24dp 14dp 24dp;
+    gap: 8dp;
+    padding: 10dp 20dp;
     decorator: vertical-gradient(#121a24F2 #070b11F8);
     color: #f2f5f8;
     overflow: hidden;
@@ -104,12 +104,12 @@ body {
 .gm-arena {
     flex: 1 1 auto;
     min-height: 0;
-    overflow: auto;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 10dp;
+    gap: 8dp;
     padding: 2dp;
 }
 
@@ -143,9 +143,9 @@ body {
     align-items: stretch; justify-content: center;
 }
 .gm-card {
-    flex: 1 1 0; min-width: 0; max-width: 460dp; min-height: 260dp;
-    padding: 14dp 16dp; box-sizing: border-box;
-    display: flex; flex-direction: column; gap: 8dp; overflow: hidden;
+    flex: 1 1 0; min-width: 0; max-width: 460dp; min-height: 215dp;
+    padding: 11dp 14dp; box-sizing: border-box;
+    display: flex; flex-direction: column; gap: 6dp; overflow: hidden;
     border: 2dp solid #2c4054; border-top: 5dp solid #38bdf8; border-radius: 6dp;
     decorator: vertical-gradient(#162230F2 #0b1119F8);
 }
@@ -187,12 +187,12 @@ body {
 .gm-card-title { color: #ffffff; font-size: 20dp; font-weight: bold; line-height: 25dp; min-width: 0; overflow: hidden; }
 
 .gm-mon-frame {
-    width: 100%; height: 96dp;
+    width: 100%; height: 84dp;
     display: flex; align-items: center; justify-content: center;
     background-color: rgba(4, 7, 12, 70%); border: 1dp solid rgba(255, 255, 255, 10%);
     border-radius: 4dp; overflow: hidden;
 }
-.gm-mon-img { max-width: 100%; max-height: 90dp; }
+.gm-mon-img { max-width: 100%; max-height: 78dp; }
 
 .gm-pills { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6dp; min-width: 0; }
 .gm-pill {
@@ -224,8 +224,8 @@ body {
     gap: 14dp; justify-content: center;
 }
 .gm-shop-card {
-    width: 31%; min-width: 280dp; min-height: 170dp;
-    padding: 12dp 15dp; box-sizing: border-box;
+    width: 31%; min-width: 280dp; min-height: 155dp;
+    padding: 10dp 13dp; box-sizing: border-box;
     display: flex; flex-direction: column; gap: 6dp; overflow: hidden;
     border: 2dp solid #78350f; border-top: 4dp solid #f59e0b; border-radius: 5dp;
     decorator: vertical-gradient(#241a0dF2 #0f0b06F8);
@@ -343,6 +343,48 @@ progress.gm-bar-low fill { background-color: #f43f5e; }
 .gm-veh-parts { color: #94b4c7; font-size: 12dp; white-space: nowrap; overflow: hidden; }
 
 /* 通关与加载面板 */
+.gm-boot-cover {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+    background-color: #070b11;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14dp;
+    z-index: 50;
+}
+.gm-boot-panel {
+    width: 100%;
+    max-width: 680dp;
+    padding: 36dp 40dp;
+    box-sizing: border-box;
+    border-width: 2dp;
+    border-color: #38bdf8;
+    border-radius: 8dp;
+    decorator: vertical-gradient(#122030 #080d14);
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14dp;
+}
+.gm-boot-title {
+    color: #f8fafc;
+    font-size: 32dp;
+    font-weight: bold;
+    letter-spacing: 3dp;
+}
+.gm-boot-sub {
+    color: #93c5fd;
+    font-size: 18dp;
+    line-height: 26dp;
+}
+.gm-boot-steps {
+    color: #fbbf24;
+    font-size: 15dp;
+    letter-spacing: 1dp;
+}
 .gm-victory {
     width: 100%; max-width: 720dp; padding: 30dp 34dp; box-sizing: border-box;
     border: 2dp solid #f59e0b; border-radius: 6dp;
