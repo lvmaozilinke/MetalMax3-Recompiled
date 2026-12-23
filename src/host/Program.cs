@@ -777,7 +777,12 @@ internal static unsafe class Program
         s_pendingLoadState = loadState;
         _settingsPath = Path.Combine(_dataFolder, "settings.ini");
         _settings = HostSettings.Load(_settingsPath);
-        s_overlayLayouts = OverlayLayoutStore.Load(_settings.OverlayLayouts);
+        s_overlayLayouts = OverlayLayoutStore.Load(ReadDefaultOverlayLayouts());
+        // 玩家自己的录制/修改优先于随包默认值，但默认预设不能在读取 settings.ini 时被丢掉。
+        foreach (var preset in OverlayLayoutStore.Load(_settings.OverlayLayouts).Presets)
+        {
+            s_overlayLayouts.Upsert(preset.Fingerprint, preset.Layout);
+        }
         // 在启动器显示前锁定本次设置，选择“稍后重启”不会中途切换补丁。
         bool tankMenuY = _settings.TankMenuYSwitch;
         // 自定义金手指：文件位于 data/cheats/custom.txt，不存在时自动生成模板。
@@ -4687,6 +4692,20 @@ internal static unsafe class Program
         _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
     }
 
+    private static string ReadDefaultOverlayLayouts()
+    {
+        try
+        {
+            string path = Path.Combine(_dataFolder, "overlay_layouts.txt");
+            return File.Exists(path) ? File.ReadAllText(path) : "";
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[OVERLAY] read default overlay layouts failed: {ex.Message}");
+            return "";
+        }
+    }
+
     private static void BeginOverlayLayoutEditor()
     {
         if (_renderer is null || !_emulationStarted)
@@ -4704,12 +4723,13 @@ internal static unsafe class Program
             return;
         }
         s_overlayEditorLayout = OverlayLayoutStore.Normalize(layout);
+        _renderer.CancelOverlayScreenshot();
         s_overlayEditorActive = true;
         s_overlayEditorDragMode = 0;
         s_overlayMatchStreak = 0;
         s_overlayMissStreak = 0;
         RefreshOverlayDisplayOptions();
-        ShowOverlayToast("info", "左键拖动移动 / 右键拖动缩放；Q/E 下屏不透明度，Z/C 上屏不透明度；方向键微调位置；再按 F12 绑定当前下屏画面，Esc 取消。", 6500);
+        ShowOverlayToast("info", "左键拖动移动 / 右键拖动等比缩放；Q/E 下屏不透明度，Z/C 上屏不透明度；方向键微调位置；再按 F12 绑定当前下屏画面，Esc 取消。", 6500);
         GameLogger.Info("OVERLAY", $"开始编辑下屏布局 x={s_overlayEditorLayout.X:F3} y={s_overlayEditorLayout.Y:F3} w={s_overlayEditorLayout.Width:F3} h={s_overlayEditorLayout.Height:F3} bottomOpacity={s_overlayEditorLayout.BottomOpacity:F2} topOpacity={s_overlayEditorLayout.TopOpacity:F2}");
     }
 
@@ -4719,6 +4739,7 @@ internal static unsafe class Program
         {
             return;
         }
+        _renderer?.CancelOverlayScreenshot();
         Screenshot? shot = _renderer?.TakeScreenshot();
         byte[] fingerprint = shot is null ? [] : OverlayFingerprint.Compute(shot);
         if (fingerprint.Length == 0)
@@ -4806,7 +4827,8 @@ internal static unsafe class Program
             bool isRepeat = ev[37] != 0;
             if (!s_overlayEditorActive)
             {
-                if (!isRepeat && scancode == SdlScancodeF12 && !UiBridge.mm3_ui_is_menu_open())
+                // F12 必须能在游戏内菜单打开时进入编辑器：这样保存的才是该菜单画面的指纹。
+                if (!isRepeat && scancode == SdlScancodeF12)
                 {
                     BeginOverlayLayoutEditor();
                     return true;
@@ -4863,9 +4885,26 @@ internal static unsafe class Program
             float dx = nx - s_overlayEditorDragStartX;
             float dy = ny - s_overlayEditorDragStartY;
             var start = s_overlayEditorDragStartLayout;
-            s_overlayEditorLayout = OverlayLayoutStore.Normalize(s_overlayEditorDragMode == 1
-                ? start with { X = start.X + dx, Y = start.Y + dy }
-                : start with { Width = start.Width + dx, Height = start.Height + dy });
+            if (s_overlayEditorDragMode == 1)
+            {
+                s_overlayEditorLayout = OverlayLayoutStore.Normalize(start with { X = start.X + dx, Y = start.Y + dy });
+            }
+            else
+            {
+                // 等比缩放：以左上角为锚点，取相对变化更大的轴作为统一缩放系数，
+                // 再按画面边界和最小尺寸限制比例，避免归一化各自截断后把宽高比拉歪。
+                float scaleX = (start.Width + dx) / start.Width;
+                float scaleY = (start.Height + dy) / start.Height;
+                float scale = MathF.Abs(scaleX - 1f) >= MathF.Abs(scaleY - 1f) ? scaleX : scaleY;
+                float minScale = MathF.Max(0.03f / start.Width, 0.03f / start.Height);
+                float maxScale = MathF.Min((1f - start.X) / start.Width, (1f - start.Y) / start.Height);
+                scale = Math.Clamp(scale, minScale, MathF.Max(minScale, maxScale));
+                s_overlayEditorLayout = OverlayLayoutStore.Normalize(start with
+                {
+                    Width = start.Width * scale,
+                    Height = start.Height * scale,
+                });
+            }
             RefreshOverlayDisplayOptions();
             return true;
         }
@@ -4885,17 +4924,24 @@ internal static unsafe class Program
     /// <summary>定时检查下屏指纹；命中已录制的布局时应用，离开该画面后恢复普通 PiP。</summary>
     private static void UpdateOverlayLayoutDetection()
     {
-        if (_renderer is null || !_uiReady || !_emulationStarted || _paused || s_overlayEditorActive)
+        if (_renderer is null)
         {
+            return;
+        }
+        if (!_uiReady || !_emulationStarted || _paused || s_overlayEditorActive)
+        {
+            _renderer.CancelOverlayScreenshot();
             return;
         }
         if (s_overlayLayouts.Presets.Count == 0)
         {
+            _renderer.CancelOverlayScreenshot();
             s_overlayActivePreset = -1;
             return;
         }
         if (GetEffectiveSizing() != ScreenSizing.CornerOverlay)
         {
+            _renderer.CancelOverlayScreenshot();
             s_overlayActivePreset = -1;
             s_overlayMatchStreak = 0;
             s_overlayMissStreak = 0;
@@ -4907,11 +4953,14 @@ internal static unsafe class Program
             return;
         }
         s_overlayNextDetectTicks = now + OverlayDetectIntervalTicks;
-        Screenshot? shot = _renderer.TakeScreenshot();
+        Screenshot? shot = _renderer.ConsumeOverlayScreenshot();
         if (shot is null)
         {
+            // 由正常 Present 顺带拷贝；这里只登记请求，不在轮询线程同步等待 GPU。
+            _renderer.RequestOverlayScreenshot();
             return;
         }
+        _renderer.RequestOverlayScreenshot();
         byte[] fingerprint = OverlayFingerprint.Compute(shot);
         int best = s_overlayLayouts.FindBest(fingerprint, out double error);
         bool match = best >= 0 && error <= OverlayLayoutStore.MatchThreshold;

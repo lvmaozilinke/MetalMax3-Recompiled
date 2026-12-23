@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Experimental.Tests" />
+    <Content Include="..\..\config\overlay_layouts.txt" Link="data\overlay_layouts.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Experimental/TankMenu/Resources/*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="NativeGame/Resources/NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" />
     <ProjectReference Include="..\recompiled_lib\mm3_recompiled.csproj" />
