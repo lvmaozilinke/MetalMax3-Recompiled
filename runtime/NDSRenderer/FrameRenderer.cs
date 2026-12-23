@@ -9,7 +9,11 @@ using Semaphore = Silk.NET.Vulkan.Semaphore;
 namespace NDSRenderer;
 
 /// <summary>A picture that the renderer drew, as RGBA bytes from the top row down.</summary>
-public sealed record Screenshot(int Width, int Height, byte[] Pixels);
+public sealed record Screenshot(int Width, int Height, byte[] Pixels)
+{
+    /// <summary>True when the renderer only read back the bottom-screen half, starting at the original mid-row.</summary>
+    public bool PixelsStartAtBottom { get; init; }
+}
 
 /// <summary>Opaque, centered RGBA overlay in top-screen pixels. Pixels must remain immutable after submission.</summary>
 public sealed record TopOverlay(int Width, int Y, ReadOnlyMemory<uint> Pixels);
@@ -171,6 +175,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private uint _outputHeight;
     /// <summary>最近一次 Render/Present 实际交给显示链路的画面（含战斗转场），供截图读取。</summary>
     private Image _lastScreenshotSource;
+    // 叠加布局检测用的异步截图：复制命令搭在正常 Present 提交里，下一次等待 GPU 完成后再读取。
+    // 避免每次检测都额外提交命令并等待整条 GPU 队列，否则 5Hz 的指纹轮询会把 120Hz 呈现拖到个位数帧率。
+    private Buffer _overlayScreenshotBuffer;
+    private DeviceMemory _overlayScreenshotMemory;
+    private byte* _overlayScreenshotMapped;
+    private int _overlayScreenshotCapacity;
+    private int _overlayScreenshotWidth;
+    private int _overlayScreenshotHeight;
+    private bool _overlayScreenshotRequested;
+    private bool _overlayScreenshotInFlight;
+    private bool _overlayScreenshotDiscardInFlight;
+    private byte[]? _overlayScreenshotPixels;
+    private Screenshot? _overlayScreenshotReady;
     private Image _pipBorderImage;
     private DeviceMemory _pipBorderMemory;
     private bool _pipBorderCleared;
@@ -557,6 +574,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         long perfStart = Stopwatch.GetTimestamp();
         WaitForGPU();
+        HarvestOverlayScreenshot();
         long perfWaitEnd = Stopwatch.GetTimestamp();
         if (!_swapchain.TryAcquire((uint)width, (uint)height, _acquired, out uint index))
         {
@@ -570,6 +588,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             var rendered = RenderFrame(_swapchain.Width, _swapchain.Height);
             _lastScreenshotSource = rendered.Source;
+            ScheduleOverlayScreenshot(rendered.Source);
             // RenderFrame/TryUpload 会先应用 SetDisplayOptions 的即时覆盖，因此滤镜通道判定必须在它之后。
             // 叠加布局可能单独调整上下屏不透明度（即使没有启用滤镜），也需要经过后处理通道。
             usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter)
@@ -804,6 +823,141 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     }
 
     /// <summary>
+    /// 请求在正常呈现流程里顺带抓取一张供叠加布局指纹使用的截图。
+    /// 不额外提交命令、不阻塞等待 GPU；下一次 Present 完成后用 <see cref="ConsumeOverlayScreenshot"/> 取走结果。
+    /// </summary>
+    public bool RequestOverlayScreenshot()
+    {
+        if (_overlayScreenshotReady is not null || _overlayScreenshotRequested || _overlayScreenshotInFlight)
+        {
+            return false;
+        }
+        _overlayScreenshotRequested = true;
+        return true;
+    }
+
+    /// <summary>取走已完成的异步指纹截图；没有新结果时返回 null。</summary>
+    public Screenshot? ConsumeOverlayScreenshot()
+    {
+        var result = _overlayScreenshotReady;
+        _overlayScreenshotReady = null;
+        return result;
+    }
+
+    /// <summary>丢弃尚未完成或已完成但未取走的异步指纹截图（编辑布局、暂停或离开叠加视口时使用）。</summary>
+    public void CancelOverlayScreenshot()
+    {
+        _overlayScreenshotRequested = false;
+        _overlayScreenshotReady = null;
+        if (_overlayScreenshotInFlight)
+        {
+            _overlayScreenshotDiscardInFlight = true;
+        }
+    }
+
+    private void ScheduleOverlayScreenshot(Image source)
+    {
+        if (!_overlayScreenshotRequested || _overlayScreenshotInFlight || _overlayScreenshotReady is not null)
+        {
+            return;
+        }
+        if (source.Handle == 0 || _outputWidth == 0 || _outputHeight == 0)
+        {
+            return;
+        }
+        long byteCount = (long)_outputWidth * _outputHeight * 4;
+        if (byteCount <= 0 || byteCount > int.MaxValue)
+        {
+            return;
+        }
+        int size = (int)byteCount;
+        EnsureOverlayScreenshotBuffer(size);
+        var region = new BufferImageCopy
+        {
+            ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            ImageExtent = new Extent3D(_outputWidth, _outputHeight, 1),
+        };
+        _vulkan.Api.CmdCopyImageToBuffer(_commandBuffer, source, ImageLayout.TransferSrcOptimal, _overlayScreenshotBuffer, 1, &region);
+        _overlayScreenshotWidth = (int)_outputWidth;
+        _overlayScreenshotHeight = (int)_outputHeight;
+        _overlayScreenshotRequested = false;
+        _overlayScreenshotInFlight = true;
+        _overlayScreenshotDiscardInFlight = false;
+    }
+
+    private void EnsureOverlayScreenshotBuffer(int size)
+    {
+        if (_overlayScreenshotBuffer.Handle != 0 && _overlayScreenshotCapacity >= size)
+        {
+            return;
+        }
+        DestroyOverlayScreenshotBuffer();
+        _overlayScreenshotBuffer = CreateBuffer(size, BufferUsageFlags.TransferDstBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit | MemoryPropertyFlags.HostCachedBit, out _overlayScreenshotMemory);
+        void* mapped;
+        VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _overlayScreenshotMemory, 0, (ulong)size, 0, &mapped), "vkMapMemory");
+        _overlayScreenshotMapped = (byte*)mapped;
+        _overlayScreenshotCapacity = size;
+    }
+
+    private void HarvestOverlayScreenshot()
+    {
+        if (!_overlayScreenshotInFlight)
+        {
+            return;
+        }
+        _overlayScreenshotInFlight = false;
+        if (_overlayScreenshotDiscardInFlight)
+        {
+            _overlayScreenshotDiscardInFlight = false;
+            return;
+        }
+        int width = _overlayScreenshotWidth;
+        int height = _overlayScreenshotHeight;
+        int size = width * height * 4;
+        if (size <= 0 || _overlayScreenshotMapped is null || size > _overlayScreenshotCapacity)
+        {
+            return;
+        }
+        // Overlay fingerprints only use the bottom-screen half. Copy just that half so
+        // cached-memory readback stays well below a frame budget.
+        int bottomTop = height / 2;
+        int bottomHeight = height - bottomTop;
+        int bottomOffset = bottomTop * width * 4;
+        int bottomSize = bottomHeight * width * 4;
+        if (bottomSize <= 0 || bottomOffset + bottomSize > size)
+        {
+            return;
+        }
+        if (_overlayScreenshotPixels is null || _overlayScreenshotPixels.Length != bottomSize)
+        {
+            _overlayScreenshotPixels = new byte[bottomSize];
+        }
+        new ReadOnlySpan<byte>(_overlayScreenshotMapped + bottomOffset, bottomSize).CopyTo(_overlayScreenshotPixels);
+        _overlayScreenshotReady = new Screenshot(width, bottomHeight, _overlayScreenshotPixels) { PixelsStartAtBottom = true };
+    }
+
+    private void DestroyOverlayScreenshotBuffer()
+    {
+        if (_overlayScreenshotMapped is not null)
+        {
+            _vulkan.Api.UnmapMemory(_vulkan.Device, _overlayScreenshotMemory);
+            _overlayScreenshotMapped = null;
+        }
+        if (_overlayScreenshotBuffer.Handle != 0)
+        {
+            _vulkan.Api.DestroyBuffer(_vulkan.Device, _overlayScreenshotBuffer, null);
+            _overlayScreenshotBuffer = default;
+        }
+        if (_overlayScreenshotMemory.Handle != 0)
+        {
+            _vulkan.Api.FreeMemory(_vulkan.Device, _overlayScreenshotMemory, null);
+            _overlayScreenshotMemory = default;
+        }
+        _overlayScreenshotCapacity = 0;
+    }
+
+    /// <summary>
     /// 取得叠加视口编辑器的起始布局：已有自定义布局时沿用，否则取当前普通 PiP 的位置并转成归一化坐标。
     /// </summary>
     public bool TryGetOverlayEditorLayout(out OverlayLayout layout)
@@ -871,6 +1025,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         DestroyPipBorder();
         DestroyBackdrop();
         DestroyOutput();
+        DestroyOverlayScreenshotBuffer();
         DestroyFilterImage();
         DestroyTransitionImage();
         DestroyBuffers();

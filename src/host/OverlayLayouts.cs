@@ -18,7 +18,7 @@ internal static class OverlayFingerprint
     /// <summary>把截图的完整下屏区域缩成 16x12 的 RGB 均值网格。</summary>
     public static byte[] Compute(Screenshot screenshot)
     {
-        int top = screenshot.Height / 2;
+        int top = screenshot.PixelsStartAtBottom ? 0 : screenshot.Height / 2;
         int height = screenshot.Height - top;
         if (screenshot.Width <= 0 || height <= 0 || screenshot.Pixels.Length < screenshot.Width * screenshot.Height * 4)
         {
@@ -26,24 +26,28 @@ internal static class OverlayFingerprint
         }
 
         byte[] result = new byte[GridWidth * GridHeight * 3];
-        int dst = 0;
-        for (int gy = 0; gy < GridHeight; gy++)
+        byte[] pixels = screenshot.Pixels;
+        int width = screenshot.Width;
+        // Rows are independent; parallelizing keeps the exact full-pixel average while
+        // staying below one frame's CPU budget on high-resolution (upscaled) outputs.
+        Parallel.For(0, GridHeight, gy =>
         {
             int y0 = top + gy * height / GridHeight;
             int y1 = top + (gy + 1) * height / GridHeight;
+            int dst = gy * GridWidth * 3;
             for (int gx = 0; gx < GridWidth; gx++)
             {
-                int x0 = gx * screenshot.Width / GridWidth;
-                int x1 = (gx + 1) * screenshot.Width / GridWidth;
+                int x0 = gx * width / GridWidth;
+                int x1 = (gx + 1) * width / GridWidth;
                 long sumR = 0, sumG = 0, sumB = 0, count = 0;
                 for (int y = y0; y < y1; y++)
                 {
                     for (int x = x0; x < x1; x++)
                     {
-                        int p = (y * screenshot.Width + x) * 4;
-                        sumR += screenshot.Pixels[p];
-                        sumG += screenshot.Pixels[p + 1];
-                        sumB += screenshot.Pixels[p + 2];
+                        int p = (y * width + x) * 4;
+                        sumR += pixels[p];
+                        sumG += pixels[p + 1];
+                        sumB += pixels[p + 2];
                         count++;
                     }
                 }
@@ -58,7 +62,7 @@ internal static class OverlayFingerprint
                     dst += 3;
                 }
             }
-        }
+        });
         return result;
     }
 
