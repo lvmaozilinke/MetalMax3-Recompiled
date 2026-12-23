@@ -18,6 +18,9 @@ internal sealed class RogueOriginalHuman
     public int Exp { get; set; }
     public int Hp { get; set; }
     public int MaxHp { get; set; }
+    public int ClassId { get; set; }
+    public string JobName { get; set; } = "";
+    public int VehicleRecord { get; set; } = -1;
     public string Name { get; set; } = "";
     public List<RogueOriginalStat> Stats { get; set; } = [];
     public bool IsAnimal => PartySlot == 3;
@@ -69,7 +72,10 @@ internal sealed class RogueOriginalVehicle
     public int Sp { get; set; }
     public int MaxSp { get; set; }
     public int DamagedParts { get; set; }
-    public string Label => $"原版战车记录 #{Record}";
+    public string Name { get; set; } = "";
+    public List<string> Riders { get; set; } = [];
+    public bool IsTowed { get; set; }
+    public string Label => !string.IsNullOrWhiteSpace(Name) ? Name : $"战车 #{Record + 1}";
     public List<RogueOriginalVehicleSlot> Parts { get; set; } = [];
     public List<RogueOriginalVehicleSlot> Slots { get; set; } = [];
 }
@@ -91,6 +97,7 @@ internal static class RoguelikeOriginalNative
     private const int HumanBase = 0x021A0BCC;
     private const int HumanStride = 0x70;
     private const int HumanCount = 10;
+    private const int HumanHpOffset = 0x18;
     private const int StatOffset = 0x1A;
     private const int VehicleBase = 0x021A1B8C;
     private const int VehicleStride = 0x256;
@@ -155,7 +162,93 @@ internal static class RoguelikeOriginalNative
         byte[] ram;
         try { ram = Ram; }
         catch (Exception ex) { return new RogueOriginalSnapshot { Status = ex.Message }; }
+        SanitizeHumanNamesInRam(ram);
         return BuildSnapshot(ram);
+    }
+
+    /// <summary>直接清理原版主存角色名末尾的性别后缀（如「多拉姆坎 -男」→「多拉姆坎」）。</summary>
+    internal static int SanitizeHumanNamesInRam(byte[] ram)
+    {
+        if (ram.Length < RamSize) return 0;
+        int cleaned = 0;
+        Span<ushort> glyphs = stackalloc ushort[6];
+        for (int record = 0; record < HumanCount; record++)
+        {
+            int h = HumanBase + record * HumanStride;
+            int len = 0;
+            for (int g = 0; g < 6; g++)
+            {
+                ushort code = U16(ram, h + g * 2);
+                glyphs[g] = code;
+                if (code != 0) len = g + 1;
+                else break;
+            }
+            if (len < 3) continue;
+            // 常见末尾：「-男」「男」「-女」「女」「 -男」「 -女」（0x7537=男, 0x5973=女）
+            ushort last = glyphs[len - 1];
+            bool isGenderGlyph = last is 0x7537 or 0x5973;
+            if (!isGenderGlyph) continue;
+            int cutFrom = len - 1;
+            while (cutFrom > 2 && glyphs[cutFrom - 1] is (ushort)' ' or (ushort)'-' or (ushort)'－' or 0xFF0D or 0x3000)
+                cutFrom--;
+            for (int g = cutFrom; g < len; g++)
+                W16(ram, h + g * 2, 0);
+            cleaned++;
+        }
+        return cleaned;
+    }
+
+    /// <summary>肉鸽开局初始化原版主存：清理角色名性别后缀、把主角拉到指定初始等级并确保存活满血满技能。</summary>
+    internal static void InitializeRunStartInRam(byte[] ram, int startLevel = 15)
+    {
+        if (ram.Length < RamSize) return;
+        SanitizeHumanNamesInRam(ram);
+        int lead = unchecked((sbyte)ram[At(Party)]);
+        if (lead >= 0 && lead < HumanCount)
+        {
+            int h = HumanBase + lead * HumanStride;
+            int stats = h + StatOffset;
+            int curLv = U16(ram, h + 0x10);
+            if (curLv < startLevel)
+            {
+                int delta = startLevel - Math.Max(1, curLv);
+                W16(ram, h + 0x10, startLevel);
+                int nextMaxHp = Math.Clamp(U16(ram, stats) + 18 * delta, 1, 9999);
+                W16(ram, stats, nextMaxHp);
+                for (int i = 0; i < 7; i++)
+                {
+                    int addr = stats + 2 + i * 2;
+                    W16(ram, addr, Math.Clamp(U16(ram, addr) + 2 * delta, 0, 9999));
+                }
+            }
+            ram[At(h + 0x0E)] = 0;
+            int maxHp = U16(ram, stats);
+            if (maxHp > 0) W16(ram, h + HumanHpOffset, maxHp);
+            SyncCharacterSkillsForLevel(ram, lead);
+        }
+        RestorePartySkillUses(ram);
+    }
+
+    /// <summary>进战前同步实时座位与已提交座位，确保菜单里切换乘降后战车能正常出战。</summary>
+    internal static void SyncVehicleSeatsBeforeBattle(byte[] ram)
+    {
+        if (ram.Length < RamSize) return;
+        for (int slot = 0; slot < 4; slot++)
+        {
+            int live = unchecked((sbyte)ram[At(LiveSeats + slot)]);
+            int comm = unchecked((sbyte)ram[At(CommittedSeats + slot)]);
+            if (comm is >= 0 and < VehicleCount && live != comm)
+                ram[At(LiveSeats + slot)] = (byte)comm;
+            else if (live is >= 0 and < VehicleCount && comm < 0)
+                ram[At(CommittedSeats + slot)] = (byte)live;
+        }
+        foreach (int rec in ActiveVehicleRecords(ram))
+        {
+            int objFlagAddr = VehicleObjBase + rec * VehicleObjStride + 0x18;
+            if (U16(ram, objFlagAddr) != 0x0008)
+                W16(ram, objFlagAddr, 0x0008);
+            ram[At(VehicleBase + rec * VehicleStride + 0x24E)] = 0xFF;
+        }
     }
 
     /// <summary>从指定主存镜像生成快照；独立测试可使用合成证据，不接触正在运行的游戏。</summary>
@@ -178,9 +271,18 @@ internal static class RoguelikeOriginalNative
             int str = U16(ram, stats + 2);
             // 空记录不进入编辑列表；运行中的记录至少有一项原始非零数据。
             if (lv == 0 && hpMax == 0 && str == 0) continue;
-            var row = new RogueOriginalHuman { Record = record, Level = lv, Exp = checked((int)Math.Min(U32(ram, h + 0x14), 9_999_999u)), Hp = U16(ram, h + 8), MaxHp = hpMax };
+            var row = new RogueOriginalHuman { Record = record, Level = lv, Exp = checked((int)Math.Min(U32(ram, h + 0x14), 9_999_999u)), Hp = U16(ram, h + HumanHpOffset), MaxHp = hpMax };
             row.PartySlot = Array.IndexOf(snap.Party, record);
             row.Active = row.PartySlot >= 0;
+            row.ClassId = ram[At(h + 0x0C)];
+            row.JobName = row.IsAnimal ? "随行犬" : RoguelikeOriginalData.JobName(row.ClassId);
+            if (row.Active && row.PartySlot is >= 0 and < 3)
+            {
+                int commSeat = unchecked((sbyte)ram[At(CommittedSeats + row.PartySlot)]);
+                int liveSeat = unchecked((sbyte)ram[At(LiveSeats + row.PartySlot)]);
+                int seat = commSeat is >= 0 and < VehicleCount ? commSeat : (liveSeat is >= 0 and < VehicleCount ? liveSeat : -1);
+                row.VehicleRecord = seat;
+            }
             for (int g = 0; g < 6; g++) nameGlyphs[g] = U16(ram, h + g * 2);
             string decodedName = RoguelikeOriginalData.DecodeNameGlyphs(nameGlyphs);
             if (!string.IsNullOrWhiteSpace(decodedName))
@@ -232,7 +334,31 @@ internal static class RoguelikeOriginalNative
             int sp = U16(ram, vehicle + 0x12);
             int maxSp = ComputeVehicleMaxSp(ram, vehicle);
             int damaged = 0;
-            var row = new RogueOriginalVehicle { Record = record, Capacity = capacity, Sp = sp, MaxSp = maxSp };
+            Span<ushort> vehNameGlyphs = stackalloc ushort[6];
+            for (int g = 0; g < 6; g++) vehNameGlyphs[g] = U16(ram, vehicle + g * 2);
+            string decodedVehName = RoguelikeOriginalData.DecodeNameGlyphs(vehNameGlyphs);
+            bool isPlaceholderVehName = string.IsNullOrWhiteSpace(decodedVehName)
+                || decodedVehName.Contains("あああ", StringComparison.Ordinal)
+                || decodedVehName.All(c => char.IsDigit(c) || c is >= '０' and <= '９');
+            string vehicleName = isPlaceholderVehName
+                ? RoguelikeOriginalData.VehicleDefaultName(record)
+                : decodedVehName;
+            bool isTowed = ram[At(CommittedSeats + 3)] == record || ram[At(LiveSeats + 3)] == record;
+            var riders = snap.Humans
+                .Where(h => h.Active && !h.IsAnimal && h.VehicleRecord == record)
+                .OrderBy(h => h.PartySlot)
+                .Select(h => h.Name)
+                .ToList();
+            var row = new RogueOriginalVehicle
+            {
+                Record = record,
+                Capacity = capacity,
+                Sp = sp,
+                MaxSp = maxSp,
+                Name = vehicleName,
+                Riders = riders,
+                IsTowed = isTowed,
+            };
             for (int i = 0; i < VehiclePartCount; i++)
             {
                 int partAddr = vehicle + VehicleParts + i * VehicleShelfStride;
@@ -240,10 +366,13 @@ internal static class RoguelikeOriginalNative
                 if (id == 0) continue;
                 if (ram[At(partAddr + 0x06)] != 0) damaged++;
                 var item = RoguelikeOriginalData.Item(id);
+                string partName = !string.IsNullOrWhiteSpace(item?.Name)
+                    ? item.Name
+                    : (item != null ? RoguelikeOriginalData.CategoryName(item.Cat) : $"部件#{i}");
                 row.Parts.Add(new RogueOriginalVehicleSlot
                 {
                     Index = i, Id = id,
-                    Name = item?.DisplayName ?? $"未知部件 #{id}",
+                    Name = partName,
                 });
             }
             row.DamagedParts = damaged;
@@ -300,7 +429,7 @@ internal static class RoguelikeOriginalNative
         int stats = h + StatOffset;
         int maxHp = U16(ram, stats);
         if (maxHp <= 0) { note = $"队伍首位角色记录 {record + 1} 的最大 HP 为 0，无法回复。"; return false; }
-        W16(ram, h + 8, maxHp);
+        W16(ram, h + HumanHpOffset, maxHp);
         note = $"已将队伍首位角色记录 {record + 1} 的 HP 回满：{maxHp}/{maxHp}。";
         return true;
     }
@@ -309,6 +438,62 @@ internal static class RoguelikeOriginalNative
     {
         try { return TryHealAllParty(Ram, out note); }
         catch (Exception ex) { note = "写回失败：" + ex.Message; return false; }
+    }
+
+    private static ReadOnlySpan<byte> GetClassSkillIds(int classId) => classId switch
+    {
+        0 => [4, 5, 6, 7, 2, 9, 3, 12],
+        1 or 9 => [4, 5, 6, 8, 10, 9, 11, 12],
+        2 or 10 => [21, 22, 23, 60, 24, 25, 26, 27, 28],
+        3 or 11 => [13, 14, 15, 59, 16, 17, 18, 19, 20],
+        4 or 12 => [29, 30, 31, 61, 32, 33, 34, 35, 36],
+        5 or 13 => [37, 38, 39, 58, 41, 43, 42, 40, 44],
+        6 or 14 => [47, 45, 46, 48, 49, 50, 62, 51, 52],
+        15 => [53, 56, 54, 55, 57],
+        _ => [],
+    };
+
+    /// <summary>按原版技能表 0x020E6D4C 补齐角色当前等级应获得的职业技能并填满初始使用次数。</summary>
+    internal static int SyncCharacterSkillsForLevel(byte[] ram, int record)
+    {
+        if (ram.Length < RamSize || record is < 0 or >= HumanCount) return 0;
+        const int skillTableBase = 0x020E6D4C;
+        const int skillTableStride = 0x0E;
+        int h = HumanBase + record * HumanStride;
+        int classId = ram[At(h + 0x0C)];
+        int lv = U16(ram, h + 0x10);
+        ReadOnlySpan<byte> classSkills = GetClassSkillIds(classId);
+        if (classSkills.IsEmpty) return 0;
+
+        int added = 0;
+        foreach (byte skillId in classSkills)
+        {
+            int entry = skillTableBase + skillId * skillTableStride;
+            if (At(entry) < 0 || At(entry + 4) > ram.Length) continue;
+            byte minLv = ram[At(entry)];
+            byte hasUses = ram[At(entry + 1)];
+            byte baseUses = ram[At(entry + 2)];
+            byte lvStep = ram[At(entry + 3)];
+            if (minLv == 0 || lv < minLv) continue;
+
+            bool exists = false;
+            int emptySlot = -1;
+            for (int s = 0; s < 9; s++)
+            {
+                byte curId = ram[At(h + 0x3A + s * 2)];
+                if (curId == skillId) { exists = true; break; }
+                if (curId == 0 && emptySlot < 0) emptySlot = s;
+            }
+            if (exists || emptySlot < 0) continue;
+
+            ram[At(h + 0x3A + emptySlot * 2)] = skillId;
+            byte uses = (hasUses == 0 || lvStep == 0)
+                ? (byte)0
+                : (byte)Math.Clamp(baseUses + Math.Max(0, (lv - minLv) / lvStep), 1, 99);
+            ram[At(h + 0x3B + emptySlot * 2)] = uses;
+            added++;
+        }
+        return added;
     }
 
     internal static int RestorePartySkillUses(byte[] ram)
@@ -321,6 +506,7 @@ internal static class RoguelikeOriginalNative
         {
             int record = unchecked((sbyte)ram[At(Party + slot)]);
             if (record < 0 || record >= HumanCount) continue;
+            SyncCharacterSkillsForLevel(ram, record);
             int h = HumanBase + record * HumanStride;
             int lv = U16(ram, h + 0x10);
             for (int s = 0; s < 9; s++)
@@ -356,10 +542,9 @@ internal static class RoguelikeOriginalNative
             int h = HumanBase + record * HumanStride;
             int maxHp = U16(ram, h + StatOffset);
             if (maxHp <= 0) continue;
-            if ((ram[At(h + 0x0E)] & 0x01) != 0 || U16(ram, h + 8) == 0) revived++;
+            if ((ram[At(h + 0x0E)] & 0x01) != 0 || U16(ram, h + HumanHpOffset) == 0) revived++;
             ram[At(h + 0x0E)] = 0;
-            W16(ram, h + 8, maxHp);
-            W16(ram, h + 0x18, maxHp);
+            W16(ram, h + HumanHpOffset, maxHp);
             healed++;
         }
         int skillsRestored = RestorePartySkillUses(ram);
@@ -410,7 +595,7 @@ internal static class RoguelikeOriginalNative
             if (record < 0 || record >= HumanCount) continue;
             int h = HumanBase + record * HumanStride;
             int stats = h + StatOffset;
-            if ((ram[At(h + 0x0E)] & 0x01) != 0 || U16(ram, h + 8) == 0) revived++;
+            if ((ram[At(h + 0x0E)] & 0x01) != 0 || U16(ram, h + HumanHpOffset) == 0) revived++;
             ram[At(h + 0x0E)] = 0;
             if (expGain != 0)
             {
@@ -423,8 +608,7 @@ internal static class RoguelikeOriginalNative
                 W16(ram, h + 0x10, nextLv);
                 int nextMaxHp = Math.Clamp(U16(ram, stats) + 18 * levelGain, 1, 9999);
                 W16(ram, stats, nextMaxHp);
-                W16(ram, h + 8, nextMaxHp);
-                W16(ram, h + 0x18, nextMaxHp);
+                W16(ram, h + HumanHpOffset, nextMaxHp);
                 for (int i = 0; i < 7; i++)
                 {
                     int addr = stats + 2 + i * 2;
@@ -436,11 +620,9 @@ internal static class RoguelikeOriginalNative
             {
                 int maxHp = U16(ram, stats);
                 if (maxHp > 0)
-                {
-                    W16(ram, h + 8, maxHp);
-                    W16(ram, h + 0x18, maxHp);
-                }
+                    W16(ram, h + HumanHpOffset, maxHp);
             }
+            SyncCharacterSkillsForLevel(ram, record);
             trained++;
         }
         int skillsRestored = RestorePartySkillUses(ram);
@@ -482,48 +664,51 @@ internal static class RoguelikeOriginalNative
         return Math.Max(0, engineLoad - totalWeight);
     }
 
+    internal static void RepairSingleVehicle(byte[] ram, int record, ref int partsFixed, ref int spRefilled, ref int ammoRefilled, ref int shellsRefilled)
+    {
+        int v = VehicleBase + record * VehicleStride;
+        for (int i = 0; i < VehiclePartCount; i++)
+        {
+            int p = v + VehicleParts + i * VehicleShelfStride;
+            if (U16(ram, p) == 0) continue;
+            if (ram[At(p + 0x06)] != 0)
+            {
+                ram[At(p + 0x06)] = 0;
+                partsFixed++;
+            }
+            int maxAmmo = U16(ram, p + 0x0E);
+            if (i >= 4 && maxAmmo is >= 1 and <= 255 && ram[At(p + 0x08)] < maxAmmo)
+            {
+                ram[At(p + 0x08)] = (byte)maxAmmo;
+                ammoRefilled++;
+            }
+        }
+        int maxSp = ComputeVehicleMaxSp(ram, v);
+        if (maxSp > 0 && U16(ram, v + 0x12) < maxSp)
+        {
+            W16(ram, v + 0x12, maxSp);
+            spRefilled++;
+        }
+        for (int i = 0; i < VehicleSpecialShellSlots; i++)
+        {
+            int e = v + VehicleSpecialShells + i * 2;
+            byte shellType = ram[At(e)];
+            byte qty = ram[At(e + 1)];
+            if (shellType != 0 && qty < 9)
+            {
+                ram[At(e + 1)] = 9;
+                shellsRefilled++;
+            }
+        }
+    }
+
     internal static bool TryRepairActiveVehicles(byte[] ram, out string note)
     {
         if (ram.Length < RamSize) { note = "主存镜像小于 4 MiB，无法整备战车。"; return false; }
         int partsFixed = 0, spRefilled = 0, ammoRefilled = 0, shellsRefilled = 0;
         var active = ActiveVehicleRecords(ram);
         foreach (int record in active)
-        {
-            int v = VehicleBase + record * VehicleStride;
-            for (int i = 0; i < VehiclePartCount; i++)
-            {
-                int p = v + VehicleParts + i * VehicleShelfStride;
-                if (U16(ram, p) == 0) continue;
-                if (ram[At(p + 0x06)] != 0)
-                {
-                    ram[At(p + 0x06)] = 0;
-                    partsFixed++;
-                }
-                int maxAmmo = U16(ram, p + 0x0E);
-                if (i >= 4 && maxAmmo is >= 1 and <= 255 && ram[At(p + 0x08)] < maxAmmo)
-                {
-                    ram[At(p + 0x08)] = (byte)maxAmmo;
-                    ammoRefilled++;
-                }
-            }
-            int maxSp = ComputeVehicleMaxSp(ram, v);
-            if (maxSp > 0 && U16(ram, v + 0x12) < maxSp)
-            {
-                W16(ram, v + 0x12, maxSp);
-                spRefilled++;
-            }
-            for (int i = 0; i < VehicleSpecialShellSlots; i++)
-            {
-                int e = v + VehicleSpecialShells + i * 2;
-                byte shellType = ram[At(e)];
-                byte qty = ram[At(e + 1)];
-                if (shellType != 0 && qty < 9)
-                {
-                    ram[At(e + 1)] = 9;
-                    shellsRefilled++;
-                }
-            }
-        }
+            RepairSingleVehicle(ram, record, ref partsFixed, ref spRefilled, ref ammoRefilled, ref shellsRefilled);
         if (active.Count == 0)
         {
             note = "当前无出战战车需要整备。";
@@ -590,8 +775,32 @@ internal static class RoguelikeOriginalNative
         ram[At(LiveSeats + openSlot)] = 0xFF;
         ram[At(CommittedSeats + openSlot)] = 0xFF;
         ram[At(PendingSeats + openSlot)] = 0xFF;
-        if (U16(ram, h + 8) == 0 && maxHp > 0) W16(ram, h + 8, maxHp);
-        note = $"已将原版角色记录 {record + 1}（Lv.{lv}，HP {maxHp}）招募至出战第 {openSlot + 1} 位。";
+        // 新加入队友等级与主角保持一致
+        int leadRec = unchecked((sbyte)ram[At(Party)]);
+        if (leadRec >= 0 && leadRec < HumanCount)
+        {
+            int leadLv = U16(ram, HumanBase + leadRec * HumanStride + 0x10);
+            if (leadLv > lv)
+            {
+                int delta = leadLv - Math.Max(1, lv);
+                W16(ram, h + 0x10, leadLv);
+                int stats = h + StatOffset;
+                maxHp = Math.Clamp(U16(ram, stats) + 18 * delta, 1, 9999);
+                W16(ram, stats, maxHp);
+                for (int i = 0; i < 7; i++)
+                {
+                    int addr = stats + 2 + i * 2;
+                    W16(ram, addr, Math.Clamp(U16(ram, addr) + 2 * delta, 0, 9999));
+                }
+                lv = leadLv;
+            }
+        }
+        ram[At(h + 0x0E)] = 0;
+        if (maxHp > 0) W16(ram, h + HumanHpOffset, maxHp);
+        SyncCharacterSkillsForLevel(ram, record);
+        RestorePartySkillUses(ram);
+        string job = RoguelikeOriginalData.JobName(ram[At(h + 0x0C)]);
+        note = $"已招募 {job}（Lv.{lv}，HP {maxHp}）至出战第 {openSlot + 1} 位";
         return true;
     }
 
@@ -777,9 +986,16 @@ internal static class RoguelikeOriginalNative
             note = "所有驾驶员与牵引位均已占用战车，无法接收更多战车。";
             return false;
         }
-        int sp = U16(ram, v + 0x12);
-        int maxSp = ComputeVehicleMaxSp(ram, v);
-        if (sp == 0 && maxSp > 0) W16(ram, v + 0x12, maxSp);
+        // 默认补满新战车的破损、SP、武器弹药与特殊炮弹，并标记地图对象为已拥有（0x0008）
+        int pf = 0, sr = 0, ar = 0, shr = 0;
+        RepairSingleVehicle(ram, vehicleRecord, ref pf, ref sr, ref ar, ref shr);
+        W16(ram, VehicleObjBase + vehicleRecord * VehicleObjStride + 0x18, 0x0008);
+        if (U16(ram, v) == 0 && U16(ram, v + 2) == 0)
+        {
+            int num = vehicleRecord + 1;
+            W16(ram, v, 0xFF10 + num / 10);
+            W16(ram, v + 2, 0xFF10 + num % 10);
+        }
         // 同步车辆归队标记与地图坐标（从现有在队战车拷贝，避免下车后消失在地图 0）。
         ram[At(v + 0x24E)] = 0xFF;
         foreach (int existingRec in ActiveVehicleRecords(ram))
@@ -799,9 +1015,10 @@ internal static class RoguelikeOriginalNative
         ram[At(LiveSeats + targetSlot)] = (byte)vehicleRecord;
         ram[At(CommittedSeats + targetSlot)] = (byte)vehicleRecord;
         ram[At(PendingSeats + targetSlot)] = 0xFF;
+        string vehName = RoguelikeOriginalData.VehicleDefaultName(vehicleRecord);
         note = targetSlot == 3
-            ? $"已接收战车「{chassis.DisplayName}」并编入牵引位"
-            : $"已接收战车「{chassis.DisplayName}」并分配给第 {targetSlot + 1} 位驾驶员";
+            ? $"已接收战车「{vehName}」并编入牵引位"
+            : $"已接收战车「{vehName}」并分配给第 {targetSlot + 1} 位驾驶员";
         return true;
     }
 
@@ -855,7 +1072,10 @@ internal static class RoguelikeOriginalNative
             {
                 case "level":
                     if (value is < 1 or > 99) { note = "原版等级范围 1..99"; return false; }
-                    W16(ram, h + 0x10, value); note = $"已写回记录 {record + 1}：等级 {value}"; return true;
+                    W16(ram, h + 0x10, value);
+                    SyncCharacterSkillsForLevel(ram, record);
+                    note = $"已写回记录 {record + 1}：等级 {value}";
+                    return true;
                 case "exp":
                     if (value is < 0 or > 9_999_999) { note = "经验范围 0..9999999"; return false; }
                     W32(ram, h + 0x14, (uint)value); note = $"已写回记录 {record + 1}：经验 {value}"; return true;
@@ -863,12 +1083,12 @@ internal static class RoguelikeOriginalNative
                 {
                     int max = U16(ram, stats);
                     if (value < 0 || value > max) { note = $"当前 HP 必须在 0..最大 HP({max}) 之间"; return false; }
-                    W16(ram, h + 8, value); note = $"已写回记录 {record + 1}：当前 HP {value}"; return true;
+                    W16(ram, h + HumanHpOffset, value); note = $"已写回记录 {record + 1}：当前 HP {value}"; return true;
                 }
                 case "maxhp":
                     if (value is < 1 or > 9999) { note = "最大 HP 范围 1..9999"; return false; }
                     W16(ram, stats, value);
-                    if (U16(ram, h + 8) > value) W16(ram, h + 8, value);
+                    if (U16(ram, h + HumanHpOffset) > value) W16(ram, h + HumanHpOffset, value);
                     note = $"已写回记录 {record + 1}：最大 HP {value}"; return true;
                 case "strength": return WriteStat(ram, stats + 2, record, "腕力", value, out note);
                 case "stamina": return WriteStat(ram, stats + 4, record, "体力", value, out note);

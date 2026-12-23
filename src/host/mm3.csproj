@@ -8,6 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>mm3</AssemblyName>
     <RootNamespace>MetalMax3</RootNamespace>
+    <ApplicationIcon>Resources\mm3_icon.ico</ApplicationIcon>
     <PublishReadyToRun>true</PublishReadyToRun>
     <NoWarn>$(NoWarn);CS0162;CS0164;CS0219;CS8509;CS0168;CS0414</NoWarn>
   </PropertyGroup>

@@ -47,7 +47,47 @@ internal static class EnemyDamageMultiplier
     /// <summary>肉鸽模式我方破防增伤倍率（用于早期遭遇原版高防怪物时保证伤害正常）。1.0f = 原版。</summary>
     internal static volatile float RoguelikePlayerBoost = 1.0f;
 
+    /// <summary>肉鸽模式当前战区目标敌方攻击力（>0 时按每个实际出手敌人的原版攻击力逐怪缩放）。</summary>
+    internal static volatile float RoguelikeTargetAtk;
+
+    /// <summary>肉鸽模式当前战区目标敌方防御力（>0 时按每个实际受击敌人的原版防御力逐怪计算破防增伤）。</summary>
+    internal static volatile float RoguelikeTargetDef;
+
     private static double EffectiveScale => Multiplier > 1 ? Multiplier : (double)RoguelikeScale;
+
+    private static double ComputePerAttackerEnemyScale(uint attackerSlot)
+    {
+        if (Multiplier > 1) return Multiplier;
+        float targetAtk = RoguelikeTargetAtk;
+        if (targetAtk > 0f && BattleSlots.IsEnemySlot(attackerSlot))
+        {
+            short monId = (short)Memory.Peek<ushort>(BattleSlots.Entry(attackerSlot) + BattleSlots.MonsterIndexOffset);
+            var mon = MetalMax3.Roguelike.RoguelikeOriginalData.Monster(monId);
+            if (mon != null)
+            {
+                float nativeAtk = Math.Max(15f, mon.Atk);
+                return Math.Clamp((double)(targetAtk / nativeAtk), 0.12, 4.0);
+            }
+        }
+        return EffectiveScale;
+    }
+
+    private static double ComputePerVictimPlayerBoost(uint victimSlot)
+    {
+        float targetDef = RoguelikeTargetDef;
+        if (targetDef > 0f && BattleSlots.IsEnemySlot(victimSlot))
+        {
+            short monId = (short)Memory.Peek<ushort>(BattleSlots.Entry(victimSlot) + BattleSlots.MonsterIndexOffset);
+            var mon = MetalMax3.Roguelike.RoguelikeOriginalData.Monster(monId);
+            if (mon != null)
+            {
+                return mon.Defense > targetDef * 1.25f
+                    ? Math.Clamp((double)(mon.Defense / Math.Max(15f, targetDef)), 1.0, 5.0)
+                    : 1.0;
+            }
+        }
+        return (double)RoguelikePlayerBoost;
+    }
 
     /// <summary>我方槽位数量（0..6），SP 快照只需要覆盖这些槽位。</summary>
     private const int PartySlotCount = 7;
@@ -57,15 +97,17 @@ internal static class EnemyDamageMultiplier
         var applyDamage = F.Patches.FUN_0208A268;
         F.Patches.FUN_0208A268 = ctx =>
         {
-            double enemyScale = EffectiveScale;
-            double playerBoost = (double)RoguelikePlayerBoost;
-            bool enemyAttack = Math.Abs(enemyScale - 1.0) > 0.001 && IsEnemyAttackingParty();
-            bool playerAttack = !enemyAttack && playerBoost > 1.01 && IsPartyAttackingEnemy();
+            uint attackerSlot = Memory.Peek<uint>(BattleSlots.BattleState + BattleSlots.AttackerSlotOffset);
+            uint curVictimSlot = Memory.Peek<uint>(BattleSlots.BattleState + BattleSlots.VictimSlotOffset);
+            bool enemyAttack = BattleSlots.IsEnemySlot(attackerSlot) && BattleSlots.IsPartySlot(curVictimSlot);
+            bool playerAttack = !enemyAttack && BattleSlots.IsPartySlot(attackerSlot) && BattleSlots.IsEnemySlot(curVictimSlot);
+            double enemyScale = enemyAttack ? ComputePerAttackerEnemyScale(attackerSlot) : 1.0;
+            double playerBoost = playerAttack ? ComputePerVictimPlayerBoost(curVictimSlot) : 1.0;
+            enemyAttack = enemyAttack && Math.Abs(enemyScale - 1.0) > 0.001;
+            playerAttack = playerAttack && playerBoost > 1.01;
             bool ours = enemyAttack || playerAttack;
             double scale = enemyAttack ? enemyScale : playerBoost;
-            uint victimSlot = ours
-                ? Memory.Peek<uint>(BattleSlots.BattleState + BattleSlots.VictimSlotOffset)
-                : 0;
+            uint victimSlot = ours ? curVictimSlot : 0;
             uint victimEntry = BattleSlots.Entry(victimSlot);
             int raw = ours
                 ? Memory.Peek<int>(BattleSlots.BattleState + BattleSlots.DamageOffset)
@@ -109,8 +151,7 @@ internal static class EnemyDamageMultiplier
         var resolveAttack = F.Patches.FUN_0208BCA8;
         F.Patches.FUN_0208BCA8 = ctx =>
         {
-            double scale = EffectiveScale;
-            bool track = Math.Abs(scale - 1.0) > 0.001;
+            bool track = Multiplier > 1 || RoguelikeTargetAtk > 0f || Math.Abs((double)RoguelikeScale - 1.0) > 0.001;
             Span<ushort> before = stackalloc ushort[PartySlotCount];
             if (track)
             {
@@ -124,6 +165,8 @@ internal static class EnemyDamageMultiplier
             resolveAttack(ctx);
 
             if (Recomp.IsUnwinding || !track) return;
+            uint attacker = Memory.Peek<uint>(BattleSlots.BattleState + BattleSlots.AttackerSlotOffset);
+            double scale = ComputePerAttackerEnemyScale(attacker);
             ScaleSpDrain(before, scale);
         };
     }

@@ -34,6 +34,10 @@ internal sealed class RogueItemEffect
     public string Summary { get; set; } = "";
     public string Stats { get; set; } = "";
     public string Effect { get; set; } = "";
+    public string[] Classes { get; set; } = [];
+    public int Atk { get; set; }
+    public int Def { get; set; }
+    public bool IsDog { get; set; }
 }
 
 /// <summary>
@@ -124,6 +128,70 @@ internal static class RoguelikeOriginalData
     public static RogueOriginalItem? Item(int id) => id >= 0 && id < Items.Count ? Items[id] : null;
     public static RogueOriginalMonster? Monster(int id) => id >= 0 && id < Monsters.Count ? Monsters[id] : null;
     public static bool HasItemEffect(int id) => s_effects.Value.TryGetValue(id, out var e) && !string.IsNullOrWhiteSpace(e.Summary);
+    public static RogueItemEffect? ItemEffect(int id) => s_effects.Value.TryGetValue(id, out var e) ? e : null;
+
+    public static bool IsDogEquipment(int id)
+    {
+        if (s_effects.Value.TryGetValue(id, out var eff) && eff.IsDog) return true;
+        var item = Item(id);
+        if (item == null || string.IsNullOrWhiteSpace(item.Name)) return false;
+        return item.Name.Contains('犬') || item.Name.Contains('狗') || item.Name.Contains('汪');
+    }
+
+    public static bool CanPartyEquip(int id, IReadOnlyCollection<string> activeJobs, bool hasDog)
+    {
+        if (IsDogEquipment(id)) return hasDog;
+        if (s_effects.Value.TryGetValue(id, out var eff) && eff.Classes is { Length: > 0 })
+        {
+            if (activeJobs.Count == 0) return true;
+            foreach (string req in eff.Classes)
+            {
+                if (req.Contains('犬') || req.Contains('狗'))
+                {
+                    if (hasDog) return true;
+                    continue;
+                }
+                foreach (string job in activeJobs)
+                {
+                    if (job.Contains(req, StringComparison.Ordinal) || req.Contains(job, StringComparison.Ordinal))
+                        return true;
+                    if (req == "主角" && job == "猎人") return true;
+                }
+            }
+            return false;
+        }
+        return true;
+    }
+
+    public static string JobName(int classId) => classId switch
+    {
+        0 => "主角",
+        1 or 9 => "猎人",
+        2 or 10 => "战士",
+        3 or 11 => "机械师",
+        4 or 12 => "护士",
+        5 or 13 => "摔跤手",
+        6 or 14 => "艺术家",
+        15 => "随行犬",
+        _ => "冒险者",
+    };
+
+    public static string VehicleDefaultName(int record) => record switch
+    {
+        0 => "初始摩托",
+        1 => "巡逻车",
+        2 => "突击摩托",
+        3 => "主战坦克",
+        4 => "红狼战车",
+        5 => "装甲车",
+        6 => "生化坦克",
+        7 => "对空坦克",
+        8 => "未来摩托",
+        9 => "四足战车",
+        10 => "超大型坦克",
+        11 => "未来坦克",
+        _ => $"战车 #{record + 1}",
+    };
 
     public static string ItemEffectSummary(int id)
     {
@@ -138,6 +206,9 @@ internal static class RoguelikeOriginalData
     {
         1 => "人类武器", 2 => "头部防具", 3 => "身体防具", 4 => "足部防具",
         5 => "手部防具", 6 => "饰品", 7 => "普通道具", 8 => "治疗道具",
-        9 => "战斗道具", 0 => "空", _ => $"原版类别 {cat}"
+        9 => "战斗道具", 11 => "战车底盘", 12 => "引擎", 13 => "C装置",
+        14 => "主炮", 15 => "副炮", 16 => "S-E", 17 => "特殊主炮",
+        18 => "特殊副炮", 19 => "特殊S-E", 20 => "车载道具",
+        0 => "空", _ => $"原版类别 {cat}"
     };
 }

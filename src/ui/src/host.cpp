@@ -245,7 +245,11 @@ void vk_draw(void* vkCommandBuffer, void* vkImage, void* vkImageView, uint32_t v
     if (s.context->GetDimensions() != Rml::Vector2i{int(width), int(height)}) {
         s.context->SetDimensions({int(width), int(height)});
     }
-    const float dp = s.uiScale > 0.0f ? s.uiScale : window_size().scale;
+    const float baseScale = window_size().scale;
+    const float autoScale = std::min(float(width) / 1280.0f, float(height) / 768.0f);
+    const float dp = s.uiScale > 0.0f
+        ? s.uiScale
+        : std::clamp(std::max(baseScale, autoScale), 0.75f, 3.0f);
     s.context->SetDensityIndependentPixelRatio(dp);
     s.context->Update();
 

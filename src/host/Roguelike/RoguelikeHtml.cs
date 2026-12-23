@@ -4,7 +4,9 @@ namespace MetalMax3.Roguelike;
 
 /// <summary>
 /// 肉鸽远征 RML 生成器（战术 RPG 三段式布局）：
-/// 顶部战区导航条；中央三列分色指令/奖励卡牌；底部居中双排队员血条与资源栏。
+/// - 顶部战区导航条 + 装备商店/战前档/原版菜单/数据工具；
+/// - 中央分色三列指令卡 / 装备商店 2x3 货架；
+/// - 底部居中三排 Dock：第 1 排金钱 → 第 2 排队员（名字/职业/Lv/progress 血条/乘降）→ 第 3 排战车（每台独立 SP progress 条与装备）。
 /// </summary>
 internal static class RoguelikeHtml
 {
@@ -17,22 +19,26 @@ internal static class RoguelikeHtml
         int enemyCount)
     {
         snap ??= new RogueOriginalSnapshot { Connected = false, Status = "正在连接游戏世界…" };
-        if (tab == "run")
-            return BuildGameView(snap, status, error);
+        if (tab == "run" || tab == "shop")
+            return BuildGameView(snap, tab, status, error);
         return BuildDataToolsView(snap, tab, status, error, enemyId, enemyCount);
     }
 
-    private static string BuildGameView(RogueOriginalSnapshot snap, string? status, bool error)
+    private static string BuildGameView(RogueOriginalSnapshot snap, string tab, string? status, bool error)
     {
         var run = RoguelikeRuntime.RunState;
-        var sb = new StringBuilder(24 * 1024);
+        var sb = new StringBuilder(28 * 1024);
         sb.Append("<div class=\"rl-shell\"><div class=\"gm-shell\">");
 
-        // 顶部精简 HUD：标题 + 战区进度轨 + 右侧快捷动作
+        // 顶部精简 HUD
         sb.Append("<div class=\"gm-hud\"><div class=\"gm-brand\">");
         sb.Append("<div class=\"gm-title-wrap\"><div class=\"gm-kicker\">METAL MAX 3 // EXPEDITION</div><div class=\"gm-title\">荒野远征</div></div>");
         AppendStageTrack(sb, run);
         sb.Append("</div><div class=\"gm-hud-actions\">");
+        if (tab == "shop")
+            sb.Append(GameBtn("orig_tab:run", "← 返回远征", "gm-btn gm-btn-shop"));
+        else
+            sb.Append(GameBtn("orig_tab:shop", "装备商店", "gm-btn gm-btn-shop"));
         if (RoguelikeRuntime.HasPreBattleSave)
             sb.Append(GameBtn("orig_load_prebattle", "读取战前档", "gm-btn gm-btn-retry"));
         sb.Append(GameBtn("orig_native_menu", "原版菜单", "gm-btn gm-btn-gold"));
@@ -52,7 +58,6 @@ internal static class RoguelikeHtml
         // 中央战术舞台
         sb.Append("<div class=\"gm-arena\">");
 
-        // 战败后突出展示读取战前即时存档再战按钮
         if (RoguelikeRuntime.LastBattleLost && RoguelikeRuntime.HasPreBattleSave)
         {
             sb.Append("<div class=\"gm-retry-banner\">")
@@ -65,7 +70,11 @@ internal static class RoguelikeHtml
             sb.Append($"<div class=\"gm-banner{(error ? " gm-banner-error" : "")}\"><span class=\"gm-banner-pip\"></span><span class=\"gm-banner-text\">{E(status)}</span></div>");
         }
 
-        if (!RoguelikeRuntime.StarterApplied)
+        if (tab == "shop")
+        {
+            AppendShopView(sb, run, snap);
+        }
+        else if (!RoguelikeRuntime.StarterApplied)
         {
             AppendStarterDeck(sb);
         }
@@ -83,7 +92,7 @@ internal static class RoguelikeHtml
         }
         sb.Append("</div>");
 
-        // 底部居中双排：第一排队员名字+大血条，第二排金币与战车状态
+        // 底部居中三排 Dock：金钱 -> 角色 -> 战车
         AppendBottomDock(sb, snap);
 
         sb.Append("</div></div>");
@@ -116,7 +125,12 @@ internal static class RoguelikeHtml
     {
         sb.Append("<div class=\"gm-dock\">");
 
-        // 第一排：队员卡片（居中摆放，放大名字与血条）
+        // 第 1 排：金钱（居中放在角色上方）
+        sb.Append("<div class=\"gm-dock-gold\">")
+            .Append($"<span class=\"gm-chip gm-gold-chip\">资金 {snap.Gold} G</span>")
+            .Append("</div>");
+
+        // 第 2 排：角色（名字 + 职业 + Lv/阵亡 + 原生 <progress> 血条 + 乘降状态）
         sb.Append("<div class=\"gm-members\">");
         var active = snap.Humans.Where(h => h.Active).OrderBy(h => h.PartySlot).ToList();
         if (active.Count == 0)
@@ -128,38 +142,88 @@ internal static class RoguelikeHtml
             foreach (var h in active)
             {
                 bool dead = h.Hp <= 0;
-                int pct = h.MaxHp > 0 ? Math.Clamp((int)Math.Round(h.Hp * 100.0 / h.MaxHp), 0, 100) : 0;
+                int maxHp = Math.Max(1, h.MaxHp);
+                int curHp = Math.Clamp(h.Hp, 0, maxHp);
+                int pct = (int)Math.Round(curHp * 100.0 / maxHp);
                 string cardCls = dead ? "gm-member gm-member-dead" : "gm-member";
-                string fillCls = pct <= 25 ? "gm-hp-fill gm-hp-low" : pct <= 55 ? "gm-hp-fill gm-hp-mid" : "gm-hp-fill";
+                string progCls = pct <= 25 ? "gm-hp-bar gm-bar-low" : pct <= 55 ? "gm-hp-bar gm-bar-mid" : "gm-hp-bar gm-bar-ok";
                 string name = !string.IsNullOrWhiteSpace(h.Name) ? h.Name : (h.IsAnimal ? "波奇" : $"队员 #{h.Record + 1}");
+                string job = !string.IsNullOrWhiteSpace(h.JobName) ? h.JobName : "冒险者";
                 string lvText = dead ? "阵亡" : $"Lv.{h.Level}";
                 string lvCls = dead ? "gm-member-dead-tag" : "gm-member-lv";
+                string rideText = "步行";
+                if (h.VehicleRecord >= 0)
+                {
+                    var vObj = snap.Vehicles.FirstOrDefault(v => v.Record == h.VehicleRecord);
+                    rideText = vObj != null ? $"乘:{vObj.Name}" : $"乘:战车#{h.VehicleRecord + 1}";
+                }
                 sb.Append($"<div class=\"{cardCls}\">")
-                    .Append($"<div class=\"gm-member-top\"><span class=\"gm-member-name\">{E(name)}</span><span class=\"{lvCls}\">{E(lvText)}</span></div>")
-                    .Append($"<div class=\"gm-hp-track\"><div class=\"{fillCls}\" style=\"width: {pct}%;\"></div></div>")
-                    .Append($"<div class=\"gm-member-hp\"><span class=\"gm-hp-label\">HP</span><span class=\"gm-hp-num\">{h.Hp} / {h.MaxHp}</span></div>")
+                    .Append($"<div class=\"gm-member-top\"><div class=\"gm-member-id\"><span class=\"gm-member-name\">{E(name)}</span><span class=\"gm-job-tag\">{E(job)}</span></div><span class=\"{lvCls}\">{E(lvText)}</span></div>")
+                    .Append($"<progress class=\"{progCls}\" value=\"{curHp}\" max=\"{maxHp}\"></progress>")
+                    .Append($"<div class=\"gm-member-hp\"><span class=\"gm-hp-num\">HP {h.Hp}/{h.MaxHp}</span><span class=\"gm-ride-tag\">{E(rideText)}</span></div>")
                     .Append("</div>");
             }
         }
         sb.Append("</div>");
 
-        // 第二排：金币与战车状态（居中摆放）
-        sb.Append("<div class=\"gm-resources\">");
-        sb.Append($"<span class=\"gm-chip gm-gold-chip\">{snap.Gold} G</span>");
+        // 第 3 排：战车（每台独立卡片：名字、驾驶/牵引、原生 <progress> SP 装甲条、装备摘要）
         if (snap.Vehicles.Count > 0)
         {
-            int spSum = snap.Vehicles.Sum(v => v.Sp);
-            int maxSpSum = snap.Vehicles.Sum(v => v.MaxSp);
-            int dmgCount = snap.Vehicles.Sum(v => v.DamagedParts);
-            string spText = maxSpSum > 0 ? $"SP {spSum}/{maxSpSum}" : $"SP {spSum}";
-            string dmgText = dmgCount > 0 ? $" · 破损{dmgCount}" : "";
-            sb.Append($"<span class=\"gm-chip gm-veh-chip\">战车 {snap.Vehicles.Count}台 · {spText}{dmgText}</span>");
+            sb.Append("<div class=\"gm-vehicles\">");
+            foreach (var v in snap.Vehicles)
+            {
+                int maxSp = Math.Max(1, v.MaxSp > 0 ? v.MaxSp : Math.Max(v.Sp, 1));
+                int curSp = Math.Clamp(v.Sp, 0, maxSp);
+                int pct = (int)Math.Round(curSp * 100.0 / maxSp);
+                string spCls = pct <= 25 ? "gm-sp-bar gm-bar-low" : pct <= 55 ? "gm-sp-bar gm-bar-mid" : "gm-sp-bar gm-bar-sp";
+                string riderInfo = v.Riders.Count > 0
+                    ? $"驾驶: {string.Join("/", v.Riders)}"
+                    : (v.IsTowed ? "牵引位" : "无人");
+                string dmgBadge = v.DamagedParts > 0 ? $" · 损{v.DamagedParts}" : "";
+                string partsSummary = v.Parts.Any(p => p.Index > 0)
+                    ? string.Join(" / ", v.Parts.Where(p => p.Index > 0).Take(5).Select(p => p.Name))
+                    : (v.Parts.Count > 0 ? string.Join(" / ", v.Parts.Take(5).Select(p => p.Name)) : "无已装部件");
+                sb.Append("<div class=\"gm-veh-card\">")
+                    .Append($"<div class=\"gm-veh-top\"><span class=\"gm-veh-name\">{E(v.Name)}</span><span class=\"gm-veh-rider\">{E(riderInfo)}</span></div>")
+                    .Append($"<progress class=\"{spCls}\" value=\"{curSp}\" max=\"{maxSp}\"></progress>")
+                    .Append($"<div class=\"gm-veh-sp\">SP {v.Sp}/{v.MaxSp}{E(dmgBadge)}</div>")
+                    .Append($"<div class=\"gm-veh-parts\">{E(partsSummary)}</div>")
+                    .Append("</div>");
+            }
+            sb.Append("</div>");
         }
-        else
+
+        sb.Append("</div>");
+    }
+
+    private static void AppendShopView(StringBuilder sb, RoguelikeRunState run, RogueOriginalSnapshot snap)
+    {
+        if (run.ShopOffers.Count == 0) run.GenerateShopOffers(snap);
+        sb.Append($"<div class=\"gm-hero\"><div class=\"gm-hero-title\">战区补给交易所 · SECTOR 0{run.Stage}</div>")
+            .Append("<div class=\"gm-hero-sub\">随进度开放更强武装 · 购买后空闲装备槽自动穿戴 · 每进入新战区刷新</div></div>");
+        sb.Append("<div class=\"gm-shop-grid\">");
+        foreach (var offer in run.ShopOffers)
         {
-            sb.Append("<span class=\"gm-chip gm-veh-chip\">步行状态</span>");
+            var item = RoguelikeOriginalData.Item(offer.ItemId);
+            string nm = item?.DisplayName ?? $"#{offer.ItemId}";
+            string cat = item != null ? RoguelikeOriginalData.CategoryName(item.Cat) : "物品";
+            string eff = RoguelikeOriginalData.ItemEffectSummary(offer.ItemId);
+            bool canAfford = snap.Gold >= offer.Price;
+            string cardCls = offer.Sold ? "gm-shop-card gm-shop-sold" : "gm-shop-card";
+            sb.Append($"<div class=\"{cardCls}\">")
+                .Append($"<div class=\"gm-card-head\"><span class=\"gm-card-tag\">{E(cat)}</span><span class=\"gm-pill gm-pill-gold\">{offer.Price} G</span></div>")
+                .Append($"<div class=\"gm-shop-name\">{E(nm)}{(offer.Qty > 1 ? $" ×{offer.Qty}" : "")}</div>")
+                .Append($"<div class=\"gm-item-effect\">{E(eff)}</div>")
+                .Append("<div class=\"gm-spacer\"></div>");
+            if (offer.Sold)
+                sb.Append("<button class=\"gm-cta gm-cta-disabled\" disabled=\"disabled\"><span>已售罄</span></button>");
+            else if (!canAfford)
+                sb.Append("<button class=\"gm-cta gm-cta-disabled\" disabled=\"disabled\"><span>资金不足</span></button>");
+            else
+                sb.Append(GameBtn($"orig_buy:{offer.Id}", $"购买 {offer.Price} G", "gm-cta gm-cta-vehicle"));
+            sb.Append("</div>");
         }
-        sb.Append("</div></div>");
+        sb.Append("</div>");
     }
 
     private static void AppendStarterDeck(StringBuilder sb)
@@ -211,9 +275,7 @@ internal static class RoguelikeHtml
             if (r.RepairVehicles) sb.Append("<span class=\"gm-pill gm-pill-stat\">全修补弹</span>");
             sb.Append("</div>");
             if (r.Items.Length > 0)
-            {
                 AppendItemEffectList(sb, r.Items);
-            }
             sb.Append($"<div class=\"gm-card-desc\">{E(r.Description)}</div>")
                 .Append("<div class=\"gm-spacer\"></div>")
                 .Append(GameBtn($"orig_reward:{r.Id}", "立即领取", ctaCls))
@@ -298,18 +360,16 @@ internal static class RoguelikeHtml
             {
                 var rec = snap.Humans.FirstOrDefault(h => h.Record == node.RecruitRecord);
                 if (rec != null)
-                    sb.Append($"<span class=\"gm-pill gm-pill-stat\">Lv.{rec.Level} · HP {rec.MaxHp}</span>");
+                    sb.Append($"<span class=\"gm-pill gm-pill-stat\">{E(rec.JobName)} · Lv.同步主角</span>");
             }
             if (node.Kind == RogueEventKind.AcquireVehicle && node.VehicleRecord >= 0)
             {
-                sb.Append($"<span class=\"gm-pill gm-pill-stat\">槽位 #{node.VehicleRecord}</span>");
+                sb.Append($"<span class=\"gm-pill gm-pill-stat\">随机战车 #{node.VehicleRecord + 1}</span>");
             }
             sb.Append("</div>");
 
             if (node.DirectItems is { Length: > 0 })
-            {
                 AppendItemEffectList(sb, node.DirectItems);
-            }
 
             sb.Append($"<div class=\"gm-card-desc\">{E(node.Description)}</div>")
                 .Append("<div class=\"gm-spacer\"></div>")
@@ -417,12 +477,12 @@ internal static class RoguelikeHtml
         sb.Append("<div class=\"ow-human-grid\">");
         foreach (var h in snap.Humans)
         {
-            string tag = h.Active ? $"出战 · 队伍第 {h.PartySlot + 1} 位" : "后备 / 未入队";
+            string tag = h.Active ? $"出战 · {h.JobName} · 第 {h.PartySlot + 1} 位" : $"后备 · {h.JobName}";
             sb.Append($"<div class=\"ow-card{(h.Active ? " ow-card-active" : "")}\"><div class=\"ow-card-head\"><div class=\"ow-card-title\">{E(h.Label)}</div><span class=\"ow-badge\">{E(tag)}</span></div>");
             sb.Append("<div class=\"ow-field-row\"><label>等级</label>").Append(OrigInput($"orig.human.{h.Record}.level", h.Level, "原版 u16 等级，1..99")).Append("</div>");
             sb.Append("<div class=\"ow-field-row\"><label>经验</label>").Append(OrigInput($"orig.human.{h.Record}.exp", h.Exp, "原版 u32 经验")).Append("</div>");
             foreach (var st in h.Stats)
-                sb.Append($"<div class=\"ow-field-row\"><label>{E(st.Label)}</label>").Append(OrigInput($"orig.human.{h.Record}.{st.Key}", st.Value, st.Key == "hp" ? "当前 HP，原版偏移 +0x08" : "原版角色记录原始字段")).Append("</div>");
+                sb.Append($"<div class=\"ow-field-row\"><label>{E(st.Label)}</label>").Append(OrigInput($"orig.human.{h.Record}.{st.Key}", st.Value, st.Key == "hp" ? "当前 HP，原版偏移 +0x18" : "原版角色记录原始字段")).Append("</div>");
             sb.Append("</div>");
         }
         sb.Append("</div>");

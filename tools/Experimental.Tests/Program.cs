@@ -94,7 +94,7 @@ static void TestOriginalVehicleCacheRoundTrip()
     Check(RoguelikeOriginalNative.BuildSnapshot(ram).Vehicles[0].Slots.Count == 0,
         "the cleared slot is no longer exposed as an item");
     string page = RoguelikeHtml.Build(snapshot, "vehicle", null, false, 1, 1);
-    Check(page.Contains("原版战车记录 #4") && page.Contains("灵子加农炮") &&
+    Check(page.Contains(snapshot.Vehicles[0].Label) && page.Contains("灵子加农炮") &&
           page.Contains("orig_clear_vehicle:4:0") && !page.Contains("orig.vehicle.4.0.id"),
         "vehicle page exposes verified original parts as read-only and only offers cache-safe unloading");
 }
@@ -170,21 +170,35 @@ static void TestRoguelikeRunEngineFlow()
     ram[0x0219F7F5 - 0x02000000] = 0xFF;
     ram[0x0219F7F6 - 0x02000000] = 0xFF;
     ram[0x0219F7F7 - 0x02000000] = 3;
-    // Record 0: lv 1, hp 50/100
+    // Record 0: lv 1, hp 50/100 (+0x18 is CurrentHp, +0x00..0x0B is 6-glyph Name)
     int r0 = 0x021A0BCC - 0x02000000;
-    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r0 + 0x08, 2), 50);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r0 + 0x18, 2), 50);
     BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r0 + 0x10, 2), 1);
     BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r0 + 0x1A, 2), 100);
+    // Write 多拉姆坎 -男 (6 glyphs) in RAM to verify in-RAM sanitization
+    ushort[] rawDrum = [0x51AC, 0x4ECA, 0x52E7, 0x52F2, (ushort)'-', 0x7537];
+    for (int g = 0; g < rawDrum.Length; g++)
+        BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r0 + g * 2, 2), rawDrum[g]);
     // Record 1: recruitable human, lv 2, hp 0/120
     int r1 = r0 + 0x70;
-    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r1 + 0x08, 2), 0);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r1 + 0x18, 2), 0);
     BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r1 + 0x10, 2), 2);
     BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r1 + 0x1A, 2), 120);
     // Record 3: dog, lv 1, hp 80/80
     int r3 = r0 + 0x70 * 3;
-    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r3 + 0x08, 2), 80);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r3 + 0x18, 2), 80);
     BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r3 + 0x10, 2), 1);
     BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r3 + 0x1A, 2), 80);
+
+    // 0) Run start init: sanitize in-RAM gender suffix, set lead Lv.15 & full HP at +0x18
+    RoguelikeOriginalNative.InitializeRunStartInRam(ram, 15);
+    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x10, 2)) == 15, "lead initialized to Lv.15");
+    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x18, 2)) == BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x1A, 2)), "lead full HP at +0x18");
+    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x08, 2)) == 0 && BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x0A, 2)) == 0, "gender suffix stripped in RAM");
+    // Reset lead back to lv 1 / hp 50/100 for remaining deterministic progression checks
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r0 + 0x10, 2), 1);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r0 + 0x1A, 2), 100);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r0 + 0x18, 2), 50);
 
     // 1) Item granting across bag categories + stacking + invalid category rejection
     Check(RoguelikeOriginalNative.TryGrantItem(ram, 29, 3, out _), "grant recovery capsule");
@@ -198,8 +212,6 @@ static void TestRoguelikeRunEngineFlow()
     Check(!RoguelikeOriginalNative.TryGrantItem(ram, 1198, 1, out _), "reject chassis in human bags");
 
     // 1b) Name glyph decode + strip gender suffix
-    string drumName = RoguelikeOriginalData.DecodeNameGlyphs([0x51AC, 0x4ECA, 0x52E7, 0x52F2, (ushort)' ', (ushort)'-', 0x7537]);
-    // Also test stripping ASCII-based suffix via direct catalog map
     Check(RoguelikeOriginalData.DecodeNameGlyphs([0x51AC, 0x4ECA, 0x52E7, 0x52F2]) == "多拉姆坎", "decode 多拉姆坎 from glyphs");
     Check(RoguelikeOriginalData.DecodeNameGlyphs([0x52AD, 0x5BEE, 0x52C5]) == "雅典娜", "decode 雅典娜 from glyphs");
 
@@ -208,7 +220,7 @@ static void TestRoguelikeRunEngineFlow()
     Check(!RoguelikeOriginalNative.TryRecruitHuman(ram, 0, out _), "reject recruiting existing lead");
     Check(RoguelikeOriginalNative.TryRecruitHuman(ram, 1, out _), "recruit human record 1");
     Check(ram[0x0219F7F5 - 0x02000000] == 1, "recruited into party slot 1");
-    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r1 + 0x08, 2)) == 120, "recruited human healed from 0");
+    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r1 + 0x18, 2)) == 120, "recruited human healed from 0");
 
     // 3) Run engine progression: Stage 1 battle -> support claim keeps OTHER 2 cards unchanged -> revive + skill restore
     var run = new RoguelikeRunState();
@@ -228,7 +240,7 @@ static void TestRoguelikeRunEngineFlow()
 
     // Mark ally record 1 dead (+0x0E=1, hp=0) and seed a skill entry to verify revive + skill uses restore
     ram[r1 + 0x0E] = 1;
-    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r1 + 0x08, 2), 0);
+    BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(r1 + 0x18, 2), 0);
     int skTbl = (0x020E6D4C - 0x02000000) + 1 * 0x0E;
     ram[skTbl + 0] = 1; // minLv
     ram[skTbl + 2] = 5; // baseUses
@@ -236,22 +248,38 @@ static void TestRoguelikeRunEngineFlow()
     ram[r0 + 0x3A] = 1; // skillId=1
     ram[r0 + 0x3B] = 1; // depleted uses=1
 
-    run.GeneratePostBattleRewards(run.CurrentNodes[0]);
+    run.GeneratePostBattleRewards(run.CurrentNodes[0], snap);
     Check(run.PendingRewards.Count == 3, "post-battle generates 3 rewards");
     Check(run.ApplyReward(ram, "train", out _), "apply instant train reward");
     Check(run.Stage == 2, "advance to stage 2");
     Check(BinaryPrimitives.ReadUInt32LittleEndian(ram.AsSpan(0x0219F768 - 0x02000000, 4)) >= 200u, "gold updated after support + train");
     Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x10, 2)) == 2, "lead leveled up immediately to Lv.2");
-    Check(ram[r1 + 0x0E] == 0 && BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r1 + 0x08, 2)) > 0, "dead ally revived by train reward");
+    Check(ram[r1 + 0x0E] == 0 && BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r1 + 0x18, 2)) > 0, "dead ally revived by train reward");
     Check(ram[r0 + 0x3B] == 5, $"lead skill uses restored to 5 (got {ram[r0 + 0x3B]})");
     Check(BinaryPrimitives.ReadUInt32LittleEndian(ram.AsSpan(r0 + 0x14, 4)) == 60u, "lead exp updated to 60");
     Check(BinaryPrimitives.ReadUInt32LittleEndian(ram.AsSpan(r1 + 0x14, 4)) == 60u, "ally exp updated to 60");
 
+    // 3b) Shop offer generation & purchase
+    BinaryPrimitives.WriteUInt32LittleEndian(ram.AsSpan(0x0219F768 - 0x02000000, 4), 5000u);
+    run.GenerateShopOffers(RoguelikeOriginalNative.BuildSnapshot(ram));
+    Check(run.ShopOffers.Count >= 4, "shop offers generated");
+    var firstOffer = run.ShopOffers[0];
+    Check(run.TryBuyShopOffer(ram, firstOffer.Id, out _), "buy shop offer succeeds");
+    Check(firstOffer.Sold, "bought shop offer marked sold");
+    Check(BinaryPrimitives.ReadUInt32LittleEndian(ram.AsSpan(0x0219F768 - 0x02000000, 4)) == (uint)(5000 - firstOffer.Price), "gold deducted after shop purchase");
+
+    // 3c) Dog gear filtered out when no dog in party
+    var noDogSnap = RoguelikeOriginalNative.BuildSnapshot(ram);
+    Check(!RoguelikeOriginalData.CanPartyEquip(
+        RoguelikeOriginalData.Items.FirstOrDefault(it => RoguelikeOriginalData.IsDogEquipment(it.Id))?.Id ?? 0,
+        ["主角"], hasDog: false) || !RoguelikeOriginalData.Items.Any(it => RoguelikeOriginalData.IsDogEquipment(it.Id)),
+        "dog equipment filtered when hasDog=false");
+
     run.GenerateNodesForStage(RoguelikeOriginalNative.BuildSnapshot(ram));
-    run.GeneratePostBattleRewards(run.CurrentNodes[0]);
+    run.GeneratePostBattleRewards(run.CurrentNodes[0], RoguelikeOriginalNative.BuildSnapshot(ram));
     Check(run.ApplyReward(ram, "supply", out _), "apply supply reward with full heal");
     Check(run.Stage == 3, "advance to stage 3");
-    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x08, 2)) == 118, "lead healed to new maxhp 118");
+    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x18, 2)) == 118, "lead healed to new maxhp 118");
 
     run.GenerateNodesForStage(RoguelikeOriginalNative.BuildSnapshot(ram));
     var boss = run.CurrentNodes.FirstOrDefault(n => n.Kind == RogueEventKind.BountyBoss);
@@ -302,16 +330,16 @@ static void TestRoguelikeRunEngineFlow()
     Check(!string.IsNullOrWhiteSpace(RoguelikeOriginalData.ItemEffectSummary(557)), "item 557 has effect summary");
 
     // 4d) Dynamic scaling & non-repeating bounties
-    var (s1Hp, s1Dmg, _) = RoguelikeRunState.ComputeStageScaling(1, RogueEventKind.Battle, 2);
-    var (s6Hp, s6Dmg, _) = RoguelikeRunState.ComputeStageScaling(6, RogueEventKind.BountyBoss, 2);
-    var (s10Hp, s10Dmg, _) = RoguelikeRunState.ComputeStageScaling(10, RogueEventKind.BountyBoss, 2);
+    var (s1Hp, s1Dmg, _, _, _) = RoguelikeRunState.ComputeStageScaling(1, RogueEventKind.Battle, 2);
+    var (s6Hp, s6Dmg, _, _, _) = RoguelikeRunState.ComputeStageScaling(6, RogueEventKind.BountyBoss, 2);
+    var (s10Hp, s10Dmg, _, _, _) = RoguelikeRunState.ComputeStageScaling(10, RogueEventKind.BountyBoss, 2);
     Check(s1Hp > 0 && s6Hp > s1Hp && s10Hp > s6Hp, "stage target HP scales upward smoothly");
     Check(s1Dmg > 0f && s6Dmg > s1Dmg && s10Dmg >= s6Dmg, "stage damage scale increases smoothly (clamped at 4x)");
     var highAtkMon = RoguelikeOriginalData.Monsters.FirstOrDefault(m => m.Id is >= 1 and <= 514 && m.Atk >= 180);
     if (highAtkMon != null)
     {
-        var (_, h6Dmg, _) = RoguelikeRunState.ComputeStageScaling(6, RogueEventKind.BountyBoss, highAtkMon.Id);
-        var (_, h10Dmg, _) = RoguelikeRunState.ComputeStageScaling(10, RogueEventKind.BountyBoss, highAtkMon.Id);
+        var (_, h6Dmg, _, _, _) = RoguelikeRunState.ComputeStageScaling(6, RogueEventKind.BountyBoss, highAtkMon.Id);
+        var (_, h10Dmg, _, _, _) = RoguelikeRunState.ComputeStageScaling(10, RogueEventKind.BountyBoss, highAtkMon.Id);
         Check(h10Dmg > h6Dmg, "high-ATK monster scales strictly upward from stage 6 to 10");
     }
     var bgSet = new HashSet<byte>();
@@ -368,8 +396,95 @@ static void TestRoguelikeRunEngineFlow()
     NativeEncounterLauncher.Reset();
 }
 
+static void TestPlaytestSixFixes()
+{
+    // 1. 职业映射校验（男 1..6，女 = 男 + 8）
+    Check(RoguelikeOriginalData.JobName(0) == "主角", "class 0 is 主角");
+    Check(RoguelikeOriginalData.JobName(1) == "猎人" && RoguelikeOriginalData.JobName(9) == "猎人", "class 1/9 is 猎人");
+    Check(RoguelikeOriginalData.JobName(2) == "战士" && RoguelikeOriginalData.JobName(10) == "战士", "class 2/10 is 战士");
+    Check(RoguelikeOriginalData.JobName(3) == "机械师" && RoguelikeOriginalData.JobName(11) == "机械师", "class 3/11 is 机械师");
+    Check(RoguelikeOriginalData.JobName(4) == "护士" && RoguelikeOriginalData.JobName(12) == "护士", "class 4/12 is 护士");
+    Check(RoguelikeOriginalData.JobName(5) == "摔跤手" && RoguelikeOriginalData.JobName(13) == "摔跤手", "class 5/13 is 摔跤手");
+    Check(RoguelikeOriginalData.JobName(6) == "艺术家" && RoguelikeOriginalData.JobName(14) == "艺术家", "class 6/14 is 艺术家");
+    Check(RoguelikeOriginalData.JobName(15) == "随行犬", "class 15 is 随行犬");
+
+    // 2. 战车默认名称不回退成「原版物品 #xxxx」
+    Check(RoguelikeOriginalData.VehicleDefaultName(1) == "巡逻车", "vehicle 1 default name is 巡逻车");
+    Check(RoguelikeOriginalData.VehicleDefaultName(4) == "红狼战车", "vehicle 4 default name is 红狼战车");
+
+    byte[] ram = new byte[0x400000];
+    const int ramBase = 0x02000000;
+    static int A(int addr) => addr - ramBase;
+    static void W16(byte[] r, int addr, int val) =>
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(r.AsSpan(A(addr), 2), (ushort)val);
+    Array.Fill(ram, (byte)0xFF, A(0x0219F7F4), 4);
+    Array.Fill(ram, (byte)0xFF, A(0x0219F7FC), 4);
+    Array.Fill(ram, (byte)0xFF, A(0x0219F804), 4);
+    Array.Fill(ram, (byte)0xFF, A(0x021A4830), 4);
+
+    // 写入战车 #1 并验证快照名称为「巡逻车」而非「原版物品 #1221」
+    ram[A(0x0219F7FC)] = 1;
+    int v1 = 0x021A1B8C + 1 * 0x256;
+    W16(ram, v1 + 0x14, 1221);
+    W16(ram, v1 + 0x20, 7);
+    var vSnap = RoguelikeOriginalNative.BuildSnapshot(ram);
+    Check(vSnap.Vehicles.Count == 1 && vSnap.Vehicles[0].Name == "巡逻车" && !vSnap.Vehicles[0].Name.Contains("原版物品"),
+        $"expected 巡逻车, got {vSnap.Vehicles.FirstOrDefault()?.Name}");
+
+    // 3. 写入原版技能表条目 (0x020E6D4C + id*0x0E) 验证直接升到 Lv.15 自动补齐 5/10/15 级技能
+    void SetSkillEntry(int id, byte minLv, byte hasUses, byte baseUses, byte lvStep)
+    {
+        int e = A(0x020E6D4C + id * 0x0E);
+        ram[e] = minLv;
+        ram[e + 1] = hasUses;
+        ram[e + 2] = baseUses;
+        ram[e + 3] = lvStep;
+    }
+    SetSkillEntry(4, 5, 0, 0, 0);
+    SetSkillEntry(5, 10, 1, 5, 9);
+    SetSkillEntry(6, 15, 1, 3, 10);
+    SetSkillEntry(37, 1, 1, 5, 5);
+    SetSkillEntry(38, 7, 1, 5, 3);
+    SetSkillEntry(39, 15, 1, 5, 4);
+
+    ram[A(0x0219F7F4)] = 0; // lead = rec 0
+    int h0 = 0x021A0BCC;
+    ram[A(h0 + 0x0C)] = 0; // 主角
+    W16(ram, h0 + 0x10, 1);
+    W16(ram, h0 + 0x1A, 100);
+    RoguelikeOriginalNative.InitializeRunStartInRam(ram, 15);
+    var heroSkills = Enumerable.Range(0, 9).Select(s => (Id: (int)ram[A(h0 + 0x3A + s * 2)], Uses: (int)ram[A(h0 + 0x3B + s * 2)])).ToList();
+    Check(heroSkills.Any(x => x.Id == 4 && x.Uses == 0), "protagonist Lv.15 gets skill 4");
+    Check(heroSkills.Any(x => x.Id == 5 && x.Uses == 5), "protagonist Lv.15 gets skill 5 with 5 uses");
+    Check(heroSkills.Any(x => x.Id == 6 && x.Uses == 3), "protagonist Lv.15 gets skill 6 with 3 uses");
+
+    // 招募摔跤手 (classId=5) 并同步到 Lv.15，验证自动补齐技能 37/38/39
+    int h5 = 0x021A0BCC + 5 * 0x70;
+    ram[A(h5 + 0x0C)] = 5;
+    W16(ram, h5 + 0x10, 5);
+    W16(ram, h5 + 0x1A, 200);
+    Check(RoguelikeOriginalNative.TryRecruitHuman(ram, 5, out _), "recruit wrestler rec 5");
+    var wSkills = Enumerable.Range(0, 9).Select(s => (int)ram[A(h5 + 0x3A + s * 2)]).ToHashSet();
+    Check(wSkills.Contains(37) && wSkills.Contains(38) && wSkills.Contains(39), "wrestler synced to Lv.15 gets skills 37/38/39");
+
+    // 4. 验证前 6 战区不会随机到激钢钻虎（怪物 ID 513）
+    var run = new RoguelikeRunState();
+    for (int trial = 0; trial < 30; trial++)
+    {
+        run.Reset();
+        for (int stage = 1; stage <= 6; stage++)
+        {
+            while (run.Stage < stage) run.ContinueEndless();
+            run.GenerateNodesForStage(null);
+            Check(!run.CurrentNodes.Any(n => n.LeadMonsterId == 513 || (n.EnemyGroups != null && n.EnemyGroups.Any(g => g[0] == 513))),
+                $"stage {stage} must not roll 激钢钻虎 (513)");
+        }
+    }
+}
+
 TestOriginalVehicleOccupancy();
 TestOriginalVehicleCacheRoundTrip();
+TestPlaytestSixFixes();
 TestRomCache();
 TestDedicatedSavePath();
 TestRoguelikeRunEngineFlow();
