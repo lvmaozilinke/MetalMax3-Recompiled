@@ -1,0 +1,1659 @@
+{
+  "formatVersion": 1,
+  "romId": "BM9J",
+  "archive": "xls/data/pack_data.pak",
+  "count": 60,
+  "emptyRecord": {
+    "itemId": 655,
+    "name": "空",
+    "nameGlyphs": [
+      21067
+    ],
+    "category": 20,
+    "priceField": 0,
+    "itemFlags": 256,
+    "baseStats": {
+      "weightHundredths": 0,
+      "useCheckThreshold": 0,
+      "useEffectCode": 0,
+      "unknownU16At04": 0
+    },
+    "source": {
+      "itemRecordPakOffset": 169844,
+      "itemRecordHex": "e02514000000000000010000",
+      "cargoMember": 4,
+      "cargoRow": 0,
+      "cargoRecordPakOffset": 33576,
+      "cargoRecordHex": "000000000000"
+    }
+  },
+  "itemsById": {
+    "656": {
+      "itemId": 656,
+      "name": "?真系统",
+      "nameGlyphs": [
+        20210,
+        20214,
+        20108,
+        20110
+      ],
+      "category": 20,
+      "priceField": 298,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 100,
+        "useCheckThreshold": 0,
+        "useEffectCode": 40,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 169856,
+        "itemRecordHex": "e42514002a01000000000100",
+        "cargoMember": 4,
+        "cargoRow": 1,
+        "cargoRecordPakOffset": 33582,
+        "cargoRecordHex": "640000280000"
+      }
+    },
+    "657": {
+      "itemId": 657,
+      "name": "医疗?DX",
+      "nameGlyphs": [
+        22827,
+        23041,
+        21290,
+        21344,
+        20348
+      ],
+      "category": 20,
+      "priceField": 2000,
+      "itemFlags": 258,
+      "baseStats": {
+        "weightHundredths": 1800,
+        "useCheckThreshold": 0,
+        "useEffectCode": 9,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 169868,
+        "itemRecordHex": "f4251400d007000002010200",
+        "cargoMember": 4,
+        "cargoRow": 2,
+        "cargoRecordPakOffset": 33588,
+        "cargoRecordHex": "080700090000"
+      }
+    },
+    "658": {
+      "itemId": 658,
+      "name": "医疗?",
+      "nameGlyphs": [
+        22827,
+        23041,
+        21290
+      ],
+      "category": 20,
+      "priceField": 1500,
+      "itemFlags": 256,
+      "baseStats": {
+        "weightHundredths": 760,
+        "useCheckThreshold": 0,
+        "useEffectCode": 8,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 169880,
+        "itemRecordHex": "04261400dc05000000010300",
+        "cargoMember": 4,
+        "cargoRow": 3,
+        "cargoRecordPakOffset": 33594,
+        "cargoRecordHex": "f80200080000"
+      }
+    },
+    "659": {
+      "itemId": 659,
+      "name": "装甲包100",
+      "nameGlyphs": [
+        20043,
+        21321,
+        21494,
+        20486,
+        20144,
+        20144
+      ],
+      "category": 20,
+      "priceField": 50,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 0,
+        "useCheckThreshold": 100,
+        "useEffectCode": 41,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 169892,
+        "itemRecordHex": "102614003200000000000400",
+        "cargoMember": 4,
+        "cargoRow": 4,
+        "cargoRecordPakOffset": 33600,
+        "cargoRecordHex": "000064290000"
+      }
+    },
+    "660": {
+      "itemId": 660,
+      "name": "装甲包250",
+      "nameGlyphs": [
+        20043,
+        21321,
+        21494,
+        20808,
+        20553,
+        20144
+      ],
+      "category": 20,
+      "priceField": 100,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 0,
+        "useCheckThreshold": 100,
+        "useEffectCode": 42,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 169904,
+        "itemRecordHex": "242614006400000000000500",
+        "cargoMember": 4,
+        "cargoRow": 5,
+        "cargoRecordPakOffset": 33606,
+        "cargoRecordHex": "0000642a0000"
+      }
+    },
+    "661": {
+      "itemId": 661,
+      "name": "装甲包500",
+      "nameGlyphs": [
+        20043,
+        21321,
+        21494,
+        20553,
+        20144,
+        20144
+      ],
+      "category": 20,
+      "priceField": 150,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 0,
+        "useCheckThreshold": 100,
+        "useEffectCode": 43,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 169916,
+        "itemRecordHex": "382614009600000000000600",
+        "cargoMember": 4,
+        "cargoRow": 6,
+        "cargoRecordPakOffset": 33612,
+        "cargoRecordHex": "0000642b0000"
+      }
+    },
+    "662": {
+      "itemId": 662,
+      "name": "装甲包L",
+      "nameGlyphs": [
+        20043,
+        21321,
+        21494,
+        20336
+      ],
+      "category": 20,
+      "priceField": 200,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 0,
+        "useCheckThreshold": 100,
+        "useEffectCode": 44,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 169928,
+        "itemRecordHex": "4c261400c800000000000700",
+        "cargoMember": 4,
+        "cargoRow": 7,
+        "cargoRecordPakOffset": 33618,
+        "cargoRecordHex": "0000642c0000"
+      }
+    },
+    "663": {
+      "itemId": 663,
+      "name": "装甲包LL",
+      "nameGlyphs": [
+        20043,
+        21321,
+        21494,
+        20336,
+        20336
+      ],
+      "category": 20,
+      "priceField": 250,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 0,
+        "useCheckThreshold": 100,
+        "useEffectCode": 45,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 169940,
+        "itemRecordHex": "5c261400fa00000000000800",
+        "cargoMember": 4,
+        "cargoRow": 8,
+        "cargoRecordPakOffset": 33624,
+        "cargoRecordHex": "0000642d0000"
+      }
+    },
+    "664": {
+      "itemId": 664,
+      "name": "托营好帮手",
+      "nameGlyphs": [
+        21182,
+        21688,
+        20570,
+        24792,
+        21214
+      ],
+      "category": 20,
+      "priceField": 500,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 100,
+        "useCheckThreshold": 100,
+        "useEffectCode": 55,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 169952,
+        "itemRecordHex": "6e261400f401000000000900",
+        "cargoMember": 4,
+        "cargoRow": 9,
+        "cargoRecordPakOffset": 33630,
+        "cargoRecordHex": "640064370000"
+      }
+    },
+    "665": {
+      "itemId": 665,
+      "name": "火箭加速器",
+      "nameGlyphs": [
+        20215,
+        20219,
+        20933,
+        19988,
+        20107
+      ],
+      "category": 20,
+      "priceField": 1000,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 100,
+        "useCheckThreshold": 0,
+        "useEffectCode": 56,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 169964,
+        "itemRecordHex": "7e261400e803000000000a00",
+        "cargoMember": 4,
+        "cargoRow": 10,
+        "cargoRecordPakOffset": 33636,
+        "cargoRecordHex": "640000380000"
+      }
+    },
+    "666": {
+      "itemId": 666,
+      "name": "?装迷彩",
+      "nameGlyphs": [
+        25295,
+        20043,
+        22144,
+        25515
+      ],
+      "category": 21,
+      "priceField": 3000,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 450,
+        "useCheckThreshold": 0,
+        "useEffectCode": 49,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 169976,
+        "itemRecordHex": "92261500b80b000000000b00",
+        "cargoMember": 4,
+        "cargoRow": 11,
+        "cargoRecordPakOffset": 33642,
+        "cargoRecordHex": "c20100310000"
+      }
+    },
+    "667": {
+      "itemId": 667,
+      "name": "碱性防护?",
+      "nameGlyphs": [
+        25447,
+        21891,
+        22063,
+        20190,
+        22136
+      ],
+      "category": 23,
+      "priceField": 250,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 1,
+        "useCheckThreshold": 100,
+        "useEffectCode": 50,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 169988,
+        "itemRecordHex": "a0261700fa00000000000c00",
+        "cargoMember": 4,
+        "cargoRow": 12,
+        "cargoRecordPakOffset": 33648,
+        "cargoRecordHex": "010064320000"
+      }
+    },
+    "668": {
+      "itemId": 668,
+      "name": "镜面防护?",
+      "nameGlyphs": [
+        20195,
+        20001,
+        22063,
+        20190,
+        22136
+      ],
+      "category": 23,
+      "priceField": 250,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 1,
+        "useCheckThreshold": 100,
+        "useEffectCode": 51,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170000,
+        "itemRecordHex": "b0261700fa00000000000d00",
+        "cargoMember": 4,
+        "cargoRow": 13,
+        "cargoRecordPakOffset": 33654,
+        "cargoRecordHex": "010064330000"
+      }
+    },
+    "669": {
+      "itemId": 669,
+      "name": "□形防护?",
+      "nameGlyphs": [
+        24149,
+        21450,
+        22063,
+        20190,
+        22136
+      ],
+      "category": 23,
+      "priceField": 250,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 1,
+        "useCheckThreshold": 100,
+        "useEffectCode": 52,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170012,
+        "itemRecordHex": "be261700fa00000000000e00",
+        "cargoMember": 4,
+        "cargoRow": 14,
+        "cargoRecordPakOffset": 33660,
+        "cargoRecordHex": "010064340000"
+      }
+    },
+    "670": {
+      "itemId": 670,
+      "name": "防火防护?",
+      "nameGlyphs": [
+        22063,
+        20215,
+        22063,
+        20190,
+        22136
+      ],
+      "category": 23,
+      "priceField": 250,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 1,
+        "useCheckThreshold": 100,
+        "useEffectCode": 53,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170024,
+        "itemRecordHex": "ce261700fa00000000000f00",
+        "cargoMember": 4,
+        "cargoRow": 15,
+        "cargoRecordPakOffset": 33666,
+        "cargoRecordHex": "010064350000"
+      }
+    },
+    "671": {
+      "itemId": 671,
+      "name": "?寒防护?",
+      "nameGlyphs": [
+        23567,
+        22296,
+        22063,
+        20190,
+        22136
+      ],
+      "category": 23,
+      "priceField": 250,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 1,
+        "useCheckThreshold": 100,
+        "useEffectCode": 54,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170036,
+        "itemRecordHex": "da261700fa00000000001000",
+        "cargoMember": 4,
+        "cargoRow": 16,
+        "cargoRecordPakOffset": 33672,
+        "cargoRecordHex": "010064360000"
+      }
+    },
+    "672": {
+      "itemId": 672,
+      "name": "接地链",
+      "nameGlyphs": [
+        23562,
+        20522,
+        23965
+      ],
+      "category": 22,
+      "priceField": 300,
+      "itemFlags": 257,
+      "baseStats": {
+        "weightHundredths": 1,
+        "useCheckThreshold": 0,
+        "useEffectCode": 46,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170048,
+        "itemRecordHex": "e62616002c01000001011100",
+        "cargoMember": 4,
+        "cargoRow": 17,
+        "cargoRecordPakOffset": 33678,
+        "cargoRecordHex": "0100002e0000"
+      }
+    },
+    "673": {
+      "itemId": 673,
+      "name": "黑钢锁",
+      "nameGlyphs": [
+        21413,
+        24307,
+        20420
+      ],
+      "category": 22,
+      "priceField": 2000,
+      "itemFlags": 257,
+      "baseStats": {
+        "weightHundredths": 2,
+        "useCheckThreshold": 0,
+        "useEffectCode": 46,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170060,
+        "itemRecordHex": "f6261600d007000001011200",
+        "cargoMember": 4,
+        "cargoRow": 18,
+        "cargoRecordPakOffset": 33684,
+        "cargoRecordHex": "0200002e0000"
+      }
+    },
+    "674": {
+      "itemId": 674,
+      "name": "毛?兔兔",
+      "nameGlyphs": [
+        23427,
+        25746,
+        23798,
+        23798
+      ],
+      "category": 22,
+      "priceField": 80,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 1,
+        "useCheckThreshold": 0,
+        "useEffectCode": 47,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170072,
+        "itemRecordHex": "002716005000000000001300",
+        "cargoMember": 4,
+        "cargoRow": 19,
+        "cargoRecordPakOffset": 33690,
+        "cargoRecordHex": "0100002f0000"
+      }
+    },
+    "675": {
+      "itemId": 675,
+      "name": "安全护?",
+      "nameGlyphs": [
+        20731,
+        20094,
+        20190,
+        23997
+      ],
+      "category": 22,
+      "priceField": 80,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 1,
+        "useCheckThreshold": 0,
+        "useEffectCode": 48,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170084,
+        "itemRecordHex": "0e2716005000000000001400",
+        "cargoMember": 4,
+        "cargoRow": 20,
+        "cargoRecordPakOffset": 33696,
+        "cargoRecordHex": "010000300000"
+      }
+    },
+    "676": {
+      "itemId": 676,
+      "name": "?居君",
+      "nameGlyphs": [
+        25747,
+        24976,
+        25458
+      ],
+      "category": 22,
+      "priceField": 1,
+      "itemFlags": 257,
+      "baseStats": {
+        "weightHundredths": 100,
+        "useCheckThreshold": 0,
+        "useEffectCode": 90,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170096,
+        "itemRecordHex": "1c2716000100000001011500",
+        "cargoMember": 4,
+        "cargoRow": 21,
+        "cargoRecordPakOffset": 33702,
+        "cargoRecordHex": "6400005a0000"
+      }
+    },
+    "677": {
+      "itemId": 677,
+      "name": "??君",
+      "nameGlyphs": [
+        22352,
+        23662,
+        25458
+      ],
+      "category": 22,
+      "priceField": 1,
+      "itemFlags": 257,
+      "baseStats": {
+        "weightHundredths": 100,
+        "useCheckThreshold": 0,
+        "useEffectCode": 91,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170108,
+        "itemRecordHex": "2a2716000100000001011600",
+        "cargoMember": 4,
+        "cargoRow": 22,
+        "cargoRecordPakOffset": 33708,
+        "cargoRecordHex": "6400005b0000"
+      }
+    },
+    "678": {
+      "itemId": 678,
+      "name": "废铁",
+      "nameGlyphs": [
+        20976,
+        20977
+      ],
+      "category": 25,
+      "priceField": 100,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 75,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170120,
+        "itemRecordHex": "342719006400000000001700",
+        "cargoMember": 4,
+        "cargoRow": 23,
+        "cargoRecordPakOffset": 33714,
+        "cargoRecordHex": "4b0000000000"
+      }
+    },
+    "679": {
+      "itemId": 679,
+      "name": "废铁",
+      "nameGlyphs": [
+        20976,
+        20977
+      ],
+      "category": 25,
+      "priceField": 200,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 125,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170132,
+        "itemRecordHex": "34271900c800000000001800",
+        "cargoMember": 4,
+        "cargoRow": 24,
+        "cargoRecordPakOffset": 33720,
+        "cargoRecordHex": "7d0000000000"
+      }
+    },
+    "680": {
+      "itemId": 680,
+      "name": "废铁",
+      "nameGlyphs": [
+        20976,
+        20977
+      ],
+      "category": 25,
+      "priceField": 300,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 200,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170144,
+        "itemRecordHex": "342719002c01000000001900",
+        "cargoMember": 4,
+        "cargoRow": 25,
+        "cargoRecordPakOffset": 33726,
+        "cargoRecordHex": "c80000000000"
+      }
+    },
+    "681": {
+      "itemId": 681,
+      "name": "废铁",
+      "nameGlyphs": [
+        20976,
+        20977
+      ],
+      "category": 25,
+      "priceField": 400,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 260,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170156,
+        "itemRecordHex": "342719009001000000001a00",
+        "cargoMember": 4,
+        "cargoRow": 26,
+        "cargoRecordPakOffset": 33732,
+        "cargoRecordHex": "040100000000"
+      }
+    },
+    "682": {
+      "itemId": 682,
+      "name": "废铁",
+      "nameGlyphs": [
+        20976,
+        20977
+      ],
+      "category": 25,
+      "priceField": 500,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 315,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170168,
+        "itemRecordHex": "34271900f401000000001b00",
+        "cargoMember": 4,
+        "cargoRow": 27,
+        "cargoRecordPakOffset": 33738,
+        "cargoRecordHex": "3b0100000000"
+      }
+    },
+    "683": {
+      "itemId": 683,
+      "name": "废铁",
+      "nameGlyphs": [
+        20976,
+        20977
+      ],
+      "category": 25,
+      "priceField": 600,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 355,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170180,
+        "itemRecordHex": "342719005802000000001c00",
+        "cargoMember": 4,
+        "cargoRow": 28,
+        "cargoRecordPakOffset": 33744,
+        "cargoRecordHex": "630100000000"
+      }
+    },
+    "684": {
+      "itemId": 684,
+      "name": "废铁",
+      "nameGlyphs": [
+        20976,
+        20977
+      ],
+      "category": 25,
+      "priceField": 700,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 395,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170192,
+        "itemRecordHex": "34271900bc02000000001d00",
+        "cargoMember": 4,
+        "cargoRow": 29,
+        "cargoRecordPakOffset": 33750,
+        "cargoRecordHex": "8b0100000000"
+      }
+    },
+    "685": {
+      "itemId": 685,
+      "name": "废铁",
+      "nameGlyphs": [
+        20976,
+        20977
+      ],
+      "category": 25,
+      "priceField": 800,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 425,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170204,
+        "itemRecordHex": "342719002003000000001e00",
+        "cargoMember": 4,
+        "cargoRow": 30,
+        "cargoRecordPakOffset": 33756,
+        "cargoRecordHex": "a90100000000"
+      }
+    },
+    "686": {
+      "itemId": 686,
+      "name": "废铁",
+      "nameGlyphs": [
+        20976,
+        20977
+      ],
+      "category": 25,
+      "priceField": 900,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 498,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170216,
+        "itemRecordHex": "342719008403000000001f00",
+        "cargoMember": 4,
+        "cargoRow": 31,
+        "cargoRecordPakOffset": 33762,
+        "cargoRecordHex": "f20100000000"
+      }
+    },
+    "687": {
+      "itemId": 687,
+      "name": "废铁",
+      "nameGlyphs": [
+        20976,
+        20977
+      ],
+      "category": 25,
+      "priceField": 1000,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 555,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170228,
+        "itemRecordHex": "34271900e803000000002000",
+        "cargoMember": 4,
+        "cargoRow": 32,
+        "cargoRecordPakOffset": 33768,
+        "cargoRecordHex": "2b0200000000"
+      }
+    },
+    "688": {
+      "itemId": 688,
+      "name": "生□的铁轨",
+      "nameGlyphs": [
+        20515,
+        21636,
+        20280,
+        20977,
+        20447
+      ],
+      "category": 25,
+      "priceField": 100,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 45,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170240,
+        "itemRecordHex": "3e2719006400000000002100",
+        "cargoMember": 4,
+        "cargoRow": 33,
+        "cargoRecordPakOffset": 33774,
+        "cargoRecordHex": "2d0000000000"
+      }
+    },
+    "689": {
+      "itemId": 689,
+      "name": "梦幻铁",
+      "nameGlyphs": [
+        23014,
+        23614,
+        20977
+      ],
+      "category": 25,
+      "priceField": 9900,
+      "itemFlags": 257,
+      "baseStats": {
+        "weightHundredths": 9900,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170252,
+        "itemRecordHex": "4c271900ac26000001012200",
+        "cargoMember": 4,
+        "cargoRow": 34,
+        "cargoRecordPakOffset": 33780,
+        "cargoRecordHex": "ac2600000000"
+      }
+    },
+    "690": {
+      "itemId": 690,
+      "name": "□□洞?石",
+      "nameGlyphs": [
+        21047,
+        21047,
+        21048,
+        24151,
+        21942
+      ],
+      "category": 20,
+      "priceField": 1000,
+      "itemFlags": 1,
+      "baseStats": {
+        "weightHundredths": 100,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170264,
+        "itemRecordHex": "54271400e803000001002300",
+        "cargoMember": 4,
+        "cargoRow": 35,
+        "cargoRecordPakOffset": 33786,
+        "cargoRecordHex": "640000000000"
+      }
+    },
+    "691": {
+      "itemId": 691,
+      "name": "高科技废铁",
+      "nameGlyphs": [
+        19985,
+        20853,
+        20661,
+        20976,
+        20977
+      ],
+      "category": 20,
+      "priceField": 100,
+      "itemFlags": 1,
+      "baseStats": {
+        "weightHundredths": 75,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170276,
+        "itemRecordHex": "622714006400000001002400",
+        "cargoMember": 4,
+        "cargoRow": 36,
+        "cargoRecordPakOffset": 33792,
+        "cargoRecordHex": "4b0000000000"
+      }
+    },
+    "692": {
+      "itemId": 692,
+      "name": "高科技废铁",
+      "nameGlyphs": [
+        19985,
+        20853,
+        20661,
+        20976,
+        20977
+      ],
+      "category": 20,
+      "priceField": 200,
+      "itemFlags": 1,
+      "baseStats": {
+        "weightHundredths": 125,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170288,
+        "itemRecordHex": "62271400c800000001002500",
+        "cargoMember": 4,
+        "cargoRow": 37,
+        "cargoRecordPakOffset": 33798,
+        "cargoRecordHex": "7d0000000000"
+      }
+    },
+    "693": {
+      "itemId": 693,
+      "name": "高科技废铁",
+      "nameGlyphs": [
+        19985,
+        20853,
+        20661,
+        20976,
+        20977
+      ],
+      "category": 20,
+      "priceField": 300,
+      "itemFlags": 1,
+      "baseStats": {
+        "weightHundredths": 200,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170300,
+        "itemRecordHex": "622714002c01000001002600",
+        "cargoMember": 4,
+        "cargoRow": 38,
+        "cargoRecordPakOffset": 33804,
+        "cargoRecordHex": "c80000000000"
+      }
+    },
+    "694": {
+      "itemId": 694,
+      "name": "高科技废铁",
+      "nameGlyphs": [
+        19985,
+        20853,
+        20661,
+        20976,
+        20977
+      ],
+      "category": 20,
+      "priceField": 400,
+      "itemFlags": 1,
+      "baseStats": {
+        "weightHundredths": 260,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170312,
+        "itemRecordHex": "622714009001000001002700",
+        "cargoMember": 4,
+        "cargoRow": 39,
+        "cargoRecordPakOffset": 33810,
+        "cargoRecordHex": "040100000000"
+      }
+    },
+    "695": {
+      "itemId": 695,
+      "name": "高科技废铁",
+      "nameGlyphs": [
+        19985,
+        20853,
+        20661,
+        20976,
+        20977
+      ],
+      "category": 20,
+      "priceField": 500,
+      "itemFlags": 1,
+      "baseStats": {
+        "weightHundredths": 315,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170324,
+        "itemRecordHex": "62271400f401000001002800",
+        "cargoMember": 4,
+        "cargoRow": 40,
+        "cargoRecordPakOffset": 33816,
+        "cargoRecordHex": "3b0100000000"
+      }
+    },
+    "696": {
+      "itemId": 696,
+      "name": "冥界车轮",
+      "nameGlyphs": [
+        24316,
+        20864,
+        20117,
+        21320
+      ],
+      "category": 20,
+      "priceField": 9999,
+      "itemFlags": 257,
+      "baseStats": {
+        "weightHundredths": 9999,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170336,
+        "itemRecordHex": "762714000f27000001012900",
+        "cargoMember": 4,
+        "cargoRow": 41,
+        "cargoRecordPakOffset": 33822,
+        "cargoRecordHex": "0f2700000000"
+      }
+    },
+    "697": {
+      "itemId": 697,
+      "name": "金色头冠",
+      "nameGlyphs": [
+        20197,
+        21002,
+        20374,
+        23597
+      ],
+      "category": 20,
+      "priceField": 20000,
+      "itemFlags": 257,
+      "baseStats": {
+        "weightHundredths": 2500,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170348,
+        "itemRecordHex": "82271400204e000001012a00",
+        "cargoMember": 4,
+        "cargoRow": 42,
+        "cargoRecordPakOffset": 33828,
+        "cargoRecordHex": "c40900000000"
+      }
+    },
+    "698": {
+      "itemId": 698,
+      "name": "秘?BOX",
+      "nameGlyphs": [
+        24125,
+        21899,
+        20136,
+        22311,
+        20348
+      ],
+      "category": 20,
+      "priceField": 100,
+      "itemFlags": 258,
+      "baseStats": {
+        "weightHundredths": 2000,
+        "useCheckThreshold": 100,
+        "useEffectCode": 78,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170360,
+        "itemRecordHex": "902714006400000002012b00",
+        "cargoMember": 4,
+        "cargoRow": 43,
+        "cargoRecordPakOffset": 33834,
+        "cargoRecordHex": "d007644e0000"
+      }
+    },
+    "699": {
+      "itemId": 699,
+      "name": "铅化??",
+      "nameGlyphs": [
+        24135,
+        20381,
+        24140,
+        24142
+      ],
+      "category": 26,
+      "priceField": 1,
+      "itemFlags": 256,
+      "baseStats": {
+        "weightHundredths": 50,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170372,
+        "itemRecordHex": "a0271a000100000000012c00",
+        "cargoMember": 4,
+        "cargoRow": 44,
+        "cargoRecordPakOffset": 33840,
+        "cargoRecordHex": "320000000000"
+      }
+    },
+    "700": {
+      "itemId": 700,
+      "name": "巨大铅化??",
+      "nameGlyphs": [
+        21350,
+        20022,
+        24135,
+        20381,
+        24140,
+        24142
+      ],
+      "category": 26,
+      "priceField": 1,
+      "itemFlags": 257,
+      "baseStats": {
+        "weightHundredths": 100,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170384,
+        "itemRecordHex": "ac271a000100000001012d00",
+        "cargoMember": 4,
+        "cargoRow": 45,
+        "cargoRecordPakOffset": 33846,
+        "cargoRecordHex": "640000000000"
+      }
+    },
+    "701": {
+      "itemId": 701,
+      "name": "鸟?",
+      "nameGlyphs": [
+        22971,
+        24182
+      ],
+      "category": 26,
+      "priceField": 1,
+      "itemFlags": 256,
+      "baseStats": {
+        "weightHundredths": 0,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170396,
+        "itemRecordHex": "bc271a000100000000012e00",
+        "cargoMember": 4,
+        "cargoRow": 46,
+        "cargoRecordPakOffset": 33852,
+        "cargoRecordHex": "000000000000"
+      }
+    },
+    "702": {
+      "itemId": 702,
+      "name": "信件?章",
+      "nameGlyphs": [
+        20813,
+        20760,
+        21462,
+        21235
+      ],
+      "category": 26,
+      "priceField": 1,
+      "itemFlags": 256,
+      "baseStats": {
+        "weightHundredths": 0,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170408,
+        "itemRecordHex": "c8271a000100000000012f00",
+        "cargoMember": 4,
+        "cargoRow": 47,
+        "cargoRecordPakOffset": 33858,
+        "cargoRecordHex": "000000000000"
+      }
+    },
+    "703": {
+      "itemId": 703,
+      "name": "战车道具预备1",
+      "nameGlyphs": [
+        20035,
+        20117,
+        19989,
+        19990,
+        25451,
+        20045,
+        20486
+      ],
+      "category": 20,
+      "priceField": 0,
+      "itemFlags": 256,
+      "baseStats": {
+        "weightHundredths": 0,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170420,
+        "itemRecordHex": "d62714000000000000013000",
+        "cargoMember": 4,
+        "cargoRow": 48,
+        "cargoRecordPakOffset": 33864,
+        "cargoRecordHex": "000000000000"
+      }
+    },
+    "704": {
+      "itemId": 704,
+      "name": "战车道具预备2",
+      "nameGlyphs": [
+        20035,
+        20117,
+        19989,
+        19990,
+        25451,
+        20045,
+        20808
+      ],
+      "category": 20,
+      "priceField": 0,
+      "itemFlags": 256,
+      "baseStats": {
+        "weightHundredths": 0,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170432,
+        "itemRecordHex": "e82714000000000000013100",
+        "cargoMember": 4,
+        "cargoRow": 49,
+        "cargoRecordPakOffset": 33870,
+        "cargoRecordHex": "000000000000"
+      }
+    },
+    "705": {
+      "itemId": 705,
+      "name": "迷之油桶",
+      "nameGlyphs": [
+        22144,
+        20757,
+        21574,
+        21213
+      ],
+      "category": 20,
+      "priceField": 1,
+      "itemFlags": 261,
+      "baseStats": {
+        "weightHundredths": 100,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170444,
+        "itemRecordHex": "fa2714000100000005013200",
+        "cargoMember": 4,
+        "cargoRow": 50,
+        "cargoRecordPakOffset": 33876,
+        "cargoRecordHex": "640000000000"
+      }
+    },
+    "706": {
+      "itemId": 706,
+      "name": "?重的",
+      "nameGlyphs": [
+        23637,
+        20013,
+        20280
+      ],
+      "category": 20,
+      "priceField": 100,
+      "itemFlags": 0,
+      "baseStats": {
+        "weightHundredths": 100,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170456,
+        "itemRecordHex": "082814006400000000003300",
+        "cargoMember": 4,
+        "cargoRow": 51,
+        "cargoRecordPakOffset": 33882,
+        "cargoRecordHex": "640000000000"
+      }
+    },
+    "707": {
+      "itemId": 707,
+      "name": "信?铜傢",
+      "nameGlyphs": [
+        20813,
+        25153,
+        23670,
+        21306
+      ],
+      "category": 20,
+      "priceField": 1,
+      "itemFlags": 261,
+      "baseStats": {
+        "weightHundredths": 2000,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170468,
+        "itemRecordHex": "102814000100000005013400",
+        "cargoMember": 4,
+        "cargoRow": 52,
+        "cargoRecordPakOffset": 33888,
+        "cargoRecordHex": "d00700000000"
+      }
+    },
+    "708": {
+      "itemId": 708,
+      "name": "破?",
+      "nameGlyphs": [
+        20934,
+        21281
+      ],
+      "category": 20,
+      "priceField": 1,
+      "itemFlags": 261,
+      "baseStats": {
+        "weightHundredths": 300,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170480,
+        "itemRecordHex": "1c2814000100000005013500",
+        "cargoMember": 4,
+        "cargoRow": 53,
+        "cargoRecordPakOffset": 33894,
+        "cargoRecordHex": "2c0100000000"
+      }
+    },
+    "709": {
+      "itemId": 709,
+      "name": "迷之右前足",
+      "nameGlyphs": [
+        22144,
+        20757,
+        20360,
+        22275,
+        22806
+      ],
+      "category": 20,
+      "priceField": 1,
+      "itemFlags": 261,
+      "baseStats": {
+        "weightHundredths": 50,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170492,
+        "itemRecordHex": "262814000100000005013600",
+        "cargoMember": 4,
+        "cargoRow": 54,
+        "cargoRecordPakOffset": 33900,
+        "cargoRecordHex": "320000000000"
+      }
+    },
+    "710": {
+      "itemId": 710,
+      "name": "迷之?前足",
+      "nameGlyphs": [
+        22144,
+        20757,
+        20358,
+        22275,
+        22806
+      ],
+      "category": 20,
+      "priceField": 1,
+      "itemFlags": 261,
+      "baseStats": {
+        "weightHundredths": 50,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170504,
+        "itemRecordHex": "342814000100000005013700",
+        "cargoMember": 4,
+        "cargoRow": 55,
+        "cargoRecordPakOffset": 33906,
+        "cargoRecordHex": "320000000000"
+      }
+    },
+    "711": {
+      "itemId": 711,
+      "name": "迷之右后足",
+      "nameGlyphs": [
+        22144,
+        20757,
+        20360,
+        20758,
+        22806
+      ],
+      "category": 20,
+      "priceField": 1,
+      "itemFlags": 261,
+      "baseStats": {
+        "weightHundredths": 120,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170516,
+        "itemRecordHex": "422814000100000005013800",
+        "cargoMember": 4,
+        "cargoRow": 56,
+        "cargoRecordPakOffset": 33912,
+        "cargoRecordHex": "780000000000"
+      }
+    },
+    "712": {
+      "itemId": 712,
+      "name": "迷之?后足",
+      "nameGlyphs": [
+        22144,
+        20757,
+        20358,
+        20758,
+        22806
+      ],
+      "category": 20,
+      "priceField": 1,
+      "itemFlags": 261,
+      "baseStats": {
+        "weightHundredths": 120,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170528,
+        "itemRecordHex": "502814000100000005013900",
+        "cargoMember": 4,
+        "cargoRow": 57,
+        "cargoRecordPakOffset": 33918,
+        "cargoRecordHex": "780000000000"
+      }
+    },
+    "713": {
+      "itemId": 713,
+      "name": "迷之?半身",
+      "nameGlyphs": [
+        22144,
+        20757,
+        20358,
+        22659,
+        21454
+      ],
+      "category": 20,
+      "priceField": 1,
+      "itemFlags": 261,
+      "baseStats": {
+        "weightHundredths": 820,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170540,
+        "itemRecordHex": "5e2814000100000005013a00",
+        "cargoMember": 4,
+        "cargoRow": 58,
+        "cargoRecordPakOffset": 33924,
+        "cargoRecordHex": "340300000000"
+      }
+    },
+    "714": {
+      "itemId": 714,
+      "name": "迷之右半身",
+      "nameGlyphs": [
+        22144,
+        20757,
+        20360,
+        22659,
+        21454
+      ],
+      "category": 20,
+      "priceField": 1,
+      "itemFlags": 261,
+      "baseStats": {
+        "weightHundredths": 820,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170552,
+        "itemRecordHex": "6c2814000100000005013b00",
+        "cargoMember": 4,
+        "cargoRow": 59,
+        "cargoRecordPakOffset": 33930,
+        "cargoRecordHex": "340300000000"
+      }
+    },
+    "715": {
+      "itemId": 715,
+      "name": "迷之?半身",
+      "nameGlyphs": [
+        22144,
+        20757,
+        19993,
+        22659,
+        21454
+      ],
+      "category": 20,
+      "priceField": 1,
+      "itemFlags": 261,
+      "baseStats": {
+        "weightHundredths": 1480,
+        "useCheckThreshold": 0,
+        "useEffectCode": 0,
+        "unknownU16At04": 0
+      },
+      "source": {
+        "itemRecordPakOffset": 170564,
+        "itemRecordHex": "7a2814000100000005013c00",
+        "cargoMember": 4,
+        "cargoRow": 60,
+        "cargoRecordPakOffset": 33936,
+        "cargoRecordHex": "c80500000000"
+      }
+    }
+  }
+}
