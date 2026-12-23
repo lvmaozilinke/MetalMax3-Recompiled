@@ -2587,6 +2587,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     }
 
     // Blit 各分支记录的上/下屏目标矩形（中间纹理像素坐标），供滤镜按像素位置区分两块屏。
+    // 最近一次合成使用的主屏范围，单位为交换链像素。
+    public (uint X0, uint Y0, uint X1, uint Y1) MainScreenBounds =>
+        (_topRectX0, _topRectY0, _topRectX1, _topRectY1);
+
     private uint _topRectX0, _topRectY0, _topRectX1, _topRectY1;
     private uint _bottomRectX0, _bottomRectY0, _bottomRectX1, _bottomRectY1;
 

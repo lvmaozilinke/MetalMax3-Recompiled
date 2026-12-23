@@ -160,12 +160,16 @@ internal static unsafe class UiBridge
         public int BountyEncounter;
         public int GuideEncounterMixNeighbors;
         public int GuideEncounterMaxEnemies;
-        // 战斗进入过渡:必须与 src/ui/src/mm3_ui_api.h 末尾字段顺序/类型完全一致。
+		
+		// 战斗进入过渡:必须与 src/ui/src/mm3_ui_api.h 末尾字段顺序/类型完全一致。
         // 0=旧版 UI 未写;1=关闭,2..10=九种动态转场(对应内部模式 1..9)。
         public int BattleTransitionMode;
         // 0=旧版 UI 未写;1..100=强度。
         public int BattleTransitionStrength;
-    }
+		
+		public int RmiWindowed;
+        public int RmiWindowedDebug;
+	}
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Mm3DebugTelemetry
@@ -301,6 +305,29 @@ internal static unsafe class UiBridge
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_shutdown();
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DialogOption
+    {
+        internal int Id;
+        internal nint Label;
+    }
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static extern bool mm3_ui_open_dialog(ulong session,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string title,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string body,
+        DialogOption* options, int count, delegate* unmanaged[Cdecl]<ulong, int, int, void> onResult);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_close_dialog(ulong session);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_set_dialog_screen(uint x0, uint y0, uint x1, uint y1);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_focus_dialog(ulong session, int option);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
