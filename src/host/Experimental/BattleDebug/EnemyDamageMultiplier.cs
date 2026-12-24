@@ -166,6 +166,7 @@ internal static class EnemyDamageMultiplier
                 playerBoost = AttenuatePlayerBoost(defBoost, raw) * chipMult;
             bool playerBoosted = playerAttack && Math.Abs(playerBoost - 1.0) > 0.001;
             double scale = enemyAttack ? enemyScale : (playerBoosted || armorPen ? playerBoost : 1.0);
+            uint resultPtr = ours ? ctx.R0 : 0;
             ushort hpBefore = ours
                 ? Memory.Peek<ushort>(victimEntry + BattleSlots.CurrentHpOffset)
                 : (ushort)0;
@@ -186,6 +187,7 @@ internal static class EnemyDamageMultiplier
 
             applyDamage(ctx);
 
+            if (Recomp.IsUnwinding) return;
             if (!ours) return;
             if (raw > 0) return;
 
@@ -203,12 +205,37 @@ internal static class EnemyDamageMultiplier
             int scaledLoss = Math.Max(1, (int)Math.Round(loss * fallbackScale));
             if (armorPen && loss <= 15) scaledLoss = Math.Max(scaledLoss, armorPenFloor);
             int targetHp = Math.Clamp(hpBefore - scaledLoss, 0, ushort.MaxValue);
+            int actualLoss = hpBefore - targetHp;
             if (BattleDebugOptions.TraceEnabled)
             {
                 GameLogger.Info("BATTLEDBG",
                     $"fallback damage victim={victimSlot} loss={loss} x{fallbackScale:0.##} -> hp {hpAfter}->{targetHp}");
             }
             Memory.Poke<ushort>(victimEntry + BattleSlots.CurrentHpOffset) = (ushort)targetHp;
+            // 同步原生伤害数字：FUN_0208A268 结束时会把 BattleState+0x30 写入结果包 resultPtr+0x10 供跳字显示；
+            // 若只改 CurrentHp 不同步这两处，就会出现“跳字显示 0/1，但敌人血条大幅下降甚至直接死亡”的错位。
+            Memory.Poke<int>(BattleSlots.BattleState + BattleSlots.DamageOffset) = actualLoss;
+            if (resultPtr != 0)
+            {
+                ushort shown = Memory.Peek<ushort>(resultPtr + 0x10u);
+                if (shown <= loss)
+                {
+                    Memory.Poke<ushort>(resultPtr + 0x10u) = (ushort)Math.Clamp(actualLoss, 0, ushort.MaxValue);
+                }
+            }
+            // 若原版兜底伤害未击杀、但补扣后 HP 归零，补调原版死亡结算 FUN_02089F90(resultPtr)。
+            if (playerAttack && targetHp == 0 && hpAfter > 0 && resultPtr != 0)
+            {
+                uint savedR0 = ctx.R0;
+                uint savedR14 = ctx.R14;
+                ctx.R0 = resultPtr;
+                F.FUN_02089F90(ctx);
+                if (!Recomp.IsUnwinding)
+                {
+                    ctx.R0 = savedR0;
+                    ctx.R14 = savedR14;
+                }
+            }
         };
 
         var resolveAttack = F.Patches.FUN_0208BCA8;

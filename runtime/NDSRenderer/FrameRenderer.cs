@@ -687,6 +687,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 ? (_mainScreenPositions[0] ? ScreenSizing.TopOnly : ScreenSizing.BottomOnly)
                 : sizing;
             _overrideOptions = options;
+            // 同步更新已提交队列中的选项，防止下一帧 TryUpload() 用旧的 _submittedOptions 覆盖掉刚生效的即时开关。
+            _submittedSizing = _overrideSizing;
+            _submittedOptions = _overrideOptions;
             _hasDisplayOverride = true;
         }
     }

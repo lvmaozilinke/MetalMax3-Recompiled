@@ -3,6 +3,7 @@
 #include "app.hpp"
 #include "host.hpp"
 #include "menu_bar.hpp"
+#include "modal.hpp"
 #include "settings_window.hpp"
 #include "ui.hpp"
 #include "ui_i18n.hpp"
@@ -66,6 +67,89 @@ void apply_delay(Rml::Element* el, const char* cls) {
     if (!el || !cls) return;
     el->SetClass("intro-item", true);
     el->SetClass(cls, true);
+}
+
+bool sCreditsOpen = false;
+
+void show_credits_modal() {
+    if (sCreditsOpen) return;
+    sCreditsOpen = true;
+    const auto dismiss = [](Modal& modal) {
+        sCreditsOpen = false;
+        modal.pop();
+    };
+
+    const Rml::String title = i18n::pick("关于", "關於", "About", "概要");
+    const Rml::String closeLabel = i18n::pick("关闭", "關閉", "Close", "閉じる");
+
+    const Rml::String secOriginal = i18n::pick("原版游戏信息 · Metal Max 3", "原版遊戲資訊 · Metal Max 3", "Original Game · Metal Max 3", "原作ゲーム情報 · メタルマックス3");
+    const Rml::String lblRelease = i18n::pick("发行日期", "發行日期", "Release Date", "発売日");
+    const Rml::String valRelease = i18n::pick("2010 年 7 月 29 日（Nintendo DS）", "2010 年 7 月 29 日（Nintendo DS）", "July 29, 2010 (Nintendo DS)", "2010年7月29日（ニンテンドーDS）");
+    const Rml::String lblDev = i18n::pick("开发商", "開發商", "Developer", "開発");
+    const Rml::String valDev = "Cattle Call / Enterbrain / Crea-Tech";
+    const Rml::String lblPub = i18n::pick("发行商", "發行商", "Publisher", "発売");
+    const Rml::String valPub = i18n::pick("角川游戏（Kadokawa Games）", "角川遊戲（Kadokawa Games）", "Kadokawa Games", "角川ゲームス（Kadokawa Games）");
+    const Rml::String lblDir = i18n::pick("导演", "導演", "Director", "ディレクター");
+    const Rml::String valDir = i18n::pick("田内智树（Tomoki Tauchi）", "田內智樹（Tomoki Tauchi）", "Tomoki Tauchi", "田内智樹（Tomoki Tauchi）");
+    const Rml::String lblDesign = i18n::pick("原作 / 游戏设计", "原作 / 遊戲設計", "Creator / Game Design", "原作・ゲームデザイン");
+    const Rml::String valDesign = i18n::pick("宫冈宽（Hiroshi Miyaoka）", "宮岡寬（Hiroshi Miyaoka）", "Hiroshi Miyaoka", "宮岡寛（Hiroshi Miyaoka）");
+    const Rml::String lblArt = i18n::pick("角色 / 美术设计", "角色 / 美術設計", "Character / Art Design", "キャラクター・美術");
+    const Rml::String valArt = i18n::pick("广冈政树、山本贵嗣", "廣岡政樹、山本貴嗣", "Masaki Hirooka, Tatsushi Yamamoto", "廣岡政樹、山本貴嗣");
+    const Rml::String lblMusic = i18n::pick("音乐作曲", "音樂作曲", "Music Composer", "音楽");
+    const Rml::String valMusic = i18n::pick("门仓聪（Satoshi Kadokura）", "門倉聰（Satoshi Kadokura）", "Satoshi Kadokura", "門倉聡（Satoshi Kadokura）");
+
+    const Rml::String secRecomp = i18n::pick("重编译版本", "重編譯版本", "Recompilation Project", "再コンパイル版");
+    const Rml::String noteBase = i18n::pick("重编译版本是基于优化计划 ROM 的基础上二次开发的。", "重編譯版本是基於優化計劃 ROM 的基礎上二次開發的。", "Built upon the MM3 optimization plan ROM.", "最適化計画ROMをベースに二次開発したものです。");
+    const Rml::String secOpt = i18n::pick("优化计划贡献者", "優化計劃貢獻者", "Optimization Plan Contributors", "最適化計画 貢献者");
+    const Rml::String secRecompDev = i18n::pick("重编译计划开发者", "重編譯計劃開發者", "Recompilation Developers", "再コンパイル計画 開発者");
+    const Rml::String valSecret = i18n::pick("保密", "保密", "Confidential", "非公開");
+
+    auto modal = std::make_unique<Modal>(Modal::Props{
+        .title = title,
+        .bodyRml = "",
+        .actions = {
+            ModalAction{
+                .label = closeLabel,
+                .onPressed = [dismiss](Modal& m) {
+                    play_sound(kSoundWindowClose);
+                    dismiss(m);
+                },
+            },
+        },
+        .onDismiss = dismiss,
+        .variant = "credits",
+    });
+
+    Rml::String rml;
+    rml.reserve(2048);
+    rml += "<div class=\"credits-section\">";
+    rml += "<div class=\"credits-heading\">" + secOriginal + "</div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">" + lblRelease + "</span><span class=\"credits-val\">" + valRelease + "</span></div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">" + lblDev + "</span><span class=\"credits-val\">" + valDev + "</span></div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">" + lblPub + "</span><span class=\"credits-val\">" + valPub + "</span></div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">" + lblDir + "</span><span class=\"credits-val\">" + valDir + "</span></div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">" + lblDesign + "</span><span class=\"credits-val\">" + valDesign + "</span></div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">" + lblArt + "</span><span class=\"credits-val\">" + valArt + "</span></div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">" + lblMusic + "</span><span class=\"credits-val\">" + valMusic + "</span></div>";
+    rml += "</div>";
+
+    rml += "<div class=\"credits-section\">";
+    rml += "<div class=\"credits-heading\">" + secRecomp + "</div>";
+    rml += "<div class=\"credits-note\">" + noteBase + "</div>";
+    rml += "<div class=\"credits-subheading\">" + secOpt + "</div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">游戏地图始</span><span class=\"credits-link\">https://space.bilibili.com/176906501</span></div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">B站匿名大佬</span><span class=\"credits-val\">" + valSecret + "</span></div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">叶洛洛</span><span class=\"credits-link\">https://space.bilibili.com/302290904</span></div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">夜歌</span><span class=\"credits-val\"></span></div>";
+    rml += "<div class=\"credits-subheading\">" + secRecompDev + "</div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">游戏地图始</span><span class=\"credits-link\">https://space.bilibili.com/176906501</span></div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">李李李李林林林林</span><span class=\"credits-link\">https://space.bilibili.com/122669805</span></div>";
+    rml += "</div>";
+
+    if (auto* paneRoot = modal->content_pane().root()) {
+        paneRoot->SetInnerRML(rml);
+    }
+    push_document(std::move(modal));
 }
 
 }  // namespace
@@ -161,6 +245,13 @@ void Prelaunch::build_menu_buttons() {
         app().emit(MM3_ACT_SELECT_ROM);
     });
 
+    mCreditsButton = std::make_unique<Button>(mMenuList, "");
+    apply_delay(mCreditsButton->root(), "delay-5");
+    mCreditsButton->on_pressed([] {
+        play_sound(kSoundWindowOpen);
+        show_credits_modal();
+    });
+
     mQuitButton = std::make_unique<Button>(mMenuList, "");
     apply_delay(mQuitButton->root(), "delay-6");
     mQuitButton->on_pressed([] {
@@ -189,6 +280,7 @@ void Prelaunch::rebuild_text() {
     }
     if (mRoguelikeButton) mRoguelikeButton->set_text(i18n::pick("肉鸽远征", "肉鴿遠征", "Roguelike Expedition", "ローグライク遠征"));
     if (mSelectRomButton) mSelectRomButton->set_text(i18n::pick("选择 ROM...", "選擇 ROM...", "Select ROM...", "ROMを選択..."));
+    if (mCreditsButton) mCreditsButton->set_text(i18n::pick("关于", "關於", "About", "概要"));
     if (mQuitButton) mQuitButton->set_text(i18n::pick("退出", "結束", "Quit", "終了"));
     mLastLang = app().settings.language;
 }
