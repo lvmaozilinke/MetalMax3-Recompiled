@@ -1,0 +1,7027 @@
+{
+  "15": {
+    "summary": "敌我双方全员造成伤害",
+    "stats": "",
+    "effect": "敌我双方全员造成伤害",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "16": {
+    "summary": "敌我双方全员HP回复",
+    "stats": "",
+    "effect": "敌我双方全员HP回复",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "17": {
+    "summary": "敌我双方全员混乱",
+    "stats": "",
+    "effect": "敌我双方全员混乱",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "18": {
+    "summary": "我方单体HP全恢复，一定几率消失",
+    "stats": "",
+    "effect": "我方单体HP全恢复，一定几率消失",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "变异萝卜的叶子"
+  },
+  "19": {
+    "summary": "我方单体HP全恢复",
+    "stats": "",
+    "effect": "我方单体HP全恢复",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "全恢复饮料"
+  },
+  "20": {
+    "summary": "我方单体HP2500左右恢复",
+    "stats": "",
+    "effect": "我方单体HP2500左右恢复",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "恢复饮料EX"
+  },
+  "21": {
+    "summary": "我方单体HP1500左右恢复",
+    "stats": "",
+    "effect": "我方单体HP1500左右恢复",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "能量注射器"
+  },
+  "22": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "23": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "24": {
+    "summary": "我方单体HP300左右恢复",
+    "stats": "",
+    "effect": "我方单体HP300左右恢复",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "恢复饮料"
+  },
+  "25": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "26": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "27": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "28": {
+    "tier": 1,
+    "name": "快乐饮料",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "29": {
+    "summary": "我方单体HP100左右恢复",
+    "stats": "",
+    "effect": "我方单体HP100左右恢复",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "恢复胶囊"
+  },
+  "30": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "31": {
+    "tier": 1,
+    "name": "麻药胶囊",
+    "summary": "我方单体HP全恢复+麻痹效果",
+    "stats": "",
+    "effect": "我方单体HP全恢复+麻痹效果",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "32": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "33": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "34": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "35": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "36": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "37": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "38": {
+    "tier": 1,
+    "name": "油炸注射鸟翅",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "39": {
+    "tier": 1,
+    "name": "甜蜜瓜",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "40": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "41": {
+    "summary": "我方单体复活，一定几率消失",
+    "stats": "",
+    "effect": "我方单体复活，一定几率消失",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "变异萝卜的根"
+  },
+  "42": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "43": {
+    "summary": "我方单体解除麻痹，一定几率消失",
+    "stats": "",
+    "effect": "我方单体解除麻痹，一定几率消失",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "许德拉之泪"
+  },
+  "44": {
+    "tier": 1,
+    "name": "超级麻痹灵",
+    "summary": "我方单体解除麻痹，可无限使用",
+    "stats": "",
+    "effect": "我方单体解除麻痹，可无限使用",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "45": {
+    "tier": 1,
+    "name": "硝化甘油",
+    "summary": "我方单体解除麻痹，可无限使用",
+    "stats": "",
+    "effect": "我方单体解除麻痹，可无限使用",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "46": {
+    "summary": "我方全体解除麻痹，一定几率消失",
+    "stats": "",
+    "effect": "我方全体解除麻痹，一定几率消失",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "许德拉精华液"
+  },
+  "47": {
+    "summary": "我方单体解除麻痹",
+    "stats": "",
+    "effect": "我方单体解除麻痹",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "麻痹灵"
+  },
+  "48": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "49": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "50": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "51": {
+    "summary": "我方单体解除睡眠，可无限使用",
+    "stats": "",
+    "effect": "我方单体解除睡眠，可无限使用",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "许德拉水"
+  },
+  "52": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "53": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "54": {
+    "summary": "查看敌人的EXP、钱和弱点，可无限使用",
+    "stats": "",
+    "effect": "查看敌人的EXP、钱和弱点，可无限使用",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "侦察仪"
+  },
+  "55": {
+    "summary": "查看敌人的EXP、钱和弱点，可无限使用",
+    "stats": "",
+    "effect": "查看敌人的EXP、钱和弱点，可无限使用",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "侦察仪"
+  },
+  "56": {
+    "summary": "敌全体损伤+中毒，可无限使用",
+    "stats": "",
+    "effect": "敌全体损伤+中毒，可无限使用",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "蛾翅"
+  },
+  "57": {
+    "summary": "敌全体损伤+中毒，一定几率消失",
+    "stats": "",
+    "effect": "敌全体损伤+中毒，一定几率消失",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "DDT喷雾"
+  },
+  "58": {
+    "summary": "敌单体损伤+酸，一定几率消失",
+    "stats": "",
+    "effect": "敌单体损伤+酸，一定几率消失",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "浓缩甲基"
+  },
+  "59": {
+    "tier": 1,
+    "name": "冰冻酒瓶DX",
+    "summary": "敌单体损伤(强)+冻结",
+    "stats": "",
+    "effect": "敌单体损伤(强)+冻结",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "60": {
+    "tier": 1,
+    "name": "冰冻酒瓶",
+    "summary": "敌单体损伤(中)+冻结",
+    "stats": "",
+    "effect": "敌单体损伤(中)+冻结",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "61": {
+    "summary": "敌单体损伤(强)+燃烧",
+    "stats": "",
+    "effect": "敌单体损伤(强)+燃烧",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "硝化酒瓶DX"
+  },
+  "62": {
+    "summary": "敌单体损伤(中)+燃烧",
+    "stats": "",
+    "effect": "敌单体损伤(中)+燃烧",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "硝化酒瓶"
+  },
+  "63": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "64": {
+    "summary": "我方单体5回合内攻击力上升",
+    "stats": "",
+    "effect": "我方单体5回合内攻击力上升",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "兴奋剂"
+  },
+  "65": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "66": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "67": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "68": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "69": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "70": {
+    "summary": "张开电磁保护罩抵消伤害，耐久250，可无限使用",
+    "stats": "",
+    "effect": "张开电磁保护罩抵消伤害，耐久250，可无限使用",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "奥尔加的发电机"
+  },
+  "71": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "72": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "73": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "74": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "75": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "76": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "77": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "78": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "79": {
+    "summary": "敌单体伤害(强)",
+    "stats": "",
+    "effect": "敌单体伤害(强)",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "RPG7"
+  },
+  "80": {
+    "summary": "敌圆范围大伤害(强)",
+    "stats": "",
+    "effect": "敌圆范围大伤害(强)",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "DD菠萝炸弹"
+  },
+  "81": {
+    "summary": "敌圆范围小伤害(中)",
+    "stats": "",
+    "effect": "敌圆范围小伤害(中)",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "手榴弹"
+  },
+  "82": {
+    "summary": "敌单体伤害(中)",
+    "stats": "",
+    "effect": "敌单体伤害(中)",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "铅笔导弹"
+  },
+  "83": {
+    "tier": 1,
+    "name": "火箭烟花",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "84": {
+    "summary": "敌单体小伤害(超弱)",
+    "stats": "",
+    "effect": "敌单体小伤害(超弱)",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "小石子"
+  },
+  "85": {
+    "tier": 1,
+    "name": "大石子",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "86": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "87": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "88": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "89": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "90": {
+    "tier": 1,
+    "name": "超级麻痹灵",
+    "summary": "我方单体解除麻痹，可无限使用",
+    "stats": "",
+    "effect": "我方单体解除麻痹，可无限使用",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "91": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "92": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "93": {
+    "summary": "狗自动使用，狗的HP600左右恢复",
+    "stats": "",
+    "effect": "狗自动使用，狗的HP600左右恢复",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": true,
+    "tier": 1,
+    "name": "汪汪饮料"
+  },
+  "94": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "95": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "96": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "97": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "98": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "185": {
+    "summary": "可随机提升狗的能力",
+    "stats": "",
+    "effect": "可随机提升狗的能力",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": true,
+    "tier": 0,
+    "name": ""
+  },
+  "186": {
+    "summary": "我方单体LV限界上升10，最大999",
+    "stats": "",
+    "effect": "我方单体LV限界上升10，最大999",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "192": {
+    "summary": "给战车的零件喷上红色油漆",
+    "stats": "",
+    "effect": "给战车的零件喷上红色油漆",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "193": {
+    "summary": "给战车的零件喷上青色油漆",
+    "stats": "",
+    "effect": "给战车的零件喷上青色油漆",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "194": {
+    "summary": "给战车的零件喷上黄色油漆",
+    "stats": "",
+    "effect": "给战车的零件喷上黄色油漆",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "195": {
+    "summary": "给战车的零件喷上粉色油漆",
+    "stats": "",
+    "effect": "给战车的零件喷上粉色油漆",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "196": {
+    "summary": "给战车的零件喷上黑色油漆",
+    "stats": "",
+    "effect": "给战车的零件喷上黑色油漆",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "197": {
+    "summary": "给战车的零件喷上黄金色油漆",
+    "stats": "",
+    "effect": "给战车的零件喷上黄金色油漆",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "203": {
+    "summary": "给战车贴上很鲜艳的装饰",
+    "stats": "",
+    "effect": "给战车贴上很鲜艳的装饰",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "204": {
+    "summary": "给战车贴上很鲜艳的装饰",
+    "stats": "",
+    "effect": "给战车贴上很鲜艳的装饰",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "205": {
+    "summary": "给战车贴上很鲜艳的装饰",
+    "stats": "",
+    "effect": "给战车贴上很鲜艳的装饰",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "206": {
+    "summary": "给战车贴上很鲜艳的装饰",
+    "stats": "",
+    "effect": "给战车贴上很鲜艳的装饰",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "212": {
+    "summary": "消灭住宿时出现的蚊子，可无限使用",
+    "stats": "",
+    "effect": "消灭住宿时出现的蚊子，可无限使用",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "213": {
+    "summary": "消灭住宿时出现的蚊子",
+    "stats": "",
+    "effect": "消灭住宿时出现的蚊子",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "218": {
+    "summary": "修理战车损坏的零件",
+    "stats": "",
+    "effect": "修理战车损坏的零件",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "219": {
+    "summary": "无限修理战车损坏零件，仅机械师可用",
+    "stats": "",
+    "effect": "无限修理战车损坏零件，仅机械师可用",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "237": {
+    "summary": "火箭助推器的燃料，有使用次数限制",
+    "stats": "",
+    "effect": "火箭助推器的燃料，有使用次数限制",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "239": {
+    "summary": "超级稀有金属的材料",
+    "stats": "",
+    "effect": "超级稀有金属的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "240": {
+    "summary": "稀有金属以及部分炮弹的材料",
+    "stats": "",
+    "effect": "稀有金属以及部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "241": {
+    "summary": "稀有金属以及部分炮弹的材料",
+    "stats": "",
+    "effect": "稀有金属以及部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "242": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "246": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "247": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "248": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "249": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "250": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "251": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "252": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "254": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "255": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "256": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "258": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "259": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "260": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "261": {
+    "summary": "部分炮弹的材料",
+    "stats": "",
+    "effect": "部分炮弹的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "268": {
+    "summary": "卖钱，2250G",
+    "stats": "",
+    "effect": "卖钱，2250G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "269": {
+    "summary": "卖钱，1500G",
+    "stats": "",
+    "effect": "卖钱，1500G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "271": {
+    "summary": "卖钱，562G",
+    "stats": "",
+    "effect": "卖钱，562G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "272": {
+    "summary": "卖钱，375G",
+    "stats": "",
+    "effect": "卖钱，375G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "273": {
+    "summary": "任务道具，可卖187G",
+    "stats": "",
+    "effect": "任务道具，可卖187G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "274": {
+    "summary": "卖钱，150G",
+    "stats": "",
+    "effect": "卖钱，150G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "275": {
+    "summary": "卖给酒吧赚钱，10000G",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，10000G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "285": {
+    "summary": "生化坦克的材料，狗的饲料",
+    "stats": "",
+    "effect": "生化坦克的材料，狗的饲料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "286": {
+    "summary": "卖给酒吧赚钱，50G",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，50G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "287": {
+    "summary": "跳跃营地西南营地的某人想吃兔肉，50G",
+    "stats": "",
+    "effect": "跳跃营地西南营地的某人想吃兔肉，50G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "288": {
+    "summary": "卖给酒吧赚钱，10G",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，10G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "289": {
+    "summary": "卖给酒吧赚钱，20G",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，20G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "290": {
+    "summary": "卖给酒吧赚钱，25G",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，25G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "293": {
+    "summary": "卖给酒吧赚钱，35G",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，35G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "294": {
+    "summary": "卖给酒吧赚钱，20G",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，20G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "295": {
+    "summary": "卖给酒吧赚钱，25G，信天翁火锅的材料",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，25G，信天翁火锅的材料",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "296": {
+    "summary": "卖给酒吧赚钱，50G",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，50G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "297": {
+    "summary": "卖给酒吧赚钱，30G",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，30G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "298": {
+    "summary": "卖给酒吧赚钱，15G",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，15G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "299": {
+    "summary": "卖给酒吧赚钱，888G",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，888G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "301": {
+    "summary": "卖给酒吧赚钱，100G/交换缪特装备",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，100G/交换缪特装备",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "302": {
+    "summary": "卖给酒吧赚钱，150G/交换缪特装备",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，150G/交换缪特装备",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "303": {
+    "summary": "卖给酒吧赚钱，200G/交换缪特装备",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，200G/交换缪特装备",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "304": {
+    "summary": "卖给酒吧赚钱，250G/交换缪特装备",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，250G/交换缪特装备",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "305": {
+    "summary": "卖给酒吧赚钱，300G/交换缪特装备",
+    "stats": "",
+    "effect": "卖给酒吧赚钱，300G/交换缪特装备",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "307": {
+    "summary": "有某棒球选手照片的卡，曾经很流行，可卖225G",
+    "stats": "",
+    "effect": "有某棒球选手照片的卡，曾经很流行，可卖225G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "308": {
+    "summary": "有某棒球选手签名的棒球，可卖600G",
+    "stats": "",
+    "effect": "有某棒球选手签名的棒球，可卖600G",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "331": {
+    "summary": "打倒红色鲨鱼的证明，里面是？",
+    "stats": "",
+    "effect": "打倒红色鲨鱼的证明，里面是？",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "357": {
+    "summary": "防 1 · 男 20｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 1 · 男 20",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 1,
+    "isDog": false,
+    "tier": 1,
+    "name": "男人味头巾",
+    "spd": 0,
+    "man": 20
+  },
+  "358": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 3,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "359": {
+    "tier": 1,
+    "name": "锅盖",
+    "summary": "防 5 · 气概 -10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "stats": "防 5 · 气概 -10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "effect": "防 5 · 气概 -10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 5,
+    "isDog": false,
+    "spd": 0,
+    "man": -10
+  },
+  "360": {
+    "tier": 1,
+    "name": "棒球帽",
+    "summary": "防 6 · 气概 15 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 6 · 气概 15 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 6 · 气概 15 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 6,
+    "isDog": false,
+    "spd": 0,
+    "man": 15
+  },
+  "361": {
+    "tier": 1,
+    "name": "虎纹帽",
+    "summary": "防 8 · 气概 10 · 耐性 炎10、冰10 · 职业 主角/猎人/机械/战士",
+    "stats": "防 8 · 气概 10 · 耐性 炎10、冰10 · 职业 主角/猎人/机械/战士",
+    "effect": "防 8 · 气概 10 · 耐性 炎10、冰10 · 职业 主角/猎人/机械/战士",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士"
+    ],
+    "atk": 0,
+    "def": 8,
+    "isDog": false,
+    "spd": 0,
+    "man": 10
+  },
+  "362": {
+    "tier": 1,
+    "name": "波奇围巾",
+    "summary": "防 8 · 职业 犬",
+    "stats": "防 8 · 职业 犬",
+    "effect": "防 8 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 8,
+    "isDog": true,
+    "spd": 0,
+    "man": 0
+  },
+  "363": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 8,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "364": {
+    "tier": 2,
+    "name": "波奇护目镜",
+    "summary": "防 12 · 速 10 · 职业 主角/猎人/犬",
+    "stats": "防 12 · 速 10 · 职业 主角/猎人/犬",
+    "effect": "防 12 · 速 10 · 职业 主角/猎人/犬",
+    "classes": [
+      "主角",
+      "猎人",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 10,
+    "man": 0
+  },
+  "365": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "猎人"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "366": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "机械师"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "367": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "战士"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "368": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "护士"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "369": {
+    "tier": 2,
+    "name": "迷彩贝雷帽",
+    "summary": "防 15 · 气概 -10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 15 · 气概 -10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 15 · 气概 -10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 15,
+    "isDog": false,
+    "spd": 0,
+    "man": -5
+  },
+  "370": {
+    "tier": 3,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 20,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "371": {
+    "tier": 3,
+    "name": "埃及法老帽",
+    "summary": "防 22 · 耐性 炎15、冰15 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 22 · 耐性 炎15、冰15 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 22 · 耐性 炎15、冰15 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 22,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "372": {
+    "tier": 3,
+    "name": "护目镜帽Ⅱ",
+    "summary": "防 25 · 速 10 · 气概 10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "stats": "防 25 · 速 10 · 气概 10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "effect": "防 25 · 速 10 · 气概 10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 25,
+    "isDog": false,
+    "spd": 10,
+    "man": 10
+  },
+  "373": {
+    "tier": 4,
+    "name": "怪力包头巾",
+    "summary": "防 26 · 攻 10 · 气概 25 · 职业 主角/男猎人/男机械/男战士/男护士/男摔跤/男艺术/犬",
+    "stats": "防 26 · 攻 10 · 气概 25 · 职业 主角/男猎人/男机械/男战士/男护士/男摔跤/男艺术/犬",
+    "effect": "防 26 · 攻 10 · 气概 25 · 职业 主角/男猎人/男机械/男战士/男护士/男摔跤/男艺术/犬",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 10,
+    "def": 26,
+    "isDog": false,
+    "spd": 0,
+    "man": 25
+  },
+  "374": {
+    "summary": "防 28 · 速 -5 · 男 10｜耐性: 物理5｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 28 · 速 -5 · 男 10",
+    "effect": "耐性: 物理5｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 28,
+    "isDog": false,
+    "tier": 3,
+    "name": "安全帽",
+    "spd": -5,
+    "man": 10
+  },
+  "375": {
+    "tier": 3,
+    "name": "防弹假发",
+    "summary": "防 28 · 速 -10 · 气概 15 · 耐性 物理10 · 职业 主角/男猎人/男机械/男战士/男护士/男摔跤/男艺术/犬",
+    "stats": "防 28 · 速 -10 · 气概 15 · 耐性 物理10 · 职业 主角/男猎人/男机械/男战士/男护士/男摔跤/男艺术/犬",
+    "effect": "防 28 · 速 -10 · 气概 15 · 耐性 物理10 · 职业 主角/男猎人/男机械/男战士/男护士/男摔跤/男艺术/犬",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 28,
+    "isDog": false,
+    "spd": -10,
+    "man": 15
+  },
+  "376": {
+    "summary": "防 28 · 男 25｜耐性: 炎10｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 28 · 男 25",
+    "effect": "耐性: 炎10｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 28,
+    "isDog": false,
+    "tier": 3,
+    "name": "多明毛",
+    "spd": 0,
+    "man": 25
+  },
+  "377": {
+    "tier": 4,
+    "name": "铁锅",
+    "summary": "防 30 · 速 -15 · 职业 主角/男猎人/男机械/男战士/男护士/男摔跤/男艺术/犬",
+    "stats": "防 30 · 速 -15 · 职业 主角/男猎人/男机械/男战士/男护士/男摔跤/男艺术/犬",
+    "effect": "防 30 · 速 -15 · 职业 主角/男猎人/男机械/男战士/男护士/男摔跤/男艺术/犬",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 30,
+    "isDog": false,
+    "spd": -15,
+    "man": 0
+  },
+  "378": {
+    "tier": 4,
+    "name": "医用面具",
+    "summary": "防 30 · 气概 -10 · 耐性 毒30 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 30 · 气概 -10 · 耐性 毒30 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 30 · 气概 -10 · 耐性 毒30 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 30,
+    "isDog": false,
+    "spd": 0,
+    "man": -10
+  },
+  "379": {
+    "tier": 4,
+    "name": "波奇面具",
+    "summary": "防 30 · 耐性 毒75 · 职业 犬",
+    "stats": "防 30 · 耐性 毒75 · 职业 犬",
+    "effect": "防 30 · 耐性 毒75 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 30,
+    "isDog": true,
+    "spd": 0,
+    "man": 0
+  },
+  "380": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 33,
+    "isDog": false,
+    "spd": -10,
+    "man": 30
+  },
+  "381": {
+    "tier": 4,
+    "name": "纤维头盔",
+    "summary": "防 35 · 速 10 · 气概 10 · 耐性 电25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 35 · 速 10 · 气概 10 · 耐性 电25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 35 · 速 10 · 气概 10 · 耐性 电25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 35,
+    "isDog": false,
+    "spd": 10,
+    "man": 10
+  },
+  "382": {
+    "tier": 4,
+    "name": "波奇安全帽",
+    "summary": "防 36 · 速 15 · 职业 犬",
+    "stats": "防 36 · 速 15 · 职业 犬",
+    "effect": "防 36 · 速 15 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 36,
+    "isDog": true,
+    "spd": 15,
+    "man": 0
+  },
+  "383": {
+    "tier": 5,
+    "name": "CVC安全帽",
+    "summary": "防 37 · 速 10 · 气概 10 · 耐性 毒30 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 37 · 速 10 · 气概 10 · 耐性 毒30 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 37 · 速 10 · 气概 10 · 耐性 毒30 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 37,
+    "isDog": false,
+    "spd": 10,
+    "man": 10
+  },
+  "384": {
+    "tier": 5,
+    "name": "英雄面具",
+    "summary": "防 38 · 气概 35 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 38 · 气概 35 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 38 · 气概 35 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 38,
+    "isDog": false,
+    "spd": 0,
+    "man": 35
+  },
+  "385": {
+    "summary": "防 39 · 男 -25｜耐性: 毒20｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 39 · 男 -25",
+    "effect": "耐性: 毒20｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 39,
+    "isDog": false,
+    "tier": 5,
+    "name": "蛾帽子",
+    "spd": 0,
+    "man": -25
+  },
+  "386": {
+    "summary": "防 40 · 速 -10 · 男 25｜职业: 主角/猎人/战士/护士",
+    "stats": "防 40 · 速 -10 · 男 25",
+    "effect": "职业: 主角/猎人/战士/护士",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "护士",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 40,
+    "isDog": false,
+    "tier": 5,
+    "name": "曲棍球面具",
+    "spd": -10,
+    "man": 25
+  },
+  "387": {
+    "tier": 5,
+    "name": "萨拉托加头盔",
+    "summary": "防 42 · 速 10 · 气概 20 · 耐性 炎25、冰25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 42 · 速 10 · 气概 20 · 耐性 炎25、冰25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 42 · 速 10 · 气概 20 · 耐性 炎25、冰25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 42,
+    "isDog": false,
+    "spd": 10,
+    "man": 20
+  },
+  "388": {
+    "tier": 1,
+    "name": "男人味腰带",
+    "summary": "防 2 · 气概 55 · 耐性 冰5 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "stats": "防 2 · 气概 55 · 耐性 冰5 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "effect": "防 2 · 气概 55 · 耐性 冰5 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 2,
+    "isDog": false,
+    "spd": 0,
+    "man": 55
+  },
+  "389": {
+    "summary": "防 3 · 男 80｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 3 · 男 80",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 3,
+    "isDog": false,
+    "tier": 1,
+    "name": "红裤衩",
+    "spd": 0,
+    "man": 80
+  },
+  "390": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角"
+    ],
+    "atk": 0,
+    "def": 4,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "391": {
+    "summary": "防 5 · 男 25｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 5 · 男 25",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 5,
+    "isDog": false,
+    "tier": 1,
+    "name": "骷髅皮夹克",
+    "spd": 0,
+    "man": 25
+  },
+  "392": {
+    "summary": "防 5 · 男 -50｜职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "stats": "防 5 · 男 -50",
+    "effect": "职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 5,
+    "isDog": false,
+    "tier": 1,
+    "name": "人妻连衣裙",
+    "spd": 0,
+    "man": -50
+  },
+  "393": {
+    "summary": "防 5 · 速 10 · 男 -99｜职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "stats": "防 5 · 速 10 · 男 -99",
+    "effect": "职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 5,
+    "isDog": false,
+    "tier": 1,
+    "name": "运动短裤",
+    "spd": 10,
+    "man": -99
+  },
+  "394": {
+    "summary": "防 6 · 男 -50｜职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "stats": "防 6 · 男 -50",
+    "effect": "职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 6,
+    "isDog": false,
+    "tier": 1,
+    "name": "豪华礼服",
+    "spd": 0,
+    "man": -50
+  },
+  "395": {
+    "tier": 1,
+    "name": "豪华礼服",
+    "summary": "防 6 · 气概 -50 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术/犬",
+    "stats": "防 6 · 气概 -50 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术/犬",
+    "effect": "防 6 · 气概 -50 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术/犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 6,
+    "isDog": false,
+    "spd": 0,
+    "man": -55
+  },
+  "396": {
+    "summary": "防 8 · 男 18｜职业: 主角/男猎人/男机械/男战士/男护士/男摔跤/男艺术",
+    "stats": "防 8 · 男 18",
+    "effect": "职业: 主角/男猎人/男机械/男战士/男护士/男摔跤/男艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 8,
+    "isDog": false,
+    "tier": 1,
+    "name": "皱巴巴的西装",
+    "spd": 0,
+    "man": 18
+  },
+  "397": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 8,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "398": {
+    "tier": 1,
+    "name": "牛仔布工作服",
+    "summary": "防 10 · 速 5 · 气概 10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 10 · 速 5 · 气概 10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 10 · 速 5 · 气概 10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 10,
+    "isDog": false,
+    "spd": 5,
+    "man": 10
+  },
+  "399": {
+    "summary": "防 10 · 男 -50｜职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "stats": "防 10 · 男 -50",
+    "effect": "职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 10,
+    "isDog": false,
+    "tier": 1,
+    "name": "人妻浴衣",
+    "spd": 0,
+    "man": -50
+  },
+  "400": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "护士"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "401": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "摔跤手"
+    ],
+    "atk": 3,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "402": {
+    "summary": "防 15 · 速 5 · 男 15｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 15 · 速 5 · 男 15",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 15,
+    "isDog": false,
+    "tier": 2,
+    "name": "黑色棒球运动装",
+    "spd": 5,
+    "man": 15
+  },
+  "403": {
+    "summary": "防 15 · 男 -50｜职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "stats": "防 15 · 男 -50",
+    "effect": "职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 15,
+    "isDog": false,
+    "tier": 2,
+    "name": "人妻睡衣",
+    "spd": 0,
+    "man": -50
+  },
+  "404": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 15,
+    "isDog": false,
+    "spd": 0,
+    "man": -50
+  },
+  "405": {
+    "tier": 2,
+    "name": "蓝领布衣",
+    "summary": "防 20 · 速 10 · 气概 20 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 20 · 速 10 · 气概 20 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 20 · 速 10 · 气概 20 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 20,
+    "isDog": false,
+    "spd": 10,
+    "man": 20
+  },
+  "406": {
+    "tier": 2,
+    "name": "迷彩服",
+    "summary": "防 24 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 24 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 24 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 24,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "407": {
+    "tier": 2,
+    "name": "皮质工作服",
+    "summary": "防 28 · 速 5 · 气概 15 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 28 · 速 5 · 气概 15 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 28 · 速 5 · 气概 15 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 28,
+    "isDog": false,
+    "spd": 5,
+    "man": 15
+  },
+  "408": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 28,
+    "isDog": false,
+    "spd": 5,
+    "man": 15
+  },
+  "409": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 30,
+    "isDog": false,
+    "spd": 15,
+    "man": 25
+  },
+  "410": {
+    "tier": 2,
+    "name": "波奇运动衣",
+    "summary": "防 32 · 耐性 炎25 · 职业 犬",
+    "stats": "防 32 · 耐性 炎25 · 职业 犬",
+    "effect": "防 32 · 耐性 炎25 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 32,
+    "isDog": true,
+    "spd": 0,
+    "man": 0
+  },
+  "411": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 35,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "412": {
+    "tier": 2,
+    "name": "欢乐神教长袍",
+    "summary": "防 37 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "stats": "防 37 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "effect": "防 37 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 37,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "413": {
+    "tier": 3,
+    "name": "桑拿连体衣",
+    "summary": "防 38 · 气概 -80 · 耐性 炎15 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术/犬",
+    "stats": "防 38 · 气概 -80 · 耐性 炎15 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术/犬",
+    "effect": "防 38 · 气概 -80 · 耐性 炎15 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术/犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 38,
+    "isDog": false,
+    "spd": 0,
+    "man": -80
+  },
+  "414": {
+    "tier": 3,
+    "name": "飞行服",
+    "summary": "防 40 · 速 10 · 气概 10 · 耐性 冰25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 40 · 速 10 · 气概 10 · 耐性 冰25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 40 · 速 10 · 气概 10 · 耐性 冰25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 40,
+    "isDog": false,
+    "spd": 10,
+    "man": 10
+  },
+  "415": {
+    "summary": "防 44 · 速 -10 · 男 15｜耐性: 物理5｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 44 · 速 -10 · 男 15",
+    "effect": "耐性: 物理5｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 44,
+    "isDog": false,
+    "tier": 3,
+    "name": "安全服",
+    "spd": -10,
+    "man": 15
+  },
+  "416": {
+    "tier": 3,
+    "name": "波奇背心",
+    "summary": "防 45 · 速 5 · 耐性 物理5 · 职业 犬",
+    "stats": "防 45 · 速 5 · 耐性 物理5 · 职业 犬",
+    "effect": "防 45 · 速 5 · 耐性 物理5 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 45,
+    "isDog": true,
+    "spd": 5,
+    "man": 0
+  },
+  "417": {
+    "tier": 3,
+    "name": "战斗连体衣",
+    "summary": "防 53 · 速 25 · 气概 -90 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "stats": "防 53 · 速 25 · 气概 -90 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "effect": "防 53 · 速 25 · 气概 -90 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "classes": [],
+    "atk": 0,
+    "def": 53,
+    "isDog": false,
+    "spd": 25,
+    "man": -90
+  },
+  "418": {
+    "tier": 3,
+    "name": "潜水服",
+    "summary": "防 55 · 耐性 冰15、电75 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 55 · 耐性 冰15、电75 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 55 · 耐性 冰15、电75 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 55,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "419": {
+    "tier": 3,
+    "name": "医用服",
+    "summary": "防 65 · 气概 -10 · 耐性 毒15 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 65 · 气概 -10 · 耐性 毒15 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 65 · 气概 -10 · 耐性 毒15 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 65,
+    "isDog": false,
+    "spd": 0,
+    "man": -10
+  },
+  "420": {
+    "tier": 3,
+    "name": "波奇夹克",
+    "summary": "防 65 · 速 25 · 耐性 炎50 · 职业 犬",
+    "stats": "防 65 · 速 25 · 耐性 炎50 · 职业 犬",
+    "effect": "防 65 · 速 25 · 耐性 炎50 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 65,
+    "isDog": true,
+    "spd": 25,
+    "man": 0
+  },
+  "421": {
+    "summary": "防 70 · 男 -85｜耐性: 物理5｜职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "stats": "防 70 · 男 -85",
+    "effect": "耐性: 物理5｜职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 70,
+    "isDog": false,
+    "tier": 3,
+    "name": "铁BRA",
+    "spd": 0,
+    "man": -85
+  },
+  "422": {
+    "tier": 3,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 75,
+    "isDog": false,
+    "spd": 0,
+    "man": 50
+  },
+  "423": {
+    "summary": "防 75 · 男 -50｜耐性: 除物理全属性25｜职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "stats": "防 75 · 男 -50",
+    "effect": "耐性: 除物理全属性25｜职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 75,
+    "isDog": false,
+    "tier": 3,
+    "name": "迷彩紧身衣",
+    "spd": 0,
+    "man": -50
+  },
+  "424": {
+    "summary": "防 81 · 速 -25 · 男 30｜耐性: 炎50｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 81 · 速 -25 · 男 30",
+    "effect": "耐性: 炎50｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 81,
+    "isDog": false,
+    "tier": 3,
+    "name": "消防服",
+    "spd": -25,
+    "man": 30
+  },
+  "425": {
+    "summary": "防 85 · 速 30 · 男 35｜耐性: 全属性10｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 85 · 速 30 · 男 35",
+    "effect": "耐性: 全属性10｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 85,
+    "isDog": false,
+    "tier": 4,
+    "name": "特技装",
+    "spd": 30,
+    "man": 35
+  },
+  "426": {
+    "tier": 4,
+    "name": "高开叉装甲",
+    "summary": "防 88 · 速 35 · 气概 -100 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术/犬",
+    "stats": "防 88 · 速 35 · 气概 -100 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术/犬",
+    "effect": "防 88 · 速 35 · 气概 -100 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术/犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 88,
+    "isDog": false,
+    "spd": 35,
+    "man": -100
+  },
+  "427": {
+    "tier": 4,
+    "name": "战国盔甲★",
+    "summary": "防 90 · 速 -25 · 气概 25 · 耐性 物理5、光25 · 职业 主角/猎人/战士/护士/犬",
+    "stats": "防 90 · 速 -25 · 气概 25 · 耐性 物理5、光25 · 职业 主角/猎人/战士/护士/犬",
+    "effect": "防 90 · 速 -25 · 气概 25 · 耐性 物理5、光25 · 职业 主角/猎人/战士/护士/犬",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "护士",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 90,
+    "isDog": false,
+    "spd": -25,
+    "man": 25
+  },
+  "428": {
+    "tier": 4,
+    "name": "CVC服",
+    "summary": "防 92 · 气概 10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 92 · 气概 10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 92 · 气概 10 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 92,
+    "isDog": false,
+    "spd": 0,
+    "man": 10
+  },
+  "429": {
+    "tier": 4,
+    "name": "波奇服",
+    "summary": "防 95 · 气概 10 · 耐性 炎50 · 职业 犬",
+    "stats": "防 95 · 气概 10 · 耐性 炎50 · 职业 犬",
+    "effect": "防 95 · 气概 10 · 耐性 炎50 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 95,
+    "isDog": true,
+    "spd": 10,
+    "man": 0
+  },
+  "430": {
+    "tier": 4,
+    "name": "防弹旗袍",
+    "summary": "防 96 · 速 15 · 气概 -90 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "stats": "防 96 · 速 15 · 气概 -90 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "effect": "防 96 · 速 15 · 气概 -90 · 职业 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "classes": [],
+    "atk": 0,
+    "def": 96,
+    "isDog": false,
+    "spd": 15,
+    "man": -90
+  },
+  "431": {
+    "tier": 4,
+    "name": "护盾披风",
+    "summary": "防 98 · 气概 35 · 耐性 炎25、冰25、光25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "stats": "防 98 · 气概 35 · 耐性 炎25、冰25、光25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "effect": "防 98 · 气概 35 · 耐性 炎25、冰25、光25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术/犬",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 98,
+    "isDog": false,
+    "spd": 0,
+    "man": 35
+  },
+  "432": {
+    "tier": 4,
+    "name": "防虫装",
+    "summary": "防 100 · 速 -20 · 耐性 毒50 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 100 · 速 -20 · 耐性 毒50 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 100 · 速 -20 · 耐性 毒50 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 100,
+    "isDog": false,
+    "spd": -20,
+    "man": 0
+  },
+  "433": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 99,
+    "def": 100,
+    "isDog": false,
+    "spd": 0,
+    "man": 5
+  },
+  "434": {
+    "tier": 4,
+    "name": "金属外套",
+    "summary": "防 110 · 速 -20 · 气概 25 · 耐性 光30 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 110 · 速 -20 · 气概 25 · 耐性 光30 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 110 · 速 -20 · 气概 25 · 耐性 光30 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 110,
+    "isDog": false,
+    "spd": -20,
+    "man": 25
+  },
+  "435": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 110,
+    "isDog": false,
+    "spd": 0,
+    "man": 5
+  },
+  "436": {
+    "tier": 4,
+    "name": "波奇金属",
+    "summary": "防 111 · 速 -10 · 耐性 光30 · 职业 犬",
+    "stats": "防 111 · 速 -10 · 耐性 光30 · 职业 犬",
+    "effect": "防 111 · 速 -10 · 耐性 光30 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 111,
+    "isDog": true,
+    "spd": -10,
+    "man": 0
+  },
+  "437": {
+    "tier": 4,
+    "name": "炙烤行者",
+    "summary": "防 118 · 气概 25 · 耐性 冰50、电25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 118 · 气概 25 · 耐性 冰50、电25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 118 · 气概 25 · 耐性 冰50、电25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 118,
+    "isDog": false,
+    "spd": 0,
+    "man": 25
+  },
+  "438": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 120,
+    "isDog": false,
+    "spd": 0,
+    "man": 99
+  },
+  "439": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 120,
+    "isDog": false,
+    "spd": 0,
+    "man": 5
+  },
+  "440": {
+    "tier": 5,
+    "name": "阿尔梅达背心",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 5,
+    "def": 120,
+    "isDog": false,
+    "spd": 0,
+    "man": 25
+  },
+  "441": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 130,
+    "isDog": false,
+    "spd": 99,
+    "man": 5
+  },
+  "442": {
+    "tier": 5,
+    "name": "波奇盔甲",
+    "summary": "防 132 · 速 10 · 耐性 炎50、冰50 · 职业 犬",
+    "stats": "防 132 · 速 10 · 耐性 炎50、冰50 · 职业 犬",
+    "effect": "防 132 · 速 10 · 耐性 炎50、冰50 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 132,
+    "isDog": true,
+    "spd": 10,
+    "man": 0
+  },
+  "443": {
+    "tier": 5,
+    "name": "萨拉托加服装",
+    "summary": "防 140 · 速 10 · 气概 20 · 耐性 炎50、冰50 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 140 · 速 10 · 气概 20 · 耐性 炎50、冰50 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 140 · 速 10 · 气概 20 · 耐性 炎50、冰50 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 140,
+    "isDog": false,
+    "spd": 10,
+    "man": 20
+  },
+  "444": {
+    "summary": "防 155 · 速 25 · 男 25｜耐性: 除物理全属性50｜职业: 战士",
+    "stats": "防 155 · 速 25 · 男 25",
+    "effect": "耐性: 除物理全属性50｜职业: 战士",
+    "classes": [
+      "战士"
+    ],
+    "atk": 0,
+    "def": 155,
+    "isDog": false,
+    "tier": 5,
+    "name": "萨拉托加盔甲",
+    "spd": 25,
+    "man": 25
+  },
+  "445": {
+    "summary": "防 165 · 速 29 · 男 -88｜耐性: 物理5｜职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "stats": "防 165 · 速 29 · 男 -88",
+    "effect": "耐性: 物理5｜职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 165,
+    "isDog": false,
+    "tier": 5,
+    "name": "蒸镀盔甲",
+    "spd": 29,
+    "man": -88
+  },
+  "446": {
+    "tier": 5,
+    "name": "镜面比基尼★",
+    "summary": "防 170 · 速 30 · 气概 -120 · 耐性 光175 · 职业 女猎人/女战士/犬",
+    "stats": "防 170 · 速 30 · 气概 -120 · 耐性 光175 · 职业 女猎人/女战士/犬",
+    "effect": "防 170 · 速 30 · 气概 -120 · 耐性 光175 · 职业 女猎人/女战士/犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 170,
+    "isDog": false,
+    "spd": 30,
+    "man": -120
+  },
+  "447": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 190,
+    "isDog": false,
+    "spd": -99,
+    "man": -25
+  },
+  "448": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 10,
+    "def": 200,
+    "isDog": false,
+    "spd": 55,
+    "man": 25
+  },
+  "449": {
+    "summary": "防 1 · 男 30｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 1 · 男 30",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 1,
+    "isDog": false,
+    "tier": 1,
+    "name": "男人味手套",
+    "spd": 0,
+    "man": 30
+  },
+  "450": {
+    "summary": "防 2 · 男 -25｜耐性: 炎25、冰25｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 2 · 男 -25",
+    "effect": "耐性: 炎25、冰25｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 2,
+    "isDog": false,
+    "tier": 1,
+    "name": "厨师手套",
+    "spd": 0,
+    "man": -25
+  },
+  "451": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 2,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "452": {
+    "tier": 1,
+    "name": "军手",
+    "summary": "防 4 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 4 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 4 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 4,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "453": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 8,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "454": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "战士"
+    ],
+    "atk": 5,
+    "def": 8,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "455": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 25,
+    "def": 8,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "456": {
+    "tier": 1,
+    "name": "皮革手套",
+    "summary": "防 10 · 气概 5 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 10 · 气概 5 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 10 · 气概 5 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 10,
+    "isDog": false,
+    "spd": 0,
+    "man": 5
+  },
+  "457": {
+    "tier": 2,
+    "name": "波奇铁爪",
+    "summary": "防 10 · 攻 5 · 速 5 · 职业 犬",
+    "stats": "防 10 · 攻 5 · 速 5 · 职业 犬",
+    "effect": "防 10 · 攻 5 · 速 5 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 5,
+    "def": 10,
+    "isDog": true,
+    "spd": 5,
+    "man": 0
+  },
+  "458": {
+    "tier": 2,
+    "name": "银手套",
+    "summary": "防 12 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 12 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 12 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "459": {
+    "summary": "防 12 · 攻 10 · 男 25｜职业: 主角/猎人/男机械/战士/摔跤/艺术",
+    "stats": "防 12 · 攻 10 · 男 25",
+    "effect": "职业: 主角/猎人/男机械/战士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 10,
+    "def": 12,
+    "isDog": false,
+    "tier": 3,
+    "name": "美式指套",
+    "spd": 0,
+    "man": 25
+  },
+  "460": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "护士"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "461": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "462": {
+    "tier": 3,
+    "name": "摔跤手套",
+    "summary": "防 15 · 攻 10 · 职业 摔跤",
+    "stats": "防 15 · 攻 10 · 职业 摔跤",
+    "effect": "防 15 · 攻 10 · 职业 摔跤",
+    "classes": [
+      "摔跤手"
+    ],
+    "atk": 10,
+    "def": 15,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "463": {
+    "tier": 3,
+    "name": "波奇钢爪",
+    "summary": "防 15 · 攻 10 · 速 -10 · 职业 犬",
+    "stats": "防 15 · 攻 10 · 速 -10 · 职业 犬",
+    "effect": "防 15 · 攻 10 · 速 -10 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 10,
+    "def": 15,
+    "isDog": true,
+    "spd": -10,
+    "man": 0
+  },
+  "464": {
+    "tier": 3,
+    "name": "重金属手套",
+    "summary": "防 16 · 攻 5 · 气概 25 · 职业 主角/猎人/机械/战士/摔跤/艺术",
+    "stats": "防 16 · 攻 5 · 气概 25 · 职业 主角/猎人/机械/战士/摔跤/艺术",
+    "effect": "防 16 · 攻 5 · 气概 25 · 职业 主角/猎人/机械/战士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 5,
+    "def": 16,
+    "isDog": false,
+    "spd": 0,
+    "man": 25
+  },
+  "465": {
+    "tier": 2,
+    "name": "黄金手套",
+    "summary": "防 18 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 18 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 18 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 18,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "466": {
+    "summary": "防 18 · 速 15｜职业: 主角/猎人",
+    "stats": "防 18 · 速 15",
+    "effect": "职业: 主角/猎人",
+    "classes": [
+      "主角",
+      "猎人"
+    ],
+    "atk": 0,
+    "def": 18,
+    "isDog": false,
+    "tier": 2,
+    "name": "驾驶员手套",
+    "spd": 15,
+    "man": 0
+  },
+  "467": {
+    "tier": 3,
+    "name": "医用手套",
+    "summary": "防 20 · 速 15 · 耐性 物理5、炎5 · 职业 机械",
+    "stats": "防 20 · 速 15 · 耐性 物理5、炎5 · 职业 机械",
+    "effect": "防 20 · 速 15 · 耐性 物理5、炎5 · 职业 机械",
+    "classes": [
+      "机械师"
+    ],
+    "atk": 0,
+    "def": 20,
+    "isDog": false,
+    "spd": 15,
+    "man": 0
+  },
+  "468": {
+    "tier": 5,
+    "name": "推手手套",
+    "summary": "防 20 · 攻 20 · 职业 摔跤",
+    "stats": "防 20 · 攻 20 · 职业 摔跤",
+    "effect": "防 20 · 攻 20 · 职业 摔跤",
+    "classes": [
+      "摔跤手"
+    ],
+    "atk": 20,
+    "def": 20,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "469": {
+    "tier": 5,
+    "name": "怪力手套",
+    "summary": "防 22 · 攻 25 · 职业 主角/猎人/战士/摔跤/艺术",
+    "stats": "防 22 · 攻 25 · 职业 主角/猎人/战士/摔跤/艺术",
+    "effect": "防 22 · 攻 25 · 职业 主角/猎人/战士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 25,
+    "def": 22,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "470": {
+    "tier": 4,
+    "name": "CVC手套",
+    "summary": "防 29 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 29 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 29 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 29,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "471": {
+    "tier": 4,
+    "name": "树怪护盾",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 29,
+    "isDog": false,
+    "spd": 0,
+    "man": 25
+  },
+  "472": {
+    "tier": 5,
+    "name": "大关力士手套",
+    "summary": "防 30 · 攻 30 · 职业 摔跤",
+    "stats": "防 30 · 攻 30 · 职业 摔跤",
+    "effect": "防 30 · 攻 30 · 职业 摔跤",
+    "classes": [
+      "摔跤手"
+    ],
+    "atk": 30,
+    "def": 30,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "473": {
+    "tier": 4,
+    "name": "防弹手套",
+    "summary": "防 32 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 32 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 32 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 32,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "474": {
+    "tier": 5,
+    "name": "手甲",
+    "summary": "防 35 · 攻 5 · 速 -5 · 职业 战士",
+    "stats": "防 35 · 攻 5 · 速 -5 · 职业 战士",
+    "effect": "防 35 · 攻 5 · 速 -5 · 职业 战士",
+    "classes": [
+      "战士"
+    ],
+    "atk": 5,
+    "def": 35,
+    "isDog": false,
+    "spd": -5,
+    "man": 0
+  },
+  "475": {
+    "tier": 4,
+    "name": "萨拉托加手套",
+    "summary": "防 36 · 气概 20 · 耐性 炎25、冰25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 36 · 气概 20 · 耐性 炎25、冰25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "effect": "防 36 · 气概 20 · 耐性 炎25、冰25 · 职业 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 36,
+    "isDog": false,
+    "spd": 0,
+    "man": 20
+  },
+  "476": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "摔跤手"
+    ],
+    "atk": 40,
+    "def": 40,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "477": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "摔跤手"
+    ],
+    "atk": 50,
+    "def": 50,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "478": {
+    "summary": "防 1 · 男 30｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 1 · 男 30",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 1,
+    "isDog": false,
+    "tier": 1,
+    "name": "男人味袜子",
+    "spd": 0,
+    "man": 30
+  },
+  "479": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 1,
+    "isDog": false,
+    "spd": -10,
+    "man": -25
+  },
+  "480": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角"
+    ],
+    "atk": 0,
+    "def": 2,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "481": {
+    "summary": "防 3｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 3",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 3,
+    "isDog": false,
+    "tier": 1,
+    "name": "胶底袜子",
+    "spd": 0,
+    "man": 0
+  },
+  "482": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 4,
+    "isDog": false,
+    "spd": -25,
+    "man": 0
+  },
+  "483": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 5,
+    "isDog": false,
+    "spd": 10,
+    "man": 5
+  },
+  "484": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 5,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "485": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 7,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "486": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 8,
+    "isDog": false,
+    "spd": -5,
+    "man": 15
+  },
+  "487": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 8,
+    "isDog": false,
+    "spd": 99,
+    "man": 0
+  },
+  "488": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 10,
+    "isDog": false,
+    "spd": -10,
+    "man": 10
+  },
+  "489": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "猎人"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "490": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "机械师"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "491": {
+    "tier": 3,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "摔跤手"
+    ],
+    "atk": 3,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "492": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "493": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "spd": 0,
+    "man": -50
+  },
+  "494": {
+    "summary": "防 15 · 男 25｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 15 · 男 25",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 15,
+    "isDog": false,
+    "tier": 3,
+    "name": "西部牛仔靴",
+    "spd": 0,
+    "man": 25
+  },
+  "495": {
+    "summary": "防 15 · 男 -50｜职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "stats": "防 15 · 男 -50",
+    "effect": "职业: 女猎人/女机械/女战士/女护士/女摔跤/女艺术",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 15,
+    "isDog": false,
+    "tier": 3,
+    "name": "铁束腰",
+    "spd": 0,
+    "man": -50
+  },
+  "496": {
+    "tier": 3,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 15,
+    "isDog": false,
+    "spd": 0,
+    "man": 35
+  },
+  "497": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 5,
+    "def": 17,
+    "isDog": false,
+    "spd": -30,
+    "man": -25
+  },
+  "498": {
+    "summary": "防 18 · 攻 5 · 速 10 · 男 25｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 18 · 攻 5 · 速 10 · 男 25",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 5,
+    "def": 18,
+    "isDog": false,
+    "tier": 4,
+    "name": "战斗钉鞋",
+    "spd": 10,
+    "man": 25
+  },
+  "499": {
+    "tier": 3,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 19,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "500": {
+    "tier": 3,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 20,
+    "isDog": false,
+    "spd": 0,
+    "man": -20
+  },
+  "501": {
+    "tier": 3,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 20,
+    "isDog": true,
+    "spd": 20,
+    "man": 0
+  },
+  "502": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "战士",
+      "摔跤手"
+    ],
+    "atk": 10,
+    "def": 21,
+    "isDog": false,
+    "spd": -25,
+    "man": 25
+  },
+  "503": {
+    "summary": "防 23 · 速 -15 · 男 20｜耐性: 物理5｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 23 · 速 -15 · 男 20",
+    "effect": "耐性: 物理5｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 23,
+    "isDog": false,
+    "tier": 4,
+    "name": "安全鞋",
+    "spd": -15,
+    "man": 20
+  },
+  "504": {
+    "tier": 4,
+    "name": "神风高跟鞋",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 24,
+    "isDog": false,
+    "spd": 99,
+    "man": -42
+  },
+  "505": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 25,
+    "isDog": false,
+    "spd": 0,
+    "man": -5
+  },
+  "506": {
+    "summary": "防 25 · 速 -10 · 男 10｜耐性: 炎10、冰10、电25｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 25 · 速 -10 · 男 10",
+    "effect": "耐性: 炎10、冰10、电25｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 25,
+    "isDog": false,
+    "tier": 4,
+    "name": "鳄鱼长靴",
+    "spd": -10,
+    "man": 10
+  },
+  "507": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 27,
+    "isDog": false,
+    "spd": 35,
+    "man": 5
+  },
+  "508": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 5,
+    "def": 29,
+    "isDog": true,
+    "spd": 0,
+    "man": 0
+  },
+  "509": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 5,
+    "def": 30,
+    "isDog": false,
+    "spd": -25,
+    "man": 15
+  },
+  "510": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 33,
+    "isDog": false,
+    "spd": 10,
+    "man": 10
+  },
+  "511": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 12,
+    "def": 36,
+    "isDog": false,
+    "spd": 5,
+    "man": 15
+  },
+  "512": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 40,
+    "isDog": false,
+    "spd": 0,
+    "man": 20
+  },
+  "513": {
+    "tier": 5,
+    "name": "保镖鞋",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 0,
+    "def": 42,
+    "isDog": false,
+    "spd": -99,
+    "man": 25
+  },
+  "514": {
+    "tier": 5,
+    "name": "太妹皮靴",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 42,
+    "isDog": false,
+    "spd": 0,
+    "man": -99
+  },
+  "515": {
+    "tier": 1,
+    "name": "波奇自行车",
+    "summary": "防 0 · 耐性 全属性25 · 职业 犬",
+    "stats": "防 0 · 耐性 全属性25 · 职业 犬",
+    "effect": "防 0 · 耐性 全属性25 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 0,
+    "isDog": true,
+    "spd": 0,
+    "man": 0
+  },
+  "516": {
+    "tier": 1,
+    "name": "波奇汽车",
+    "summary": "防 0 · 耐性 全属性50 · 职业 犬",
+    "stats": "防 0 · 耐性 全属性50 · 职业 犬",
+    "effect": "防 0 · 耐性 全属性50 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 0,
+    "isDog": true,
+    "spd": 0,
+    "man": 0
+  },
+  "517": {
+    "tier": 1,
+    "name": "波奇坦克",
+    "summary": "防 0 · 耐性 全属性70 · 职业 犬",
+    "stats": "防 0 · 耐性 全属性70 · 职业 犬",
+    "effect": "防 0 · 耐性 全属性70 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 0,
+    "isDog": true,
+    "spd": 0,
+    "man": 0
+  },
+  "518": {
+    "tier": 1,
+    "name": "超级波奇坦克",
+    "summary": "防 0 · 耐性 全属性80 · 职业 犬",
+    "stats": "防 0 · 耐性 全属性80 · 职业 犬",
+    "effect": "防 0 · 耐性 全属性80 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 0,
+    "isDog": true,
+    "spd": 0,
+    "man": 0
+  },
+  "519": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 1,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "520": {
+    "summary": "防 2 · 男 25｜耐性: 光5｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 2 · 男 25",
+    "effect": "耐性: 光5｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 2,
+    "isDog": false,
+    "tier": 2,
+    "name": "墨镜",
+    "spd": 0,
+    "man": 25
+  },
+  "521": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 2,
+    "isDog": false,
+    "spd": 0,
+    "man": -25
+  },
+  "522": {
+    "tier": 2,
+    "name": "接地尾巴",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 3,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "523": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 3,
+    "isDog": false,
+    "spd": 0,
+    "man": -33
+  },
+  "524": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 5,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "525": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 5,
+    "isDog": false,
+    "spd": 0,
+    "man": -77
+  },
+  "526": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 5,
+    "def": 5,
+    "isDog": false,
+    "spd": 5,
+    "man": 0
+  },
+  "527": {
+    "summary": "防 6 · 男 32｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 6 · 男 32",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 6,
+    "isDog": false,
+    "tier": 3,
+    "name": "碳素纳米触角",
+    "spd": 0,
+    "man": 32
+  },
+  "528": {
+    "tier": 3,
+    "name": "纤维耳机",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 7,
+    "isDog": false,
+    "spd": 0,
+    "man": 5
+  },
+  "529": {
+    "summary": "防 7｜耐性: 光200｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 7",
+    "effect": "耐性: 光200｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 7,
+    "isDog": false,
+    "tier": 3,
+    "name": "镜面面纱",
+    "spd": 0,
+    "man": 0
+  },
+  "530": {
+    "tier": 3,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 8,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "531": {
+    "tier": 3,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 8,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "532": {
+    "tier": 3,
+    "name": "危险导火索",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 8,
+    "isDog": false,
+    "spd": 33,
+    "man": -24
+  },
+  "533": {
+    "summary": "防 8 · 攻 8 · 速 8｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 8 · 攻 8 · 速 8",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 8,
+    "def": 8,
+    "isDog": false,
+    "tier": 5,
+    "name": "旗鱼眼玛瑙",
+    "spd": 8,
+    "man": 0
+  },
+  "534": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 10,
+    "def": 10,
+    "isDog": false,
+    "spd": 10,
+    "man": 0
+  },
+  "535": {
+    "tier": 4,
+    "name": "波奇领结",
+    "summary": "防 10 · 职业 犬",
+    "stats": "防 10 · 职业 犬",
+    "effect": "防 10 · 职业 犬",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 10,
+    "isDog": true,
+    "spd": 0,
+    "man": 0
+  },
+  "536": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 10,
+    "def": 10,
+    "isDog": false,
+    "spd": 10,
+    "man": 0
+  },
+  "537": {
+    "tier": 5,
+    "name": "奥尔加的眼镜",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 15,
+    "def": 15,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "538": {
+    "summary": "防 12｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 12",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 12,
+    "isDog": false,
+    "tier": 4,
+    "name": "治疗细胞",
+    "spd": 0,
+    "man": 0
+  },
+  "539": {
+    "summary": "防 55 · 攻 55 · 速 55 · 男 55｜职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "stats": "防 55 · 攻 55 · 速 55 · 男 55",
+    "effect": "职业: 主角/猎人/机械/战士/护士/摔跤/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 55,
+    "def": 55,
+    "isDog": false,
+    "tier": 5,
+    "name": "活体细胞",
+    "spd": 55,
+    "man": 55
+  },
+  "540": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "摔跤手"
+    ],
+    "atk": 33,
+    "def": 33,
+    "isDog": false,
+    "spd": 33,
+    "man": 33
+  },
+  "541": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "spd": 0,
+    "man": 0
+  },
+  "542": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "摔跤手",
+      "艺术家",
+      "随行犬"
+    ],
+    "atk": 0,
+    "def": 0,
+    "isDog": false
+  },
+  "543": {
+    "tier": 1,
+    "name": "弹弓",
+    "summary": "攻 5 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/泣母镇购买",
+    "stats": "攻 5 · 范围 1体 · 属性 通常",
+    "effect": "攻 5 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/泣母镇购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 5,
+    "def": 0,
+    "isDog": false
+  },
+  "544": {
+    "tier": 1,
+    "name": "散射弩",
+    "summary": "攻 5 · 范围 扇范围大 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/麦秆镇购买",
+    "stats": "攻 5 · 范围 扇范围大 · 属性 通常",
+    "effect": "攻 5 · 范围 扇范围大 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/麦秆镇购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 5,
+    "def": 0,
+    "isDog": false
+  },
+  "545": {
+    "summary": "攻 5 · 1体 · 通常｜职业: 摔跤",
+    "stats": "攻 5 · 1体 · 通常",
+    "effect": "职业: 摔跤",
+    "classes": [
+      "摔跤手"
+    ],
+    "atk": 5,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "铁管"
+  },
+  "546": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "摔跤手"
+    ],
+    "atk": 8,
+    "def": 0,
+    "isDog": false
+  },
+  "547": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 10,
+    "def": 0,
+    "isDog": false
+  },
+  "548": {
+    "tier": 1,
+    "name": "弩枪",
+    "summary": "攻 10 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/麦秆镇购买",
+    "stats": "攻 10 · 范围 1体 · 属性 通常",
+    "effect": "攻 10 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/麦秆镇购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 10,
+    "def": 0,
+    "isDog": false
+  },
+  "549": {
+    "tier": 1,
+    "name": "废铁",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 10,
+    "def": 0,
+    "isDog": false
+  },
+  "550": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "战士"
+    ],
+    "atk": 12,
+    "def": 0,
+    "isDog": false
+  },
+  "551": {
+    "summary": "攻 22 · 扇范围小 · 火炎｜职业: 主角/猎人/机械/战士/护士/艺术",
+    "stats": "攻 22 · 扇范围小 · 火炎",
+    "effect": "职业: 主角/猎人/机械/战士/护士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 22,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "燃烧炮"
+  },
+  "552": {
+    "tier": 1,
+    "name": "水用枪",
+    "summary": "攻 24 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/掩体要塞购买",
+    "stats": "攻 24 · 范围 1体 · 属性 通常",
+    "effect": "攻 24 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/掩体要塞购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 24,
+    "def": 0,
+    "isDog": false
+  },
+  "553": {
+    "tier": 1,
+    "name": "危险的棒球",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 25,
+    "def": 0,
+    "isDog": false
+  },
+  "554": {
+    "tier": 1,
+    "name": "树怪棒槌",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 30,
+    "def": 0,
+    "isDog": false
+  },
+  "555": {
+    "tier": 1,
+    "name": "手枪",
+    "summary": "攻 30 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/掩体要塞购买等",
+    "stats": "攻 30 · 范围 1体 · 属性 通常",
+    "effect": "攻 30 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/掩体要塞购买等",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 30,
+    "def": 0,
+    "isDog": false
+  },
+  "556": {
+    "tier": 1,
+    "name": "艺术麦克风",
+    "summary": "攻 33 · 范围 全体 · 属性 音波 · 职业 艺术/努卡酒吧购买",
+    "stats": "攻 33 · 范围 全体 · 属性 音波",
+    "effect": "攻 33 · 范围 全体 · 属性 音波 · 职业 艺术/努卡酒吧购买",
+    "classes": [
+      "艺术家"
+    ],
+    "atk": 33,
+    "def": 0,
+    "isDog": false
+  },
+  "557": {
+    "tier": 1,
+    "name": "散弹枪",
+    "summary": "攻 35 · 范围 扇范围小 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/掩体要塞购买等",
+    "stats": "攻 35 · 范围 扇范围小 · 属性 通常",
+    "effect": "攻 35 · 范围 扇范围小 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/掩体要塞购买等",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 35,
+    "def": 0,
+    "isDog": false
+  },
+  "558": {
+    "tier": 1,
+    "name": "蟹背喷火器",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 38,
+    "def": 0,
+    "isDog": false
+  },
+  "559": {
+    "tier": 1,
+    "name": "阿尔梅达钢爪",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "摔跤手",
+      "艺术家"
+    ],
+    "atk": 40,
+    "def": 0,
+    "isDog": false
+  },
+  "560": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "机械师",
+      "艺术家"
+    ],
+    "atk": 40,
+    "def": 0,
+    "isDog": false
+  },
+  "561": {
+    "summary": "攻 40 · 1体 · 通常｜职业: 护士/艺术",
+    "stats": "攻 40 · 1体 · 通常",
+    "effect": "职业: 护士/艺术",
+    "classes": [
+      "护士",
+      "艺术家"
+    ],
+    "atk": 40,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "巨大注射器"
+  },
+  "562": {
+    "tier": 1,
+    "name": "毒气枪",
+    "summary": "攻 42 · 范围 扇范围小 · 属性 毒气 · 职业 主角/猎人/机械/战士/护士/艺术/电波杯购买",
+    "stats": "攻 42 · 范围 扇范围小 · 属性 毒气",
+    "effect": "攻 42 · 范围 扇范围小 · 属性 毒气 · 职业 主角/猎人/机械/战士/护士/艺术/电波杯购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 42,
+    "def": 0,
+    "isDog": false
+  },
+  "563": {
+    "summary": "攻 45 · 扇范围小 · 通常｜职业: 主角/猎人/机械/战士/护士/艺术",
+    "stats": "攻 45 · 扇范围小 · 通常",
+    "effect": "职业: 主角/猎人/机械/战士/护士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 45,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "乌兹冲锋枪"
+  },
+  "564": {
+    "tier": 1,
+    "name": "波奇枪",
+    "summary": "攻 45 · 范围 1体 · 属性 通常 · 职业 犬专用/努卡酒吧购买",
+    "stats": "攻 45 · 范围 1体 · 属性 通常",
+    "effect": "攻 45 · 范围 1体 · 属性 通常 · 职业 犬专用/努卡酒吧购买",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 45,
+    "def": 0,
+    "isDog": true
+  },
+  "565": {
+    "summary": "攻 45 · 1体 · 通常｜职业: 主角/猎人/机械/战士/护士/艺术",
+    "stats": "攻 45 · 1体 · 通常",
+    "effect": "职业: 主角/猎人/机械/战士/护士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 45,
+    "def": 0,
+    "isDog": false,
+    "tier": 1,
+    "name": "危险的匕首"
+  },
+  "566": {
+    "tier": 1,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "摔跤手"
+    ],
+    "atk": 45,
+    "def": 0,
+    "isDog": false
+  },
+  "567": {
+    "tier": 2,
+    "name": "萝卜棍",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "摔跤手"
+    ],
+    "atk": 50,
+    "def": 0,
+    "isDog": false
+  },
+  "568": {
+    "summary": "攻 50 · 贯通小 · 电气｜职业: 主角/猎人/机械/战士/护士/艺术",
+    "stats": "攻 50 · 贯通小 · 电气",
+    "effect": "职业: 主角/猎人/机械/战士/护士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 50,
+    "def": 0,
+    "isDog": false,
+    "tier": 2,
+    "name": "电击枪"
+  },
+  "569": {
+    "summary": "攻 55 · 贯通小 · 光束｜职业: 主角/猎人/机械/战士/护士/艺术",
+    "stats": "攻 55 · 贯通小 · 光束",
+    "effect": "职业: 主角/猎人/机械/战士/护士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 55,
+    "def": 0,
+    "isDog": false,
+    "tier": 2,
+    "name": "激光枪"
+  },
+  "570": {
+    "summary": "攻 55 · 全体 · 音波｜职业: 主角/猎人/机械/战士/护士/艺术",
+    "stats": "攻 55 · 全体 · 音波",
+    "effect": "职业: 主角/猎人/机械/战士/护士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 55,
+    "def": 0,
+    "isDog": false,
+    "tier": 2,
+    "name": "音波枪"
+  },
+  "571": {
+    "summary": "攻 55 · 1体 · 通常｜职业: 主角/猎人/战士/艺术",
+    "stats": "攻 55 · 1体 · 通常",
+    "effect": "职业: 主角/猎人/战士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 55,
+    "def": 0,
+    "isDog": false,
+    "tier": 2,
+    "name": "危险的斧头"
+  },
+  "572": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "艺术家"
+    ],
+    "atk": 65,
+    "def": 0,
+    "isDog": false
+  },
+  "573": {
+    "summary": "攻 66 · 扇范围大 · 火炎｜职业: 犬专用",
+    "stats": "攻 66 · 扇范围大 · 火炎",
+    "effect": "职业: 犬专用",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 66,
+    "def": 0,
+    "isDog": true,
+    "tier": 2,
+    "name": "波奇火焰炮"
+  },
+  "574": {
+    "tier": 2,
+    "name": "火炎枪",
+    "summary": "攻 70 · 范围 扇范围可变 · 属性 火炎 · 职业 主角/猎人/机械/战士/护士/艺术/锈色少女购买",
+    "stats": "攻 70 · 范围 扇范围可变 · 属性 火炎",
+    "effect": "攻 70 · 范围 扇范围可变 · 属性 火炎 · 职业 主角/猎人/机械/战士/护士/艺术/锈色少女购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 70,
+    "def": 0,
+    "isDog": false
+  },
+  "575": {
+    "summary": "攻 75 · 扇范围大 · 通常｜职业: 战士",
+    "stats": "攻 75 · 扇范围大 · 通常",
+    "effect": "职业: 战士",
+    "classes": [
+      "战士"
+    ],
+    "atk": 75,
+    "def": 0,
+    "isDog": false,
+    "tier": 2,
+    "name": "手持火神炮"
+  },
+  "576": {
+    "summary": "攻 75 · 全体 · 通常｜职业: 主角/猎人/机械/战士/护士/艺术",
+    "stats": "攻 75 · 全体 · 通常",
+    "effect": "职业: 主角/猎人/机械/战士/护士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 75,
+    "def": 0,
+    "isDog": false,
+    "tier": 2,
+    "name": "双管猎枪"
+  },
+  "577": {
+    "tier": 2,
+    "name": "绯牡丹短刀",
+    "summary": "攻 77 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/工厂遗迹南埋藏",
+    "stats": "攻 77 · 范围 1体 · 属性 通常",
+    "effect": "攻 77 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/工厂遗迹南埋藏",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士"
+    ],
+    "atk": 77,
+    "def": 0,
+    "isDog": false
+  },
+  "578": {
+    "tier": 2,
+    "name": "波奇火神炮",
+    "summary": "攻 80 · 范围 扇范围大 · 属性 通常 · 职业 犬专用/跳跃营地购买",
+    "stats": "攻 80 · 范围 扇范围大 · 属性 通常",
+    "effect": "攻 80 · 范围 扇范围大 · 属性 通常 · 职业 犬专用/跳跃营地购买",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 80,
+    "def": 0,
+    "isDog": true
+  },
+  "579": {
+    "summary": "攻 85 · 全体 · 音波｜职业: 机械/护士/艺术",
+    "stats": "攻 85 · 全体 · 音波",
+    "effect": "职业: 机械/护士/艺术",
+    "classes": [
+      "机械师",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 85,
+    "def": 0,
+    "isDog": false,
+    "tier": 2,
+    "name": "超声波扩音器"
+  },
+  "580": {
+    "tier": 2,
+    "name": "44马格南枪",
+    "summary": "攻 88 · 范围 1体 · 属性 通常 · 职业 主角/猎人/战士/护士/艺术/嚯嚯洞购买",
+    "stats": "攻 88 · 范围 1体 · 属性 通常",
+    "effect": "攻 88 · 范围 1体 · 属性 通常 · 职业 主角/猎人/战士/护士/艺术/嚯嚯洞购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 88,
+    "def": 0,
+    "isDog": false
+  },
+  "581": {
+    "summary": "攻 90 · 扇范围可变 · 冷气｜职业: 主角/猎人/机械/战士/护士/艺术",
+    "stats": "攻 90 · 扇范围可变 · 冷气",
+    "effect": "职业: 主角/猎人/机械/战士/护士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 90,
+    "def": 0,
+    "isDog": false,
+    "tier": 2,
+    "name": "冷冻枪"
+  },
+  "582": {
+    "tier": 2,
+    "name": "遥控扳手",
+    "summary": "攻 95 · 范围 1体 · 属性 通常 · 职业 机械/艺术/嚯嚯洞购买/解体",
+    "stats": "攻 95 · 范围 1体 · 属性 通常",
+    "effect": "攻 95 · 范围 1体 · 属性 通常 · 职业 机械/艺术/嚯嚯洞购买/解体",
+    "classes": [
+      "机械师",
+      "艺术家"
+    ],
+    "atk": 95,
+    "def": 0,
+    "isDog": false
+  },
+  "583": {
+    "tier": 2,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 95,
+    "def": 0,
+    "isDog": false
+  },
+  "584": {
+    "tier": 2,
+    "name": "多明戈斯机枪",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 95,
+    "def": 0,
+    "isDog": false
+  },
+  "585": {
+    "summary": "攻 100 · 贯通小 · 光束｜职业: 主角/猎人/机械/战士/护士/艺术",
+    "stats": "攻 100 · 贯通小 · 光束",
+    "effect": "职业: 主角/猎人/机械/战士/护士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 100,
+    "def": 0,
+    "isDog": false,
+    "tier": 2,
+    "name": "高能镭射枪"
+  },
+  "586": {
+    "summary": "攻 100 · 扇范围可变 · 火炎｜职业: 主角/猎人/战士/护士/艺术",
+    "stats": "攻 100 · 扇范围可变 · 火炎",
+    "effect": "职业: 主角/猎人/战士/护士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 100,
+    "def": 0,
+    "isDog": false,
+    "tier": 2,
+    "name": "龙息喷火器"
+  },
+  "587": {
+    "summary": "攻 105 · 1体 · 通常｜职业: 主角/猎人/机械/战士/护士/艺术",
+    "stats": "攻 105 · 1体 · 通常",
+    "effect": "职业: 主角/猎人/机械/战士/护士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 105,
+    "def": 0,
+    "isDog": false,
+    "tier": 3,
+    "name": "电击鞭"
+  },
+  "588": {
+    "tier": 3,
+    "name": "81mm战锤",
+    "summary": "攻 105 · 范围 圆范围小 · 属性 通常 · 职业 机械/战士/艺术/跳跃营地购买",
+    "stats": "攻 105 · 范围 圆范围小 · 属性 通常",
+    "effect": "攻 105 · 范围 圆范围小 · 属性 通常 · 职业 机械/战士/艺术/跳跃营地购买",
+    "classes": [
+      "机械师",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 105,
+    "def": 0,
+    "isDog": false
+  },
+  "589": {
+    "summary": "攻 110 · 1体 · 通常｜职业: 战士",
+    "stats": "攻 110 · 1体 · 通常",
+    "effect": "职业: 战士",
+    "classes": [
+      "战士"
+    ],
+    "atk": 110,
+    "def": 0,
+    "isDog": false,
+    "tier": 3,
+    "name": "火箭炮"
+  },
+  "590": {
+    "summary": "攻 110 · 1体 · 通常｜职业: 机械",
+    "stats": "攻 110 · 1体 · 通常",
+    "effect": "职业: 机械",
+    "classes": [
+      "机械师"
+    ],
+    "atk": 110,
+    "def": 0,
+    "isDog": false,
+    "tier": 3,
+    "name": "超级扳手"
+  },
+  "591": {
+    "summary": "攻 110 · 1体 · 通常｜职业: 犬专用",
+    "stats": "攻 110 · 1体 · 通常",
+    "effect": "职业: 犬专用",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 110,
+    "def": 0,
+    "isDog": true,
+    "tier": 3,
+    "name": "波奇火箭炮"
+  },
+  "592": {
+    "tier": 3,
+    "name": "超级注射器",
+    "summary": "攻 112 · 范围 1体 · 属性 通常 · 职业 护士/莫里港购买",
+    "stats": "攻 112 · 范围 1体 · 属性 通常",
+    "effect": "攻 112 · 范围 1体 · 属性 通常 · 职业 护士/莫里港购买",
+    "classes": [
+      "护士"
+    ],
+    "atk": 112,
+    "def": 0,
+    "isDog": false
+  },
+  "593": {
+    "summary": "攻 115 · 贯通小 · 光束｜职业: 主角/猎人/战士/艺术",
+    "stats": "攻 115 · 贯通小 · 光束",
+    "effect": "职业: 主角/猎人/战士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 115,
+    "def": 0,
+    "isDog": false,
+    "tier": 3,
+    "name": "激光来复枪"
+  },
+  "594": {
+    "tier": 3,
+    "name": "青龙刀",
+    "summary": "攻 120 · 范围 1体 · 属性 通常 · 职业 战士/莫里港购买",
+    "stats": "攻 120 · 范围 1体 · 属性 通常",
+    "effect": "攻 120 · 范围 1体 · 属性 通常 · 职业 战士/莫里港购买",
+    "classes": [
+      "战士"
+    ],
+    "atk": 120,
+    "def": 0,
+    "isDog": false
+  },
+  "595": {
+    "tier": 3,
+    "name": "喷射链锯",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "战士"
+    ],
+    "atk": 120,
+    "def": 0,
+    "isDog": false
+  },
+  "596": {
+    "tier": 3,
+    "name": "超级麦克风",
+    "summary": "攻 125 · 范围 全体 · 属性 音波 · 职业 艺术/莫里港购买",
+    "stats": "攻 125 · 范围 全体 · 属性 音波",
+    "effect": "攻 125 · 范围 全体 · 属性 音波 · 职业 艺术/莫里港购买",
+    "classes": [
+      "艺术家"
+    ],
+    "atk": 125,
+    "def": 0,
+    "isDog": false
+  },
+  "597": {
+    "tier": 3,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 130,
+    "def": 0,
+    "isDog": false
+  },
+  "598": {
+    "summary": "攻 130 · 贯通小 · 光束｜职业: 犬专用",
+    "stats": "攻 130 · 贯通小 · 光束",
+    "effect": "职业: 犬专用",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 130,
+    "def": 0,
+    "isDog": true,
+    "tier": 3,
+    "name": "波奇镭射枪"
+  },
+  "599": {
+    "tier": 3,
+    "name": "暴雪枪",
+    "summary": "攻 140 · 范围 扇范围可变 · 属性 冷气 · 职业 主角/猎人/机械/战士/护士/艺术/岔路镇购买",
+    "stats": "攻 140 · 范围 扇范围可变 · 属性 冷气",
+    "effect": "攻 140 · 范围 扇范围可变 · 属性 冷气 · 职业 主角/猎人/机械/战士/护士/艺术/岔路镇购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 140,
+    "def": 0,
+    "isDog": false
+  },
+  "600": {
+    "summary": "攻 145 · 贯通大 · 通常｜职业: 主角/猎人/机械/战士/护士/艺术",
+    "stats": "攻 145 · 贯通大 · 通常",
+    "effect": "职业: 主角/猎人/机械/战士/护士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 145,
+    "def": 0,
+    "isDog": false,
+    "tier": 3,
+    "name": "重金属枪"
+  },
+  "601": {
+    "tier": 3,
+    "name": "波奇超声波",
+    "summary": "攻 145 · 范围 全体 · 属性 音波 · 职业 犬专用/铁片镇购买",
+    "stats": "攻 145 · 范围 全体 · 属性 音波",
+    "effect": "攻 145 · 范围 全体 · 属性 音波 · 职业 犬专用/铁片镇购买",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 145,
+    "def": 0,
+    "isDog": true
+  },
+  "602": {
+    "tier": 3,
+    "name": "火炎发射器",
+    "summary": "攻 150 · 范围 扇范围可变 · 属性 火炎 · 职业 主角/猎人/战士/护士/岔路镇购买",
+    "stats": "攻 150 · 范围 扇范围可变 · 属性 火炎",
+    "effect": "攻 150 · 范围 扇范围可变 · 属性 火炎 · 职业 主角/猎人/战士/护士/岔路镇购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "护士"
+    ],
+    "atk": 150,
+    "def": 0,
+    "isDog": false
+  },
+  "603": {
+    "tier": 3,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "机械师",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 155,
+    "def": 0,
+    "isDog": false
+  },
+  "604": {
+    "tier": 3,
+    "name": "波奇之血",
+    "summary": "攻 160 · 范围 1体 · 属性 通常 · 职业 犬专用/岔路镇购买",
+    "stats": "攻 160 · 范围 1体 · 属性 通常",
+    "effect": "攻 160 · 范围 1体 · 属性 通常 · 职业 犬专用/岔路镇购买",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 160,
+    "def": 0,
+    "isDog": true
+  },
+  "605": {
+    "tier": 3,
+    "name": "改良型边缘发火枪",
+    "summary": "攻 165 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/岔路镇购买",
+    "stats": "攻 165 · 范围 1体 · 属性 通常",
+    "effect": "攻 165 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/岔路镇购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 165,
+    "def": 0,
+    "isDog": false
+  },
+  "606": {
+    "summary": "攻 170 · 扇范围大 · 通常｜职业: 主角/猎人/战士/艺术",
+    "stats": "攻 170 · 扇范围大 · 通常",
+    "effect": "职业: 主角/猎人/战士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 170,
+    "def": 0,
+    "isDog": false,
+    "tier": 3,
+    "name": "SMG榴弹"
+  },
+  "607": {
+    "tier": 3,
+    "name": "波奇防护罩",
+    "summary": "攻 175 · 范围 1体 · 属性 通常 · 职业 犬专用/岔路镇购买",
+    "stats": "攻 175 · 范围 1体 · 属性 通常",
+    "effect": "攻 175 · 范围 1体 · 属性 通常 · 职业 犬专用/岔路镇购买",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 175,
+    "def": 0,
+    "isDog": true
+  },
+  "608": {
+    "tier": 3,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 180,
+    "def": 0,
+    "isDog": false
+  },
+  "609": {
+    "summary": "攻 180 · 1体 · 通常｜职业: 战士",
+    "stats": "攻 180 · 1体 · 通常",
+    "effect": "职业: 战士",
+    "classes": [
+      "战士"
+    ],
+    "atk": 180,
+    "def": 0,
+    "isDog": false,
+    "tier": 3,
+    "name": "杀人电锯"
+  },
+  "610": {
+    "tier": 3,
+    "name": "波奇火箭发射器",
+    "summary": "攻 180 · 范围 圆范围大 · 属性 通常 · 职业 犬专用/艾尔鲁斯地下街购买",
+    "stats": "攻 180 · 范围 圆范围大 · 属性 通常",
+    "effect": "攻 180 · 范围 圆范围大 · 属性 通常 · 职业 犬专用/艾尔鲁斯地下街购买",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 180,
+    "def": 0,
+    "isDog": true
+  },
+  "611": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 185,
+    "def": 0,
+    "isDog": false
+  },
+  "612": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 190,
+    "def": 0,
+    "isDog": false
+  },
+  "613": {
+    "tier": 4,
+    "name": "蜈蚣马格南",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 190,
+    "def": 0,
+    "isDog": false
+  },
+  "614": {
+    "tier": 4,
+    "name": "性感双剑",
+    "summary": "攻 195 · 范围 2连射 · 属性 通常 · 职业 女战士/铁片镇购买",
+    "stats": "攻 195 · 范围 2连射 · 属性 通常",
+    "effect": "攻 195 · 范围 2连射 · 属性 通常 · 职业 女战士/铁片镇购买",
+    "classes": [],
+    "atk": 195,
+    "def": 0,
+    "isDog": false
+  },
+  "615": {
+    "tier": 4,
+    "name": "究极老鹰",
+    "summary": "攻 200 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/艾尔鲁斯地下街购买",
+    "stats": "攻 200 · 范围 1体 · 属性 通常",
+    "effect": "攻 200 · 范围 1体 · 属性 通常 · 职业 主角/猎人/机械/战士/护士/艺术/艾尔鲁斯地下街购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 200,
+    "def": 0,
+    "isDog": false
+  },
+  "616": {
+    "tier": 4,
+    "name": "130mm宙斯",
+    "summary": "攻 200 · 范围 圆范围大 · 属性 通常 · 职业 机械/战士/艺术/铁片镇购买",
+    "stats": "攻 200 · 范围 圆范围大 · 属性 通常",
+    "effect": "攻 200 · 范围 圆范围大 · 属性 通常 · 职业 机械/战士/艺术/铁片镇购买",
+    "classes": [
+      "机械师",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 200,
+    "def": 0,
+    "isDog": false
+  },
+  "617": {
+    "tier": 4,
+    "name": "火箭飞拳",
+    "summary": "攻 200 · 范围 2回 · 属性 通常 · 职业 主角/猎人/战士/艾尔鲁斯地下街购买",
+    "stats": "攻 200 · 范围 2回 · 属性 通常",
+    "effect": "攻 200 · 范围 2回 · 属性 通常 · 职业 主角/猎人/战士/艾尔鲁斯地下街购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士"
+    ],
+    "atk": 200,
+    "def": 0,
+    "isDog": false
+  },
+  "618": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 200,
+    "def": 0,
+    "isDog": true
+  },
+  "619": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 200,
+    "def": 0,
+    "isDog": false
+  },
+  "620": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 200,
+    "def": 0,
+    "isDog": false
+  },
+  "621": {
+    "tier": 4,
+    "name": "保镖激光",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 200,
+    "def": 0,
+    "isDog": false
+  },
+  "622": {
+    "tier": 4,
+    "name": "超级杀虫枪",
+    "summary": "攻 205 · 范围 扇范围大 · 属性 毒气 · 职业 主角/猎人/战士/护士/艺术/艾尔鲁斯地下街购买",
+    "stats": "攻 205 · 范围 扇范围大 · 属性 毒气",
+    "effect": "攻 205 · 范围 扇范围大 · 属性 毒气 · 职业 主角/猎人/战士/护士/艺术/艾尔鲁斯地下街购买",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 205,
+    "def": 0,
+    "isDog": false
+  },
+  "623": {
+    "tier": 4,
+    "name": "马赫声波枪",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 210,
+    "def": 0,
+    "isDog": false
+  },
+  "624": {
+    "summary": "攻 210 · 扇范围大 · 电气｜职业: 犬专用",
+    "stats": "攻 210 · 扇范围大 · 电气",
+    "effect": "职业: 犬专用",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 210,
+    "def": 0,
+    "isDog": true,
+    "tier": 4,
+    "name": "波奇闪电"
+  },
+  "625": {
+    "tier": 4,
+    "name": "蜈蚣火炬",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 210,
+    "def": 0,
+    "isDog": false
+  },
+  "626": {
+    "tier": 4,
+    "name": "汉子马格南",
+    "summary": "攻 215 · 范围 1体 · 属性 通常 · 职业 男战士/铁片镇购买",
+    "stats": "攻 215 · 范围 1体 · 属性 通常",
+    "effect": "攻 215 · 范围 1体 · 属性 通常 · 职业 男战士/铁片镇购买",
+    "classes": [
+      "战士"
+    ],
+    "atk": 215,
+    "def": 0,
+    "isDog": false
+  },
+  "627": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 215,
+    "def": 0,
+    "isDog": false
+  },
+  "628": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 220,
+    "def": 0,
+    "isDog": false
+  },
+  "629": {
+    "tier": 4,
+    "name": "往复式扳手",
+    "summary": "攻 220 · 范围 1体 · 属性 通常 · 职业 机械/艾尔鲁斯购买",
+    "stats": "攻 220 · 范围 1体 · 属性 通常",
+    "effect": "攻 220 · 范围 1体 · 属性 通常 · 职业 机械/艾尔鲁斯购买",
+    "classes": [
+      "机械师"
+    ],
+    "atk": 220,
+    "def": 0,
+    "isDog": false
+  },
+  "630": {
+    "tier": 4,
+    "name": "波奇暴风雪",
+    "summary": "攻 220 · 范围 全体 · 属性 冷气 · 职业 犬专用/艾尔鲁斯购买",
+    "stats": "攻 220 · 范围 全体 · 属性 冷气",
+    "effect": "攻 220 · 范围 全体 · 属性 冷气 · 职业 犬专用/艾尔鲁斯购买",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 220,
+    "def": 0,
+    "isDog": true
+  },
+  "631": {
+    "tier": 4,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 220,
+    "def": 0,
+    "isDog": false
+  },
+  "632": {
+    "tier": 5,
+    "name": "绝命注射器",
+    "summary": "攻 225 · 范围 1体 · 属性 通常 · 职业 护士/艾尔鲁斯购买",
+    "stats": "攻 225 · 范围 1体 · 属性 通常",
+    "effect": "攻 225 · 范围 1体 · 属性 通常 · 职业 护士/艾尔鲁斯购买",
+    "classes": [
+      "护士"
+    ],
+    "atk": 225,
+    "def": 0,
+    "isDog": false
+  },
+  "633": {
+    "summary": "攻 225 · 扇范围大 · 火炎｜职业: 主角/猎人/战士/艺术",
+    "stats": "攻 225 · 扇范围大 · 火炎",
+    "effect": "职业: 主角/猎人/战士/艺术",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 225,
+    "def": 0,
+    "isDog": false,
+    "tier": 5,
+    "name": "荒野烈火"
+  },
+  "634": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 225,
+    "def": 0,
+    "isDog": false
+  },
+  "635": {
+    "tier": 5,
+    "name": "危险麦克风",
+    "summary": "攻 225 · 范围 全体 · 属性 音波 · 职业 艺术/艾尔鲁斯购买",
+    "stats": "攻 225 · 范围 全体 · 属性 音波",
+    "effect": "攻 225 · 范围 全体 · 属性 音波 · 职业 艺术/艾尔鲁斯购买",
+    "classes": [
+      "艺术家"
+    ],
+    "atk": 225,
+    "def": 0,
+    "isDog": false
+  },
+  "636": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人"
+    ],
+    "atk": 230,
+    "def": 0,
+    "isDog": false
+  },
+  "637": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "机械师"
+    ],
+    "atk": 230,
+    "def": 0,
+    "isDog": false
+  },
+  "638": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 230,
+    "def": 0,
+    "isDog": false
+  },
+  "639": {
+    "tier": 5,
+    "name": "浪潮针刺",
+    "summary": "攻 235 · 范围 1体 · 属性 通常 · 职业 护士/鳄香蕉研究所购买",
+    "stats": "攻 235 · 范围 1体 · 属性 通常",
+    "effect": "攻 235 · 范围 1体 · 属性 通常 · 职业 护士/鳄香蕉研究所购买",
+    "classes": [
+      "护士"
+    ],
+    "atk": 235,
+    "def": 0,
+    "isDog": false
+  },
+  "640": {
+    "tier": 5,
+    "name": "空间麦克风",
+    "summary": "攻 240 · 范围 全体 · 属性 音波 · 职业 艺术/鳄香蕉研究所购买",
+    "stats": "攻 240 · 范围 全体 · 属性 音波",
+    "effect": "攻 240 · 范围 全体 · 属性 音波 · 职业 艺术/鳄香蕉研究所购买",
+    "classes": [
+      "艺术家"
+    ],
+    "atk": 240,
+    "def": 0,
+    "isDog": false
+  },
+  "641": {
+    "tier": 5,
+    "name": "漫天火雨",
+    "summary": "攻 245 · 范围 圆范围可变 · 属性 通常 · 职业 战士/艾尔鲁斯购买",
+    "stats": "攻 245 · 范围 圆范围可变 · 属性 通常",
+    "effect": "攻 245 · 范围 圆范围可变 · 属性 通常 · 职业 战士/艾尔鲁斯购买",
+    "classes": [
+      "战士"
+    ],
+    "atk": 245,
+    "def": 0,
+    "isDog": false
+  },
+  "642": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 245,
+    "def": 0,
+    "isDog": false
+  },
+  "643": {
+    "summary": "攻 248 · 1体 · 通常｜职业: 战士",
+    "stats": "攻 248 · 1体 · 通常",
+    "effect": "职业: 战士",
+    "classes": [
+      "战士"
+    ],
+    "atk": 248,
+    "def": 0,
+    "isDog": false,
+    "tier": 5,
+    "name": "电子旗鱼Mk50"
+  },
+  "644": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "战士"
+    ],
+    "atk": 250,
+    "def": 0,
+    "isDog": false
+  },
+  "645": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士"
+    ],
+    "atk": 250,
+    "def": 0,
+    "isDog": false
+  },
+  "646": {
+    "tier": 5,
+    "name": "波奇地狱业炎",
+    "summary": "攻 250 · 范围 全体 · 属性 火炎 · 职业 犬专用/鳄香蕉研究所购买",
+    "stats": "攻 250 · 范围 全体 · 属性 火炎",
+    "effect": "攻 250 · 范围 全体 · 属性 火炎 · 职业 犬专用/鳄香蕉研究所购买",
+    "classes": [
+      "随行犬"
+    ],
+    "atk": 250,
+    "def": 0,
+    "isDog": true
+  },
+  "647": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士"
+    ],
+    "atk": 250,
+    "def": 0,
+    "isDog": false
+  },
+  "648": {
+    "tier": 5,
+    "name": "巫毒长枪",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "机械师",
+      "战士",
+      "艺术家"
+    ],
+    "atk": 250,
+    "def": 0,
+    "isDog": false
+  },
+  "649": {
+    "tier": 5,
+    "name": "单手持突击步枪",
+    "summary": "攻 255 · 范围 1体 · 属性 通常 · 职业 主角/猎人/鳄香蕉研究所购买",
+    "stats": "攻 255 · 范围 1体 · 属性 通常",
+    "effect": "攻 255 · 范围 1体 · 属性 通常 · 职业 主角/猎人/鳄香蕉研究所购买",
+    "classes": [
+      "主角",
+      "猎人"
+    ],
+    "atk": 255,
+    "def": 0,
+    "isDog": false
+  },
+  "650": {
+    "tier": 5,
+    "name": "光粒子电光",
+    "summary": "攻 255 · 范围 全体 · 属性 电气 · 职业 战士/鳄香蕉研究所购买",
+    "stats": "攻 255 · 范围 全体 · 属性 电气",
+    "effect": "攻 255 · 范围 全体 · 属性 电气 · 职业 战士/鳄香蕉研究所购买",
+    "classes": [
+      "战士"
+    ],
+    "atk": 255,
+    "def": 0,
+    "isDog": false
+  },
+  "651": {
+    "tier": 5,
+    "name": "",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "机械师",
+      "战士",
+      "护士",
+      "艺术家"
+    ],
+    "atk": 255,
+    "def": 0,
+    "isDog": false
+  },
+  "652": {
+    "tier": 5,
+    "name": "斩车刀",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士"
+    ],
+    "atk": 260,
+    "def": 0,
+    "isDog": false
+  },
+  "653": {
+    "tier": 5,
+    "name": "666蜂群炮",
+    "summary": "",
+    "stats": "",
+    "effect": "",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士"
+    ],
+    "atk": 265,
+    "def": 0,
+    "isDog": false
+  },
+  "654": {
+    "summary": "攻 270 · 1体 · 通常｜职业: 主角/猎人/战士",
+    "stats": "攻 270 · 1体 · 通常",
+    "effect": "职业: 主角/猎人/战士",
+    "classes": [
+      "主角",
+      "猎人",
+      "战士"
+    ],
+    "atk": 270,
+    "def": 0,
+    "isDog": false,
+    "tier": 5,
+    "name": "666火箭炮"
+  },
+  "668": {
+    "summary": "战车受到光束攻击时反弹攻击",
+    "stats": "",
+    "effect": "战车受到光束攻击时反弹攻击",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "669": {
+    "summary": "战车受到音波攻击时伤害大幅度降低",
+    "stats": "",
+    "effect": "战车受到音波攻击时伤害大幅度降低",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "673": {
+    "summary": "战车受到电攻击时伤害大幅度降低，可无限使用",
+    "stats": "",
+    "effect": "战车受到电攻击时伤害大幅度降低，可无限使用",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "679": {
+    "summary": "提炼金属",
+    "stats": "",
+    "effect": "提炼金属",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "680": {
+    "summary": "提炼金属",
+    "stats": "",
+    "effect": "提炼金属",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "681": {
+    "summary": "提炼金属",
+    "stats": "",
+    "effect": "提炼金属",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "682": {
+    "summary": "提炼金属",
+    "stats": "",
+    "effect": "提炼金属",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "683": {
+    "summary": "提炼金属",
+    "stats": "",
+    "effect": "提炼金属",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "684": {
+    "summary": "提炼金属",
+    "stats": "",
+    "effect": "提炼金属",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "685": {
+    "summary": "提炼金属",
+    "stats": "",
+    "effect": "提炼金属",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "686": {
+    "summary": "提炼金属",
+    "stats": "",
+    "effect": "提炼金属",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "687": {
+    "summary": "提炼金属",
+    "stats": "",
+    "effect": "提炼金属",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "693": {
+    "summary": "提炼金属",
+    "stats": "",
+    "effect": "提炼金属",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "695": {
+    "summary": "提炼金属",
+    "stats": "",
+    "effect": "提炼金属",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "696": {
+    "summary": "恶搞道具",
+    "stats": "",
+    "effect": "恶搞道具",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  },
+  "697": {
+    "summary": "恶搞道具",
+    "stats": "",
+    "effect": "恶搞道具",
+    "classes": [],
+    "atk": 0,
+    "def": 0,
+    "isDog": false,
+    "tier": 0,
+    "name": ""
+  }
+}

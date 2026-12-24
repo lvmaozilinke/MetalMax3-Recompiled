@@ -54,6 +54,7 @@ enum Mm3Action : int32_t {
     MM3_ACT_NATIVE_SET_ITEM_QUANTITY = 38,  // 改背包数量: arg=分类(0..3), path="槽:数量"
     MM3_ACT_NATIVE_SET_VEHICLE_RAW = 39,    // 改装备槽u16字段: arg=车辆ID, path="槽:字偏移:值"
     MM3_ACT_NATIVE_SET_VEHICLE_BYTE = 40,   // 改装备槽字节: arg=车辆ID, path="槽:字节偏移:值"
+    MM3_ACT_ROGUELIKE = 41,                 // arg=0, path=肉鸽命令（open/new/continue/route:... 等）
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -311,10 +312,25 @@ MM3_UI_API void mm3_ui_overlay_clear(int32_t slot);
 MM3_UI_API bool mm3_ui_is_menu_open();
 MM3_UI_API bool mm3_ui_is_game_paused();
 MM3_UI_API void mm3_ui_open_prelaunch();
+// 自动加载/自动验证的启动路径不经过启动器按钮；模拟已开始后收起原生覆盖层。
+MM3_UI_API void mm3_ui_hide_prelaunch();
 MM3_UI_API void mm3_ui_open_menu_bar();
 // 宿主把自定义金手指正文/加载状态同步给 UI（设置 → 金手指 页的编辑器、状态行与分组开关使用）。
 MM3_UI_API void mm3_ui_set_custom_cheats_text(const char* text);
 MM3_UI_API void mm3_ui_set_custom_cheats_status(const char* status);
+
+// 肉鸽（Roguelike）独立界面：宿主拥有玩法状态并生成完整 RML 标记，UI 负责覆盖显示与点击代理。
+// mm3_ui_set_roguelike_markup 可在窗口尚未打开时调用，最近一次标记会被缓存并在打开时显示。
+MM3_UI_API void mm3_ui_open_roguelike(void);
+MM3_UI_API void mm3_ui_set_roguelike_markup(const char* markup);
+MM3_UI_API void mm3_ui_set_roguelike_visible(bool visible);
+// 当前是否有可见（或处于其他窗口下方、未被关闭）的肉鸽覆盖层；关闭按钮/ESC 本地关闭后立即为 false。
+MM3_UI_API bool mm3_ui_is_roguelike_open(void);
+// 肉鸽界面焦点：command 为当前聚焦命令（与标记中 data-focus-cmd 属性值对应，空串清除焦点）。
+// 线程安全；窗口仅在下次 update()/show() 时对已有 DOM 增删 gm-focused 类，不重建 DOM。
+MM3_UI_API void mm3_ui_set_roguelike_focus(const char* command);
+// 肉鸽独立音效：0=Click 1=ItemFocus 2=ItemEnable 3=Play 4=Warning 5=TabChanged；其它值忽略。
+MM3_UI_API void mm3_ui_roguelike_play_sound(int32_t soundKind);
 
 // Vulkan hooks (bridged from NDSRenderer.IRenderHooks)
 MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily);
