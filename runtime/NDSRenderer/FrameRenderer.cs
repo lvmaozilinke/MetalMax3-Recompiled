@@ -1424,6 +1424,32 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         return new Rect2D(new Offset2D(x, y), new Extent2D((uint)Math.Max(1, w), (uint)Math.Max(1, h)));
     }
 
+    /// <summary>
+    /// 负黑边不是缩小 PiP 的绘制矩形，而是向内裁剪源画面：
+    /// 按目标像素换算回源纹理像素，裁掉源图四周后仍铺满原来的 PiP 矩形。
+    /// </summary>
+    internal static (int X0, int Y0, int X1, int Y1) ComputePipSourceCrop(
+        int srcX0, int srcY0, int srcX1, int srcY1, int dstWidth, int dstHeight, int border)
+    {
+        if (border >= 0 || srcX1 <= srcX0 || srcY1 <= srcY0 || dstWidth <= 0 || dstHeight <= 0)
+        {
+            return (srcX0, srcY0, srcX1, srcY1);
+        }
+
+        int srcWidth = srcX1 - srcX0;
+        int srcHeight = srcY1 - srcY0;
+        int trimX = Math.Min(-border, (dstWidth - 1) / 2);
+        int trimY = Math.Min(-border, (dstHeight - 1) / 2);
+        if (trimX <= 0 || trimY <= 0)
+        {
+            return (srcX0, srcY0, srcX1, srcY1);
+        }
+
+        int cropX = Math.Min((srcWidth - 1) / 2, (int)Math.Round((double)trimX * srcWidth / dstWidth));
+        int cropY = Math.Min((srcHeight - 1) / 2, (int)Math.Round((double)trimY * srcHeight / dstHeight));
+        return (srcX0 + cropX, srcY0 + cropY, srcX1 - cropX, srcY1 - cropY);
+    }
+
     /// <summary>横屏时较小屏幕在自身列中的垂直起点：0=居上，1=居中，2=居下。大屏满高，位置无影响。</summary>
     private static double HorizontalScreenTop(double viewHeight, double screenHeight, int pos) => pos switch
     {
@@ -1680,36 +1706,35 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             int pipY = (int)pip.Offset.Y;
             int pipW = (int)pip.Extent.Width;
             int pipH = (int)pip.Extent.Height;
-            // 黑边宽度可由设置滑条实时调整：正值在原画面外扩，负值把游戏画面向同一 PiP 矩形内收。
+            // 黑边宽度可由设置滑条实时调整：正值向外画黑边；负值向内裁掉源画面外围，
+            // 再把剩余的源区域铺满原 PiP 矩形。负值不能画黑底，也不能缩小目标矩形。
             int border = Math.Clamp(_options.PipBorderWidth,
                 ViewOptions.MinPipBorderWidth, ViewOptions.MaxPipBorderWidth);
-            int inset = border < 0 ? Math.Min(-border, Math.Max(0, (Math.Min(pipW, pipH) - 1) / 2)) : 0;
-            int screenX = pipX + inset;
-            int screenY = pipY + inset;
-            int screenW = Math.Max(1, pipW - inset * 2);
-            int screenH = Math.Max(1, pipH - inset * 2);
+            int srcX1 = Math.Max(pipMarginPx + 1, (int)_outputWidth - pipMarginPx);
+            var pipSource = ComputePipSourceCrop(
+                pipMarginPx, pipSrcY0, srcX1, pipSrcY1, pipW, pipH, border);
             // 主屏矩形 = 整个画面；副屏矩形 = PiP 小块（swapped 时二者对调）。
             if (!swapped)
             {
                 SetScreenRects(topRect.Offset.X, topRect.Offset.Y,
                     topRect.Offset.X + (int)topRect.Extent.Width, topRect.Offset.Y + (int)topRect.Extent.Height,
-                    screenX, screenY, screenX + screenW, screenY + screenH);
+                    pipX, pipY, pipX + pipW, pipY + pipH);
             }
             else
             {
-                SetScreenRects(screenX, screenY, screenX + screenW, screenY + screenH,
+                SetScreenRects(pipX, pipY, pipX + pipW, pipY + pipH,
                     destination.Offset.X, destination.Offset.Y,
                     destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height);
             }
-            int bx0 = Math.Max(0, pipX - Math.Max(0, border));
-            int by0 = Math.Max(0, pipY - Math.Max(0, border));
-            int bx1 = Math.Min((int)_swapchain!.Width, pipX + pipW + Math.Max(0, border));
-            int by1 = Math.Min((int)_swapchain!.Height, pipY + pipH + Math.Max(0, border));
 
             Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
 
-            if (border != 0)
+            if (border > 0)
             {
+                int bx0 = Math.Max(0, pipX - border);
+                int by0 = Math.Max(0, pipY - border);
+                int bx1 = Math.Min((int)_swapchain!.Width, pipX + pipW + border);
+                int by1 = Math.Min((int)_swapchain!.Height, pipY + pipH + border);
                 var borderBlit = new ImageBlit
                 {
                     SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
@@ -1728,11 +1753,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
                 DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
             };
-            pipBlit.SrcOffsets[0] = new Offset3D(pipMarginPx, pipSrcY0, 0);
-            pipBlit.SrcOffsets[1] = new Offset3D(Math.Max(pipMarginPx + 1, (int)_outputWidth - pipMarginPx), pipSrcY1, 1);
-            pipBlit.DstOffsets[0] = new Offset3D(screenX, screenY, 0);
-            pipBlit.DstOffsets[1] = new Offset3D(screenX + screenW, screenY + screenH, 1);
-            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &pipBlit, ResolveFilter(pip.Extent.Height, (uint)srcHalfH));
+            pipBlit.SrcOffsets[0] = new Offset3D(pipSource.X0, pipSource.Y0, 0);
+            pipBlit.SrcOffsets[1] = new Offset3D(pipSource.X1, pipSource.Y1, 1);
+            pipBlit.DstOffsets[0] = new Offset3D(pipX, pipY, 0);
+            pipBlit.DstOffsets[1] = new Offset3D(pipX + pipW, pipY + pipH, 1);
+            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &pipBlit, ResolveFilter(pip.Extent.Height, (uint)(pipSource.Y1 - pipSource.Y0)));
             return;
         }
 
