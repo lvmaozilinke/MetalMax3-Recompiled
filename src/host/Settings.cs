@@ -70,7 +70,7 @@ internal sealed unsafe class HostSettings
     public int PipSize { get; set; } = 1; // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%, 6=12%, 7=16%, 8=20%
     /// <summary>画中画副屏黑边宽度（物理像素）：负值向内裁剪源画面并铺满原区域，0 无黑边，正值向外扩。</summary>
     public int PipBorderWidth { get; set; } = ViewOptions.DefaultPipBorderWidth;
-    public bool PipPreferOutside { get; set; } = true;
+    public bool PipPreferOutside { get; set; } = false;
     public GraphicsFilter Filter { get; set; } = GraphicsFilter.Auto;
     /// <summary>后处理滤镜强度（0..100），仅对锐化/扫描线/LCD/NDS 色彩校正生效；默认 100。</summary>
     public int FilterStrength { get; set; } = 100;

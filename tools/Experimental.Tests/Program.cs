@@ -1223,14 +1223,51 @@ finally
 // ---------------------------------------------------------------------------
 {
     // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
-    // Mm3UiSettings 在后续批次追加过字段；这里检查当前 C++ 头文件声明的完整大小。
-    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 612,
+    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
+    // Mm3UiSettings 在合并 feat/item-getters 与 feat/overlay-layout-presets 后追加了
+    // StampShopSellUi、StampShopSellUiDebug、PipBorderWidthBias 三个 int32 字段。
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 636,
         $"UI settings struct size matches the native layout (actual {Unsafe.SizeOf<UiBridge.Mm3UiSettings>()})");
 
     // 默认值：HP 覆盖关闭、伤害倍率 ×1。
     var defaults = new HostSettings();
     Check(defaults.EnemyHpOverride == 0, "enemy HP override defaults to off");
     Check(defaults.EnemyDamageMultiplier == 1, "enemy damage multiplier defaults to x1");
+    Check(!defaults.PipPreferOutside, "overlay optimization defaults to off");
+    Check(defaults.ToNative().PipPreferOutside == 0, "native UI defaults overlay optimization to off");
+    Check(!new NDSRenderer.ViewOptions().PipPreferOutside, "renderer defaults overlay optimization to off");
+
+    // 「叠加视口位置优化」关闭时，画面绑定布局和 F12 编辑都不能越过总开关。
+    {
+        var saved = new NDSRenderer.OverlayLayout(0.05f, 0.30f, 0.30f, 0.45f, 0.90f, 0.80f, 0.10f, 0.10f, 0.70f, 0.70f);
+        var editor = saved with { X = 0.20f };
+        var presets = new List<OverlayLayoutPreset>
+        {
+            new() { Layout = saved },
+            new() { Layout = saved with { Width = 0.40f } },
+        };
+        Check(OverlayLayoutPolicy.GetActiveLayout(false, false, editor, 0, presets) is null,
+            "disabled overlay optimization ignores a matched recorded layout");
+        Check(OverlayLayoutPolicy.GetActiveLayout(false, true, editor, 0, presets) is null,
+            "disabled overlay optimization ignores an active F12 editor");
+        Check(OverlayLayoutPolicy.GetActiveLayout(true, true, editor, 0, presets) == editor,
+            "enabled overlay optimization keeps the F12 preview");
+        Check(OverlayLayoutPolicy.GetActiveLayout(true, false, editor, 1, presets) == presets[1].Layout,
+            "enabled overlay optimization applies the matched layout");
+        Check(OverlayLayoutPolicy.GetActiveLayout(true, false, editor, -1, presets) is null,
+            "enabled overlay optimization uses ordinary PiP when no layout matches");
+        Check(!OverlayLayoutPolicy.ShouldDetect(false, true, true, false, false),
+            "disabled overlay optimization stops screenshot matching");
+        Check(OverlayLayoutPolicy.ShouldDetect(true, true, true, false, false),
+            "enabled overlay optimization resumes screenshot matching");
+
+        var off = new HostSettings { PipPreferOutside = false };
+        var nativeOff = off.ToNative();
+        Check(nativeOff.PipPreferOutside == 0, "native UI receives the disabled overlay optimization flag");
+        var received = new HostSettings { PipPreferOutside = true };
+        received.FromNative(in nativeOff);
+        Check(!received.PipPreferOutside, "turning overlay optimization off crosses the native UI bridge");
+    }
 
     // ABI 往返：数值能穿过原生 UI 桥。
     var debug = new HostSettings

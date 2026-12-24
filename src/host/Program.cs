@@ -4059,15 +4059,18 @@ internal static unsafe class Program
 
     private static OverlayLayout? GetActiveOverlayLayout()
     {
-        if (s_overlayEditorActive)
-        {
-            return s_overlayEditorLayout;
-        }
-        if (s_overlayActivePreset >= 0 && s_overlayActivePreset < s_overlayLayouts.Presets.Count)
-        {
-            return s_overlayLayouts.Presets[s_overlayActivePreset].Layout;
-        }
-        return null;
+        return OverlayLayoutPolicy.GetActiveLayout(
+            _settings.PipPreferOutside, s_overlayEditorActive, s_overlayEditorLayout,
+            s_overlayActivePreset, s_overlayLayouts.Presets);
+    }
+
+    private static void ResetOverlayOptimizationState()
+    {
+        s_overlayActivePreset = -1;
+        s_overlayEditorActive = false;
+        s_overlayEditorTopTarget = false;
+        s_overlayEditorDragMode = 0;
+        _renderer?.CancelOverlayScreenshot();
     }
 
     /// <summary>
@@ -4760,6 +4763,10 @@ internal static unsafe class Program
                     UiBridge.mm3_ui_get_settings(&native);
                     _settings.FromNative(in native);
                     _settings.Save(_settingsPath);
+                    if (!_settings.PipPreferOutside)
+                    {
+                        ResetOverlayOptimizationState();
+                    }
                     // 新增配置项同步:UI 可能改了服务器地址 / UDP 端口 / 昵称 / 叠加层 / 金手指位掩码,
                     // 这里把联机参数同步成设置值,下次建房 / 加入即生效。
                     s_wanServerUrl = string.IsNullOrWhiteSpace(_settings.WanServerUrl)
@@ -5124,6 +5131,11 @@ internal static unsafe class Program
         {
             return;
         }
+        if (!_settings.PipPreferOutside)
+        {
+            ShowOverlayToast("warning", "请先开启「叠加视口位置优化」，再使用 F12 编辑叠加布局。");
+            return;
+        }
         if (GetEffectiveSizing() != ScreenSizing.CornerOverlay)
         {
             ShowOverlayToast("warning", "下屏聚焦布局仅在「画中画叠加」且未交换主副屏时可用。");
@@ -5459,7 +5471,16 @@ internal static unsafe class Program
         {
             return;
         }
-        if (!_uiReady || !_emulationStarted || _paused || s_overlayEditorActive)
+        if (!_settings.PipPreferOutside)
+        {
+            if (s_overlayActivePreset != -1 || s_overlayEditorActive || s_overlayEditorTopTarget || s_overlayEditorDragMode != 0)
+            {
+                ResetOverlayOptimizationState();
+            }
+            return;
+        }
+        if (!OverlayLayoutPolicy.ShouldDetect(
+                _settings.PipPreferOutside, _uiReady, _emulationStarted, _paused, s_overlayEditorActive))
         {
             _renderer.CancelOverlayScreenshot();
             return;
