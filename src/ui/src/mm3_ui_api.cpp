@@ -46,7 +46,7 @@ void normalize_extended_settings(Mm3UiSettings& settings) noexcept {
     settings.overlay_flags &= 0x0F;
     settings.ui_style = settings.ui_style == 2 ? 2 : 1;
     if (settings.pip_border_width_bias < 1 || settings.pip_border_width_bias > 65) {
-        settings.pip_border_width_bias = 37;  // 旧宿主/旧 UI 未写该字段时使用默认 +4 像素。
+        settings.pip_border_width_bias = 33;  // 旧宿主/旧 UI 未写该字段时使用默认 0 像素。
     }
     if (settings.hd_status_overlay != 0 && settings.hd_status_overlay != 1) {
         settings.hd_status_overlay = 0;

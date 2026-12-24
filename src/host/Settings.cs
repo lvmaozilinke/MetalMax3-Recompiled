@@ -241,7 +241,7 @@ internal sealed unsafe class HostSettings
             UiScale = UiScale,
             PipCorner = (int)PipCorner,
             PipSize = PipSize,
-            // 偏移编码：0 留给旧版 mm3_ui.dll（未写该字段），1 对应 -32，37 为默认 +4，65 对应 +32。
+            // 偏移编码：0 留给旧版 mm3_ui.dll（未写该字段），1 对应 -32，33 为默认 0，65 对应 +32。
             PipBorderWidthBias = Math.Clamp(PipBorderWidth, ViewOptions.MinPipBorderWidth, ViewOptions.MaxPipBorderWidth)
                 - ViewOptions.MinPipBorderWidth + 1,
             PipPreferOutside = PipPreferOutside ? 1 : 0,
