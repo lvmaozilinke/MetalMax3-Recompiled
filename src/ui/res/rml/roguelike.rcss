@@ -164,6 +164,7 @@ body {
     display: flex; flex-direction: column; gap: 6dp; overflow: hidden;
     border-width: 2dp; border-color: #3A5E4B; border-top-width: 5dp; border-top-color: #5CD070; border-radius: 6dp;
     decorator: vertical-gradient(#15241BF2 #0B120EF8);
+    cursor: pointer;
     transition: transform 0.14s cubic-in-out, border-color 0.14s linear-in-out, background-color 0.14s linear-in-out;
 }
 /* 遭遇战 · 军用橄榄青 */
@@ -873,17 +874,19 @@ progress.gm-bar-low fill { background-color: #E04F47; }
 .gm-cta-chip { background-color: #6B21A8; border-color: #C084FC; color: #FAF5FF; }
 .gm-cta-chip:hover { background-color: #7E22CE; border-color: #E9D5FF; }
 
-/* 驿站 · 战车改造：限高网格 + 每台战车武器卡片 */
+/* 驿站 · 战车改造：限高网格 + 每台战车武器卡片（支持纵向滚动） */
 .gm-mod-wrap {
-    width: 100%; max-width: 1100dp; max-height: 420dp;
+    width: 100%; max-width: 1100dp; flex: 1 1 auto; min-height: 0; max-height: 420dp;
     box-sizing: border-box; padding: 8dp; overflow: hidden;
     display: flex; flex-direction: column;
     border-width: 1dp; border-color: #4A4128; border-radius: 6dp;
     background-color: #0C120E;
 }
 .gm-mod-grid {
+    flex: 1 1 auto; min-height: 0;
     display: flex; flex-direction: row; flex-wrap: wrap;
-    align-content: flex-start; gap: 10dp; min-height: 0; overflow: hidden;
+    align-content: flex-start; gap: 10dp; padding-bottom: 12dp;
+    overflow-y: auto;
 }
 .gm-mod-empty {
     padding: 28dp 20dp; text-align: center; color: #C9B98A;
@@ -994,7 +997,7 @@ progress.gm-bar-low fill { background-color: #E04F47; }
     flex: 1 1 0; min-width: 0; min-height: 128dp; box-sizing: border-box;
     padding: 9dp 11dp; border-width: 1dp; border-color: #4A4A3A; border-radius: 5dp;
     background-color: #141C15; display: flex; flex-direction: column;
-    gap: 5dp; overflow: hidden; transform: translateY(0dp);
+    gap: 5dp; overflow: hidden; cursor: pointer; transform: translateY(0dp);
 }
 .gm-choice-card:hover { border-color: #4ECDC4; transform: translateY(-2dp); }
 .gm-choice-label { color: #FFF3C4; font-size: 17dp; font-weight: bold; line-height: 1.25; }
@@ -1069,4 +1072,40 @@ progress.gm-bar-low fill { background-color: #E04F47; }
     border-color: #FFF7B2;
     background-color: #9A7418;
     color: #FFFFFF;
+}
+
+/* 移动端触控与矮横屏适配：增大按钮/标签页热区，防止三选一确认按钮被 overflow 裁切。 */
+@media (max-height: 740dp) {
+    .gm-shell {
+        padding: 6dp 12dp;
+        gap: 4dp;
+    }
+    .gm-arena {
+        overflow-y: auto;
+        justify-content: flex-start;
+    }
+    .gm-card {
+        min-height: 0;
+        padding: 8dp 11dp;
+        gap: 4dp;
+    }
+    .gm-card .gm-cta, .gm-choice-grid .gm-cta {
+        flex: 0 0 auto;
+        min-height: 40dp;
+        padding-top: 8dp;
+        padding-bottom: 8dp;
+    }
+    .gm-mod-wrap {
+        max-height: none;
+    }
+    .gm-btn, .gm-cta {
+        min-height: 38dp;
+        padding-top: 7dp;
+        padding-bottom: 7dp;
+    }
+    .gm-hud-actions button, .gm-hud-actions .gm-btn {
+        min-height: 36dp;
+        padding-left: 12dp;
+        padding-right: 12dp;
+    }
 }

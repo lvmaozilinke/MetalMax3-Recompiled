@@ -255,7 +255,7 @@ internal static class RoguelikeHtml
             }
             sb.Append("</div>");
         }
-        sb.Append("<div class=\"gm-nav-hint\">手柄: 方向/摇杆选择 · A确认 · B返回 · L/R切页签 · Y出发 · X菜单 · Select切换 | 键盘: 同步游戏键位 / F2切换</div>");
+        sb.Append("<div class=\"gm-nav-hint\">触屏: 点选卡片确认 | 手柄: 方向/摇杆选择 · A确认 · B返回 · L/R切页签 · Y出发 · X菜单 · Select切换 | 键盘: 同步游戏键位 / F2切换</div>");
         sb.Append("</div>");
     }
 
@@ -600,7 +600,7 @@ internal static class RoguelikeHtml
             string ctaCls = kit.StarterVehicleRecord >= 0 ? "gm-cta gm-cta-vehicle"
                 : kit.StarterRecruitClassId >= 0 ? "gm-cta gm-cta-recruit"
                 : "gm-cta gm-cta-supply";
-            sb.Append($"<div class=\"{cardCls}\" data-focus-cmd=\"{E(cmd)}\">")
+            sb.Append($"<div class=\"{cardCls}\" data-roguelike=\"{E(cmd)}\" data-focus-cmd=\"{E(cmd)}\">")
                 .Append($"<div class=\"gm-card-head\"><span class=\"gm-card-code\">KIT-0{idx++}</span><span class=\"gm-card-tag\">{E(kit.Archetype)}</span></div>")
                 .Append($"<div class=\"gm-card-title\">{E(kit.Title)}</div>")
                 .Append("<div class=\"gm-pills\">");
@@ -643,7 +643,7 @@ internal static class RoguelikeHtml
 
             string cmd = $"orig_reward:{r.Id}";
             if (RoguelikeRuntime.FocusedCommand == cmd) cardCls += " gm-focused";
-            sb.Append($"<div class=\"{cardCls}\" data-focus-cmd=\"{E(cmd)}\">")
+            sb.Append($"<div class=\"{cardCls}\" data-roguelike=\"{E(cmd)}\" data-focus-cmd=\"{E(cmd)}\">")
                 .Append($"<div class=\"gm-card-head\"><span class=\"gm-card-code\">RW-0{idx++}</span><span class=\"gm-card-tag\">{tag}</span></div>")
                 .Append($"<div class=\"gm-card-title\">{E(r.Title)}</div>")
                 .Append("<div class=\"gm-pills\">");
@@ -891,7 +891,7 @@ internal static class RoguelikeHtml
                 wantedStrip = $"<div class=\"gm-wanted-strip\">WANTED // 赏金通缉令{bountyText}</div>";
                 bountyIntel = $"<div class=\"gm-bounty-intel\">{E(RoguelikeNarrative.GetBountyIntel(node.LeadMonsterId, node.Title))}</div>";
             }
-            sb.Append($"<div class=\"{cardCls}\" data-focus-cmd=\"{E(evCmd)}\">")
+            sb.Append($"<div class=\"{cardCls}\" data-roguelike=\"{E(evCmd)}\" data-focus-cmd=\"{E(evCmd)}\">")
                 .Append($"<div class=\"gm-card-head\"><span class=\"gm-card-code\">OP-0{idx++}</span><span class=\"gm-card-tag\">{E(tag)}</span></div>")
                 .Append(wantedStrip)
                 .Append(bountyIntel)
@@ -967,7 +967,7 @@ internal static class RoguelikeHtml
         {
             string cmd = $"orig_choice:{opt.Id}";
             string cls = "gm-choice-card" + (RoguelikeRuntime.FocusedCommand == cmd ? " gm-focused" : "");
-            sb.Append($"<div class=\"{cls}\" data-focus-cmd=\"{E(cmd)}\">")
+            sb.Append($"<div class=\"{cls}\" data-roguelike=\"{E(cmd)}\" data-focus-cmd=\"{E(cmd)}\">")
                 .Append($"<div class=\"gm-choice-label\">{E(opt.Label)}</div>")
                 .Append($"<div class=\"gm-choice-hint\">{E(opt.EffectHint)}</div>");
             if (opt.RequiredJob != null)

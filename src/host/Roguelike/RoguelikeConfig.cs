@@ -17,8 +17,8 @@ internal sealed class RoguelikeConfigData
 internal sealed class RogueMonstersConfig
 {
     public int NormalMonsterMaxId { get; set; } = 402;
-    public int[] ExcludedMonsterIds { get; set; } = [258, 259, 260, 261, 262, 263, 264];
-    public int[] ExcludedBountyIds { get; set; } = [];
+    public int[] ExcludedMonsterIds { get; set; } = [258, 259, 260, 261, 262, 263, 264, 456, 457, 458, 459, 460, 461, 462, 463];
+    public int[] ExcludedBountyIds { get; set; } = [20];
     public int[] RequireVehicleMonsterIds { get; set; } = [328, 344];
     public Dictionary<string, int> MonsterMinStage { get; set; } = new()
     {
