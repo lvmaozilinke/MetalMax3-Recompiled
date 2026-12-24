@@ -29,8 +29,8 @@ internal sealed class RogueOriginalMonster
     public int Money { get; set; }
     public int[][] Drops { get; set; } = [];
     public string Name { get; set; } = "";
-    public string DisplayName => !string.IsNullOrWhiteSpace(Name) ? Name
-        : RoguelikeOriginalData.MonsterFallbackName(Id) ?? $"原版敌人 #{Id}";
+    public string DisplayName => RoguelikeConfig.GetMonsterDisplayNameOverride(Id)
+        ?? (!string.IsNullOrWhiteSpace(Name) ? Name : RoguelikeOriginalData.MonsterFallbackName(Id) ?? $"原版敌人 #{Id}");
 }
 
 internal sealed class RogueItemEffect

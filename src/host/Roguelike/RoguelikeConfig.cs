@@ -16,11 +16,14 @@ internal sealed class RoguelikeConfigData
 
 internal sealed class RogueMonstersConfig
 {
+    public int NormalMonsterMaxId { get; set; } = 402;
     public int[] ExcludedMonsterIds { get; set; } = [258, 259, 260, 261, 262, 263, 264];
     public int[] ExcludedBountyIds { get; set; } = [];
     public int[] RequireVehicleMonsterIds { get; set; } = [328, 344];
     public Dictionary<string, int> MonsterMinStage { get; set; } = new()
     {
+        ["424"] = 8,
+        ["425"] = 8,
         ["430"] = 8,
         ["455"] = 8,
         ["476"] = 8,
@@ -28,6 +31,7 @@ internal sealed class RogueMonstersConfig
     };
     public Dictionary<string, int> BountyMinStage { get; set; } = new()
     {
+        ["6"] = 8,
         ["9"] = 8,
         ["18"] = 8,
         ["22"] = 8,
@@ -35,13 +39,17 @@ internal sealed class RogueMonstersConfig
     };
     public Dictionary<string, string> MonsterDisplayNameOverrides { get; set; } = new()
     {
+        ["223"] = "烧烤鼠",
         ["417"] = "多明戈斯",
         ["422"] = "沙门氏车",
+        ["424"] = "气象云",
         ["426"] = "火星水母",
         ["443"] = "阿尔梅达",
         ["450"] = "极速王者",
         ["452"] = "冥界列车",
         ["467"] = "奥罗克",
+        ["472"] = "章鱼·莫德",
+        ["473"] = "章鱼·莫德",
         ["509"] = "土星水母",
     };
 }
@@ -193,6 +201,14 @@ internal static class RoguelikeConfig
         {
             LoadLocked();
         }
+    }
+
+    internal static int GetNormalMonsterMaxId()
+    {
+        int raw = Current.Monsters.NormalMonsterMaxId;
+        return raw <= 0
+            ? RoguelikeOriginalData.MaxNativeBattleMonsterId
+            : Math.Clamp(raw, 1, RoguelikeOriginalData.MaxNativeBattleMonsterId);
     }
 
     internal static bool IsMonsterExcluded(int monsterId)

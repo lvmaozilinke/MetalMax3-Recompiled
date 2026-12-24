@@ -2031,6 +2031,30 @@ void TestExternalRoguelikeConfig()
             blockedRun.GenerateNodesForStage(null);
             Check(!ContainsMonster(blockedRun, 430),
                 $"stage {blockedStage} draw {i} must not contain 猴面包树怪 (430) by default");
+            Check(!ContainsMonster(blockedRun, 424) && !ContainsMonster(blockedRun, 425),
+                $"stage {blockedStage} draw {i} must not contain 气象云 (424/425) by default");
+        }
+    }
+
+    // 1.5) 校验 DisplayName 优先走配置覆盖修正错名（424=气象云、223=烧烤鼠），且常规/精英战绝不混入 >402 的墙壁/赏金首变体
+    Check(RoguelikeOriginalData.Monster(424)?.DisplayName == "气象云"
+          && RoguelikeOriginalData.Monster(223)?.DisplayName == "烧烤鼠",
+        $"mislabeled catalog monsters 424/223 are corrected via config override (424={RoguelikeOriginalData.Monster(424)?.DisplayName}, 223={RoguelikeOriginalData.Monster(223)?.DisplayName})");
+    var normalCapRun = new RoguelikeRunState();
+    normalCapRun.Reset();
+    for (int i = 0; i < 60; i++)
+    {
+        normalCapRun.GenerateNodesForStage(null);
+        foreach (var n in normalCapRun.CurrentNodes.Where(x => x.Kind is RogueEventKind.Battle or RogueEventKind.EliteBattle))
+        {
+            Check(n.LeadMonsterId <= RoguelikeConfig.GetNormalMonsterMaxId(),
+                $"normal/elite lead #{n.LeadMonsterId} must be <= {RoguelikeConfig.GetNormalMonsterMaxId()}");
+            if (n.EnemyGroups != null)
+            {
+                foreach (var g in n.EnemyGroups)
+                    Check(g[0] <= RoguelikeConfig.GetNormalMonsterMaxId(),
+                        $"normal/elite group #{g[0]} must be <= {RoguelikeConfig.GetNormalMonsterMaxId()}");
+            }
         }
     }
 
