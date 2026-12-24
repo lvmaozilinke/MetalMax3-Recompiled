@@ -583,3 +583,186 @@ modal-actions.vertical button.modal-btn {
         width: 100%;
     }
 }
+
+/* ==========================================================================
+   游戏内对话框预设体 —— 1:1 复刻自 HTML 版对话窗。
+   视觉基准：正文 34px 为设计基准；根字号缩小 20%，以下几何 em 按 1.25 倍补偿，
+   框体像素尺寸保持不变。主框 722x155px、名牌高 59px、选择框 148x103px。
+   边框斜切/切角/四层渐变由九宫格贴图实现（RCSS 无 clip-path）。
+   ========================================================================== */
+@spritesheet game-dialog-sprites {
+    src: ../images/dlg_body.png;
+    dlg-body:        0px 0px 722px 155px;
+    dlg-body-inner:  30px 26px 662px 103px;
+}
+@spritesheet game-dialog-name {
+    src: ../images/dlg_name.png;
+    dlg-name:        0px 0px 217px 59px;
+    dlg-name-inner:  26px 15px 165px 29px;
+}
+@spritesheet game-dialog-choice {
+    src: ../images/dlg_choice.png;
+    dlg-choice:        0px 0px 148px 103px;
+    dlg-choice-inner:  18px 16px 112px 71px;
+}
+
+window.modal.game-dialog {
+    position: absolute;
+    left: 0;
+    top: 0;
+    margin: 0;
+    max-width: none;
+    max-height: none;
+    border-width: 0;
+    border-radius: 0;
+    decorator: none;
+    transform: none;
+    transition: none;
+    pointer-events: none;
+}
+
+.game-dialog modal-dialog {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    width: 100%;
+    padding: 0;
+}
+
+/* 白字黑描边 + 右下投影（HTML: 3px 描边 + 2px 投影） */
+.game-dialog modal-title,
+.game-dialog modal-body,
+.game-dialog button.modal-btn {
+    color: #FFFFFF;
+    font-family: MM3CJK;
+    font-effect: outline(0.11em #000000), shadow(0.07375em 0.07375em #000000);
+}
+
+/* ---------- 名牌：标题框右上斜切，宽度随名字自适应 ---------- */
+.game-dialog modal-header {
+    position: absolute;
+    left: 0.3625em;
+    bottom: 5.925em;                /* 主框顶(5.775em) + 0.15em 间隔 */
+    width: auto;
+    max-width: 78%;
+    height: 2.175em;
+    padding: 0.075em 1.0625em 0.075em 0.9em;
+    border-width: 0;
+    decorator: ninepatch(dlg-name, dlg-name-inner);
+    pointer-events: auto;
+}
+.game-dialog modal-title {
+    font-size: 1em;
+    line-height: 1.5em;
+    white-space: nowrap;
+}
+
+/* ---------- 主对话框：四角 45° 切角，底部留白 ---------- */
+.game-dialog modal-body {
+    position: absolute;
+    left: 0.3625em;
+    right: 0.3625em;                /* 与左侧对称的外边距；不用 calc()，兼容 RmlUi */
+    bottom: 0.075em;
+    width: auto;
+    max-width: none;
+    height: 5.7em;
+    padding: 0.5em 1.25em 0.5em 1.25em;     /* 上下加大；左右略收，正文往左靠一点 */
+    border-width: 0;
+    decorator: ninepatch(dlg-body, dlg-body-inner);
+    font-size: 1em;
+    line-height: 1.29em;
+    white-space: nowrap;            /* 默认单行；仅 \n(转<br/>) 才换行 */
+    word-break: normal;
+    overflow: auto;
+    pointer-events: auto;
+}
+
+/* ---------- 选择框：棕色圆角，位于名牌上方右侧 ---------- */
+.game-dialog modal-actions.vertical {
+    position: absolute;
+    right: 0.5875em;
+    bottom: 5.925em;
+    gap: 0;
+    width: auto;
+    min-width: 5.4375em;
+    max-width: 43%;
+    max-height: 11.25em;
+    padding: 0.175em 0.125em;
+    border-width: 0;
+    decorator: ninepatch(dlg-choice, dlg-choice-inner);
+    overflow: auto;
+    pointer-events: auto;
+}
+
+.game-dialog modal-actions.vertical button.modal-btn {
+    position: relative;
+    width: auto;
+    padding: 0.15em 0.6875em 0.15em 1.8125em;
+    min-height: 1.625em;
+    border: 0;
+    decorator: none;
+    text-align: left;
+    font-size: 1em;
+    background: transparent;
+    color: #FFFFFF;
+}
+
+/* 手指光标：从原图抠出的真实图案，左右轻摆 */
+.game-dialog choice-marker {
+    position: absolute;
+    left: -1.0em;                   /* 往右移一点，盖住手右侧与选择框之间的背景缝 */
+    top: 0.025em;
+    width: 1.6875em;
+    height: 1.5125em;
+    decorator: image("../images/dlg_cursor.png");
+    animation: 0.9s ease-in-out infinite alternate dialogue-wiggle;
+    visibility: hidden;
+}
+.game-dialog button:focus choice-marker {
+    visibility: visible;
+}
+
+/* ---------- 仅对白态：右下角倒三角，上下跳动 ---------- */
+/* 倒三角覆盖在主对话框内右下角，而不是屏幕右下角 */
+.game-dialog.dialogue-only modal-actions.vertical {
+    left: 0.3625em;
+    right: 0.3625em;
+    bottom: 0.075em;
+    width: auto;
+    height: 5.7em;
+    min-width: 0;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    decorator: none;
+    padding: 0;
+}
+.game-dialog.dialogue-only button.modal-btn {
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    color: transparent;
+    font-effect: none;              /* 关键：否则描边会把「继续」文字画出来 */
+    font-size: 1em;
+    overflow: visible;
+}
+.game-dialog continue-marker {
+    position: absolute;
+    right: 0.9em;                   /* 往左移，离右边缘远一点 */
+    bottom: 0.9em;
+    width: 1.175em;
+    height: 0.925em;
+    decorator: image("../images/dlg_arrow.png");
+    color: transparent;
+    font-effect: none;
+    animation: 0.85s ease-in-out infinite alternate dialogue-bounce;
+}
+
+@keyframes dialogue-bounce {
+    from { transform: translateY(0); }
+    to   { transform: translateY(0.1875em); }
+}
+@keyframes dialogue-wiggle {
+    from { transform: translateX(-0.1125em); }
+    to   { transform: translateX(0.15em); }
+}

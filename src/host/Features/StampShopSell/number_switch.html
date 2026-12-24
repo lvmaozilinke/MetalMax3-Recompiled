@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>重装机兵 数量选择器 · 1:1 HTML 复刻 Demo</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: #000000;
+    color: #cfd8ca;
+    font-family: "SimHei", "Microsoft YaHei", sans-serif;
+  }
+  body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    padding: 20px;
+  }
+
+  /* 纯黑舞台：1:1 复刻截图比例 (768 × 216) */
+  .stage {
+    width: 768px;
+    max-width: 100%;
+    background: #000000;
+    user-select: none;
+  }
+  .selector-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: #000000;
+  }
+
+  .txt {
+    font-family: "SimHei", "黑体", monospace, sans-serif;
+    font-weight: 400;
+    white-space: pre;
+  }
+  .digit-char {
+    font-family: "Consolas", "SimHei", monospace;
+    font-weight: 400;
+    font-size: 32px;
+  }
+  .clickable { cursor: pointer; }
+
+  /* 箭头平滑水平移动 + 轻微呼吸/跳动反馈 */
+  #arrowsGroup {
+    transition: transform .08s ease-out;
+  }
+  @keyframes upBounce {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-2px); }
+  }
+  @keyframes downBounce {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(2px); }
+  }
+  #arrowUpAnim   { animation: upBounce 1s ease-in-out infinite; }
+  #arrowDownAnim { animation: downBounce 1s ease-in-out infinite; }
+
+  /* 选中位数微弱底框提示（可点击热区） */
+  .digit-hit:hover rect {
+    fill: rgba(255, 255, 255, 0.08);
+  }
+
+  /* 底部极简控制条（融于纯黑背景） */
+  .controls {
+    width: 768px;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  .status-line {
+    font-size: 13px;
+    color: #93b87d;
+    min-height: 20px;
+    letter-spacing: .5px;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: #7c8777;
+  }
+  .toolbar button {
+    background: #141a12;
+    border: 1px solid #3c5233;
+    color: #cbd6c5;
+    padding: 5px 11px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    font-family: inherit;
+    transition: background .15s, border-color .15s;
+  }
+  .toolbar button:hover {
+    background: #24321e;
+    border-color: #6b915a;
+    color: #ffffff;
+  }
+  .toolbar label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .toolbar input {
+    background: #0e120d;
+    border: 1px solid #33442c;
+    color: #e4ece0;
+    padding: 4px 7px;
+    border-radius: 3px;
+    font-size: 12px;
+    font-family: inherit;
+    width: 96px;
+  }
+  .toolbar input.num { width: 58px; text-align: center; }
+  kbd {
+    background: #181e16;
+    border: 1px solid #3c4a37;
+    border-radius: 3px;
+    padding: 1px 5px;
+    color: #d6e2d0;
+    font-family: monospace;
+    font-size: 11px;
+  }
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <svg class="selector-svg" id="svgStage" viewBox="0 0 768 216" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+    <defs>
+      <!-- 顶部道具条渐变：与原框一致的军绿立体渐变 -->
+      <linearGradient id="topBarBody" x1="0" y1="14" x2="0" y2="82" gradientUnits="userSpaceOnUse">
+        <stop offset="0"    stop-color="#587b44"/>
+        <stop offset="0.16" stop-color="#3e5930"/>
+        <stop offset="0.82" stop-color="#3d572f"/>
+        <stop offset="1"    stop-color="#5d8649"/>
+      </linearGradient>
+
+      <!-- 下方数量选择框渐变 -->
+      <linearGradient id="qtyBoxBody" x1="0" y1="96" x2="0" y2="196" gradientUnits="userSpaceOnUse">
+        <stop offset="0"    stop-color="#567942"/>
+        <stop offset="0.16" stop-color="#3d582f"/>
+        <stop offset="0.84" stop-color="#3b552e"/>
+        <stop offset="1"    stop-color="#5c8548"/>
+      </linearGradient>
+    </defs>
+
+    <!-- 纯黑背景 -->
+    <rect x="0" y="0" width="768" height="216" fill="#000000"/>
+
+    <!-- ==================== 1. 顶部道具名称与价格栏 (x: 18..756, y: 8..88) ==================== -->
+    <g id="topBar">
+      <!-- 4 层切角边框：黑外框 → 深绿暗边 → 亮绿内沿 → 渐变绿底 -->
+      <polygon points="27,8 747,8 756,17 756,79 747,88 27,88 18,79 18,17" fill="#000000"/>
+      <polygon points="28,10 746,10 754,18 754,78 746,86 28,86 20,78 20,18" fill="#1d3716"/>
+      <polygon points="29,12 745,12 752,19 752,77 745,84 29,84 22,77 22,19" fill="#8fb77a"/>
+      <polygon points="30,14 744,14 750,20 750,76 744,82 30,82 24,76 24,20" fill="url(#topBarBody)"/>
+
+      <!-- 黄色像素道具袋图标 (与原图同款) -->
+      <g transform="translate(120, 26)">
+        <rect x="15" y="0" width="21" height="6" fill="#7d8400"/>
+        <rect x="18" y="3" width="15" height="3" fill="#eef018"/>
+        <rect x="12" y="6" width="27" height="3" fill="#6b7200"/>
+        <polygon points="9,9 42,9 45,18 45,36 39,42 12,42 6,36 6,18" fill="#828a00"/>
+        <polygon points="12,12 39,12 42,21 42,33 36,39 15,39 9,33 9,21" fill="#cdd400"/>
+        <rect x="15" y="15" width="18" height="6" fill="#f2f828"/>
+        <rect x="12" y="27" width="24" height="3" fill="#9ea600"/>
+      </g>
+
+      <!-- 道具名称 -->
+      <text id="itemNameShadow" class="txt" x="218" y="61" font-size="32" letter-spacing="2" fill="#000000" stroke="#000000" stroke-width="3" stroke-linejoin="round">ＢＳ控制器</text>
+      <text id="itemNameText"   class="txt" x="216" y="59" font-size="32" letter-spacing="2" fill="#ffffff" stroke="#000000" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill">ＢＳ控制器</text>
+
+      <!-- 右侧价格 -->
+      <text id="itemPriceShadow" class="txt" x="728" y="61" font-size="32" text-anchor="end" letter-spacing="1" fill="#000000" stroke="#000000" stroke-width="3" stroke-linejoin="round">600</text>
+      <text id="itemPriceText"   class="txt" x="726" y="59" font-size="32" text-anchor="end" letter-spacing="1" fill="#ffffff" stroke="#000000" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill">600</text>
+    </g>
+
+    <!-- ==================== 2. 下方数量选择器框 (x: 264..516, y: 88..204) ==================== -->
+    <g id="qtyBox">
+      <!-- 4 层切角边框（上缘紧贴顶部道具条下沿） -->
+      <polygon points="273,88 507,88 516,97 516,195 507,204 273,204 264,195 264,97" fill="#000000"/>
+      <polygon points="274,90 506,90 514,98 514,194 506,202 274,202 266,194 266,98" fill="#1d3716"/>
+      <polygon points="275,92 505,92 512,99 512,193 505,200 275,200 268,193 268,99" fill="#8fb77a"/>
+      <polygon points="276,94 504,94 510,100 510,192 504,198 276,198 270,192 270,100" fill="url(#qtyBoxBody)"/>
+
+      <!-- 固定等宽槽位：十位(334)、个位(362)、斜杠(390)、上限十位(418)、上限个位(446) -->
+      <!-- 十位点击热区 -->
+      <g class="clickable digit-hit" id="hitTens">
+        <rect x="319" y="122" width="30" height="44" rx="4" fill="transparent"/>
+        <text id="tensShadow" class="digit-char" x="336" y="157" text-anchor="middle" fill="#000000" stroke="#000000" stroke-width="3" stroke-linejoin="round">0</text>
+        <text id="tensText"   class="digit-char" x="334" y="155" text-anchor="middle" fill="#ffffff" stroke="#000000" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill">0</text>
+      </g>
+
+      <!-- 个位点击热区 -->
+      <g class="clickable digit-hit" id="hitOnes">
+        <rect x="347" y="122" width="30" height="44" rx="4" fill="transparent"/>
+        <text id="onesShadow" class="digit-char" x="364" y="157" text-anchor="middle" fill="#000000" stroke="#000000" stroke-width="3" stroke-linejoin="round">1</text>
+        <text id="onesText"   class="digit-char" x="362" y="155" text-anchor="middle" fill="#ffffff" stroke="#000000" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill">1</text>
+      </g>
+
+      <!-- 斜杠与最大数量 /95 -->
+      <text class="digit-char" x="392" y="157" text-anchor="middle" fill="#000000" stroke="#000000" stroke-width="3" stroke-linejoin="round">/</text>
+      <text class="digit-char" x="390" y="155" text-anchor="middle" fill="#ffffff" stroke="#000000" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill">/</text>
+
+      <text id="maxTensShadow" class="digit-char" x="420" y="157" text-anchor="middle" fill="#000000" stroke="#000000" stroke-width="3" stroke-linejoin="round">9</text>
+      <text id="maxTensText"   class="digit-char" x="418" y="155" text-anchor="middle" fill="#ffffff" stroke="#000000" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill">9</text>
+
+      <text id="maxOnesShadow" class="digit-char" x="448" y="157" text-anchor="middle" fill="#000000" stroke="#000000" stroke-width="3" stroke-linejoin="round">5</text>
+      <text id="maxOnesText"   class="digit-char" x="446" y="155" text-anchor="middle" fill="#ffffff" stroke="#000000" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill">5</text>
+
+      <!-- 上下选择三角箭头组：根据选中「十位 (334)」或「个位 (362)」水平移动 -->
+      <g id="arrowsGroup" transform="translate(362, 0)">
+        <!-- 上三角 ▲ (点击加数) -->
+        <g class="clickable" id="btnUp">
+          <rect x="-20" y="96" width="40" height="28" fill="transparent"/>
+          <g id="arrowUpAnim">
+            <polygon points="0,101 15,116 -15,116" fill="#000000"/>
+            <polygon points="0,104 11,114 -11,114" fill="#ffffff"/>
+          </g>
+        </g>
+
+        <!-- 下三角 ▼ (点击减数) -->
+        <g class="clickable" id="btnDown">
+          <rect x="-20" y="166" width="40" height="28" fill="transparent"/>
+          <g id="arrowDownAnim">
+            <polygon points="-15,172 15,172 0,187" fill="#000000"/>
+            <polygon points="-11,174 11,174 0,184" fill="#ffffff"/>
+          </g>
+        </g>
+      </g>
+    </g>
+  </svg>
+</div>
+
+<!-- 底部极简交互提示与测试工具 -->
+<div class="controls">
+  <div class="status-line" id="statusLine">当前选中：个位数 ｜ 数量：01 / 95 ｜ 合计金额：600</div>
+  <div class="toolbar">
+    <span><kbd>←</kbd>/<kbd>→</kbd> 切换十位/个位</span>
+    <span><kbd>↑</kbd>/<kbd>↓</kbd> 增减数量</span>
+    <span><kbd>Enter</kbd> 确认</span>
+    <button id="btnPreset1">图1: 01/95 (个位)</button>
+    <button id="btnPreset2">图2: 30/95 (十位)</button>
+    <label>物品 <input id="inName" value="ＢＳ控制器"></label>
+    <label>单价 <input class="num" id="inPrice" type="number" min="0" value="600"></label>
+    <label>上限 <input class="num" id="inMax" type="number" min="1" max="99" value="95"></label>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+
+  const state = {
+    qty: 1,         // 当前数量 (1 .. maxQty)
+    maxQty: 95,     // 上限 (1 .. 99)
+    unitPrice: 600, // 顶部右侧显示的金额
+    digit: "ones"   // "tens" 十位 | "ones" 个位
+  };
+
+  function render() {
+    // 夹紧范围
+    state.maxQty = Math.max(1, Math.min(99, state.maxQty));
+    state.qty = Math.max(1, Math.min(state.maxQty, state.qty));
+
+    const qStr = String(state.qty).padStart(2, "0");
+    const mStr = String(state.maxQty).padStart(2, "0");
+
+    $("tensShadow").textContent = $("tensText").textContent = qStr[0];
+    $("onesShadow").textContent = $("onesText").textContent = qStr[1];
+    $("maxTensShadow").textContent = $("maxTensText").textContent = mStr[0];
+    $("maxOnesShadow").textContent = $("maxOnesText").textContent = mStr[1];
+
+    // 箭头位置：十位中心 x=334，个位中心 x=362
+    const arrowX = state.digit === "tens" ? 334 : 362;
+    $("arrowsGroup").setAttribute("transform", `translate(${arrowX}, 0)`);
+
+    const digitName = state.digit === "tens" ? "十位数" : "个位数";
+    const total = state.qty * state.unitPrice;
+    $("statusLine").textContent =
+      `当前选中：${digitName} ｜ 数量：${qStr} / ${mStr} ｜ 合计金额：${total}`;
+  }
+
+  function stepValue(dir) {
+    // dir: +1 或 -1
+    if (state.digit === "ones") {
+      if (dir > 0) {
+        state.qty = state.qty >= state.maxQty ? 1 : state.qty + 1;
+      } else {
+        state.qty = state.qty <= 1 ? state.maxQty : state.qty - 1;
+      }
+    } else {
+      // 十位数步进 10
+      if (dir > 0) {
+        state.qty = state.qty >= state.maxQty ? 1 : Math.min(state.maxQty, state.qty + 10);
+      } else {
+        state.qty = state.qty <= 1 ? state.maxQty : Math.max(1, state.qty - 10);
+      }
+    }
+    render();
+  }
+
+  function selectDigit(d) {
+    state.digit = d;
+    render();
+  }
+
+  /* ==================== 鼠标点击与滚轮事件 ==================== */
+  $("hitTens").addEventListener("click", () => selectDigit("tens"));
+  $("hitOnes").addEventListener("click", () => selectDigit("ones"));
+  $("btnUp").addEventListener("click",   () => stepValue(1));
+  $("btnDown").addEventListener("click", () => stepValue(-1));
+
+  $("qtyBox").addEventListener("wheel", e => {
+    e.preventDefault();
+    stepValue(e.deltaY < 0 ? 1 : -1);
+  }, { passive: false });
+
+  /* ==================== 键盘控制 ==================== */
+  document.addEventListener("keydown", e => {
+    // 如果正在输入框里打字，不拦截方向键以外的操作
+    const inInput = document.activeElement && document.activeElement.tagName === "INPUT";
+    if (inInput) return;
+
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      selectDigit("tens");
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      selectDigit("ones");
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      stepValue(1);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      stepValue(-1);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const qStr = String(state.qty).padStart(2, "0");
+      $("statusLine").textContent =
+        `✔ 已确认选择「${$("itemNameText").textContent}」× ${qStr}（共 ${state.qty * state.unitPrice} G）`;
+    } else if (/^[0-9]$/.test(e.key)) {
+      // 直接按数字键修改当前选中的那一位
+      const n = Number(e.key);
+      const t = Math.floor(state.qty / 10);
+      const o = state.qty % 10;
+      const next = state.digit === "tens" ? n * 10 + o : t * 10 + n;
+      state.qty = Math.max(1, Math.min(state.maxQty, next));
+      render();
+    }
+  });
+
+  /* ==================== 底部预设与自定义测试 ==================== */
+  $("btnPreset1").addEventListener("click", () => {
+    state.maxQty = 95;
+    state.qty = 1;
+    state.digit = "ones";
+    $("inMax").value = 95;
+    render();
+  });
+  $("btnPreset2").addEventListener("click", () => {
+    state.maxQty = 95;
+    state.qty = 30;
+    state.digit = "tens";
+    $("inMax").value = 95;
+    render();
+  });
+
+  $("inName").addEventListener("input", e => {
+    $("itemNameShadow").textContent = $("itemNameText").textContent = e.target.value;
+  });
+  $("inPrice").addEventListener("input", e => {
+    const v = Math.max(0, Number(e.target.value) || 0);
+    state.unitPrice = v;
+    $("itemPriceShadow").textContent = $("itemPriceText").textContent = String(v);
+    render();
+  });
+  $("inMax").addEventListener("input", e => {
+    state.maxQty = Math.max(1, Math.min(99, Number(e.target.value) || 1));
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

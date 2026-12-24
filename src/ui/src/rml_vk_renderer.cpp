@@ -235,6 +235,7 @@ void RmlVkRenderer::Shutdown() {
         return;
     }
     vkDeviceWaitIdle(mDevice);
+    ClearOverlay();
     FlushGarbage();
     DestroyRenderPassAndPipelines();
 
@@ -271,6 +272,7 @@ void RmlVkRenderer::Shutdown() {
         vkDestroyShaderModule(mDevice, mFragTexShader, nullptr);
         mFragTexShader = VK_NULL_HANDLE;
     }
+    WaitPendingUpload();
     if (mUploadFence) {
         vkDestroyFence(mDevice, mUploadFence, nullptr);
         mUploadFence = VK_NULL_HANDLE;
@@ -575,6 +577,184 @@ void RmlVkRenderer::EndFrame() {
     mCmd = VK_NULL_HANDLE;
 }
 
+void RmlVkRenderer::WaitPendingUpload() {
+    if (!mUploadInFlight) return;
+    vkWaitForFences(mDevice, 1, &mUploadFence, VK_TRUE, UINT64_MAX);
+    if (mPendingStaging) {
+        vmaDestroyBuffer(mAllocator, mPendingStaging, mPendingStagingAlloc);
+        mPendingStaging = VK_NULL_HANDLE;
+        mPendingStagingAlloc = VK_NULL_HANDLE;
+    }
+    mUploadInFlight = false;
+}
+
+bool RmlVkRenderer::SetOverlay(int slot, const Rml::byte* rgba, int width, int height,
+                               uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+    if (slot < 0 || slot >= 3 || !mInitialized || !rgba || width <= 0 || height <= 0 ||
+        x1 <= x0 || y1 <= y0) {
+        return false;
+    }
+    OverlaySlot& s = mOverlays[slot];
+    const size_t bytes = size_t(width) * size_t(height) * 4;
+
+    // 纹理复用：尺寸相同则只更新已有 VkImage 内容，不重建 image/view/descriptor set。
+    if (!s.texture || s.width != width || s.height != height) {
+        if (s.texture) { ReleaseTexture(s.texture); s.texture = 0; }
+        s.texture = GenerateTexture({rgba, bytes}, {width, height});
+        if (!s.texture) return false;
+        s.width = width;
+        s.height = height;
+    } else {
+        auto* t = reinterpret_cast<Texture*>(s.texture);
+        VkBuffer staging = VK_NULL_HANDLE;
+        VmaAllocation stagingAlloc = VK_NULL_HANDLE;
+        VkBufferCreateInfo bInfo{};
+        bInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bInfo.size = bytes;
+        bInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        VmaAllocationCreateInfo aInfo{};
+        aInfo.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
+        aInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        VmaAllocationInfo mInfo{};
+        if (vmaCreateBuffer(mAllocator, &bInfo, &aInfo, &staging, &stagingAlloc, &mInfo) != VK_SUCCESS) {
+            return false;
+        }
+        std::memcpy(mInfo.pMappedData, rgba, bytes);
+        WaitPendingUpload(); // 等上一次异步上传完成，才能复用上传命令缓冲/fence
+
+        vkResetFences(mDevice, 1, &mUploadFence);
+        vkResetCommandPool(mDevice, mUploadPool, 0);
+        VkCommandBufferBeginInfo beginInfo{};
+        beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        vkBeginCommandBuffer(mUploadCmd, &beginInfo);
+
+        VkImageMemoryBarrier toDst{};
+        toDst.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        toDst.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        toDst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        toDst.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        toDst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toDst.image = t->image;
+        toDst.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(mUploadCmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             0, 0, nullptr, 0, nullptr, 1, &toDst);
+
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {uint32_t(width), uint32_t(height), 1};
+        vkCmdCopyBufferToImage(mUploadCmd, staging, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+        VkImageMemoryBarrier toSample{};
+        toSample.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        toSample.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        toSample.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        toSample.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toSample.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        toSample.image = t->image;
+        toSample.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(mUploadCmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                             0, 0, nullptr, 0, nullptr, 1, &toSample);
+
+        vkEndCommandBuffer(mUploadCmd);
+        VkSubmitInfo submitInfo{};
+        submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        submitInfo.commandBufferCount = 1;
+        submitInfo.pCommandBuffers = &mUploadCmd;
+        vkQueueSubmit(mQueue, 1, &submitInfo, mUploadFence);
+        // 异步：不在渲染线程同步等 GPU，暂存缓冲与等待延后到下一次上传/清理（同队列保证绘制顺序）。
+        mPendingStaging = staging;
+        mPendingStagingAlloc = stagingAlloc;
+        mUploadInFlight = true;
+    }
+
+    // quad 复用：仅当目标矩形变化时重新编译。
+    if (!s.quad || s.x0 != x0 || s.y0 != y0 || s.x1 != x1 || s.y1 != y1) {
+        if (s.quad) { ReleaseGeometry(s.quad); s.quad = 0; }
+        const float fx0 = float(x0), fy0 = float(y0);
+        const float fx1 = float(x1), fy1 = float(y1);
+        const Rml::ColourbPremultiplied white(255, 255, 255, 255);
+        Rml::Vertex vertices[4] = {
+            {Rml::Vector2f{fx0, fy0}, white, Rml::Vector2f{0.0f, 0.0f}},
+            {Rml::Vector2f{fx1, fy0}, white, Rml::Vector2f{1.0f, 0.0f}},
+            {Rml::Vector2f{fx1, fy1}, white, Rml::Vector2f{1.0f, 1.0f}},
+            {Rml::Vector2f{fx0, fy1}, white, Rml::Vector2f{0.0f, 1.0f}},
+        };
+        const int indices[6] = {0, 1, 2, 0, 2, 3};
+        s.quad = CompileGeometry({vertices, 4}, {indices, 6});
+        if (!s.quad) return false;
+        s.x0 = x0; s.y0 = y0; s.x1 = x1; s.y1 = y1;
+    }
+    s.active = true;
+    return true;
+}
+
+void RmlVkRenderer::SetOverlayOffset(int slot, float offsetX, float offsetY) {
+    if (slot < 0 || slot >= 3) return;
+    mOverlays[slot].offsetX = offsetX;
+    mOverlays[slot].offsetY = offsetY;
+}
+
+void RmlVkRenderer::ClearOverlay(int slot) {
+    if (slot < 0 || slot >= 3) return;
+    WaitPendingUpload(); // 可能在拷贝该槽纹理，先等完成再释放
+    OverlaySlot& s = mOverlays[slot];
+    if (s.texture) { ReleaseTexture(s.texture); s.texture = 0; }
+    if (s.quad) { ReleaseGeometry(s.quad); s.quad = 0; }
+    s.active = false;
+    s.width = s.height = 0;
+    s.offsetX = s.offsetY = 0.0f;
+}
+
+void RmlVkRenderer::ClearOverlay() {
+    ClearOverlay(0);
+    ClearOverlay(1);
+    ClearOverlay(2);
+}
+
+void RmlVkRenderer::RenderOverlay() {
+    if (!mInRenderPass || !mCmd) return;
+    for (int slot = 0; slot < 3; ++slot) {
+        OverlaySlot& s = mOverlays[slot];
+        if (!s.active || !s.quad || !s.texture) continue;
+        auto* g = reinterpret_cast<Geometry*>(s.quad);
+        auto* t = reinterpret_cast<Texture*>(s.texture);
+        if (!t->set || mUboOffset + mUboStride > mUboCapacity) continue;
+
+        auto* ubo = reinterpret_cast<VertexPushUBO*>(mUboMapped + mUboOffset);
+        ubo->transform = mProjection;
+        ubo->translate = Rml::Vector2f{s.offsetX, s.offsetY};
+        uint32_t dynOffset = static_cast<uint32_t>(mUboOffset);
+        mUboOffset += mUboStride;
+
+        // 偏移量用于光标悬浮动画：扩大裁剪框避免平移时被裁掉。
+        int32_t margin = static_cast<int32_t>(std::ceil(std::max(std::fabs(s.offsetX), std::fabs(s.offsetY)))) + 1;
+        int32_t sx0 = static_cast<int32_t>(s.x0) - margin;
+        int32_t sy0 = static_cast<int32_t>(s.y0) - margin;
+        int32_t sx1 = static_cast<int32_t>(s.x1) + margin;
+        int32_t sy1 = static_cast<int32_t>(s.y1) + margin;
+        if (sx0 < 0) sx0 = 0;
+        if (sy0 < 0) sy0 = 0;
+        if (sx1 > static_cast<int32_t>(mWidth)) sx1 = static_cast<int32_t>(mWidth);
+        if (sy1 > static_cast<int32_t>(mHeight)) sy1 = static_cast<int32_t>(mHeight);
+        VkRect2D scissor{
+            {sx0, sy0},
+            {static_cast<uint32_t>(sx1 - sx0), static_cast<uint32_t>(sy1 - sy0)}};
+        vkCmdSetScissor(mCmd, 0, 1, &scissor);
+
+        vkCmdBindPipeline(mCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mPipeTexture);
+        VkDescriptorSet sets[] = {mUboSet, t->set};
+        vkCmdBindDescriptorSets(mCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mPipelineLayout, 0, 2, sets, 1, &dynOffset);
+
+        VkDeviceSize vbOffset = 0;
+        vkCmdBindVertexBuffers(mCmd, 0, 1, &g->vertexBuffer, &vbOffset);
+        vkCmdBindIndexBuffer(mCmd, g->indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        vkCmdDrawIndexed(mCmd, g->indexCount, 1, 0, 0, 0);
+    }
+    VkRect2D full{{0, 0}, {mWidth, mHeight}};
+    vkCmdSetScissor(mCmd, 0, 1, &full);
+}
+
 Rml::CompiledGeometryHandle RmlVkRenderer::CompileGeometry(Rml::Span<const Rml::Vertex> vertices, Rml::Span<const int> indices) {
     if (!mInitialized || vertices.empty() || indices.empty()) {
         return 0;
@@ -709,6 +889,7 @@ Rml::TextureHandle RmlVkRenderer::GenerateTexture(Rml::Span<const Rml::byte> sou
     if (!mInitialized || source.empty() || source_dimensions.x <= 0 || source_dimensions.y <= 0) {
         return 0;
     }
+    WaitPendingUpload(); // 会复用同一个上传池/命令缓冲/fence
 
     auto* t = new Texture{};
     const uint32_t w = static_cast<uint32_t>(source_dimensions.x);

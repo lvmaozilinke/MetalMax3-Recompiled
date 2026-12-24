@@ -8,6 +8,7 @@
 #include "number_button.hpp"
 #include "pane.hpp"
 #include "slider.hpp"
+#include "string_button.hpp"
 #include "ui.hpp"
 #include "ui_i18n.hpp"
 
@@ -19,6 +20,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <format>
 #include <functional>
 #include <iterator>
@@ -28,10 +31,12 @@
 namespace ui {
 namespace {
 
-// 「按键设置」/「调试」页签在设置窗口内的页签序号(0 起)。
+// 设置窗口内的页签序号(0 起)。
 constexpr int kControlsTabIndex = 4;
 constexpr int kDebugTabIndex = 5;
-constexpr int kCheatsTabIndex = 7;
+constexpr int kGameDataTabIndex = 6;
+constexpr int kGeneralTabIndex = 7;
+constexpr int kCheatsTabIndex = 8;
 
 // 抓键超时与手柄轴触发阈值(与独立 ControlsWindow 完全一致)。
 constexpr Uint64 kCaptureTimeoutMs = 8000;
@@ -228,6 +233,59 @@ const char* render_scale_label(int scale) {
 void show_help(Pane& rightPane, const Rml::String& text) {
     rightPane.clear();
     rightPane.add_text(text);
+}
+
+// ---- 游戏数据页:实时背包 / 战车（数据由宿主通过 mm3_ui_set_native_game_data 推送） ----
+
+const char* item_category_label(int category) {
+    switch (category) {
+    case 0: return i18n::pick("恢复道具", "恢復道具", "Recovery Items", "回復アイテム");
+    case 1: return i18n::pick("战斗道具", "戰鬥道具", "Battle Items", "戦闘アイテム");
+    case 2: return i18n::pick("特殊/任务道具", "特殊/任務道具", "Special / Quest Items", "特殊・クエスト");
+    case 3: return i18n::pick("装备", "裝備", "Equipment", "装備");
+    default: return "";
+    }
+}
+
+const char* equipment_slot_label(int slot) {
+    switch (slot) {
+    case 0: return i18n::pick("底盘", "底盤", "Chassis", "シャーシ");
+    case 1: return i18n::pick("C装置", "C裝置", "Control Device", "Cユニット");
+    case 2: return i18n::pick("引擎1", "引擎1", "Engine 1", "エンジン1");
+    case 3: return i18n::pick("引擎2", "引擎2", "Engine 2", "エンジン2");
+    case 4: return i18n::pick("装备1", "裝備1", "Weapon 1", "装備1");
+    case 5: return i18n::pick("装备2", "裝備2", "Weapon 2", "装備2");
+    case 6: return i18n::pick("装备3", "裝備3", "Weapon 3", "装備3");
+    case 7: return i18n::pick("装备4", "裝備4", "Weapon 4", "装備4");
+    case 8: return i18n::pick("装备5", "裝備5", "Weapon 5", "装備5");
+    default: return "";
+    }
+}
+
+std::string game_data_vehicle_name(const Mm3NativeGameData& d, int index) {
+    const char* raw = d.vehicle_name[index];
+    std::size_t len = 0;
+    while (len < MM3_NATIVE_VEHICLE_NAME_BYTES && raw[len] != '\0') {
+        ++len;
+    }
+    return std::string(raw, len);
+}
+
+// 可见战车集合（运行状态 / 数量 / ID / 名称 / 容量）的签名：变化时重建左栏列表。
+int game_data_vehicle_signature(const Mm3NativeGameData& d) {
+    uint32_t h = 2166136261u;
+    auto mix = [&h](uint32_t value) { h = (h ^ value) * 16777619u; };
+    mix(static_cast<uint32_t>(d.running));
+    mix(static_cast<uint32_t>(d.vehicle_count));
+    const int count = std::clamp(d.vehicle_count, 0, MM3_NATIVE_MAX_VEHICLES);
+    for (int v = 0; v < count; ++v) {
+        mix(static_cast<uint32_t>(d.vehicle_id[v]));
+        mix(static_cast<uint32_t>(d.vehicle_capacity[v]));
+        for (int i = 0; i < MM3_NATIVE_VEHICLE_NAME_BYTES; ++i) {
+            mix(static_cast<unsigned char>(d.vehicle_name[v][i]));
+        }
+    }
+    return static_cast<int>(h & 0x7FFFFFFFu);
 }
 
 template <typename Ref>
@@ -483,6 +541,14 @@ std::string trim_space(const std::string& text) {
     return text.substr(begin, end - begin);
 }
 
+// 只把 ASCII 字母转小写（UTF-8 多字节保持不变，用于不区分大小写的筛选）。
+std::string lower_utf8_ascii(std::string text) {
+    for (char& c : text) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return text;
+}
+
 bool starts_with_off_marker(const std::string& text) {
     if (text.size() < 4) {
         return false;
@@ -630,6 +696,10 @@ void SettingsWindow::snapshot_restart_settings() {
     mInitialRenderScale3D = cfg().render_scale_3d;
     mInitialHdBattleBg = cfg().hd_battle_bg;
     mInitialTankMenuY = cfg().tank_menu_y_switch;
+    mInitialRmiWindowed = cfg().rmi_windowed;
+    mInitialRmiWindowedDebug = cfg().rmi_windowed_debug;
+    mInitialStampShopSellUi = cfg().stamp_shop_sell_ui;
+    mInitialStampShopSellUiDebug = cfg().stamp_shop_sell_ui_debug;
     mInitialVehiclePassengers = cfg().vehicle_passengers;
     mInitialAllowDogVehicle = cfg().allow_dog_vehicle;
     for (size_t i = 0; i < mInitialVehicleSeatLimits.size(); ++i) {
@@ -650,6 +720,8 @@ void SettingsWindow::hide(bool close) {
     mDebugText = nullptr;
     mCheatLeftPane = nullptr;
     mCheatRightPane = nullptr;
+    mGameDataLeftPane = nullptr;
+    mGameDataRightPane = nullptr;
 
     bool vehicleLimitsChanged = false;
     for (size_t i = 0; i < mInitialVehicleSeatLimits.size(); ++i) {
@@ -661,6 +733,10 @@ void SettingsWindow::hide(bool close) {
     const bool needsRestart = close &&
         (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg ||
          cfg().tank_menu_y_switch != mInitialTankMenuY ||
+         cfg().rmi_windowed != mInitialRmiWindowed ||
+         cfg().rmi_windowed_debug != mInitialRmiWindowedDebug ||
+         cfg().stamp_shop_sell_ui != mInitialStampShopSellUi ||
+         cfg().stamp_shop_sell_ui_debug != mInitialStampShopSellUiDebug ||
          cfg().vehicle_passengers != mInitialVehiclePassengers ||
          cfg().allow_dog_vehicle != mInitialAllowDogVehicle || vehicleLimitsChanged);
     if (needsRestart) {
@@ -699,6 +775,29 @@ void SettingsWindow::update() {
     if (activeTab != kCheatsTabIndex) {
         mCheatLeftPane = nullptr;
         mCheatRightPane = nullptr;
+    }
+    if (activeTab != kGameDataTabIndex) {
+        mGameDataLeftPane = nullptr;
+        mGameDataRightPane = nullptr;
+    }
+    if (activeTab == kGameDataTabIndex && mGameDataLeftPane != nullptr) {
+        const auto& gd = app().native_game_data;
+        const int sig = game_data_vehicle_signature(gd);
+        if (sig != mGameDataVehicleSig) {
+            // 运行状态或可见战车集合变化:整页重建左栏(右栏滚动位置在详情渲染里保留)。
+            refresh_active_tab();
+        } else if (gd.revision != mGameDataRevision) {
+            // 数据变化:左栏数值由 ControlledSelectButton 自动刷新,这里只重绘右侧详情。
+            // 有输入框正在编辑时暂停重绘,否则每 200ms 重建 DOM 会销毁输入框导致闪烁/无法输入。
+            if (BaseStringButton::any_editing()) {
+                // 延后到编辑结束后再同步版本号；期间保持右栏不变。
+            } else {
+                mGameDataRevision = gd.revision;
+                if (mGameDataRightPane != nullptr) {
+                    render_game_data_detail(*mGameDataRightPane);
+                }
+            }
+        }
     }
     if (activeTab == kCheatsTabIndex) {
         bool refreshPage = false;
@@ -765,8 +864,8 @@ void SettingsWindow::update() {
     if (mLanguageRebuildPending) {
         mLanguageRebuildPending = false;
         rebuild_for_language();
-        // 第 7 个页签(索引 6)就是「通用 · 语言」。
-        set_active_tab(6);
+        // 第 8 个页签(索引 7)就是「通用 · 语言」。
+        set_active_tab(kGeneralTabIndex);
     }
 }
 
@@ -843,9 +942,11 @@ void SettingsWindow::build_tabs() {
             [this](Rml::Element* c) { build_controls_tab(c); });
     add_tab(i18n::pick("调试", "除錯", "Debug", "デバッグ"),
             [this](Rml::Element* c) { build_debug_tab(c); });
+    add_tab(i18n::pick("游戏数据", "遊戲資料", "Game Data", "ゲームデータ"),
+            [this](Rml::Element* c) { build_game_data_tab(c); });
     add_tab(i18n::pick("通用 · 语言", "通用 · 語言", "General · Language", "一般・言語"),
             [this](Rml::Element* c) { build_general_tab(c); });
-    // 「金手指」固定追加在最后,不打乱前面页签的序号(调试/按键 页签按下标判定)。
+    // 「金手指」固定追加在最后,不打乱前面页签的序号(调试/游戏数据/按键 页签按下标判定)。
     add_tab(i18n::pick("金手指", "金手指", "Cheats", "チート"),
             [this](Rml::Element* c) { build_cheats_tab(c); });
 }
@@ -1530,6 +1631,60 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
         });
     }
 
+    bool_row(left, right, i18n::pick("RMI窗口化", "RMI視窗化", "RMI Dialogs", "RMIダイアログ"),
+        [](auto& s) -> int32_t& { return s.rmi_windowed; },
+        i18n::pick("用框架显示已接入的游戏对话,重启后生效。",
+                   "以框架顯示已接入的遊戲對話,重啟後生效。",
+                   "Use framework dialogs at supported interactions. Currently supports the stamp shop. Requires restart.",
+                   "対応する会話をフレームワークで表示します。現在はスタンプ交換店に対応。要再起動。"));
+    bool_row(left, right, i18n::pick("RMI窗口化 Debug", "RMI視窗化 Debug", "RMI Dialog Debug", "RMIダイアログのデバッグ"),
+        [](auto& s) -> int32_t& { return s.rmi_windowed_debug; },
+        i18n::pick("记录窗口化对话的调用点和选择结果，重启后生效。",
+                   "記錄視窗化對話的呼叫點和選擇結果，重啟後生效。",
+                   "Log framework dialog call sites and results. Requires restart.",
+                   "会話の呼び出し元と選択結果をログに記録します。要再起動。"));
+
+    {
+        auto& sellUi = left.add_select_button({
+            .key = i18n::pick("优化售出界面", "優化售出介面", "Enhanced Sell UI", "売却画面の最適化"),
+            .getValue = [] {
+                return Rml::String(cfg().stamp_shop_sell_ui
+                    ? i18n::pick("开启", "開啟", "On", "オン")
+                    : i18n::pick("关闭", "關閉", "Off", "オフ"));
+            },
+        });
+        left.register_control(sellUi, right, [](Pane& pane) {
+            auto addToggle = [&pane](const char* title, int32_t Mm3UiSettings::*field) {
+                auto& toggle = pane.add_select_button({
+                    .key = title,
+                    .getValue = [field] {
+                        return Rml::String(cfg().*field
+                            ? i18n::pick("开启", "開啟", "On", "オン")
+                            : i18n::pick("关闭", "關閉", "Off", "オフ"));
+                    },
+                });
+                toggle.on_pressed([field] {
+                    cfg().*field = cfg().*field == 0 ? 1 : 0;
+                    commit();
+                });
+            };
+            addToggle(i18n::pick("优化售出界面", "優化售出介面", "Enhanced Sell UI", "売却画面の最適化"),
+                      &Mm3UiSettings::stamp_shop_sell_ui);
+            pane.add_text(i18n::pick(
+                "用 1:1 像素窗口显示商店的卖东西列表：支持多选 OK、数量选择、Y 批量卖出、战车 L/R 切换。重启后生效。",
+                "用 1:1 像素視窗顯示商店的賣東西清單：支援多選 OK、數量選擇、Y 批次賣出、戰車 L/R 切換。重新啟動後生效。",
+                "Show shop selling lists in a 1:1 pixel window with multi-select, quantity picker, batch sell and vehicle switching. Requires restart.",
+                "1:1のピクセルウィンドウで商店の売却リストを表示します（複数選択・数量選択・一括売却・戦車切替）。再起動後に反映されます。"));
+            addToggle(i18n::pick("Debug 日志模式", "Debug 日誌模式", "Debug Log", "デバッグログ"),
+                      &Mm3UiSettings::stamp_shop_sell_ui_debug);
+            pane.add_text(i18n::pick(
+                "输出出售窗口的调用点、切车、确认与结算日志（[STAMP-SELL]），排查问题时开启。重启后生效。",
+                "輸出出售視窗的呼叫點、切車、確認與結算日誌（[STAMP-SELL]），排查問題時開啟。重新啟動後生效。",
+                "Log sell-window call sites, vehicle switching and settlement under [STAMP-SELL]. Requires restart.",
+                "売却ウィンドウの呼び出し元・戦車切替・精算ログ（[STAMP-SELL]）を出力します。再起動後に反映されます。"));
+        });
+    }
+
     bool_row(left, right,
         i18n::pick("战车菜单：Y 切换，SELECT 整理", "戰車選單：Y 切換，SELECT 整理",
                    "Vehicle Menu: Y to Switch, SELECT to Sort", "戦車メニュー：Yで切替、SELECTで整理"),
@@ -2103,6 +2258,386 @@ void SettingsWindow::refresh_debug_telemetry() {
         t.render_width_3d, t.render_height_3d, t.scale_3d);
 
     mDebugText->SetInnerRML(rml);
+}
+
+void SettingsWindow::build_game_data_tab(Rml::Element* content) {
+    auto& left = add_child<Pane>(content, Pane::Type::Controlled);
+    auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
+    mGameDataLeftPane = &left;
+    mGameDataRightPane = &right;
+
+    const auto& gd = app().native_game_data;
+    mGameDataRevision = gd.revision;
+    mGameDataVehicleSig = game_data_vehicle_signature(gd);
+
+    auto& refreshBtn = left.add_button(i18n::pick("刷新数据", "重新整理資料", "Refresh", "更新"));
+    refreshBtn.on_pressed([] {
+        play_sound(kSoundClick);
+        app().emit(MM3_ACT_NATIVE_GAME_REFRESH);
+    });
+
+    // 筛选：输入关键字按名字/ID/介绍过滤；开关「只看缺字」快速列出尚未解出中文的条目。
+    auto& filterRow = left.add_child<StringButton>(StringButton::Props{
+        .key = i18n::pick("筛选关键字", "篩選關鍵字", "Filter", "絞り込み"),
+        .getValue = [this] { return mGameDataFilter; },
+        .setValue = [this](Rml::String value) {
+            mGameDataFilter = std::move(value);
+            if (mGameDataRightPane != nullptr) render_game_data_detail(*mGameDataRightPane);
+        },
+        .maxLength = 32,
+    });
+    filterRow.listen(Rml::EventId::Mouseover, [](Rml::Event&) {
+        // 悬停提示由 RmlUi title 属性提供；此处仅保留占位以便后续接入统一帮助面板。
+    });
+    left.add_text(i18n::pick("按名字 / ID 筛选；留空显示全部。输入 ? 可只看缺字条目。",
+                             "按名字 / ID 篩選；留空顯示全部。輸入 ? 可只看缺字條目。",
+                             "Filter by name / ID; leave empty for all. Enter ? for undecoded names.",
+                             "名前/IDで絞り込み。空欄で全表示、? で未解読のみ。"));
+
+    auto& missingBtn = left.add_child<BoolButton>(BoolButton::Props{
+        .key = i18n::pick("只看缺字", "只看缺字", "Undecoded only", "未解読のみ"),
+        .getValue = [this] { return mGameDataOnlyMissing; },
+        .setValue = [this](bool value) {
+            mGameDataOnlyMissing = value;
+            if (mGameDataRightPane != nullptr) render_game_data_detail(*mGameDataRightPane);
+        },
+    });
+
+    left.add_text(i18n::pick(
+        "读取游戏主存中的背包与战车数据。采用手动刷新：修改游戏内数据后点「刷新数据」更新，避免编辑输入框时被自动重绘打断。",
+        "讀取遊戲主記憶體中的背包與戰車資料。採用手動重新整理：修改遊戲內資料後點「重新整理資料」更新，避免編輯輸入框時被自動重繪打斷。",
+        "Reads inventory and vehicle data from live game memory. Manual refresh: click Refresh after changing in-game data, so editing inputs is not interrupted by auto-redraw.",
+        "ゲームメモリのアイテム・戦車データを読み取ります。手動更新方式：ゲーム内で変更後に「更新」を押してください。"));
+
+    if (gd.running == 0) {
+        left.add_section(i18n::pick("游戏数据", "遊戲資料", "Game Data", "ゲームデータ"));
+        left.add_text(i18n::pick(
+            "游戏尚未运行。启动游戏后这里会显示背包与战车的实时数据。",
+            "遊戲尚未運行。啟動遊戲後這裡會顯示背包與戰車的即時資料。",
+            "The game is not running. Start the game to inspect live inventory and vehicles.",
+            "ゲームが実行されていません。起動するとアイテムと戦車の情報が表示されます。"));
+        render_game_data_detail(right);
+        return;
+    }
+
+    left.add_section(i18n::pick("背包", "背包", "Inventory", "所持品"));
+    for (int cat = 0; cat < 4; ++cat) {
+        auto& row = left.add_select_button({
+            .key = item_category_label(cat),
+            .getValue = [cat] {
+                const auto& d = app().native_game_data;
+                if (d.running == 0) return Rml::String("-");
+                return Rml::String(std::format("{} 件 / {} 格", d.category_count[cat], d.category_slots[cat]));
+            },
+            .submit = false,
+        });
+        auto on_select = [this, cat](Rml::Event&) { select_game_data(cat); };
+        row.listen(Rml::EventId::Focus, on_select);
+        row.listen(Rml::EventId::Mouseover, on_select);
+    }
+
+    left.add_section(i18n::pick("战车", "戰車", "Vehicles", "戦車"));
+    const int vehicleCount = std::clamp(gd.vehicle_count, 0, MM3_NATIVE_MAX_VEHICLES);
+    if (vehicleCount == 0) {
+        left.add_text(i18n::pick(
+            "当前没有玩家可见的战车。", "目前沒有玩家可見的戰車。",
+            "No vehicles are currently visible to the player.", "表示中の戦車はありません。"));
+    } else {
+        for (int v = 0; v < vehicleCount; ++v) {
+            Rml::String key = std::format("{}（ID {}）", game_data_vehicle_name(gd, v), gd.vehicle_id[v]);
+            auto& row = left.add_select_button({
+                .key = key,
+                .getValue = [v] {
+                    const auto& d = app().native_game_data;
+                    if (d.running == 0 || v >= d.vehicle_count) return Rml::String("-");
+                    return Rml::String(std::format("容量 {}/{}", d.vehicle_used_capacity[v], d.vehicle_capacity[v]));
+                },
+                .submit = false,
+            });
+            auto on_select = [this, v](Rml::Event&) { select_game_data(4 + v); };
+            row.listen(Rml::EventId::Focus, on_select);
+            row.listen(Rml::EventId::Mouseover, on_select);
+        }
+    }
+
+    if (mGameDataSelection < 0 || mGameDataSelection >= 4 + vehicleCount) {
+        mGameDataSelection = 0;
+    }
+    render_game_data_detail(right);
+}
+
+void SettingsWindow::select_game_data(int selection) {
+    if (mGameDataSelection == selection) {
+        return;
+    }
+    mGameDataSelection = selection;
+    if (mGameDataRightPane != nullptr) {
+        render_game_data_detail(*mGameDataRightPane);
+    }
+}
+
+void SettingsWindow::render_game_data_detail(Pane& pane) {
+    const float scroll = pane.root() != nullptr ? pane.root()->GetScrollTop() : 0.0f;
+    pane.clear();
+    const auto& d = app().native_game_data;
+
+    if (d.running == 0) {
+        pane.add_section(i18n::pick("游戏数据", "遊戲資料", "Game Data", "ゲームデータ"));
+        pane.add_text(i18n::pick(
+            "游戏尚未运行。启动游戏后这里会显示背包与战车的实时数据。",
+            "遊戲尚未運行。啟動遊戲後這裡會顯示背包與戰車的即時資料。",
+            "The game is not running. Start the game to inspect live inventory and vehicles.",
+            "ゲームが実行されていません。起動するとアイテムと戦車の情報が表示されます。"));
+        if (pane.root() != nullptr) pane.root()->SetScrollTop(0.0f);
+        return;
+    }
+
+    const int itemCount = std::clamp(d.item_count, 0, MM3_NATIVE_MAX_ITEMS);
+    const int vehicleCount = std::clamp(d.vehicle_count, 0, MM3_NATIVE_MAX_VEHICLES);
+    const int selection = std::clamp(mGameDataSelection, 0, 3 + vehicleCount);
+
+    if (selection < 4) {
+        const int cat = selection;
+        pane.add_section(std::format("{}（{} 件 / {} 格）", item_category_label(cat),
+                                     d.category_count[cat], d.category_slots[cat]));
+        // 筛选条件：关键字匹配名字/ID/介绍；「只看缺字」与输入 ? 等价。
+        const std::string filter = lower_utf8_ascii(std::string(mGameDataFilter));
+        const bool onlyMissing = mGameDataOnlyMissing || filter.find('?') != std::string::npos;
+        std::string needle = filter;
+        if (!needle.empty()) needle.erase(std::remove(needle.begin(), needle.end(), '?'), needle.end());
+
+        std::string lines;
+        int shown = 0;
+        for (int i = 0; i < itemCount; ++i) {
+            if (d.item_category[i] != cat) continue;
+            const std::string name = d.item_name[i];
+            if (onlyMissing && name.find('?') == std::string::npos) continue;
+            if (!needle.empty()) {
+                const std::string idText = lower_utf8_ascii(std::to_string(d.item_id[i]));
+                const std::string desc = lower_utf8_ascii(std::string(d.item_description[i]));
+                if (lower_utf8_ascii(name).find(needle) == std::string::npos &&
+                    idText.find(needle) == std::string::npos &&
+                    desc.find(needle) == std::string::npos) continue;
+            }
+            if (!lines.empty()) lines += "<br/>";
+            lines += std::format("槽 {:>3}　ID {:>4}　× {}　{}", d.item_slot[i], d.item_id[i],
+                                 d.item_quantity[i], name);
+            ++shown;
+        }
+        if (lines.empty()) {
+            lines = (onlyMissing || !needle.empty())
+                ? i18n::pick("（没有符合条件的道具）", "（沒有符合條件的道具）",
+                             "(No items match the filter)", "（条件に合う道具がありません）")
+                : i18n::pick("（当前分类为空）", "（目前分類為空）", "(This category is empty)",
+                             "（この分類は空です）");
+            pane.add_rml(lines);
+        } else {
+            // 每行显示普通文本；数量编辑通过下方独立的“编辑数量”区域完成，避免大量按钮拖慢渲染。
+            pane.add_rml(lines);
+            pane.add_section(i18n::pick("修改数量（输入 槽位:数量）", "修改數量（輸入 槽位:數量）",
+                                        "Set quantity (slot:count)", "数量変更（スロット:数）"));
+            pane.add_text(i18n::pick(
+                "例如输入 0:50 表示把槽 0 的数量改为 50。槽位见上方列表第一列。",
+                "例如輸入 0:50 表示把槽 0 的數量改為 50。槽位見上方列表第一欄。",
+                "e.g. enter 0:50 to set slot 0's quantity to 50. Slot numbers are the first column above.",
+                "例: 0:50 と入力するとスロット0の数量を50に変更します。"));
+            static Rml::String s_qtyText;
+            auto& qtyRow = pane.add_child<StringButton>(StringButton::Props{
+                .key = i18n::pick("数量编辑", "數量編輯", "Quantity", "数量"),
+                .getValue = [] { return s_qtyText; },
+                .setValue = [cat](Rml::String value) {
+                    s_qtyText = std::move(value);
+                    const auto first = s_qtyText.find_first_not_of(" \t\r\n");
+                    if (first == Rml::String::npos) return;
+                    const auto last = s_qtyText.find_last_not_of(" \t\r\n");
+                    const Rml::String text = s_qtyText.substr(first, last - first + 1);
+                    const auto colon = text.find(':');
+                    if (colon == Rml::String::npos) return;
+                    const std::string path = std::string(text.substr(0, colon)) + ":" +
+                                             std::string(text.substr(colon + 1));
+                    app().emit(MM3_ACT_NATIVE_SET_ITEM_QUANTITY, cat, path.c_str());
+                },
+                .maxLength = 16,
+            });
+            (void)qtyRow;
+        }
+    } else {
+        const int v = selection - 4;
+        const std::string name = game_data_vehicle_name(d, v);
+        pane.add_section(std::format("{}（ID {}）", name, d.vehicle_id[v]));
+        pane.add_text(std::format("{}：{} / {}", i18n::pick("容量", "容量", "Capacity", "積載量"),
+                                  d.vehicle_used_capacity[v], d.vehicle_capacity[v]));
+
+        pane.add_section(i18n::pick("装备（显示全部原始偏移，点击任意值可修改）", "裝備（顯示全部原始偏移，點擊任意值可修改）",
+                                     "Equipment (all raw offsets shown, click any value to edit)", "装備（全オフセット表示、値をクリックで変更）"));
+        pane.add_text(i18n::pick("每行 = 装备槽；+0/+2/... 是字节偏移，值括号内为十六进制。点任意字段改原始 u16，改完点「刷新数据」看游戏内变化。",
+                                 "每行 = 裝備槽；+0/+2/... 是位元組偏移，值括號內為十六進位。點任意欄位改原始 u16，改完點「重新整理資料」看遊戲內變化。",
+                                 "Each row = one equipment slot; +0/+2/... are byte offsets, hex in parentheses. Click any field to edit its raw u16, then Refresh to see the in-game effect.",
+                                 "各行=装備スロット。+0/+2/... はバイトオフセット、括弧内は16進数。任意フィールドをクリックして生u16を変更し、「更新」でゲーム内の変化を確認。"));
+        // 已知字段含义（仅作提示，值仍以原始 u16 显示/编辑）
+        auto equip_field_hint = [](int word) -> const char* {
+            switch (word) {
+            case 0: return "ID";
+            case 5: return "防御";
+            case 6: return "攻击/命中";
+            case 7: return "弹/避/载";
+            case 9: return "重量x100";
+            default: return "";
+            }
+        };
+        for (int s = 0; s < MM3_NATIVE_EQUIP_SLOTS; ++s) {
+            const uint16_t itemId = d.vehicle_equip_item_id[v][s];
+            const auto* raw = d.vehicle_equip_raw[v][s];
+            Rml::String title = itemId == 0
+                ? Rml::String(std::format("{}　{}", equipment_slot_label(s),
+                                          i18n::pick("（空）", "（空）", "(empty)", "（空き）")))
+                : Rml::String(std::format("{}　{}　{} {}　ID", equipment_slot_label(s),
+                                          d.vehicle_equip_name[v][s],
+                                          i18n::pick("状态", "狀態", "status", "状態"),
+                                          d.vehicle_equip_status[v][s]));
+            pane.add_text(std::move(title));
+
+            // ROM 基础属性 → 当前实例属性（含星级/改造）对照。
+            {
+                const auto* raw = d.vehicle_equip_raw[v][s];
+                const int kind = d.vehicle_equip_kind[v][s];
+                int baseAtk = d.vehicle_equip_base_attack[v][s];
+                int baseDef = d.vehicle_equip_base_defense[v][s];
+                int baseAmmo = d.vehicle_equip_base_ammo[v][s];
+                int baseW = d.vehicle_equip_base_weight[v][s];
+                int curAtk = raw[6], curDef = raw[5], curAmmo = d.vehicle_equip_bytes[v][s][8], curW = raw[9];
+                std::string cmp;
+                // +C 字段：武器=攻击，C装置=命中，引擎=载重(0.01t)
+                if (kind == 1 && baseAtk)
+                    cmp += std::format("攻击 {}(基础{}) ", curAtk, baseAtk);
+                else if (kind == 2)
+                    cmp += std::format("载重 {:.2f}t(基础{:.2f}t) ", curAtk / 100.0f, baseAtk / 100.0f);
+                else if (kind == 3)
+                    cmp += std::format("命中 {} ", curAtk);
+                if (baseDef) cmp += std::format("防御 {}(基础{}) ", curDef, baseDef);
+                // +E 字段：武器=当前弹，C装置=回避
+                if (kind == 1 && baseAmmo)
+                    cmp += std::format("弹药 {}(上限{}) ", curAmmo, raw[7]);
+                else if (kind == 3)
+                    cmp += std::format("回避 {} ", raw[7]);
+                if (baseW) cmp += std::format("重量 {:.2f}t(基础{:.2f}t) ", curW / 100.0f, baseW / 100.0f);
+                // 状态中文
+                const char* statusNames[] = {"正常", "损伤", "破损"};
+                int lvl = std::clamp<int>(d.vehicle_equip_status_level[v][s], 0, 2);
+                cmp += std::format("状态{} ", statusNames[lvl]);
+                // 卖价
+                if (d.vehicle_equip_sell_price[v][s] > 0)
+                    cmp += std::format("卖价{} ", d.vehicle_equip_sell_price[v][s]);
+                // 类型/范围/属性/特性中文标签（导出脚本已随目录生成）
+                const char* tags = d.vehicle_equip_tags[v][s];
+                if (tags[0]) cmp += std::format("[{}]", tags);
+                if (!cmp.empty()) pane.add_text(Rml::String(cmp));
+            }
+
+            // 文档已确认的语义字段（字节级），每个可点击编辑。
+            {
+                const auto* bytes = d.vehicle_equip_bytes[v][s];
+                auto addByteField = [panePtr = &pane, v, s](const char* label, int byteOff, int value) {
+                    Rml::String key = Rml::String(std::format("{} {}", label, value));
+                    panePtr->add_child<StringButton>(StringButton::Props{
+                        .key = std::move(key),
+                        .getValue = [v, s, byteOff] {
+                            const auto& cur = app().native_game_data;
+                            return Rml::String(std::to_string(cur.vehicle_equip_bytes[v][s][byteOff]));
+                        },
+                        .setValue = [v, s, byteOff](Rml::String value) {
+                            const auto first = value.find_first_not_of(" \t\r\n");
+                            if (first == Rml::String::npos) return;
+                            const auto last = value.find_last_not_of(" \t\r\n");
+                            value = value.substr(first, last - first + 1);
+                            int num = std::atoi(value.c_str());
+                            const int realVehicleId = app().native_game_data.vehicle_id[v];
+                            const std::string path = std::format("{}:{}:{}", s, byteOff, num);
+                            app().emit(MM3_ACT_NATIVE_SET_VEHICLE_BYTE, realVehicleId, path.c_str());
+                        },
+                        .maxLength = 4,
+                    });
+                };
+                addByteField("星级", 9, bytes[9]);
+                addByteField("当前弹", 8, bytes[8]);
+                addByteField("改造防", 2, (int8_t)bytes[2]);
+                addByteField("改造攻", 3, (int8_t)bytes[3]);
+                addByteField("改造弹", 4, (int8_t)bytes[4]);
+            }
+
+            // 全部 10 个 u16 字段，每个都可点击编辑（十进制输入，显示 十进制(十六进制)）。
+            for (int w = 0; w < 10; ++w) {
+                const uint16_t val = raw[w];
+                const char* hint = equip_field_hint(w);
+                Rml::String key = hint[0]
+                    ? Rml::String(std::format("+{:02X} {}({:04X}) {}", w * 2, val, val, hint))
+                    : Rml::String(std::format("+{:02X} {}({:04X})", w * 2, val, val));
+                pane.add_child<StringButton>(StringButton::Props{
+                    .key = std::move(key),
+                    .getValue = [v, s, w] {
+                        const auto& cur = app().native_game_data;
+                        return Rml::String(std::to_string(cur.vehicle_equip_raw[v][s][w]));
+                    },
+                    .setValue = [v, s, w](Rml::String value) {
+                        const auto first = value.find_first_not_of(" \t\r\n");
+                        if (first == Rml::String::npos) return;
+                        const auto last = value.find_last_not_of(" \t\r\n");
+                        value = value.substr(first, last - first + 1);
+                        int num = std::atoi(value.c_str());
+                        const std::string path = std::format("{}:{}:{}", s, w, num);
+                        // 必须用真实车辆ID（d.vehicle_id[v]），v 是列表索引，宿主按车辆ID算地址。
+                        const int realVehicleId = app().native_game_data.vehicle_id[v];
+                        app().emit(MM3_ACT_NATIVE_SET_VEHICLE_RAW, realVehicleId, path.c_str());
+                    },
+                    .maxLength = 6,
+                });
+            }
+        }
+
+        pane.add_section(i18n::pick("容量道具（点击 ID 可修改）", "容量道具（點擊 ID 可修改）", "Cargo (click ID to edit)", "積載アイテム（IDをクリックで変更）"));
+        const int capacity = std::clamp(d.vehicle_capacity[v], 0, MM3_NATIVE_CARGO_SLOTS);
+        if (capacity == 0) {
+            pane.add_text(i18n::pick("（无容量格）", "（無容量格）", "(no cargo slots)", "（積載枠なし）"));
+        } else {
+            for (int c = 0; c < capacity; ++c) {
+                const uint16_t itemId = d.vehicle_cargo[v][c];
+                Rml::String key = itemId == 0
+                    ? Rml::String(std::format("{:>2}　{}", c, i18n::pick("（空）", "（空）", "(empty)", "（空き）")))
+                    : Rml::String(std::format("{:>2}　{}　{:.2f}t　ID", c, d.vehicle_cargo_name[v][c],
+                                             d.vehicle_cargo_weight[v][c] / 100.0f));
+                pane.add_child<StringButton>(StringButton::Props{
+                    .key = std::move(key),
+                    .getValue = [v, c] {
+                        const auto& cur = app().native_game_data;
+                        return Rml::String(std::to_string(cur.vehicle_cargo[v][c]));
+                    },
+                    .setValue = [v, c](Rml::String value) {
+                        const auto first = value.find_first_not_of(" \t\r\n");
+                        if (first == Rml::String::npos) return;
+                        const auto last = value.find_last_not_of(" \t\r\n");
+                        value = value.substr(first, last - first + 1);
+                        const std::string path = std::format("C:{}:{}", c, value.c_str());
+                        const int realVehicleId = app().native_game_data.vehicle_id[v];
+                        app().emit(MM3_ACT_NATIVE_SET_VEHICLE_ITEM, realVehicleId, path.c_str());
+                    },
+                    .maxLength = 5,
+                });
+            }
+        }
+
+        pane.add_section(i18n::pick("炮弹", "砲彈", "Ammo", "砲弾"));
+        std::string ammo;
+        for (int a = 0; a < MM3_NATIVE_AMMO_SLOTS; ++a) {
+            if (d.vehicle_ammo_shell[v][a] == 0) continue;
+            if (!ammo.empty()) ammo += "<br/>";
+            ammo += std::format("{} {}　× {}", i18n::pick("弹种", "彈種", "shell", "弾種"),
+                                d.vehicle_ammo_shell[v][a], d.vehicle_ammo_quantity[v][a]);
+        }
+        if (ammo.empty()) ammo = i18n::pick("（无）", "（無）", "(none)", "（なし）");
+        pane.add_rml(ammo);
+    }
+
+    if (pane.root() != nullptr) pane.root()->SetScrollTop(scroll);
 }
 
 void SettingsWindow::build_general_tab(Rml::Element* content) {

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dialogues": [
+    {
+      "title": "店员",
+      "text": "欢迎光临！",
+      "matches": [
+        { "npc": "town.clerk-a", "messageId": "0x00000000" },
+        { "npc": "town.clerk-b", "messageId": "0x00000001", "caller": "0x00000000" }
+      ]
+    }
+  ]
+}

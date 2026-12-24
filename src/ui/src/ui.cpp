@@ -234,7 +234,18 @@ bool handle_event(const SDL_Event& event) noexcept {
         }
     }
 
+    bool debugToastClick = false;
+    if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        if (auto* context = host::context()) {
+            for (auto* element = context->GetHoverElement(); element; element = element->GetParentNode()) {
+                if (!element->HasAttribute("debug-copy")) continue;
+                debugToastClick = true;
+                break;
+            }
+        }
+    }
     host::forward_event(ev);
+    if (debugToastClick) return true;
     input::handle_event(ev);
 
     // Tell host whether UI owns this event so gameplay controls don't leak through menus

@@ -33,6 +33,7 @@ public:
 
     void update() override;
     bool focus() override;
+    bool focus_action(int index);
 
     Pane& content_pane();
     void set_body(const Rml::String& bodyRml);

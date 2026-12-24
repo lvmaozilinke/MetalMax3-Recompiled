@@ -1,0 +1,655 @@
+body {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    padding: 64dp;
+    font-family: var(--font-family-body);
+    font-weight: normal;
+    font-style: normal;
+    font-size: var(--font-size-base);
+    color: var(--color-text);
+}
+
+window {
+    display: flex;
+    flex-flow: column;
+    position: relative;
+    height: 100%;
+    width: 100%;
+    max-width: 1088dp;
+    max-height: 768dp;
+    margin: auto;
+    border-radius: var(--radius-window);
+    overflow: hidden;
+    border-width: 2dp;
+    border-color: #88A870;
+    decorator: vertical-gradient(#587848F0 #283828F5);
+    opacity: 0;
+    transform: scale(0.9);
+    transform-origin: center;
+    transition: opacity transform 0.2s cubic-in-out;
+}
+
+window.small {
+    height: auto;
+    width: auto;
+}
+
+window.modal {
+    max-width: 640dp;
+}
+
+@media (max-height: 896dp) {
+    window.modal {
+        max-height: 100%;
+    }
+}
+
+window[open] {
+    opacity: 1;
+    transform: scale(1);
+}
+
+@media (max-height: 640dp) {
+    body {
+        --toolbar-height: 48dp;
+        padding: var(--space-lg);
+    }
+    window {
+        box-shadow: none;
+    }
+    window tab-bar {
+        flex: 0 0 48dp;
+        height: 48dp;
+        font-size: var(--font-size-lg);
+    }
+    window content pane {
+        padding: var(--space-md);
+        font-size: var(--font-size-lg);
+    }
+}
+
+@media (max-width: 768dp) {
+    body {
+        --toolbar-height: 48dp;
+        padding: var(--space-md);
+    }
+    window tab-bar {
+        flex: 0 0 48dp;
+        height: 48dp;
+        font-size: var(--font-size-md);
+    }
+    window content {
+        flex-direction: column;
+    }
+    window content pane {
+        padding: var(--space-md);
+        font-size: var(--font-size-lg);
+    }
+    window content pane:not(:last-of-type) {
+        border-right-width: 0dp;
+        border-bottom-width: 1dp;
+        border-bottom-color: var(--color-border);
+    }
+    window.modal {
+        width: 100%;
+        max-width: 100%;
+    }
+}
+
+window tab-bar {
+    flex: 0 0 var(--toolbar-height);
+    height: var(--toolbar-height);
+    background-color: rgba(var(--color-neutral-rgb), 10%);
+    font-family: var(--font-family-heading);
+    font-weight: bold;
+    font-size: var(--font-size-xl);
+    border-bottom-width: 2dp;
+    border-bottom-color: var(--color-border);
+}
+
+window tab-bar tab {
+    opacity: 0.25;
+}
+
+window content {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    /* 内容区自己必须裁剪:否则 RmlUi 会把超出窗口底框的按钮/文字照常画出来(截图里右侧列表穿出下边框)。 */
+    max-width: 100%;
+    max-height: 100%;
+    overflow: hidden;
+}
+
+window content pane {
+    display: flex;
+    flex-flow: column;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    /* 滚动容器必须有明确受限的高度,并显式裁剪,绝不让任何按钮/文字溢出窗口上下边框。 */
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    box-sizing: border-box;
+    padding: var(--space-md);
+    gap: var(--space-xs);
+    /* 左右两侧列表(按键映射 15 行、画质/显示各项)必须在窗口内滚动,绝不溢出上下边界。 */
+    overflow-x: hidden;
+    overflow-y: auto;
+    font-size: var(--font-size-xl);
+    font-effect: shadow(1dp 1dp #0E140E);
+}
+
+window content pane:not(:last-of-type) {
+    border-right-width: 1dp;
+    border-right-color: #88A870;
+    decorator: vertical-gradient(#445E38E8 #202E20F4);
+}
+
+window content pane:last-of-type {
+    border-top-width: 1dp;
+    border-top-color: #C0B070;
+    decorator: vertical-gradient(#6C5F32E0 #302A12F0);
+}
+
+window content pane > * {
+    flex: 0 0 auto;
+    max-width: 100%;
+    min-width: 0;
+}
+
+window content pane > div,
+window content pane:last-of-type > div {
+    line-height: 1.625;
+    width: 100%;
+    white-space: normal;
+    word-break: break-word;
+}
+
+/* 设置页右栏的分段提示:项目符号 + 悬挂缩进,折行后与正文左对齐。 */
+window content pane > div.note-item {
+    padding-left: 1.4em;
+    text-indent: -1.4em;
+}
+
+window content pane > div.note-item > span.note-dot {
+    display: inline-block;
+    width: 1.4em;
+    text-indent: 0;
+    opacity: 0.55;
+}
+
+scrollbarhorizontal {
+    height: 0;
+}
+
+scrollbarhorizontal sliderarrowdec,
+scrollbarhorizontal sliderarrowinc {
+    width: 0;
+    height: 0;
+}
+
+/* 即时存档窗口：8 个槽位卡片，左区显示序号/时间/截图，右区纵向放操作按钮。 */
+.save-slot-card {
+    display: flex;
+    flex-flow: row;
+    align-items: stretch;
+    gap: var(--space-md);
+    width: 100%;
+    box-sizing: border-box;
+    padding: var(--space-sm);
+    border-radius: var(--radius-panel);
+    border-width: 1dp;
+    border-color: rgba(var(--color-border-rgb), 55%);
+    background-color: rgba(var(--color-control-rgb), 58%);
+}
+
+.save-slot-card.current {
+    border-color: var(--color-accent);
+    background-color: rgba(var(--color-interactive-rgb), 16%);
+}
+
+.save-slot-card.empty {
+    opacity: 0.78;
+}
+
+.save-slot-left {
+    display: flex;
+    flex-flow: row;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: var(--space-md);
+    align-items: stretch;
+}
+
+.save-slot-left.selectable {
+    cursor: pointer;
+}
+
+.save-slot-info {
+    display: flex;
+    flex-flow: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: var(--space-xs);
+}
+
+.save-slot-title {
+    flex: 0 0 auto;
+    font-family: var(--font-family-heading);
+    font-size: var(--font-size-2xl);
+    font-weight: bold;
+    color: var(--color-accent);
+}
+
+.save-slot-time {
+    flex: 0 0 auto;
+    font-size: var(--font-size-md);
+    opacity: 0.9;
+}
+
+.save-slot-select-hint {
+    flex: 0 0 auto;
+    font-size: var(--font-size-sm);
+    color: var(--color-accent);
+    opacity: 0.85;
+}
+
+.save-slot-shot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 104dp;
+    height: 156dp;
+    overflow: hidden;
+    border-radius: var(--radius-control);
+    border-width: 1dp;
+    border-color: rgba(var(--color-border-rgb), 55%);
+    background-color: rgba(var(--color-control-rgb), 88%);
+}
+
+.save-slot-shot-image {
+    width: 100%;
+    height: 100%;
+}
+
+.save-slot-shot-empty {
+    padding: var(--space-sm);
+    text-align: center;
+    font-size: var(--font-size-sm);
+    opacity: 0.55;
+}
+
+.save-slot-actions {
+    display: flex;
+    flex-flow: column;
+    justify-content: center;
+    flex: 0 0 132dp;
+    gap: var(--space-sm);
+}
+
+.save-slot-actions button.save-slot-action {
+    flex: 0 0 auto;
+    width: 100%;
+    padding: 8dp var(--space-md);
+    font-size: var(--font-size-xl);
+}
+
+scrollbarhorizontal slidertrack,
+scrollbarhorizontal sliderbar {
+    width: 0;
+    height: 0;
+}
+
+section-heading {
+    font-family: var(--font-family-heading);
+    font-weight: bold;
+    text-transform: uppercase;
+    font-size: var(--font-size-3xl);
+    opacity: 0.25;
+}
+
+section-heading:not(:first-of-type) {
+    padding-top: var(--space-md);
+}
+
+button.modal-btn {
+    flex: 1 1 0;
+    text-align: center;
+}
+
+modal-actions icon {
+    margin-right: var(--space-xs);
+}
+
+window progress {
+    margin: 6dp 0 var(--space-2xs) 0;
+}
+
+preset-grid {
+    display: flex;
+    flex-direction: row;
+    gap: 20dp;
+    flex: 0 1 auto;
+    align-items: flex-start;
+    width: 100%;
+}
+
+preset-option {
+    display: flex;
+    flex-flow: column;
+    gap: var(--space-md);
+    flex: 1 1 0;
+}
+
+preset-description {
+    display: block;
+    font-size: var(--font-size-md);
+    text-align: center;
+}
+
+modal-dialog {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: var(--space-xl);
+    gap: 20dp;
+    flex: 0 1 auto;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
+    text-align: left;
+}
+
+window.modal.danger {
+    border: 2dp var(--color-danger-border);
+}
+
+modal-header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    flex: 0 0 auto;
+    gap: var(--space-lg);
+}
+
+modal-header icon {
+    font-size: var(--font-size-4xl);
+    color: var(--color-border);
+}
+
+modal-title {
+    display: block;
+    font-family: var(--font-family-heading);
+    font-weight: bold;
+    text-transform: uppercase;
+    font-size: var(--font-size-xl);
+    color: var(--color-border);
+    flex: 1 1 auto;
+}
+
+window.modal.danger modal-title,
+window.modal.danger modal-header icon {
+    color: var(--color-danger-heading);
+}
+
+modal-body {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    flex: 0 0 auto;
+    min-width: 0;
+    font-size: var(--font-size-2xl);
+    color: var(--color-white);
+    font-weight: normal;
+    /* 中文正文没有空格:RmlUi 必须开 word-break: break-all 才会逐字换行,
+       否则长句子会直接冲出弹窗右侧边框。max-width 再兜一层,绝不溢出。 */
+    white-space: normal;
+    word-break: break-all;
+    overflow: hidden;
+}
+
+modal-body modal-tip {
+    font-size: var(--font-size-sm);
+    color: var(--color-border);
+}
+
+modal-content {
+    display: none;
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
+modal-content.active {
+    display: flex;
+    flex-direction: column;
+}
+
+modal-content pane {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    width: 100%;
+    gap: var(--space-sm);
+    overflow: hidden auto;
+}
+
+modal-content pane > * {
+    flex: 0 0 auto;
+    max-width: 100%;
+    min-width: 0;
+}
+
+modal-content pane > div {
+    width: 100%;
+    white-space: normal;
+    word-break: break-word;
+}
+
+verification-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 10dp;
+    width: 100%;
+}
+
+verification-progress file-path {
+    font-size: var(--font-size-lg);
+    color: var(--color-white);
+}
+
+verification-progress progress {
+    height: 8dp;
+    margin: var(--space-2xs) 0 0 0;
+}
+
+modal-actions {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: var(--space-md);
+    width: 100%;
+    flex: 0 0 auto;
+    padding-top: var(--space-xs);
+}
+
+modal-actions.vertical {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+modal-actions.vertical button.modal-btn {
+    flex: 0 0 auto;
+    width: 100%;
+}
+
+@media (max-height: 640dp) {
+    modal-dialog {
+        padding: var(--space-lg);
+        gap: var(--space-md);
+    }
+
+    modal-body {
+        font-size: var(--font-size-lg);
+    }
+}
+
+@media (max-width: 640dp) {
+    modal-actions {
+        flex-direction: column;
+    }
+
+    modal-actions button.modal-btn {
+        flex: 0 0 auto;
+        width: 100%;
+    }
+}
+
+/* 游戏内对话预设体。颜色取自柜台对话的视觉层级，边框与焦点符号用 RCSS 绘制。 */
+window.modal.game-dialog {
+    position: absolute;
+    left: 0;
+    top: 0;
+    margin: 0;
+    max-width: none;
+    max-height: none;
+    border-width: 0;
+    border-radius: 0;
+    decorator: none;
+    transform: none;
+    transition: none;
+    pointer-events: none;
+}
+
+.game-dialog modal-dialog {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    width: 100%;
+    padding: 0;
+}
+
+.game-dialog modal-body,
+.game-dialog modal-header {
+    position: absolute;
+    left: 2%;
+    border: 2dp #91AC77;
+    border-radius: 4dp;
+    decorator: vertical-gradient(#527346EB #354C2DEB);
+    color: #FFFDF0;
+    padding: 0.28em 0.85em;
+}
+
+.game-dialog modal-body {
+    bottom: 2%;
+    width: 96%;
+    height: 34%;
+    font-size: 1em;
+    overflow: auto;
+    pointer-events: auto;
+}
+
+.game-dialog modal-header {
+    bottom: 37%;
+    width: auto;
+    max-width: 54%;
+    border-left: 5dp #B1C994;
+}
+
+.game-dialog modal-title {
+    color: #FFFDF0;
+    font-family: var(--font-family-body);
+    font-size: 1em;
+    white-space: nowrap;
+}
+
+.game-dialog modal-actions.vertical {
+    position: absolute;
+    right: 2%;
+    bottom: 37%;
+    gap: 0;
+    width: auto;
+    min-width: 22%;
+    max-width: 43%;
+    max-height: 64%;
+    overflow: auto;
+    padding: 0.14em;
+    decorator: vertical-gradient(#895D38F7 #533521F7);
+    border: 2dp #BA8958;
+    border-radius: 4dp;
+    pointer-events: auto;
+}
+
+.game-dialog modal-actions.vertical button.modal-btn {
+    position: relative;
+    width: auto;
+    padding: 0.12em 0.55em 0.12em 1.45em;
+    min-height: 1.3em;
+    border: 0;
+    decorator: none;
+    color: #FFFDF0;
+    text-align: left;
+    font-size: 1em;
+}
+
+.game-dialog choice-marker {
+    position: absolute;
+    left: 0.22em;
+    top: 0.12em;
+    font-family: var(--font-family-icons);
+    color: #FFF6DE;
+    animation: 0.9s ease-in-out infinite alternate dialogue-wiggle;
+    visibility: hidden;
+}
+
+.game-dialog button:focus choice-marker {
+    visibility: visible;
+}
+
+.game-dialog.dialogue-only modal-actions.vertical {
+    right: 4%;
+    bottom: 3%;
+    min-width: 0;
+    max-width: none;
+    overflow: visible;
+    border-width: 0;
+    decorator: none;
+    padding: 0;
+}
+
+.game-dialog.dialogue-only button.modal-btn {
+    width: 1.5em;
+    height: 1.4em;
+    padding: 0;
+    color: transparent;
+    font-size: 1em;
+    overflow: visible;
+}
+
+continue-marker {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    color: white;
+    animation: 0.85s ease-in-out infinite alternate dialogue-bounce;
+}
+
+@keyframes dialogue-bounce {
+    from { transform: translateY(0); }
+    to { transform: translateY(-0.15em); }
+}
+
+@keyframes dialogue-wiggle {
+    from { transform: translateX(-0.07em); }
+    to { transform: translateX(0.10em); }
+}

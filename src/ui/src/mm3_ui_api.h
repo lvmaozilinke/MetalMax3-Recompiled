@@ -49,6 +49,11 @@ enum Mm3Action : int32_t {
     MM3_ACT_CUSTOM_CHEATS_OPEN = 33,   // 用系统默认编辑器打开自定义金手指文件
     MM3_ACT_CUSTOM_CHEATS_TOGGLE = 34, // arg=(分组索引<<1)|目标启用状态，path=分组标题
     MM3_ACT_CUSTOM_CHEATS_DISABLE_ALL = 35, // 一键关闭全部分组的自定义金手指（写回 off 标记并重载）
+    MM3_ACT_NATIVE_GAME_REFRESH = 36,       // 立即强制重读背包/战车数据并推送给「游戏数据」页
+    MM3_ACT_NATIVE_SET_VEHICLE_ITEM = 37,   // 改战车装备/容量ID: arg=车辆ID, path="E:槽:新ID" / "C:槽:新ID"
+    MM3_ACT_NATIVE_SET_ITEM_QUANTITY = 38,  // 改背包数量: arg=分类(0..3), path="槽:数量"
+    MM3_ACT_NATIVE_SET_VEHICLE_RAW = 39,    // 改装备槽u16字段: arg=车辆ID, path="槽:字偏移:值"
+    MM3_ACT_NATIVE_SET_VEHICLE_BYTE = 40,   // 改装备槽字节: arg=车辆ID, path="槽:字节偏移:值"
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -154,11 +159,17 @@ struct Mm3UiSettings {
     int32_t bounty_encounter;
     int32_t guide_encounter_mix_neighbors;
     int32_t guide_encounter_max_enemies;
-    // 战斗进入过渡字段:必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
+	int32_t rmi_windowed;
+    int32_t rmi_windowed_debug;
+	
+	// 战斗进入过渡字段:必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
     int32_t battle_transition_mode;     // 0=旧版未写, 1=关闭, 2..10=九种转场(2弹簧臂/3波纹/4EVA警戒/5风车/6超时空/7墨染/8像素崩解/9镜面碎裂/10显像管)
     int32_t battle_transition_strength; // 0=旧版未写, 1..100=强度
     int32_t tank_replace_confirm;       // 0/1: 战车装载列表覆盖已有物品前弹出原生确认框
     int32_t ui_style;                   // 1=荒原终端（新版）, 2=经典版；0=旧版 UI 未写。
+    // 追加字段(第五批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
+    int32_t stamp_shop_sell_ui;         // 0/1: 优化售出界面（1:1 下屏多选窗口），重启后生效
+    int32_t stamp_shop_sell_ui_debug;   // 0/1: 优化售出界面调试日志，重启后生效
 	};
 
 struct Mm3DebugTelemetry {
@@ -209,6 +220,59 @@ struct Mm3DebugTelemetry {
     int32_t hd_cache_mb;      // 解码缓存占用(MB)
 };
 
+// 背包 / 战车实时快照（宿主每 200ms 仅在数据变化时推送一次）。
+// 字段顺序与字节数必须与 C# 端 UiBridge.Mm3NativeGameData 完全一致。
+#define MM3_NATIVE_MAX_ITEMS 560
+#define MM3_NATIVE_MAX_VEHICLES 12
+#define MM3_NATIVE_EQUIP_SLOTS 9
+#define MM3_NATIVE_CARGO_SLOTS 18
+#define MM3_NATIVE_AMMO_SLOTS 16
+#define MM3_NATIVE_VEHICLE_NAME_BYTES 32
+
+struct Mm3NativeGameData {
+    int32_t revision;
+    int32_t running;        // 0=未运行/读取失败, 1=已读取
+    int32_t item_count;     // items 中有效条目数（仅非空道具）
+    int32_t vehicle_count;  // 当前可见战车数
+    int32_t category_count[4];  // 各分类非空件数：0恢复 1战斗 2特殊 3装备
+    int32_t category_slots[4];  // 各分类总格数
+    uint16_t item_slot[MM3_NATIVE_MAX_ITEMS];
+    uint16_t item_id[MM3_NATIVE_MAX_ITEMS];
+    uint16_t item_quantity[MM3_NATIVE_MAX_ITEMS];
+    uint16_t item_category[MM3_NATIVE_MAX_ITEMS];
+    int32_t vehicle_row[MM3_NATIVE_MAX_VEHICLES];
+    int32_t vehicle_id[MM3_NATIVE_MAX_VEHICLES];
+    int32_t vehicle_capacity[MM3_NATIVE_MAX_VEHICLES];
+    int32_t vehicle_used_capacity[MM3_NATIVE_MAX_VEHICLES];
+    char vehicle_name[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_VEHICLE_NAME_BYTES];  // UTF-8, NUL 结尾
+    uint16_t vehicle_equip_item_id[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint16_t vehicle_equip_status[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    // 每个装备槽 0x14 字节的 10 个 u16 原始字段（对照游戏内属性用）
+    uint16_t vehicle_equip_raw[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][10];
+    // 同一槽的 20 个字节视图（星级+9、当前弹+8、改造+2/+3/+4 等字节字段）
+    uint8_t vehicle_equip_bytes[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][20];
+    // ROM 静态目录的基础属性（与实例值对照）；0 表示该装备无此项。
+    uint16_t vehicle_equip_base_attack[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint16_t vehicle_equip_base_defense[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint16_t vehicle_equip_base_ammo[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint16_t vehicle_equip_base_weight[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS]; // 0.01t
+    uint8_t vehicle_equip_range_code[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint8_t vehicle_equip_attribute_code[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];
+    uint8_t vehicle_equip_kind[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS]; // 1武器 2引擎 3C装置 4底盘
+    uint8_t vehicle_equip_status_level[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS]; // 0正常 1损伤 2破损
+    int32_t vehicle_equip_sell_price[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS];     // 卖价=原价*0.75
+    char vehicle_equip_tags[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][96]; // UTF-8: 类型/范围/属性/特性
+    uint16_t vehicle_cargo[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_CARGO_SLOTS];
+    uint16_t vehicle_cargo_weight[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_CARGO_SLOTS]; // 0.01t
+    char vehicle_cargo_name[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_CARGO_SLOTS][32]; // UTF-8 中文名
+    uint8_t vehicle_ammo_shell[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
+    uint8_t vehicle_ammo_quantity[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_AMMO_SLOTS];
+    // 物品目录名称（UTF-8, NUL 结尾），从 ROM 归档导出；与上面的条目一一对应。
+    char item_name[MM3_NATIVE_MAX_ITEMS][32];
+    char item_description[MM3_NATIVE_MAX_ITEMS][128];
+    char vehicle_equip_name[MM3_NATIVE_MAX_VEHICLES][MM3_NATIVE_EQUIP_SLOTS][32];
+};
+
 // 即时存档槽位元数据：宿主每次保存/删除/切换槽位后更新，UI 直接显示缩略图与时间。
 struct Mm3SaveSlotInfo {
     int32_t exists;           // 0=空槽位, 1=已有即时存档
@@ -223,10 +287,27 @@ MM3_UI_API bool mm3_ui_init(void* sdlWindow, const Mm3UiSettings* initialSetting
 MM3_UI_API void mm3_ui_shutdown();
 MM3_UI_API bool mm3_ui_handle_event(const void* sdlEvent);
 MM3_UI_API void mm3_ui_update(const Mm3DebugTelemetry* telemetry);
+MM3_UI_API void mm3_ui_set_native_game_data(const Mm3NativeGameData* data);
 MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t count, int32_t revision, int32_t currentSlot);
 MM3_UI_API void mm3_ui_get_settings(Mm3UiSettings* outSettings);
 MM3_UI_API void mm3_ui_set_settings(const Mm3UiSettings* settings);
 MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const char* message, int32_t durationMs);
+// Dialog sessions are owned by the SDL UI thread. Text is copied before returning.
+struct Mm3DialogOption {
+    int32_t id;
+    const char* label;
+};
+typedef void (*Mm3DialogCallback)(uint64_t session, int32_t outcome, int32_t optionId);
+// Outcome: 0 = selected, 1 = cancelled. Closing by ID produces no callback.
+MM3_UI_API bool mm3_ui_open_dialog(uint64_t session, const char* title, const char* body,
+    const Mm3DialogOption* options, int32_t count, Mm3DialogCallback onResult);
+MM3_UI_API void mm3_ui_close_dialog(uint64_t session);
+// 通用 RGBA 位图 overlay：宿主把位图贴到指定屏幕矩形（交换链像素坐标）。
+// slot 0 = 主页面，slot 1 = 顶部面板，slot 2 = 光标等辅助层（约定由功能包自定义）。
+MM3_UI_API bool mm3_ui_overlay_set_bitmap(int32_t slot, const uint8_t* rgba, int32_t width, int32_t height,
+    uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1);
+MM3_UI_API void mm3_ui_overlay_set_offset(int32_t slot, float offsetX, float offsetY);
+MM3_UI_API void mm3_ui_overlay_clear(int32_t slot);
 MM3_UI_API bool mm3_ui_is_menu_open();
 MM3_UI_API bool mm3_ui_is_game_paused();
 MM3_UI_API void mm3_ui_open_prelaunch();
