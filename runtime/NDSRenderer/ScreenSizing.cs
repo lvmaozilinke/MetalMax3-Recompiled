@@ -104,7 +104,7 @@ public readonly record struct ViewOptions(
     PipCorner PipCorner = PipCorner.TopLeft,
     int PipScalePercent = 33,
     GraphicsFilter Filter = GraphicsFilter.Auto,
-    bool PipPreferOutside = true,
+    bool PipPreferOutside = false,
     bool InBattle = false,
     bool BattleHudSplit = false,
     int HorizontalSplit = 0,

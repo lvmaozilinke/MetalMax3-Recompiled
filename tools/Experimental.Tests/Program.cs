@@ -378,6 +378,9 @@ finally
     var defaults = new HostSettings();
     Check(defaults.EnemyHpOverride == 0, "enemy HP override defaults to off");
     Check(defaults.EnemyDamageMultiplier == 1, "enemy damage multiplier defaults to x1");
+    Check(!defaults.PipPreferOutside, "overlay optimization defaults to off");
+    Check(defaults.ToNative().PipPreferOutside == 0, "native UI defaults overlay optimization to off");
+    Check(!new NDSRenderer.ViewOptions().PipPreferOutside, "renderer defaults overlay optimization to off");
 
     // 「叠加视口位置优化」关闭时，画面绑定布局和 F12 编辑都不能越过总开关。
     {
