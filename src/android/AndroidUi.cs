@@ -494,7 +494,9 @@ internal static unsafe class AndroidUi
         current.Muted = native.Muted != 0;
         current.PipCorner = native.PipCorner;
         current.PipSize = native.PipSize;
+        bool oldPipPreferOutside = current.PipPreferOutside;
         current.PipPreferOutside = native.PipPreferOutside != 0;
+        AndroidHost.OnPipPreferOutsideChanged(oldPipPreferOutside, current.PipPreferOutside);
         current.Filter = Math.Clamp(native.GraphicsFilter, 0, 12);
         if (native.FilterStrength is >= 1 and <= 100)
         {

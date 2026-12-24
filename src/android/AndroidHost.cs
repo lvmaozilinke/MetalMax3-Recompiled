@@ -104,6 +104,13 @@ internal static unsafe class AndroidHost
     private static volatile bool _gameStarted;
     private static volatile bool _rendererBusy;
     private static volatile bool _initializing;
+
+    private static OverlayLayoutStore s_overlayLayouts = new();
+    private static int s_overlayActivePreset = -1;
+    private static long s_overlayNextDetectTicks;
+    private const int OverlayDetectIntervalMs = 40;
+    private static readonly long OverlayDetectIntervalTicks =
+        System.Diagnostics.Stopwatch.Frequency * OverlayDetectIntervalMs / 1000;
     private static volatile bool _initCancelled;
     private static long _gameStartedAtMs;
     private static volatile bool _boostDelayedDone;
@@ -361,6 +368,7 @@ internal static unsafe class AndroidHost
         AndroidLog.Info($"Android host init: data={AndroidPaths.DataDir} flight={AndroidLog.FlightRecorderPath} budget={Video.CpuBudgetScale:0.##}x unlockGe={NTRModern.GeometryDebug.UnlockGeometryCycles}");
 
         Settings.Load(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+        LoadOverlayLayouts();
         // 金手指：文件驱动自定义金手指（AR 码）默认位于 data/cheats/custom.txt（不存在则生成模板）。
         // 必须在 UI 初始化前完成，这样「设置 → 金手指」页一打开就能看到状态与分组列表（与桌面 Program 启动顺序一致）。
         CustomCheats.Initialize(AndroidPaths.DataDir);
@@ -2215,6 +2223,7 @@ internal static unsafe class AndroidHost
                 _lastPresentedFrame = submittedNow;
                 lastPresentTs = nowTs;
                 renderer.Present(_width, _height);
+                UpdateOverlayLayoutDetection(renderer);
                 NDSRenderer.FrameRenderer.ForceRedrawPresent = false;
                 if (hasNewGameFrame)
                 {
@@ -2493,20 +2502,130 @@ internal static unsafe class AndroidHost
         _ => ScreenSizing.Even,
     };
 
-    private static ViewOptions ViewOptions() => new(
-        (PipCorner)Settings.PipCorner,
-        Settings.PipPercent,
-        (GraphicsFilter)Math.Clamp(Settings.Filter, 0, 12),
-        Settings.PipPreferOutside,
-        Program.IsInBattleNow,
-        Settings.BattleHudSplit,
-        Settings.HorizontalSplit,
-        Settings.HorizontalSmallPos,
-        Math.Clamp(Settings.FilterStrength, 0, 100),
-        (GraphicsFilter)Math.Clamp(Settings.BottomFilter, 0, 12),
-        Math.Clamp(Settings.BottomFilterStrength, 0, 100),
-        Math.Clamp(Settings.BattleTransitionMode, 0, 9),
-        Math.Clamp(Settings.BattleTransitionStrength, 1, 100));
+    private static void LoadOverlayLayouts()
+    {
+        try
+        {
+            using var stream = typeof(AndroidHost).Assembly.GetManifestResourceStream("overlay_layouts.txt");
+            if (stream is null)
+            {
+                s_overlayLayouts = new OverlayLayoutStore();
+                AndroidLog.Warn("overlay: embedded overlay_layouts.txt not found");
+                return;
+            }
+            using var reader = new StreamReader(stream);
+            string text = reader.ReadToEnd();
+            s_overlayLayouts = OverlayLayoutStore.Load(text);
+            AndroidLog.Info($"overlay: loaded {s_overlayLayouts.Presets.Count} layout presets from APK");
+        }
+        catch (Exception ex)
+        {
+            s_overlayLayouts = new OverlayLayoutStore();
+            AndroidLog.Warn($"overlay: failed to load overlay_layouts.txt: {ex.Message}");
+        }
+    }
+
+    public static void OnPipPreferOutsideChanged(bool oldEnabled, bool newEnabled)
+    {
+        if (!newEnabled)
+        {
+            s_overlayActivePreset = -1;
+            _renderer?.CancelOverlayScreenshot();
+        }
+        else if (!oldEnabled)
+        {
+            // 开启「叠加视口位置优化」后立即清零检测节流并重测，确保不用重启即刻生效。
+            s_overlayActivePreset = -1;
+            s_overlayNextDetectTicks = 0;
+            _renderer?.CancelOverlayScreenshot();
+        }
+    }
+
+    private static void UpdateOverlayLayoutDetection(FrameRenderer renderer)
+    {
+        if (!Settings.PipPreferOutside)
+        {
+            if (s_overlayActivePreset != -1)
+            {
+                s_overlayActivePreset = -1;
+                renderer.CancelOverlayScreenshot();
+                renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+            }
+            return;
+        }
+        if (!OverlayLayoutPolicy.ShouldDetect(
+                Settings.PipPreferOutside, AndroidUi.Ready, _gameStarted, _paused, false))
+        {
+            renderer.CancelOverlayScreenshot();
+            return;
+        }
+        if (s_overlayLayouts.Presets.Count == 0 || EffectiveSizing() != ScreenSizing.CornerOverlay)
+        {
+            renderer.CancelOverlayScreenshot();
+            if (s_overlayActivePreset != -1)
+            {
+                s_overlayActivePreset = -1;
+                renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+            }
+            return;
+        }
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        Screenshot? shot = renderer.ConsumeOverlayScreenshot();
+        if (now >= s_overlayNextDetectTicks)
+        {
+            s_overlayNextDetectTicks = now + OverlayDetectIntervalTicks;
+            renderer.RequestOverlayScreenshot();
+        }
+        if (shot is null)
+        {
+            return;
+        }
+        byte[] fingerprint = OverlayFingerprint.Compute(shot);
+        int best = s_overlayLayouts.FindBest(fingerprint, out double error);
+        int next = best >= 0 && error <= OverlayLayoutStore.MatchThreshold ? best : -1;
+        if (next == s_overlayActivePreset)
+        {
+            return;
+        }
+        int previous = s_overlayActivePreset;
+        s_overlayActivePreset = next;
+        if (next >= 0)
+        {
+            AndroidLog.Info(previous >= 0
+                ? $"overlay: switch #{previous + 1}->#{next + 1}/{s_overlayLayouts.Presets.Count} error={error:F2}"
+                : $"overlay: matched #{next + 1}/{s_overlayLayouts.Presets.Count} error={error:F2}");
+        }
+        else if (previous >= 0)
+        {
+            AndroidLog.Info($"overlay: left #{previous + 1}, restoring normal PiP error={error:F2}");
+        }
+        renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+    }
+
+    private static ViewOptions ViewOptions()
+    {
+        bool inBattle = Program.IsInBattleNow;
+        bool battleHudSplit = Settings.BattleHudSplit && inBattle;
+        OverlayLayout? overlay = EffectiveSizing() == ScreenSizing.CornerOverlay && !battleHudSplit
+            ? OverlayLayoutPolicy.GetActiveLayout(
+                Settings.PipPreferOutside, false, default, s_overlayActivePreset, s_overlayLayouts.Presets)
+            : null;
+        return new(
+            (PipCorner)Settings.PipCorner,
+            Settings.PipPercent,
+            (GraphicsFilter)Math.Clamp(Settings.Filter, 0, 12),
+            Settings.PipPreferOutside,
+            inBattle,
+            Settings.BattleHudSplit,
+            Settings.HorizontalSplit,
+            Settings.HorizontalSmallPos,
+            Math.Clamp(Settings.FilterStrength, 0, 100),
+            (GraphicsFilter)Math.Clamp(Settings.BottomFilter, 0, 12),
+            Math.Clamp(Settings.BottomFilterStrength, 0, 100),
+            Math.Clamp(Settings.BattleTransitionMode, 0, 9),
+            Math.Clamp(Settings.BattleTransitionStrength, 1, 100),
+            overlay);
+    }
 
     /// <summary>Touch on the game surface: map to an NDS stylus position (plan 搂8.4).</summary>
     /// <summary>
@@ -3407,7 +3526,9 @@ internal static unsafe class AndroidHost
 
     public static void TogglePipOutside()
     {
+        bool oldEnabled = Settings.PipPreferOutside;
         Settings.PipPreferOutside = !Settings.PipPreferOutside;
+        OnPipPreferOutsideChanged(oldEnabled, Settings.PipPreferOutside);
         SaveAndApply();
     }
 
