@@ -766,3 +766,94 @@ window.modal.game-dialog {
     from { transform: translateX(-0.1125em); }
     to   { transform: translateX(0.15em); }
 }
+
+/* ---------- 开发者与贡献者弹窗 ---------- */
+window.modal.credits {
+    width: 760dp;
+    max-width: 92%;
+    max-height: 88%;
+}
+
+window.modal.credits modal-dialog {
+    gap: 12dp;
+}
+
+window.modal.credits modal-body {
+    display: none;
+}
+
+window.modal.credits modal-content pane {
+    gap: 12dp;
+    padding-right: 6dp;
+}
+
+.credits-section {
+    display: flex;
+    flex-direction: column;
+    gap: 5dp;
+    padding: 10dp 14dp;
+    background-color: rgba(8, 17, 13, 76%);
+    border-width: 1dp;
+    border-color: rgba(145, 170, 119, 45%);
+    border-left-width: 4dp;
+    border-left-color: var(--color-accent);
+}
+
+.credits-heading {
+    font-family: var(--font-family-heading);
+    font-size: 20dp;
+    font-weight: bold;
+    color: var(--color-accent);
+    padding-bottom: 4dp;
+    margin-bottom: 2dp;
+    border-bottom-width: 1dp;
+    border-bottom-color: rgba(242, 201, 107, 35%);
+}
+
+.credits-subheading {
+    font-family: var(--font-family-heading);
+    font-size: 16dp;
+    font-weight: bold;
+    color: #B6E57E;
+    margin-top: 6dp;
+}
+
+.credits-note {
+    font-size: 16dp;
+    color: #E8DFC1;
+    line-height: 1.4;
+    white-space: normal;
+    word-break: break-all;
+}
+
+.credits-row {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 12dp;
+    font-size: 16dp;
+    line-height: 1.4;
+}
+
+.credits-key {
+    flex: 0 0 165dp;
+    color: #B9C89E;
+    white-space: normal;
+    word-break: break-all;
+}
+
+.credits-val {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: #F5EBCF;
+    white-space: normal;
+    word-break: break-all;
+}
+
+.credits-link {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: #F2C96B;
+    white-space: normal;
+    word-break: break-all;
+}

@@ -27,6 +27,7 @@ internal sealed class RogueMonstersConfig
         ["430"] = 8,
         ["455"] = 8,
         ["476"] = 8,
+        ["490"] = 8,
         ["513"] = 20,
     };
     public Dictionary<string, int> BountyMinStage { get; set; } = new()
@@ -35,6 +36,7 @@ internal sealed class RogueMonstersConfig
         ["9"] = 8,
         ["18"] = 8,
         ["22"] = 8,
+        ["28"] = 8,
         ["30"] = 20,
     };
     public Dictionary<string, string> MonsterDisplayNameOverrides { get; set; } = new()

@@ -43,6 +43,7 @@ private:
     std::unique_ptr<Button> mStyleButton;
     std::unique_ptr<Button> mSelectRomButton;
     std::unique_ptr<Button> mQuitButton;
+    std::unique_ptr<Button> mCreditsButton;
 
     int mLastLang = -1;
     int mLastRunning = -1;

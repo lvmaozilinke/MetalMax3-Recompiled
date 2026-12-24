@@ -157,7 +157,7 @@ menu {
     height: auto;
     display: flex;
     flex-direction: column;
-    gap: 26dp;
+    gap: 18dp;
 }
 
 body.mirrored content {
@@ -224,7 +224,7 @@ title-meta i {
 menu-list {
     display: flex;
     flex-direction: column;
-    gap: 9dp;
+    gap: 7dp;
     align-items: flex-start;
     width: 100%;
 }
@@ -232,7 +232,7 @@ menu-list {
 #menu-list button {
     width: 510dp;
     max-width: 100%;
-    height: 54dp;
+    height: 46dp;
     padding: 0dp 22dp;
     border-radius: 0dp;
     border-width: 2dp;
@@ -244,7 +244,7 @@ menu-list {
     text-align: left;
     text-transform: uppercase;
     font-family: var(--font-family-heading);
-    font-size: 28dp;
+    font-size: 26dp;
     font-weight: normal;
     letter-spacing: 1.3dp;
     line-height: 1.1;

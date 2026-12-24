@@ -4759,6 +4759,7 @@ internal static unsafe class Program
                     int oldScale = _settings.Scale;
                     var oldLayout = _settings.Layout;
                     int oldMargin = _settings.MarginWidth;
+                    bool oldPipPreferOutside = _settings.PipPreferOutside;
                     var native = new UiBridge.Mm3UiSettings();
                     UiBridge.mm3_ui_get_settings(&native);
                     _settings.FromNative(in native);
@@ -4766,6 +4767,13 @@ internal static unsafe class Program
                     if (!_settings.PipPreferOutside)
                     {
                         ResetOverlayOptimizationState();
+                    }
+                    else if (!oldPipPreferOutside)
+                    {
+                        // 开启「叠加视口位置优化」后立即清零检测节流并重测，确保不用等待或重启即刻生效。
+                        s_overlayActivePreset = -1;
+                        s_overlayNextDetectTicks = 0;
+                        _renderer?.CancelOverlayScreenshot();
                     }
                     // 新增配置项同步:UI 可能改了服务器地址 / UDP 端口 / 昵称 / 叠加层 / 金手指位掩码,
                     // 这里把联机参数同步成设置值,下次建房 / 加入即生效。
