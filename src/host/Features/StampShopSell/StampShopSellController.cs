@@ -56,6 +56,7 @@ internal static class StampShopSellController
     [ThreadStatic] private static int s_lastCursor = -1;
     [ThreadStatic] private static string? s_saleSummary;
     [ThreadStatic] private static bool s_skipSaleDoneMessage;
+    [ThreadStatic] private static bool s_categoryCountsStamps;
 
     internal static bool Trace => s_trace;
 
@@ -84,6 +85,7 @@ internal static class StampShopSellController
             if (s_trace && !Recomp.HasPendingResume && !Recomp.IsUnwinding)
                 Log($"[{shop.Name}] 进入类别菜单 caller: r0={ctx.R0} cursor={ReadCursor()} vehicles=[{ReadVehicleTable()}]");
             s_inCategoryMenu = true;
+            s_categoryCountsStamps = shop.CountsStamps;
             // FUN_02041340 的 r0 决定是否构造战车项：0=纯背包 4 类(cursor 0..3)，非0=背包/战车交错。
             s_categoryLayout = ctx.R0 == 0 ? CategoryLayout.FlatBag : CategoryLayout.InterleavedVehicle;
             s_lastCursor = -1;
@@ -92,7 +94,9 @@ internal static class StampShopSellController
             if (!Recomp.IsUnwinding && !Recomp.HasPendingResume)
             {
                 s_inCategoryMenu = false;
+                s_categoryCountsStamps = false;
                 StampShopSellOverlayView.Hide();
+                StampShopSellOverlayView.HideStampProgress();
             }
         };
 
@@ -187,6 +191,10 @@ internal static class StampShopSellController
     /// <summary>类别光标变化时按当前光标类别刷新下屏预览。</summary>
     private static void UpdateCategoryPreview()
     {
+        // 集换印章店类别选择阶段：上屏顶部显示「当前积分 xxxx」小横条；
+        // 进入无限/有界选物会话（GameDialogs.CapturesInput）后自动隐藏，退回类别菜单自动再显示。
+        if (s_categoryCountsStamps && !GameDialogs.CapturesInput)
+            StampShopSellOverlayView.ShowStampProgress(NativeShopService.GetStampProgress().Total);
         int cursor = ReadCursor();
         if (cursor == s_lastCursor) return;
         s_lastCursor = cursor;
@@ -199,7 +207,6 @@ internal static class StampShopSellController
         }
         // 类别菜单期间库存不变，用 (vehicle,code) 作缓存键，快速来回切换只重绘一次。
         int previewKey = (vehicle ? 0x10000 : 0) | (code & 0xFFFF);
-        StampShopSellOverlayView.HideQtyPick();
         StampShopSellOverlayView.ShowPreview(
             StampShopSellPage.BuildFrame(vehicle, code, 0, 0, null, showCursor: false), previewKey);
     }

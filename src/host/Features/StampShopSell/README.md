@@ -45,13 +45,14 @@
 | 想改什么 | 改哪里 |
 |---|---|
 | 增/改商店 | `StampShopSellController.s_shops`（类别预览 caller、选物 caller、结束消息 caller+ID、是否计积分） |
-| 物品细分图标 | `StampShopSellPage.ItemIconKey`（`NativeItemCatalog.Category`→图标键）+ `StampShopSellIcons.cs`（图形） |
+| 物品细分图标 | `StampShopSellPage.ItemIconKey`（`NativeItemCatalog.Category`→图标键）+ `StampShopSellIcons.cs`（图形）；特殊 ID：666-671→`film`（迷彩/防护膜），672-677→`auxx`（接地链等战车辅助），699-702→`stain`（铅化蘑菇/鸟粪/信件印章等粘在物品栏上、只能洗车清除的污物） |
 | 顶部类别图标 | `StampShopSellPage.BagCategoryIcons`（须是 `StampShopSellIcons.HeaderIcons` 的键） |
-| 列表文字/行内容 | `StampShopSellPage.BuildFrame`、`StampShopSellRenderer.DrawPanel` |
+| 列表文字/行内容 | `StampShopSellPage.BuildFrame`（右列：背包=数量，战车=重量 `FormatItemWeight` 0.00T）、`StampShopSellRenderer.DrawPanel`（背包右列为「: 数量」；战车右列为无冒号重量，数字 34px、单位 `t` 保持 28px） |
 | 按键语义 | `StampShopSellOverlay.HandleButtons` |
 | 翻页/切车/数量/确认 | `StampShopSellOverlay.ApplyResult` 及 `ChangePage/SwitchVehicle/MarkOk/ConfirmQty` |
-| 可售规则/价格/印章 | `src/host/NativeGame/Service/NativeShopService.cs`（唯一业务判定入口） |
+| 可售规则/价格/印章 | `src/host/NativeGame/Service/NativeShopService.cs`（唯一业务判定入口；`AllowAllSales=true` 开放全部物品可售） |
 | 结算汇总文字/分页 | `StampShopSellController.TrySelectSaleItem` / `PaginateDialogText` |
+| 顶部累计印章面板 | 集换印章店（`shop.CountsStamps`）**类别选择阶段**（`UpdateCategoryPreview`）调 `StampShopSellOverlayView.ShowStampProgress` → `StampShopSellRenderer.RenderStampProgress`（208×44 小横条，上屏顶部偏左约 4 个文字宽度，仅显示「当前积分 xxxx」）；进入出售列表后隐藏，退回类别菜单再显示；普通店不显示 |
 | 配色 | `theme.css`（运行时读取）或 `StampShopSellTheme.cs` 默认值 |
 | 不吃字/兼容布局 | `StampShopSellRenderer.cs` 的绘制坐标与 `Summary` 分页（`maxUnitsPerLine`/`maxLinesPerPage`） |
 
@@ -60,8 +61,13 @@
 - 也可以直接放运行时目录 `dist/icons/<图标键>.png`（与 `mm3.exe` 同级）。
 - 任意尺寸都支持：`StampShopSellIconLoader` 自动等比缩放（contain）到 48×48 透明画布并居中；
   找不到 PNG 就回退到 `StampShopSellIcons.cs` 的内置 SVG 片段。
-- 图标键：行图标见 `StampShopSellPage.ItemIconKey`（`weapon/helmet/clothes/shoes/gloves/accessory/bag/med/grenade/ammo/chassis/engine/cunit/mainGun/subGun/se/cargo/scrap` 等）；顶部见 `BagCategoryIcons`（`items/recovery/battle/equip`）；`ok/cross` 也可覆盖。详见 `icons/README.txt`。
+- 图标键：行图标见 `StampShopSellPage.ItemIconKey`（`weapon/helmet/clothes/shoes/gloves/accessory/bag/med/grenade/ammo/chassis/engine/cunit/mainGun/subGun/se/cargo/scrap` 等）；顶部见 `BagCategoryIcons`（`items/recovery/battle/equip`）；`ok/cross/locked` 也可覆盖。详见 `icons/README.txt`。
+- 图标大小常量（`StampShopSellRenderer.cs` 顶部）：`HeaderIconSize` 顶部大图标、`RowIconSize` 背包行图标、`VehicleCargoIconSize` 战车货舱道具图标、`VehicleEquipIconSize` 战车装备图标；位置常量：`RowIconX/YOffset`、`VehicleCargoIconX/YOffset`、`VehicleEquipIconX/YOffset`；叉号专属偏移 `CrossBagOffsetX/YOffset`、`CrossVehicleCargoOffsetX/YOffset`、`CrossVehicleEquipOffsetX/YOffset`（只影响不可出售的 cross，不影响正常图标；默认让三页叉号位置一致）；均只对 PNG 覆盖图标生效（内置 SVG 固定尺寸，但会叠加 Y 偏移）。
+- 战车装备页（第 3 页，行号 18..26）固定按槽位显示专属图标：`StampShopSellPage.EquipmentSlotIcons` = `equip_chassis`(底盘) / `equip_cunit`(C装置) / `equip_engine1` / `equip_engine2` / `equip_1`~`equip_5`（装备1~5）；空槽也显示对应图标（`Placeholder`，不可卖）。
+- 战车货舱超出 `Capacity`（+0x20 字节）的未开启格子：`NativeShopService.BuildVehicleSaleRows` 标记 `BlockReason="未开启"`；页面显示为空名 + `locked` 链条图标（行中央）+ 右侧绿色 `0.00t`。
 - 缓存：每种图标首次使用时加载并缓存（48×48）；替换/新增 PNG 后重启游戏生效。
+- 战车头部背景图（可选）：`icons/vehicle_bg_<车辆ID>.png`（0~11 精确覆盖）→ `icons/vehicle_bg_moto.png`（0/2/8 摩托）或 `icons/vehicle_bg_tank.png`（其余）→ 内置黑色剪影；目标区域 94×42，位置 `VehicleBgX/Y`（`StampShopSellRenderer.cs`），TankNo 文字仍叠在图上。
+- 顶部按钮图片（可选）：`icons/btn_L.png`、`btn_R.png`（42×42），`btn_page_prev.png`、`btn_page_next.png`（21×30）。按住 L/R/←/→ 时默认由代码将图片压暗成黑色；如需专门按下图可再提供 `btn_L_pressed.png` 等。按住状态由 `SellHeaderButtons`（`StampShopSellPage`）传入 `SellPreviewFrame.PressedButtons`，`StampShopSellOverlay.UpdatePressedButtons` 每帧检测并触发重绘。
 
 ## 重要约束（踩过的坑）
 - 可见战车表 `0x0219F804` **只有 4 个槽**（`sbyte`，-1 空）。多读会把相邻字节 0 当成战车 ID 0。
@@ -73,6 +79,7 @@
 - `RunOverlay` 结束返回的 `GameDialogs.Result.Code` 是功能自定义码（100..106 见 `SellOverlayCode`）；
   `DialogCode.Cancelled/Aborted` 是通用对话框码。
 ## 上屏原版物品说明
+- 列表选物时默认在上屏显示当前选中物品的原版详情；**按 X 键可随时打开/关闭**（`StampShopSellOverlay._showDescription`，默认 `true`；关闭时调用 `FUN_020739E0(0,0,0)` 收起）。
 
 原版战车道具列表使用 `FUN_02080DE0` 的 `0xF2` 菜单状态。光标更新路径在
 `0x02081C34` 调用 `FUN_02079578(战车物品记录指针, 战车ID)`，说明开启时再调用
@@ -82,3 +89,8 @@
 自绘出售页直接复用两个详情函数，由 `RunOverlay` 在 ARM9 线程、原版帧更新前传入
 选中的物品。战车行使用真实的货仓或装备记录，保留重量等实例数据。空行、数量框、
 出售确认与退出时通过 `FUN_020739E0(0, 0, 0)` 收起详情。
+
+## 文字位置/大小常量（`StampShopSellRenderer.cs` 顶部）
+- 行内物品名（战车/背包通用）：`RowNameX`、`RowNameYOffset`（相对 yTop）、`RowNameFontSize`（描边自动 +2）。
+- 战车顶部编号：`TankNoX`、`TankNoY`、`TankNoFontSize`。
+- 战车顶部车名：`TankNameX`、`TankNameY`、`TankNameFontSize`（描边 +2）。

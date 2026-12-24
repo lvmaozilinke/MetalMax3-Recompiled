@@ -1629,8 +1629,8 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
 
     bool_row(left, right, i18n::pick("RMI窗口化", "RMI視窗化", "RMI Dialogs", "RMIダイアログ"),
         [](auto& s) -> int32_t& { return s.rmi_windowed; },
-        i18n::pick("用框架显示已接入的游戏对话。当前支持集换印章店，重启后生效。",
-                   "以框架顯示已接入的遊戲對話。目前支援集換印章店，重啟後生效。",
+        i18n::pick("用框架显示已接入的游戏对话,重启后生效。",
+                   "以框架顯示已接入的遊戲對話,重啟後生效。",
                    "Use framework dialogs at supported interactions. Currently supports the stamp shop. Requires restart.",
                    "対応する会話をフレームワークで表示します。現在はスタンプ交換店に対応。要再起動。"));
     bool_row(left, right, i18n::pick("RMI窗口化 Debug", "RMI視窗化 Debug", "RMI Dialog Debug", "RMIダイアログのデバッグ"),
