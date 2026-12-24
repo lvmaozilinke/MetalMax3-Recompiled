@@ -85,6 +85,30 @@ internal static class SaveSlots
         }
     }
 
+    /// <summary>捕获一份内存级即时存档到指定路径(必须在非 CPU 线程调用,例如宿主主线程)。</summary>
+    public static bool SaveStateToPath(string path, out string message)
+    {
+        try
+        {
+            if (!LibRecomp.Savestate.Capture(out byte[] snapshot, out string captureMessage))
+            {
+                message = "即时存档捕获失败: " + captureMessage;
+                return false;
+            }
+
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllBytes(path, snapshot);
+            message = $"已保存战前即时存档({snapshot.Length / 1024} KB)。";
+            return true;
+        }
+        catch (Exception e)
+        {
+            message = "即时存档保存失败: " + e.Message;
+            return false;
+        }
+    }
+
     /// <summary>捕获一份内存级即时存档到槽位(必须在非 CPU 线程调用,例如宿主主线程)。</summary>
     public static bool SaveState(string dataFolder, int slot, out string message)
     {

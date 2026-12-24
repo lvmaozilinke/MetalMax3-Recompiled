@@ -8,6 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>mm3</AssemblyName>
     <RootNamespace>MetalMax3</RootNamespace>
+    <ApplicationIcon>Resources\mm3_icon.ico</ApplicationIcon>
     <PublishReadyToRun>true</PublishReadyToRun>
     <NoWarn>$(NoWarn);CS0162;CS0164;CS0219;CS8509;CS0168;CS0414</NoWarn>
   </PropertyGroup>
@@ -24,6 +25,12 @@
     <EmbeddedResource Include="NativeGame/Resources/sell_cursor.png" LogicalName="SellCursor.png" />
     <EmbeddedResource Include="NativeGame/Resources/vehicle-equipment-catalog.json" LogicalName="VehicleEquipmentCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/vehicle-cargo-catalog.json" LogicalName="VehicleCargoCatalog.json" />
+    <EmbeddedResource Include="Roguelike/roguelike_catalog.json" LogicalName="roguelike_catalog.json" />
+    <EmbeddedResource Include="Roguelike/roguelike_item_effects.json" LogicalName="roguelike_item_effects.json" />
+    <EmbeddedResource Include="Roguelike/roguelike_glyph_map.json" LogicalName="roguelike_glyph_map.json" />
+    <EmbeddedResource Include="Roguelike/roguelike_vehicle_parts.json" LogicalName="roguelike_vehicle_parts.json" />
+    <EmbeddedResource Include="Roguelike/roguelike_config.json" LogicalName="roguelike_config.json" />
+    <EmbeddedResource Include="Roguelike/Resources/roguelike_seed.bin" LogicalName="roguelike_seed.bin" />
     <ProjectReference Include="..\recompiled_lib\mm3_recompiled.csproj" />
     <ProjectReference Include="..\recompiled_lib_arm7\mm3_recompiled_arm7.csproj" />
     <ProjectReference Include="..\..\runtime\NTRModern\NTRModern.csproj" />
@@ -38,6 +45,7 @@
     <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
     <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json" DestinationFolder="$(OutDir)data\roguelike\" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json')" />
   </Target>
 
   <Target Name="CopyNativeUiPublish" AfterTargets="Publish">
@@ -47,6 +55,7 @@
     <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
     <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json" DestinationFolder="$(PublishDir)data\roguelike\" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json')" />
   </Target>
 
   <ItemGroup>
@@ -62,8 +71,7 @@
       <Link>icons/%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <InternalsVisibleTo Include="native_test" />
   </ItemGroup>
 
-  <ItemGroup>
-  </ItemGroup>
 </Project>

@@ -7,6 +7,7 @@
 #include "modal.hpp"
 #include "overlay.hpp"
 #include "prelaunch.hpp"
+#include "roguelike_window.hpp"
 #include "ui.hpp"
 
 #include <SDL3/SDL.h>
@@ -265,6 +266,13 @@ MM3_UI_API void mm3_ui_open_prelaunch() {
     ui::pop_to_or_push<ui::Prelaunch>([](auto&) {});
 }
 
+MM3_UI_API void mm3_ui_hide_prelaunch() {
+    if (!sUiReady) return;
+    if (auto* doc = ui::find_document(ui::DocumentScope::Prelaunch)) {
+        static_cast<ui::Prelaunch*>(doc)->hide(true);
+    }
+}
+
 MM3_UI_API void mm3_ui_open_menu_bar() {
     if (!sUiReady) return;
     if (auto* mb = ui::find_document(ui::DocumentScope::MenuBar)) {
@@ -294,6 +302,30 @@ MM3_UI_API void mm3_ui_overlay_set_offset(int32_t slot, float offsetX, float off
 
 MM3_UI_API void mm3_ui_overlay_clear(int32_t slot) {
     ui::host::clear_overlay(slot);
+}
+
+MM3_UI_API void mm3_ui_open_roguelike(void) {
+    ui::roguelike_open();
+}
+
+MM3_UI_API void mm3_ui_set_roguelike_markup(const char* markup) {
+    ui::roguelike_set_markup(markup != nullptr ? markup : "");
+}
+
+MM3_UI_API void mm3_ui_set_roguelike_visible(bool visible) {
+    ui::roguelike_set_visible(visible);
+}
+
+MM3_UI_API bool mm3_ui_is_roguelike_open(void) {
+    return ui::roguelike_is_open();
+}
+
+MM3_UI_API void mm3_ui_set_roguelike_focus(const char* command) {
+    ui::roguelike_set_focus(command != nullptr ? command : "");
+}
+
+MM3_UI_API void mm3_ui_roguelike_play_sound(int32_t soundKind) {
+    ui::roguelike_play_sound(soundKind);
 }
 
 MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily) {

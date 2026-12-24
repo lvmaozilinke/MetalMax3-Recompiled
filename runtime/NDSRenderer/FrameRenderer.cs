@@ -168,6 +168,15 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private uint _outputHeight;
     /// <summary>最近一次 Render/Present 实际交给显示链路的画面（含战斗转场），供截图读取。</summary>
     private Image _lastScreenshotSource;
+    private Buffer _finalCaptureBuffer;
+    private DeviceMemory _finalCaptureMemory;
+    private int _finalCaptureSize;
+    private uint _finalCaptureWidth;
+    private uint _finalCaptureHeight;
+    private bool _finalCapturePending;
+
+    /// <summary>调试:在 UI 叠加层绘制后、提交呈现前把最终交换链画面复制到主机可见缓冲区,供 <see cref="TakeFinalScreenshot"/> 读取。</summary>
+    public bool CaptureFinalFrame { get; set; }
     private Image _pipBorderImage;
     private DeviceMemory _pipBorderMemory;
     private bool _pipBorderCleared;
@@ -592,6 +601,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         else
         {
             DrawHooks(_hooks, target, index);
+            if (CaptureFinalFrame)
+            {
+                RecordFinalCapture(target);
+            }
         }
 
         EndRecording();
@@ -775,6 +788,56 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
     }
 
+    /// <summary>
+    /// 读取最近一次 <see cref="Present"/> 在 UI 绘制后捕获的最终画面。仅在 <see cref="CaptureFinalFrame"/> 为真时有效。
+    /// </summary>
+    public Screenshot? TakeFinalScreenshot()
+    {
+        if (!_finalCapturePending || _finalCaptureBuffer.Handle == 0)
+        {
+            return null;
+        }
+
+        _finalCapturePending = false;
+        WaitForGPU();
+        void* mapped;
+        VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _finalCaptureMemory, 0, (ulong)_finalCaptureSize, 0, &mapped), "vkMapMemory");
+        byte[] pixels = new ReadOnlySpan<byte>(mapped, _finalCaptureSize).ToArray();
+        _vulkan.Api.UnmapMemory(_vulkan.Device, _finalCaptureMemory);
+        return new Screenshot((int)_finalCaptureWidth, (int)_finalCaptureHeight, pixels);
+    }
+
+    private void RecordFinalCapture(Image target)
+    {
+        uint width = _swapchain!.Width;
+        uint height = _swapchain.Height;
+        int size = (int)(width * height * 4);
+        if (_finalCaptureBuffer.Handle == 0 || _finalCaptureSize != size)
+        {
+            if (_finalCaptureBuffer.Handle != 0)
+            {
+                _vulkan.Api.DestroyBuffer(_vulkan.Device, _finalCaptureBuffer, null);
+                _vulkan.Api.FreeMemory(_vulkan.Device, _finalCaptureMemory, null);
+                _finalCaptureBuffer = default;
+                _finalCaptureMemory = default;
+            }
+            _finalCaptureBuffer = CreateBuffer(size, BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, out _finalCaptureMemory);
+            _finalCaptureSize = size;
+        }
+
+        Barrier(target, ImageLayout.ColorAttachmentOptimal, ImageLayout.TransferSrcOptimal, AccessFlags.ColorAttachmentWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.TransferBit);
+        var region = new BufferImageCopy
+        {
+            ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            ImageExtent = new Extent3D(width, height, 1),
+        };
+        _vulkan.Api.CmdCopyImageToBuffer(_commandBuffer, target, ImageLayout.TransferSrcOptimal, _finalCaptureBuffer, 1, &region);
+        Barrier(target, ImageLayout.TransferSrcOptimal, ImageLayout.PresentSrcKhr, AccessFlags.TransferReadBit, 0, PipelineStageFlags.TransferBit, PipelineStageFlags.BottomOfPipeBit);
+        _finalCaptureWidth = width;
+        _finalCaptureHeight = height;
+        _finalCapturePending = true;
+    }
+
     public void Dispose()
     {
         _vulkan.Api.DeviceWaitIdle(_vulkan.Device);
@@ -791,6 +854,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         DestroyFilterImage();
         DestroyTransitionImage();
         DestroyBuffers();
+        if (_finalCaptureBuffer.Handle != 0)
+        {
+            _vulkan.Api.DestroyBuffer(_vulkan.Device, _finalCaptureBuffer, null);
+            _vulkan.Api.FreeMemory(_vulkan.Device, _finalCaptureMemory, null);
+            _finalCaptureBuffer = default;
+            _finalCaptureMemory = default;
+        }
         _vulkan.Api.DestroyFence(_vulkan.Device, _fence, null);
         _vulkan.Api.DestroyCommandPool(_vulkan.Device, _commandPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _marginDescriptorPool, null);

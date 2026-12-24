@@ -66,6 +66,8 @@ internal enum Mm3Action : int
     NativeGameSetVehicleRaw = 39,
     /// <summary>修改战车装备槽任意字节：arg=车辆ID，path="槽:字节偏移:值"。</summary>
     NativeGameSetVehicleByte = 40,
+    /// <summary>肉鸽远征：arg 为宿主定义的内部命令串（见 RoguelikeRuntime.HandleCommand）。</summary>
+    Roguelike = 41,
 }
 
 internal static unsafe class UiBridge
@@ -387,6 +389,9 @@ internal static unsafe class UiBridge
     public static extern void mm3_ui_open_prelaunch();
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_hide_prelaunch();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_open_menu_bar();
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
@@ -396,6 +401,29 @@ internal static unsafe class UiBridge
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_set_custom_cheats_status(
         [MarshalAs(UnmanagedType.LPUTF8Str)] string status);
+
+    // ---- 肉鸽远征（独立 RmlUi 窗口，宿主生成标记） ----
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_open_roguelike();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_roguelike_markup(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string markup);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_roguelike_visible([MarshalAs(UnmanagedType.U1)] bool visible);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool mm3_ui_is_roguelike_open();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_roguelike_focus(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string command);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_roguelike_play_sound(int soundKind);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]

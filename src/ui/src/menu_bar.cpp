@@ -3,6 +3,7 @@
 #include "app.hpp"
 #include "host.hpp"
 #include "modal.hpp"
+#include "roguelike_window.hpp"
 #include "save_slots_window.hpp"
 #include "settings_window.hpp"
 #include "ui.hpp"
@@ -281,6 +282,13 @@ void MenuBar::rebuild_tabs() {
     mTabBar->add_tab(i18n::pick("继续游戏", "繼續遊戲", "Resume", "再開"), [this] {
         play_sound(kSoundMenuClose);
         hide(false);
+    });
+
+    // 肉鸽模式：独立界面由宿主推送标记，点击后先打开窗口再让宿主刷新当前画面。
+    mTabBar->add_tab(i18n::pick("肉鸽远征", "肉鴿遠征", "Roguelike", "ローグライク"), [] {
+        play_sound(kSoundWindowOpen);
+        pop_to_or_push<RoguelikeWindow>([](auto&) {});
+        app().emit(MM3_ACT_ROGUELIKE, 0, "open");
     });
 
     mTabBar->add_tab(i18n::pick("即时存档", "即時存檔", "Save States", "ステート"), [] {
