@@ -4,6 +4,7 @@ namespace MetalMax3;
 
 internal static unsafe class Sdl3Native
 {
+    public const ushort SDL_KMOD_CTRL = 0x00C0;
     public const uint SDL_INIT_AUDIO = 0x00000010u;
     public const uint SDL_INIT_VIDEO = 0x00000020u;
     public const uint SDL_INIT_GAMEPAD = 0x00002000u;
@@ -99,6 +100,26 @@ internal static unsafe class Sdl3Native
     [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool SDL_SetClipboardText([MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+
+    [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint SDL_GetClipboardText();
+
+    public static string GetClipboardText()
+    {
+        nint text = SDL_GetClipboardText();
+        if (text == 0)
+        {
+            return "";
+        }
+        try
+        {
+            return Marshal.PtrToStringUTF8(text) ?? "";
+        }
+        finally
+        {
+            SDL_free((void*)text);
+        }
+    }
 
     [DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)]
     public static extern void SDL_DestroyWindow(nint window);

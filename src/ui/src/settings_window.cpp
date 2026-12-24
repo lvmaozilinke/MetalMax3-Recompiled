@@ -289,7 +289,9 @@ int game_data_vehicle_signature(const Mm3NativeGameData& d) {
 }
 
 template <typename Ref>
-void bool_row(Pane& left, Pane& right, Rml::String key, Ref getRef, Rml::String help) {
+void bool_row(Pane& left, Pane& right, Rml::String key, Ref getRef, Rml::String help,
+              std::function<bool()> isDisabled = {}) {
+    auto disabled = isDisabled;
     auto& row = left.add_child<BoolButton>(BoolButton::Props{
         .key = std::move(key),
         .getValue = [getRef] { return getRef(cfg()) != 0; },
@@ -297,9 +299,14 @@ void bool_row(Pane& left, Pane& right, Rml::String key, Ref getRef, Rml::String 
             getRef(cfg()) = v ? 1 : 0;
             commit();
         },
+        .isDisabled = std::move(isDisabled),
         .isModified = [] { return false; },
     });
-    auto onFocus = [&right, help](Rml::Event&) { show_help(right, help); };
+    auto onFocus = [&right, help, disabled = std::move(disabled)](Rml::Event&) {
+        if (!disabled || !disabled()) {
+            show_help(right, help);
+        }
+    };
     row.listen(Rml::EventId::Focus, onFocus);
     row.listen(Rml::EventId::Mouseover, onFocus);
 }
@@ -1064,8 +1071,8 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
     // PiP Size (Corner Overlay)
     {
         auto help = Rml::String(i18n::pick(
-            "调整画中画叠加下屏的尺寸比例（12% ~ 72%）；开启外置黑边时，超出黑边宽度的较大档位会自然延伸覆盖到主屏边缘。点击下屏区域仍可直接触发下屏触摸。",
-            "調整畫中畫疊加下屏的尺寸比例（12% ~ 72%）；開啟外置黑邊時，超出黑邊寬度的較大檔位會自然延伸覆蓋到主螢幕邊緣。",
+            "调整画中画叠加下屏的尺寸比例（12% ~ 72%）；开启“叠加视口位置优化”时，超出黑边宽度的较大档位会自然延伸覆盖到主屏边缘。点击下屏区域仍可直接触发下屏触摸。",
+            "調整畫中畫疊加下屏的尺寸比例（12% ~ 72%）；開啟「疊加視口位置最佳化」時，超出黑邊寬度的較大檔位會自然延伸覆蓋到主螢幕邊緣。",
             "Size ratio of the overlaid bottom screen in Corner Overlay mode (12%–72%). Larger sizes extend from the sidebar onto the main screen edge. Clicking inside it still maps to DS touch.",
             "下画面のサイズ倍率（12%〜72%）を設定します。大きいサイズは黒帯からメイン画面端へ重なります。"));
 
@@ -1089,13 +1096,53 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
         });
     }
 
+    // PiP border width (Corner Overlay)
+    {
+        auto help = Rml::String(i18n::pick(
+            "调整画中画叠加时副屏四周黑边的宽度（-32~32 像素，默认 0）：正值向外扩展黑边；0 不画黑边；负值从外向内裁剪副屏画面，裁掉的外围不再显示，剩余画面放大铺满原位置。改的是 PC 实际像素，窗口缩放后数值不变；仅在画中画叠加布局下生效。",
+            "調整畫中畫疊加時副螢幕四周黑邊的寬度（-32~32 像素，預設 0）：正值向外擴展黑邊；0 不畫黑邊；負值從外往內裁剪副螢幕畫面，裁掉的外圍不再顯示，剩餘畫面放大填滿原位置。改的是 PC 實際像素，視窗縮放後數值不變；僅在畫中畫疊加配置下生效。",
+            "Width of the black border around the overlaid screen in Corner Overlay (-32..32 px, default 0): positive values expand the border outward; 0 draws no border; negative values crop the picture inward from its outer edges and zoom the remaining image to fill the original PiP rectangle. Values are physical window pixels and do not scale with the window. Only applies to Corner Overlay.",
+            "ピクチャーインピクチャー時に重ねた画面の周囲の黒縁幅（-32〜32 ピクセル、既定 0）。正値は外側へ黒縁を広げ、0 は黒縁なし、負値は外側から内側へ画面を切り抜き、残った部分を元の領域いっぱいに拡大表示します。ウィンドウの物理ピクセル単位で、レイアウトは Corner Overlay のみ有効です。"));
+        auto& row = left.add_child<NumberButton>(NumberButton::Props{
+            .key = i18n::pick("下屏叠加黑边", "下屏疊加黑邊", "PiP Border Width", "下画面の縁取り幅"),
+            .getValue = [] { return std::clamp(cfg().pip_border_width_bias, 1, 65) - 33; },
+            .setValue = [](int v) {
+                cfg().pip_border_width_bias = std::clamp(v + 33, 1, 65);
+                commit();
+            },
+            .isDisabled = [] { return cfg().screen_layout != 5; },
+            .min = -32,
+            .max = 32,
+            .step = 1,
+            .suffix = " px",
+        });
+        left.register_control(row, right, [help](Pane& pane) {
+            pane.add_child<Slider>(Slider::Props{
+                .min = -32,
+                .max = 32,
+                .step = 1,
+                .suffix = " px",
+                .getValue = [] { return std::clamp(cfg().pip_border_width_bias, 1, 65) - 33; },
+                .setValue = [](int v) {
+                    cfg().pip_border_width_bias = std::clamp(v + 33, 1, 65);
+                    apply_live();
+                },
+                .commit = [] { commit(); },
+                .isDisabled = [] { return cfg().screen_layout != 5; },
+            });
+            pane.add_text(help);
+        });
+    }
+
     bool_row(left, right,
-        i18n::pick("下屏优先外置黑边", "下屏優先外置黑邊", "Place PiP in Sidebars", "下画面を黒帯へ外出し"),
+        i18n::pick("叠加视口位置优化", "疊加視口位置最佳化", "Optimize Overlay Position", "オーバーレイ位置の最適化"),
         [](auto& s) -> int32_t& { return s.pip_prefer_outside; },
-        i18n::pick("全屏或宽屏存在左右黑边且空间足够时，自动将画中画下屏放到外侧黑边中，避免遮挡上屏；空间不足时自动回退到角落叠加。",
-                   "全螢幕或寬螢幕存在左右黑邊且空間足夠時，自動將畫中畫下屏放到外側黑邊中，避免遮擋上螢幕。",
-                   "In Corner Overlay (PiP) mode, place the bottom screen in the outer black sidebars when wide enough instead of covering the main screen.",
-                   "ワイド画面やフルスクリーン時に左右の余白（黒帯）へ下画面を自動配置し、メイン画面の重なりを防ぎます。"));
+        i18n::pick(
+            "开启后，画中画叠加会自动把下屏视口优先放到外侧黑边中，避免遮挡上屏；空间不足时回退到所选角落。关闭后固定使用所选角落。\n按 F12 可进一步针对当前画面调整位置：左键拖动移动，右键拖动缩放；Q/E 调下屏不透明度，Z/C 调上屏不透明度，方向键微调位置；Ctrl+C 复制布局，Ctrl+V 粘贴布局（只复制布局参数，不绑定画面，按 F12 保存时绑定当前画面）；再次按 F12 把当前下屏画面绑定到该布局，Esc 取消。之后游戏出现同一画面时自动应用，离开后自动还原；窗口缩放时位置按比例保持准确。",
+            "開啟後，畫中畫疊加會自動把下屏視口優先放到外側黑邊中，避免遮擋上螢幕；空間不足時回退到所選角落。關閉後固定使用所選角落。\n按 F12 可進一步針對目前畫面調整位置：左鍵拖曳移動，右鍵拖曳縮放；Q/E 調下屏不透明度，Z/C 調上屏不透明度，方向鍵微調位置；Ctrl+C 複製版面，Ctrl+V 貼上版面（只複製版面參數，不綁定畫面，按 F12 儲存時綁定目前畫面）；再次按 F12 把目前下屏畫面綁定到該版面，Esc 取消。之後遊戲出現同一畫面時自動套用，離開後自動還原；視窗縮放時位置按比例保持準確。",
+            "On: Corner Overlay automatically places the bottom-screen viewport in the outer black sidebars when space allows, keeping the main screen clear; if space is insufficient it falls back to the chosen corner. Off: the chosen corner is always used.\nPress F12 to fine-tune the position for the current screen: left-drag to move, right-drag to resize; Q/E adjusts bottom opacity and Z/C adjusts top opacity; arrow keys nudge. Ctrl+C copies the layout and Ctrl+V pastes it (layout parameters only, without the image binding; F12 binds it to the current image). Press F12 again to bind this layout to the current bottom-screen image, or Esc to cancel. It is applied automatically when that image appears and restored when it leaves; positions scale with the window.",
+            "オンにすると、ピクチャーインピクチャー表示では外側の黒帯に下画面を優先配置し、メイン画面を遮らないようにします。余白が足りない場合は選択した隅へ戻ります。オフにすると常に選択した隅に固定します。\nF12 で現在の画面に合わせて位置を微調整できます。左ドラッグで移動、右ドラッグでサイズ変更、Q/E で下画面の不透明度、Z/C で上画面の不透明度、方向キーで位置を微調整します。Ctrl+C でレイアウトをコピー、Ctrl+V で貼り付け（画像の紐付けを除くレイアウト値のみ。F12 で現在の画像に保存）。もう一度 F12 で現在の下画面画像にこのレイアウトを紐付け、Esc で取消。同じ画像が表示されると自動適用され、消えると元に戻ります。位置はウィンドウサイズに比例して維持されます。"),
+        [] { return cfg().screen_layout != 5; });
 
     bool_row(left, right,
         i18n::pick("交换双屏位置 (F3)", "交換雙螢幕位置 (F3)", "Swap Screens (F3)", "上下画面入替 (F3)"),

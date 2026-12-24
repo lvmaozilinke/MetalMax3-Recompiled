@@ -21,6 +21,9 @@ struct FilterParameters
     uint BottomY0;
     uint BottomX1;
     uint BottomY1;
+    float TopOpacity;
+    float BottomOpacity;
+    uint OverlayActive;
 };
 
 [[vk::push_constant]]
@@ -29,10 +32,15 @@ ConstantBuffer<FilterParameters> filter;
 [[vk::binding(0, 0)]]
 RWTexture2D<float4> image;
 
-float3 LoadClamped(int2 p)
+// 叠加布局下屏透明度需要与“下屏后面的上屏画面”做 alpha 混合；该纹理由只绘制上屏得到。
+[[vk::binding(1, 0)]]
+RWTexture2D<float4> underlay;
+
+float3 LoadClamped(int2 p, bool fromUnderlay = false)
 {
     int2 maxP = int2(int(filter.Width) - 1, int(filter.Height) - 1);
-    return image[clamp(p, int2(0, 0), maxP)].rgb;
+    int2 q = clamp(p, int2(0, 0), maxP);
+    return fromUnderlay ? underlay[q].rgb : image[q].rgb;
 }
 
 bool InsideRect(uint x, uint y, uint x0, uint y0, uint x1, uint y1)
@@ -40,7 +48,7 @@ bool InsideRect(uint x, uint y, uint x0, uint y0, uint x1, uint y1)
     return x >= x0 && x < x1 && y >= y0 && y < y1;
 }
 
-float3 ApplyFilter(uint mode, float3 color, uint2 pos, float strength, uint scale)
+float3 ApplyFilter(uint mode, float3 color, uint2 pos, float strength, uint scale, bool fromUnderlay = false)
 {
     if (mode == 0 || strength <= 0.0)
     {
@@ -52,10 +60,10 @@ float3 ApplyFilter(uint mode, float3 color, uint2 pos, float strength, uint scal
         // 锐化：3x3 拉普拉斯增强。在一个逻辑像素块内取中心与四邻，放大后消除阶梯感但不发糊。
         int step = max(int(scale) / 2, 1);
         int2 p = int2(pos);
-        float3 left = LoadClamped(p + int2(-step, 0));
-        float3 right = LoadClamped(p + int2(step, 0));
-        float3 up = LoadClamped(p + int2(0, -step));
-        float3 down = LoadClamped(p + int2(0, step));
+        float3 left = LoadClamped(p + int2(-step, 0), fromUnderlay);
+        float3 right = LoadClamped(p + int2(step, 0), fromUnderlay);
+        float3 up = LoadClamped(p + int2(0, -step), fromUnderlay);
+        float3 down = LoadClamped(p + int2(0, step), fromUnderlay);
         float3 blur = (left + right + up + down) * 0.25;
         return clamp(color + (color - blur) * strength * 1.2, float3(0, 0, 0), float3(1, 1, 1));
     }
@@ -109,9 +117,9 @@ float3 ApplyFilter(uint mode, float3 color, uint2 pos, float strength, uint scal
     {
         // NTSC 渗色：水平方向色度混合 + 相邻行轻微渗色，模拟复合视频信号。
         int2 p = int2(pos);
-        float3 left = LoadClamped(p + int2(-int(scale), 0));
-        float3 right = LoadClamped(p + int2(int(scale), 0));
-        float3 above = LoadClamped(p + int2(0, -int(scale)));
+        float3 left = LoadClamped(p + int2(-int(scale), 0), fromUnderlay);
+        float3 right = LoadClamped(p + int2(int(scale), 0), fromUnderlay);
+        float3 above = LoadClamped(p + int2(0, -int(scale)), fromUnderlay);
         float3 chroma = (left + right + above) / 3.0;
         float lumaC = dot(color, float3(0.299, 0.587, 0.114));
         float lumaOther = dot(chroma, float3(0.299, 0.587, 0.114));
@@ -125,14 +133,14 @@ float3 ApplyFilter(uint mode, float3 color, uint2 pos, float strength, uint scal
         int2 p = int2(pos);
         int step = max(int(scale) / 2, 1);
         float3 sum = float3(0, 0, 0);
-        sum += LoadClamped(p + int2(-step, 0));
-        sum += LoadClamped(p + int2(step, 0));
-        sum += LoadClamped(p + int2(0, -step));
-        sum += LoadClamped(p + int2(0, step));
-        sum += LoadClamped(p + int2(-step, -step)) * 0.5;
-        sum += LoadClamped(p + int2(step, -step)) * 0.5;
-        sum += LoadClamped(p + int2(-step, step)) * 0.5;
-        sum += LoadClamped(p + int2(step, step)) * 0.5;
+        sum += LoadClamped(p + int2(-step, 0), fromUnderlay);
+        sum += LoadClamped(p + int2(step, 0), fromUnderlay);
+        sum += LoadClamped(p + int2(0, -step), fromUnderlay);
+        sum += LoadClamped(p + int2(0, step), fromUnderlay);
+        sum += LoadClamped(p + int2(-step, -step), fromUnderlay) * 0.5;
+        sum += LoadClamped(p + int2(step, -step), fromUnderlay) * 0.5;
+        sum += LoadClamped(p + int2(-step, step), fromUnderlay) * 0.5;
+        sum += LoadClamped(p + int2(step, step), fromUnderlay) * 0.5;
         float3 blur = sum / 6.0;
         return clamp(color + (color - blur) * strength * 2.0, float3(0, 0, 0), float3(1, 1, 1));
     }
@@ -152,10 +160,10 @@ float3 ApplyFilter(uint mode, float3 color, uint2 pos, float strength, uint scal
         // 高清增强：对比度自适应锐化（CAS 思路）——平坦区增强细节，强边缘处收敛避免光晕。
         int2 p = int2(pos);
         int step = max(int(scale) / 2, 1);
-        float3 n = LoadClamped(p + int2(0, -step));
-        float3 s = LoadClamped(p + int2(0, step));
-        float3 e = LoadClamped(p + int2(step, 0));
-        float3 w = LoadClamped(p + int2(-step, 0));
+        float3 n = LoadClamped(p + int2(0, -step), fromUnderlay);
+        float3 s = LoadClamped(p + int2(0, step), fromUnderlay);
+        float3 e = LoadClamped(p + int2(step, 0), fromUnderlay);
+        float3 w = LoadClamped(p + int2(-step, 0), fromUnderlay);
         float3 blur = (n + s + e + w) * 0.25;
         float3 diff = color - blur;
         float localContrast = max(max(abs(diff.r), abs(diff.g)), abs(diff.b));
@@ -177,16 +185,56 @@ void main(uint3 id : SV_DispatchThreadID)
     uint2 pos = id.xy;
     uint mode;
     uint strength;
+    float opacity;
+    uint scale = max(filter.PixelScale, 1u);
+    // 叠加布局下，下屏的“不透明度”是真正的 alpha 混合：半透明/透明时露出后面的上屏，
+    // 而不是把下屏区域简单压黑。上屏先应用自己的滤镜和 TopOpacity，再作为下屏的底图。
+    if (filter.OverlayActive != 0)
+    {
+        if (InsideRect(pos.x, pos.y, filter.BottomX0, filter.BottomY0, filter.BottomX1, filter.BottomY1))
+        {
+            float3 bottom = image[int2(pos)].rgb;
+            if (filter.BottomMode != 0 && filter.BottomStrength != 0)
+            {
+                bottom = ApplyFilter(filter.BottomMode, bottom, pos,
+                    clamp(float(filter.BottomStrength) / 100.0, 0.0, 1.0), scale);
+            }
+            float3 top = underlay[int2(pos)].rgb;
+            if (filter.TopMode != 0 && filter.TopStrength != 0)
+            {
+                top = ApplyFilter(filter.TopMode, top, pos,
+                    clamp(float(filter.TopStrength) / 100.0, 0.0, 1.0), scale, true);
+            }
+            top *= clamp(filter.TopOpacity, 0.0, 1.0);
+            float bottomAlpha = clamp(filter.BottomOpacity, 0.0, 1.0);
+            image[int2(pos)] = float4(bottom * bottomAlpha + top * (1.0 - bottomAlpha), 1.0);
+            return;
+        }
+        if (InsideRect(pos.x, pos.y, filter.TopX0, filter.TopY0, filter.TopX1, filter.TopY1))
+        {
+            float3 top = image[int2(pos)].rgb;
+            if (filter.TopMode != 0 && filter.TopStrength != 0)
+            {
+                top = ApplyFilter(filter.TopMode, top, pos,
+                    clamp(float(filter.TopStrength) / 100.0, 0.0, 1.0), scale);
+            }
+            image[int2(pos)] = float4(top * clamp(filter.TopOpacity, 0.0, 1.0), 1.0);
+        }
+        return;
+    }
+
     // 先判断下屏：画中画布局下 PiP 矩形落在上屏主画面内部，必须优先命中，否则下屏滤镜永远不生效。
     if (InsideRect(pos.x, pos.y, filter.BottomX0, filter.BottomY0, filter.BottomX1, filter.BottomY1))
     {
         mode = filter.BottomMode;
         strength = filter.BottomStrength;
+        opacity = 1.0;
     }
     else if (InsideRect(pos.x, pos.y, filter.TopX0, filter.TopY0, filter.TopX1, filter.TopY1))
     {
         mode = filter.TopMode;
         strength = filter.TopStrength;
+        opacity = 1.0;
     }
     else
     {
@@ -194,13 +242,13 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    if (mode == 0 || strength == 0)
+    float3 color = image[int2(pos)].rgb;
+    if (mode != 0 && strength != 0)
     {
-        return;
+        uint scale = max(filter.PixelScale, 1u);
+        color = ApplyFilter(mode, color, pos, clamp(float(strength) / 100.0, 0.0, 1.0), scale);
     }
 
-    uint scale = max(filter.PixelScale, 1u);
-    float3 color = image[int2(pos)].rgb;
-    float3 result = ApplyFilter(mode, color, pos, clamp(float(strength) / 100.0, 0.0, 1.0), scale);
-    image[int2(pos)] = float4(result, 1.0);
+    color *= clamp(opacity, 0.0, 1.0);
+    image[int2(pos)] = float4(color, 1.0);
 }

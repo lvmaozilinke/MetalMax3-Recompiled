@@ -9,7 +9,11 @@ using Semaphore = Silk.NET.Vulkan.Semaphore;
 namespace NDSRenderer;
 
 /// <summary>A picture that the renderer drew, as RGBA bytes from the top row down.</summary>
-public sealed record Screenshot(int Width, int Height, byte[] Pixels);
+public sealed record Screenshot(int Width, int Height, byte[] Pixels)
+{
+    /// <summary>True when the renderer only read back the bottom-screen half, starting at the original mid-row.</summary>
+    public bool PixelsStartAtBottom { get; init; }
+}
 
 /// <summary>Opaque, centered RGBA overlay in top-screen pixels. Pixels must remain immutable after submission.</summary>
 public sealed record TopOverlay(int Width, int Y, ReadOnlyMemory<uint> Pixels);
@@ -114,6 +118,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private Image _filterImage;
     private DeviceMemory _filterMemory;
     private ImageView _filterView;
+    private Image _underlayImage;
+    private DeviceMemory _underlayMemory;
+    private ImageView _underlayView;
     private uint _filterWidth;
     private uint _filterHeight;
 
@@ -177,6 +184,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     /// <summary>调试:在 UI 叠加层绘制后、提交呈现前把最终交换链画面复制到主机可见缓冲区,供 <see cref="TakeFinalScreenshot"/> 读取。</summary>
     public bool CaptureFinalFrame { get; set; }
+    // 叠加布局检测用的异步截图：复制命令搭在正常 Present 提交里，下一次等待 GPU 完成后再读取。
+    // 避免每次检测都额外提交命令并等待整条 GPU 队列，否则 5Hz 的指纹轮询会把 120Hz 呈现拖到个位数帧率。
+    private Buffer _overlayScreenshotBuffer;
+    private DeviceMemory _overlayScreenshotMemory;
+    private byte* _overlayScreenshotMapped;
+    private int _overlayScreenshotCapacity;
+    private int _overlayScreenshotWidth;
+    private int _overlayScreenshotHeight;
+    private bool _overlayScreenshotRequested;
+    private bool _overlayScreenshotInFlight;
+    private bool _overlayScreenshotDiscardInFlight;
+    private byte[]? _overlayScreenshotPixels;
+    private Screenshot? _overlayScreenshotReady;
     private Image _pipBorderImage;
     private DeviceMemory _pipBorderMemory;
     private bool _pipBorderCleared;
@@ -563,6 +583,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         long perfStart = Stopwatch.GetTimestamp();
         WaitForGPU();
+        HarvestOverlayScreenshot();
         long perfWaitEnd = Stopwatch.GetTimestamp();
         if (!_swapchain.TryAcquire((uint)width, (uint)height, _acquired, out uint index))
         {
@@ -571,22 +592,46 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         var target = _swapchain.ImageAt(index);
         BeginRecording();
-        bool usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter);
-        if (usePostFilter)
-        {
-            EnsureFilterImage(_swapchain.Width, _swapchain.Height);
-            ClearTarget(_filterImage);
-        }
-        else
-        {
-            ClearTarget(target);
-        }
-
+        bool usePostFilter = false;
         if (_hasSubmittedFrame)
         {
             var rendered = RenderFrame(_swapchain.Width, _swapchain.Height);
             _lastScreenshotSource = rendered.Source;
+            ScheduleOverlayScreenshot(rendered.Source);
+            // RenderFrame/TryUpload 会先应用 SetDisplayOptions 的即时覆盖，因此滤镜通道判定必须在它之后。
+            // 叠加布局可能单独调整上下屏不透明度（即使没有启用滤镜），也需要经过后处理通道。
+            usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter)
+                || _options.OverlayLayout is not null;
+            if (usePostFilter)
+            {
+                EnsureFilterImage(_swapchain.Width, _swapchain.Height);
+                ClearTarget(_filterImage);
+                if (_options.OverlayLayout is not null)
+                {
+                    // 先保留一份只有上屏的画面，后处理用它与半透明下屏做 alpha 混合。
+                    ClearTarget(_underlayImage);
+                    Blit(_underlayImage, rendered.Destination, rendered.Source, topOnly: true);
+                }
+            }
+            else
+            {
+                ClearTarget(target);
+            }
             Blit(usePostFilter ? _filterImage : target, rendered.Destination, rendered.Source);
+        }
+        else
+        {
+            usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter)
+                || _options.OverlayLayout is not null;
+            if (usePostFilter)
+            {
+                EnsureFilterImage(_swapchain.Width, _swapchain.Height);
+                ClearTarget(_filterImage);
+            }
+            else
+            {
+                ClearTarget(target);
+            }
         }
 
         if (usePostFilter)
@@ -675,9 +720,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         if (IsCornerOverlay(sizing))
         {
             bool swapped = sizing == ScreenSizing.CornerOverlaySwapped;
-            if (!(options.InBattle && options.BattleHudSplit && !swapped))
+            if (!(options.InBattle && options.BattleHudSplit && !swapped && options.OverlayLayout is null))
             {
-                var pip = ComputePipRect(picture, (uint)Math.Max(windowWidth, 0), (uint)Math.Max(windowHeight, 0), options);
+                var pip = !swapped && options.OverlayLayout is OverlayLayout layout
+                    ? ComputeOverlayRect(picture, layout)
+                    : ComputePipRect(picture, (uint)Math.Max(windowWidth, 0), (uint)Math.Max(windowHeight, 0), options);
                 if (pip.Extent.Width > 0 && pip.Extent.Height > 0 &&
                     windowX >= pip.Offset.X && windowX < pip.Offset.X + pip.Extent.Width &&
                     windowY >= pip.Offset.Y && windowY < pip.Offset.Y + pip.Extent.Height)
@@ -689,8 +736,22 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 }
             }
 
+            if (!swapped && options.OverlayLayout is OverlayLayout topLayout)
+            {
+                Rect2D topArea = ComputeOverlayTopRect(picture, topLayout);
+                if (windowX < topArea.Offset.X || windowX >= topArea.Offset.X + topArea.Extent.Width ||
+                    windowY < topArea.Offset.Y || windowY >= topArea.Offset.Y + topArea.Extent.Height)
+                {
+                    return false;
+                }
+                float topCol = (windowX - topArea.Offset.X) * Width / topArea.Extent.Width;
+                float topRow = (windowY - topArea.Offset.Y) * Video.VisibleLines / topArea.Extent.Height;
+                (x, y) = (Math.Clamp((int)topCol, 0, Width - 1), Math.Clamp((int)topRow, 0, Video.VisibleLines - 1));
+                return true;
+            }
+
             float mCol = ((windowX - picture.Offset.X) * viewWidth / picture.Extent.Width) - margins.Width;
-            float mRow = (windowY - picture.Offset.Y) * viewHeight / picture.Extent.Height;
+            float mRow = ((windowY - picture.Offset.Y) * viewHeight / picture.Extent.Height);
             if (mCol < 0 || mCol >= Width || mRow < 0 || mRow >= Video.VisibleLines)
             {
                 return false;
@@ -838,6 +899,196 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _finalCapturePending = true;
     }
 
+    /// <summary>
+    /// 请求在正常呈现流程里顺带抓取一张供叠加布局指纹使用的截图。
+    /// 不额外提交命令、不阻塞等待 GPU；下一次 Present 完成后用 <see cref="ConsumeOverlayScreenshot"/> 取走结果。
+    /// </summary>
+    public bool RequestOverlayScreenshot()
+    {
+        if (_overlayScreenshotReady is not null || _overlayScreenshotRequested || _overlayScreenshotInFlight)
+        {
+            return false;
+        }
+        _overlayScreenshotRequested = true;
+        return true;
+    }
+
+    /// <summary>取走已完成的异步指纹截图；没有新结果时返回 null。</summary>
+    public Screenshot? ConsumeOverlayScreenshot()
+    {
+        var result = _overlayScreenshotReady;
+        _overlayScreenshotReady = null;
+        return result;
+    }
+
+    /// <summary>丢弃尚未完成或已完成但未取走的异步指纹截图（编辑布局、暂停或离开叠加视口时使用）。</summary>
+    public void CancelOverlayScreenshot()
+    {
+        _overlayScreenshotRequested = false;
+        _overlayScreenshotReady = null;
+        if (_overlayScreenshotInFlight)
+        {
+            _overlayScreenshotDiscardInFlight = true;
+        }
+    }
+
+    private void ScheduleOverlayScreenshot(Image source)
+    {
+        if (!_overlayScreenshotRequested || _overlayScreenshotInFlight || _overlayScreenshotReady is not null)
+        {
+            return;
+        }
+        if (source.Handle == 0 || _outputWidth == 0 || _outputHeight == 0)
+        {
+            return;
+        }
+        long byteCount = (long)_outputWidth * _outputHeight * 4;
+        if (byteCount <= 0 || byteCount > int.MaxValue)
+        {
+            return;
+        }
+        int size = (int)byteCount;
+        EnsureOverlayScreenshotBuffer(size);
+        var region = new BufferImageCopy
+        {
+            ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            ImageExtent = new Extent3D(_outputWidth, _outputHeight, 1),
+        };
+        _vulkan.Api.CmdCopyImageToBuffer(_commandBuffer, source, ImageLayout.TransferSrcOptimal, _overlayScreenshotBuffer, 1, &region);
+        _overlayScreenshotWidth = (int)_outputWidth;
+        _overlayScreenshotHeight = (int)_outputHeight;
+        _overlayScreenshotRequested = false;
+        _overlayScreenshotInFlight = true;
+        _overlayScreenshotDiscardInFlight = false;
+    }
+
+    private void EnsureOverlayScreenshotBuffer(int size)
+    {
+        if (_overlayScreenshotBuffer.Handle != 0 && _overlayScreenshotCapacity >= size)
+        {
+            return;
+        }
+        DestroyOverlayScreenshotBuffer();
+        _overlayScreenshotBuffer = CreateBuffer(size, BufferUsageFlags.TransferDstBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit | MemoryPropertyFlags.HostCachedBit, out _overlayScreenshotMemory);
+        void* mapped;
+        VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _overlayScreenshotMemory, 0, (ulong)size, 0, &mapped), "vkMapMemory");
+        _overlayScreenshotMapped = (byte*)mapped;
+        _overlayScreenshotCapacity = size;
+    }
+
+    private void HarvestOverlayScreenshot()
+    {
+        if (!_overlayScreenshotInFlight)
+        {
+            return;
+        }
+        _overlayScreenshotInFlight = false;
+        if (_overlayScreenshotDiscardInFlight)
+        {
+            _overlayScreenshotDiscardInFlight = false;
+            return;
+        }
+        int width = _overlayScreenshotWidth;
+        int height = _overlayScreenshotHeight;
+        int size = width * height * 4;
+        if (size <= 0 || _overlayScreenshotMapped is null || size > _overlayScreenshotCapacity)
+        {
+            return;
+        }
+        // Overlay fingerprints only use the bottom-screen half. Copy just that half so
+        // cached-memory readback stays well below a frame budget.
+        int bottomTop = height / 2;
+        int bottomHeight = height - bottomTop;
+        int bottomOffset = bottomTop * width * 4;
+        int bottomSize = bottomHeight * width * 4;
+        if (bottomSize <= 0 || bottomOffset + bottomSize > size)
+        {
+            return;
+        }
+        if (_overlayScreenshotPixels is null || _overlayScreenshotPixels.Length != bottomSize)
+        {
+            _overlayScreenshotPixels = new byte[bottomSize];
+        }
+        new ReadOnlySpan<byte>(_overlayScreenshotMapped + bottomOffset, bottomSize).CopyTo(_overlayScreenshotPixels);
+        _overlayScreenshotReady = new Screenshot(width, bottomHeight, _overlayScreenshotPixels) { PixelsStartAtBottom = true };
+    }
+
+    private void DestroyOverlayScreenshotBuffer()
+    {
+        if (_overlayScreenshotMapped is not null)
+        {
+            _vulkan.Api.UnmapMemory(_vulkan.Device, _overlayScreenshotMemory);
+            _overlayScreenshotMapped = null;
+        }
+        if (_overlayScreenshotBuffer.Handle != 0)
+        {
+            _vulkan.Api.DestroyBuffer(_vulkan.Device, _overlayScreenshotBuffer, null);
+            _overlayScreenshotBuffer = default;
+        }
+        if (_overlayScreenshotMemory.Handle != 0)
+        {
+            _vulkan.Api.FreeMemory(_vulkan.Device, _overlayScreenshotMemory, null);
+            _overlayScreenshotMemory = default;
+        }
+        _overlayScreenshotCapacity = 0;
+    }
+
+    /// <summary>
+    /// 取得叠加视口编辑器的起始布局：已有自定义布局时沿用，否则取当前普通 PiP 的位置并转成归一化坐标。
+    /// </summary>
+    public bool TryGetOverlayEditorLayout(out OverlayLayout layout)
+    {
+        layout = default;
+        if (_swapchain is null || _sizing != ScreenSizing.CornerOverlay)
+        {
+            return false;
+        }
+        if (_options.OverlayLayout is OverlayLayout existing)
+        {
+            layout = existing;
+            return true;
+        }
+        var (viewWidth, viewHeight) = ViewSize(_sizing, _margins, _options);
+        var picture = Fit(_swapchain.Width, _swapchain.Height, viewWidth, viewHeight);
+        if (picture.Extent.Width == 0 || picture.Extent.Height == 0)
+        {
+            return false;
+        }
+        var pip = ComputePipRect(picture, _swapchain.Width, _swapchain.Height, _options);
+        layout = new OverlayLayout(
+            (pip.Offset.X - picture.Offset.X) / (float)picture.Extent.Width,
+            (pip.Offset.Y - picture.Offset.Y) / (float)picture.Extent.Height,
+            pip.Extent.Width / (float)picture.Extent.Width,
+            pip.Extent.Height / (float)picture.Extent.Height);
+        return true;
+    }
+
+    /// <summary>把窗口像素坐标映射到完整游戏画面的归一化坐标（含黑边时为 false）。</summary>
+    public bool TryMapOverlayWindowPoint(float windowPixelX, float windowPixelY, out float normalizedX, out float normalizedY, bool clamp = false)
+    {
+        (normalizedX, normalizedY) = (0f, 0f);
+        if (_swapchain is null || _sizing != ScreenSizing.CornerOverlay)
+        {
+            return false;
+        }
+        var (viewWidth, viewHeight) = ViewSize(_sizing, _margins, _options);
+        var picture = Fit(_swapchain.Width, _swapchain.Height, viewWidth, viewHeight);
+        if (picture.Extent.Width == 0 || picture.Extent.Height == 0)
+        {
+            return false;
+        }
+        normalizedX = (windowPixelX - picture.Offset.X) / picture.Extent.Width;
+        normalizedY = (windowPixelY - picture.Offset.Y) / picture.Extent.Height;
+        if (clamp)
+        {
+            normalizedX = Math.Clamp(normalizedX, 0f, 1f);
+            normalizedY = Math.Clamp(normalizedY, 0f, 1f);
+            return true;
+        }
+        return normalizedX >= 0f && normalizedX <= 1f && normalizedY >= 0f && normalizedY <= 1f;
+    }
+
     public void Dispose()
     {
         _vulkan.Api.DeviceWaitIdle(_vulkan.Device);
@@ -851,6 +1102,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         DestroyPipBorder();
         DestroyBackdrop();
         DestroyOutput();
+        DestroyOverlayScreenshotBuffer();
         DestroyFilterImage();
         DestroyTransitionImage();
         DestroyBuffers();
@@ -1215,6 +1467,59 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         return new Rect2D(new Offset2D(x, y), new Extent2D((uint)pipW, (uint)pipH));
     }
 
+    /// <summary>
+    /// 把归一化下屏布局映射到当前呈现区域（已扣除黑边）。归一化坐标保存的是相对完整游戏画面的比例，
+    /// 因此窗口缩放或全屏后仍然落在相同的相对位置。
+    /// </summary>
+    internal static Rect2D ComputeOverlayRect(Rect2D destination, OverlayLayout layout) =>
+        ComputeNormalizedRect(destination, layout.X, layout.Y, layout.Width, layout.Height);
+
+    internal static Rect2D ComputeOverlayTopRect(Rect2D destination, OverlayLayout layout) =>
+        ComputeNormalizedRect(destination, layout.TopX, layout.TopY, layout.TopWidth, layout.TopHeight);
+
+    private static Rect2D ComputeNormalizedRect(Rect2D destination, float nx, float ny, float nw, float nh)
+    {
+        int dstX0 = destination.Offset.X;
+        int dstY0 = destination.Offset.Y;
+        int dstW = (int)destination.Extent.Width;
+        int dstH = (int)destination.Extent.Height;
+        int x = dstX0 + (int)MathF.Round(Math.Clamp(nx, 0f, 1f) * dstW);
+        int y = dstY0 + (int)MathF.Round(Math.Clamp(ny, 0f, 1f) * dstH);
+        int w = Math.Max(1, (int)MathF.Round(Math.Clamp(nw, 0.01f, 1f) * dstW));
+        int h = Math.Max(1, (int)MathF.Round(Math.Clamp(nh, 0.01f, 1f) * dstH));
+        x = Math.Clamp(x, dstX0, Math.Max(dstX0, dstX0 + dstW - 1));
+        y = Math.Clamp(y, dstY0, Math.Max(dstY0, dstY0 + dstH - 1));
+        w = Math.Min(w, dstX0 + dstW - x);
+        h = Math.Min(h, dstY0 + dstH - y);
+        return new Rect2D(new Offset2D(x, y), new Extent2D((uint)Math.Max(1, w), (uint)Math.Max(1, h)));
+    }
+
+    /// <summary>
+    /// 负黑边不是缩小 PiP 的绘制矩形，而是向内裁剪源画面：
+    /// 按目标像素换算回源纹理像素，裁掉源图四周后仍铺满原来的 PiP 矩形。
+    /// </summary>
+    internal static (int X0, int Y0, int X1, int Y1) ComputePipSourceCrop(
+        int srcX0, int srcY0, int srcX1, int srcY1, int dstWidth, int dstHeight, int border)
+    {
+        if (border >= 0 || srcX1 <= srcX0 || srcY1 <= srcY0 || dstWidth <= 0 || dstHeight <= 0)
+        {
+            return (srcX0, srcY0, srcX1, srcY1);
+        }
+
+        int srcWidth = srcX1 - srcX0;
+        int srcHeight = srcY1 - srcY0;
+        int trimX = Math.Min(-border, (dstWidth - 1) / 2);
+        int trimY = Math.Min(-border, (dstHeight - 1) / 2);
+        if (trimX <= 0 || trimY <= 0)
+        {
+            return (srcX0, srcY0, srcX1, srcY1);
+        }
+
+        int cropX = Math.Min((srcWidth - 1) / 2, (int)Math.Round((double)trimX * srcWidth / dstWidth));
+        int cropY = Math.Min((srcHeight - 1) / 2, (int)Math.Round((double)trimY * srcHeight / dstHeight));
+        return (srcX0 + cropX, srcY0 + cropY, srcX1 - cropX, srcY1 - cropY);
+    }
+
     /// <summary>横屏时较小屏幕在自身列中的垂直起点：0=居上，1=居中，2=居下。大屏满高，位置无影响。</summary>
     private static double HorizontalScreenTop(double viewHeight, double screenHeight, int pos) => pos switch
     {
@@ -1332,7 +1637,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _ => dstHeight == srcHeight ? Filter.Nearest : Filter.Linear,
     };
 
-    private void Blit(Image target, Rect2D destination, Image presentSource)
+    private void Blit(Image target, Rect2D destination, Image presentSource, bool topOnly = false)
     {
         if (IsCornerOverlay(_sizing))
         {
@@ -1342,6 +1647,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             int mainSrcY1 = swapped ? (int)_outputHeight : srcHalfH;
             int pipSrcY0 = swapped ? 0 : srcHalfH;
             int pipSrcY1 = swapped ? srcHalfH : (int)_outputHeight;
+            Rect2D topRect = !swapped && _options.OverlayLayout is OverlayLayout topLayout
+                ? ComputeOverlayTopRect(destination, topLayout)
+                : destination;
 
             var mainBlit = new ImageBlit
             {
@@ -1350,15 +1658,23 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             };
             mainBlit.SrcOffsets[0] = new Offset3D(0, mainSrcY0, 0);
             mainBlit.SrcOffsets[1] = new Offset3D((int)_outputWidth, mainSrcY1, 1);
-            mainBlit.DstOffsets[0] = new Offset3D(destination.Offset.X, destination.Offset.Y, 0);
-            mainBlit.DstOffsets[1] = new Offset3D(destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height, 1);
-            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &mainBlit, ResolveFilter(destination.Extent.Height, (uint)srcHalfH));
+            mainBlit.DstOffsets[0] = new Offset3D(topRect.Offset.X, topRect.Offset.Y, 0);
+            mainBlit.DstOffsets[1] = new Offset3D(topRect.Offset.X + (int)topRect.Extent.Width, topRect.Offset.Y + (int)topRect.Extent.Height, 1);
+            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &mainBlit, ResolveFilter(topRect.Extent.Height, (uint)srcHalfH));
+
+            if (topOnly)
+            {
+                SetScreenRects(topRect.Offset.X, topRect.Offset.Y,
+                    topRect.Offset.X + (int)topRect.Extent.Width, topRect.Offset.Y + (int)topRect.Extent.Height,
+                    0, 0, 0, 0);
+                return;
+            }
 
             if (_battleTransitionActive && !swapped)
             {
                 // 转场期间下屏由 compute shader 压黑；非交换布局里原本会重绘的 PiP / 战斗卡片也必须跳过。
-                SetScreenRects(destination.Offset.X, destination.Offset.Y,
-                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                SetScreenRects(topRect.Offset.X, topRect.Offset.Y,
+                    topRect.Offset.X + (int)topRect.Extent.Width, topRect.Offset.Y + (int)topRect.Extent.Height,
                     0, 0, 0, 0);
                 return;
             }
@@ -1367,7 +1683,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             uint totalUnits = Width + (2 * _margins.Width);
             int pipMarginPx = totalUnits > 0 ? (int)((ulong)_margins.Width * _outputWidth / totalUnits) : 0;
 
-            if (_options.InBattle && _options.BattleHudSplit && !swapped)
+            if (_options.InBattle && _options.BattleHudSplit && !swapped && _options.OverlayLayout is null)
             {
                 int dsW = Math.Max(1, (int)_outputWidth - 2 * pipMarginPx);
                 int dsH = Math.Max(1, pipSrcY1 - pipSrcY0);
@@ -1447,43 +1763,58 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                     BlitCrop(s.stX0, s.stY0, s.stX1, s.stY1, drawX + portW, cy + nameH, drawX + cardW, cy + cardH);
                 }
                 // 主屏为主区域，下屏 HUD 卡片分布在右侧，滤镜矩形按主屏覆盖整块画面处理。
-                SetScreenRects(destination.Offset.X, destination.Offset.Y,
-                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
+                SetScreenRects(topRect.Offset.X, topRect.Offset.Y,
+                    topRect.Offset.X + (int)topRect.Extent.Width, topRect.Offset.Y + (int)topRect.Extent.Height,
                     0, 0, 0, 0);
                 return;
             }
 
-            var pip = ComputePipRect(destination, _swapchain!.Width, _swapchain!.Height, _options);
+            var pip = !swapped && _options.OverlayLayout is OverlayLayout overlayLayout
+                ? ComputeOverlayRect(destination, overlayLayout)
+                : ComputePipRect(destination, _swapchain!.Width, _swapchain!.Height, _options);
+            int pipX = (int)pip.Offset.X;
+            int pipY = (int)pip.Offset.Y;
+            int pipW = (int)pip.Extent.Width;
+            int pipH = (int)pip.Extent.Height;
+            // 黑边宽度可由设置滑条实时调整：正值向外画黑边；负值向内裁掉源画面外围，
+            // 再把剩余的源区域铺满原 PiP 矩形。负值不能画黑底，也不能缩小目标矩形。
+            int border = Math.Clamp(_options.PipBorderWidth,
+                ViewOptions.MinPipBorderWidth, ViewOptions.MaxPipBorderWidth);
+            int srcX1 = Math.Max(pipMarginPx + 1, (int)_outputWidth - pipMarginPx);
+            var pipSource = ComputePipSourceCrop(
+                pipMarginPx, pipSrcY0, srcX1, pipSrcY1, pipW, pipH, border);
             // 主屏矩形 = 整个画面；副屏矩形 = PiP 小块（swapped 时二者对调）。
             if (!swapped)
             {
-                SetScreenRects(destination.Offset.X, destination.Offset.Y,
-                    destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height,
-                    pip.Offset.X, pip.Offset.Y, pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height);
+                SetScreenRects(topRect.Offset.X, topRect.Offset.Y,
+                    topRect.Offset.X + (int)topRect.Extent.Width, topRect.Offset.Y + (int)topRect.Extent.Height,
+                    pipX, pipY, pipX + pipW, pipY + pipH);
             }
             else
             {
-                SetScreenRects(pip.Offset.X, pip.Offset.Y, pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height,
+                SetScreenRects(pipX, pipY, pipX + pipW, pipY + pipH,
                     destination.Offset.X, destination.Offset.Y,
                     destination.Offset.X + (int)destination.Extent.Width, destination.Offset.Y + (int)destination.Extent.Height);
             }
-            int border = Math.Clamp(Math.Min((int)pip.Extent.Width, (int)pip.Extent.Height) / 64, 2, 4);
-            int bx0 = Math.Max(0, pip.Offset.X - border);
-            int by0 = Math.Max(0, pip.Offset.Y - border);
-            int bx1 = Math.Min((int)_swapchain!.Width, pip.Offset.X + (int)pip.Extent.Width + border);
-            int by1 = Math.Min((int)_swapchain!.Height, pip.Offset.Y + (int)pip.Extent.Height + border);
 
             Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
 
-            var borderBlit = new ImageBlit
+            if (border > 0)
             {
-                SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-                DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-            };
-            borderBlit.SrcOffsets[1] = new Offset3D(1, 1, 1);
-            borderBlit.DstOffsets[0] = new Offset3D(bx0, by0, 0);
-            borderBlit.DstOffsets[1] = new Offset3D(bx1, by1, 1);
-            _vulkan.Api.CmdBlitImage(_commandBuffer, _pipBorderImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &borderBlit, Filter.Nearest);
+                int bx0 = Math.Max(0, pipX - border);
+                int by0 = Math.Max(0, pipY - border);
+                int bx1 = Math.Min((int)_swapchain!.Width, pipX + pipW + border);
+                int by1 = Math.Min((int)_swapchain!.Height, pipY + pipH + border);
+                var borderBlit = new ImageBlit
+                {
+                    SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                    DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                };
+                borderBlit.SrcOffsets[1] = new Offset3D(1, 1, 1);
+                borderBlit.DstOffsets[0] = new Offset3D(bx0, by0, 0);
+                borderBlit.DstOffsets[1] = new Offset3D(bx1, by1, 1);
+                _vulkan.Api.CmdBlitImage(_commandBuffer, _pipBorderImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &borderBlit, Filter.Nearest);
+            }
 
             Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
 
@@ -1492,11 +1823,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
                 DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
             };
-            pipBlit.SrcOffsets[0] = new Offset3D(pipMarginPx, pipSrcY0, 0);
-            pipBlit.SrcOffsets[1] = new Offset3D(Math.Max(pipMarginPx + 1, (int)_outputWidth - pipMarginPx), pipSrcY1, 1);
-            pipBlit.DstOffsets[0] = new Offset3D(pip.Offset.X, pip.Offset.Y, 0);
-            pipBlit.DstOffsets[1] = new Offset3D(pip.Offset.X + (int)pip.Extent.Width, pip.Offset.Y + (int)pip.Extent.Height, 1);
-            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &pipBlit, ResolveFilter(pip.Extent.Height, (uint)srcHalfH));
+            pipBlit.SrcOffsets[0] = new Offset3D(pipSource.X0, pipSource.Y0, 0);
+            pipBlit.SrcOffsets[1] = new Offset3D(pipSource.X1, pipSource.Y1, 1);
+            pipBlit.DstOffsets[0] = new Offset3D(pipX, pipY, 0);
+            pipBlit.DstOffsets[1] = new Offset3D(pipX + pipW, pipY + pipH, 1);
+            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &pipBlit, ResolveFilter(pip.Extent.Height, (uint)(pipSource.Y1 - pipSource.Y0)));
             return;
         }
 
@@ -2641,6 +2972,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         public uint BottomY0;
         public uint BottomX1;
         public uint BottomY1;
+        public float TopOpacity;
+        public float BottomOpacity;
+        public uint OverlayActive;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -2693,9 +3027,17 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private DescriptorSetLayout CreateFilterDescriptorSetLayout()
     {
-        var binding = new DescriptorSetLayoutBinding
+        var bindings = stackalloc DescriptorSetLayoutBinding[2];
+        bindings[0] = new DescriptorSetLayoutBinding
         {
             Binding = 0,
+            DescriptorType = DescriptorType.StorageImage,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.ComputeBit,
+        };
+        bindings[1] = new DescriptorSetLayoutBinding
+        {
+            Binding = 1,
             DescriptorType = DescriptorType.StorageImage,
             DescriptorCount = 1,
             StageFlags = ShaderStageFlags.ComputeBit,
@@ -2703,8 +3045,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         var info = new DescriptorSetLayoutCreateInfo
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = 1,
-            PBindings = &binding,
+            BindingCount = 2,
+            PBindings = bindings,
         };
         VulkanDevice.Check(_vulkan.Api.CreateDescriptorSetLayout(_vulkan.Device, in info, null, out var layout), "vkCreateDescriptorSetLayout(filter)");
         return layout;
@@ -2728,7 +3070,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private DescriptorPool CreateFilterDescriptorPool()
     {
-        var size = new DescriptorPoolSize(DescriptorType.StorageImage, 1);
+        var size = new DescriptorPoolSize(DescriptorType.StorageImage, 2);
         var info = new DescriptorPoolCreateInfo
         {
             SType = StructureType.DescriptorPoolCreateInfo,
@@ -2783,22 +3125,59 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         };
         VulkanDevice.Check(_vulkan.Api.CreateImageView(_vulkan.Device, in viewInfo, null, out _filterView), "vkCreateImageView(filter)");
 
-        var imageInfo = new DescriptorImageInfo { ImageView = _filterView, ImageLayout = ImageLayout.General };
-        var write = new WriteDescriptorSet
+        // 只绘制上屏的底图，用于下屏半透明时做真正的 alpha 混合。
+        VulkanDevice.Check(_vulkan.Api.CreateImage(_vulkan.Device, in info, null, out _underlayImage), "vkCreateImage(underlay)");
+        _vulkan.Api.GetImageMemoryRequirements(_vulkan.Device, _underlayImage, out requirements);
+        var underlayAllocation = new MemoryAllocateInfo
+        {
+            SType = StructureType.MemoryAllocateInfo,
+            AllocationSize = requirements.Size,
+            MemoryTypeIndex = _vulkan.FindMemoryType(requirements.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit),
+        };
+        VulkanDevice.Check(_vulkan.Api.AllocateMemory(_vulkan.Device, in underlayAllocation, null, out _underlayMemory), "vkAllocateMemory(underlay)");
+        VulkanDevice.Check(_vulkan.Api.BindImageMemory(_vulkan.Device, _underlayImage, _underlayMemory, 0), "vkBindImageMemory(underlay)");
+
+        var underlayViewInfo = new ImageViewCreateInfo
+        {
+            SType = StructureType.ImageViewCreateInfo,
+            Image = _underlayImage,
+            ViewType = ImageViewType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
+        };
+        VulkanDevice.Check(_vulkan.Api.CreateImageView(_vulkan.Device, in underlayViewInfo, null, out _underlayView), "vkCreateImageView(underlay)");
+
+        var imageInfo0 = new DescriptorImageInfo { ImageView = _filterView, ImageLayout = ImageLayout.General };
+        var write0 = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,
             DstSet = _filterDescriptorSet,
             DstBinding = 0,
             DescriptorCount = 1,
             DescriptorType = DescriptorType.StorageImage,
-            PImageInfo = &imageInfo,
+            PImageInfo = &imageInfo0,
         };
-        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &write, 0, null);
+        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &write0, 0, null);
+        var imageInfo1 = new DescriptorImageInfo { ImageView = _underlayView, ImageLayout = ImageLayout.General };
+        var write1 = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _filterDescriptorSet,
+            DstBinding = 1,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageImage,
+            PImageInfo = &imageInfo1,
+        };
+        _vulkan.Api.UpdateDescriptorSets(_vulkan.Device, 1, &write1, 0, null);
         (_filterWidth, _filterHeight) = (width, height);
     }
 
     private void DestroyFilterImage()
     {
+        if (_underlayView.Handle != 0) _vulkan.Api.DestroyImageView(_vulkan.Device, _underlayView, null);
+        if (_underlayImage.Handle != 0) _vulkan.Api.DestroyImage(_vulkan.Device, _underlayImage, null);
+        if (_underlayMemory.Handle != 0) _vulkan.Api.FreeMemory(_vulkan.Device, _underlayMemory, null);
+        (_underlayView, _underlayImage, _underlayMemory) = (default, default, default);
         if (_filterView.Handle != 0) _vulkan.Api.DestroyImageView(_vulkan.Device, _filterView, null);
         if (_filterImage.Handle != 0) _vulkan.Api.DestroyImage(_vulkan.Device, _filterImage, null);
         if (_filterMemory.Handle != 0) _vulkan.Api.FreeMemory(_vulkan.Device, _filterMemory, null);
@@ -2809,6 +3188,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private void ApplyPostFilter(Image target)
     {
         Barrier(_filterImage, ImageLayout.TransferDstOptimal, ImageLayout.General, AccessFlags.TransferWriteBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+        if (_options.OverlayLayout is not null)
+        {
+            Barrier(_underlayImage, ImageLayout.TransferDstOptimal, ImageLayout.General, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+        }
 
         uint pixelScale = Math.Max(1, (uint)Math.Round((double)_filterWidth / Math.Max(1.0, 2.0 * Width)));
         var parameters = new FilterParameters
@@ -2828,6 +3211,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             BottomY0 = _bottomRectY0,
             BottomX1 = _bottomRectX1,
             BottomY1 = _bottomRectY1,
+            TopOpacity = Math.Clamp(_options.OverlayLayout?.TopOpacity ?? 1f, 0f, 1f),
+            BottomOpacity = Math.Clamp(_options.OverlayLayout?.BottomOpacity ?? 1f, 0f, 1f),
+            OverlayActive = _options.OverlayLayout is not null ? 1u : 0u,
         };
 
         var descriptorSet = _filterDescriptorSet;

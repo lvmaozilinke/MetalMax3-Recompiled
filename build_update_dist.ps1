@@ -189,11 +189,17 @@ function Test-NeedsRecomp {
 # ---------------------------------------------------------------------------
 # 0. 等待游戏退出，避免 DLL 被占用
 # ---------------------------------------------------------------------------
-$proc = Get-Process mm3 -ErrorAction SilentlyContinue
-if ($proc) {
+$distExe = Join-Path $dist 'mm3.exe'
+function Get-DistGameProcess {
+    Get-Process mm3 -ErrorAction SilentlyContinue | Where-Object {
+        try { $_.Path -and ([IO.Path]::GetFullPath($_.Path) -ieq [IO.Path]::GetFullPath($distExe)) } catch { $false }
+    }
+}
+$proc = @(Get-DistGameProcess)
+if ($proc.Count -gt 0) {
     Write-Host "检测到 Metal Max 3 正在运行 (PID $($proc.Id -join ', '))。"
     Write-Host "请关闭游戏窗口，脚本会自动继续..." -ForegroundColor Yellow
-    while (Get-Process mm3 -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 2 }
+    while (@(Get-DistGameProcess).Count -gt 0) { Start-Sleep -Seconds 2 }
     Write-Host "游戏已退出，继续。"
 }
 
@@ -228,6 +234,26 @@ if (-not $romSource) {
 }
 
 New-Item -ItemType Directory -Force -Path $buildDir, $dataDir | Out-Null
+
+# 作者在游戏里按 F12 录制/更新的下屏聚焦布局保存在 settings.ini。
+# 发布前把它同步到仓库内的随包默认配置，保证重新打包后新预设不会丢失。
+$overlaySettingsPath = Join-Path $dataDir 'settings.ini'
+if (Test-Path $overlaySettingsPath) {
+    $overlayLine = Get-Content $overlaySettingsPath -Encoding UTF8 |
+        Where-Object { $_ -match '^display\.overlay_layouts\s*=\s*(.*)$' } | Select-Object -First 1
+    if ($overlayLine -and $overlayLine -match '^display\.overlay_layouts\s*=\s*(.*)$') {
+        $overlayValue = $Matches[1].Trim()
+        if ($overlayValue -match '^v\d+;') {
+            $repoOverlayFile = Join-Path $root 'config\overlay_layouts.txt'
+            $oldOverlayValue = if (Test-Path $repoOverlayFile) { [IO.File]::ReadAllText($repoOverlayFile).Trim() } else { '' }
+            if ($oldOverlayValue -ne $overlayValue) {
+                New-Item -ItemType Directory -Force -Path (Split-Path $repoOverlayFile -Parent) | Out-Null
+                [IO.File]::WriteAllText($repoOverlayFile, $overlayValue + "`n", [Text.UTF8Encoding]::new($false))
+                Write-Host "  已同步 F12 叠加窗口布局到随包默认配置: config\overlay_layouts.txt"
+            }
+        }
+    }
+}
 
 # 备份小型配置/存档/金手指（不复制大体积 texturepack；build.ps1 不会动它）
 if (Test-Path $preserveDir) { Remove-Item -Recurse -Force $preserveDir }

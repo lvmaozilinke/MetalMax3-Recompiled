@@ -80,6 +80,9 @@ void write_fixed_string(char* dest, std::size_t capacity, const char* value) noe
 void normalize_extended_settings(Mm3UiSettings& settings) noexcept {
     settings.overlay_flags &= 0x0F;
     settings.ui_style = settings.ui_style == 2 ? 2 : 1;
+    if (settings.pip_border_width_bias < 1 || settings.pip_border_width_bias > 65) {
+        settings.pip_border_width_bias = 33;  // 旧宿主/旧 UI 未写该字段时使用默认 0 像素。
+    }
     if (settings.hd_status_overlay != 0 && settings.hd_status_overlay != 1) {
         settings.hd_status_overlay = 0;
     }
@@ -190,7 +193,9 @@ MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const cha
         type ? type : "info",
         title ? title : "",
         message ? message : "",
-        std::chrono::milliseconds(durationMs > 0 ? durationMs : 2500),
+        // durationMs < 0：常驻提示（由下一条普通提示或新的常驻提示替换）；
+        // durationMs == 0 对旧调用方仍表示使用默认时长。
+        std::chrono::milliseconds(durationMs < 0 ? 0 : (durationMs == 0 ? 2500 : durationMs)),
     });
 }
 
