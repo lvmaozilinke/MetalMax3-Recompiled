@@ -421,6 +421,11 @@ internal static unsafe class Program
     private static int s_pendingSlotLoad;
     private static bool _windowFocused = true;
     private static bool _prevFfKey;
+    private static bool _prevRogueToggleHeld;
+    private static int _prevRogueNavHeld;
+    private static bool _prevRogueConfirmHeld;
+    private static bool _prevRogueCancelHeld;
+    private static bool _prevRogueMenuHeld;
     private static bool _fastForwarding;
 
     /// <summary>实验性 120FPS 模式的上一状态:仅在真正切换的那一刻打一行日志,避免每帧刷屏。</summary>
@@ -1403,6 +1408,41 @@ internal static unsafe class Program
                 SyncCustomCheatsUi(force: false);
                 // 先消费本帧 UI 命令与肉鸽状态机（出击/结算/自动重开），再刷新 RmlUi 画面。
                 RoguelikeRuntime.Tick(IsInBattle(), _emulationStarted);
+                if (RoguelikeRuntime.ConsumeDefeatReloadRequest() && RoguelikeRuntime.HasPreBattleSave)
+                {
+                    try
+                    {
+                        byte[] candidate = File.ReadAllBytes(RoguelikeRuntime.PreBattleSavePath);
+                        _paused = false;
+                        if (!_emulationStarted || Game.StopForReload())
+                        {
+                            _emulationStarted = false;
+                            ResetRecompiledFunctionTables();
+                            MetalMax3.NativeGame.NativeEncounterLauncher.Reset();
+                            s_pendingLoadState = candidate;
+                            bool ok = StartEmulation();
+                            if (ok) RoguelikeRuntime.OnDefeatAutoReloaded();
+                            else s_pendingLoadState = null;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        GameLogger.Error("ROGUELIKE", "战败自动读回整备存档失败：" + ex.Message, ex);
+                    }
+                }
+                if (RoguelikeRuntime.ConsumeAutoSaveRequest() && _emulationStarted && !IsInBattle())
+                {
+                    if (SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out _))
+                    {
+                        RoguelikeRuntime.WriteRunResumeJson();
+                        try
+                        {
+                            if (!string.IsNullOrWhiteSpace(RoguelikeRuntime.PreBattleSavePath))
+                                File.Copy(RoguelikeRuntime.RunResumeStatePath, RoguelikeRuntime.PreBattleSavePath, overwrite: true);
+                        }
+                        catch { }
+                    }
+                }
                 UiBridge.mm3_ui_update(&telemetry);
                 // 菜单栏可直接创建/关闭肉鸽覆盖层而不发 MM3_ACT_ROGUELIKE，这里轮询可见性同步宿主状态。
                 if (RoguelikeRuntime.IsInitialized)
@@ -1635,6 +1675,15 @@ internal static unsafe class Program
     private static void CleanupAll()
     {
         GameLogger.Info("HOST", $"CleanupAll: frames={Interlocked.Read(ref s_frames)}, emuStarted={_emulationStarted}, wanActive={WanMultiplayer.IsActive}");
+        if (RoguelikeRuntime.IsDedicatedSaveSession && _emulationStarted && !IsInBattle())
+        {
+            try
+            {
+                if (SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out _))
+                    RoguelikeRuntime.WriteRunResumeJson();
+            }
+            catch { }
+        }
         WanMultiplayer.Shutdown();
         Sound.SamplesReady -= OnSamplesReady;
         _audioOut?.Dispose();
@@ -4071,7 +4120,13 @@ internal static unsafe class Program
                 {
                     if (string.Equals(item.Path, "roguelike", StringComparison.OrdinalIgnoreCase))
                     {
-                        RoguelikeRuntime.PrepareDedicatedSave();
+                        if (RoguelikeRuntime.HasRunResumeSave)
+                        {
+                            UiBridge.mm3_ui_hide_prelaunch();
+                            RoguelikeRuntime.EnterResumePrompt();
+                            break;
+                        }
+                        RoguelikeRuntime.PrepareDedicatedSave(resetToSeed: true);
                     }
                     bool ok = startEmulation();
                     Console.Error.WriteLine($"UI: LaunchGame -> StartEmulation={ok}");
@@ -4093,12 +4148,55 @@ internal static unsafe class Program
                 case Mm3Action.Roguelike:
                 {
                     var outcome = RoguelikeRuntime.HandleCommand(item.Path ?? "", _emulationStarted, IsInBattle());
-                    if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.EngageBattle && _emulationStarted && !IsInBattle())
+                    if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.EngageBattle)
                     {
-                        if (SaveSlots.SaveStateToPath(RoguelikeRuntime.PreBattleSavePath, out string snapMsg))
-                            GameLogger.Info("ROGUELIKE", snapMsg);
+                        // 战前存档已在整备阶段自动保存，不在入战队列激活后重复快照（避免读回直接进战斗）。
+                    }
+                    else if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.SaveRunProgress)
+                    {
+                        if (_emulationStarted && !IsInBattle() &&
+                            SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out string saveMsg))
+                        {
+                            RoguelikeRuntime.WriteRunResumeJson();
+                            RoguelikeRuntime.NotifyManualSaveComplete(true, "已保存远征进度（下次进入可继续）。");
+                            UiBridge.mm3_ui_show_toast("info", "肉鸽存档", "已保存当前远征进度。", 2500);
+                            GameLogger.Info("ROGUELIKE", saveMsg);
+                        }
                         else
-                            GameLogger.Warn("ROGUELIKE", snapMsg);
+                        {
+                            RoguelikeRuntime.NotifyManualSaveComplete(false, "当前状态无法保存（请在大世界非战斗状态下保存）。");
+                        }
+                    }
+                    else if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.ResumeSavedRun)
+                    {
+                        string resumePath = RoguelikeRuntime.RunResumeStatePath;
+                        if (File.Exists(resumePath))
+                        {
+                            try
+                            {
+                                byte[] candidate = File.ReadAllBytes(resumePath);
+                                _paused = false;
+                                if (!_emulationStarted || Game.StopForReload())
+                                {
+                                    _emulationStarted = false;
+                                    ResetRecompiledFunctionTables();
+                                    s_pendingLoadState = candidate;
+                                    bool ok = startEmulation();
+                                    if (ok) RoguelikeRuntime.OnRunResumed();
+                                    else s_pendingLoadState = null;
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                GameLogger.Error("ROGUELIKE", "继续远征存档失败：" + ex.Message, ex);
+                                RoguelikeRuntime.NotifyManualSaveComplete(false, "继续存档失败：" + ex.Message);
+                            }
+                        }
+                    }
+                    else if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.StartFreshRun)
+                    {
+                        bool ok = startEmulation();
+                        if (ok) RoguelikeRuntime.ShowBootCover();
                     }
                     else if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.LoadPreBattleSave)
                     {
@@ -4135,6 +4233,11 @@ internal static unsafe class Program
                 {
                     if (_emulationStarted && Game.FlushSave())
                     {
+                        if (RoguelikeRuntime.IsDedicatedSaveSession && !IsInBattle() &&
+                            SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out _))
+                        {
+                            RoguelikeRuntime.WriteRunResumeJson();
+                        }
                         UiBridge.mm3_ui_show_toast("info", Tr("存档", "存檔", "Save", "セーブ"),
                             Tr("已将内存 EEPROM 写入 data/saves/mm3.sav（自动保留 .bak 备份）。",
                                "已將記憶體 EEPROM 寫入 data/saves/mm3.sav（自動保留 .bak 備份）。",
@@ -4197,6 +4300,11 @@ internal static unsafe class Program
 
                     if (SaveSlots.SaveState(_dataFolder, slot, out string slotInfo))
                     {
+                        if (RoguelikeRuntime.IsDedicatedSaveSession && !IsInBattle() &&
+                            SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out _))
+                        {
+                            RoguelikeRuntime.WriteRunResumeJson();
+                        }
                         TrySaveSlotScreenshot(slot);
                         PublishSaveSlots();
                         UiBridge.mm3_ui_show_toast("info", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
@@ -4899,6 +5007,83 @@ internal static unsafe class Program
         _prevF4Key = f4Down;
 
         _activeGamepad = FirstGamepad();
+        // 肉鸽模式下：手柄 Select / 键盘 F9 快速切换外部 UI 与原生游戏；UI 打开时支持手柄方向键/A/B/X 与键盘方向键/Enter/Esc 导航。
+        if (RoguelikeRuntime.IsDedicatedSaveSession && !IsInBattle() && !RoguelikeRuntime.IsAutoBootActive)
+        {
+            const int scF9 = 66;
+            const int scRight = 79;
+            const int scLeft = 80;
+            const int scDown = 81;
+            const int scUp = 82;
+            const int scReturn = 40;
+            const int scEscape = 41;
+            bool f9Down = scF9 < numKeys && keys[scF9] != 0;
+            bool selectPad = _activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Select]);
+            bool toggleDown = f9Down || selectPad;
+            if (toggleDown && !_prevRogueToggleHeld && _emulationStarted &&
+                RoguelikeRuntime.CurrentPhase is not (MetalMax3.Roguelike.RogueRunPhase.ResumePrompt or MetalMax3.Roguelike.RogueRunPhase.StarterSelect))
+            {
+                RoguelikeRuntime.HandleCommand(
+                    RoguelikeRuntime.IsOverlayOpen ? "orig_close" : "orig_open",
+                    _emulationStarted, IsInBattle());
+            }
+            _prevRogueToggleHeld = toggleDown;
+
+            if (RoguelikeRuntime.IsOverlayOpen)
+            {
+                int navDir = 0;
+                if ((_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Left])) ||
+                    (scLeft < numKeys && keys[scLeft] != 0)) navDir = -1;
+                else if ((_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Right])) ||
+                         (scRight < numKeys && keys[scRight] != 0)) navDir = 1;
+                else if ((_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Up])) ||
+                         (scUp < numKeys && keys[scUp] != 0)) navDir = -3;
+                else if ((_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Down])) ||
+                         (scDown < numKeys && keys[scDown] != 0)) navDir = 3;
+                if (navDir != 0 && navDir != _prevRogueNavHeld)
+                    RoguelikeRuntime.NavigateUi(navDir);
+                _prevRogueNavHeld = navDir;
+
+                bool confirmDown = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.A])) ||
+                                   (scReturn < numKeys && keys[scReturn] != 0);
+                if (confirmDown && !_prevRogueConfirmHeld)
+                {
+                    string? cmd = RoguelikeRuntime.GetFocusedCommand();
+                    if (!string.IsNullOrEmpty(cmd))
+                        s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, cmd));
+                }
+                _prevRogueConfirmHeld = confirmDown;
+
+                bool cancelDown = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.B])) ||
+                                  (scEscape < numKeys && keys[scEscape] != 0);
+                if (cancelDown && !_prevRogueCancelHeld && _emulationStarted &&
+                    RoguelikeRuntime.CurrentPhase is not (MetalMax3.Roguelike.RogueRunPhase.ResumePrompt or MetalMax3.Roguelike.RogueRunPhase.StarterSelect))
+                {
+                    RoguelikeRuntime.HandleCommand("orig_close", _emulationStarted, IsInBattle());
+                }
+                _prevRogueCancelHeld = cancelDown;
+
+                bool menuBtnDown = _activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.X]);
+                if (menuBtnDown && !_prevRogueMenuHeld && _emulationStarted)
+                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_native_menu"));
+                _prevRogueMenuHeld = menuBtnDown;
+            }
+            else
+            {
+                _prevRogueNavHeld = 0;
+                _prevRogueConfirmHeld = false;
+                _prevRogueCancelHeld = false;
+                _prevRogueMenuHeld = false;
+            }
+        }
+        else
+        {
+            _prevRogueToggleHeld = false;
+            _prevRogueNavHeld = 0;
+            _prevRogueConfirmHeld = false;
+            _prevRogueCancelHeld = false;
+            _prevRogueMenuHeld = false;
+        }
         // 菜单内仍跟踪按住状态，避免关菜单时误存档或读档。
         bool allowSlots = _emulationStarted && !menuOpen;
         PollSlot(ControlSlot.SlotSave, Mm3Action.SaveSlot, ref _saveHeld, keys, numKeys, allowSlots);
@@ -4934,6 +5119,8 @@ internal static unsafe class Program
         {
             for (int i = 0; i < 12; i++)
             {
+                if (RoguelikeRuntime.IsDedicatedSaveSession && i == (int)ControlSlot.Select)
+                    continue;
                 if (PadDown(_settings.PadBindings[i]))
                     state |= HostSettings.ButtonForSlot(i);
             }

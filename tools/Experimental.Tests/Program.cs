@@ -277,9 +277,9 @@ static void TestRoguelikeRunEngineFlow()
 
     run.GenerateNodesForStage(RoguelikeOriginalNative.BuildSnapshot(ram));
     run.GeneratePostBattleRewards(run.CurrentNodes[0], RoguelikeOriginalNative.BuildSnapshot(ram));
-    Check(run.ApplyReward(ram, "supply", out _), "apply supply reward with full heal");
+    Check(run.ApplyReward(ram, "train", out _), "apply merged train reward with full heal and repair");
     Check(run.Stage == 3, "advance to stage 3");
-    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x18, 2)) == 118, "lead healed to new maxhp 118");
+    Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(r0 + 0x18, 2)) >= 118, "lead healed and leveled up after merged train reward");
 
     run.GenerateNodesForStage(RoguelikeOriginalNative.BuildSnapshot(ram));
     var boss = run.CurrentNodes.FirstOrDefault(n => n.Kind == RogueEventKind.BountyBoss);
@@ -484,9 +484,132 @@ static void TestPlaytestSixFixes()
     }
 }
 
+static void TestVehicleGearChestAndSave()
+{
+    Check(RoguelikeOriginalData.VehicleParts.Count >= 100, "vehicle parts catalog loaded");
+    var holes3 = RoguelikeOriginalData.VehicleChassisHoles(3);
+    Check(holes3.Length == 5 && holes3[0] == 1 && holes3[1] == 2 && holes3[3] == 3, "tank #3 chassis holes match [1,2,2,3,3]");
+
+    byte[] ram = new byte[0x400000];
+    const int ramBase = 0x02000000;
+    static int A(int addr) => addr - ramBase;
+    static void W16(byte[] r, int addr, int val) =>
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(r.AsSpan(A(addr), 2), (ushort)val);
+    static ushort R16(byte[] r, int addr) =>
+        System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(r.AsSpan(A(addr), 2));
+    Array.Fill(ram, (byte)0xFF, A(0x0219F7F4), 4);
+    Array.Fill(ram, (byte)0xFF, A(0x0219F7FC), 4);
+    Array.Fill(ram, (byte)0xFF, A(0x0219F804), 4);
+    Array.Fill(ram, (byte)0xFF, A(0x021A4830), 4);
+    ram[A(0x0219F7F4)] = 0;
+    ram[A(0x0219F7FC)] = 3; // owns tank #3
+    int v3 = 0x021A1B8C + 3 * 0x256;
+    W16(ram, v3 + 0x14, 1279);
+    W16(ram, v3 + 0x20, 6);
+    W16(ram, v3 + 0x3C, 730);
+    W16(ram, v3 + 0x48, 1200); // Engine 1 load = 1200
+
+    // 发放主炮 849（75mm炮）应自动装入孔位 0 (part[4])
+    Check(RoguelikeOriginalNative.TryGrantVehicleEquipment(ram, 849, out string gn) && gn.Contains("自动装备"),
+        $"expected auto-equip main cannon, got {gn}");
+    Check(R16(ram, v3 + 0x14 + 4 * 0x14) == 849, "main cannon written to weapon hole 0");
+
+    // 发放引擎 716 应放入货架第 0 格
+    Check(RoguelikeOriginalNative.TryGrantVehicleEquipment(ram, 716, out string en) && en.Contains("货架"),
+        $"expected engine in shelf, got {en}");
+    Check(R16(ram, v3 + 0xC8) == 716, "engine written to shelf slot 0");
+
+    // 校验合并后的 train 奖励与新增 chest 奖励
+    int h0 = 0x021A0BCC;
+    W16(ram, h0 + 0x10, 15);
+    W16(ram, h0 + 0x18, 500);
+    W16(ram, h0 + 0x1A, 500);
+    var snap = RoguelikeOriginalNative.BuildSnapshot(ram);
+    var run = new RoguelikeRunState();
+    run.GenerateNodesForStage(snap);
+    var battleNode = run.CurrentNodes.First(n => n.Kind == RogueEventKind.Battle);
+    run.GeneratePostBattleRewards(battleNode, snap);
+    Check(run.PendingRewards.Any(r => r.Id == "train" && r.LevelGain > 0 && r.RepairVehicles && r.FullHeal),
+        "merged train reward upgrades level, heals, and repairs vehicles");
+    Check(run.PendingRewards.Any(r => r.Id == "chest" && r.Items.Length >= 3 && r.VehicleItems is { Length: 1 }),
+        "chest reward includes consumables, human gear, and compatible vehicle weapon");
+
+    // 校验进度快照往返
+    var dto = run.ExportSaveSnapshot(snap, RogueRunPhase.RewardSelect, true, "hunter_start");
+    var restored = new RoguelikeRunState();
+    restored.ImportSaveSnapshot(dto);
+    Check(restored.Stage == run.Stage && restored.PendingRewards.Count == run.PendingRewards.Count && restored.CurrentNodes.Count == run.CurrentNodes.Count,
+        "run save snapshot round-trips stage, nodes, and rewards");
+
+    // 校验 32 种起步方案均引用有效原版物品 ID 且可随机抽取 3 个不重复方案
+    Check(RogueStarterKits.All.Count >= 30, $"starter kit pool must be >= 30, got {RogueStarterKits.All.Count}");
+    foreach (var kit in RogueStarterKits.All)
+    {
+        foreach (var (itemId, qty) in kit.Items)
+        {
+            var it = RoguelikeOriginalData.Item(itemId);
+            Check(it != null && qty >= 1 && it.Cat is >= 1 and <= 9, $"starter kit {kit.Id} has invalid item {itemId}");
+        }
+    }
+    run.RollStarterChoices();
+    Check(run.CurrentStarterChoices.Count == 3 && run.CurrentStarterChoices.Select(k => k.Id).Distinct().Count() == 3,
+        "RollStarterChoices produces 3 distinct kits");
+
+    // 校验引擎自动升级与超重武器拦截（避免原版剥装甲片锁死移动）
+    W16(ram, v3 + 0x3C, 716);
+    W16(ram, v3 + 0x48, 400); // Engine 1 load = 400
+    W16(ram, v3 + 0x12, 200);
+    var heavyWep = RoguelikeOriginalData.VehicleParts.FirstOrDefault(p => p.Cat == 14 && p.Weight > 400);
+    if (heavyWep != null)
+    {
+        Check(!RoguelikeOriginalNative.TryGrantVehicleEquipment(ram, heavyWep.Id, out string ovNote) && ovNote.Contains("载重"),
+            $"overweight weapon must be rejected, got {ovNote}");
+    }
+    var strongerEng = RoguelikeOriginalData.VehicleParts.First(p => p.Cat == 12 && p.Atk > 1000);
+    Check(RoguelikeOriginalNative.TryGrantVehicleEquipment(ram, strongerEng.Id, out string upNote) && upNote.Contains("换装引擎"),
+        $"stronger engine {strongerEng.Id} must auto-upgrade Engine 1, got {upNote}");
+
+    // 校验无尽模式顶部进度条方块内显示实际层数
+    while (run.Stage < 8) run.ContinueEndless();
+    var trackSb = new System.Text.StringBuilder();
+    RoguelikeHtml.AppendStageTrack(trackSb, run);
+    string trackHtml = trackSb.ToString();
+    Check(trackHtml.Contains(">7</div>") && trackHtml.Contains(">B8</div>"), "endless track boxes display actual floor numbers 7 and B8");
+
+    // 校验未牵引战车超载检测（牵引位 3 不拦截出发）
+    W16(ram, v3 + 0x3C, 716);
+    W16(ram, v3 + 0x48, 200);
+    W16(ram, v3 + 0x14 + 0x12, 500); // weight 500 > load 200 => rawNet = -300
+    ram[A(0x0219F7FC)] = 3; // driven slot 0
+    ram[A(0x0219F804)] = 3;
+    Check(RoguelikeOriginalNative.FindOverloadedDrivenVehicles(ram).Count == 1, "driven overloaded vehicle detected");
+    ram[A(0x0219F7FC)] = 0xFF;
+    ram[A(0x0219F804)] = 0xFF;
+    ram[A(0x0219F7FC + 3)] = 3; // towed slot 3
+    ram[A(0x0219F804 + 3)] = 3;
+    Check(RoguelikeOriginalNative.FindOverloadedDrivenVehicles(ram).Count == 0, "towed overloaded vehicle does not block departure");
+
+    // 校验前 19 层不会随机到激钢钻虎（513）且前期商店价格合理
+    var gateRun = new RoguelikeRunState();
+    gateRun.GenerateShopOffers(snap);
+    Check(gateRun.ShopOffers.All(o => o.Price <= 1200), "stage 1 shop prices are affordable (<= 1200G)");
+    for (int trial = 0; trial < 15; trial++)
+    {
+        gateRun.Reset();
+        for (int st = 1; st <= 19; st++)
+        {
+            while (gateRun.Stage < st) gateRun.ContinueEndless();
+            gateRun.GenerateNodesForStage(null);
+            Check(!gateRun.CurrentNodes.Any(n => n.LeadMonsterId == 513 || (n.EnemyGroups != null && n.EnemyGroups.Any(g => g[0] == 513))),
+                $"stage {st} must not roll 激钢钻虎 (513)");
+        }
+    }
+}
+
 TestOriginalVehicleOccupancy();
 TestOriginalVehicleCacheRoundTrip();
 TestPlaytestSixFixes();
+TestVehicleGearChestAndSave();
 TestRomCache();
 TestDedicatedSavePath();
 TestRoguelikeRunEngineFlow();

@@ -94,6 +94,41 @@ internal static class RoguelikeBattleBridge
                 if (ctx.R14 == 0x020678A3u && !Recomp.IsUnwinding)
                     Interlocked.Increment(ref s_nativeMenuReturnCount);
             };
+
+            var originalActionResolve = F.Patches.FUN_0208BCA8;
+            F.Patches.FUN_0208BCA8 = ctx =>
+            {
+                RogueBattlePlan? plan = Volatile.Read(ref s_activePlan);
+                bool guardFlee = plan is { PreventEnemyFlee: true } && !Recomp.IsUnwinding;
+                Span<bool> aliveBefore = stackalloc bool[10];
+                if (guardFlee)
+                {
+                    for (uint slot = BattleSlots.FirstEnemySlot; slot <= BattleSlots.LastEnemySlot; slot++)
+                    {
+                        uint entry = BattleSlots.Entry(slot);
+                        if ((short)Memory.Peek<ushort>(entry + BattleSlots.MonsterIndexOffset) == -1) continue;
+                        aliveBefore[(int)(slot - BattleSlots.FirstEnemySlot)] =
+                            Memory.Peek<byte>(entry + BattleSlots.ActiveFlagOffset) != 0 &&
+                            Memory.Peek<ushort>(entry + BattleSlots.CurrentHpOffset) > 0;
+                    }
+                }
+                originalActionResolve(ctx);
+                if (guardFlee && !Recomp.IsUnwinding)
+                {
+                    for (uint slot = BattleSlots.FirstEnemySlot; slot <= BattleSlots.LastEnemySlot; slot++)
+                    {
+                        if (!aliveBefore[(int)(slot - BattleSlots.FirstEnemySlot)]) continue;
+                        uint entry = BattleSlots.Entry(slot);
+                        byte active = Memory.Peek<byte>(entry + BattleSlots.ActiveFlagOffset);
+                        ushort hp = Memory.Peek<ushort>(entry + BattleSlots.CurrentHpOffset);
+                        if (active == 0 && hp > 0)
+                        {
+                            Memory.Poke<byte>(entry + BattleSlots.ActiveFlagOffset) = 1;
+                            GameLogger.Info("ROGUELIKE", $"已阻止赏金首逃跑：slot={slot}, hp={hp}");
+                        }
+                    }
+                }
+            };
             s_installed = true;
             GameLogger.Info("ROGUELIKE", "原版遇敌桥已安装：仅注入指定怪群与读取原版结果，无伤害、装甲、掉落或结算补丁。");
         }

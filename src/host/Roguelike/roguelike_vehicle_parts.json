@@ -1,0 +1,1340 @@
+{
+  "chassisHoles": {
+    "0": [
+      2,
+      2,
+      3,
+      0,
+      0
+    ],
+    "1": [
+      2,
+      0,
+      0,
+      0,
+      0
+    ],
+    "2": [
+      4,
+      2,
+      3,
+      0,
+      0
+    ],
+    "3": [
+      1,
+      2,
+      2,
+      3,
+      3
+    ],
+    "4": [
+      1,
+      2,
+      2,
+      3,
+      3
+    ],
+    "5": [
+      1,
+      2,
+      2,
+      0,
+      0
+    ],
+    "6": [
+      4,
+      2,
+      2,
+      0,
+      0
+    ],
+    "7": [
+      4,
+      2,
+      4,
+      0,
+      0
+    ],
+    "8": [
+      2,
+      0,
+      0,
+      0,
+      0
+    ],
+    "9": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "10": [
+      4,
+      2,
+      1,
+      3,
+      2
+    ],
+    "11": [
+      1,
+      2,
+      4,
+      3,
+      2
+    ]
+  },
+  "parts": [
+    {
+      "id": 849,
+      "cat": 14,
+      "name": "75mm炮",
+      "price": 1500,
+      "atk": 255,
+      "def": 50,
+      "maxAmmo": 24,
+      "weight": 190
+    },
+    {
+      "id": 851,
+      "cat": 14,
+      "name": "90mm远程T型",
+      "price": 2300,
+      "atk": 310,
+      "def": 50,
+      "maxAmmo": 32,
+      "weight": 230
+    },
+    {
+      "id": 857,
+      "cat": 14,
+      "name": "98mm炮",
+      "price": 2750,
+      "atk": 370,
+      "def": 50,
+      "maxAmmo": 32,
+      "weight": 225
+    },
+    {
+      "id": 858,
+      "cat": 14,
+      "name": "105mm加农炮",
+      "price": 2850,
+      "atk": 390,
+      "def": 55,
+      "maxAmmo": 32,
+      "weight": 280
+    },
+    {
+      "id": 866,
+      "cat": 14,
+      "name": "125mm加农炮",
+      "price": 4000,
+      "atk": 470,
+      "def": 60,
+      "maxAmmo": 32,
+      "weight": 330
+    },
+    {
+      "id": 867,
+      "cat": 14,
+      "name": "115mm火花炮",
+      "price": 4000,
+      "atk": 480,
+      "def": 65,
+      "maxAmmo": 64,
+      "weight": 475
+    },
+    {
+      "id": 870,
+      "cat": 14,
+      "name": "125mm远程T型",
+      "price": 5000,
+      "atk": 495,
+      "def": 70,
+      "maxAmmo": 48,
+      "weight": 360
+    },
+    {
+      "id": 876,
+      "cat": 14,
+      "name": "155mm加农炮",
+      "price": 8000,
+      "atk": 550,
+      "def": 75,
+      "maxAmmo": 32,
+      "weight": 400
+    },
+    {
+      "id": 879,
+      "cat": 14,
+      "name": "155mm火花炮",
+      "price": 9500,
+      "atk": 630,
+      "def": 85,
+      "maxAmmo": 64,
+      "weight": 575
+    },
+    {
+      "id": 882,
+      "cat": 14,
+      "name": "火星爆射炮",
+      "price": 3000,
+      "atk": 650,
+      "def": 100,
+      "maxAmmo": 32,
+      "weight": 800
+    },
+    {
+      "id": 883,
+      "cat": 14,
+      "name": "土星爆射炮",
+      "price": 3000,
+      "atk": 650,
+      "def": 100,
+      "maxAmmo": 32,
+      "weight": 1500
+    },
+    {
+      "id": 887,
+      "cat": 14,
+      "name": "165mm远程T型",
+      "price": 14000,
+      "atk": 665,
+      "def": 80,
+      "maxAmmo": 48,
+      "weight": 500
+    },
+    {
+      "id": 888,
+      "cat": 14,
+      "name": "炸裂军刀炮",
+      "price": 5000,
+      "atk": 666,
+      "def": 66,
+      "maxAmmo": 16,
+      "weight": 1400
+    },
+    {
+      "id": 890,
+      "cat": 14,
+      "name": "195mm爆射炮",
+      "price": 23500,
+      "atk": 680,
+      "def": 80,
+      "maxAmmo": 24,
+      "weight": 1200
+    },
+    {
+      "id": 894,
+      "cat": 14,
+      "name": "205mm绯牡丹炮",
+      "price": 25500,
+      "atk": 700,
+      "def": 110,
+      "maxAmmo": 32,
+      "weight": 150
+    },
+    {
+      "id": 895,
+      "cat": 14,
+      "name": "特利昂炮",
+      "price": 40000,
+      "atk": 700,
+      "def": 130,
+      "maxAmmo": 0,
+      "weight": 2700
+    },
+    {
+      "id": 899,
+      "cat": 14,
+      "name": "225mm许德拉炮",
+      "price": 33300,
+      "atk": 765,
+      "def": 95,
+      "maxAmmo": 32,
+      "weight": 950
+    },
+    {
+      "id": 900,
+      "cat": 14,
+      "name": "噩运振动炮",
+      "price": 10000,
+      "atk": 777,
+      "def": 100,
+      "maxAmmo": 16,
+      "weight": 1200
+    },
+    {
+      "id": 904,
+      "cat": 14,
+      "name": "灵子加农炮",
+      "price": 4000,
+      "atk": 800,
+      "def": 120,
+      "maxAmmo": 32,
+      "weight": 1200
+    },
+    {
+      "id": 905,
+      "cat": 14,
+      "name": "杰克未完成炮",
+      "price": 23000,
+      "atk": 820,
+      "def": 100,
+      "maxAmmo": 32,
+      "weight": 1500
+    },
+    {
+      "id": 908,
+      "cat": 14,
+      "name": "虎王旋风",
+      "price": 30000,
+      "atk": 900,
+      "def": 200,
+      "maxAmmo": 32,
+      "weight": 3300
+    },
+    {
+      "id": 917,
+      "cat": 15,
+      "name": "7.7mm机枪",
+      "price": 500,
+      "atk": 125,
+      "def": 25,
+      "maxAmmo": 0,
+      "weight": 60
+    },
+    {
+      "id": 923,
+      "cat": 15,
+      "name": "9mm重机枪",
+      "price": 1000,
+      "atk": 195,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 130
+    },
+    {
+      "id": 924,
+      "cat": 15,
+      "name": "15mm火神炮",
+      "price": 2000,
+      "atk": 200,
+      "def": 55,
+      "maxAmmo": 0,
+      "weight": 175
+    },
+    {
+      "id": 926,
+      "cat": 15,
+      "name": "音痴扩音器",
+      "price": 100,
+      "atk": 210,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 200
+    },
+    {
+      "id": 927,
+      "cat": 15,
+      "name": "16mm机枪",
+      "price": 2500,
+      "atk": 220,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 120
+    },
+    {
+      "id": 928,
+      "cat": 15,
+      "name": "激光骑士",
+      "price": 3000,
+      "atk": 225,
+      "def": 55,
+      "maxAmmo": 0,
+      "weight": 145
+    },
+    {
+      "id": 929,
+      "cat": 15,
+      "name": "雷电炸裂炮",
+      "price": 3500,
+      "atk": 230,
+      "def": 75,
+      "maxAmmo": 0,
+      "weight": 250
+    },
+    {
+      "id": 930,
+      "cat": 15,
+      "name": "爆炎喷射器",
+      "price": 3700,
+      "atk": 235,
+      "def": 65,
+      "maxAmmo": 0,
+      "weight": 260
+    },
+    {
+      "id": 931,
+      "cat": 15,
+      "name": "13mm重机枪",
+      "price": 4000,
+      "atk": 250,
+      "def": 70,
+      "maxAmmo": 0,
+      "weight": 210
+    },
+    {
+      "id": 935,
+      "cat": 15,
+      "name": "突击镭射枪",
+      "price": 5500,
+      "atk": 275,
+      "def": 75,
+      "maxAmmo": 0,
+      "weight": 280
+    },
+    {
+      "id": 943,
+      "cat": 15,
+      "name": "烈焰龙",
+      "price": 16500,
+      "atk": 345,
+      "def": 90,
+      "maxAmmo": 0,
+      "weight": 350
+    },
+    {
+      "id": 944,
+      "cat": 15,
+      "name": "22mm火神炮",
+      "price": 18000,
+      "atk": 350,
+      "def": 85,
+      "maxAmmo": 0,
+      "weight": 280
+    },
+    {
+      "id": 945,
+      "cat": 15,
+      "name": "猛牛火神炮",
+      "price": 4000,
+      "atk": 360,
+      "def": 85,
+      "maxAmmo": 0,
+      "weight": 11
+    },
+    {
+      "id": 946,
+      "cat": 15,
+      "name": "绯牡丹火神炮",
+      "price": 15000,
+      "atk": 365,
+      "def": 110,
+      "maxAmmo": 0,
+      "weight": 10
+    },
+    {
+      "id": 948,
+      "cat": 15,
+      "name": "雷电风暴",
+      "price": 25500,
+      "atk": 380,
+      "def": 85,
+      "maxAmmo": 0,
+      "weight": 300
+    },
+    {
+      "id": 950,
+      "cat": 15,
+      "name": "土星冻结炮",
+      "price": 7777,
+      "atk": 380,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 700
+    },
+    {
+      "id": 951,
+      "cat": 15,
+      "name": "巨人炮",
+      "price": 5000,
+      "atk": 400,
+      "def": 120,
+      "maxAmmo": 0,
+      "weight": 700
+    },
+    {
+      "id": 952,
+      "cat": 15,
+      "name": "杰克清道夫",
+      "price": 30000,
+      "atk": 400,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 650
+    },
+    {
+      "id": 965,
+      "cat": 16,
+      "name": "爆炎炸裂者",
+      "price": 2750,
+      "atk": 400,
+      "def": 55,
+      "maxAmmo": 4,
+      "weight": 400
+    },
+    {
+      "id": 969,
+      "cat": 16,
+      "name": "疯狂厨师",
+      "price": 7000,
+      "atk": 500,
+      "def": 60,
+      "maxAmmo": 4,
+      "weight": 500
+    },
+    {
+      "id": 981,
+      "cat": 16,
+      "name": "沙门菌猿导弹α",
+      "price": 12000,
+      "atk": 666,
+      "def": 100,
+      "maxAmmo": 12,
+      "weight": 666
+    },
+    {
+      "id": 989,
+      "cat": 16,
+      "name": "宇宙炸弹",
+      "price": 3000,
+      "atk": 700,
+      "def": 77,
+      "maxAmmo": 12,
+      "weight": 900
+    },
+    {
+      "id": 992,
+      "cat": 16,
+      "name": "雷电之冠",
+      "price": 30000,
+      "atk": 750,
+      "def": 75,
+      "maxAmmo": 4,
+      "weight": 1350
+    },
+    {
+      "id": 994,
+      "cat": 16,
+      "name": "ATM绯牡丹",
+      "price": 25500,
+      "atk": 777,
+      "def": 100,
+      "maxAmmo": 4,
+      "weight": 220
+    },
+    {
+      "id": 995,
+      "cat": 16,
+      "name": "高音风暴",
+      "price": 40000,
+      "atk": 780,
+      "def": 75,
+      "maxAmmo": 4,
+      "weight": 1450
+    },
+    {
+      "id": 997,
+      "cat": 16,
+      "name": "超越彩虹",
+      "price": 45000,
+      "atk": 798,
+      "def": 75,
+      "maxAmmo": 4,
+      "weight": 1550
+    },
+    {
+      "id": 716,
+      "cat": 12,
+      "name": "锨头引擎",
+      "price": 100,
+      "atk": 400,
+      "def": 10,
+      "maxAmmo": 0,
+      "weight": 5
+    },
+    {
+      "id": 717,
+      "cat": 12,
+      "name": "锨头引擎改",
+      "price": 150,
+      "atk": 500,
+      "def": 10,
+      "maxAmmo": 0,
+      "weight": 6
+    },
+    {
+      "id": 718,
+      "cat": 12,
+      "name": "锨头引擎T",
+      "price": 200,
+      "atk": 600,
+      "def": 10,
+      "maxAmmo": 0,
+      "weight": 7
+    },
+    {
+      "id": 719,
+      "cat": 12,
+      "name": "锨头引擎TT",
+      "price": 250,
+      "atk": 700,
+      "def": 10,
+      "maxAmmo": 0,
+      "weight": 8
+    },
+    {
+      "id": 720,
+      "cat": 12,
+      "name": "甲壳虫",
+      "price": 200,
+      "atk": 850,
+      "def": 35,
+      "maxAmmo": 0,
+      "weight": 10
+    },
+    {
+      "id": 721,
+      "cat": 12,
+      "name": "甲壳虫改",
+      "price": 300,
+      "atk": 950,
+      "def": 35,
+      "maxAmmo": 0,
+      "weight": 15
+    },
+    {
+      "id": 722,
+      "cat": 12,
+      "name": "涡轮甲壳虫",
+      "price": 340,
+      "atk": 1050,
+      "def": 35,
+      "maxAmmo": 0,
+      "weight": 20
+    },
+    {
+      "id": 723,
+      "cat": 12,
+      "name": "涡轮甲壳虫Ⅱ",
+      "price": 520,
+      "atk": 1250,
+      "def": 35,
+      "maxAmmo": 0,
+      "weight": 25
+    },
+    {
+      "id": 724,
+      "cat": 12,
+      "name": "强哥",
+      "price": 300,
+      "atk": 1100,
+      "def": 40,
+      "maxAmmo": 0,
+      "weight": 10
+    },
+    {
+      "id": 725,
+      "cat": 12,
+      "name": "猛力强哥",
+      "price": 440,
+      "atk": 1200,
+      "def": 40,
+      "maxAmmo": 0,
+      "weight": 20
+    },
+    {
+      "id": 726,
+      "cat": 12,
+      "name": "DOHC强哥",
+      "price": 680,
+      "atk": 1300,
+      "def": 40,
+      "maxAmmo": 0,
+      "weight": 30
+    },
+    {
+      "id": 727,
+      "cat": 12,
+      "name": "电子控制强哥",
+      "price": 1000,
+      "atk": 1400,
+      "def": 40,
+      "maxAmmo": 0,
+      "weight": 40
+    },
+    {
+      "id": 728,
+      "cat": 12,
+      "name": "DOHC强哥",
+      "price": 800,
+      "atk": 1300,
+      "def": 40,
+      "maxAmmo": 0,
+      "weight": 30
+    },
+    {
+      "id": 729,
+      "cat": 12,
+      "name": "涡轮力士",
+      "price": 1200,
+      "atk": 1800,
+      "def": 40,
+      "maxAmmo": 0,
+      "weight": 40
+    },
+    {
+      "id": 730,
+      "cat": 12,
+      "name": "双驱动力士T",
+      "price": 1600,
+      "atk": 2300,
+      "def": 40,
+      "maxAmmo": 0,
+      "weight": 60
+    },
+    {
+      "id": 731,
+      "cat": 12,
+      "name": "三驱动力士T",
+      "price": 2000,
+      "atk": 2800,
+      "def": 40,
+      "maxAmmo": 0,
+      "weight": 80
+    },
+    {
+      "id": 733,
+      "cat": 12,
+      "name": "公牛",
+      "price": 2680,
+      "atk": 2000,
+      "def": 45,
+      "maxAmmo": 0,
+      "weight": 50
+    },
+    {
+      "id": 734,
+      "cat": 12,
+      "name": "双驱动力士T",
+      "price": 3530,
+      "atk": 2300,
+      "def": 45,
+      "maxAmmo": 0,
+      "weight": 60
+    },
+    {
+      "id": 735,
+      "cat": 12,
+      "name": "欧米茄公牛",
+      "price": 4980,
+      "atk": 2600,
+      "def": 45,
+      "maxAmmo": 0,
+      "weight": 70
+    },
+    {
+      "id": 736,
+      "cat": 12,
+      "name": "神奇公牛",
+      "price": 6980,
+      "atk": 3000,
+      "def": 45,
+      "maxAmmo": 0,
+      "weight": 70
+    },
+    {
+      "id": 737,
+      "cat": 12,
+      "name": "龙卷",
+      "price": 4980,
+      "atk": 2400,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 70
+    },
+    {
+      "id": 738,
+      "cat": 12,
+      "name": "三驱动力士T",
+      "price": 5980,
+      "atk": 2800,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 80
+    },
+    {
+      "id": 739,
+      "cat": 12,
+      "name": "龙卷Ⅲ",
+      "price": 6980,
+      "atk": 3200,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 90
+    },
+    {
+      "id": 740,
+      "cat": 12,
+      "name": "龙卷Ⅳ",
+      "price": 7980,
+      "atk": 3600,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 741,
+      "cat": 12,
+      "name": "龙卷Ⅴ",
+      "price": 37980,
+      "atk": 5000,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 110
+    },
+    {
+      "id": 742,
+      "cat": 12,
+      "name": "苦力",
+      "price": 5800,
+      "atk": 2500,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 70
+    },
+    {
+      "id": 743,
+      "cat": 12,
+      "name": "强力苦力",
+      "price": 7800,
+      "atk": 2800,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 744,
+      "cat": 12,
+      "name": "最强苦力",
+      "price": 12800,
+      "atk": 3200,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 120
+    },
+    {
+      "id": 746,
+      "cat": 12,
+      "name": "幼狮鱼涡轮",
+      "price": 12000,
+      "atk": 2700,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 50
+    },
+    {
+      "id": 747,
+      "cat": 12,
+      "name": "小狮鱼涡轮",
+      "price": 15000,
+      "atk": 3000,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 60
+    },
+    {
+      "id": 748,
+      "cat": 12,
+      "name": "中狮鱼涡轮",
+      "price": 18000,
+      "atk": 3300,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 70
+    },
+    {
+      "id": 749,
+      "cat": 12,
+      "name": "成年狮鱼涡轮",
+      "price": 21000,
+      "atk": 3600,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 80
+    },
+    {
+      "id": 750,
+      "cat": 12,
+      "name": "大狮鱼涡轮",
+      "price": 24000,
+      "atk": 3900,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 90
+    },
+    {
+      "id": 751,
+      "cat": 12,
+      "name": "巨狮鱼涡轮",
+      "price": 27000,
+      "atk": 4200,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 752,
+      "cat": 12,
+      "name": "千年狮鱼涡轮",
+      "price": 30000,
+      "atk": 4500,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 110
+    },
+    {
+      "id": 753,
+      "cat": 12,
+      "name": "千年狮鱼涡轮F",
+      "price": 33000,
+      "atk": 4800,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 120
+    },
+    {
+      "id": 754,
+      "cat": 12,
+      "name": "脉冲",
+      "price": 8000,
+      "atk": 2900,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 755,
+      "cat": 12,
+      "name": "脉冲涡轮",
+      "price": 10000,
+      "atk": 3100,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 110
+    },
+    {
+      "id": 756,
+      "cat": 12,
+      "name": "脉冲涡轮Ⅱ",
+      "price": 13000,
+      "atk": 3300,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 120
+    },
+    {
+      "id": 757,
+      "cat": 12,
+      "name": "脉冲涡轮Ⅲ",
+      "price": 16000,
+      "atk": 3500,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 130
+    },
+    {
+      "id": 758,
+      "cat": 12,
+      "name": "强力苦力",
+      "price": 5000,
+      "atk": 2800,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 759,
+      "cat": 12,
+      "name": "龙卷Ⅳ",
+      "price": 18000,
+      "atk": 3600,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 762,
+      "cat": 12,
+      "name": "二重火箭卡门",
+      "price": 100000,
+      "atk": 6000,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 764,
+      "cat": 12,
+      "name": "V24巨人",
+      "price": 12800,
+      "atk": 3200,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 70
+    },
+    {
+      "id": 765,
+      "cat": 12,
+      "name": "成年狮鱼涡轮",
+      "price": 18000,
+      "atk": 3600,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 80
+    },
+    {
+      "id": 766,
+      "cat": 12,
+      "name": "V48巨人",
+      "price": 23000,
+      "atk": 3900,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 767,
+      "cat": 12,
+      "name": "V64巨人",
+      "price": 28000,
+      "atk": 4200,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 120
+    },
+    {
+      "id": 768,
+      "cat": 12,
+      "name": "玄武涡轮",
+      "price": 50000,
+      "atk": 5000,
+      "def": 150,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 769,
+      "cat": 12,
+      "name": "玄武双涡轮",
+      "price": 150000,
+      "atk": 5500,
+      "def": 150,
+      "maxAmmo": 0,
+      "weight": 150
+    },
+    {
+      "id": 770,
+      "cat": 12,
+      "name": "玄武涡轮Ⅲ",
+      "price": 200000,
+      "atk": 6000,
+      "def": 150,
+      "maxAmmo": 0,
+      "weight": 200
+    },
+    {
+      "id": 771,
+      "cat": 12,
+      "name": "玄武涡轮Z",
+      "price": 250000,
+      "atk": 6500,
+      "def": 150,
+      "maxAmmo": 0,
+      "weight": 250
+    },
+    {
+      "id": 772,
+      "cat": 12,
+      "name": "村正",
+      "price": 250,
+      "atk": 600,
+      "def": 10,
+      "maxAmmo": 0,
+      "weight": 5
+    },
+    {
+      "id": 773,
+      "cat": 12,
+      "name": "涡轮村正",
+      "price": 500,
+      "atk": 1200,
+      "def": 10,
+      "maxAmmo": 0,
+      "weight": 10
+    },
+    {
+      "id": 774,
+      "cat": 12,
+      "name": "硝基村正",
+      "price": 5000,
+      "atk": 2400,
+      "def": 10,
+      "maxAmmo": 0,
+      "weight": 25
+    },
+    {
+      "id": 775,
+      "cat": 12,
+      "name": "火箭村正",
+      "price": 40000,
+      "atk": 4800,
+      "def": 10,
+      "maxAmmo": 0,
+      "weight": 50
+    },
+    {
+      "id": 776,
+      "cat": 12,
+      "name": "鲁道夫",
+      "price": 30000,
+      "atk": 4100,
+      "def": 85,
+      "maxAmmo": 0,
+      "weight": 50
+    },
+    {
+      "id": 777,
+      "cat": 12,
+      "name": "鲁道夫涡轮",
+      "price": 37800,
+      "atk": 4400,
+      "def": 85,
+      "maxAmmo": 0,
+      "weight": 90
+    },
+    {
+      "id": 778,
+      "cat": 12,
+      "name": "鲁道夫双驱动T",
+      "price": 39000,
+      "atk": 4800,
+      "def": 85,
+      "maxAmmo": 0,
+      "weight": 150
+    },
+    {
+      "id": 779,
+      "cat": 12,
+      "name": "鲁道夫变气门引擎",
+      "price": 42000,
+      "atk": 5200,
+      "def": 85,
+      "maxAmmo": 0,
+      "weight": 175
+    },
+    {
+      "id": 780,
+      "cat": 12,
+      "name": "风精灵α",
+      "price": 5000,
+      "atk": 5000,
+      "def": 95,
+      "maxAmmo": 0,
+      "weight": 50
+    },
+    {
+      "id": 784,
+      "cat": 12,
+      "name": "裸装卡门",
+      "price": 38000,
+      "atk": 4400,
+      "def": 95,
+      "maxAmmo": 0,
+      "weight": 250
+    },
+    {
+      "id": 785,
+      "cat": 12,
+      "name": "OHC卡门",
+      "price": 45000,
+      "atk": 4500,
+      "def": 95,
+      "maxAmmo": 0,
+      "weight": 50
+    },
+    {
+      "id": 786,
+      "cat": 12,
+      "name": "涡轮卡门",
+      "price": 58000,
+      "atk": 5000,
+      "def": 95,
+      "maxAmmo": 0,
+      "weight": 60
+    },
+    {
+      "id": 787,
+      "cat": 12,
+      "name": "火箭卡门",
+      "price": 70000,
+      "atk": 5500,
+      "def": 95,
+      "maxAmmo": 0,
+      "weight": 80
+    },
+    {
+      "id": 788,
+      "cat": 12,
+      "name": "二重火箭卡门",
+      "price": 100000,
+      "atk": 6000,
+      "def": 95,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 789,
+      "cat": 12,
+      "name": "维纳斯喷气式",
+      "price": 100000,
+      "atk": 5500,
+      "def": 95,
+      "maxAmmo": 0,
+      "weight": 20
+    },
+    {
+      "id": 790,
+      "cat": 12,
+      "name": "维纳斯喷气式W",
+      "price": 200000,
+      "atk": 6000,
+      "def": 95,
+      "maxAmmo": 0,
+      "weight": 25
+    },
+    {
+      "id": 791,
+      "cat": 12,
+      "name": "维纳斯喷气式S",
+      "price": 300000,
+      "atk": 6500,
+      "def": 95,
+      "maxAmmo": 0,
+      "weight": 30
+    },
+    {
+      "id": 792,
+      "cat": 12,
+      "name": "V48金刚",
+      "price": 82880,
+      "atk": 5600,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 793,
+      "cat": 12,
+      "name": "V66金刚",
+      "price": 110000,
+      "atk": 6100,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 200
+    },
+    {
+      "id": 794,
+      "cat": 12,
+      "name": "V100金刚",
+      "price": 180000,
+      "atk": 6800,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 300
+    },
+    {
+      "id": 797,
+      "cat": 12,
+      "name": "V48金刚",
+      "price": 1,
+      "atk": 5600,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 801,
+      "cat": 12,
+      "name": "V48金刚",
+      "price": 2000,
+      "atk": 5600,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 100
+    },
+    {
+      "id": 802,
+      "cat": 12,
+      "name": "陨石驱动",
+      "price": 8000,
+      "atk": 6800,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 50
+    },
+    {
+      "id": 803,
+      "cat": 12,
+      "name": "前兆",
+      "price": 8000,
+      "atk": 5500,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 1
+    },
+    {
+      "id": 804,
+      "cat": 12,
+      "name": "好朋友",
+      "price": 100,
+      "atk": 3300,
+      "def": 70,
+      "maxAmmo": 0,
+      "weight": 160
+    },
+    {
+      "id": 805,
+      "cat": 12,
+      "name": "生锈的引擎",
+      "price": 100,
+      "atk": 300,
+      "def": 5,
+      "maxAmmo": 0,
+      "weight": 20
+    },
+    {
+      "id": 659,
+      "cat": 20,
+      "name": "装甲片100",
+      "price": 50,
+      "atk": 100,
+      "def": 0,
+      "maxAmmo": 0,
+      "weight": 0
+    }
+  ]
+}

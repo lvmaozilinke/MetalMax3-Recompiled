@@ -268,7 +268,12 @@ bool RoguelikeWindow::active() const {
 }
 
 bool RoguelikeWindow::handle_nav_command(Rml::Event& event, NavCommand cmd) {
-    if (cmd == NavCommand::Cancel || cmd == NavCommand::Menu) {
+    if (cmd == NavCommand::Cancel) {
+        // 避免 RmlUi Cancel 与手柄确认/返回键冲突导致误关外部 UI，统一由宿主控制关闭。
+        event.StopPropagation();
+        return true;
+    }
+    if (cmd == NavCommand::Menu) {
         request_close();
         return true;
     }

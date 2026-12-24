@@ -22,6 +22,12 @@ internal static class RoguelikeRuntime
     private static int s_originalEnemyCount = 1;
     private static string s_dedicatedSavePath = "";
     private static string s_preBattleSavePath = "";
+    private static string s_runResumeStatePath = "";
+    private static string s_runResumeJsonPath = "";
+    private static bool s_autoSaveRequested;
+    private static bool s_defeatReloadRequested;
+    private static RogueEventNode? s_lastFailedNode;
+    private static int s_focusedIndex;
     private static bool s_lastBattleLost;
     private static bool s_launchDedicatedSave;
     private static bool s_inBattle;
@@ -47,12 +53,209 @@ internal static class RoguelikeRuntime
     internal static string SelectedStarterId => s_selectedStarterId;
     internal static string DedicatedSavePath => s_dedicatedSavePath;
     internal static string PreBattleSavePath => s_preBattleSavePath;
+    internal static string RunResumeStatePath => s_runResumeStatePath;
+    internal static string RunResumeJsonPath => s_runResumeJsonPath;
     internal static bool HasPreBattleSave => !string.IsNullOrWhiteSpace(s_preBattleSavePath) && File.Exists(s_preBattleSavePath);
+    internal static bool HasRunResumeSave =>
+        !string.IsNullOrWhiteSpace(s_runResumeStatePath) && File.Exists(s_runResumeStatePath) &&
+        !string.IsNullOrWhiteSpace(s_runResumeJsonPath) && File.Exists(s_runResumeJsonPath);
     internal static bool LastBattleLost => s_lastBattleLost;
+    internal static RogueEventNode? LastFailedNode => s_lastFailedNode;
     internal static bool IsDedicatedSaveSession => s_launchDedicatedSave;
     internal static bool IsAutoBootActive => Volatile.Read(ref s_autoBootActive);
     internal static string? DedicatedSavePathForStartup =>
         s_launchDedicatedSave && !string.IsNullOrWhiteSpace(s_dedicatedSavePath) ? s_dedicatedSavePath : null;
+
+    internal static bool ConsumeAutoSaveRequest()
+    {
+        bool v = s_autoSaveRequested;
+        s_autoSaveRequested = false;
+        return v;
+    }
+
+    internal static bool ConsumeDefeatReloadRequest()
+    {
+        bool v = s_defeatReloadRequested;
+        s_defeatReloadRequested = false;
+        return v;
+    }
+
+    internal static List<string> GetVisiblePrimaryCommands()
+    {
+        var cmds = new List<string>();
+        if (s_phase == RogueRunPhase.ResumePrompt)
+        {
+            cmds.Add("orig_resume_run");
+            cmds.Add("orig_new_run");
+            return cmds;
+        }
+        if (s_originalTab == "shop" || s_phase == RogueRunPhase.TownShop)
+        {
+            foreach (var o in s_runState.ShopOffers)
+                if (!o.Sold) cmds.Add($"orig_buy:{o.Id}");
+            cmds.Add("orig_reroll_shop");
+            if (s_phase == RogueRunPhase.TownShop) cmds.Add("orig_leave_town");
+            else cmds.Add("orig_tab:run");
+            return cmds;
+        }
+        if (!s_starterApplied)
+        {
+            if (s_runState.CurrentStarterChoices.Count == 0) s_runState.RollStarterChoices();
+            foreach (var k in s_runState.CurrentStarterChoices)
+                cmds.Add($"orig_apply_starter:{k.Id}");
+            cmds.Add("orig_reroll_starters");
+            return cmds;
+        }
+        if (s_runState.PendingRewards.Count > 0 || s_phase == RogueRunPhase.RewardSelect)
+        {
+            foreach (var r in s_runState.PendingRewards)
+                cmds.Add($"orig_reward:{r.Id}");
+            return cmds;
+        }
+        if (s_runState.Victory || s_phase == RogueRunPhase.Victory)
+        {
+            cmds.Add("orig_continue_endless");
+            cmds.Add("orig_new_run");
+            return cmds;
+        }
+        if (s_lastBattleLost && s_lastFailedNode != null)
+            cmds.Add("orig_retry_failed_battle");
+        foreach (var n in s_runState.CurrentNodes)
+            cmds.Add($"orig_event:{n.Id}");
+        return cmds;
+    }
+
+    internal static string? FocusedCommand
+    {
+        get
+        {
+            var cmds = GetVisiblePrimaryCommands();
+            if (cmds.Count == 0) return null;
+            int idx = Math.Clamp(s_focusedIndex, 0, cmds.Count - 1);
+            return cmds[idx];
+        }
+    }
+
+    internal static void NavigateUi(int delta)
+    {
+        var cmds = GetVisiblePrimaryCommands();
+        if (cmds.Count == 0) return;
+        s_focusedIndex = ((s_focusedIndex + delta) % cmds.Count + cmds.Count) % cmds.Count;
+        Render();
+    }
+
+    internal static string? GetFocusedCommand() => FocusedCommand;
+
+    internal static void OnDefeatAutoReloaded()
+    {
+        s_launchDedicatedSave = true;
+        s_autoBootActive = false;
+        s_autoBootReady = true;
+        s_lastBattleLost = true;
+        s_focusedIndex = 0;
+        s_phase = s_starterApplied ? RogueRunPhase.Hub : RogueRunPhase.StarterSelect;
+        s_originalTab = "run";
+        s_originalOpen = true;
+        s_originalAwaitingGame = false;
+        s_originalError = true;
+        s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+        string title = s_lastFailedNode?.Title ?? "上一场战斗";
+        s_originalStatus = $"战斗失利：已自动读回整备存档，可重新整备后再战「{title}」";
+        ReopenOverlay();
+    }
+
+    internal static bool TryReadResumeSummary(out RogueRunSaveSnapshot? saved)
+    {
+        saved = null;
+        if (!HasRunResumeSave) return false;
+        try
+        {
+            string json = File.ReadAllText(s_runResumeJsonPath);
+            saved = System.Text.Json.JsonSerializer.Deserialize<RogueRunSaveSnapshot>(json);
+            return saved != null;
+        }
+        catch (Exception ex)
+        {
+            GameLogger.Warn("ROGUELIKE", "读取远征进度摘要失败：" + ex.Message);
+            return false;
+        }
+    }
+
+    internal static void EnterResumePrompt()
+    {
+        EnsureInitialized();
+        s_launchDedicatedSave = true;
+        s_autoBootActive = false;
+        s_phase = RogueRunPhase.ResumePrompt;
+        s_originalTab = "run";
+        s_originalOpen = true;
+        s_originalError = false;
+        s_originalStatus = null;
+        ShowOverlay();
+    }
+
+    internal static bool WriteRunResumeJson()
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(s_runResumeJsonPath)) EnsureInitialized();
+            string? dir = Path.GetDirectoryName(s_runResumeJsonPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+            var dto = s_runState.ExportSaveSnapshot(s_originalSnapshot, s_phase, s_starterApplied, s_selectedStarterId);
+            string json = System.Text.Json.JsonSerializer.Serialize(dto, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(s_runResumeJsonPath, json);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            GameLogger.Warn("ROGUELIKE", "写入远征进度 JSON 失败：" + ex.Message);
+            return false;
+        }
+    }
+
+    internal static void ClearRunResumeSave()
+    {
+        try { if (!string.IsNullOrWhiteSpace(s_runResumeStatePath) && File.Exists(s_runResumeStatePath)) File.Delete(s_runResumeStatePath); } catch { }
+        try { if (!string.IsNullOrWhiteSpace(s_runResumeJsonPath) && File.Exists(s_runResumeJsonPath)) File.Delete(s_runResumeJsonPath); } catch { }
+        try { if (!string.IsNullOrWhiteSpace(s_preBattleSavePath) && File.Exists(s_preBattleSavePath)) File.Delete(s_preBattleSavePath); } catch { }
+    }
+
+    internal static void OnRunResumed()
+    {
+        s_launchDedicatedSave = true;
+        s_autoBootActive = false;
+        s_autoBootReady = true;
+        s_lastBattleLost = false;
+        s_originalTab = "run";
+        s_originalOpen = true;
+        s_originalAwaitingGame = false;
+        s_originalError = false;
+        if (TryReadResumeSummary(out var saved) && saved != null)
+        {
+            s_runState.ImportSaveSnapshot(saved);
+            s_starterApplied = saved.StarterApplied;
+            s_selectedStarterId = saved.SelectedStarterId;
+            if (!Enum.TryParse<RogueRunPhase>(saved.Phase, out var parsed) || parsed is RogueRunPhase.AwaitingBoot or RogueRunPhase.ResumePrompt or RogueRunPhase.InBattle)
+                parsed = s_starterApplied ? RogueRunPhase.Hub : RogueRunPhase.StarterSelect;
+            s_phase = parsed;
+            s_originalStatus = $"已继续上次远征：{saved.Summary}";
+        }
+        else
+        {
+            s_phase = RogueRunPhase.Hub;
+            s_originalStatus = "已继续上次远征进度。";
+        }
+        s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+        ReopenOverlay();
+    }
+
+    internal static void NotifyManualSaveComplete(bool success, string note)
+    {
+        s_originalError = !success;
+        s_originalStatus = note;
+        Render();
+    }
 
     internal static void ShowBootCover()
     {
@@ -160,6 +363,9 @@ internal static class RoguelikeRuntime
         // 未接数据目录的宿主调用，不读取或写入任何自造角色/进度文件。
         string dir = Path.Combine(AppContext.BaseDirectory, "data", "saves", "roguelike");
         s_dedicatedSavePath = Path.GetFullPath(Path.Combine(dir, "mm3.sav"));
+        s_preBattleSavePath = Path.GetFullPath(Path.Combine(dir, "prebattle.mm3state"));
+        s_runResumeStatePath = Path.GetFullPath(Path.Combine(dir, "run_resume.mm3state"));
+        s_runResumeJsonPath = Path.GetFullPath(Path.Combine(dir, "run_resume.json"));
     }
 
     internal static void Initialize(string dataFolder)
@@ -167,6 +373,8 @@ internal static class RoguelikeRuntime
         if (s_initialized) return;
         s_dedicatedSavePath = Path.GetFullPath(Path.Combine(dataFolder, "saves", "roguelike", "mm3.sav"));
         s_preBattleSavePath = Path.GetFullPath(Path.Combine(dataFolder, "saves", "roguelike", "prebattle.mm3state"));
+        s_runResumeStatePath = Path.GetFullPath(Path.Combine(dataFolder, "saves", "roguelike", "run_resume.mm3state"));
+        s_runResumeJsonPath = Path.GetFullPath(Path.Combine(dataFolder, "saves", "roguelike", "run_resume.json"));
         s_initialized = true;
         GameLogger.Info("ROGUELIKE", $"原版数据整备台就绪：独立电池存档={s_dedicatedSavePath}");
     }
@@ -317,6 +525,7 @@ internal static class RoguelikeRuntime
                 {
                     s_originalError = !s_runState.TryBuyShopOffer(ram, arg.Trim(), out s_originalStatus);
                     s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                    if (!s_originalError) s_autoSaveRequested = true;
                 }
                 Render();
                 return RogueCommandOutcome.None;
@@ -339,6 +548,7 @@ internal static class RoguelikeRuntime
                 else
                 {
                     s_originalError = false;
+                    s_focusedIndex = 0;
                     s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
                     if (s_runState.Victory)
                     {
@@ -346,9 +556,94 @@ internal static class RoguelikeRuntime
                     }
                     else
                     {
-                        s_phase = RogueRunPhase.Hub;
-                        s_runState.GenerateNodesForStage(s_originalSnapshot);
+                        bool nextIsBoss = s_runState.Stage == 3 || s_runState.Stage == 6 ||
+                            (s_runState.Stage > RoguelikeRunState.MaxStages && s_runState.Stage % 2 == 0);
+                        bool openTown = nextIsBoss || (s_runState.ClearedBattles > 0 && s_runState.ClearedBattles % 2 == 0);
+                        if (openTown)
+                        {
+                            // 仅在每 2 场战斗后或赏金首战前开放限时「荒野驿站」
+                            s_runState.GenerateShopOffers(s_originalSnapshot);
+                            s_phase = RogueRunPhase.TownShop;
+                            s_originalStatus = nextIsBoss
+                                ? "赏金首战前 · 已抵达限时「荒野驿站」，整备完毕后再迎战！"
+                                : "已抵达限时「荒野驿站」，可采购补给后继续前进。";
+                        }
+                        else
+                        {
+                            s_runState.GenerateNodesForStage(s_originalSnapshot);
+                            s_phase = RogueRunPhase.Hub;
+                        }
+                        s_originalTab = "run";
                     }
+                    s_originalOpen = true;
+                    s_autoSaveRequested = true;
+                }
+                if (!s_overlayOpen) ShowOverlay();
+                else Render();
+                return RogueCommandOutcome.None;
+            case "orig_leave_town":
+            {
+                try
+                {
+                    byte[]? liveRam = NTRModern.WanHooks.MainRam;
+                    if (liveRam != null && liveRam.Length >= 0x400000)
+                    {
+                        var overloaded = RoguelikeOriginalNative.FindOverloadedDrivenVehicles(liveRam);
+                        if (overloaded.Count > 0)
+                        {
+                            string names = string.Join("、", overloaded.Select(o => $"{o.Name}(缺{o.Deficit}载重)"));
+                            s_originalError = true;
+                            s_originalStatus = $"有未牵引战车超载无法出发：{names}！请点「原版菜单」卸下过重装备、改放牵引位或升级引擎。";
+                            Render();
+                            return RogueCommandOutcome.None;
+                        }
+                    }
+                }
+                catch { }
+                s_focusedIndex = 0;
+                s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                s_runState.GenerateNodesForStage(s_originalSnapshot);
+                s_phase = RogueRunPhase.Hub;
+                s_originalTab = "run";
+                s_originalOpen = true;
+                s_originalError = false;
+                s_originalStatus = $"抵达第 {s_runState.Stage} 战区 · 词缀：{s_runState.CurrentMutator.Title}";
+                s_autoSaveRequested = true;
+                if (!s_overlayOpen) ShowOverlay();
+                else Render();
+                return RogueCommandOutcome.None;
+            }
+            case "orig_reroll_shop":
+            {
+                byte[]? ram = NTRModern.WanHooks.MainRam;
+                if (ram == null || ram.Length < 0x400000)
+                {
+                    s_originalError = true;
+                    s_originalStatus = "主存尚未就绪，无法刷新货架。";
+                }
+                else
+                {
+                    s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                    s_originalError = !s_runState.TryRerollShop(ram, s_originalSnapshot, out s_originalStatus);
+                    s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                }
+                Render();
+                return RogueCommandOutcome.None;
+            }
+            case "orig_reroll_starters":
+                s_runState.RollStarterChoices();
+                s_focusedIndex = 0;
+                s_originalError = false;
+                s_originalStatus = "已随机重抽 3 套起步方案（共 32 种）。";
+                Render();
+                return RogueCommandOutcome.None;
+            case "orig_retry_failed_battle":
+                if (s_lastFailedNode != null)
+                {
+                    string retryId = s_lastFailedNode.Id;
+                    s_lastFailedNode = null;
+                    s_lastBattleLost = false;
+                    return CommandOriginalEvent(retryId, gameRunning, inBattle);
                 }
                 Render();
                 return RogueCommandOutcome.None;
@@ -378,6 +673,21 @@ internal static class RoguelikeRuntime
             }
             case "orig_reset_seed":
                 return CommandResetSeed();
+            case "orig_save_run":
+                return RogueCommandOutcome.SaveRunProgress;
+            case "orig_resume_run":
+                if (!HasRunResumeSave)
+                {
+                    s_originalError = true;
+                    s_originalStatus = "未找到上次远征存档。";
+                    Render();
+                    return RogueCommandOutcome.None;
+                }
+                return RogueCommandOutcome.ResumeSavedRun;
+            case "orig_new_run":
+                ClearRunResumeSave();
+                PrepareDedicatedSave(resetToSeed: true);
+                return RogueCommandOutcome.StartFreshRun;
             case "orig_load_prebattle":
                 if (!HasPreBattleSave)
                 {
@@ -472,13 +782,26 @@ internal static class RoguelikeRuntime
             }
             notes.Add(itemNote);
         }
+        try
+        {
+            byte[]? liveRam = NTRModern.WanHooks.MainRam;
+            if (liveRam != null && liveRam.Length >= 0x400000 &&
+                RoguelikeOriginalNative.TryApplyStarterTradeoffs(liveRam, kit, out string tradeNote) &&
+                !string.IsNullOrWhiteSpace(tradeNote))
+            {
+                notes.Add(tradeNote);
+            }
+        }
+        catch { }
 
         s_starterApplied = true;
         s_selectedStarterId = kit.Id;
         s_phase = RogueRunPhase.Hub;
+        s_focusedIndex = 0;
         s_runState.Reset();
         s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
         s_runState.GenerateNodesForStage(s_originalSnapshot);
+        s_autoSaveRequested = true;
         string starterLog =
             $"[ROGUELIKE_STARTER] applied=1 kit={kit.Id} gold={s_originalSnapshot.Gold} bags={s_originalSnapshot.Bags.Sum(b => b.Used)}";
         GameLogger.Info("ROGUELIKE", starterLog);
@@ -509,6 +832,7 @@ internal static class RoguelikeRuntime
                 s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
                 // 不重新随机生成剩余事件卡，保留另外两张战斗卡不变。
                 s_phase = RogueRunPhase.Hub;
+                s_autoSaveRequested = true;
             }
             Render();
             return RogueCommandOutcome.None;
@@ -527,6 +851,23 @@ internal static class RoguelikeRuntime
             Render();
             return RogueCommandOutcome.None;
         }
+        try
+        {
+            byte[]? liveRam = NTRModern.WanHooks.MainRam;
+            if (liveRam != null && liveRam.Length >= 0x400000)
+            {
+                var overloaded = RoguelikeOriginalNative.FindOverloadedDrivenVehicles(liveRam);
+                if (overloaded.Count > 0)
+                {
+                    string names = string.Join("、", overloaded.Select(o => $"{o.Name}(缺{o.Deficit}载重)"));
+                    s_originalError = true;
+                    s_originalStatus = $"有未牵引战车超载无法出发：{names}！请点「原版菜单」卸下过重装备、改放牵引位或升级引擎。";
+                    Render();
+                    return RogueCommandOutcome.None;
+                }
+            }
+        }
+        catch { }
         var plan = new RogueBattlePlan
         {
             Title = node.Title,
@@ -538,6 +879,7 @@ internal static class RoguelikeRuntime
             PlayerDamageBoost = node.PlayerDamageBoost,
             TargetEnemyAtk = node.TargetEnemyAtk,
             TargetEnemyDef = node.TargetEnemyDef,
+            PreventEnemyFlee = node.Kind == RogueEventKind.BountyBoss,
         };
         if (!RoguelikeBattleBridge.TryStartBattle(plan))
         {
@@ -903,15 +1245,24 @@ internal static class RoguelikeRuntime
             else
             {
                 s_lastBattleLost = !won;
+                s_lastFailedNode = !won ? s_runState.ActiveBattleNode : null;
                 s_runState.SetActiveBattleNode(null);
-                s_originalStatus = won
-                    ? $"战斗胜利：{plan.Title}"
-                    : $"战斗失败：{plan.Title} · 可读取战前存档再战";
+                if (!won && HasPreBattleSave)
+                {
+                    s_defeatReloadRequested = true;
+                    s_originalStatus = $"战斗失败：{plan.Title} · 正在自动读回整备存档…";
+                }
+                else
+                {
+                    s_originalStatus = won
+                        ? $"战斗胜利：{plan.Title}"
+                        : $"战斗失败：{plan.Title}";
+                }
                 s_originalError = !won;
             }
             GameLogger.Info("ROGUELIKE", $"原版约战结束：win={won}, title={plan.Title}, enemyAlive={capture.EnemyAlive}/{capture.EnemyTotal}, partyAlive={capture.PartyAlive}/{capture.PartyTotal}");
             s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
-            if (s_originalOpen) ReopenOverlay();
+            if (s_originalOpen && !s_defeatReloadRequested) ReopenOverlay();
             return;
         }
         if (RoguelikeBattleBridge.HasActivePlan && !s_originalOpen)

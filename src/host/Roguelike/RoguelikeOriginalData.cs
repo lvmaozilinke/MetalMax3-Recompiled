@@ -40,6 +40,18 @@ internal sealed class RogueItemEffect
     public bool IsDog { get; set; }
 }
 
+internal sealed class RogueVehiclePartDef
+{
+    public int Id { get; set; }
+    public int Cat { get; set; }
+    public string Name { get; set; } = "";
+    public int Price { get; set; }
+    public int Atk { get; set; }
+    public int Def { get; set; }
+    public int MaxAmmo { get; set; }
+    public int Weight { get; set; }
+}
+
 /// <summary>
 /// 原版数据目录。物品/敌人数值直接来自解包 ROM 表，名称仅在原版掉落槽与资料表严格吻合时采用；
 /// 未完成字形解码的名称保留原版 ID 而不是编造名称或数值。
@@ -79,6 +91,23 @@ internal static class RoguelikeOriginalData
         }
         return map;
     });
+
+    private sealed class VehiclePartsFile
+    {
+        public Dictionary<string, int[]> ChassisHoles { get; set; } = [];
+        public List<RogueVehiclePartDef> Parts { get; set; } = [];
+    }
+
+    private static readonly Lazy<VehiclePartsFile> s_vehicleParts = new(() =>
+    {
+        using Stream? s = typeof(RoguelikeOriginalData).Assembly.GetManifestResourceStream("roguelike_vehicle_parts.json");
+        if (s == null) return new VehiclePartsFile();
+        return JsonSerializer.Deserialize<VehiclePartsFile>(s, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+            ?? new VehiclePartsFile();
+    });
+
+    private static readonly Lazy<Dictionary<int, RogueVehiclePartDef>> s_vehiclePartMap = new(() =>
+        s_vehicleParts.Value.Parts.ToDictionary(p => p.Id));
 
     private static readonly Lazy<Dictionary<ushort, string>> s_glyphs = new(() =>
     {
@@ -125,6 +154,26 @@ internal static class RoguelikeOriginalData
 
     public static IReadOnlyList<RogueOriginalItem> Items => s_file.Value.Items;
     public static IReadOnlyList<RogueOriginalMonster> Monsters => s_file.Value.Monsters;
+    public static IReadOnlyList<RogueVehiclePartDef> VehicleParts => s_vehicleParts.Value.Parts;
+    public static RogueVehiclePartDef? VehiclePart(int id) => s_vehiclePartMap.Value.TryGetValue(id, out var p) ? p : null;
+    public static int[] VehicleChassisHoles(int record) =>
+        s_vehicleParts.Value.ChassisHoles.TryGetValue(record.ToString(), out var holes) ? holes : [];
+
+    public static string VehiclePartEffectSummary(int id)
+    {
+        var part = VehiclePart(id);
+        if (part == null) return "";
+        string cat = CategoryName(part.Cat);
+        string wt = part.Weight > 0 ? $" · 重 {part.Weight / 100.0:0.##}t" : "";
+        return part.Cat switch
+        {
+            14 or 15 or 16 => $"{cat} · 攻击 {part.Atk}{(part.MaxAmmo > 0 ? $" · 弹药 {part.MaxAmmo}" : "")}{wt}",
+            12 => $"{cat} · 载重 {part.Atk} · 防 {part.Def}{wt}",
+            20 => $"{cat} · 恢复战车 SP {part.Atk}",
+            _ => $"{cat}{wt}",
+        };
+    }
+
     public static RogueOriginalItem? Item(int id) => id >= 0 && id < Items.Count ? Items[id] : null;
     public static RogueOriginalMonster? Monster(int id) => id >= 0 && id < Monsters.Count ? Monsters[id] : null;
     public static bool HasItemEffect(int id) => s_effects.Value.TryGetValue(id, out var e) && !string.IsNullOrWhiteSpace(e.Summary);
@@ -197,6 +246,8 @@ internal static class RoguelikeOriginalData
     {
         if (s_effects.Value.TryGetValue(id, out var eff) && !string.IsNullOrWhiteSpace(eff.Summary))
             return eff.Summary;
+        string vp = VehiclePartEffectSummary(id);
+        if (!string.IsNullOrWhiteSpace(vp)) return vp;
         var item = Item(id);
         if (item == null) return "原版物品";
         return item.Price > 0 ? $"{CategoryName(item.Cat)} · 价值 {item.Price}G" : CategoryName(item.Cat);

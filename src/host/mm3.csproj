@@ -21,6 +21,7 @@
     <EmbeddedResource Include="Roguelike/roguelike_catalog.json" LogicalName="roguelike_catalog.json" />
     <EmbeddedResource Include="Roguelike/roguelike_item_effects.json" LogicalName="roguelike_item_effects.json" />
     <EmbeddedResource Include="Roguelike/roguelike_glyph_map.json" LogicalName="roguelike_glyph_map.json" />
+    <EmbeddedResource Include="Roguelike/roguelike_vehicle_parts.json" LogicalName="roguelike_vehicle_parts.json" />
     <EmbeddedResource Include="Roguelike/Resources/roguelike_seed.bin" LogicalName="roguelike_seed.bin" />
     <ProjectReference Include="..\recompiled_lib\mm3_recompiled.csproj" />
     <ProjectReference Include="..\recompiled_lib_arm7\mm3_recompiled_arm7.csproj" />

@@ -19,11 +19,32 @@ internal static class RoguelikeHtml
         int enemyCount)
     {
         snap ??= new RogueOriginalSnapshot { Connected = false, Status = "正在连接游戏世界…" };
+        if (RoguelikeRuntime.CurrentPhase == RogueRunPhase.ResumePrompt)
+            return BuildResumePrompt();
         if (RoguelikeRuntime.IsAutoBootActive || (RoguelikeRuntime.CurrentPhase == RogueRunPhase.AwaitingBoot && tab == "run"))
             return BuildBootCover(snap.Status);
         if (tab == "run" || tab == "shop")
             return BuildGameView(snap, tab, status, error);
         return BuildDataToolsView(snap, tab, status, error, enemyId, enemyCount);
+    }
+
+    private static string BuildResumePrompt()
+    {
+        RoguelikeRuntime.TryReadResumeSummary(out var saved);
+        string summary = saved?.Summary ?? "检测到上次未完成的远征进度";
+        string savedAt = !string.IsNullOrWhiteSpace(saved?.SavedAt) ? $"保存时间：{saved.SavedAt}" : "";
+        var sb = new StringBuilder(1024);
+        sb.Append("<div class=\"gm-boot-cover\"><div class=\"gm-boot-panel\">")
+            .Append("<div class=\"gm-kicker\">METAL MAX 3 // EXPEDITION SAVE</div>")
+            .Append("<div class=\"gm-boot-title\">发现上次远征存档</div>")
+            .Append($"<div class=\"gm-boot-sub\">{E(summary)}</div>");
+        if (!string.IsNullOrWhiteSpace(savedAt))
+            sb.Append($"<div class=\"gm-boot-steps\">{E(savedAt)}</div>");
+        sb.Append("<div class=\"gm-victory-actions\">")
+            .Append(GameBtn("orig_resume_run", "继续上次远征", "gm-cta gm-cta-recruit"))
+            .Append(GameBtn("orig_new_run", "重新开始新远征", "gm-cta gm-cta-boss"))
+            .Append("</div></div></div>");
+        return sb.ToString();
     }
 
     private static string BuildBootCover(string? status)
@@ -51,10 +72,6 @@ internal static class RoguelikeHtml
         sb.Append("</div><div class=\"gm-hud-actions\">");
         if (tab == "shop")
             sb.Append(GameBtn("orig_tab:run", "← 返回远征", "gm-btn gm-btn-shop"));
-        else
-            sb.Append(GameBtn("orig_tab:shop", "装备商店", "gm-btn gm-btn-shop"));
-        if (RoguelikeRuntime.HasPreBattleSave)
-            sb.Append(GameBtn("orig_load_prebattle", "读取战前档", "gm-btn gm-btn-retry"));
         sb.Append(GameBtn("orig_native_menu", "原版菜单", "gm-btn gm-btn-gold"));
         sb.Append(GameBtn("orig_tab:char", "数据工具", "gm-btn gm-btn-quiet"));
         sb.Append(GameBtn("orig_close", "返回游戏", "gm-btn"));
@@ -72,11 +89,13 @@ internal static class RoguelikeHtml
         // 中央战术舞台
         sb.Append("<div class=\"gm-arena\">");
 
-        if (RoguelikeRuntime.LastBattleLost && RoguelikeRuntime.HasPreBattleSave)
+        if (RoguelikeRuntime.LastBattleLost && RoguelikeRuntime.LastFailedNode != null)
         {
+            string retryTitle = RoguelikeRuntime.LastFailedNode.Title;
+            string retryFocus = RoguelikeRuntime.FocusedCommand == "orig_retry_failed_battle" ? " gm-focused" : "";
             sb.Append("<div class=\"gm-retry-banner\">")
-                .Append("<span class=\"gm-retry-text\">上次战斗失利 · 可直接读回战前即时存档重新挑战</span>")
-                .Append(GameBtn("orig_load_prebattle", "读取战前存档再战", "gm-cta gm-cta-retry"))
+                .Append($"<span class=\"gm-retry-text\">上次战斗失利 · 已自动读回整备存档（可先整备）</span>")
+                .Append(GameBtn("orig_retry_failed_battle", $"再战：{retryTitle}", $"gm-cta gm-cta-retry{retryFocus}"))
                 .Append("</div>");
         }
         else if (!string.IsNullOrWhiteSpace(status))
@@ -84,13 +103,13 @@ internal static class RoguelikeHtml
             sb.Append($"<div class=\"gm-banner{(error ? " gm-banner-error" : "")}\"><span class=\"gm-banner-pip\"></span><span class=\"gm-banner-text\">{E(status)}</span></div>");
         }
 
-        if (tab == "shop")
+        if (tab == "shop" || RoguelikeRuntime.CurrentPhase == RogueRunPhase.TownShop)
         {
-            AppendShopView(sb, run, snap);
+            AppendTownShopView(sb, run, snap, RoguelikeRuntime.CurrentPhase == RogueRunPhase.TownShop);
         }
         else if (!RoguelikeRuntime.StarterApplied)
         {
-            AppendStarterDeck(sb);
+            AppendStarterDeck(sb, run);
         }
         else if (run.PendingRewards.Count > 0 || RoguelikeRuntime.CurrentPhase == RogueRunPhase.RewardSelect)
         {
@@ -113,14 +132,19 @@ internal static class RoguelikeHtml
         return sb.ToString();
     }
 
-    private static void AppendStageTrack(StringBuilder sb, RoguelikeRunState run)
+    internal static void AppendStageTrack(StringBuilder sb, RoguelikeRunState run)
     {
         sb.Append("<div class=\"gm-track\">");
-        for (int i = 1; i <= RoguelikeRunState.MaxStages; i++)
+        bool endless = run.Stage > RoguelikeRunState.MaxStages;
+        int start = endless ? ((run.Stage - 1) / 6) * 6 + 1 : 1;
+        if (endless)
+            sb.Append("<div class=\"gm-step gm-step-endless\">无尽</div>");
+        for (int offset = 0; offset < 6; offset++)
         {
-            if (i > 1)
+            int i = start + offset;
+            if (offset > 0)
                 sb.Append($"<div class=\"gm-step-sep{(i <= run.Stage || run.Victory ? " gm-step-sep-done" : "")}\"></div>");
-            bool isBoss = i is 3 or 6;
+            bool isBoss = endless ? (i % 2 == 0) : (i is 3 or 6);
             bool isDone = run.Victory || i < run.Stage;
             bool isCur = !run.Victory && i == run.Stage;
             string cls = "gm-step";
@@ -128,10 +152,10 @@ internal static class RoguelikeHtml
             if (isDone) cls += " gm-step-done";
             else if (isCur) cls += " gm-step-cur";
             string text = isBoss ? $"B{i}" : i.ToString();
-            sb.Append($"<span class=\"{cls}\">{text}</span>");
+            sb.Append($"<div class=\"{cls}\">{text}</div>");
         }
-        if (run.Stage > RoguelikeRunState.MaxStages)
-            sb.Append($"<div class=\"gm-step-sep gm-step-sep-done\"></div><span class=\"gm-step gm-step-cur\">∞{run.Stage}</span>");
+        if (endless)
+            sb.Append($"<div class=\"gm-step gm-step-cur\">第{run.Stage}层</div>");
         sb.Append("</div>");
     }
 
@@ -194,36 +218,48 @@ internal static class RoguelikeHtml
                     ? $"驾驶: {string.Join("/", v.Riders)}"
                     : (v.IsTowed ? "牵引位" : "无人");
                 string dmgBadge = v.DamagedParts > 0 ? $" · 损{v.DamagedParts}" : "";
+                string overloadBadge = v.MaxSp <= 0 ? "<span class=\"gm-veh-overload\">超载!</span>" : "";
                 string partsSummary = v.Parts.Any(p => p.Index > 0)
                     ? string.Join(" / ", v.Parts.Where(p => p.Index > 0).Take(5).Select(p => p.Name))
                     : (v.Parts.Count > 0 ? string.Join(" / ", v.Parts.Take(5).Select(p => p.Name)) : "无已装部件");
                 sb.Append("<div class=\"gm-veh-card\">")
                     .Append($"<div class=\"gm-veh-top\"><span class=\"gm-veh-name\">{E(v.Name)}</span><span class=\"gm-veh-rider\">{E(riderInfo)}</span></div>")
                     .Append($"<progress class=\"{spCls}\" value=\"{curSp}\" max=\"{maxSp}\"></progress>")
-                    .Append($"<div class=\"gm-veh-sp\">SP {v.Sp}/{v.MaxSp}{E(dmgBadge)}</div>")
+                    .Append($"<div class=\"gm-veh-sp\">SP {v.Sp}/{v.MaxSp}{E(dmgBadge)}{overloadBadge}</div>")
                     .Append($"<div class=\"gm-veh-parts\">{E(partsSummary)}</div>")
                     .Append("</div>");
             }
             sb.Append("</div>");
         }
-
+        sb.Append("<div class=\"gm-nav-hint\">手柄: 方向键选择 · A确认 · B返回 · Select切换UI/游戏 · 键盘: F9切换</div>");
         sb.Append("</div>");
     }
 
-    private static void AppendShopView(StringBuilder sb, RoguelikeRunState run, RogueOriginalSnapshot snap)
+    private static void AppendTownShopView(StringBuilder sb, RoguelikeRunState run, RogueOriginalSnapshot snap, bool isBetweenStage)
     {
         if (run.ShopOffers.Count == 0) run.GenerateShopOffers(snap);
-        sb.Append($"<div class=\"gm-hero\"><div class=\"gm-hero-title\">战区补给交易所 · SECTOR 0{run.Stage}</div>")
-            .Append("<div class=\"gm-hero-sub\">随进度开放更强武装 · 购买后空闲装备槽自动穿戴 · 每进入新战区刷新</div></div>");
+        string title = isBetweenStage
+            ? $"荒野驿站 · 准备前往第 {run.Stage} 战区"
+            : $"荒野驿站补给 · 第 {run.Stage} 战区";
+        string mut = $"词缀「{run.CurrentMutator.Title}」：{run.CurrentMutator.Summary}";
+        sb.Append($"<div class=\"gm-hero\"><div class=\"gm-hero-title\">{E(title)}</div>")
+            .Append($"<div class=\"gm-hero-sub\">{E(mut)}</div></div>");
         sb.Append("<div class=\"gm-shop-grid\">");
+        string? focused = RoguelikeRuntime.FocusedCommand;
         foreach (var offer in run.ShopOffers)
         {
+            var vPart = offer.IsVehiclePart ? RoguelikeOriginalData.VehiclePart(offer.ItemId) : null;
             var item = RoguelikeOriginalData.Item(offer.ItemId);
-            string nm = item?.DisplayName ?? $"#{offer.ItemId}";
-            string cat = item != null ? RoguelikeOriginalData.CategoryName(item.Cat) : "物品";
-            string eff = RoguelikeOriginalData.ItemEffectSummary(offer.ItemId);
+            string nm = vPart != null ? vPart.Name : (item?.DisplayName ?? $"#{offer.ItemId}");
+            string cat = vPart != null
+                ? RoguelikeOriginalData.CategoryName(vPart.Cat)
+                : (item != null ? RoguelikeOriginalData.CategoryName(item.Cat) : "物品");
+            string eff = vPart != null
+                ? RoguelikeOriginalData.VehiclePartEffectSummary(offer.ItemId)
+                : RoguelikeOriginalData.ItemEffectSummary(offer.ItemId);
             bool canAfford = snap.Gold >= offer.Price;
-            string cardCls = offer.Sold ? "gm-shop-card gm-shop-sold" : "gm-shop-card";
+            string cmd = $"orig_buy:{offer.Id}";
+            string cardCls = offer.Sold ? "gm-shop-card gm-shop-sold" : (focused == cmd ? "gm-shop-card gm-focused" : "gm-shop-card");
             sb.Append($"<div class=\"{cardCls}\">")
                 .Append($"<div class=\"gm-card-head\"><span class=\"gm-card-tag\">{E(cat)}</span><span class=\"gm-pill gm-pill-gold\">{offer.Price} G</span></div>")
                 .Append($"<div class=\"gm-shop-name\">{E(nm)}{(offer.Qty > 1 ? $" ×{offer.Qty}" : "")}</div>")
@@ -234,33 +270,67 @@ internal static class RoguelikeHtml
             else if (!canAfford)
                 sb.Append("<button class=\"gm-cta gm-cta-disabled\" disabled=\"disabled\"><span>资金不足</span></button>");
             else
-                sb.Append(GameBtn($"orig_buy:{offer.Id}", $"购买 {offer.Price} G", "gm-cta gm-cta-vehicle"));
+                sb.Append(GameBtn(cmd, $"购买 {offer.Price} G", "gm-cta gm-cta-vehicle"));
             sb.Append("</div>");
+        }
+        sb.Append("</div>");
+        sb.Append("<div class=\"gm-town-actions\">");
+        string rerollLabel = run.CurrentMutator.FreeShopReroll ? "免费刷新货架" : "刷新货架 (50 G)";
+        string rerollCls = focused == "orig_reroll_shop" ? "gm-cta gm-cta-supply gm-focused" : "gm-cta gm-cta-supply";
+        sb.Append(GameBtn("orig_reroll_shop", rerollLabel, rerollCls));
+        if (isBetweenStage)
+        {
+            string leaveCls = focused == "orig_leave_town" ? "gm-cta gm-cta-recruit gm-focused" : "gm-cta gm-cta-recruit";
+            sb.Append(GameBtn("orig_leave_town", $"前往第 {run.Stage} 战区 →", leaveCls));
+        }
+        else
+        {
+            string backCls = focused == "orig_tab:run" ? "gm-cta gm-cta-battle gm-focused" : "gm-cta gm-cta-battle";
+            sb.Append(GameBtn("orig_tab:run", "← 返回战区", backCls));
         }
         sb.Append("</div>");
     }
 
-    private static void AppendStarterDeck(StringBuilder sb)
+    private static void AppendStarterDeck(StringBuilder sb, RoguelikeRunState run)
     {
-        sb.Append("<div class=\"gm-hero\"><div class=\"gm-hero-title\">部署起步武装</div>")
-            .Append("<div class=\"gm-hero-sub\">选定后直接写入原版角色与背包</div></div>");
+        if (run.CurrentStarterChoices.Count == 0) run.RollStarterChoices();
+        string? focused = RoguelikeRuntime.FocusedCommand;
+        sb.Append("<div class=\"gm-hero\"><div class=\"gm-hero-title\">部署起步方案（32 种随机抽取）</div>")
+            .Append("<div class=\"gm-hero-sub\">包含战车直发、同伴双人、富豪/高危权衡等多样开局</div></div>");
         sb.Append("<div class=\"gm-deck\">");
         int idx = 1;
-        foreach (var kit in RogueStarterKits.All)
+        foreach (var kit in run.CurrentStarterChoices)
         {
-            sb.Append("<div class=\"gm-card gm-card-supply\">")
-                .Append($"<div class=\"gm-card-head\"><span class=\"gm-card-code\">KIT-0{idx++}</span><span class=\"gm-card-tag\">起步方案</span></div>")
+            string cmd = $"orig_apply_starter:{kit.Id}";
+            string focusCls = focused == cmd ? " gm-focused" : "";
+            string cardCls = kit.StarterVehicleRecord >= 0 ? $"gm-card gm-card-vehicle{focusCls}"
+                : kit.StarterRecruitClassId >= 0 ? $"gm-card gm-card-recruit{focusCls}"
+                : $"gm-card gm-card-supply{focusCls}";
+            string ctaCls = kit.StarterVehicleRecord >= 0 ? "gm-cta gm-cta-vehicle"
+                : kit.StarterRecruitClassId >= 0 ? "gm-cta gm-cta-recruit"
+                : "gm-cta gm-cta-supply";
+            sb.Append($"<div class=\"{cardCls}\">")
+                .Append($"<div class=\"gm-card-head\"><span class=\"gm-card-code\">KIT-0{idx++}</span><span class=\"gm-card-tag\">{E(kit.Archetype)}</span></div>")
                 .Append($"<div class=\"gm-card-title\">{E(kit.Title)}</div>")
-                .Append("<div class=\"gm-pills\">")
-                .Append($"<span class=\"gm-pill gm-pill-gold\">+{kit.BonusGold} G</span>")
-                .Append("</div>");
+                .Append("<div class=\"gm-pills\">");
+            if (kit.BonusGold > 0) sb.Append($"<span class=\"gm-pill gm-pill-gold\">+{kit.BonusGold} G</span>");
+            else sb.Append("<span class=\"gm-pill gm-pill-stat\">0 G</span>");
+            if (kit.StarterVehicleRecord >= 0) sb.Append($"<span class=\"gm-pill gm-pill-gold\">战车:{E(RoguelikeOriginalData.VehicleDefaultName(kit.StarterVehicleRecord))}</span>");
+            if (kit.StarterRecruitClassId >= 0) sb.Append($"<span class=\"gm-pill gm-pill-stat\">同伴:{E(RoguelikeOriginalData.JobName(kit.StarterRecruitClassId))}</span>");
+            if (kit.StartLevelOverride > 0) sb.Append($"<span class=\"gm-pill gm-pill-stat\">Lv.{kit.StartLevelOverride}</span>");
+            if (kit.HpPenaltyPercent > 0) sb.Append($"<span class=\"gm-pill gm-pill-stat\">HP-{kit.HpPenaltyPercent}%</span>");
+            sb.Append("</div>");
             AppendItemEffectList(sb, kit.Items);
             sb.Append($"<div class=\"gm-card-desc\">{E(kit.Summary)}</div>")
                 .Append("<div class=\"gm-spacer\"></div>")
-                .Append(GameBtn($"orig_apply_starter:{kit.Id}", "确认部署", "gm-cta gm-cta-supply"))
+                .Append(GameBtn(cmd, "确认部署", ctaCls))
                 .Append("</div>");
         }
         sb.Append("</div>");
+        string rerollCls = focused == "orig_reroll_starters" ? "gm-btn gm-btn-shop gm-focused" : "gm-btn gm-btn-shop";
+        sb.Append("<div class=\"gm-town-actions\">")
+            .Append(GameBtn("orig_reroll_starters", "随机重抽起步方案 (免费)", rerollCls))
+            .Append("</div>");
     }
 
     private static void AppendRewardDeck(StringBuilder sb, RoguelikeRunState run)
@@ -274,10 +344,13 @@ internal static class RoguelikeHtml
             (string cardCls, string ctaCls, string tag) = r.Id switch
             {
                 "gear" => ("gm-card gm-card-vehicle", "gm-cta gm-cta-vehicle", "强力武装"),
-                "train" => ("gm-card gm-card-recruit", "gm-cta gm-cta-recruit", "战地特训"),
+                "train" => ("gm-card gm-card-recruit", "gm-cta gm-cta-recruit", "特训整备"),
+                "chest" => ("gm-card gm-card-supply", "gm-cta gm-cta-supply", "战利宝箱"),
                 _ => ("gm-card gm-card-supply", "gm-cta gm-cta-supply", "整备补给"),
             };
 
+            string cmd = $"orig_reward:{r.Id}";
+            if (RoguelikeRuntime.FocusedCommand == cmd) cardCls += " gm-focused";
             sb.Append($"<div class=\"{cardCls}\">")
                 .Append($"<div class=\"gm-card-head\"><span class=\"gm-card-code\">RW-0{idx++}</span><span class=\"gm-card-tag\">{tag}</span></div>")
                 .Append($"<div class=\"gm-card-title\">{E(r.Title)}</div>")
@@ -288,8 +361,36 @@ internal static class RoguelikeHtml
             if (r.FullHeal) sb.Append("<span class=\"gm-pill gm-pill-stat\">复活回满</span>");
             if (r.RepairVehicles) sb.Append("<span class=\"gm-pill gm-pill-stat\">全修补弹</span>");
             sb.Append("</div>");
-            if (r.Items.Length > 0)
-                AppendItemEffectList(sb, r.Items);
+            if (r.Items.Length > 0 || (r.VehicleItems != null && r.VehicleItems.Length > 0))
+            {
+                sb.Append("<div class=\"gm-item-list\">");
+                foreach (var (itemId, qty) in r.Items)
+                {
+                    var item = RoguelikeOriginalData.Item(itemId);
+                    string nm = item?.DisplayName ?? $"#{itemId}";
+                    string catName = item != null ? RoguelikeOriginalData.CategoryName(item.Cat) : "物品";
+                    string eff = RoguelikeOriginalData.ItemEffectSummary(itemId);
+                    sb.Append("<div class=\"gm-item-box\">")
+                        .Append($"<div class=\"gm-item-top\"><span class=\"gm-item-name\">{E(nm)} ×{qty}</span><span class=\"gm-item-cat\">{E(catName)}</span></div>")
+                        .Append($"<div class=\"gm-item-effect\">{E(eff)}</div>")
+                        .Append("</div>");
+                }
+                if (r.VehicleItems != null)
+                {
+                    foreach (var (vItemId, vQty) in r.VehicleItems)
+                    {
+                        var vp = RoguelikeOriginalData.VehiclePart(vItemId);
+                        string nm = vp?.Name ?? $"战车装备 #{vItemId}";
+                        string catName = vp != null ? RoguelikeOriginalData.CategoryName(vp.Cat) : "战车武器";
+                        string eff = RoguelikeOriginalData.VehiclePartEffectSummary(vItemId);
+                        sb.Append("<div class=\"gm-item-box\">")
+                            .Append($"<div class=\"gm-item-top\"><span class=\"gm-item-name\">{E(nm)} ×{vQty}</span><span class=\"gm-item-cat\">{E(catName)}</span></div>")
+                            .Append($"<div class=\"gm-item-effect\">{E(eff)}</div>")
+                            .Append("</div>");
+                    }
+                }
+                sb.Append("</div>");
+            }
             sb.Append($"<div class=\"gm-card-desc\">{E(r.Description)}</div>")
                 .Append("<div class=\"gm-spacer\"></div>")
                 .Append(GameBtn($"orig_reward:{r.Id}", "立即领取", ctaCls))
@@ -320,8 +421,8 @@ internal static class RoguelikeHtml
         if (run.CurrentNodes.Count == 0) run.GenerateNodesForStage(snap);
         bool isBossStage = run.CurrentNodes.Any(n => n.Kind == RogueEventKind.BountyBoss);
         string subTitle = isBossStage
-            ? "高危赏金首现身 · 战前将自动保存即时存档"
-            : "选择作战指令 · 领取支援不会改动其余战斗卡";
+            ? $"高危赏金首现身 · 词缀「{run.CurrentMutator.Title}」"
+            : $"词缀「{run.CurrentMutator.Title}」：{run.CurrentMutator.Summary}";
         sb.Append($"<div class=\"gm-hero\"><div class=\"gm-hero-title\">SECTOR 0{run.Stage} // 选择指令</div>")
             .Append($"<div class=\"gm-hero-sub\">{E(subTitle)}</div></div>");
         sb.Append("<div class=\"gm-deck\">");
@@ -338,6 +439,8 @@ internal static class RoguelikeHtml
                 _ => ("遭遇战", "gm-card gm-card-battle", "gm-cta gm-cta-battle", "出发迎战"),
             };
 
+            string evCmd = $"orig_event:{node.Id}";
+            if (RoguelikeRuntime.FocusedCommand == evCmd) cardCls += " gm-focused";
             sb.Append($"<div class=\"{cardCls}\">")
                 .Append($"<div class=\"gm-card-head\"><span class=\"gm-card-code\">OP-0{idx++}</span><span class=\"gm-card-tag\">{E(tag)}</span></div>")
                 .Append($"<div class=\"gm-card-title\">{E(node.Title)}</div>");
