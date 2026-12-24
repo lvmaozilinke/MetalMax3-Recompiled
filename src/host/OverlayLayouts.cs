@@ -10,6 +10,36 @@ internal sealed class OverlayLayoutPreset
     public OverlayLayout Layout { get; set; }
 }
 
+/// <summary>
+/// 「叠加视口位置优化」是整套自动定位功能的总开关，而不只是普通 PiP 的外置黑边偏好。
+/// 关闭时不得应用任何画面绑定布局，也不得继续请求指纹截图或在后台匹配。
+/// </summary>
+internal static class OverlayLayoutPolicy
+{
+    public static OverlayLayout? GetActiveLayout(
+        bool optimizationEnabled, bool editorActive, OverlayLayout editorLayout,
+        int activePreset, IReadOnlyList<OverlayLayoutPreset> presets)
+    {
+        if (!optimizationEnabled)
+        {
+            return null;
+        }
+        if (editorActive)
+        {
+            return editorLayout;
+        }
+        if ((uint)activePreset < (uint)presets.Count)
+        {
+            return presets[activePreset].Layout;
+        }
+        return null;
+    }
+
+    public static bool ShouldDetect(
+        bool optimizationEnabled, bool uiReady, bool emulationStarted, bool paused, bool editorActive) =>
+        optimizationEnabled && uiReady && emulationStarted && !paused && !editorActive;
+}
+
 internal static class OverlayFingerprint
 {
     public const int GridWidth = 16;
