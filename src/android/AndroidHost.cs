@@ -1071,6 +1071,8 @@ internal static unsafe class AndroidHost
             }
 
             _renderer = renderer;
+            s_hashHdDone = false;
+            ResetFieldHdAndroid();
 
             StartupStatusText = "正在预热核心引擎（热编译）…";
             WarmupHotMethods();
@@ -1182,6 +1184,20 @@ internal static unsafe class AndroidHost
         _running = false;
         _presentThread?.Join(1500);
         _presentThread = null;
+
+        // Wake and join mm3-cpu2d before disposing the renderer: otherwise the old Thread exits when
+        // _running becomes false, stays non-null, and on resume EnsureCpu2dWorker() never restarts it
+        // (leaving _cpu2dDone unset -> ARM9 deadlock and _cpu2dCompletedSeq < _lastFrameSeq -> permanent black game screen).
+        _cpu2dSignal.Set();
+        _cpu2dWorker?.Join(1500);
+        _cpu2dWorker = null;
+        lock (_cpu2dLock)
+        {
+            _cpu2dPending = null;
+            _cpu2dPendingSeq = 0;
+        }
+        _cpu2dDone.Set();
+        Interlocked.Exchange(ref _cpu2dCompletedSeq, Volatile.Read(ref _lastFrameSeq));
 
         // Tear the native UI down *before* the Vulkan device goes away: it owns VMA allocations, pipelines and
         // textures created against that device. Leaving it initialised across a surface recreation made the next
@@ -1736,7 +1752,7 @@ internal static unsafe class AndroidHost
     /// <summary>鎸夐渶鍚姩 CPU 2D 合成线程（§?.8锛夈€?/summary>
     private static void EnsureCpu2dWorker()
     {
-        if (_cpu2dWorker is not null)
+        if (_cpu2dWorker is { IsAlive: true })
         {
             return;
         }
@@ -1751,9 +1767,15 @@ internal static unsafe class AndroidHost
         // 钉到大核 [4,5]（与 ARM9 鐨勭嫭浜牳蹇冮殧绂伙級锛岄伩鍏嶅皬鏍?20ms+ 拖慢 2D 合成。?
         AndroidLog.Info(CpuAffinity.Apply(raisePriority: false));
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
         while (_running)
         {
             _cpu2dSignal.WaitOne(100);
+            if (!_running)
+            {
+                break;
+            }
             VideoFrame? frame;
             long jobSeq;
             lock (_cpu2dLock)
@@ -1850,6 +1872,11 @@ internal static unsafe class AndroidHost
                 _cpu2dFrames = 0;
                 _cpu2dLastLog = now;
             }
+        }
+        }
+        finally
+        {
+            _cpu2dDone.Set();
         }
     }
 
