@@ -6,7 +6,9 @@
 #include "ui_i18n.hpp"
 
 #include <SDL3/SDL_gamepad.h>
+#ifndef MM3_UI_ANDROID
 #include <SDL3/SDL_clipboard.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -153,8 +155,10 @@ Overlay::Overlay() : Document(kDocumentSource, true, DocumentScope::Overlay) {
     listen(mDocument, Rml::EventId::Click, [](Rml::Event& event) {
         for (auto* element = event.GetTargetElement(); element; element = element->GetParentNode()) {
             if (!element->HasAttribute("debug-copy")) continue;
+#ifndef MM3_UI_ANDROID
             const auto text = element->GetAttribute<Rml::String>("debug-copy", "");
             if (SDL_SetClipboardText(text.c_str())) set_text_content(element->QuerySelector("copy-label"), "已复制");
+#endif
             event.StopPropagation();
             break;
         }

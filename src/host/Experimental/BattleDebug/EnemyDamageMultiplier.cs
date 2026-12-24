@@ -62,7 +62,11 @@ internal static class EnemyDamageMultiplier
     /// <summary>肉鸽模式 BS 战术芯片：破甲保底伤害倍率。1.0f = 无芯片加成。</summary>
     internal static volatile float RoguelikeChipArmorPenMult = 1.0f;
 
+#if MM3_ANDROID
+    private static bool IsRoguelikeSession => false;
+#else
     private static bool IsRoguelikeSession => MetalMax3.Roguelike.RoguelikeRuntime.IsDedicatedSaveSession;
+#endif
 
     private static double EffectiveScale => Multiplier > 1 ? Multiplier : (IsRoguelikeSession ? (double)RoguelikeScale : 1.0);
 
@@ -76,6 +80,7 @@ internal static class EnemyDamageMultiplier
         double chip = Math.Clamp((double)RoguelikeChipEnemyMult, 0.35, 2.5);
         if (Multiplier > 1) return Multiplier * chip;
         float targetAtk = RoguelikeTargetAtk;
+#if !MM3_ANDROID
         if (targetAtk > 0f && BattleSlots.IsEnemySlot(attackerSlot))
         {
             short monId = (short)Memory.Peek<ushort>(BattleSlots.Entry(attackerSlot) + BattleSlots.MonsterIndexOffset);
@@ -86,6 +91,7 @@ internal static class EnemyDamageMultiplier
                 return Math.Clamp((double)(targetAtk / nativeAtk), 0.12, 4.0) * chip;
             }
         }
+#endif
         return EffectiveScale * chip;
     }
 
@@ -93,6 +99,7 @@ internal static class EnemyDamageMultiplier
     {
         if (!IsRoguelikeSession) return 1.0;
         float targetDef = RoguelikeTargetDef;
+#if !MM3_ANDROID
         if (targetDef > 0f && BattleSlots.IsEnemySlot(victimSlot))
         {
             short monId = (short)Memory.Peek<ushort>(BattleSlots.Entry(victimSlot) + BattleSlots.MonsterIndexOffset);
@@ -104,6 +111,7 @@ internal static class EnemyDamageMultiplier
                     : 1.0;
             }
         }
+#endif
         return (double)RoguelikePlayerBoost;
     }
 
@@ -132,6 +140,7 @@ internal static class EnemyDamageMultiplier
             bool playerHitEnemy = rogueActive && BattleSlots.IsPartySlot(attackerSlot) && BattleSlots.IsEnemySlot(curVictimSlot);
             bool playerAttack = !enemyAttack && playerHitEnemy;
             int armorPenFloor = 0;
+#if !MM3_ANDROID
             if (playerHitEnemy && RoguelikeTargetDef > 0f)
             {
                 short monId = (short)Memory.Peek<ushort>(BattleSlots.Entry(curVictimSlot) + BattleSlots.MonsterIndexOffset);
@@ -147,6 +156,7 @@ internal static class EnemyDamageMultiplier
                     }
                 }
             }
+#endif
             bool armorPen = armorPenFloor > 0;
             double enemyScale = enemyAttack ? ComputePerAttackerEnemyScale(attackerSlot) : 1.0;
             double defBoost = playerAttack ? ComputePerVictimPlayerBoost(curVictimSlot) : 1.0;
