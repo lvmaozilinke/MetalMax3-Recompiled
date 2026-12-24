@@ -178,6 +178,8 @@ internal static unsafe class UiBridge
         // 追加字段(第五批):优化售出界面与调试日志（重启后生效）。
         public int StampShopSellUi;
         public int StampShopSellUiDebug;
+        // 下屏叠加黑边宽度，偏移编码：0=旧版 UI 未写，1..65 对应 -32..+32 像素，33 为默认 0。
+        public int PipBorderWidthBias;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -371,6 +373,7 @@ internal static unsafe class UiBridge
     public static extern void mm3_ui_set_settings(Mm3UiSettings* settings);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    // durationMs < 0：常驻提示（mm3_ui_api.cpp 会映射成 duration == 0）。
     public static extern void mm3_ui_show_toast(
         [MarshalAs(UnmanagedType.LPUTF8Str)] string type,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string title,

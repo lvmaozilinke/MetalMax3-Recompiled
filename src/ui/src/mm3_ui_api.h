@@ -171,6 +171,8 @@ struct Mm3UiSettings {
     // 追加字段(第五批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
     int32_t stamp_shop_sell_ui;         // 0/1: 优化售出界面（1:1 下屏多选窗口），重启后生效
     int32_t stamp_shop_sell_ui_debug;   // 0/1: 优化售出界面调试日志，重启后生效
+    // 5: 下屏叠加黑边宽度，偏移编码：0=旧版 UI 未写，1..65 对应 -32..+32 像素，33=默认 0。
+    int32_t pip_border_width_bias;
 	};
 
 struct Mm3DebugTelemetry {
@@ -292,6 +294,7 @@ MM3_UI_API void mm3_ui_set_native_game_data(const Mm3NativeGameData* data);
 MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t count, int32_t revision, int32_t currentSlot);
 MM3_UI_API void mm3_ui_get_settings(Mm3UiSettings* outSettings);
 MM3_UI_API void mm3_ui_set_settings(const Mm3UiSettings* settings);
+// durationMs < 0 表示常驻提示，直到下一条普通提示替换或调用方再次推送新提示。
 MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const char* message, int32_t durationMs);
 // Dialog sessions are owned by the SDL UI thread. Text is copied before returning.
 struct Mm3DialogOption {

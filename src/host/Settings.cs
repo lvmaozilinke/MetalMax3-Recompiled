@@ -68,6 +68,8 @@ internal sealed unsafe class HostSettings
     public float UiScale { get; set; } = 0.0f;
     public PipCorner PipCorner { get; set; } = PipCorner.TopLeft;
     public int PipSize { get; set; } = 1; // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%, 6=12%, 7=16%, 8=20%
+    /// <summary>画中画副屏黑边宽度（物理像素）：负值向内裁剪源画面并铺满原区域，0 无黑边，正值向外扩。</summary>
+    public int PipBorderWidth { get; set; } = ViewOptions.DefaultPipBorderWidth;
     public bool PipPreferOutside { get; set; } = true;
     public GraphicsFilter Filter { get; set; } = GraphicsFilter.Auto;
     /// <summary>后处理滤镜强度（0..100），仅对锐化/扫描线/LCD/NDS 色彩校正生效；默认 100。</summary>
@@ -176,6 +178,8 @@ internal sealed unsafe class HostSettings
     /// <summary>联机昵称(默认「猎人」)。</summary>
     public string WanNickname { get; set; } = WanMultiplayer.DefaultNickname;
     public string? CustomRomPath { get; set; }
+    /// <summary>叠加视口下屏布局录制（F12 保存）。空字符串表示尚未录制任何聚焦布局。</summary>
+    public string OverlayLayouts { get; set; } = "";
 
     /// <summary><c>wan_server_url</c> 固定缓冲容量(必须与 ABI 的 <c>char[128]</c> 一致)。</summary>
     public const int WanServerUrlCapacity = 128;
@@ -243,6 +247,9 @@ internal sealed unsafe class HostSettings
             UiScale = UiScale,
             PipCorner = (int)PipCorner,
             PipSize = PipSize,
+            // 偏移编码：0 留给旧版 mm3_ui.dll（未写该字段），1 对应 -32，33 为默认 0，65 对应 +32。
+            PipBorderWidthBias = Math.Clamp(PipBorderWidth, ViewOptions.MinPipBorderWidth, ViewOptions.MaxPipBorderWidth)
+                - ViewOptions.MinPipBorderWidth + 1,
             PipPreferOutside = PipPreferOutside ? 1 : 0,
             GraphicsFilter = (int)Filter,
             FilterStrength = Math.Clamp(FilterStrength, 0, 100),
@@ -325,6 +332,10 @@ internal sealed unsafe class HostSettings
         UiScale = n.UiScale;
         PipCorner = (PipCorner)Math.Clamp(n.PipCorner, 0, 3);
         PipSize = Math.Clamp(n.PipSize, 0, 8);
+        if (n.PipBorderWidthBias is >= 1 and <= 65)
+        {
+            PipBorderWidth = n.PipBorderWidthBias + ViewOptions.MinPipBorderWidth - 1;
+        }
         PipPreferOutside = n.PipPreferOutside != 0;
         Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 12);
         // 0 = 旧版 mm3_ui.dll 未写该字段，保留 settings.ini 已加载值。
@@ -657,6 +668,12 @@ internal sealed unsafe class HostSettings
                         _ => s.PipSize,
                     };
                     break;
+                case "display.pip_border_width":
+                    if (int.TryParse(val, out int pipBorderWidth))
+                    {
+                        s.PipBorderWidth = Math.Clamp(pipBorderWidth, ViewOptions.MinPipBorderWidth, ViewOptions.MaxPipBorderWidth);
+                    }
+                    break;
                 case "display.pip_prefer_outside":
                     if (bool.TryParse(val, out bool ppo)) s.PipPreferOutside = ppo;
                     break;
@@ -730,6 +747,9 @@ internal sealed unsafe class HostSettings
                     break;
                 case "display.battle_transition_strength":
                     if (int.TryParse(val, out int bts)) s.BattleTransitionStrength = Math.Clamp(bts, 1, 100);
+                    break;
+                case "display.overlay_layouts":
+                    s.OverlayLayouts = val ?? "";
                     break;
                 case "display.enemy_hp_scope":
                     if (int.TryParse(val, out int scope) && scope is >= 0 and <= 3) s.EnemyHpScope = scope;
@@ -935,6 +955,7 @@ internal sealed unsafe class HostSettings
             $"display.horizontal_small_pos = {Math.Clamp(HorizontalSmallPos, 0, 2)}",
             $"display.pip_corner = {PipCorner switch { PipCorner.TopRight => "topright", PipCorner.BottomLeft => "bottomleft", PipCorner.BottomRight => "bottomright", _ => "topleft" }}",
             $"display.pip_size = {PipSize switch { 6 => "tiny", 7 => "xsmall", 8 => "mini", 0 => "small", 2 => "large", 3 => "xlarge", 4 => "2xlarge", 5 => "max", _ => "medium" }}",
+            $"display.pip_border_width = {Math.Clamp(PipBorderWidth, ViewOptions.MinPipBorderWidth, ViewOptions.MaxPipBorderWidth)}",
             $"display.pip_prefer_outside = {(PipPreferOutside ? "true" : "false")}",
             $"display.filter = {FilterName(Filter)}",
             $"display.filter_strength = {Math.Clamp(FilterStrength, 0, 100)}",
@@ -949,6 +970,7 @@ internal sealed unsafe class HostSettings
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
             $"display.battle_transition_mode = {Math.Clamp(BattleTransitionMode, 0, 9)}",
             $"display.battle_transition_strength = {Math.Clamp(BattleTransitionStrength, 1, 100)}",
+            $"display.overlay_layouts = {OverlayLayouts}",
             $"ui.style = {(UiStyle == 2 ? "classic" : "terminal")}",
             $"display.enemy_hp_scope = {EnemyHpScope}",
             $"display.enemy_hp_style = {EnemyHpStyle}",

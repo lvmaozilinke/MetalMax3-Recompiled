@@ -83,6 +83,22 @@ public enum GraphicsFilter
     HdEnhance = 12,
 }
 
+/// <summary>
+/// 叠加视口专属的“聚焦”布局：下屏在呈现画面中的归一化矩形与上下屏亮度不透明度。
+/// 坐标以完整窗口（扣除黑边后的游戏画面）为 0..1，因此窗口/全屏尺寸变化后位置仍按比例准确落位。
+/// </summary>
+public readonly record struct OverlayLayout(
+    float X,
+    float Y,
+    float Width,
+    float Height,
+    float BottomOpacity = 1f,
+    float TopOpacity = 1f,
+    float TopX = 0f,
+    float TopY = 0f,
+    float TopWidth = 1f,
+    float TopHeight = 1f);
+
 /// <summary>Presentation options for Picture-in-Picture corner overlay and texture filtering.</summary>
 public readonly record struct ViewOptions(
     PipCorner PipCorner = PipCorner.TopLeft,
@@ -97,8 +113,15 @@ public readonly record struct ViewOptions(
     GraphicsFilter BottomFilter = GraphicsFilter.Auto,
     int BottomFilterStrength = 100,
     int BattleTransitionMode = 0,
-    int BattleTransitionStrength = 75)
+    int BattleTransitionStrength = 75,
+    OverlayLayout? OverlayLayout = null,
+    int PipBorderWidth = ViewOptions.DefaultPipBorderWidth)
 {
+    /// <summary>画中画副屏黑边的可调范围（物理像素；负值向内收，0 无黑边，正值向外扩）。</summary>
+    public const int MinPipBorderWidth = -32;
+    public const int MaxPipBorderWidth = 32;
+    public const int DefaultPipBorderWidth = 0;
+
     /// <summary>
     /// 左右并排(横屏)时上屏/下屏的相对缩放系数：<c>HorizontalSplit</c>=-150 时上屏 3/2、下屏 1/2；
     /// 0 时两屏均等(与原行为一致)；150 时上屏 1/2、下屏 3/2。两屏均保持 256:192 的原始宽高比。

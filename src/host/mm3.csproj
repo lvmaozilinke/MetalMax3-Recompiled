@@ -18,6 +18,7 @@
     <!-- 印章店 1:1 出售窗口位图绘制器使用 System.Drawing.Common (GDI+)。 -->
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <InternalsVisibleTo Include="Experimental.Tests" />
+    <Content Include="..\..\config\overlay_layouts.txt" Link="data\overlay_layouts.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Experimental/TankMenu/Resources/*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="NativeGame/Resources/NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeGlyphMap.json" LogicalName="NativeGlyphMap.json" />
