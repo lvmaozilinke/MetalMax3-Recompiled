@@ -2,8 +2,8 @@
   "version": 1,
   "monsters": {
     "normalMonsterMaxId": 402,
-    "excludedMonsterIds": [258, 259, 260, 261, 262, 263, 264],
-    "excludedBountyIds": [],
+    "excludedMonsterIds": [258, 259, 260, 261, 262, 263, 264, 456, 457, 458, 459, 460, 461, 462, 463],
+    "excludedBountyIds": [20],
     "requireVehicleMonsterIds": [328, 344],
     "monsterMinStage": {
       "424": 8,
