@@ -144,13 +144,37 @@ ctx.R3 = savedR3;
 [[patches.hook]]
 func = "EXT_FUN_01F20002"
 before_address = 0x01F20160
-text = "return;"
+text = """
+// 斜向移动时若 Y 轴有进展而 X 轴被挡，原补丁会保留旧状态 1（先垂直后水平）。
+// 这样下一帧最后一次水平请求仍会被墙挡住，相机和行走动画不会推进。
+// 根据本帧实际位移把状态改回 0（先水平后垂直），让成功的垂直请求收尾。
+if (Memory.Peek<uint>(ctx.R5 + 0x7Cu) != Memory.Peek<uint>(0x01F201C8u) &&
+    Memory.Peek<uint>(ctx.R5 + 0x74u) == Memory.Peek<uint>(0x01F201C4u))
+{
+    Memory.Write32(0x01F201C0u, 0u);
+}
+return;
+"""
 
 [[patches.hook]]
 func = "FUN_020C2718"
 before_address = 0x020C2780
 text = """
 if ((ctx.R3 & ~1u) == 0x020C2AF6u) goto L_020C2AF6;
+"""
+
+[[patches.hook]]
+func = "FUN_02032B14"
+before_address = 0x02032B14
+text = """
+NTRModern.NativeMovementAnimationHooks.ObserveAnimationModeSet(ctx.R0, ctx.R1);
+"""
+
+[[patches.hook]]
+func = "FUN_0202CC0C"
+before_address = 0x0202CC0C
+text = """
+NTRModern.NativeMovementAnimationHooks.BeforeAnimationUpdate(ctx.R0);
 """
 
 [[patches.hook]]
@@ -200,7 +224,7 @@ if ((ctx.R3 & ~1u) == 0x02081372u)
         if (-not $hasMergedSymbols) {
             Write-Host "  (基础底包 ROM:跳过仅合并版可用的 EXT_FUN_01F2xxxx / FUN_01FFC804 / 八方向 补丁)"
             $arm9Toml = $arm9Toml -replace '(?m)^noreturn_funcs = \["EXT_FUN_01F20338"\]\r?$', 'noreturn_funcs = []'
-            $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "EXT_FUN_01F20002"\r?\nbefore_address = 0x01F20160\r?\ntext = "return;"\r?\n\r?\n', ''
+            $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "EXT_FUN_01F20002"\r?\nbefore_address = 0x01F20160\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
             $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.hook\]\]\r?\nfunc = "FUN_01FFC804"\r?\nbefore_address = 0x01FFC81A\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
             # 八方向补丁依赖 1.5.4 合并版新增的 FUN_020F91C0;基础底包没有该符号,必须整组去掉。
             $arm9Toml = $arm9Toml -replace '(?s)\[\[patches\.instruction\]\]\r?\nfunc = "FUN_02080DE0"\r?\naddress = 0x02082862\r?\nvalue = 0xF002\r?\n\r?\n\[\[patches\.instruction\]\]\r?\nfunc = "FUN_02080DE0"\r?\naddress = 0x02082864\r?\nvalue = 0xFE67\r?\n\r?\n\[\[patches\.hook\]\]\r?\nfunc = "FUN_02080DE0"\r?\nbefore_address = 0x02082862\r?\ntext = """\r?\n.*?\r?\n"""\r?\n\r?\n', ''
@@ -333,8 +357,24 @@ ignored = [
     $distDir = Join-Path $PSScriptRoot 'dist'
     $distData = Join-Path $distDir 'data'
     New-Item -ItemType Directory -Force -Path $distDir, $distData | Out-Null
-    & $dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir
-    if ($LASTEXITCODE -ne 0) { throw "Host publish (ReadyToRun) failed." }
+    # ReadyToRun(crossgen2) 偶发退出码 5 / NETSDK1096：先清理 R2R 中间产物重试，多次失败后自动回退为不启用 ReadyToRun。
+    $publishOk = $false
+    for ($attempt = 1; $attempt -le 3 -and -not $publishOk; $attempt++) {
+        if ($attempt -gt 1) {
+            Write-Warning "Host publish（ReadyToRun/crossgen2）失败，清理 R2R 缓存后重试 $attempt/3..."
+            $r2rDir = Join-Path $PSScriptRoot 'src\host\obj\Release\net10.0\win-x64\R2R'
+            if (Test-Path $r2rDir) {
+                Get-ChildItem $r2rDir -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            }
+        }
+        & $dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir
+        $publishOk = ($LASTEXITCODE -eq 0)
+    }
+    if (-not $publishOk) {
+        Write-Warning "Host publish 多次在 ReadyToRun 阶段失败，回退为 PublishReadyToRun=false 再发布（功能不变，仅启动优化关闭）。"
+        & $dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir -p:PublishReadyToRun=false
+        if ($LASTEXITCODE -ne 0) { throw "Host publish failed (ReadyToRun retries and PublishReadyToRun=false fallback both failed)." }
+    }
     Copy-Item $RomPath (Join-Path $distData 'mm3.nds') -Force
 
     # 5. 原生 UI / SDL3 / MinGW 运行时:MSVC 产物在 src/ui/build/out(名为 mm3_ui.dll),

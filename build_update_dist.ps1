@@ -102,9 +102,26 @@ function Invoke-UiBuild {
         $cmdLine = "call `"$($vcvars.FullName)`" >nul && $configure && $build"
         & cmd.exe /c $cmdLine
     } else {
-        & $cmake -S $uiDir -B $uiBuild -DCMAKE_BUILD_TYPE=Release
-        if ($LASTEXITCODE -ne 0) { throw "UI CMake configure failed." }
+        # 便携 MinGW 环境没有 nmake。显式指定生成器及编译器，避免继承旧缓存。
+        $toolBin = 'D:/tools/mingw64/bin'
+        if (Test-Path (Join-Path $toolBin 'g++.exe')) { $env:Path = "$toolBin;$env:Path" }
+        $gcc = Get-Command gcc.exe -ErrorAction SilentlyContinue
+        $gxx = Get-Command g++.exe -ErrorAction SilentlyContinue
+        $ninja = Get-Command ninja.exe -ErrorAction SilentlyContinue
+        if (!$gcc -or !$gxx -or !$ninja) { throw '原生 UI 构建需要 Visual Studio C++ 工具链，或 PATH 中的 MinGW GCC 和 Ninja。' }
+        $uiBuild = Join-Path $uiDir 'build-mingw-ninja'
+        $uiOut = Join-Path $uiBuild 'out/mm3_ui.dll'
+        Write-Host "  Ninja + MinGW: $($gxx.Source)"
+        & $cmake -S $uiDir -B $uiBuild -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_COMPILER=$($gcc.Source)" "-DCMAKE_CXX_COMPILER=$($gxx.Source)" "-DCMAKE_MAKE_PROGRAM=$($ninja.Source)"
+        if ($LASTEXITCODE -ne 0) { throw 'UI CMake configure failed (MinGW + Ninja).' }
         & $cmake --build $uiBuild --config Release -j 8
+        if ($LASTEXITCODE -ne 0) { throw '原生 UI 编译失败（MinGW + Ninja）。' }
+        # 发布流程仍使用 src/ui/build 下的标准产物位置。
+        $publishUi = Join-Path $uiDir 'build/out'
+        $publishSdl = Join-Path $uiDir 'build/_deps/sdl3-build'
+        New-Item -ItemType Directory -Force $publishUi,$publishSdl | Out-Null
+        Copy-Item -LiteralPath $uiOut -Destination $publishUi -Force
+        Copy-Item -LiteralPath (Join-Path $uiBuild '_deps/sdl3-build/SDL3.dll') -Destination $publishSdl -Force
     }
     if ($LASTEXITCODE -ne 0) { throw "原生 UI 编译失败（mm3_ui.dll）。" }
     if (-not (Test-Path $uiOut)) { throw "UI 编译后没有找到 $uiOut" }
@@ -172,11 +189,17 @@ function Test-NeedsRecomp {
 # ---------------------------------------------------------------------------
 # 0. 等待游戏退出，避免 DLL 被占用
 # ---------------------------------------------------------------------------
-$proc = Get-Process mm3 -ErrorAction SilentlyContinue
-if ($proc) {
+$distExe = Join-Path $dist 'mm3.exe'
+function Get-DistGameProcess {
+    Get-Process mm3 -ErrorAction SilentlyContinue | Where-Object {
+        try { $_.Path -and ([IO.Path]::GetFullPath($_.Path) -ieq [IO.Path]::GetFullPath($distExe)) } catch { $false }
+    }
+}
+$proc = @(Get-DistGameProcess)
+if ($proc.Count -gt 0) {
     Write-Host "检测到 Metal Max 3 正在运行 (PID $($proc.Id -join ', '))。"
     Write-Host "请关闭游戏窗口，脚本会自动继续..." -ForegroundColor Yellow
-    while (Get-Process mm3 -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 2 }
+    while (@(Get-DistGameProcess).Count -gt 0) { Start-Sleep -Seconds 2 }
     Write-Host "游戏已退出，继续。"
 }
 
@@ -211,6 +234,26 @@ if (-not $romSource) {
 }
 
 New-Item -ItemType Directory -Force -Path $buildDir, $dataDir | Out-Null
+
+# 作者在游戏里按 F12 录制/更新的下屏聚焦布局保存在 settings.ini。
+# 发布前把它同步到仓库内的随包默认配置，保证重新打包后新预设不会丢失。
+$overlaySettingsPath = Join-Path $dataDir 'settings.ini'
+if (Test-Path $overlaySettingsPath) {
+    $overlayLine = Get-Content $overlaySettingsPath -Encoding UTF8 |
+        Where-Object { $_ -match '^display\.overlay_layouts\s*=\s*(.*)$' } | Select-Object -First 1
+    if ($overlayLine -and $overlayLine -match '^display\.overlay_layouts\s*=\s*(.*)$') {
+        $overlayValue = $Matches[1].Trim()
+        if ($overlayValue -match '^v\d+;') {
+            $repoOverlayFile = Join-Path $root 'config\overlay_layouts.txt'
+            $oldOverlayValue = if (Test-Path $repoOverlayFile) { [IO.File]::ReadAllText($repoOverlayFile).Trim() } else { '' }
+            if ($oldOverlayValue -ne $overlayValue) {
+                New-Item -ItemType Directory -Force -Path (Split-Path $repoOverlayFile -Parent) | Out-Null
+                [IO.File]::WriteAllText($repoOverlayFile, $overlayValue + "`n", [Text.UTF8Encoding]::new($false))
+                Write-Host "  已同步 F12 叠加窗口布局到随包默认配置: config\overlay_layouts.txt"
+            }
+        }
+    }
+}
 
 # 备份小型配置/存档/金手指（不复制大体积 texturepack；build.ps1 不会动它）
 if (Test-Path $preserveDir) { Remove-Item -Recurse -Force $preserveDir }
@@ -265,6 +308,17 @@ $uiBuild = Join-Path $root 'src\ui\build'
 $uiOut = Join-Path $uiBuild 'out\mm3_ui.dll'
 $uiNewest = Get-UiSourceNewest
 $distUi = Join-Path $dist 'mm3_ui.dll'
+# 工作区首次打包可以复用 dist 中仍与当前 UI 源码匹配的完整原生产物。
+$distSdl = Join-Path $dist 'SDL3.dll'
+if ((-not (Test-Path $uiOut)) -and (Test-UiExport $distUi) -and
+    (Test-Path $distSdl) -and ((Get-Item $distUi).LastWriteTime -ge $uiNewest)) {
+    $publishUi = Join-Path $uiBuild 'out'
+    $publishSdl = Join-Path $uiBuild '_deps/sdl3-build'
+    New-Item -ItemType Directory -Force $publishUi,$publishSdl | Out-Null
+    Copy-Item -LiteralPath $distUi -Destination $publishUi
+    Copy-Item -LiteralPath $distSdl -Destination $publishSdl
+    Write-Host '  已复用 dist 中的最新原生 UI 和 SDL3。'
+}
 $needUi = (-not (Test-Path $uiOut)) -or
           ($uiNewest -gt (Get-Item $uiOut).LastWriteTime) -or
           (-not (Test-UiExport $uiOut)) -or

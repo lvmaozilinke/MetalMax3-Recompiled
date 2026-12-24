@@ -1,0 +1,48 @@
+/* 印章店出售窗口 · 共享主题（实时预览台与游戏内渲染共用同一份配色/坐标契约） */
+:root {
+  /* 通用 */
+  --bg-black: #000000;
+  --text-white: #ffffff;
+  --text-shadow: #000000;
+
+  /* 绿色像素面板（出售列表） */
+  --panel-green: #3a6326;
+  --panel-hi: #639045;
+  --panel-lo: #213915;
+  --border-dark: #1d3716;
+  --border-hi: #8fb77a;
+  --list-bg: #060805;
+  --list-frame: #182b10;
+  --list-divider: #192a12;
+  --list-accent: #58823e;
+  --green-text: #82ee22;
+  --green-outline: #102804;
+  --pager-green: #85f527;
+  --pager-red-hi: #e60000;
+  --pager-red-lo: #a80000;
+
+  /* 数量选择器渐变（number_switch.html） */
+  --qty-top-0: #587b44;
+  --qty-top-1: #3e5930;
+  --qty-top-2: #3d572f;
+  --qty-top-3: #5d8649;
+  --qty-box-0: #567942;
+  --qty-box-1: #3d582f;
+  --qty-box-2: #3b552e;
+  --qty-box-3: #5c8548;
+
+  /* 黄色像素道具袋图标 */
+  --bag-dark: #7d8400;
+  --bag-hi: #f2f828;
+  --bag-mid: #cdd400;
+  --bag-lo: #9ea600;
+
+  /* OK 徽章 */
+  --ok-border: #9a3200;
+  --ok-bg: #c84c00;
+  --ok-hi: #f07e18;
+
+  /* 字体 */
+  --font-pixel: "SimHei", "黑体", monospace, sans-serif;
+  --font-digit: "Consolas", "SimHei", monospace;
+}

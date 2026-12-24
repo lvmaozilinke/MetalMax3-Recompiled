@@ -168,6 +168,8 @@ void load_fonts() {
         bool fallback;
     };
     for (const FontDesc& f : {
+             FontDesc{"res/fonts/FusionPixel12-ZH.ttf", "Fusion Pixel 12", Rml::Style::FontWeight::Normal, false},
+             FontDesc{"res/fonts/FusionPixel12-ZH.ttf", "Fusion Pixel 12", Rml::Style::FontWeight::Bold, false},
              FontDesc{"res/fonts/AlegreyaSans-Regular.ttf", "Alegreya Sans", Rml::Style::FontWeight::Normal, true},
              FontDesc{"res/fonts/AlegreyaSans-Bold.ttf", "Alegreya Sans", Rml::Style::FontWeight::Bold, false},
              FontDesc{"res/fonts/Cinzel.ttf", "Cinzel", Rml::Style::FontWeight::Auto, false},
@@ -245,7 +247,11 @@ void vk_draw(void* vkCommandBuffer, void* vkImage, void* vkImageView, uint32_t v
     if (s.context->GetDimensions() != Rml::Vector2i{int(width), int(height)}) {
         s.context->SetDimensions({int(width), int(height)});
     }
-    const float dp = s.uiScale > 0.0f ? s.uiScale : window_size().scale;
+    const float baseScale = window_size().scale;
+    const float autoScale = std::min(float(width) / 1380.0f, float(height) / 860.0f);
+    const float dp = s.uiScale > 0.0f
+        ? s.uiScale
+        : std::clamp(std::max(baseScale, autoScale), 0.75f, 3.0f);
     s.context->SetDensityIndependentPixelRatio(dp);
     s.context->Update();
 
@@ -256,6 +262,8 @@ void vk_draw(void* vkCommandBuffer, void* vkImage, void* vkImageView, uint32_t v
             static_cast<VkFormat>(vkFormat),
             width, height,
             static_cast<VkImageLayout>(currentLayout))) {
+        // 先画通用位图 overlay，再画 RmlUi：保证设置窗口/对话框/Toast 永远盖在 overlay 之上。
+        s.renderer->RenderOverlay();
         s.context->Render();
         s.renderer->EndFrame();
     }
@@ -265,6 +273,20 @@ void vk_deinit() {
     if (s.renderer) {
         s.renderer->Shutdown();
     }
+}
+
+bool set_overlay_bitmap(int32_t slot, const uint8_t* rgba, int32_t width, int32_t height,
+                      uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+    if (!s.renderer) return false;
+    return s.renderer->SetOverlay(slot, rgba, width, height, x0, y0, x1, y1);
+}
+
+void set_overlay_offset(int32_t slot, float offsetX, float offsetY) {
+    if (s.renderer) s.renderer->SetOverlayOffset(slot, offsetX, offsetY);
+}
+
+void clear_overlay(int32_t slot) {
+    if (s.renderer) s.renderer->ClearOverlay(slot);
 }
 
 WindowSize window_size() {

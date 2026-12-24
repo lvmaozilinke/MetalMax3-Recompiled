@@ -7,6 +7,31 @@
 
 namespace ui {
 
+namespace {
+
+// 游戏对话框每段话都以中文左引号「开头；已有则不再重复添加。
+Rml::String quote_game_dialog_lines(std::string_view text) {
+    constexpr char kQuote[] = "\xE3\x80\x8C";  // U+300C 「
+    Rml::String out;
+    out.reserve(text.size() + 16);
+    size_t start = 0;
+    while (start <= text.size()) {
+        const size_t end = text.find('\n', start);
+        const std::string_view line = text.substr(start, (end == std::string_view::npos ? text.size() : end) - start);
+        const bool has_quote = line.size() >= 3 && static_cast<unsigned char>(line[0]) == 0xE3 &&
+                               static_cast<unsigned char>(line[1]) == 0x80 &&
+                               static_cast<unsigned char>(line[2]) == 0x8C;
+        if (!line.empty() && !has_quote) out += kQuote;
+        out += line;
+        if (end == std::string_view::npos) break;
+        out += '\n';
+        start = end + 1;
+    }
+    return out;
+}
+
+}  // namespace
+
 Modal::Modal(Props props) : WindowSmall("modal"), mProps(std::move(props)) {
     if (!mProps.variant.empty()) {
         mRoot->SetClass(mProps.variant, true);
@@ -24,17 +49,25 @@ Modal::Modal(Props props) : WindowSmall("modal"), mProps(std::move(props)) {
 
     auto* body = append(mDialog, "modal-body");
     if (mProps.bodyText) {
-        // 中文正文没有空格,靠 RCSS 的 word-break: break-all 逐字换行;
-        // 这里再把正文里的 \n 显式转成 <br/>,双保险保证每行都不会冲出弹窗右侧边框。
-        body->SetInnerRML(escape_lines(*mProps.bodyText));
+        // 游戏对话框每段话都以「开头；其余弹窗保持原样。
+        if (mProps.variant == "game-dialog") {
+            const Rml::String quoted = quote_game_dialog_lines(*mProps.bodyText);
+            body->SetInnerRML(escape_lines(quoted));
+        } else {
+            body->SetInnerRML(escape_lines(*mProps.bodyText));
+        }
     } else {
         body->SetInnerRML(mProps.bodyRml);
     }
 
     mContentRoot = append(mDialog, "modal-content");
 
+    // 单个「继续」选项（宿主就是这么传的）按纯对白态处理，只显示倒三角、不显示文字按钮。
+    const bool dialogueOnly = mProps.variant == "game-dialog" && mProps.actions.size() == 1 &&
+        (mProps.actions.front().label.empty() || mProps.actions.front().label == "继续");
+    mRoot->SetClass("dialogue-only", dialogueOnly);
     auto* actions = append(mDialog, "modal-actions");
-    if (props.isVertical) {
+    if (mProps.isVertical) {
         actions->SetClass("vertical", true);
     }
 
@@ -69,12 +102,24 @@ Pane& Modal::content_pane() {
 
 void Modal::add_action(ModalAction action) {
     auto* actions = mDialog->QuerySelector("modal-actions");
+    // 对白态按钮只用来接收点击，文字必须为空，否则「继续」会和正文重叠。
+    const Rml::String button_text = mRoot->IsClassSet("dialogue-only")
+                                        ? Rml::String()
+                                        : (action.icon.empty() ? action.label : Rml::String());
     auto btn = std::make_unique<ControlledButton>(
         actions, ControlledButton::Props{
-                     .text = action.icon.empty() ? std::move(action.label) : "",
+                     .text = button_text,
                      .isDisabled = std::move(action.isDisabled),
                  });
     btn->root()->SetClass("modal-btn", true);
+    if (mProps.variant == "game-dialog") {
+        if (mRoot->IsClassSet("dialogue-only")) {
+            append_text(append(btn->root(), "continue-marker"), "▼");
+        } else {
+            auto* marker = append(btn->root(), "choice-marker");
+            marker->SetInnerRML("&#xE913;");
+        }
+    }
     if (!action.icon.empty()) {
         auto* icon = append(btn->root(), "icon");
         icon->SetClass(action.icon, true);
@@ -114,6 +159,10 @@ void Modal::set_icon(const Rml::String& icon) {
         iconElem = append(mDialog->QuerySelector("modal-header"), "icon");
     }
     iconElem->SetClassNames(icon);
+}
+
+bool Modal::focus_action(int index) {
+    return index >= 0 && static_cast<size_t>(index) < mButtons.size() && mButtons[index]->focus();
 }
 
 bool Modal::focus() {

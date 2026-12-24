@@ -8,6 +8,10 @@ using System.Text;
 using LibRecomp;
 using MetalMax3.Experimental;
 using MetalMax3.Experimental.BattleDebug;
+using MetalMax3.Ui;
+using MetalMax3.NativeGame;
+using MetalMax3.NativeGame.Service;
+using MetalMax3.Roguelike;
 using NDSRenderer;
 using NTRModern;
 
@@ -20,13 +24,46 @@ internal static unsafe partial class Program
 
     /// <summary>SDL3 的 F9 scancode(66)。Sdl3Native 未定义它,这里本地声明以免改动该文件。</summary>
     private const int SdlScancodeF9 = 66;
+    private const int SdlScancodeF12 = 69;
+    private const int SdlScancodeEscape = 41;
+    private const int SdlScancodeQ = 20;
+    private const int SdlScancodeE = 8;
+    private const int SdlScancodeZ = 29;
+    private const int SdlScancodeC = 6;
+    private const int SdlScancodeV = 25;
+    private const int SdlScancodeTab = 43;
+    private const int SdlScancodeLeft = 80;
+    private const int SdlScancodeRight = 79;
+    private const int SdlScancodeUp = 82;
+    private const int SdlScancodeDown = 81;
+    // 字段偏移按当前随包 SDL3.dll 的实际事件布局校准（已用运行日志逐字节核对）。
+    private const int SdlKeyboardScancodeOffset = 24;
+    private const int SdlKeyboardModOffset = 32;
+    private const int SdlKeyboardRepeatOffset = 37;
+    private const int SdlMouseButtonOffset = 24;
+    private const int SdlMouseXOffset = 28;
+    private const int SdlMouseYOffset = 32;
+
+    private static OverlayLayoutStore s_overlayLayouts = new();
+    private static bool s_overlayEditorActive;
+    private static OverlayLayout s_overlayEditorLayout;
+    private static int s_overlayEditorDragMode;
+    private static float s_overlayEditorDragStartX;
+    private static float s_overlayEditorDragStartY;
+    private static OverlayLayout s_overlayEditorDragStartLayout;
+    private static bool s_overlayEditorTopTarget;
+    private static int s_overlayActivePreset = -1;
+    private static long s_overlayNextDetectTicks;
+    private const int OverlayDetectIntervalMs = 40;
+    private static readonly long OverlayDetectIntervalTicks = Stopwatch.Frequency * OverlayDetectIntervalMs / 1000;
 
     private static readonly int[] DefaultCaptureMilestones = [150, 390, 600, 860, 1000, 1150, 1400, 1650];
 
     private static long s_frames;
     /// <summary>功能3:遇敌率优化开关(宿主侧挂载点,默认关闭)。</summary>
     private static bool s_encounterRateOpt;
-
+    private static bool s_inBattle;
+    private static bool s_suppressBattleHudSplit;
     /// <summary>
     /// 从遇敌音效同帧起算约 170 帧：前约 140 帧用来完成镜头推进、扫描线收束、警戒闪烁或风车旋转，
     /// 后约 30 帧等待战斗画面搭建完成（约第 140 个模拟帧）后再揭示新场景。按模拟帧推进，不依赖墙钟或刷新率。
@@ -39,6 +76,31 @@ internal static unsafe partial class Program
     /// <summary>遇敌入口只负责发请求；进度与渲染器状态统一在提交帧的线程推进。</summary>
     private static volatile bool s_battleTransitionRequested;
     private static volatile bool s_battleTransitionRunning;
+    /// <summary>战斗场景开场函数 <c>FUN_02095720</c> 的代码范围(0x02095720..0x02097110,长度 0x19F0)。</summary>
+    private const uint BattleSceneStart = 0x02095720u;
+    private const uint BattleSceneEnd = 0x02097110u;
+    /// <summary>
+    /// 当前是否处于战斗(宽屏边距 / 战斗镜头 / 下屏拆分 / 战斗高清素材都以此为准)。
+    /// <para>
+    /// 判定策略:纯事件锁存(无任何帧号超时):
+    /// 进战斗由 <c>FUN_02092A80</c> / <c>FUN_02095720</c> / <c>FUN_02027280</c>(战斗镜头)置位;
+    /// 出战斗由 <c>FUN_020955B4</c>(战斗退场清理,在 <c>FUN_02092A80</c> 终态调用,无需推摇杆)
+    /// 或 <c>FUN_02027280</c>(大世界相机接管)精准清位。
+    /// </para>
+    /// </summary>
+    private static bool IsInBattle() => Volatile.Read(ref s_inBattle);
+
+    /// <summary>
+    /// 战斗 HUD 拆分当前是否生效。战斗结算进入掉落物获取阶段后，通过公共物品界面
+    /// <c>FUN_020856F8</c> 挂起拆分并保持原版下屏显示，直到本场战斗结束；
+    /// 普通物品入包、战车装备装载等掉落入库流程都会经过该函数（但调用点不止一个）。
+    /// 不能在每次 UI 调用返回时恢复拆分，否则物品逐件显示或等待确认期间会在两种布局间来回切换。
+    /// 这里只关掉下屏拆分，不能让整个战斗状态跟着退出，否则战斗背景也会突然变窄。
+    /// </summary>
+    private static bool IsBattleHudSplitActive()
+    {
+        return IsInBattle() && _settings.BattleHudSplit && !Volatile.Read(ref s_suppressBattleHudSplit);
+    }
 
     /// <summary>
     /// 真正遇敌的过场调度函数（在播放遇敌音效的同一帧调用）只发一次请求。
@@ -102,11 +164,11 @@ internal static unsafe partial class Program
     private static void StartBattleHudReveal()
     {
         if (_renderer is null) return;
-        if (!IsInBattle() || !_settings.BattleHudSplit)
+        if (!IsBattleHudSplitActive())
         {
             s_battleHudRevealFrames = -1;
             _renderer.SetBattleHudRevealProgress(-1f);
-            Console.Error.WriteLine($"[BATTLEFX] hud reveal skipped frame={Interlocked.Read(ref s_frames)} inBattle={IsInBattle()} split={_settings.BattleHudSplit}");
+            Console.Error.WriteLine($"[BATTLEFX] hud reveal skipped frame={Interlocked.Read(ref s_frames)} inBattle={IsInBattle()} split={_settings.BattleHudSplit} suppressed={Volatile.Read(ref s_suppressBattleHudSplit)}");
             return;
         }
         s_battleHudRevealFrames = 0;
@@ -117,9 +179,9 @@ internal static unsafe partial class Program
     private static void UpdateBattleHudReveal()
     {
         if (_renderer is null || s_battleHudRevealFrames < 0) return;
-        if (!IsInBattle() || !_settings.BattleHudSplit)
+        if (!IsBattleHudSplitActive())
         {
-            Console.Error.WriteLine($"[BATTLEFX] hud reveal cancel frame={Interlocked.Read(ref s_frames)} revealFrame={s_battleHudRevealFrames} inBattle={IsInBattle()} split={_settings.BattleHudSplit}");
+            Console.Error.WriteLine($"[BATTLEFX] hud reveal cancel frame={Interlocked.Read(ref s_frames)} revealFrame={s_battleHudRevealFrames} inBattle={IsInBattle()} split={_settings.BattleHudSplit} suppressed={Volatile.Read(ref s_suppressBattleHudSplit)}");
             s_battleHudRevealFrames = -1;
             _renderer.SetBattleHudRevealProgress(-1f);
             return;
@@ -171,6 +233,7 @@ internal static unsafe partial class Program
     private static bool s_presentDumpStarted;
     private static int s_presentDumpSaved;
     private static bool s_presentDumpLoaded;
+    private static bool s_presentDumpHotkeyRequested;
 
     private static long s_prevFrameTs;
     private static double s_lastFrameMs;
@@ -245,7 +308,7 @@ internal static unsafe partial class Program
 
     private static void SetAutoPressed(Buttons buttons)
     {
-        Keypad.Pressed = buttons;
+        Keypad.Pressed = GameDialogs.RouteButtons(buttons) ? Buttons.None : buttons;
         s_autoPressed = buttons;
     }
 
@@ -395,6 +458,14 @@ internal static unsafe partial class Program
     private static int s_pendingSlotLoad;
     private static bool _windowFocused = true;
     private static bool _prevFfKey;
+    private static bool _prevRogueToggleHeld;
+    private static int _prevRogueNavCode = 4;
+    private static bool _prevRogueConfirmHeld;
+    private static bool _prevRogueCancelHeld;
+    private static bool _prevRogueMenuHeld;
+    private static bool _prevRogueLHeld;
+    private static bool _prevRogueRHeld;
+    private static bool _prevRogueYHeld;
     private static bool _fastForwarding;
 
     /// <summary>实验性 120FPS 模式的上一状态:仅在真正切换的那一刻打一行日志,避免每帧刷屏。</summary>
@@ -595,8 +666,14 @@ internal static unsafe partial class Program
         byte[]? loadState = null; // --load-state <path>:启动时直接恢复即时存档
         bool autoNewGame = false;
         bool autoStart = false;
+        bool roguelike = false;
+        bool roguelikeReset = false;
+        int roguelikeTestBattle = 0;
         string? captureDir = null;
         string? romOverride = null;
+        string? dumpNativePath = null; // --dump-native <path>:离线打印背包/战车后直接退出
+        bool dumpNativeLive = false;   // --dump-native-live:运行中定时把背包/战车快照写入日志
+        bool dumpNamesLive = false;    // --dump-names-live:运行中定时转储名字缓存（调查用）
         bool wanHostRequested = false;
         string? wanJoinCode = null;
         bool wanServerOverride = false;
@@ -618,6 +695,18 @@ internal static unsafe partial class Program
             {
                 romOverride = args[++i];
             }
+            else if (args[i] == "--dump-native" && i + 1 < args.Length)
+            {
+                dumpNativePath = args[++i];
+            }
+            else if (args[i] == "--dump-native-live")
+            {
+                dumpNativeLive = true;
+            }
+            else if (args[i] == "--dump-names-live")
+            {
+                dumpNamesLive = true;
+            }
             else if (args[i] == "--window")
             {
                 forceWindow = true;
@@ -629,6 +718,21 @@ internal static unsafe partial class Program
             else if (args[i] == "--autostart")
             {
                 autoStart = true;
+            }
+            else if (args[i] == "--roguelike")
+            {
+                roguelike = true;
+            }
+            else if (args[i] == "--roguelike-reset")
+            {
+                roguelike = true;
+                roguelikeReset = true;
+            }
+            else if (args[i] == "--roguelike-test-battle" && i + 1 < args.Length && int.TryParse(args[i + 1], out int rlBattleId))
+            {
+                roguelike = true;
+                roguelikeTestBattle = rlBattleId;
+                i++;
             }
             else if (args[i] == "--slot-save" && i + 1 < args.Length && int.TryParse(args[i + 1], out int slotSaveArg))
             {
@@ -694,7 +798,24 @@ internal static unsafe partial class Program
             }
         }
 
+        // --dump-native <path>:不启动游戏，离线读取 .mm3state 并打印背包/战车后退出。
+        if (dumpNativePath is not null)
+        {
+            try
+            {
+                Console.Out.WriteLine(NativeGameDebug.DumpStateFile(dumpNativePath));
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("[NativeGame] 读取失败: " + ex.Message);
+                return 1;
+            }
+        }
+
         bool headless = hasSeconds && !forceWindow;
+        if (headless && autoNewGame && Environment.GetEnvironmentVariable("MM3_DIALOG_INPUT_TEST") == "1")
+            GameDialogs.EnableHeadlessTest();
         s_autoNewGame = autoNewGame;
         s_pendingSlotSave = slotSave;
         s_pendingSlotLoad = slotLoad;
@@ -730,11 +851,28 @@ internal static unsafe partial class Program
         s_pendingLoadState = loadState;
         _settingsPath = Path.Combine(_dataFolder, "settings.ini");
         _settings = HostSettings.Load(_settingsPath);
+        s_overlayLayouts = OverlayLayoutStore.Load(ReadDefaultOverlayLayouts());
+        // 玩家自己的录制/修改优先于随包默认值，但默认预设不能在读取 settings.ini 时被丢掉。
+        foreach (var preset in OverlayLayoutStore.Load(_settings.OverlayLayouts).Presets)
+        {
+            s_overlayLayouts.Upsert(preset.Fingerprint, preset.Layout);
+        }
         // 在启动器显示前锁定本次设置，选择“稍后重启”不会中途切换补丁。
         bool tankMenuY = _settings.TankMenuYSwitch;
         // 自定义金手指：文件位于 data/cheats/custom.txt，不存在时自动生成模板。
         // 必须在 UI 初始化前加载，这样「设置 → 金手指」页打开即可看到状态与分组列表。
         CustomCheats.Initialize(_dataFolder);
+        // 肉鸽远征：独立存档位于 data/saves/roguelike，不占用原版存档槽。
+        RoguelikeRuntime.Initialize(_dataFolder);
+        if (roguelike)
+        {
+            RoguelikeRuntime.PrepareDedicatedSave(resetToSeed: roguelikeReset);
+            if (roguelikeTestBattle > 0)
+            {
+                RoguelikeRuntime.ConfigureHeadlessBattleTest(roguelikeTestBattle);
+            }
+            autoStart = true;
+        }
         // 广域网服务器 / UDP 端口:命令行显式传入时同步覆盖 _settings(本次运行生效),
         // 否则反过来以 mm3.ini 里持久化的配置为准,保证 UI 面板与实际连接参数始终一致。
         if (wanServerOverride)
@@ -875,6 +1013,7 @@ internal static unsafe partial class Program
                 UiBridge.mm3_ui_update(&initTelemetry);
                 PublishSaveSlots();
                 SyncCustomCheatsUi(force: true);
+                RoguelikeRuntime.BindUi();
             }
 
             _audioOut = new SdlAudioOut(Sound.SampleRate);
@@ -1156,7 +1295,14 @@ internal static unsafe partial class Program
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
             Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
             experiments.Install(Game.GetValidatedRomHash(GameId), IsInBattle);
+            // 战斗桥仅在肉鸽专属会话下安装，绝不干扰普通单机游戏。
+            if (RoguelikeRuntime.IsDedicatedSaveSession)
+                RoguelikeBattleBridge.Install();
+            else
+                RoguelikeBattleBridge.ResetActive();
             BattleAttackMemory.ResetBattle();
+            // 只有启动器的肉鸽入口可以切换电池存档；普通入口始终使用原版 mm3.sav。
+            Game.SavePathOverride = RoguelikeRuntime.DedicatedSavePathForStartup;
             byte[]? startState = s_pendingLoadState;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
@@ -1191,7 +1337,13 @@ internal static unsafe partial class Program
                 UiBridge.mm3_ui_show_toast("info", Tr("存档", "存檔", "Save", "セーブ"),
                     Tr("已加载所选 .sav 存档并启动游戏。", "已載入所選 .sav 存檔並啟動遊戲。",
                        "Loaded the selected .sav save and started the game.",
-                       "選択した .sav を読み込み、ゲームを起動しました。"), 2500);
+                        "選択した .sav を読み込み、ゲームを起動しました。"), 2500);
+            }
+            // --auto-newgame / --autostart 绕过原生启动器按钮直接启动；若仍留着启动器，
+            // 其不透明覆盖层会遮住真实模拟画面，也会截走窗口定向输入。
+            if ((autoNewGame || autoStart) && !headless)
+            {
+                UiBridge.mm3_ui_hide_prelaunch();
             }
         }
 
@@ -1205,6 +1357,9 @@ internal static unsafe partial class Program
             long targetMs = seconds * 1000L;
             while (sw.ElapsedMilliseconds < targetMs && !errorSignal.IsSet)
             {
+                // 无头模式也由宿主状态机驱动自动进图与原生菜单脉冲；此处每次循环视为一个输入帧。
+                Keypad.Pressed = RoguelikeRuntime.GetSyntheticButtons();
+                RoguelikeRuntime.Tick(IsInBattle(), _emulationStarted);
                 MaybeCaptureSavestate();
                 CheckHangWatchdog();
                 errorSignal.Wait(40);
@@ -1254,6 +1409,10 @@ internal static unsafe partial class Program
                     {
                         Console.Error.WriteLine("[GXVERIFY] " + FrameRenderer.GxDiagnosticsReport());
                     }
+                    if (dumpNativeLive)
+                    {
+                        NativeGameDebug.TryLogLiveRam();
+                    }
                     nextTickMs += 2000;
                 }
             }
@@ -1271,6 +1430,8 @@ internal static unsafe partial class Program
             long lastFpsTimeMs = sw.ElapsedMilliseconds;
             long lastFpsFrames = 0;
             float measuredFps = 0.0f;
+            long nextNativeDumpMs = 2000;
+            long nextNameDumpMs = 2000;
 
             // 实验性 120FPS:120Hz 软限帧节拍。presentFrames 统计真实提交给交换链的帧数,
             // 叠加层用它的 500ms 窗口均值报告玩家真正看到的帧率(插值模式下 60 -> 120)。
@@ -1304,6 +1465,17 @@ internal static unsafe partial class Program
                 }
 
                 long nowMs = sw.ElapsedMilliseconds;
+                if (dumpNativeLive && _emulationStarted && nowMs >= nextNativeDumpMs)
+                {
+                    NativeGameDebug.TryLogLiveRam();
+                    nextNativeDumpMs = nowMs + 5000;
+                }
+                if (dumpNamesLive && _emulationStarted && nowMs >= nextNameDumpMs)
+                {
+                    try { GameLogger.Info("NativeGame", "\n" + NativeGameDebug.DumpNameCache()); }
+                    catch (Exception ex) { GameLogger.Warn("NativeGame", "名字缓存读取失败: " + ex.Message); }
+                    nextNameDumpMs = nowMs + 2000;
+                }
                 if (nowMs - lastFpsTimeMs >= 500)
                 {
                     long windowMs = nowMs - lastFpsTimeMs;
@@ -1332,11 +1504,59 @@ internal static unsafe partial class Program
 
                 var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
                 SyncCustomCheatsUi(force: false);
+                NativeGameUiData.Update(_emulationStarted);
+                GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default, _renderer?.SubScreenBounds ?? default);
+                BitmapOverlay.Flush();
+                // 先消费本帧 UI 命令与肉鸽状态机（出击/结算/自动重开），再刷新 RmlUi 画面。
+                RoguelikeRuntime.Tick(IsInBattle(), _emulationStarted);
+                if (RoguelikeRuntime.ConsumeDefeatReloadRequest() && RoguelikeRuntime.HasPreBattleSave)
+                {
+                    try
+                    {
+                        byte[] candidate = File.ReadAllBytes(RoguelikeRuntime.PreBattleSavePath);
+                        _paused = false;
+                        if (!_emulationStarted || Game.StopForReload())
+                        {
+                            _emulationStarted = false;
+                            ResetRecompiledFunctionTables();
+                            MetalMax3.NativeGame.NativeEncounterLauncher.Reset();
+                            s_pendingLoadState = candidate;
+                            bool ok = StartEmulation();
+                            if (ok) RoguelikeRuntime.OnDefeatAutoReloaded();
+                            else s_pendingLoadState = null;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        GameLogger.Error("ROGUELIKE", "战败自动读回整备存档失败：" + ex.Message, ex);
+                    }
+                }
+                if (RoguelikeRuntime.ConsumeAutoSaveRequest() && _emulationStarted && !IsInBattle())
+                {
+                    if (SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out _))
+                    {
+                        RoguelikeRuntime.WriteRunResumeJson();
+                        try
+                        {
+                            if (!string.IsNullOrWhiteSpace(RoguelikeRuntime.PreBattleSavePath))
+                                File.Copy(RoguelikeRuntime.RunResumeStatePath, RoguelikeRuntime.PreBattleSavePath, overwrite: true);
+                        }
+                        catch { }
+                    }
+                }
                 UiBridge.mm3_ui_update(&telemetry);
+                // 菜单栏可直接创建/关闭肉鸽覆盖层而不发 MM3_ACT_ROGUELIKE，这里轮询可见性同步宿主状态。
+                if (RoguelikeRuntime.IsInitialized)
+                {
+                    bool roguelikeOpen = UiBridge.mm3_ui_is_roguelike_open();
+                    if (roguelikeOpen) RoguelikeRuntime.NotifyOverlayOpenedExternally();
+                    else RoguelikeRuntime.NotifyOverlayClosedExternally();
+                }
                 Sdl3Native.SDL_GetWindowSizeInPixels(_sdlWindow, out _width, out _height);
                 _renderer?.Present(_width, _height);
                 presentFrames++;
                 DumpPresentedFrame(presentFrames);
+                UpdateOverlayLayoutDetection();
 
                 // 120Hz 精准软限帧:仅在插值(120FPS)模式生效;无限制快进只放开模拟速度,
                 // 不能同时放开呈现速度——Mailbox/Immediate 下 Present 会无上限连发,4x/HD 插值
@@ -1558,12 +1778,22 @@ internal static unsafe partial class Program
     private static void CleanupAll()
     {
         GameLogger.Info("HOST", $"CleanupAll: frames={Interlocked.Read(ref s_frames)}, emuStarted={_emulationStarted}, wanActive={WanMultiplayer.IsActive}");
+        if (RoguelikeRuntime.IsDedicatedSaveSession && _emulationStarted && !IsInBattle())
+        {
+            try
+            {
+                if (SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out _))
+                    RoguelikeRuntime.WriteRunResumeJson();
+            }
+            catch { }
+        }
         WanMultiplayer.Shutdown();
         Sound.SamplesReady -= OnSamplesReady;
         _audioOut?.Dispose();
         _renderer?.Dispose();
         if (_sdlWindow != 0)
         {
+            GameDialogs.Shutdown();
             UiBridge.mm3_ui_shutdown();
             Sdl3Native.SDL_DestroyWindow(_sdlWindow);
             Sdl3Native.SDL_Quit();
@@ -1590,6 +1820,492 @@ internal static unsafe partial class Program
     {
         s_encounterRateOpt = enabled;
         Console.Error.WriteLine($"[ENCOUNTER] EncounterRateOpt={(s_encounterRateOpt ? 1 : 0)} (ARM9 curve patch not wired yet)");
+    }
+
+    private static void InstallPatches()
+    {
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020036F8 =
+            ctx => LibRecomp.ARM9.Recomp.SaveContext(ctx, RecompiledFuncs.ARM9.Funcs.Original.FUN_020036F8);
+        RecompiledFuncs.ARM7.Funcs.Patches.FUN_037FCC18 =
+            ctx => LibRecomp.ARM7.Recomp.SaveContext(ctx, RecompiledFuncs.ARM7.Funcs.Original.FUN_037FCC18);
+
+        // ITCM __fill_mem (r0 = dst, r1 = byteVal, r2 = len)
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF997C = ctx =>
+        {
+            uint dst = ctx.R0;
+            byte val = (byte)(ctx.R1 & 0xFFu);
+            uint len = ctx.R2;
+            uint end = dst + len;
+            while (len > 0 && (dst & 3u) != 0)
+            {
+                NTRModern.ARM9.Memory.Write8(dst++, val);
+                len--;
+            }
+            if (len >= 4)
+            {
+                uint word = val * 0x01010101u;
+                while (len >= 4)
+                {
+                    NTRModern.ARM9.Memory.Write32(dst, word);
+                    dst += 4;
+                    len -= 4;
+                }
+            }
+            while (len > 0)
+            {
+                NTRModern.ARM9.Memory.Write8(dst++, val);
+                len--;
+            }
+            ctx.R0 = end;
+            ctx.R2 = 0;
+        };
+
+        // ITCM __copy_mem (r0 = src, r1 = dst, r2 = len) - NitroSDK argument order
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF9B90 = ctx =>
+        {
+            uint src = ctx.R0;
+            uint dst = ctx.R1;
+            uint len = ctx.R2;
+            uint srcEnd = src + len;
+            uint dstEnd = dst + len;
+            if (((src | dst) & 3u) == 0)
+            {
+                while (len >= 4)
+                {
+                    NTRModern.ARM9.Memory.Write32(dst, NTRModern.ARM9.Memory.Read32(src));
+                    src += 4;
+                    dst += 4;
+                    len -= 4;
+                }
+            }
+            while (len > 0)
+            {
+                NTRModern.ARM9.Memory.Write8(dst++, NTRModern.ARM9.Memory.Read8(src++));
+                len--;
+            }
+            ctx.R0 = srcEnd;
+            ctx.R1 = dstEnd;
+            ctx.R2 = 0;
+        };
+
+        // Dynamic ARM9 overlay loading on FS_StartOverlay (FUN_02007110)
+        static void DsProtectPass(RecompContext ctx)
+        {
+            uint callback = ctx.R0;
+            uint passArg = ctx.R2;
+            if (callback != 0)
+            {
+                uint savedLr = ctx.R14;
+                ctx.R0 = passArg;
+                LibRecomp.ARM9.Recomp.LookupFunc(callback)(ctx);
+                if (LibRecomp.ARM9.Recomp.IsUnwinding) return;
+                ctx.R14 = savedLr;
+            }
+            else
+            {
+                ctx.R0 = 0;
+            }
+        }
+
+        var origStartOverlay = RecompiledFuncs.ARM9.Funcs.Original.FUN_02007110;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02007110 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding)
+            {
+                uint ovId = NTRModern.ARM9.Memory.Read32(ctx.R0);
+                uint ram = NTRModern.ARM9.Memory.Read32(ctx.R0 + 4u);
+                uint size = NTRModern.ARM9.Memory.Read32(ctx.R0 + 8u);
+                Console.Error.WriteLine($"OVLOAD frame={Interlocked.Read(ref s_frames)} id={ovId} ram=0x{ram:X8} size=0x{size:X}");
+                Volatile.Write(ref s_lastOvLoadInFrame, (int)ovId);
+                LibRecomp.ARM9.Recomp.LoadOverlayById(ovId);
+                if (ovId == 0)
+                {
+                    foreach (uint addr in (uint[])[0x02280828u, 0x02280864u, 0x022808A0u, 0x022808DCu, 0x02280918u, 0x02280954u])
+                    {
+                        LibRecomp.ARM9.Recomp.RegisterOverlayFunc(addr, DsProtectPass);
+                    }
+                }
+            }
+            origStartOverlay(ctx);
+        };
+
+        // ov0 C++ static initializer wrappers (12B stubs: r0 = table, tail-jump to OV0_FUN_02280FD0)
+        RecompiledFuncs.ARM9.Funcs.Patches.OV0_FUN_02280990 = ctx =>
+        {
+            ctx.R0 = 0x0228099Cu;
+            RecompiledFuncs.ARM9.Funcs.OV0_FUN_02280FD0(ctx);
+        };
+        RecompiledFuncs.ARM9.Funcs.Patches.OV0_FUN_02280F38 = ctx =>
+        {
+            ctx.R0 = 0x02280F44u;
+            RecompiledFuncs.ARM9.Funcs.OV0_FUN_02280FD0(ctx);
+        };
+        RecompiledFuncs.ARM9.Funcs.Patches.OV0_FUN_02281238 = ctx =>
+        {
+            ctx.R0 = 0x02281244u;
+            RecompiledFuncs.ARM9.Funcs.OV0_FUN_02280FD0(ctx);
+        };
+        RecompiledFuncs.ARM9.Funcs.Patches.OV0_FUN_02281A48 = ctx =>
+        {
+            ctx.R0 = 0x02281A54u;
+            RecompiledFuncs.ARM9.Funcs.OV0_FUN_02280FD0(ctx);
+        };
+        RecompiledFuncs.ARM9.Funcs.Patches.OV0_FUN_02281F08 = ctx =>
+        {
+            ctx.R0 = 0x02281F14u;
+            RecompiledFuncs.ARM9.Funcs.OV0_FUN_02280FD0(ctx);
+        };
+
+        // Script/event record size calculator (halfword jump table at 0x02030C98..0x02030CE4)
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02030C80 = ctx =>
+        {
+            uint r2 = NTRModern.ARM9.Memory.Read32(ctx.R0 + 0x10u);
+            uint r0 = 0x14u;
+            uint tag = (r2 << 1) >> 29;
+            if (tag <= 6u)
+            {
+                uint low20 = (r2 << 12) >> 12;
+                r0 = tag switch
+                {
+                    0u or 1u or 2u => r0,
+                    3u => low20 * r0 + r0,
+                    4u => low20 * 0xCu + r0,
+                    5u => r0 + 0xCu,
+                    6u => r0 + 0x20u,
+                    _ => r0,
+                };
+            }
+            ctx.R0 = r0;
+        };
+
+        // 2D AABB bounding-box calculator (halfword jump table at 0x020313EC..0x020315C0)
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020313C8 = ctx =>
+        {
+            uint shape = ctx.R0;
+            uint outRect = ctx.R1;
+            uint r3 = NTRModern.ARM9.Memory.Read32(shape + 0x10u);
+            uint tag = (r3 << 1) >> 29;
+            switch (tag)
+            {
+                case 2u:
+                {
+                    uint x = NTRModern.ARM9.Memory.Read32(shape + 4u);
+                    uint ext = (r3 << 12) >> 12;
+                    uint z = NTRModern.ARM9.Memory.Read32(shape + 0xCu);
+                    NTRModern.ARM9.Memory.Write32(outRect, x - ext);
+                    NTRModern.ARM9.Memory.Write32(outRect + 4u, x + ext);
+                    NTRModern.ARM9.Memory.Write32(outRect + 8u, z - ext);
+                    NTRModern.ARM9.Memory.Write32(outRect + 0xCu, z + ext);
+                    ctx.R0 = 1u;
+                    return;
+                }
+                case 3u:
+                {
+                    uint p = shape + 0x14u;
+                    uint cx = NTRModern.ARM9.Memory.Read32(p);
+                    uint dx = NTRModern.ARM9.Memory.Read32(p + 0xCu);
+                    uint cz = NTRModern.ARM9.Memory.Read32(p + 8u);
+                    uint dz = NTRModern.ARM9.Memory.Read32(p + 0x10u);
+                    NTRModern.ARM9.Memory.Write32(outRect, cx - dx);
+                    NTRModern.ARM9.Memory.Write32(outRect + 4u, cx + dx);
+                    NTRModern.ARM9.Memory.Write32(outRect + 8u, cz - dz);
+                    NTRModern.ARM9.Memory.Write32(outRect + 0xCu, cz + dz);
+                    uint count = (NTRModern.ARM9.Memory.Read32(shape + 0x10u) << 12) >> 12;
+                    for (uint idx = 1u; idx < count; idx++)
+                    {
+                        p += 0x14u;
+                        cx = NTRModern.ARM9.Memory.Read32(p);
+                        dx = NTRModern.ARM9.Memory.Read32(p + 0xCu);
+                        cz = NTRModern.ARM9.Memory.Read32(p + 8u);
+                        dz = NTRModern.ARM9.Memory.Read32(p + 0x10u);
+                        int minX = (int)NTRModern.ARM9.Memory.Read32(outRect);
+                        int candMinX = (int)(cx - dx);
+                        if (minX >= candMinX) minX = candMinX;
+                        NTRModern.ARM9.Memory.Write32(outRect, (uint)minX);
+
+                        int maxX = (int)NTRModern.ARM9.Memory.Read32(outRect + 4u);
+                        int candMaxX = (int)(cx + dx);
+                        if (maxX <= candMaxX) maxX = candMaxX;
+                        NTRModern.ARM9.Memory.Write32(outRect + 4u, (uint)maxX);
+
+                        int minZ = (int)NTRModern.ARM9.Memory.Read32(outRect + 8u);
+                        int candMinZ = (int)(cz - dz);
+                        if (minZ >= candMinZ) minZ = candMinZ;
+                        NTRModern.ARM9.Memory.Write32(outRect + 8u, (uint)minZ);
+
+                        int maxZ = (int)NTRModern.ARM9.Memory.Read32(outRect + 0xCu);
+                        int candMaxZ = (int)(cz + dz);
+                        if (maxZ <= candMaxZ) maxZ = candMaxZ;
+                        NTRModern.ARM9.Memory.Write32(outRect + 0xCu, (uint)maxZ);
+                    }
+                    ctx.R0 = 1u;
+                    return;
+                }
+                case 5u:
+                {
+                    int ip = (int)NTRModern.ARM9.Memory.Read32(shape + 0x18u);
+                    uint x = NTRModern.ARM9.Memory.Read32(shape + 4u);
+                    uint ext = NTRModern.ARM9.Memory.Read32(shape + 0x14u);
+                    uint z = NTRModern.ARM9.Memory.Read32(shape + 0xCu);
+                    uint dz = ext;
+                    if (ip != 0)
+                    {
+                        int g = (int)NTRModern.ARM9.Memory.Read32(0x020FB0A0u);
+                        dz = g <= ip ? (uint)ip : (uint)g;
+                    }
+                    NTRModern.ARM9.Memory.Write32(outRect, x - ext);
+                    NTRModern.ARM9.Memory.Write32(outRect + 4u, x + ext);
+                    NTRModern.ARM9.Memory.Write32(outRect + 8u, z - dz);
+                    NTRModern.ARM9.Memory.Write32(outRect + 0xCu, z + dz);
+                    ctx.R0 = 1u;
+                    return;
+                }
+                case 6u:
+                {
+                    uint cx = NTRModern.ARM9.Memory.Read32(shape + 4u) + NTRModern.ARM9.Memory.Read32(shape + 0x14u);
+                    uint cz = NTRModern.ARM9.Memory.Read32(shape + 0xCu) + NTRModern.ARM9.Memory.Read32(shape + 0x1Cu);
+                    uint dx = NTRModern.ARM9.Memory.Read32(shape + 0x20u);
+                    uint dz = NTRModern.ARM9.Memory.Read32(shape + 0x28u);
+                    NTRModern.ARM9.Memory.Write32(outRect, cx - dx);
+                    NTRModern.ARM9.Memory.Write32(outRect + 4u, cx + dx);
+                    NTRModern.ARM9.Memory.Write32(outRect + 8u, cz - dz);
+                    NTRModern.ARM9.Memory.Write32(outRect + 0xCu, cz + dz);
+                    ctx.R0 = 1u;
+                    return;
+                }
+                default:
+                    ctx.R0 = 0u;
+                    return;
+            }
+        };
+
+        // 3D point-in-shape collision test (halfword jump table at 0x02030D64..0x0203105C)
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02030D38 = ctx =>
+        {
+            uint shape = ctx.R0;
+            uint pos = ctx.R1;
+            uint heightPtr = ctx.R2;
+            uint r4 = NTRModern.ARM9.Memory.Read32(shape + 0x10u);
+            uint tag = (r4 << 1) >> 29;
+            switch (tag)
+            {
+                case 2u:
+                {
+                    int py = (int)NTRModern.ARM9.Memory.Read32(pos + 4u);
+                    int sy = (int)NTRModern.ARM9.Memory.Read32(shape + 8u);
+                    int h = (int)NTRModern.ARM9.Memory.Read32(heightPtr);
+                    int dy = py - sy;
+                    if (dy < 0) dy = -dy;
+                    if (dy >= h) { ctx.R0 = 0u; return; }
+
+                    int rad = (int)((r4 << 12) >> 12);
+                    long dz = (int)NTRModern.ARM9.Memory.Read32(pos + 8u) - (int)NTRModern.ARM9.Memory.Read32(shape + 0xCu);
+                    long dx = (int)NTRModern.ARM9.Memory.Read32(pos) - (int)NTRModern.ARM9.Memory.Read32(shape + 4u);
+                    int distSq = (int)(((dx * dx + 0x800L) >> 12) + ((dz * dz + 0x800L) >> 12));
+                    int radSq = (int)(((long)rad * rad + 0x800L) >> 12);
+                    ctx.R0 = distSq < radSq ? 1u : 0u;
+                    return;
+                }
+                case 3u:
+                {
+                    uint count = (r4 << 12) >> 12;
+                    int h = (int)NTRModern.ARM9.Memory.Read32(heightPtr);
+                    int px = (int)NTRModern.ARM9.Memory.Read32(pos);
+                    int py = (int)NTRModern.ARM9.Memory.Read32(pos + 4u);
+                    int pz = (int)NTRModern.ARM9.Memory.Read32(pos + 8u);
+                    uint p = shape + 0x14u;
+                    for (uint i = 0; i < count; i++, p += 0x14u)
+                    {
+                        int dy = py - (int)NTRModern.ARM9.Memory.Read32(p + 4u);
+                        if (dy < 0) dy = -dy;
+                        if (dy >= h) continue;
+                        int dx = px - (int)NTRModern.ARM9.Memory.Read32(p);
+                        if (dx < 0) dx = -dx;
+                        if (dx >= (int)NTRModern.ARM9.Memory.Read32(p + 0xCu)) continue;
+                        int dz = pz - (int)NTRModern.ARM9.Memory.Read32(p + 8u);
+                        if (dz < 0) dz = -dz;
+                        if (dz < (int)NTRModern.ARM9.Memory.Read32(p + 0x10u)) { ctx.R0 = 1u; return; }
+                    }
+                    ctx.R0 = 0u;
+                    return;
+                }
+                case 5u:
+                {
+                    int r3 = (int)NTRModern.ARM9.Memory.Read32(shape + 0x18u);
+                    int h = (int)NTRModern.ARM9.Memory.Read32(heightPtr);
+                    int sy = (int)NTRModern.ARM9.Memory.Read32(shape + 8u);
+                    int py = (int)NTRModern.ARM9.Memory.Read32(pos + 4u);
+                    int top = (int)NTRModern.ARM9.Memory.Read32(shape + 0x1Cu);
+                    if (sy - h >= py || sy + top + h <= py) { ctx.R0 = 0u; return; }
+
+                    int dx = (int)NTRModern.ARM9.Memory.Read32(pos) - (int)NTRModern.ARM9.Memory.Read32(shape + 4u);
+                    if (dx < 0) dx = -dx;
+                    if (dx >= (int)NTRModern.ARM9.Memory.Read32(shape + 0x14u)) { ctx.R0 = 0u; return; }
+
+                    int dz = (int)NTRModern.ARM9.Memory.Read32(pos + 8u) - (int)NTRModern.ARM9.Memory.Read32(shape + 0xCu);
+                    if (dz < 0) dz = -dz;
+                    int lim = r3 == 0 ? (int)NTRModern.ARM9.Memory.Read32(shape + 0x14u) : (r3 < 0x4CD ? 0x4CD : r3);
+                    ctx.R0 = (dz >= 0 && dz < lim) ? 1u : 0u;
+                    return;
+                }
+                case 6u:
+                {
+                    int dx = (int)NTRModern.ARM9.Memory.Read32(pos) -
+                             ((int)NTRModern.ARM9.Memory.Read32(shape + 4u) + (int)NTRModern.ARM9.Memory.Read32(shape + 0x14u));
+                    if (dx < 0) dx = -dx;
+                    if (dx >= (int)NTRModern.ARM9.Memory.Read32(shape + 0x20u)) { ctx.R0 = 0u; return; }
+
+                    int dy = (int)NTRModern.ARM9.Memory.Read32(pos + 4u) -
+                             ((int)NTRModern.ARM9.Memory.Read32(shape + 8u) + (int)NTRModern.ARM9.Memory.Read32(shape + 0x18u));
+                    if (dy < 0) dy = -dy;
+                    int ey = (int)NTRModern.ARM9.Memory.Read32(shape + 0x24u) + (int)NTRModern.ARM9.Memory.Read32(heightPtr);
+                    if (dy >= ey) { ctx.R0 = 0u; return; }
+
+                    int dz = (int)NTRModern.ARM9.Memory.Read32(pos + 8u) -
+                             ((int)NTRModern.ARM9.Memory.Read32(shape + 0xCu) + (int)NTRModern.ARM9.Memory.Read32(shape + 0x1Cu));
+                    if (dz < 0) dz = -dz;
+                    ctx.R0 = dz < (int)NTRModern.ARM9.Memory.Read32(shape + 0x28u) ? 1u : 0u;
+                    return;
+                }
+                default:
+                    ctx.R0 = 0u;
+                    return;
+            }
+        };
+
+        // ★ 已删除 FUN_020272A4(大世界/城镇相机透视)上的"清位"hook:
+        // 战斗背景的相机在战斗中也会走这条路径,同样会在战斗期间把战斗标记清掉。
+
+        // Camera perspective setup (FUN_02027280): battle detection + optional 16:9 battle zoom
+        var origCameraPersp = RecompiledFuncs.ARM9.Funcs.Original.FUN_02027280;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02027280 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding)
+            {
+                // ★ 战斗镜头置位:战斗场景主函数 FUN_02095720 内部会调用本相机透视函数
+                // (已知的战斗镜头调用点返回地址 0x020958C1,位于 FUN_02095720 体内)。
+                // 这里同时保留"返回地址落在战斗场景函数区间内"的判定,覆盖换镜头/切目标/演出等其它调用点。
+                uint caller = ctx.R14 & ~1u;
+                bool fromBattleScene = ctx.R14 == 0x020958C1u ||
+                                       (caller >= BattleSceneStart && caller < BattleSceneEnd);
+                if (fromBattleScene)
+                {
+                    if (!Volatile.Read(ref s_inBattle))
+                        Volatile.Write(ref s_suppressBattleHudSplit, false);
+                    Volatile.Write(ref s_inBattle, true);
+                }
+                // ★ 大世界相机重新接管 = 战斗结束:只认这几个精确返回地址(战斗背景不会走它们)。
+                // 仅在真正发生 true -> false 时打一行日志,避免每帧刷屏。
+                else if (ctx.R14 is 0x02039E43u or 0x02039F0Bu or 0x020455B9u)
+                {
+                    if (Volatile.Read(ref s_inBattle))
+                    {
+                        Volatile.Write(ref s_inBattle, false);
+                        Volatile.Write(ref s_suppressBattleHudSplit, false);
+                        Console.Error.WriteLine($"[BATTLE] exit via FUN_02027280 R14=0x{ctx.R14:X8}");
+                    }
+                }
+
+                // 16:9 战斗镜头缩放:仍然只作用于已知的战斗镜头调用点,避免影响其它透视计算。
+                if (ctx.R14 == 0x020958C1u && _settings.MarginWidth > 0 && _settings.BattleCameraZoom > 0)
+                {
+                    double zoom = _settings.GetBattleCameraZoom();
+                    double sinVal = (int)ctx.R1 / 4096.0;
+                    if (sinVal > 0.05 && sinVal < 0.99)
+                    {
+                        double newSin = Math.Clamp(sinVal / zoom, 0.04, 0.98);
+                        double newCos = Math.Sqrt(1.0 - newSin * newSin);
+                        ctx.R1 = (uint)Math.Round(newSin * 4096.0);
+                        ctx.R2 = (uint)Math.Round(newCos * 4096.0);
+                    }
+                }
+            }
+            origCameraPersp(ctx);
+        };
+
+        // 战斗状态机调度器 (FUN_02092A80): 进入战斗时置位锁存(无超时)。
+        var origBattleMachine = RecompiledFuncs.ARM9.Funcs.Original.FUN_02092A80;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02092A80 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding && !Volatile.Read(ref s_inBattle))
+            {
+                Volatile.Write(ref s_suppressBattleHudSplit, false);
+                Volatile.Write(ref s_inBattle, true);
+                Console.Error.WriteLine("[BATTLE] enter via FUN_02092A80");
+            }
+            // 战斗调试诊断:定期转储战斗对象表,核对槽位布局与敌人 HP。
+            BattleDebugOptions.TickBattleDump();
+            origBattleMachine(ctx);
+        };
+
+        // 真正的遇敌转场入口：此处进入时同帧就会启动遇敌音效，而标题/厂商界面的普通淡变不会经过这里。
+        // 只投递请求，不直接在 ARM 回调里操作渲染器；进度由帧循环在全屏提交前推进。
+        var origEncounterTransition = RecompiledFuncs.ARM9.Funcs.Patches.FUN_02062678;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02062678 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding)
+            {
+                RequestBattleTransition();
+            }
+            origEncounterTransition(ctx);
+        };
+
+        // 战斗开场/场景建立 (FUN_02095720): 仅在入口置位,绝不在返回时清位。
+        var origBattleScene = RecompiledFuncs.ARM9.Funcs.Original.FUN_02095720;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_02095720 = ctx =>
+        {
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding && !Volatile.Read(ref s_inBattle))
+            {
+                Volatile.Write(ref s_suppressBattleHudSplit, false);
+                Volatile.Write(ref s_inBattle, true);
+                Console.Error.WriteLine("[BATTLE] enter via FUN_02095720");
+            }
+            origBattleScene(ctx);
+        };
+
+        // 战斗退场清理 (FUN_020955B4, 由 FUN_02092A80 退场态调用): 战斗彻底结束时立刻清位,无需推摇杆。
+        var origBattleCleanup = RecompiledFuncs.ARM9.Funcs.Original.FUN_020955B4;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020955B4 = ctx =>
+        {
+            origBattleCleanup(ctx);
+            if (!LibRecomp.ARM9.Recomp.IsUnwinding && Volatile.Read(ref s_inBattle))
+            {
+                Volatile.Write(ref s_inBattle, false);
+                Volatile.Write(ref s_suppressBattleHudSplit, false);
+                VehiclePassengerCombat.ResetTransfers();
+                BattleAttackMemory.ResetBattle();
+                Console.Error.WriteLine("[BATTLE] exit via FUN_020955B4");
+            }
+        };
+
+        // ★ 已删除 FUN_02039C94 / FUN_02039E74 的"大世界地图绘制即清位"hook:
+        // 这两个函数不只是大世界在用 —— 战斗背景/战斗地面在战斗期间同样会走到这条绘制路径,
+        // 在 FUN_02095720 内部调用它们时会把刚置位的战斗标记立刻清掉,导致战斗中 IsInBattle() 恒为 false
+        // (表现就是:下屏拆分消失、战斗高清素材不替换)。战斗结束改由上面的精准信号判定。
+
+
+        var origDropShelfUi = RecompiledFuncs.ARM9.Funcs.Original.FUN_020856F8;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_020856F8 = ctx =>
+        {
+            // FUN_020856F8 是战斗结算物品入包、战车装备装载等界面共用的物品 UI 入口。
+            // 不能只匹配普通物品的 0x02091EDF 返回地址，否则战车装备装载会漏掉，
+            // 优化布局仍把下屏拆成四块，装载界面就会变得零碎。
+            // 战斗中一进入物品界面就恢复原版下屏；保持到真正退场或下一场开始才复位，
+            // 切忌在本次函数返回时立刻恢复，否则掉落物逐件/等待确认期间会反复横跳。
+            if (Volatile.Read(ref s_inBattle))
+            {
+                if (!Volatile.Read(ref s_suppressBattleHudSplit))
+                {
+                    Console.Error.WriteLine($"[BATTLE] item UI R14=0x{ctx.R14:X8}: switch bottom screen to original layout");
+                }
+                Volatile.Write(ref s_suppressBattleHudSplit, true);
+            }
+            origDropShelfUi(ctx);
+        };
+
+        // 大世界 ARM9 热路径原生化(纯性能补丁,语义等价)。默认开启;
+        // MM3_DISABLE_FAST_PATCHES=1 可整体回退到原版重编译函数做 A/B 对比。
+        NativeFastPatches.Install();
     }
 
     /// <summary>
@@ -1757,6 +2473,10 @@ internal static unsafe partial class Program
             }
 
             Directory.CreateDirectory(s_presentDumpDir);
+            if (_renderer is not null)
+            {
+                _renderer.CaptureFinalFrame = true;
+            }
             Console.Error.WriteLine($"[PRESENTDUMP] dir={s_presentDumpDir} startPresent={s_presentDumpStart} startFrame={s_presentDumpStartFrame} count={s_presentDumpCount}");
         }
     }
@@ -1766,6 +2486,20 @@ internal static unsafe partial class Program
     {
         if (s_presentDumpDir is null || s_presentDumpSaved >= s_presentDumpCount || _renderer is null)
         {
+            return;
+        }
+
+        // 调试热键(F9):按需把当前已呈现帧(含 RmlUi 叠加层)保存为 PNG,便于交互测试。
+        if (s_presentDumpHotkeyRequested)
+        {
+            s_presentDumpHotkeyRequested = false;
+            var hotShot = _renderer.TakeFinalScreenshot();
+            if (hotShot is not null)
+            {
+                string hotPath = Path.Combine(s_presentDumpDir, $"hot_{DateTime.Now:HHmmss_fff}.png");
+                WritePngRgba(hotPath, hotShot.Width, hotShot.Height, hotShot.Pixels);
+                Console.Error.WriteLine($"[PRESENTDUMP] hotkey saved {hotPath} frame={Interlocked.Read(ref s_frames)}");
+            }
             return;
         }
 
@@ -1796,7 +2530,7 @@ internal static unsafe partial class Program
         Console.Error.WriteLine($"[PRESENT] idx={s_presentDumpSaved} frame={Interlocked.Read(ref s_frames)} " +
                                 $"blended={FrameRenderer.GxDebugLastBlended} alpha={FrameRenderer.GxDebugLastAlpha:0.00} " +
                                 $"replayPolys={FrameRenderer.GxDebugLastPolygonCount} " + _renderer.DescribeGxState());
-        var shot = _renderer.TakeScreenshot();
+        var shot = _renderer.TakeFinalScreenshot();
         if (shot is null)
         {
             return;
@@ -3332,8 +4066,36 @@ internal static unsafe partial class Program
         }
     }
 
-    private static ViewOptions GetViewOptions() =>
-        new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside, IsInBattle(), _settings.BattleHudSplit, _settings.HorizontalSplit, _settings.HorizontalSmallPos, _settings.FilterStrength, _settings.BottomFilter, _settings.BottomFilterStrength, _settings.BattleTransitionMode, _settings.BattleTransitionStrength);
+    private static ViewOptions GetViewOptions()
+    {
+        // 战斗 HUD 拆分是战斗内的专用布局，优先级高于普通下屏聚焦布局；编辑时仍允许临时预览。
+        bool battleHudSplit = IsBattleHudSplitActive();
+        OverlayLayout? overlay = GetEffectiveSizing() == ScreenSizing.CornerOverlay
+            && (!battleHudSplit || s_overlayEditorActive)
+            ? GetActiveOverlayLayout()
+            : null;
+        return new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside,
+            IsInBattle(), battleHudSplit, _settings.HorizontalSplit, _settings.HorizontalSmallPos,
+            _settings.FilterStrength, _settings.BottomFilter, _settings.BottomFilterStrength,
+            _settings.BattleTransitionMode, _settings.BattleTransitionStrength, overlay,
+            _settings.PipBorderWidth);
+    }
+
+    private static OverlayLayout? GetActiveOverlayLayout()
+    {
+        return OverlayLayoutPolicy.GetActiveLayout(
+            _settings.PipPreferOutside, s_overlayEditorActive, s_overlayEditorLayout,
+            s_overlayActivePreset, s_overlayLayouts.Presets);
+    }
+
+    private static void ResetOverlayOptimizationState()
+    {
+        s_overlayActivePreset = -1;
+        s_overlayEditorActive = false;
+        s_overlayEditorTopTarget = false;
+        s_overlayEditorDragMode = 0;
+        _renderer?.CancelOverlayScreenshot();
+    }
 
     /// <summary>
     /// 实验性 120FPS 模式的统一落地点:把「设置开关 / <c>MM3_INTERP</c> 环境变量」同步到
@@ -3509,8 +4271,20 @@ internal static unsafe partial class Program
             {
                 case Mm3Action.LaunchGame:
                 {
+                    if (string.Equals(item.Path, "roguelike", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (RoguelikeRuntime.HasRunResumeSave)
+                        {
+                            UiBridge.mm3_ui_hide_prelaunch();
+                            RoguelikeRuntime.EnterResumePrompt();
+                            break;
+                        }
+                        RoguelikeRuntime.PrepareDedicatedSave(resetToSeed: true);
+                    }
                     bool ok = startEmulation();
                     Console.Error.WriteLine($"UI: LaunchGame -> StartEmulation={ok}");
+                    if (ok && RoguelikeRuntime.IsDedicatedSaveSession)
+                        RoguelikeRuntime.ShowBootCover();
                     if (!ok)
                     {
                         UiBridge.mm3_ui_show_toast("warning", "ROM", "Failed to start game: select a valid Metal Max 3 .nds ROM.", 3500);
@@ -3524,6 +4298,86 @@ internal static unsafe partial class Program
                 case Mm3Action.PauseGame:
                     _paused = !_paused;
                     break;
+                case Mm3Action.Roguelike:
+                {
+                    var outcome = RoguelikeRuntime.HandleCommand(item.Path ?? "", _emulationStarted, IsInBattle());
+                    if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.EngageBattle)
+                    {
+                        // 战前存档已在整备阶段自动保存，不在入战队列激活后重复快照（避免读回直接进战斗）。
+                    }
+                    else if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.SaveRunProgress)
+                    {
+                        if (_emulationStarted && !IsInBattle() &&
+                            SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out string saveMsg))
+                        {
+                            RoguelikeRuntime.WriteRunResumeJson();
+                            RoguelikeRuntime.NotifyManualSaveComplete(true, "已保存远征进度（下次进入可继续）。");
+                            UiBridge.mm3_ui_show_toast("info", "肉鸽存档", "已保存当前远征进度。", 2500);
+                            GameLogger.Info("ROGUELIKE", saveMsg);
+                        }
+                        else
+                        {
+                            RoguelikeRuntime.NotifyManualSaveComplete(false, "当前状态无法保存（请在大世界非战斗状态下保存）。");
+                        }
+                    }
+                    else if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.ResumeSavedRun)
+                    {
+                        string resumePath = RoguelikeRuntime.RunResumeStatePath;
+                        if (File.Exists(resumePath))
+                        {
+                            try
+                            {
+                                byte[] candidate = File.ReadAllBytes(resumePath);
+                                _paused = false;
+                                if (!_emulationStarted || Game.StopForReload())
+                                {
+                                    _emulationStarted = false;
+                                    ResetRecompiledFunctionTables();
+                                    s_pendingLoadState = candidate;
+                                    bool ok = startEmulation();
+                                    if (ok) RoguelikeRuntime.OnRunResumed();
+                                    else s_pendingLoadState = null;
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                GameLogger.Error("ROGUELIKE", "继续远征存档失败：" + ex.Message, ex);
+                                RoguelikeRuntime.NotifyManualSaveComplete(false, "继续存档失败：" + ex.Message);
+                            }
+                        }
+                    }
+                    else if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.StartFreshRun)
+                    {
+                        bool ok = startEmulation();
+                        if (ok) RoguelikeRuntime.ShowBootCover();
+                    }
+                    else if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.LoadPreBattleSave)
+                    {
+                        string prePath = RoguelikeRuntime.PreBattleSavePath;
+                        if (File.Exists(prePath))
+                        {
+                            try
+                            {
+                                byte[] candidate = File.ReadAllBytes(prePath);
+                                _paused = false;
+                                if (!_emulationStarted || Game.StopForReload())
+                                {
+                                    _emulationStarted = false;
+                                    ResetRecompiledFunctionTables();
+                                    s_pendingLoadState = candidate;
+                                    bool ok = startEmulation();
+                                    if (ok) RoguelikeRuntime.OnPreBattleSaveRestored();
+                                    else s_pendingLoadState = null;
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                GameLogger.Error("ROGUELIKE", "读取战前即时存档失败：" + ex.Message, ex);
+                            }
+                        }
+                    }
+                    break;
+                }
                 case Mm3Action.StepFrame:
                     _paused = true;
                     Interlocked.Increment(ref _stepRequests);
@@ -3532,6 +4386,11 @@ internal static unsafe partial class Program
                 {
                     if (_emulationStarted && Game.FlushSave())
                     {
+                        if (RoguelikeRuntime.IsDedicatedSaveSession && !IsInBattle() &&
+                            SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out _))
+                        {
+                            RoguelikeRuntime.WriteRunResumeJson();
+                        }
                         UiBridge.mm3_ui_show_toast("info", Tr("存档", "存檔", "Save", "セーブ"),
                             Tr("已将内存 EEPROM 写入 data/saves/mm3.sav（自动保留 .bak 备份）。",
                                "已將記憶體 EEPROM 寫入 data/saves/mm3.sav（自動保留 .bak 備份）。",
@@ -3594,6 +4453,11 @@ internal static unsafe partial class Program
 
                     if (SaveSlots.SaveState(_dataFolder, slot, out string slotInfo))
                     {
+                        if (RoguelikeRuntime.IsDedicatedSaveSession && !IsInBattle() &&
+                            SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out _))
+                        {
+                            RoguelikeRuntime.WriteRunResumeJson();
+                        }
                         TrySaveSlotScreenshot(slot);
                         PublishSaveSlots();
                         UiBridge.mm3_ui_show_toast("info", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
@@ -3649,6 +4513,7 @@ internal static unsafe partial class Program
                     if (_emulationStarted)
                     {
                         _paused = false;
+                        GameDialogs.CancelActive();
                         if (Game.StopForReload())
                         {
                             _emulationStarted = false;
@@ -3769,6 +4634,106 @@ internal static unsafe partial class Program
                     UiBridge.mm3_ui_show_toast(disabled ? "info" : "warning", "自定义金手指", disableSummary, 4500);
                     break;
                 }
+                case Mm3Action.NativeGameSetVehicleItem:
+                {
+                    string result = "游戏尚未运行";
+                    if (_emulationStarted)
+                    {
+                        try
+                        {
+                            string[] parts = item.Path?.Split(':') ?? [];
+                            if (parts.Length == 3 && parts[0].Length == 1 &&
+                                int.TryParse(parts[1], out int slot) && int.TryParse(parts[2], out int newId))
+                            {
+                                uint? address = NativeVehicleService.SetItemId(item.Arg, parts[0][0], slot, newId);
+                                result = address is null
+                                    ? "参数无效（车辆/槽位/ID 超出范围）"
+                                    : $"已把槽位 {slot} 改为 ID {newId}（地址 0x{address.Value:X}，原版可能需要重新载入装备才生效）";
+                                NativeGameUiData.ForceRefresh();
+                            }
+                            else result = "参数格式错误";
+                        }
+                        catch (Exception ex) { result = "写入失败: " + ex.Message; }
+                    }
+                    UiBridge.mm3_ui_show_toast("info", "战车道具 ID", result, 3200);
+                    break;
+                }
+                case Mm3Action.NativeGameSetItemQuantity:
+                {
+                    string result = "游戏尚未运行";
+                    if (_emulationStarted)
+                    {
+                        try
+                        {
+                            string[] parts = item.Path?.Split(':') ?? [];
+                            if (parts.Length == 2 && int.TryParse(parts[0], out int slot) &&
+                                int.TryParse(parts[1], out int quantity))
+                            {
+                                uint? address = NativeInventoryService.SetQuantity(item.Arg, slot, quantity);
+                                result = address is null
+                                    ? "参数无效（分类/槽位/数量超出范围）"
+                                    : $"已把槽位 {slot} 数量改为 {quantity}（地址 0x{address.Value:X}）";
+                                NativeGameUiData.ForceRefresh();
+                            }
+                            else result = "参数格式错误";
+                        }
+                        catch (Exception ex) { result = "写入失败: " + ex.Message; }
+                    }
+                    UiBridge.mm3_ui_show_toast("info", "道具数量", result, 3200);
+                    break;
+                }
+                case Mm3Action.NativeGameSetVehicleByte:
+                {
+                    string result = "游戏尚未运行";
+                    if (_emulationStarted)
+                    {
+                        try
+                        {
+                            string[] parts = item.Path?.Split(':') ?? [];
+                            if (parts.Length == 3 && int.TryParse(parts[0], out int slot) &&
+                                int.TryParse(parts[1], out int off) && int.TryParse(parts[2], out int value))
+                            {
+                                uint? address = NativeVehicleService.SetByte(item.Arg, slot, off, value);
+                                result = address is null ? "参数无效"
+                                    : $"已把槽 {slot} 的 +{off:X} 字节改为 {value}（0x{address.Value:X}）";
+                                NativeGameUiData.ForceRefresh();
+                            }
+                            else result = "参数格式错误";
+                        }
+                        catch (Exception ex) { result = "写入失败: " + ex.Message; }
+                    }
+                    UiBridge.mm3_ui_show_toast("info", "装备字节", result, 3200);
+                    break;
+                }
+                case Mm3Action.NativeGameSetVehicleRaw:
+                {
+                    string result = "游戏尚未运行";
+                    if (_emulationStarted)
+                    {
+                        try
+                        {
+                            string[] parts = item.Path?.Split(':') ?? [];
+                            if (parts.Length == 3 && int.TryParse(parts[0], out int slot) &&
+                                int.TryParse(parts[1], out int word) && int.TryParse(parts[2], out int value))
+                            {
+                                uint? address = NativeVehicleService.SetRawField(item.Arg, slot, word, value);
+                                result = address is null
+                                    ? "参数无效（槽/偏移/值超出范围）"
+                                    : $"已把槽 {slot} 的 +{word * 2:X} 改为 {value}（地址 0x{address.Value:X}）";
+                                NativeGameUiData.ForceRefresh();
+                            }
+                            else result = "参数格式错误";
+                        }
+                        catch (Exception ex) { result = "写入失败: " + ex.Message; }
+                    }
+                    UiBridge.mm3_ui_show_toast("info", "装备字段", result, 3200);
+                    break;
+                }
+                case Mm3Action.NativeGameRefresh:
+                    NativeGameUiData.ForceRefresh();
+                    UiBridge.mm3_ui_show_toast("info", "游戏数据",
+                        _emulationStarted ? "已刷新背包与战车数据" : "游戏尚未运行", 1500);
+                    break;
                 case Mm3Action.NextSlot:
                     _saveSlot = _saveSlot % SaveSlots.Count + 1;
                     PublishSaveSlots();
@@ -3818,10 +4783,22 @@ internal static unsafe partial class Program
                     int oldScale = _settings.Scale;
                     var oldLayout = _settings.Layout;
                     int oldMargin = _settings.MarginWidth;
+                    bool oldPipPreferOutside = _settings.PipPreferOutside;
                     var native = new UiBridge.Mm3UiSettings();
                     UiBridge.mm3_ui_get_settings(&native);
                     _settings.FromNative(in native);
                     _settings.Save(_settingsPath);
+                    if (!_settings.PipPreferOutside)
+                    {
+                        ResetOverlayOptimizationState();
+                    }
+                    else if (!oldPipPreferOutside)
+                    {
+                        // 开启「叠加视口位置优化」后立即清零检测节流并重测，确保不用等待或重启即刻生效。
+                        s_overlayActivePreset = -1;
+                        s_overlayNextDetectTicks = 0;
+                        _renderer?.CancelOverlayScreenshot();
+                    }
                     // 新增配置项同步:UI 可能改了服务器地址 / UDP 端口 / 昵称 / 叠加层 / 金手指位掩码,
                     // 这里把联机参数同步成设置值,下次建房 / 加入即生效。
                     s_wanServerUrl = string.IsNullOrWhiteSpace(_settings.WanServerUrl)
@@ -4137,6 +5114,456 @@ internal static unsafe partial class Program
         }
     }
 
+    private static void ShowOverlayToast(string type, string message, int durationMs = 3600)
+    {
+        if (_uiReady)
+        {
+            UiBridge.mm3_ui_show_toast(type, "叠加窗口布局", message, durationMs);
+        }
+    }
+
+    private static void ShowOverlayEditorHint(string note = "")
+    {
+        if (!s_overlayEditorActive)
+        {
+            return;
+        }
+        var l = s_overlayEditorLayout;
+        string target = s_overlayEditorTopTarget ? "上屏" : "下屏";
+        float x = s_overlayEditorTopTarget ? l.TopX : l.X;
+        float y = s_overlayEditorTopTarget ? l.TopY : l.Y;
+        float w = s_overlayEditorTopTarget ? l.TopWidth : l.Width;
+        float h = s_overlayEditorTopTarget ? l.TopHeight : l.Height;
+        string prefix = string.IsNullOrWhiteSpace(note) ? "" : note + " ";
+        ShowOverlayToast("info", $"{prefix}正在编辑{target}：位置 {x * 100f:F0}%, {y * 100f:F0}%；尺寸 {w * 100f:F0}% × {h * 100f:F0}%。左键拖动移动，右键拖动等比缩放，方向键微调。Tab 切换编辑目标；Q/E 下屏不透明度 {l.BottomOpacity * 100f:F0}%；Z/C 上屏不透明度 {l.TopOpacity * 100f:F0}%。Ctrl+C 复制布局，Ctrl+V 粘贴布局；再按 F12 保存绑定，Esc 取消。", -1);
+    }
+
+    private static void RefreshOverlayDisplayOptions()
+    {
+        _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
+    }
+
+    private static string ReadDefaultOverlayLayouts()
+    {
+        try
+        {
+            string path = Path.Combine(_dataFolder, "overlay_layouts.txt");
+            return File.Exists(path) ? File.ReadAllText(path) : "";
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[OVERLAY] read default overlay layouts failed: {ex.Message}");
+            return "";
+        }
+    }
+
+    private static void BeginOverlayLayoutEditor()
+    {
+        if (_renderer is null || !_emulationStarted)
+        {
+            return;
+        }
+        if (!_settings.PipPreferOutside)
+        {
+            ShowOverlayToast("warning", "请先开启「叠加视口位置优化」，再使用 F12 编辑叠加布局。");
+            return;
+        }
+        if (GetEffectiveSizing() != ScreenSizing.CornerOverlay)
+        {
+            ShowOverlayToast("warning", "下屏聚焦布局仅在「画中画叠加」且未交换主副屏时可用。");
+            return;
+        }
+        if (!_renderer.TryGetOverlayEditorLayout(out OverlayLayout layout))
+        {
+            ShowOverlayToast("warning", "当前窗口还没有可编辑的画面。");
+            return;
+        }
+        s_overlayEditorLayout = OverlayLayoutStore.Normalize(layout);
+        _renderer.CancelOverlayScreenshot();
+        s_overlayEditorActive = true;
+        s_overlayEditorTopTarget = false;
+        s_overlayEditorDragMode = 0;
+        RefreshOverlayDisplayOptions();
+        ShowOverlayEditorHint();
+        GameLogger.Info("OVERLAY", $"开始编辑叠加窗口布局 x={s_overlayEditorLayout.X:F3} y={s_overlayEditorLayout.Y:F3} w={s_overlayEditorLayout.Width:F3} h={s_overlayEditorLayout.Height:F3} bottomOpacity={s_overlayEditorLayout.BottomOpacity:F2} topOpacity={s_overlayEditorLayout.TopOpacity:F2} topX={s_overlayEditorLayout.TopX:F3} topY={s_overlayEditorLayout.TopY:F3} topW={s_overlayEditorLayout.TopWidth:F3} topH={s_overlayEditorLayout.TopHeight:F3}");
+    }
+
+    private static void CommitOverlayLayoutEditor()
+    {
+        if (!s_overlayEditorActive)
+        {
+            return;
+        }
+        _renderer?.CancelOverlayScreenshot();
+        Screenshot? shot = _renderer?.TakeScreenshot();
+        byte[] fingerprint = shot is null ? [] : OverlayFingerprint.Compute(shot);
+        if (fingerprint.Length == 0)
+        {
+            ShowOverlayEditorHint("暂时无法读取当前画面（修改仍保留），请稍后再按 F12。");
+            return;
+        }
+        bool added = s_overlayLayouts.Upsert(fingerprint, s_overlayEditorLayout);
+        _settings.OverlayLayouts = s_overlayLayouts.Serialize();
+        string? saveError = null;
+        try
+        {
+            _settings.Save(_settingsPath);
+        }
+        catch (Exception ex)
+        {
+            saveError = ex.Message;
+            GameLogger.Error("OVERLAY", "保存下屏布局失败", ex);
+        }
+        s_overlayActivePreset = s_overlayLayouts.FindBest(fingerprint, out double error);
+        s_overlayEditorActive = false;
+        s_overlayEditorTopTarget = false;
+        s_overlayEditorDragMode = 0;
+        RefreshOverlayDisplayOptions();
+        string message = added
+            ? $"已绑定当前下屏画面（共 {s_overlayLayouts.Presets.Count} 个布局）。游戏画面匹配时自动应用，离开该画面后自动还原。"
+            : $"已更新当前下屏画面的布局（共 {s_overlayLayouts.Presets.Count} 个布局）。";
+        if (saveError is null)
+        {
+            ShowOverlayToast("info", message);
+        }
+        else
+        {
+            ShowOverlayToast("warning", $"{message} 但保存 settings.ini 失败：{saveError}", -1);
+        }
+        GameLogger.Info("OVERLAY", $"保存下屏布局: {(added ? "新增" : "更新")} count={s_overlayLayouts.Presets.Count} matchError={error:F2}");
+    }
+
+    private static void CancelOverlayLayoutEditor()
+    {
+        if (!s_overlayEditorActive)
+        {
+            return;
+        }
+        s_overlayEditorActive = false;
+        s_overlayEditorTopTarget = false;
+        s_overlayEditorDragMode = 0;
+        RefreshOverlayDisplayOptions();
+        ShowOverlayToast("info", "已取消下屏聚焦布局编辑。");
+        GameLogger.Info("OVERLAY", "取消编辑下屏布局");
+    }
+
+    private static bool AdjustOverlayEditor(float dx, float dy, float dw, float dh, float dBottomOpacity, float dTopOpacity)
+    {
+        if (!s_overlayEditorActive)
+        {
+            return false;
+        }
+        var l = s_overlayEditorLayout;
+        var updated = l with
+        {
+            BottomOpacity = l.BottomOpacity + dBottomOpacity,
+            TopOpacity = l.TopOpacity + dTopOpacity,
+        };
+        updated = s_overlayEditorTopTarget
+            ? updated with
+            {
+                TopX = l.TopX + dx,
+                TopY = l.TopY + dy,
+                TopWidth = l.TopWidth + dw,
+                TopHeight = l.TopHeight + dh,
+            }
+            : updated with
+            {
+                X = l.X + dx,
+                Y = l.Y + dy,
+                Width = l.Width + dw,
+                Height = l.Height + dh,
+            };
+        updated = OverlayLayoutStore.Normalize(updated);
+        if (updated == l)
+        {
+            return false;
+        }
+        s_overlayEditorLayout = updated;
+        RefreshOverlayDisplayOptions();
+        return true;
+    }
+
+    private static bool TryGetOverlayNormalizedPoint(float windowX, float windowY, out float nx, out float ny, bool clamp = false)
+    {
+        (nx, ny) = (0f, 0f);
+        if (_renderer is null || _sdlWindow == 0 || _width <= 0 || _height <= 0)
+        {
+            return false;
+        }
+        Sdl3Native.SDL_GetWindowSize(_sdlWindow, out int logicalW, out int logicalH);
+        if (logicalW <= 0 || logicalH <= 0)
+        {
+            return false;
+        }
+        float px = windowX * _width / logicalW;
+        float py = windowY * _height / logicalH;
+        return _renderer.TryMapOverlayWindowPoint(px, py, out nx, out ny, clamp);
+    }
+
+    private static void CopyOverlayEditorLayout()
+    {
+        if (!s_overlayEditorActive)
+        {
+            return;
+        }
+        try
+        {
+            string text = OverlayLayoutStore.SerializeClipboard(s_overlayEditorLayout);
+            if (Sdl3Native.SDL_SetClipboardText(text))
+            {
+                ShowOverlayEditorHint("已复制当前叠加布局（尚未保存）。");
+                GameLogger.Info("OVERLAY", "复制叠加布局到剪贴板");
+            }
+            else
+            {
+                ShowOverlayEditorHint($"复制布局失败：{Sdl3Native.GetErrorString()}");
+            }
+        }
+        catch (Exception ex)
+        {
+            GameLogger.Error("OVERLAY", "复制叠加布局失败", ex);
+            ShowOverlayEditorHint("复制布局失败，请查看日志。");
+        }
+    }
+
+    private static void PasteOverlayEditorLayout()
+    {
+        if (!s_overlayEditorActive)
+        {
+            return;
+        }
+        try
+        {
+            string text = Sdl3Native.GetClipboardText();
+            if (!OverlayLayoutStore.TryParseClipboard(text, out OverlayLayout layout))
+            {
+                ShowOverlayEditorHint("剪贴板为空或不是有效的 MM3 叠加布局。");
+                return;
+            }
+            if (layout == s_overlayEditorLayout)
+            {
+                ShowOverlayEditorHint("剪贴板中的叠加布局与当前布局相同。");
+                return;
+            }
+            s_overlayEditorLayout = layout;
+            s_overlayEditorDragMode = 0;
+            RefreshOverlayDisplayOptions();
+            ShowOverlayEditorHint("已从剪贴板粘贴布局（尚未保存，按 F12 绑定当前画面）。");
+            GameLogger.Info("OVERLAY", $"粘贴叠加布局 x={layout.X:F3} y={layout.Y:F3} w={layout.Width:F3} h={layout.Height:F3} bottomOpacity={layout.BottomOpacity:F2} topOpacity={layout.TopOpacity:F2} topX={layout.TopX:F3} topY={layout.TopY:F3} topW={layout.TopWidth:F3} topH={layout.TopHeight:F3}");
+        }
+        catch (Exception ex)
+        {
+            GameLogger.Error("OVERLAY", "粘贴叠加布局失败", ex);
+            ShowOverlayEditorHint("粘贴布局失败，请查看日志。");
+        }
+    }
+
+    private static bool TryHandleOverlayEditorEvent(uint type, byte* ev)
+    {
+        if (type == Sdl3Native.SDL_EVENT_KEY_DOWN && _emulationStarted)
+        {
+            int scancode = *(int*)(ev + SdlKeyboardScancodeOffset);
+            bool isRepeat = ev[SdlKeyboardRepeatOffset] != 0;
+            if (!s_overlayEditorActive)
+            {
+                // F12 必须能在游戏内菜单打开时进入编辑器：这样保存的才是该菜单画面的指纹。
+                if (!isRepeat && scancode == SdlScancodeF12)
+                {
+                    BeginOverlayLayoutEditor();
+                    return true;
+                }
+                return false;
+            }
+            bool ctrl = (*(ushort*)(ev + SdlKeyboardModOffset) & Sdl3Native.SDL_KMOD_CTRL) != 0;
+            if (!isRepeat && ctrl && scancode == SdlScancodeC)
+            {
+                CopyOverlayEditorLayout();
+                return true;
+            }
+            if (!isRepeat && ctrl && scancode == SdlScancodeV)
+            {
+                PasteOverlayEditorLayout();
+                return true;
+            }
+            if (!isRepeat && scancode == SdlScancodeF12)
+            {
+                CommitOverlayLayoutEditor();
+                return true;
+            }
+            if (!isRepeat && scancode == SdlScancodeEscape)
+            {
+                CancelOverlayLayoutEditor();
+                return true;
+            }
+            if (!isRepeat && scancode == SdlScancodeTab)
+            {
+                s_overlayEditorTopTarget = !s_overlayEditorTopTarget;
+                ShowOverlayEditorHint();
+                return true;
+            }
+            bool adjusted = false;
+            switch (scancode)
+            {
+                case SdlScancodeQ: adjusted = AdjustOverlayEditor(0, 0, 0, 0, -0.05f, 0); break;
+                case SdlScancodeE: adjusted = AdjustOverlayEditor(0, 0, 0, 0, 0.05f, 0); break;
+                case SdlScancodeZ: adjusted = AdjustOverlayEditor(0, 0, 0, 0, 0, -0.05f); break;
+                case SdlScancodeC: adjusted = AdjustOverlayEditor(0, 0, 0, 0, 0, 0.05f); break;
+                case SdlScancodeLeft: adjusted = AdjustOverlayEditor(-0.005f, 0, 0, 0, 0, 0); break;
+                case SdlScancodeRight: adjusted = AdjustOverlayEditor(0.005f, 0, 0, 0, 0, 0); break;
+                case SdlScancodeUp: adjusted = AdjustOverlayEditor(0, -0.005f, 0, 0, 0, 0); break;
+                case SdlScancodeDown: adjusted = AdjustOverlayEditor(0, 0.005f, 0, 0, 0, 0); break;
+            }
+            if (adjusted)
+            {
+                ShowOverlayEditorHint();
+            }
+            return true;
+        }
+        if (!s_overlayEditorActive)
+        {
+            return false;
+        }
+        if (type == Sdl3Native.SDL_EVENT_MOUSE_BUTTON_DOWN)
+        {
+            byte button = ev[SdlMouseButtonOffset];
+            float mx = *(float*)(ev + SdlMouseXOffset);
+            float my = *(float*)(ev + SdlMouseYOffset);
+            if ((button == 1 || button == 3) && TryGetOverlayNormalizedPoint(mx, my, out float nx, out float ny))
+            {
+                s_overlayEditorDragMode = button == 3 ? 2 : 1;
+                s_overlayEditorDragStartX = nx;
+                s_overlayEditorDragStartY = ny;
+                s_overlayEditorDragStartLayout = s_overlayEditorLayout;
+            }
+            return true;
+        }
+        if (type == Sdl3Native.SDL_EVENT_MOUSE_MOTION && s_overlayEditorDragMode != 0)
+        {
+            float mx = *(float*)(ev + SdlMouseXOffset);
+            float my = *(float*)(ev + SdlMouseYOffset);
+            // 拖出游戏画面时按边界钳制，避免指针越界后坐标突然跳回 0 造成下屏瞬移或缩成最小尺寸。
+            TryGetOverlayNormalizedPoint(mx, my, out float nx, out float ny, clamp: true);
+            float dx = nx - s_overlayEditorDragStartX;
+            float dy = ny - s_overlayEditorDragStartY;
+            var start = s_overlayEditorDragStartLayout;
+            if (s_overlayEditorDragMode == 1)
+            {
+                s_overlayEditorLayout = OverlayLayoutStore.Normalize(s_overlayEditorTopTarget
+                    ? start with { TopX = start.TopX + dx, TopY = start.TopY + dy }
+                    : start with { X = start.X + dx, Y = start.Y + dy });
+            }
+            else
+            {
+                // 等比缩放：以左上角为锚点，取相对变化更大的轴作为统一缩放系数，
+                // 再按画面边界和最小尺寸限制比例，避免归一化各自截断后把宽高比拉歪。
+                float baseW = s_overlayEditorTopTarget ? start.TopWidth : start.Width;
+                float baseH = s_overlayEditorTopTarget ? start.TopHeight : start.Height;
+                float startX = s_overlayEditorTopTarget ? start.TopX : start.X;
+                float startY = s_overlayEditorTopTarget ? start.TopY : start.Y;
+                float scaleX = (baseW + dx) / baseW;
+                float scaleY = (baseH + dy) / baseH;
+                float scale = MathF.Abs(scaleX - 1f) >= MathF.Abs(scaleY - 1f) ? scaleX : scaleY;
+                float minScale = MathF.Max(0.03f / baseW, 0.03f / baseH);
+                float maxScale = MathF.Min((1f - startX) / baseW, (1f - startY) / baseH);
+                scale = Math.Clamp(scale, minScale, MathF.Max(minScale, maxScale));
+                s_overlayEditorLayout = OverlayLayoutStore.Normalize(s_overlayEditorTopTarget
+                    ? start with
+                    {
+                        TopWidth = start.TopWidth * scale,
+                        TopHeight = start.TopHeight * scale,
+                    }
+                    : start with
+                    {
+                        Width = start.Width * scale,
+                        Height = start.Height * scale,
+                    });
+            }
+            RefreshOverlayDisplayOptions();
+            return true;
+        }
+        if (type == Sdl3Native.SDL_EVENT_MOUSE_BUTTON_UP)
+        {
+            byte button = ev[SdlMouseButtonOffset];
+            if ((s_overlayEditorDragMode == 1 && button == 1) || (s_overlayEditorDragMode == 2 && button == 3))
+            {
+                s_overlayEditorDragMode = 0;
+                ShowOverlayEditorHint();
+            }
+            return true;
+        }
+        // 编辑期间吞掉滚轮等鼠标事件，避免误触下屏触摸。
+        return type >= 0x400u && type < 0x500u;
+    }
+
+    /// <summary>检查下屏指纹；命中已录制的布局时立即应用，离开该画面后恢复普通 PiP。</summary>
+    private static void UpdateOverlayLayoutDetection()
+    {
+        if (_renderer is null)
+        {
+            return;
+        }
+        if (!_settings.PipPreferOutside)
+        {
+            if (s_overlayActivePreset != -1 || s_overlayEditorActive || s_overlayEditorTopTarget || s_overlayEditorDragMode != 0)
+            {
+                ResetOverlayOptimizationState();
+            }
+            return;
+        }
+        if (!OverlayLayoutPolicy.ShouldDetect(
+                _settings.PipPreferOutside, _uiReady, _emulationStarted, _paused, s_overlayEditorActive))
+        {
+            _renderer.CancelOverlayScreenshot();
+            return;
+        }
+        if (s_overlayLayouts.Presets.Count == 0)
+        {
+            _renderer.CancelOverlayScreenshot();
+            s_overlayActivePreset = -1;
+            return;
+        }
+        if (GetEffectiveSizing() != ScreenSizing.CornerOverlay)
+        {
+            _renderer.CancelOverlayScreenshot();
+            s_overlayActivePreset = -1;
+            return;
+        }
+        long now = Stopwatch.GetTimestamp();
+        Screenshot? shot = _renderer.ConsumeOverlayScreenshot();
+        if (now >= s_overlayNextDetectTicks)
+        {
+            // 截图请求仍按较短的固定间隔节流：持续每帧回读缓存内存会让 120Hz 呈现掉帧。
+            // 截好即在新结果到达的下一轮循环立即比对，不再累计命中/丢失次数，也不需要等下一次采样。
+            s_overlayNextDetectTicks = now + OverlayDetectIntervalTicks;
+            _renderer.RequestOverlayScreenshot();
+        }
+        if (shot is null)
+        {
+            return;
+        }
+        byte[] fingerprint = OverlayFingerprint.Compute(shot);
+        int best = s_overlayLayouts.FindBest(fingerprint, out double error);
+        int next = best >= 0 && error <= OverlayLayoutStore.MatchThreshold ? best : -1;
+        if (next == s_overlayActivePreset)
+        {
+            return;
+        }
+        int previous = s_overlayActivePreset;
+        s_overlayActivePreset = next;
+        if (next >= 0)
+        {
+            GameLogger.Info("OVERLAY", previous >= 0
+                ? $"布局切换 #{previous + 1}→#{next + 1}/{s_overlayLayouts.Presets.Count} error={error:F2}"
+                : $"命中布局 #{next + 1}/{s_overlayLayouts.Presets.Count} error={error:F2}");
+        }
+        else if (previous >= 0)
+        {
+            GameLogger.Info("OVERLAY", $"离开布局 #{previous + 1}，恢复普通 PiP error={error:F2}");
+        }
+        RefreshOverlayDisplayOptions();
+    }
+
     private static void PumpSdlEvents()
     {
         Span<byte> evBuf = stackalloc byte[128];
@@ -4164,12 +5591,31 @@ internal static unsafe partial class Program
                 // 只处理非 repeat 的 KEY_DOWN(长按不会反复切换),菜单打开时不抢键。
                 if (type == Sdl3Native.SDL_EVENT_KEY_DOWN && _emulationStarted && !UiBridge.mm3_ui_is_menu_open())
                 {
-                    int scancode = *(int*)(ev + 24);
-                    bool isRepeat = ev[37] != 0;
+                    int scancode = *(int*)(ev + SdlKeyboardScancodeOffset);
+                    bool isRepeat = ev[SdlKeyboardRepeatOffset] != 0;
                     if (!isRepeat && scancode == SdlScancodeF9)
                     {
                         PerfRecorder.Toggle();
                     }
+                }
+
+                // F9: 调试用按需导出当前最终帧(仅当设置了 MM3_GX_DUMP_PRESENTS 时启用)。
+                // 注意：F8 已被 UI 的 SlotLoad 占用，调试截图改用 F9 避免触发读档。
+                if (type == Sdl3Native.SDL_EVENT_KEY_DOWN && s_presentDumpDir is not null)
+                {
+                    int scancode = *(int*)(ev + 24);
+                    bool isRepeat = ev[37] != 0;
+                    if (!isRepeat && scancode == 66)
+                    {
+                        s_presentDumpHotkeyRequested = true;
+                        continue;
+                    }
+                }
+
+                // 叠加视口下屏布局编辑器（F12）优先于原生 UI 与游戏触摸。
+                if (TryHandleOverlayEditorEvent(type, ev))
+                {
+                    continue;
                 }
 
                 if (UiBridge.mm3_ui_handle_event(ev))
@@ -4184,9 +5630,9 @@ internal static unsafe partial class Program
 
                 if (type == Sdl3Native.SDL_EVENT_MOUSE_BUTTON_DOWN)
                 {
-                    byte button = ev[24];
-                    float mx = *(float*)(ev + 28);
-                    float my = *(float*)(ev + 32);
+                    byte button = ev[SdlMouseButtonOffset];
+                    float mx = *(float*)(ev + SdlMouseXOffset);
+                    float my = *(float*)(ev + SdlMouseYOffset);
                     if (button == 1)
                     {
                         _mouseDown = true;
@@ -4195,13 +5641,13 @@ internal static unsafe partial class Program
                 }
                 else if (type == Sdl3Native.SDL_EVENT_MOUSE_MOTION && _mouseDown)
                 {
-                    float mx = *(float*)(ev + 24);
-                    float my = *(float*)(ev + 28);
+                    float mx = *(float*)(ev + SdlMouseXOffset);
+                    float my = *(float*)(ev + SdlMouseYOffset);
                     HandleTouchAtWindowPoint(mx, my);
                 }
                 else if (type == Sdl3Native.SDL_EVENT_MOUSE_BUTTON_UP)
                 {
-                    byte button = ev[24];
+                    byte button = ev[SdlMouseButtonOffset];
                     if (button == 1)
                     {
                         _mouseDown = false;
@@ -4247,10 +5693,20 @@ internal static unsafe partial class Program
         held = down;
     }
 
+    private static bool s_releaseDialogButtons;
+
     private static void PollSdlInputs()
     {
         byte* keys = Sdl3Native.SDL_GetKeyboardState(out int numKeys);
         if (keys == null) return;
+        if (s_overlayEditorActive)
+        {
+            _fastForwarding = false;
+            _prevFfKey = false;
+            Video.SetSpeedMultiplier(1.0f);
+            Keypad.Pressed = Buttons.None;
+            return;
+        }
 
         int fsScancode = _settings.KeyScancodes[(int)ControlSlot.Fullscreen];
         bool fsDown = fsScancode > 0 && fsScancode < numKeys && keys[fsScancode] != 0;
@@ -4260,9 +5716,11 @@ internal static unsafe partial class Program
         }
         _prevFullscreenKey = fsDown;
 
-        bool menuOpen = UiBridge.mm3_ui_is_menu_open();
+        bool gameDialogOpen = GameDialogs.CapturesInput;
+        s_releaseDialogButtons |= gameDialogOpen;
+        bool menuOpen = gameDialogOpen || UiBridge.mm3_ui_is_menu_open();
         bool f2Down = Sdl3Native.SDL_SCANCODE_F2 < numKeys && keys[Sdl3Native.SDL_SCANCODE_F2] != 0;
-        if (f2Down && !_prevF2Key && !menuOpen)
+        if (f2Down && !_prevF2Key && !menuOpen && !RoguelikeRuntime.IsDedicatedSaveSession)
         {
             s_actionQueue.Enqueue((Mm3Action.CycleLayout, 0, null));
         }
@@ -4283,19 +5741,140 @@ internal static unsafe partial class Program
         _prevF4Key = f4Down;
 
         _activeGamepad = FirstGamepad();
+        // 肉鸽模式下：手柄 Select / 键盘 F2 快速切换外部 UI 与原生游戏；UI 打开且处于主视图时支持手柄方向键/A/B/X 与键盘方向键/Enter/Esc 导航。
+        if (RoguelikeRuntime.IsDedicatedSaveSession && !IsInBattle() && !RoguelikeRuntime.IsAutoBootActive)
+        {
+            const int scRight = 79;
+            const int scLeft = 80;
+            const int scDown = 81;
+            const int scUp = 82;
+            const int scReturn = 40;
+            const int scEscape = 41;
+            bool SlotKeyDown(ControlSlot slot)
+            {
+                int sc = _settings.KeyScancodes[(int)slot];
+                return sc > 0 && sc < numKeys && keys[sc] != 0;
+            }
+            short rogueLx = _activeGamepad != 0 ? Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, 0) : (short)0;
+            short rogueLy = _activeGamepad != 0 ? Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, 1) : (short)0;
+            bool selectPad = _activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Select]);
+            bool toggleDown = f2Down || selectPad;
+            if (toggleDown && !_prevRogueToggleHeld && _emulationStarted &&
+                RoguelikeRuntime.CurrentPhase is not (MetalMax3.Roguelike.RogueRunPhase.ResumePrompt or MetalMax3.Roguelike.RogueRunPhase.StarterSelect))
+            {
+                RoguelikeRuntime.HandleCommand(
+                    RoguelikeRuntime.IsOverlayOpen ? "orig_close" : "orig_open",
+                    _emulationStarted, IsInBattle());
+            }
+            _prevRogueToggleHeld = toggleDown;
+
+            if (RoguelikeRuntime.IsOverlayOpen && RoguelikeRuntime.IsMainGameViewActive)
+            {
+                int navDx = 0, navDy = 0;
+                bool navLeft = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Left])) ||
+                    SlotKeyDown(ControlSlot.Left) || (scLeft < numKeys && keys[scLeft] != 0) ||
+                    (_activeGamepad != 0 && rogueLx <= -16384);
+                bool navRight = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Right])) ||
+                    SlotKeyDown(ControlSlot.Right) || (scRight < numKeys && keys[scRight] != 0) ||
+                    (_activeGamepad != 0 && rogueLx >= 16384);
+                bool navUp = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Up])) ||
+                    SlotKeyDown(ControlSlot.Up) || (scUp < numKeys && keys[scUp] != 0) ||
+                    (_activeGamepad != 0 && rogueLy <= -16384);
+                bool navDown = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Down])) ||
+                    SlotKeyDown(ControlSlot.Down) || (scDown < numKeys && keys[scDown] != 0) ||
+                    (_activeGamepad != 0 && rogueLy >= 16384);
+                if (navLeft) navDx = -1;
+                else if (navRight) navDx = 1;
+                if (navUp) navDy = -1;
+                else if (navDown) navDy = 1;
+                int navCode = (navDx + 1) * 3 + (navDy + 1);
+                if (navCode != _prevRogueNavCode && navCode != 4)
+                    RoguelikeRuntime.NavigateGrid(navDx, navDy);
+                _prevRogueNavCode = navCode;
+
+                bool confirmDown = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.A])) ||
+                                   SlotKeyDown(ControlSlot.A) ||
+                                   (scReturn < numKeys && keys[scReturn] != 0);
+                if (confirmDown && !_prevRogueConfirmHeld)
+                {
+                    string? cmd = RoguelikeRuntime.GetFocusedCommand();
+                    if (!string.IsNullOrEmpty(cmd))
+                        s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, cmd));
+                }
+                _prevRogueConfirmHeld = confirmDown;
+
+                bool cancelDown = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.B])) ||
+                                  SlotKeyDown(ControlSlot.B) ||
+                                  (scEscape < numKeys && keys[scEscape] != 0);
+                if (cancelDown && !_prevRogueCancelHeld && _emulationStarted &&
+                    RoguelikeRuntime.CurrentPhase is not (MetalMax3.Roguelike.RogueRunPhase.ResumePrompt or MetalMax3.Roguelike.RogueRunPhase.StarterSelect))
+                {
+                    RoguelikeRuntime.HandleCommand("orig_close", _emulationStarted, IsInBattle());
+                }
+                _prevRogueCancelHeld = cancelDown;
+
+                bool menuBtnDown = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.X])) ||
+                                   SlotKeyDown(ControlSlot.X);
+                if (menuBtnDown && !_prevRogueMenuHeld && _emulationStarted)
+                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_native_menu"));
+                _prevRogueMenuHeld = menuBtnDown;
+
+                bool shopView = RoguelikeRuntime.IsShopView;
+                bool lrLDown = shopView && (SlotKeyDown(ControlSlot.L) ||
+                    (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.L])));
+                bool lrRDown = shopView && (SlotKeyDown(ControlSlot.R) ||
+                    (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.R])));
+                if (lrLDown && !_prevRogueLHeld && _emulationStarted)
+                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_shop_tab_step:-1"));
+                if (lrRDown && !_prevRogueRHeld && _emulationStarted)
+                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_shop_tab_step:1"));
+                _prevRogueLHeld = lrLDown;
+                _prevRogueRHeld = lrRDown;
+
+                bool townShop = RoguelikeRuntime.CurrentPhase == MetalMax3.Roguelike.RogueRunPhase.TownShop;
+                bool yDown = townShop && (SlotKeyDown(ControlSlot.Y) ||
+                    (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Y])));
+                if (yDown && !_prevRogueYHeld && _emulationStarted)
+                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_leave_town"));
+                _prevRogueYHeld = yDown;
+            }
+            else
+            {
+                _prevRogueNavCode = 4;
+                _prevRogueConfirmHeld = false;
+                _prevRogueCancelHeld = false;
+                _prevRogueMenuHeld = false;
+                _prevRogueLHeld = false;
+                _prevRogueRHeld = false;
+                _prevRogueYHeld = false;
+            }
+        }
+        else
+        {
+            _prevRogueToggleHeld = false;
+            _prevRogueNavCode = 4;
+            _prevRogueConfirmHeld = false;
+            _prevRogueCancelHeld = false;
+            _prevRogueMenuHeld = false;
+            _prevRogueLHeld = false;
+            _prevRogueRHeld = false;
+            _prevRogueYHeld = false;
+        }
         // 菜单内仍跟踪按住状态，避免关菜单时误存档或读档。
         bool allowSlots = _emulationStarted && !menuOpen;
         PollSlot(ControlSlot.SlotSave, Mm3Action.SaveSlot, ref _saveHeld, keys, numKeys, allowSlots);
         PollSlot(ControlSlot.SlotPrev, Mm3Action.PrevSlot, ref _prevSlotHeld, keys, numKeys, allowSlots);
         PollSlot(ControlSlot.SlotNext, Mm3Action.NextSlot, ref _nextSlotHeld, keys, numKeys, allowSlots);
-        PollSlot(ControlSlot.SlotLoad, Mm3Action.LoadSlot, ref _loadHeld, keys, numKeys, allowSlots);
+        PollSlot(ControlSlot.SlotLoad, Mm3Action.LoadSlot, ref _loadHeld, keys, numKeys, allowSlots || (_emulationStarted && gameDialogOpen));
 
-        if (!_emulationStarted || menuOpen)
+        if (!_emulationStarted || (menuOpen && !gameDialogOpen))
         {
             _fastForwarding = false;
             _prevFfKey = false;
             Video.SetSpeedMultiplier(1.0f);
-            Keypad.Pressed = Buttons.None;
+            Keypad.Pressed = _emulationStarted && RoguelikeRuntime.IsAutoBootActive
+                ? RoguelikeRuntime.GetSyntheticButtons()
+                : Buttons.None;
             return;
         }
 
@@ -4316,6 +5895,8 @@ internal static unsafe partial class Program
         {
             for (int i = 0; i < 12; i++)
             {
+                if (RoguelikeRuntime.IsDedicatedSaveSession && i == (int)ControlSlot.Select)
+                    continue;
                 if (PadDown(_settings.PadBindings[i]))
                     state |= HostSettings.ButtonForSlot(i);
             }
@@ -4330,6 +5911,11 @@ internal static unsafe partial class Program
             ffActive |= PadDown(_settings.PadBindings[(int)ControlSlot.FastForward]);
         }
 
+        if (s_autopressSequence is null && GameDialogs.RouteButtons(state))
+        {
+            Keypad.Pressed = Buttons.None;
+            return;
+        }
         if (ffActive && !_prevFfKey)
         {
             _fastForwarding = !_fastForwarding;
@@ -4342,7 +5928,13 @@ internal static unsafe partial class Program
             return;
         }
 
-        Keypad.Pressed = s_autoNewGame ? s_autoPressed : state;
+        if (s_releaseDialogButtons)
+        {
+            const Buttons dialogButtons = Buttons.A | Buttons.B | Buttons.X | Buttons.Y | Buttons.Up | Buttons.Down | Buttons.Left | Buttons.Right | Buttons.L | Buttons.R;
+            s_releaseDialogButtons = (state & dialogButtons) != 0;
+            state &= ~dialogButtons;
+        }
+        Keypad.Pressed = (s_autoNewGame ? s_autoPressed : state) | RoguelikeRuntime.GetSyntheticButtons();
     }
 
     private static void HandleTouchAtWindowPoint(float windowX, float windowY)

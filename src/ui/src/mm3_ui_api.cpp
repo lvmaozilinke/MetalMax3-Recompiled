@@ -2,9 +2,12 @@
 
 #include "app.hpp"
 #include "host.hpp"
+#include "input.hpp"
 #include "menu_bar.hpp"
+#include "modal.hpp"
 #include "overlay.hpp"
 #include "prelaunch.hpp"
+#include "roguelike_window.hpp"
 #include "ui.hpp"
 
 #include <SDL3/SDL.h>
@@ -28,6 +31,38 @@ std::recursive_mutex& api_mutex() {
 #endif
 
 namespace {
+
+namespace {
+struct DialogScreen { uint32_t x0, y0, x1, y1; } sDialogScreen{};
+
+class GameDialog final : public ui::Modal {
+public:
+    GameDialog(Props props, uint64_t id) : Modal(std::move(props)), session(id) {}
+    const uint64_t session;
+
+    void update() override {
+        const auto [x0, y0, x1, y1] = sDialogScreen;
+        const bool valid = x1 > x0 && y1 > y0;
+        if (valid != mScreenVisible || x0 != mLast.x0 || y0 != mLast.y0 || x1 != mLast.x1 || y1 != mLast.y1) {
+            mLast = sDialogScreen;
+            mScreenVisible = valid;
+            mRoot->SetProperty("visibility", valid ? "visible" : "hidden");
+            if (valid) {
+                mRoot->SetProperty("left", std::to_string(x0) + "px");
+                mRoot->SetProperty("top", std::to_string(y0) + "px");
+                mRoot->SetProperty("width", std::to_string(x1 - x0) + "px");
+                mRoot->SetProperty("height", std::to_string(y1 - y0) + "px");
+                // 文字比原版略小；几何尺寸在 RCSS 中按 1/0.8 等比放大以保持框体像素不变。
+                mRoot->SetProperty("font-size", std::to_string((y1 - y0) * 0.052f) + "px");
+            }
+        }
+        Modal::update();
+    }
+private:
+    DialogScreen mLast{};
+    bool mScreenVisible = true;
+};
+}
 
 bool sUiReady = false;
 
@@ -60,6 +95,10 @@ void write_fixed_string(char* dest, std::size_t capacity, const char* value) noe
 // 归一化追加字段:掩码裁剪到合法位宽,端口/服务器/昵称留空时回填默认值。
 void normalize_extended_settings(Mm3UiSettings& settings) noexcept {
     settings.overlay_flags &= 0x0F;
+    settings.ui_style = settings.ui_style == 2 ? 2 : 1;
+    if (settings.pip_border_width_bias < 1 || settings.pip_border_width_bias > 65) {
+        settings.pip_border_width_bias = 33;  // 旧宿主/旧 UI 未写该字段时使用默认 0 像素。
+    }
     if (settings.hd_status_overlay != 0 && settings.hd_status_overlay != 1) {
         settings.hd_status_overlay = 0;
     }
@@ -143,6 +182,11 @@ MM3_UI_API void mm3_ui_update(const Mm3DebugTelemetry* telemetry) {
     ui::update();
 }
 
+MM3_UI_API void mm3_ui_set_native_game_data(const Mm3NativeGameData* data) {
+    if (!sUiReady || data == nullptr) return;
+    ui::app().native_game_data = *data;
+}
+
 MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t count, int32_t revision, int32_t currentSlot) {
     std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (!sUiReady) return;
@@ -180,8 +224,68 @@ MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const cha
         type ? type : "info",
         title ? title : "",
         message ? message : "",
-        std::chrono::milliseconds(durationMs > 0 ? durationMs : 2500),
+        // durationMs < 0：常驻提示（由下一条普通提示或新的常驻提示替换）；
+        // durationMs == 0 对旧调用方仍表示使用默认时长。
+        std::chrono::milliseconds(durationMs < 0 ? 0 : (durationMs == 0 ? 2500 : durationMs)),
     });
+}
+
+namespace {
+
+bool open_dialog_impl(uint64_t session, const char* title, const char* body,
+    const Mm3DialogOption* options, int32_t count, Mm3DialogCallback onResult,
+    const char* variant) {
+    if (!sUiReady || session == 0 || !options || count <= 0 || count > 12 || !onResult ||
+        ui::any_document_visible()) return false;
+
+    const auto finish = [session, onResult](ui::Modal& modal, int32_t outcome, int32_t id) {
+        if (modal.pending_close() || modal.closed()) return;
+        // 游戏对白独立打开，没有覆盖过菜单栏。关闭时无需恢复底层文档的焦点。
+        modal.force_hide(true);
+        ui::input::sync_input_block();
+        onResult(session, outcome, id);
+    };
+    ui::Modal::Props props{};
+    props.title = title ? title : "";
+    props.bodyText = body ? body : "";
+    props.variant = variant;
+    props.isVertical = true;
+    props.onDismiss = [finish](ui::Modal& modal) { finish(modal, 1, 0); };
+    for (int32_t i = 0; i < count; ++i) {
+        if (!options[i].label) return false;
+        props.actions.push_back({
+            .label = options[i].label,
+            .onPressed = [finish, id = options[i].id](ui::Modal& modal) { finish(modal, 0, id); },
+        });
+    }
+    ui::push_document(std::make_unique<GameDialog>(std::move(props), session));
+    return true;
+}
+
+}  // namespace
+
+MM3_UI_API bool mm3_ui_open_dialog(uint64_t session, const char* title, const char* body,
+    const Mm3DialogOption* options, int32_t count, Mm3DialogCallback onResult) {
+    return open_dialog_impl(session, title, body, options, count, onResult, "game-dialog");
+}
+
+MM3_UI_API void mm3_ui_set_dialog_screen(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+    sDialogScreen = {x0, y0, x1, y1};
+}
+
+MM3_UI_API void mm3_ui_close_dialog(uint64_t session) {
+    if (!sUiReady) return;
+    auto* dialog = dynamic_cast<GameDialog*>(ui::top_document());
+    if (dialog && dialog->session == session) {
+        dialog->force_hide(true);
+        ui::input::sync_input_block();
+    }
+}
+
+MM3_UI_API void mm3_ui_focus_dialog(uint64_t session, int32_t option) {
+    if (!sUiReady) return;
+    auto* dialog = dynamic_cast<GameDialog*>(ui::top_document());
+    if (dialog && dialog->session == session) dialog->focus_action(option);
 }
 
 MM3_UI_API bool mm3_ui_is_menu_open() {
@@ -201,6 +305,13 @@ MM3_UI_API void mm3_ui_open_prelaunch() {
     ui::pop_to_or_push<ui::Prelaunch>([](auto&) {});
 }
 
+MM3_UI_API void mm3_ui_hide_prelaunch() {
+    if (!sUiReady) return;
+    if (auto* doc = ui::find_document(ui::DocumentScope::Prelaunch)) {
+        static_cast<ui::Prelaunch*>(doc)->hide(true);
+    }
+}
+
 MM3_UI_API void mm3_ui_open_menu_bar() {
     std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
     if (!sUiReady) return;
@@ -218,6 +329,43 @@ MM3_UI_API void mm3_ui_set_custom_cheats_text(const char* text) {
 
 MM3_UI_API void mm3_ui_set_custom_cheats_status(const char* status) {
     ui::app().custom_cheats_status = status != nullptr ? status : "";
+}
+
+MM3_UI_API bool mm3_ui_overlay_set_bitmap(int32_t slot, const uint8_t* rgba, int32_t width, int32_t height,
+                                        uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+    return ui::host::set_overlay_bitmap(slot, rgba, width, height, x0, y0, x1, y1);
+}
+
+MM3_UI_API void mm3_ui_overlay_set_offset(int32_t slot, float offsetX, float offsetY) {
+    ui::host::set_overlay_offset(slot, offsetX, offsetY);
+}
+
+MM3_UI_API void mm3_ui_overlay_clear(int32_t slot) {
+    ui::host::clear_overlay(slot);
+}
+
+MM3_UI_API void mm3_ui_open_roguelike(void) {
+    ui::roguelike_open();
+}
+
+MM3_UI_API void mm3_ui_set_roguelike_markup(const char* markup) {
+    ui::roguelike_set_markup(markup != nullptr ? markup : "");
+}
+
+MM3_UI_API void mm3_ui_set_roguelike_visible(bool visible) {
+    ui::roguelike_set_visible(visible);
+}
+
+MM3_UI_API bool mm3_ui_is_roguelike_open(void) {
+    return ui::roguelike_is_open();
+}
+
+MM3_UI_API void mm3_ui_set_roguelike_focus(const char* command) {
+    ui::roguelike_set_focus(command != nullptr ? command : "");
+}
+
+MM3_UI_API void mm3_ui_roguelike_play_sound(int32_t soundKind) {
+    ui::roguelike_play_sound(soundKind);
 }
 
 MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily) {

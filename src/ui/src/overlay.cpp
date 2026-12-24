@@ -6,6 +6,7 @@
 #include "ui_i18n.hpp"
 
 #include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_clipboard.h>
 
 #include <algorithm>
 #include <chrono>
@@ -149,6 +150,15 @@ Rml::String wan_quality_label(int32_t rttMs) {
 Overlay::Overlay() : Document(kDocumentSource, true, DocumentScope::Overlay) {
     mPerfHudElement = mDocument ? mDocument->GetElementById("perf-hud") : nullptr;
     mChatStackElement = mDocument ? mDocument->GetElementById("chat-stack") : nullptr;
+    listen(mDocument, Rml::EventId::Click, [](Rml::Event& event) {
+        for (auto* element = event.GetTargetElement(); element; element = element->GetParentNode()) {
+            if (!element->HasAttribute("debug-copy")) continue;
+            const auto text = element->GetAttribute<Rml::String>("debug-copy", "");
+            if (SDL_SetClipboardText(text.c_str())) set_text_content(element->QuerySelector("copy-label"), "已复制");
+            event.StopPropagation();
+            break;
+        }
+    });
     listen(mDocument, Rml::EventId::Transitionend, [this](Rml::Event& event) {
         auto* target = event.GetTargetElement();
         if (!target || target->HasAttribute("open")) return;
@@ -287,6 +297,11 @@ void Overlay::check_toasts() {
         }
         mDisplayedToasts.clear();
         Rml::Element* elem = create_toast(stack, toast);
+        if (toast.type == "rmi-debug") {
+            auto* label = append(elem, "copy-label");
+            append_text(label, "复制 ID 和 LR");
+            elem->SetAttribute("debug-copy", toast.content);
+        }
         Rml::Element* prog = elem->QuerySelector("progress");
         elem->SetAttribute("open", true);
         mDisplayedToasts.push_back({elem, prog, clock::now(), toast.duration, false, {}});
@@ -372,7 +387,7 @@ void Overlay::update_toasts() {
             float rem = 1.0f - float(elapsed.count()) / float(t.duration.count());
             t.progress->SetAttribute("value", std::clamp(rem, 0.0f, 1.0f));
         }
-        if (!t.hiding && elapsed >= t.duration && t.element && t.element->HasAttribute("open")) {
+        if (!t.hiding && t.duration.count() > 0 && elapsed >= t.duration && t.element && t.element->HasAttribute("open")) {
             t.element->RemoveAttribute("open");
             t.hiding = true;
             t.hideStartedAt = now;

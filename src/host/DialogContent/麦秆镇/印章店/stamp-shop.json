@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "dialogues": [
+    {
+      "title": "集换印章店",
+      "text": "欢迎光临集换印章店！",
+      "matches": [
+        { "npc": "麦秆镇.印章店", "messageId": "0xB6F5713E", "caller": "0x0204B1D3" }
+      ]
+    },
+    {
+      "title": "集换印章店",
+      "text": "请问，有什么事吗？",
+      "matches": [
+        { "npc": "麦秆镇.印章店", "function": "0x02045898", "caller": "0x0204B2BF" }
+      ],
+      "options": [
+        { "nativeResult": 0, "label": "卖点什么" },
+        { "nativeResult": 1, "label": "纪念品清单" },
+        { "nativeResult": 2, "label": "没事" }
+      ],
+      "cancelResult": -1
+    },
+    {
+      "title": "集换印章店",
+      "text": "那么就请下次再来。",
+      "endsConversation": true,
+      "matches": [
+        { "npc": "麦秆镇.印章店", "messageId": "0x2FFC2084", "caller": "0x0204B679" }
+      ]
+    },
+    {
+      "title": "战车用品店",
+      "text": "欢迎光临！我们店的战车用品应有尽有！",
+      "matches": [
+        { "npc": "麦秆镇.战车用品店", "function": "0x02045898", "caller": "0x0204E281" }
+      ],
+      "options": [
+        { "nativeResult": 0, "label": "买" },
+        { "nativeResult": 1, "label": "卖" },
+        { "nativeResult": 2, "label": "再见" }
+      ],
+      "cancelResult": -1
+    },
+    {
+      "title": "战车用品店",
+      "text": "欢迎下次光临~",
+      "endsConversation": true,
+      "matches": [
+        { "npc": "麦秆镇.印章店", "messageId": "0x670CC87D", "caller": "0x0204E6EB" }
+      ]
+    },
+    {
+      "title": "全满服务",
+      "text": "欢迎来到全满服务！您要补给吗？",
+      "matches": [
+        { "npc": "麦秆镇.全满服务", "function": "0xE35F767A", "caller": "0x0204F233" }
+      ],
+      "options": [
+        { "nativeResult": 0, "label": "是" },
+        { "nativeResult": 1, "label": "不是" }
+      ],
+      "cancelResult": -1
+    }
+  ]
+}

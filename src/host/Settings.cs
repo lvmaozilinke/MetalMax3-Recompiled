@@ -68,7 +68,9 @@ internal sealed unsafe class HostSettings
     public float UiScale { get; set; } = 0.0f;
     public PipCorner PipCorner { get; set; } = PipCorner.TopLeft;
     public int PipSize { get; set; } = 1; // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%, 6=12%, 7=16%, 8=20%
-    public bool PipPreferOutside { get; set; } = true;
+    /// <summary>画中画副屏黑边宽度（物理像素）：负值向内裁剪源画面并铺满原区域，0 无黑边，正值向外扩。</summary>
+    public int PipBorderWidth { get; set; } = ViewOptions.DefaultPipBorderWidth;
+    public bool PipPreferOutside { get; set; } = false;
     public GraphicsFilter Filter { get; set; } = GraphicsFilter.Auto;
     /// <summary>后处理滤镜强度（0..100），仅对锐化/扫描线/LCD/NDS 色彩校正生效；默认 100。</summary>
     public int FilterStrength { get; set; } = 100;
@@ -86,6 +88,16 @@ internal sealed unsafe class HostSettings
     /// <summary>进入战斗过渡效果强度（1..100）。</summary>
     public int BattleTransitionStrength { get; set; } = 70;
     public bool TankMenuYSwitch { get; set; }
+    /// <summary>战车装载列表覆盖已有物品时先询问是否替换；默认开启，可即时关闭。</summary>
+    public bool TankReplaceConfirm { get; set; } = true;
+    /// <summary>界面风格：1=荒原终端（新版），2=经典版。可即时切换并保存。</summary>
+    public int UiStyle { get; set; } = 1;
+    public bool RmiWindowed { get; set; }
+    public bool RmiWindowedDebug { get; set; }
+    /// <summary>优化售出界面：用 1:1 下屏像素窗口显示商店批量出售（重启后生效）。</summary>
+    public bool StampShopSellUi { get; set; }
+    /// <summary>优化售出界面 Debug：输出 [STAMP-SELL] 日志（重启后生效）。</summary>
+    public bool StampShopSellUiDebug { get; set; }
     public bool GuideEncounter { get; set; } = true;
     public bool BountyEncounter { get; set; } = true;
     public bool GuideEncounterMixNeighbors { get; set; }
@@ -166,6 +178,8 @@ internal sealed unsafe class HostSettings
     /// <summary>联机昵称(默认「猎人」)。</summary>
     public string WanNickname { get; set; } = WanMultiplayer.DefaultNickname;
     public string? CustomRomPath { get; set; }
+    /// <summary>叠加视口下屏布局录制（F12 保存）。空字符串表示尚未录制任何聚焦布局。</summary>
+    public string OverlayLayouts { get; set; } = "";
 
     /// <summary><c>wan_server_url</c> 固定缓冲容量(必须与 ABI 的 <c>char[128]</c> 一致)。</summary>
     public const int WanServerUrlCapacity = 128;
@@ -233,6 +247,9 @@ internal sealed unsafe class HostSettings
             UiScale = UiScale,
             PipCorner = (int)PipCorner,
             PipSize = PipSize,
+            // 偏移编码：0 留给旧版 mm3_ui.dll（未写该字段），1 对应 -32，33 为默认 0，65 对应 +32。
+            PipBorderWidthBias = Math.Clamp(PipBorderWidth, ViewOptions.MinPipBorderWidth, ViewOptions.MaxPipBorderWidth)
+                - ViewOptions.MinPipBorderWidth + 1,
             PipPreferOutside = PipPreferOutside ? 1 : 0,
             GraphicsFilter = (int)Filter,
             FilterStrength = Math.Clamp(FilterStrength, 0, 100),
@@ -246,7 +263,13 @@ internal sealed unsafe class HostSettings
             // 偏移编码:0 留给旧版 mm3_ui.dll(未写该字段),1 表示关闭。
             BattleTransitionMode = Math.Clamp(BattleTransitionMode, 0, 9) + 1,
             BattleTransitionStrength = Math.Clamp(BattleTransitionStrength, 1, 100),
+            TankReplaceConfirm = TankReplaceConfirm ? 1 : 0,
+            UiStyle = UiStyle == 2 ? 2 : 1,
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
+            RmiWindowed = RmiWindowed ? 1 : 0,
+            RmiWindowedDebug = RmiWindowedDebug ? 1 : 0,
+            StampShopSellUi = StampShopSellUi ? 1 : 0,
+            StampShopSellUiDebug = StampShopSellUiDebug ? 1 : 0,
             GuideEncounter = GuideEncounter ? 1 : 0,
             BountyEncounter = BountyEncounter ? 1 : 0,
             GuideEncounterMixNeighbors = GuideEncounterMixNeighbors ? 1 : 0,
@@ -309,6 +332,10 @@ internal sealed unsafe class HostSettings
         UiScale = n.UiScale;
         PipCorner = (PipCorner)Math.Clamp(n.PipCorner, 0, 3);
         PipSize = Math.Clamp(n.PipSize, 0, 8);
+        if (n.PipBorderWidthBias is >= 1 and <= 65)
+        {
+            PipBorderWidth = n.PipBorderWidthBias + ViewOptions.MinPipBorderWidth - 1;
+        }
         PipPreferOutside = n.PipPreferOutside != 0;
         Filter = (GraphicsFilter)Math.Clamp(n.GraphicsFilter, 0, 12);
         // 0 = 旧版 mm3_ui.dll 未写该字段，保留 settings.ini 已加载值。
@@ -331,7 +358,15 @@ internal sealed unsafe class HostSettings
             BattleTransitionMode = n.BattleTransitionMode - 1;
         if (n.BattleTransitionStrength is >= 1 and <= 100)
             BattleTransitionStrength = n.BattleTransitionStrength;
+        TankReplaceConfirm = n.TankReplaceConfirm != 0;
+        // 0 = 旧版 mm3_ui.dll 未写该字段，保留 settings.ini 已加载值。
+        if (n.UiStyle is 1 or 2)
+            UiStyle = n.UiStyle;
         TankMenuYSwitch = n.TankMenuYSwitch != 0;
+        RmiWindowed = n.RmiWindowed != 0;
+        RmiWindowedDebug = n.RmiWindowedDebug != 0;
+        StampShopSellUi = n.StampShopSellUi != 0;
+        StampShopSellUiDebug = n.StampShopSellUiDebug != 0;
         GuideEncounter = n.GuideEncounter != 0;
         BountyEncounter = n.BountyEncounter != 0;
         GuideEncounterMixNeighbors = n.GuideEncounterMixNeighbors != 0;
@@ -633,6 +668,12 @@ internal sealed unsafe class HostSettings
                         _ => s.PipSize,
                     };
                     break;
+                case "display.pip_border_width":
+                    if (int.TryParse(val, out int pipBorderWidth))
+                    {
+                        s.PipBorderWidth = Math.Clamp(pipBorderWidth, ViewOptions.MinPipBorderWidth, ViewOptions.MaxPipBorderWidth);
+                    }
+                    break;
                 case "display.pip_prefer_outside":
                     if (bool.TryParse(val, out bool ppo)) s.PipPreferOutside = ppo;
                     break;
@@ -707,6 +748,9 @@ internal sealed unsafe class HostSettings
                 case "display.battle_transition_strength":
                     if (int.TryParse(val, out int bts)) s.BattleTransitionStrength = Math.Clamp(bts, 1, 100);
                     break;
+                case "display.overlay_layouts":
+                    s.OverlayLayouts = val ?? "";
+                    break;
                 case "display.enemy_hp_scope":
                     if (int.TryParse(val, out int scope) && scope is >= 0 and <= 3) s.EnemyHpScope = scope;
                     break;
@@ -762,8 +806,29 @@ internal sealed unsafe class HostSettings
                         if (int.TryParse(limitParts[i], out int seatLimit))
                             s.VehicleSeatLimits[i] = Math.Clamp(seatLimit, 1, 4);
                     break;
+                case "gameplay.rmi_windowed":
+                    if (bool.TryParse(val, out bool rmiWindowed)) s.RmiWindowed = rmiWindowed;
+                    break;
+                case "gameplay.rmi_windowed_debug":
+                    if (bool.TryParse(val, out bool rmiDebug)) s.RmiWindowedDebug = rmiDebug;
+                    break;
+                case "gameplay.stamp_shop_sell_ui":
+                    if (bool.TryParse(val, out bool sellUi)) s.StampShopSellUi = sellUi;
+                    break;
+                case "gameplay.stamp_shop_sell_ui_debug":
+                    if (bool.TryParse(val, out bool sellUiDebug)) s.StampShopSellUiDebug = sellUiDebug;
+                    break;
                 case "gameplay.tank_menu_y_switch":
                     if (bool.TryParse(val, out bool tankY)) s.TankMenuYSwitch = tankY;
+                    break;
+                case "gameplay.tank_replace_confirm":
+                    if (bool.TryParse(val, out bool tankReplaceConfirm)) s.TankReplaceConfirm = tankReplaceConfirm;
+                    break;
+                case "ui.style":
+                    if (val.Equals("classic", StringComparison.OrdinalIgnoreCase) || val == "2")
+                        s.UiStyle = 2;
+                    else if (val.Equals("terminal", StringComparison.OrdinalIgnoreCase) || val == "1")
+                        s.UiStyle = 1;
                     break;
                 case "gameplay.guide_encounter":
                     if (bool.TryParse(val, out bool guideEncounter)) s.GuideEncounter = guideEncounter;
@@ -890,6 +955,7 @@ internal sealed unsafe class HostSettings
             $"display.horizontal_small_pos = {Math.Clamp(HorizontalSmallPos, 0, 2)}",
             $"display.pip_corner = {PipCorner switch { PipCorner.TopRight => "topright", PipCorner.BottomLeft => "bottomleft", PipCorner.BottomRight => "bottomright", _ => "topleft" }}",
             $"display.pip_size = {PipSize switch { 6 => "tiny", 7 => "xsmall", 8 => "mini", 0 => "small", 2 => "large", 3 => "xlarge", 4 => "2xlarge", 5 => "max", _ => "medium" }}",
+            $"display.pip_border_width = {Math.Clamp(PipBorderWidth, ViewOptions.MinPipBorderWidth, ViewOptions.MaxPipBorderWidth)}",
             $"display.pip_prefer_outside = {(PipPreferOutside ? "true" : "false")}",
             $"display.filter = {FilterName(Filter)}",
             $"display.filter_strength = {Math.Clamp(FilterStrength, 0, 100)}",
@@ -904,6 +970,8 @@ internal sealed unsafe class HostSettings
             $"display.battle_hud_split = {(BattleHudSplit ? "true" : "false")}",
             $"display.battle_transition_mode = {Math.Clamp(BattleTransitionMode, 0, 9)}",
             $"display.battle_transition_strength = {Math.Clamp(BattleTransitionStrength, 1, 100)}",
+            $"display.overlay_layouts = {OverlayLayouts}",
+            $"ui.style = {(UiStyle == 2 ? "classic" : "terminal")}",
             $"display.enemy_hp_scope = {EnemyHpScope}",
             $"display.enemy_hp_style = {EnemyHpStyle}",
             $"battle.enemy_hp_override = {Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride)}",
@@ -921,6 +989,11 @@ internal sealed unsafe class HostSettings
             $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",
             $"gameplay.vehicle_seat_limits = {string.Join(",", VehicleSeatLimits.Select(v => Math.Clamp(v, 1, 4)))}",
             $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
+            $"gameplay.tank_replace_confirm = {(TankReplaceConfirm ? "true" : "false")}",
+            $"gameplay.rmi_windowed = {(RmiWindowed ? "true" : "false")}",
+            $"gameplay.rmi_windowed_debug = {(RmiWindowedDebug ? "true" : "false")}",
+            $"gameplay.stamp_shop_sell_ui = {(StampShopSellUi ? "true" : "false")}",
+            $"gameplay.stamp_shop_sell_ui_debug = {(StampShopSellUiDebug ? "true" : "false")}",
             $"gameplay.guide_encounter = {(GuideEncounter ? "true" : "false")}",
             $"gameplay.bounty_encounter = {(BountyEncounter ? "true" : "false")}",
             $"gameplay.guide_encounter_mix_neighbors = {(GuideEncounterMixNeighbors ? "true" : "false")}",

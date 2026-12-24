@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MM3 战车装备码表校对器</title>
+<style>
+  :root{
+    --bg:#f4f6fa; --surface:#ffffff; --surface-2:#f8fafc; --line:#e3e8f0;
+    --text:#1e293b; --muted:#64748b; --sub:#94a3b8;
+    --accent:#4f46e5; --accent-soft:#eef2ff; --accent-line:#c7d2fe;
+    --green:#059669; --green-soft:#ecfdf5; --green-line:#a7f3d0;
+    --amber:#d97706; --amber-soft:#fffbeb; --amber-line:#fde68a;
+    --red:#dc2626; --red-soft:#fef2f2;
+    --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menlo,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    --shadow:0 1px 3px rgba(15,23,42,.06),0 1px 2px rgba(15,23,42,.04);
+    --radius:12px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:var(--sans);background:var(--bg);color:var(--text);line-height:1.5;font-size:14px}
+  .wrap{max-width:1280px;margin:0 auto;padding:24px 20px 120px}
+
+  header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+  .title h1{font-size:22px;font-weight:700;letter-spacing:-.02em;display:flex;align-items:center;gap:10px}
+  .title h1 .dot{width:10px;height:10px;border-radius:3px;background:var(--accent);display:inline-block;transform:rotate(45deg)}
+  .title p{color:var(--muted);font-size:13px;margin-top:6px;max-width:760px}
+  .badge-ver{font-family:var(--mono);font-size:11px;color:var(--sub);background:var(--surface);border:1px solid var(--line);padding:3px 8px;border-radius:99px}
+
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+  .panel-hd{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+  .panel-hd h2{font-size:14px;font-weight:650}
+  .panel-hd .step{width:22px;height:22px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:700;display:grid;place-items:center;font-family:var(--mono)}
+  .panel-hd .hint{margin-left:auto;color:var(--sub);font-size:12px}
+
+  /* import grid */
+  .imports{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px 18px}
+  .drop{border:1.5px dashed var(--line);border-radius:10px;padding:16px;background:var(--surface-2);cursor:pointer;transition:.15s;position:relative;min-height:118px;display:flex;flex-direction:column}
+  .drop:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+  .drop.dragover{border-color:var(--accent);background:var(--accent-soft)}
+  .drop.loaded{border-style:solid;border-color:var(--green-line);background:var(--green-soft)}
+  .drop .tag{font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--accent);text-transform:uppercase;font-family:var(--mono)}
+  .drop.loaded .tag{color:var(--green)}
+  .drop .fname{font-weight:650;font-size:14px;margin:6px 0 2px;word-break:break-all}
+  .drop .desc{color:var(--muted);font-size:12px;flex:1}
+  .drop .status{margin-top:10px;font-size:11px;color:var(--sub);font-family:var(--mono)}
+  .drop.loaded .status{color:var(--green)}
+  .drop input[type=file]{display:none}
+  .drop .clear{position:absolute;top:8px;right:8px;border:none;background:transparent;color:var(--sub);cursor:pointer;font-size:16px;line-height:1;padding:2px 5px;border-radius:6px;display:none}
+  .drop.loaded .clear{display:block}
+  .drop .clear:hover{background:#fff;color:var(--red)}
+
+  .import-foot{padding:0 18px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .btn{border:1px solid var(--line);background:var(--surface);color:var(--text);padding:7px 13px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s;font-family:inherit}
+  .btn:hover{border-color:var(--accent-line);background:var(--accent-soft);color:var(--accent)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover{background:#4338ca;color:#fff}
+  .btn.success{background:var(--green);border-color:var(--green);color:#fff}
+  .btn.success:hover{background:#047857;color:#fff}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn.sm{padding:5px 10px;font-size:12px}
+  .foot-note{font-size:12px;color:var(--sub)}
+  .link-btn{border:none;background:none;color:var(--accent);cursor:pointer;font-size:12px;text-decoration:underline;font-family:inherit}
+  .paste-box{margin:0 18px 16px;display:none}
+  .paste-box textarea{width:100%;height:120px;border:1px solid var(--line);border-radius:8px;padding:10px;font-family:var(--mono);font-size:12px;resize:vertical}
+
+  /* stats */
+  .stats{margin-top:16px;display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+  .stat{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:var(--shadow)}
+  .stat .k{font-size:11px;color:var(--muted);font-weight:600}
+  .stat .v{font-size:22px;font-weight:750;font-family:var(--mono);margin-top:2px;letter-spacing:-.02em}
+  .stat .v small{font-size:12px;color:var(--sub);font-weight:500}
+  .stat.a .v{color:var(--accent)} .stat.g .v{color:var(--green)} .stat.m .v{color:var(--amber)}
+
+  /* toolbar */
+  .toolbar{margin-top:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;position:sticky;top:0;z-index:20;backdrop-filter:blur(8px)}
+  .search{flex:1;min-width:200px;max-width:320px;position:relative}
+  .search input{width:100%;padding:7px 12px 7px 32px;border:1px solid var(--line);border-radius:8px;font-size:13px;font-family:inherit;outline:none}
+  .search input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--sub)}
+  .filters{display:flex;gap:4px;flex-wrap:wrap}
+  .chip{border:1px solid var(--line);background:var(--surface-2);color:var(--muted);padding:5px 11px;border-radius:99px;font-size:12px;font-weight:600;cursor:pointer;transition:.15s;font-family:inherit}
+  .chip:hover{color:var(--accent)}
+  .chip.on{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+  .toolbar .spacer{flex:1}
+  .sortsel{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:var(--surface);color:var(--text)}
+
+  /* progress */
+  .progress-row{margin-top:12px;display:flex;align-items:center;gap:12px;padding:10px 16px}
+  .progress{flex:1;height:8px;background:var(--line);border-radius:99px;overflow:hidden}
+  .progress .fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--green));width:0;transition:width .25s}
+  .progress-txt{font-size:12px;color:var(--muted);font-family:var(--mono);white-space:nowrap}
+
+  /* cards */
+  .list{margin-top:14px;display:flex;flex-direction:column;gap:10px}
+  .card{padding:14px 16px;transition:border-color .15s}
+  .card.confirmed{border-color:var(--green-line);background:linear-gradient(0deg,#fff,#fff)}
+  .card.skipped{border-color:var(--line);opacity:.72}
+  .card-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .code-badge{font-family:var(--mono);font-size:13px;font-weight:700;background:#0f172a;color:#e2e8f0;padding:3px 9px;border-radius:6px}
+  .tier{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;border:1px solid}
+  .tier.high{background:var(--green-soft);color:var(--green);border-color:var(--green-line)}
+  .tier.mid{background:var(--amber-soft);color:var(--amber);border-color:var(--amber-line)}
+  .tier.low{background:var(--red-soft);color:var(--red);border-color:#fecaca}
+  .tier.none{background:var(--surface-2);color:var(--sub);border-color:var(--line)}
+  .tier.done{background:var(--green);color:#fff;border-color:var(--green)}
+  .occ-count{font-size:12px;color:var(--sub)}
+  .card-top .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .item-names{margin-top:9px;display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start}
+  .item-names.open{max-height:260px;overflow-y:auto;padding:2px 4px 2px 0}
+  .iname{font-size:12px;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:4px 7px;font-family:var(--mono);color:var(--text);display:inline-flex;align-items:center;gap:2px}
+  .iname .iid{color:var(--sub);font-size:10px;font-weight:700;margin-right:5px;align-self:center}
+  .gl-cell{display:inline-flex;flex-direction:column;align-items:center;min-width:26px;padding:1px 2px;border-radius:4px}
+  .gl-cell b{font-size:13px;font-weight:650;line-height:1.2}
+  .gl-cell small{font-size:9px;color:var(--sub);line-height:1.2;letter-spacing:-.02em}
+  .gl-cell.hl{background:#fef2f2}
+  .gl-cell.hl small{color:var(--red);font-weight:700}
+  .gl-cell.q b{color:var(--red);font-weight:800}
+  .gl-cell.resolved{background:var(--green-soft)}
+  .gl-cell.resolved b{color:var(--green);font-weight:800}
+  .gl-cell.resolved small{color:var(--green);font-weight:700}
+  .iname-more{border:1px dashed var(--accent-line);background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:600;padding:3px 10px;border-radius:6px;cursor:pointer;font-family:inherit}
+  .iname-more:hover{background:var(--accent);color:#fff}
+  .glyph-table{margin-top:10px;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;overflow-x:auto}
+  .glyph-table .gt-title{font-size:11px;color:var(--muted);margin-bottom:8px}
+  .glyph-table .gt-row{display:flex;gap:4px;align-items:flex-start}
+  .gt-cell{min-width:46px;text-align:center;font-family:var(--mono)}
+  .gt-cell .ch{font-size:15px;font-weight:700;padding:3px 0;border-radius:5px 5px 0 0;background:#eef2f7}
+  .gt-cell .cd{font-size:10px;color:var(--muted);padding:2px 0;border-radius:0 0 5px 5px;background:#eef2f7;border-top:1px solid #dde4ee}
+  .gt-cell.hl .ch{background:#fee2e2;color:var(--red)}
+  .gt-cell.hl .cd{background:#fee2e2;color:var(--red);border-top-color:#fecaca;font-weight:700}
+
+  .cands{margin-top:11px;display:flex;flex-direction:column;gap:6px}
+  .cand{display:flex;align-items:center;gap:10px;padding:8px 11px;border:1px solid var(--line);border-radius:8px;cursor:pointer;transition:.15s;background:var(--surface)}
+  .cand:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+  .cand.picked{border-color:var(--green);background:var(--green-soft)}
+  .cand input{accent-color:var(--green);width:16px;height:16px;cursor:pointer;flex-shrink:0}
+  .cand .char{font-size:20px;font-weight:700;min-width:28px;text-align:center;font-family:var(--sans)}
+  .cand .prob{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--accent);min-width:44px}
+  .cand.picked .prob{color:var(--green)}
+  .cand .evidence{font-size:12px;color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cand .evidence b{color:var(--text);font-weight:600}
+  .cand .ev-tag{font-family:var(--mono);font-size:10px;padding:1px 6px;border-radius:4px;background:var(--surface-2);border:1px solid var(--line);color:var(--sub);margin-left:4px}
+  .cand .ev-tag.exact{background:var(--green-soft);color:var(--green);border-color:var(--green-line)}
+  .bar{width:64px;height:5px;background:var(--line);border-radius:99px;overflow:hidden;flex-shrink:0}
+  .bar i{display:block;height:100%;background:var(--accent);border-radius:99px}
+  .cand.picked .bar i{background:var(--green)}
+
+  .cand-custom{display:flex;align-items:center;gap:9px;padding:9px 11px;border:1.5px dashed var(--accent-line);border-radius:8px;background:var(--accent-soft);flex-wrap:wrap}
+  .cand-custom.picked{border-color:var(--green);border-style:solid;background:var(--green-soft)}
+  .cand-custom .cc-icon{font-size:17px;color:var(--accent)}
+  .cand-custom.picked .cc-icon{color:var(--green)}
+  .cand-custom .cc-label{font-size:12px;color:var(--text);font-weight:600}
+  .cand-custom input{width:62px;padding:5px 8px;border:1px solid var(--accent-line);border-radius:6px;font-size:16px;font-weight:700;text-align:center;font-family:inherit;outline:none;background:#fff}
+  .cand-custom input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #e0e7ff}
+  .cand-custom .cc-hint{font-size:11px;color:var(--sub)}
+  .card-actions{margin-top:9px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .empty-hint{color:var(--sub);font-size:12px;margin-top:10px}
+
+  .placeholder{text-align:center;padding:70px 20px;color:var(--muted)}
+  .placeholder .big{font-size:40px;margin-bottom:12px;opacity:.5}
+  .placeholder h3{font-size:16px;color:var(--text);margin-bottom:6px}
+  .placeholder p{font-size:13px;max-width:560px;margin:0 auto}
+
+  /* bottom bar */
+  .bottom-bar{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.96);border-top:1px solid var(--line);box-shadow:0 -4px 20px rgba(15,23,42,.06);backdrop-filter:blur(10px);z-index:30}
+  .bottom-inner{max-width:1280px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .bottom-inner .summary{font-size:13px;color:var(--muted)}
+  .bottom-inner .summary b{color:var(--text);font-family:var(--mono);font-size:15px}
+  .bottom-inner .spacer{flex:1}
+  .bottom-inner .btn{padding:9px 18px;font-size:14px}
+
+  .toast{position:fixed;top:20px;right:20px;z-index:50;background:#0f172a;color:#fff;padding:11px 16px;border-radius:9px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.2);opacity:0;transform:translateY(-8px);pointer-events:none;transition:.2s;max-width:420px}
+  .toast.show{opacity:1;transform:none}
+  .toast.err{background:var(--red)}
+
+  @media(max-width:980px){
+    .imports{grid-template-columns:1fr}
+    .stats{grid-template-columns:repeat(3,1fr)}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title">
+      <h1><span class="dot"></span>MM3 战车装备码表校对器</h1>
+      <p>导入装备目录、名称参考表与已有码表，自动找出带 <b>?</b> 的未记录字符并给出概率候选；勾选确认后一键导出合并后的码表 JSON。</p>
+    </div>
+    <span class="badge-ver">OFFLINE · 本地运行，数据不上传</span>
+  </header>
+
+  <!-- Step 1: import -->
+  <section class="panel">
+    <div class="panel-hd"><span class="step">1</span><h2>导入三个文件</h2><span class="hint">支持点击选择或直接拖拽到卡片</span></div>
+    <div class="imports">
+      <label class="drop" id="drop-catalog" data-key="catalog">
+        <input type="file" accept=".json,application/json">
+        <button class="clear" title="移除">×</button>
+        <span class="tag">文件 A · 必需</span>
+        <span class="fname">vehicle-equipment-catalog.json</span>
+        <span class="desc">含 itemsById，name 带 ? 的条目及 nameGlyphs 码位数组</span>
+        <span class="status">等待导入</span>
+      </label>
+      <label class="drop" id="drop-names" data-key="names">
+        <input type="file" accept=".xlsx,.csv,.txt">
+        <button class="clear" title="移除">×</button>
+        <span class="tag">文件 B · 必需</span>
+        <span class="fname">战车装备names.xlsx</span>
+        <span class="desc">正确装备名称参考词库（单列，无表头）</span>
+        <span class="status">等待导入</span>
+      </label>
+      <label class="drop" id="drop-glyph" data-key="glyph">
+        <input type="file" accept=".json,application/json">
+        <button class="clear" title="移除">×</button>
+        <span class="tag">文件 C · 可选</span>
+        <span class="fname">NativeGlyphMap.json</span>
+        <span class="desc">已记录码表 {"代码":"单汉字"}，作为基线并跳过已记录条目</span>
+        <span class="status">等待导入</span>
+      </label>
+    </div>
+    <div class="import-foot">
+      <button class="btn sm" id="btn-paste">手动粘贴名称列表</button>
+      <button class="btn sm" id="btn-demo">载入内置示例数据</button>
+      <span class="foot-note">三个文件都本地解析；xlsx 用浏览器原生解压，无需联网。</span>
+    </div>
+    <div class="paste-box" id="paste-box">
+      <textarea id="paste-text" placeholder="每行一个装备名称，用来替代 战车装备names.xlsx（例如：&#10;锨头引擎&#10;强力哥&#10;柴油3000）"></textarea>
+      <div style="margin-top:8px;display:flex;gap:8px">
+        <button class="btn sm primary" id="btn-paste-apply">应用名称列表</button>
+        <button class="btn sm" id="btn-paste-cancel">取消</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- stats -->
+  <div class="stats" id="stats">
+    <div class="stat"><div class="k">装备条目总数</div><div class="v" id="s-total">—</div></div>
+    <div class="stat"><div class="k">含 ? 待处理条目</div><div class="v a" id="s-quest">—</div></div>
+    <div class="stat"><div class="k">已记录码表 / 参考词库</div><div class="v" id="s-base">—</div></div>
+    <div class="stat"><div class="k">唯一未知码位</div><div class="v m" id="s-codes">—</div></div>
+    <div class="stat"><div class="k">已勾选确认</div><div class="v g" id="s-done">—</div></div>
+    <div class="stat"><div class="k">高置信候选</div><div class="v a" id="s-high">—</div></div>
+  </div>
+
+  <!-- toolbar -->
+  <section class="panel toolbar">
+    <div class="search">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="search" placeholder="搜索码位 / 装备名 / 候选字…">
+    </div>
+    <div class="filters" id="filters">
+      <button class="chip on" data-f="all">全部</button>
+      <button class="chip" data-f="pending">待确认</button>
+      <button class="chip" data-f="high">高置信</button>
+      <button class="chip" data-f="done">已确认</button>
+      <button class="chip" data-f="none">无候选</button>
+    </div>
+    <span class="spacer"></span>
+    <select class="sortsel" id="sort">
+      <option value="rank">按置信度排序</option>
+      <option value="occ">按出现次数排序</option>
+      <option value="code">按码位排序</option>
+    </select>
+    <button class="btn sm" id="btn-auto" title="采纳「精确掩码匹配且首选概率 ≥ 70%」的码位，采纳后请复核">一键采纳高置信候选</button>
+    <button class="btn sm" id="btn-reset">清空确认</button>
+  </section>
+
+  <div class="panel progress-row">
+    <div class="progress"><div class="fill" id="prog-fill"></div></div>
+    <span class="progress-txt" id="prog-txt">0 / 0 已确认</span>
+  </div>
+
+  <div class="list" id="list"></div>
+</div>
+
+<div class="bottom-bar">
+  <div class="bottom-inner">
+    <div class="summary" id="bottom-summary">请先导入文件 A（装备目录）与文件 B（名称表）</div>
+    <span class="spacer"></span>
+    <button class="btn" id="btn-export-json" disabled>导出合并码表 NativeGlyphMap.json</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================ 状态 ============================ */
+const S = {
+  catalog: null,      // 解析后的 catalog 对象
+  names: [],          // 参考名称词库（去重）
+  glyphMap: new Map(),// 已有码表 code(string) -> char
+  analysis: null,
+  confirmed: new Map(), // 用户勾选确认 code -> char
+  skipped: new Set(),   // 用户手动标记跳过的 code
+  expanded: new Set(),  // 展开显示全部装备名的 code
+  showGlyph: new Set(), // 展开显示 name↔nameGlyphs 逐位对照的 code
+  filter: 'all', sort: 'rank', query: ''
+};
+
+const $ = id => document.getElementById(id);
+const dec = new TextDecoder('utf-8');
+function toast(msg, err=false){
+  const t=$('toast'); t.textContent=msg; t.className='toast show'+(err?' err':'');
+  clearTimeout(t._t); t._t=setTimeout(()=>t.className='toast',3200);
+}
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ============================ xlsx / zip 解析（原生，无依赖） ============================ */
+function parseZip(buf){
+  const u8=new Uint8Array(buf), dv=new DataView(buf);
+  let eocd=-1;
+  for(let i=u8.length-22;i>=Math.max(0,u8.length-65557);i--){
+    if(dv.getUint32(i,true)===0x06054b50){eocd=i;break;}
+  }
+  if(eocd<0) throw new Error('不是有效的 xlsx/zip 文件');
+  const count=dv.getUint16(eocd+10,true), cdOff=dv.getUint32(eocd+16,true);
+  const files=new Map(); let p=cdOff;
+  for(let n=0;n<count;n++){
+    if(dv.getUint32(p,true)!==0x02014b50) break;
+    const method=dv.getUint16(p+10,true);
+    const compSize=dv.getUint32(p+20,true);
+    const nameLen=dv.getUint16(p+28,true), extraLen=dv.getUint16(p+30,true), cmtLen=dv.getUint16(p+32,true);
+    const localOff=dv.getUint32(p+42,true);
+    const name=dec.decode(u8.subarray(p+46,p+46+nameLen));
+    if(dv.getUint32(localOff,true)===0x04034b50){
+      const ln=dv.getUint16(localOff+26,true), le=dv.getUint16(localOff+28,true);
+      const start=localOff+30+ln+le;
+      files.set(name,{method,comp:u8.subarray(start,start+compSize)});
+    }
+    p+=46+nameLen+extraLen+cmtLen;
+  }
+  return files;
+}
+async function inflate(entry){
+  if(entry.method===0) return entry.comp;
+  if(typeof DecompressionStream==='undefined') throw new Error('当前浏览器不支持解压 xlsx，请使用较新的 Chrome / Edge，或改用「手动粘贴名称列表」');
+  const ds=new DecompressionStream('deflate-raw');
+  const stream=new Blob([entry.comp]).stream().pipeThrough(ds);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+function xmlDoc(bytes){return new DOMParser().parseFromString(dec.decode(bytes),'application/xml');}
+async function parseXlsx(buf){
+  const files=parseZip(buf);
+  let shared=[];
+  for(const [k,v] of files){
+    if(/xl\/sharedStrings\.xml$/i.test(k)){
+      const doc=xmlDoc(await inflate(v));
+      for(const si of doc.getElementsByTagName('si')){
+        shared.push([...si.getElementsByTagName('t')].map(t=>t.textContent).join(''));
+      }
+      break;
+    }
+  }
+  let sheetKey=null;
+  for(const k of files.keys()) if(/^xl\/worksheets\/sheet\d+\.xml$/i.test(k)){sheetKey=k;break;}
+  if(!sheetKey) throw new Error('xlsx 中未找到工作表');
+  const doc=xmlDoc(await inflate(files.get(sheetKey)));
+  const out=[];
+  for(const row of doc.getElementsByTagName('row')){
+    for(const c of row.getElementsByTagName('c')){
+      const ref=c.getAttribute('r')||'';
+      if(ref && !/^A\d+$/i.test(ref)) continue;
+      const t=c.getAttribute('t');
+      let val='';
+      if(t==='s'){
+        const v=c.getElementsByTagName('v')[0];
+        val= v? (shared[+v.textContent]??'') : '';
+      }else if(t==='inlineStr'){
+        const is=c.getElementsByTagName('is')[0];
+        val= is? [...is.getElementsByTagName('t')].map(x=>x.textContent).join('') : '';
+      }else{
+        const v=c.getElementsByTagName('v')[0];
+        val= v? v.textContent : '';
+      }
+      val=val.trim();
+      if(val) out.push(val);
+    }
+  }
+  return out;
+}
+function parseNameListText(text){
+  return text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+}
+
+/* ============================ 文件读取 ============================ */
+async function handleFile(key,file){
+  if(!file) return;
+  try{
+    const buf=await file.arrayBuffer();
+    if(key==='catalog'){
+      const obj=JSON.parse(dec.decode(buf));
+      if(!obj || !obj.itemsById) throw new Error('缺少 itemsById 字段');
+      S.catalog=obj;
+      setDropStatus(key,file.name,`${Object.keys(obj.itemsById).length} 条装备`);
+    }else if(key==='names'){
+      let names;
+      if(/\.xlsx$/i.test(file.name)) names=await parseXlsx(buf);
+      else names=parseNameListText(dec.decode(buf));
+      const uniq=[...new Set(names)];
+      if(!uniq.length) throw new Error('未解析到任何名称');
+      S.names=uniq;
+      setDropStatus(key,file.name,`${names.length} 行 · ${uniq.length} 个唯一名`);
+    }else if(key==='glyph'){
+      const obj=JSON.parse(dec.decode(buf));
+      const m=new Map();
+      for(const [k,v] of Object.entries(obj)) if(k!=='' && typeof v==='string' && v.length) m.set(String(k),v);
+      S.glyphMap=m;
+      setDropStatus(key,file.name,`${m.size} 个已记录码位`);
+    }
+    recompute();
+  }catch(e){
+    toast(`${file.name} 解析失败：${e.message}`,true);
+  }
+}
+function setDropStatus(key,name,info){
+  const el=$('drop-'+key);
+  el.classList.add('loaded');
+  el.querySelector('.status').textContent=info;
+  el.querySelector('.fname').textContent=name;
+}
+function clearFile(key){
+  const el=$('drop-'+key); el.classList.remove('loaded');
+  el.querySelector('input').value='';
+  el.querySelector('.fname').textContent={catalog:'vehicle-equipment-catalog.json',names:'战车装备names.xlsx',glyph:'NativeGlyphMap.json'}[key];
+  el.querySelector('.status').textContent='等待导入';
+  if(key==='catalog') S.catalog=null;
+  if(key==='names') S.names=[];
+  if(key==='glyph') S.glyphMap=new Map();
+  recompute();
+}
+
+/* ============================ 核心匹配算法 ============================ */
+function analyze(){
+  const gm=S.glyphMap, names=S.names;
+  const items=Object.values((S.catalog&&S.catalog.itemsById)||{});
+  const codeInfo=new Map();
+  let totalItems=items.length, withQuestion=0, skipped=0;
+  for(const it of items){
+    const name=it.name||'', g=it.nameGlyphs||[];
+    if(g.length!==name.length) continue;
+    if(g.every(c=>gm.has(String(c)))){skipped++;continue;}
+    if(!name.includes('?')) continue;
+    withQuestion++;
+    for(let i=0;i<name.length;i++){
+      if(name[i]!=='?') continue;
+      const code=String(g[i]);
+      if(gm.has(code)) continue; // 码表已记录
+      if(!codeInfo.has(code)) codeInfo.set(code,{code,occurrences:[],votes:[]});
+      const info=codeInfo.get(code);
+      info.occurrences.push({itemId:it.itemId,name,pos:i,g});
+      // 已知锚点（□ 视为中性通配）
+      const anchors=[];
+      for(let j=0;j<name.length;j++){
+        const ch=name[j];
+        if(ch!=='?' && ch!=='□') anchors.push(j);
+      }
+      for(const cand of names){
+        if(cand.length!==name.length) continue;
+        let matched=0,mismatched=0;
+        for(const j of anchors){
+          if(cand[j]===name[j]) matched++; else mismatched++;
+        }
+        if(matched===0 && anchors.length>0) continue;
+        const proposed=cand[i];
+        if(!proposed || proposed==='?' || proposed==='□' || /\s/.test(proposed)) continue;
+        const accuracy=anchors.length? matched/anchors.length : 1;
+        info.votes.push({itemId:it.itemId,itemName:name,candName:cand,proposed,matched,anchors:anchors.length,mismatched,exact:mismatched===0,accuracy});
+      }
+    }
+  }
+  const codes=[];
+  for(const info of codeInfo.values()){
+    const byChar=new Map();
+    for(const v of info.votes){
+      if(!byChar.has(v.proposed)) byChar.set(v.proposed,{char:v.proposed,votes:[],rank:0});
+      const e=byChar.get(v.proposed);
+      e.votes.push(v);
+      e.rank += (v.exact?10:1)*(0.5+v.accuracy) + v.accuracy;
+    }
+    const list=[...byChar.values()].map(e=>{
+      const exactCount=e.votes.filter(v=>v.exact).length;
+      const itemSupport=new Set(e.votes.map(v=>v.itemId)).size;
+      const bestAcc=Math.max(...e.votes.map(v=>v.accuracy));
+      const ex=e.votes.find(v=>v.exact)||[...e.votes].sort((a,b)=>b.accuracy-a.accuracy)[0];
+      return {char:e.char,votes:e.votes,exactCount,itemSupport,bestAcc,evidence:ex,rank:e.rank+itemSupport*0.5};
+    }).sort((a,b)=>b.rank-a.rank);
+    const totalRank=list.reduce((s,e)=>s+e.rank,0)||1;
+    list.forEach(e=>e.prob=e.rank/totalRank);
+    let tier='none';
+    if(list.length){
+      const top=list[0];
+      if(top.exactCount>0 && (list.length===1 || top.prob>=0.6)) tier='high';
+      else if(top.exactCount>0 || top.prob>=0.5) tier='mid';
+      else tier='low';
+    }
+    codes.push({code:info.code,occurrences:info.occurrences,candidates:list,tier});
+  }
+  codes.sort((a,b)=>(b.candidates[0]?.rank||0)-(a.candidates[0]?.rank||0) || b.occurrences.length-a.occurrences.length || +a.code-+b.code);
+  return {codes,totalItems,withQuestion,skipped};
+}
+
+function effectiveMap(){
+  const m=new Map(S.glyphMap);
+  for(const [k,v] of S.confirmed) m.set(k,v);
+  return m;
+}
+function recompute(){
+  S.confirmed=new Map(); S.skipped=new Set(); S.expanded=new Set(); S.showGlyph=new Set();
+  S.analysis = (S.catalog && S.names.length) ? analyze() : null;
+  updateStats(); render();
+}
+function updateStats(){
+  const a=S.analysis;
+  $('s-total').textContent = a? a.totalItems : '—';
+  $('s-quest').textContent = a? a.withQuestion : '—';
+  $('s-base').innerHTML = a? `${S.glyphMap.size} / ${S.names.length}` : '—';
+  $('s-codes').textContent = a? a.codes.length : '—';
+  $('s-done').textContent = a? S.confirmed.size : '—';
+  $('s-high').textContent = a? a.codes.filter(c=>c.tier==='high').length : '—';
+  const total=a?a.codes.length:0, done=S.confirmed.size+(a?a.codes.filter(c=>S.skipped.has(c.code)).length:0);
+  $('prog-fill').style.width = total? (done/total*100)+'%' : '0%';
+  $('prog-txt').textContent = `${done} / ${total} 已确认或跳过`;
+  const ready = !!a && total>0;
+  $('btn-export-json').disabled = !ready || (S.confirmed.size===0 && S.glyphMap.size===0);
+  $('btn-auto').disabled = !ready;
+  $('bottom-summary').innerHTML = a
+    ? `未知码位 <b>${total}</b> 个 · 已确认 <b>${S.confirmed.size}</b> · 待处理 <b>${total-done}</b> · 导出后码表共 <b>${effectiveMap().size}</b> 条`
+    : '请先导入文件 A（装备目录）与文件 B（名称表）';
+}
+
+/* ============================ 渲染 ============================ */
+function visibleCodes(){
+  if(!S.analysis) return [];
+  let list=S.analysis.codes.filter(c=>{
+    const done=S.confirmed.has(c.code), skip=S.skipped.has(c.code);
+    if(S.filter==='pending' && (done||skip)) return false;
+    if(S.filter==='done' && !done) return false;
+    if(S.filter==='high' && c.tier!=='high') return false;
+    if(S.filter==='none' && c.candidates.length) return false;
+    return true;
+  });
+  if(S.query){
+    const q=S.query.toLowerCase();
+    list=list.filter(c=> c.code.includes(q)
+      || c.occurrences.some(o=>o.name.toLowerCase().includes(q) || String(o.itemId).includes(q))
+      || c.candidates.some(e=>e.char.toLowerCase().includes(q))
+      || (S.confirmed.get(c.code)||'').includes(q));
+  }
+  const sort=S.sort;
+  return [...list].sort((a,b)=>{
+    if(sort==='occ') return b.occurrences.length-a.occurrences.length || +a.code-+b.code;
+    if(sort==='code') return +a.code-+b.code;
+    return (b.candidates[0]?.rank||0)-(a.candidates[0]?.rank||0) || +a.code-+b.code;
+  });
+}
+function nameHtml(occ,code,char){
+  const name=occ.name, g=occ.g;
+  let out=`<span class="iid">#${occ.itemId}</span>`;
+  for(let i=0;i<name.length;i++){
+    const ch=name[i];
+    const isTarget=String(g[i])===code;
+    let cls='gl-cell', disp=ch, title=`第 ${i+1} 字 · 字码 ${g[i]}`;
+    if(ch==='?' && isTarget && char){ cls+=' resolved'; disp=char; title+=` → ${esc(char)}`; }
+    else if(ch==='?'){ cls+=' q'; title+='（本组字码）'; }
+    if(isTarget) cls+=' hl';
+    out+=`<span class="${cls}" title="${title}"><b>${esc(disp)}</b><small>${g[i]}</small></span>`;
+  }
+  return out;
+}
+function render(){
+  const box=$('list');
+  if(!S.analysis){
+    box.innerHTML=`<div class="panel placeholder"><div class="big">◈</div><h3>等待导入文件</h3><p>请导入 <b>vehicle-equipment-catalog.json</b> 与 <b>战车装备names.xlsx</b>，页面会自动列出所有带 ? 且尚未收录进码表的字符码位，并给出概率最高的候选汉字。可再导入 <b>NativeGlyphMap.json</b> 以跳过已记录的条目。</p></div>`;
+    return;
+  }
+  const list=visibleCodes();
+  if(!list.length){ box.innerHTML=`<div class="panel placeholder"><h3>没有符合条件的码位</h3><p>试试切换筛选条件或清空搜索词。</p></div>`; return; }
+  box.innerHTML=list.map(c=>{
+    const done=S.confirmed.get(c.code), skip=S.skipped.has(c.code);
+    const tierCls=done?'done':skip?'none':c.tier;
+    const tierTxt=done?`已确认 → ${esc(done)}`:skip?'已跳过':{'high':'高置信','mid':'中置信','low':'低置信','none':'无候选'}[c.tier];
+    const occUnique=[...new Map(c.occurrences.map(o=>[o.itemId+'_'+o.name,o])).values()];
+    const isOpen=S.expanded.has(c.code);
+    const LIMIT=8;
+    const showOcc=isOpen?occUnique:occUnique.slice(0,LIMIT);
+    const customPicked=done && !c.candidates.slice(0,8).some(e=>e.char===done);
+    const customHtml=`<div class="cand-custom ${customPicked?'picked':''}">
+      <span class="cc-icon">✎</span>
+      <span class="cc-label">候选里没有正确的字？自己填：</span>
+      <input type="text" maxlength="2" placeholder="字" data-act="manual" data-code="${c.code}" value="${esc(customPicked?done:'')}">
+      <button class="btn sm primary" data-act="apply-manual" data-code="${c.code}">填入确认</button>
+      <span class="cc-hint">填好后按回车或点按钮，装备名预览会立即更新</span>
+    </div>`;
+    const candHtml=customHtml + (c.candidates.length
+      ? c.candidates.slice(0,8).map((e,idx)=>{
+        const picked=done===e.char;
+        const ev=e.evidence;
+        const evDetail=`匹配 ${ev.matched}/${ev.anchors} 锚点${ev.mismatched?` · ${ev.mismatched} 处差异`:''} · 支持 ${e.itemSupport} 条`;
+        return `<label class="cand ${picked?'picked':''}" data-code="${c.code}" data-char="${esc(e.char)}">
+          <input type="checkbox" ${picked?'checked':''}>
+          <span class="char">${esc(e.char)}</span>
+          <span class="prob">${(e.prob*100).toFixed(0)}%</span>
+          <div class="bar"><i style="width:${Math.round(e.prob*100)}%"></i></div>
+          <span class="evidence">例：<b>${esc(ev.candName)}</b> <span class="ev-tag ${ev.exact?'exact':''}">${ev.exact?'精确掩码':'近似'}</span> ${evDetail} · 来源 ID ${ev.itemId}</span>
+        </label>`;
+      }).join('')
+      : `<div class="empty-hint">词库中未找到长度与锚点匹配的候选，用上方「自己填」输入正确字即可。</div>`);
+    const showGlyph=S.showGlyph.has(c.code);
+    const sample=c.occurrences[0];
+    const glyphTable=showGlyph&&sample?`<div class="glyph-table">
+      <div class="gt-title">逐位对照 · #${sample.itemId} ${esc(sample.name)}（红格 = 本组字码 ${c.code} 所在的 ? 位，其余为已对齐的锚点字）</div>
+      <div class="gt-row">${[...sample.name].map((ch,i)=>`<div class="gt-cell ${String(sample.g[i])===c.code?'hl':''}"><div class="ch">${esc(ch)}</div><div class="cd">${sample.g[i]}</div></div>`).join('')}</div>
+    </div>`:'';
+    return `<div class="panel card ${done?'confirmed':''}" data-code="${c.code}">
+      <div class="card-top">
+        <span class="code-badge">字码 ${c.code}</span>
+        <span class="tier ${tierCls}">${tierTxt}</span>
+        <span class="occ-count">出现于 ${c.occurrences.length} 处 · ${occUnique.length} 种写法 · 均为 nameGlyphs 中值=${c.code} 的 ? 位</span>
+        <span class="right">
+          <button class="btn sm" data-act="toggle-glyph" data-code="${c.code}">${showGlyph?'收起对照':'逐位对照'}</button>
+          ${done?`<button class="btn sm" data-act="unconfirm" data-code="${c.code}">取消确认</button>`:''}
+          ${skip?`<button class="btn sm" data-act="unskip" data-code="${c.code}">恢复</button>`:''}
+        </span>
+      </div>
+      <div class="item-names ${isOpen?'open':''}">${showOcc.map(o=>`<span class="iname">${nameHtml(o,c.code,done)}</span>`).join('')}${occUnique.length>LIMIT?`<button class="iname-more" data-act="toggle-occ" data-code="${c.code}">${isOpen?'收起':'展开全部 '+occUnique.length+' 条'}</button>`:''}</div>
+      ${glyphTable}
+      <div class="cands">${candHtml}</div>
+      <div class="card-actions">
+        ${!done&&!skip?`<button class="btn sm" data-act="skip" data-code="${c.code}">暂时跳过</button>`:''}
+        ${done?`<span style="font-size:12px;color:var(--green)">✓ 已加入导出码表（${esc(done)}） · 导出时会写入字码 ${c.code}</span>`:''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* ============================ 交互 ============================ */
+$('list').addEventListener('change',e=>{
+  const lab=e.target.closest('.cand'); if(!lab) return;
+  const code=lab.dataset.code, char=lab.dataset.char;
+  if(e.target.checked){ S.confirmed.set(code,char); S.skipped.delete(code); toast(`码位 ${code} 确认为「${char}」`); }
+  else if(S.confirmed.get(code)===char){ S.confirmed.delete(code); }
+  updateStats(); render();
+});
+$('list').addEventListener('click',e=>{
+  if(e.target.closest('input')) return; // 点输入框不触发重绘
+  const btn=e.target.closest('[data-act]'); if(!btn) return;
+  const act=btn.dataset.act, code=btn.dataset.code;
+  if(act==='manual') return;
+  if(act==='toggle-occ'){ S.expanded.has(code)?S.expanded.delete(code):S.expanded.add(code); render(); return; }
+  if(act==='toggle-glyph'){ S.showGlyph.has(code)?S.showGlyph.delete(code):S.showGlyph.add(code); render(); return; }
+  else if(act==='unconfirm'){S.confirmed.delete(code);}
+  else if(act==='skip'){S.skipped.add(code); S.confirmed.delete(code);}
+  else if(act==='unskip'){S.skipped.delete(code);}
+  else if(act==='apply-manual'){
+    const inp=btn.closest('.card').querySelector('input[data-act=manual]');
+    const ch=(inp.value||'').trim();
+    if(!ch){toast('请输入一个汉字或字符',true);return;}
+    S.confirmed.set(code,ch); S.skipped.delete(code);
+    toast(`码位 ${code} 手动确认为「${ch}」`);
+  }
+  updateStats(); render();
+});
+$('list').addEventListener('keydown',e=>{
+  if(e.key==='Enter' && e.target.matches('input[data-act=manual]')){
+    e.preventDefault();
+    e.target.closest('.card').querySelector('[data-act=apply-manual]').click();
+  }
+});
+
+$('search').addEventListener('input',e=>{S.query=e.target.value.trim();render();});
+$('filters').addEventListener('click',e=>{
+  const chip=e.target.closest('.chip'); if(!chip)return;
+  S.filter=chip.dataset.f;
+  document.querySelectorAll('#filters .chip').forEach(c=>c.classList.toggle('on',c===chip));
+  render();
+});
+$('sort').addEventListener('change',e=>{S.sort=e.target.value;render();});
+
+$('btn-auto').addEventListener('click',()=>{
+  if(!S.analysis)return;
+  let n=0;
+  for(const c of S.analysis.codes){
+    if(S.confirmed.has(c.code)||S.skipped.has(c.code)) continue;
+    const top=c.candidates[0];
+    if(top && top.exactCount>0 && (c.candidates.length===1 || top.prob>=0.7)){
+      S.confirmed.set(c.code,top.char); n++;
+    }
+  }
+  toast(n?`已自动采纳 ${n} 个「精确匹配且高概率」码位，请复核后导出`:'没有符合自动采纳条件的码位');
+  updateStats(); render();
+});
+$('btn-reset').addEventListener('click',()=>{
+  S.confirmed.clear(); S.skipped.clear();
+  updateStats(); render(); toast('已清空所有确认');
+});
+
+/* 导入控件绑定 */
+document.querySelectorAll('.drop').forEach(el=>{
+  const key=el.dataset.key, input=el.querySelector('input');
+  el.addEventListener('click',e=>{ if(e.target.closest('.clear'))return; input.click(); });
+  input.addEventListener('change',e=>handleFile(key,e.target.files[0]));
+  el.addEventListener('dragover',e=>{e.preventDefault();el.classList.add('dragover');});
+  el.addEventListener('dragleave',e=>el.classList.remove('dragover'));
+  el.addEventListener('drop',e=>{e.preventDefault();el.classList.remove('dragover');handleFile(key,e.dataTransfer.files[0]);});
+  el.querySelector('.clear').addEventListener('click',e=>{e.stopPropagation();clearFile(key);});
+});
+
+$('btn-paste').addEventListener('click',()=>$('paste-box').style.display='block');
+$('btn-paste-cancel').addEventListener('click',()=>$('paste-box').style.display='none');
+$('btn-paste-apply').addEventListener('click',()=>{
+  const names=parseNameListText($('paste-text').value);
+  if(!names.length){toast('请至少输入一个名称',true);return;}
+  const uniq=[...new Set(names)];
+  S.names=uniq;
+  setDropStatus('names','手动粘贴列表',`${names.length} 行 · ${uniq.length} 个唯一名`);
+  $('paste-box').style.display='none';
+  recompute(); toast(`已应用 ${uniq.length} 个参考名称`);
+});
+
+$('btn-demo').addEventListener('click',()=>{
+  S.catalog={itemsById:{
+    '716':{itemId:716,name:'?头引擎',nameGlyphs:[25749,20374,20162,21780]},
+    '717':{itemId:717,name:'?头引擎改',nameGlyphs:[25749,20374,20162,21780,20055]},
+    '724':{itemId:724,name:'强?',nameGlyphs:[20025,21029]},
+    '732':{itemId:732,name:'?油3000',nameGlyphs:[24418,21574,20596,20144,20144,20144]},
+    '739':{itemId:739,name:'龙卷?',nameGlyphs:[21599,22937,25764]},
+    '999':{itemId:999,name:'战车',nameGlyphs:[20035,20117]}
+  }};
+  S.names=['锨头引擎','锨头引擎改','强力哥','柴油3000','龙卷V','龙卷Ⅱ','战车'];
+  S.glyphMap=new Map([['20035','战'],['20117','车'],['20374','头'],['20162','引'],['21780','擎']]);
+  setDropStatus('catalog','示例 catalog.json','6 条装备');
+  setDropStatus('names','示例名称列表','7 个唯一名');
+  setDropStatus('glyph','示例 NativeGlyphMap.json','5 个已记录码位');
+  recompute(); toast('已载入内置示例，可体验匹配与勾选导出');
+});
+
+/* 导出 */
+$('btn-export-json').addEventListener('click',()=>{
+  const merged=effectiveMap();
+  const sorted={};
+  [...merged.entries()].sort((a,b)=>+a[0]-+b[0]).forEach(([k,v])=>sorted[k]=v);
+  const blob=new Blob([JSON.stringify(sorted)],{type:'application/json;charset=utf-8'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url; a.download='NativeGlyphMap.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  toast(`已导出 NativeGlyphMap.json，共 ${Object.keys(sorted).length} 条（新增/确认 ${S.confirmed.size} 条）`);
+});
+
+updateStats(); render();
+</script>
+</body>
+</html>
