@@ -11,7 +11,10 @@ internal sealed class RogueOriginalItem
     public int GlyphCount { get; set; }
     public string Name { get; set; } = "";
     public int[] Flags { get; set; } = [];
-    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? $"原版物品 #{Id}（类别 {Cat}）" : Name;
+    public string DisplayName => !string.IsNullOrWhiteSpace(Name) ? Name
+        : !string.IsNullOrWhiteSpace(RoguelikeOriginalData.ItemEffect(Id)?.Name) ? RoguelikeOriginalData.ItemEffect(Id)!.Name
+        : !string.IsNullOrWhiteSpace(RoguelikeOriginalData.VehiclePart(Id)?.Name) ? RoguelikeOriginalData.VehiclePart(Id)!.Name
+        : $"原版物品 #{Id}（类别 {Cat}）";
 }
 
 internal sealed class RogueOriginalMonster
@@ -26,11 +29,14 @@ internal sealed class RogueOriginalMonster
     public int Money { get; set; }
     public int[][] Drops { get; set; } = [];
     public string Name { get; set; } = "";
-    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? $"原版敌人 #{Id}" : Name;
+    public string DisplayName => !string.IsNullOrWhiteSpace(Name) ? Name
+        : RoguelikeOriginalData.MonsterFallbackName(Id) ?? $"原版敌人 #{Id}";
 }
 
 internal sealed class RogueItemEffect
 {
+    public int Tier { get; set; }
+    public string Name { get; set; } = "";
     public string Summary { get; set; } = "";
     public string Stats { get; set; } = "";
     public string Effect { get; set; } = "";
@@ -44,7 +50,9 @@ internal sealed class RogueVehiclePartDef
 {
     public int Id { get; set; }
     public int Cat { get; set; }
+    public int Tier { get; set; }
     public string Name { get; set; } = "";
+    public string Effect { get; set; } = "";
     public int Price { get; set; }
     public int Atk { get; set; }
     public int Def { get; set; }
@@ -165,19 +173,82 @@ internal static class RoguelikeOriginalData
         if (part == null) return "";
         string cat = CategoryName(part.Cat);
         string wt = part.Weight > 0 ? $" · 重 {part.Weight / 100.0:0.##}t" : "";
-        return part.Cat switch
+        string summary = part.Cat switch
         {
             14 or 15 or 16 => $"{cat} · 攻击 {part.Atk}{(part.MaxAmmo > 0 ? $" · 弹药 {part.MaxAmmo}" : "")}{wt}",
             12 => $"{cat} · 载重 {part.Atk} · 防 {part.Def}{wt}",
+            13 => $"{cat} · 命中 +{part.Atk}% · 回避 +{part.MaxAmmo}% · 防 {part.Def}{wt}",
             20 => $"{cat} · 恢复战车 SP {part.Atk}",
             _ => $"{cat}{wt}",
         };
+        if (!string.IsNullOrWhiteSpace(part.Effect)) summary += $" · {part.Effect}";
+        return summary;
     }
 
     public static RogueOriginalItem? Item(int id) => id >= 0 && id < Items.Count ? Items[id] : null;
     public static RogueOriginalMonster? Monster(int id) => id >= 0 && id < Monsters.Count ? Monsters[id] : null;
+
+    /// <summary>外部 UI 专用补名表：为原版目录中未解码名称的 8 个赏金首提供准确中文显示名（不影响原版单机）。</summary>
+    public static string? MonsterFallbackName(int id)
+    {
+        string? configured = RoguelikeConfig.GetMonsterDisplayNameOverride(id);
+        if (configured != null) return configured;
+        return id switch
+        {
+            417 => "多明戈斯",
+            422 => "沙门氏车",
+            426 => "火星水母",
+            443 => "阿尔梅达",
+            450 => "极速王者",
+            452 => "冥界列车",
+            467 => "奥罗克",
+            509 => "土星水母",
+            _ => null,
+        };
+    }
     public static bool HasItemEffect(int id) => s_effects.Value.TryGetValue(id, out var e) && !string.IsNullOrWhiteSpace(e.Summary);
     public static RogueItemEffect? ItemEffect(int id) => s_effects.Value.TryGetValue(id, out var e) ? e : null;
+
+    public static bool HasResolvedName(int id)
+    {
+        if (!string.IsNullOrWhiteSpace(Item(id)?.Name)) return true;
+        if (!string.IsNullOrWhiteSpace(ItemEffect(id)?.Name)) return true;
+        if (!string.IsNullOrWhiteSpace(VehiclePart(id)?.Name)) return true;
+        return false;
+    }
+
+    public static string ItemDisplayName(int id)
+    {
+        var item = Item(id);
+        if (!string.IsNullOrWhiteSpace(item?.Name)) return item!.Name;
+        var eff = ItemEffect(id);
+        if (!string.IsNullOrWhiteSpace(eff?.Name)) return eff!.Name;
+        var vp = VehiclePart(id);
+        if (!string.IsNullOrWhiteSpace(vp?.Name)) return vp!.Name;
+        return item?.DisplayName ?? $"#{id}";
+    }
+
+    public static int ItemTier(int id)
+    {
+        var eff = ItemEffect(id);
+        if (eff != null && eff.Tier is >= 1 and <= 5) return eff.Tier;
+        int power = (eff?.Atk ?? 0) + (eff?.Def ?? 0);
+        int price = Item(id)?.Price ?? 0;
+        int byPrice = price switch { >= 8000 => 5, >= 4000 => 4, >= 1500 => 3, >= 500 => 2, _ => 1 };
+        int byStat = power switch { >= 60 => 5, >= 35 => 4, >= 20 => 3, >= 10 => 2, _ => 1 };
+        return Math.Clamp(Math.Max(byPrice, byStat), 1, 5);
+    }
+
+    public static int VehiclePartTier(int id)
+    {
+        var part = VehiclePart(id);
+        if (part != null && part.Tier is >= 1 and <= 5) return part.Tier;
+        int price = part?.Price ?? 0;
+        int atk = part?.Atk ?? 0;
+        int byPrice = price switch { >= 20000 => 5, >= 10000 => 4, >= 4000 => 3, >= 1500 => 2, _ => 1 };
+        int byAtk = atk switch { >= 120 => 5, >= 70 => 4, >= 35 => 3, >= 15 => 2, _ => 1 };
+        return Math.Clamp(Math.Max(byPrice, byAtk), 1, 5);
+    }
 
     public static bool IsDogEquipment(int id)
     {

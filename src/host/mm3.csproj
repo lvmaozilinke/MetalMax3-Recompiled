@@ -22,6 +22,7 @@
     <EmbeddedResource Include="Roguelike/roguelike_item_effects.json" LogicalName="roguelike_item_effects.json" />
     <EmbeddedResource Include="Roguelike/roguelike_glyph_map.json" LogicalName="roguelike_glyph_map.json" />
     <EmbeddedResource Include="Roguelike/roguelike_vehicle_parts.json" LogicalName="roguelike_vehicle_parts.json" />
+    <EmbeddedResource Include="Roguelike/roguelike_config.json" LogicalName="roguelike_config.json" />
     <EmbeddedResource Include="Roguelike/Resources/roguelike_seed.bin" LogicalName="roguelike_seed.bin" />
     <ProjectReference Include="..\recompiled_lib\mm3_recompiled.csproj" />
     <ProjectReference Include="..\recompiled_lib_arm7\mm3_recompiled_arm7.csproj" />
@@ -37,6 +38,7 @@
     <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
     <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json" DestinationFolder="$(OutDir)data\roguelike\" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json')" />
   </Target>
 
   <Target Name="CopyNativeUiPublish" AfterTargets="Publish">
@@ -46,6 +48,7 @@
     <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
     <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json" DestinationFolder="$(PublishDir)data\roguelike\" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json')" />
   </Target>
 
   <ItemGroup>

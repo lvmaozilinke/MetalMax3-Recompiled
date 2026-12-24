@@ -244,6 +244,11 @@ MM3_UI_API void mm3_ui_set_roguelike_markup(const char* markup);
 MM3_UI_API void mm3_ui_set_roguelike_visible(bool visible);
 // 当前是否有可见（或处于其他窗口下方、未被关闭）的肉鸽覆盖层；关闭按钮/ESC 本地关闭后立即为 false。
 MM3_UI_API bool mm3_ui_is_roguelike_open(void);
+// 肉鸽界面焦点：command 为当前聚焦命令（与标记中 data-focus-cmd 属性值对应，空串清除焦点）。
+// 线程安全；窗口仅在下次 update()/show() 时对已有 DOM 增删 gm-focused 类，不重建 DOM。
+MM3_UI_API void mm3_ui_set_roguelike_focus(const char* command);
+// 肉鸽独立音效：0=Click 1=ItemFocus 2=ItemEnable 3=Play 4=Warning 5=TabChanged；其它值忽略。
+MM3_UI_API void mm3_ui_roguelike_play_sound(int32_t soundKind);
 
 // Vulkan hooks (bridged from NDSRenderer.IRenderHooks)
 MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily);

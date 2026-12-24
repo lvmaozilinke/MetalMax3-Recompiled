@@ -2,8 +2,8 @@
   "chassisHoles": {
     "0": [
       2,
-      2,
       3,
+      0,
       0,
       0
     ],
@@ -16,43 +16,43 @@
     ],
     "2": [
       4,
-      2,
       3,
+      0,
       0,
       0
     ],
     "3": [
       1,
       2,
-      2,
       3,
-      3
+      0,
+      0
     ],
     "4": [
       1,
       2,
-      2,
       3,
-      3
+      0,
+      0
     ],
     "5": [
       1,
       2,
-      2,
+      0,
       0,
       0
     ],
     "6": [
       4,
       2,
-      2,
+      0,
       0,
       0
     ],
     "7": [
       4,
-      2,
       4,
+      0,
       0,
       0
     ],
@@ -72,490 +72,20 @@
     ],
     "10": [
       4,
-      2,
       1,
-      3,
-      2
+      2,
+      0,
+      0
     ],
     "11": [
       1,
-      2,
       4,
-      3,
-      2
+      2,
+      0,
+      0
     ]
   },
   "parts": [
-    {
-      "id": 849,
-      "cat": 14,
-      "name": "75mm炮",
-      "price": 1500,
-      "atk": 255,
-      "def": 50,
-      "maxAmmo": 24,
-      "weight": 190
-    },
-    {
-      "id": 851,
-      "cat": 14,
-      "name": "90mm远程T型",
-      "price": 2300,
-      "atk": 310,
-      "def": 50,
-      "maxAmmo": 32,
-      "weight": 230
-    },
-    {
-      "id": 857,
-      "cat": 14,
-      "name": "98mm炮",
-      "price": 2750,
-      "atk": 370,
-      "def": 50,
-      "maxAmmo": 32,
-      "weight": 225
-    },
-    {
-      "id": 858,
-      "cat": 14,
-      "name": "105mm加农炮",
-      "price": 2850,
-      "atk": 390,
-      "def": 55,
-      "maxAmmo": 32,
-      "weight": 280
-    },
-    {
-      "id": 866,
-      "cat": 14,
-      "name": "125mm加农炮",
-      "price": 4000,
-      "atk": 470,
-      "def": 60,
-      "maxAmmo": 32,
-      "weight": 330
-    },
-    {
-      "id": 867,
-      "cat": 14,
-      "name": "115mm火花炮",
-      "price": 4000,
-      "atk": 480,
-      "def": 65,
-      "maxAmmo": 64,
-      "weight": 475
-    },
-    {
-      "id": 870,
-      "cat": 14,
-      "name": "125mm远程T型",
-      "price": 5000,
-      "atk": 495,
-      "def": 70,
-      "maxAmmo": 48,
-      "weight": 360
-    },
-    {
-      "id": 876,
-      "cat": 14,
-      "name": "155mm加农炮",
-      "price": 8000,
-      "atk": 550,
-      "def": 75,
-      "maxAmmo": 32,
-      "weight": 400
-    },
-    {
-      "id": 879,
-      "cat": 14,
-      "name": "155mm火花炮",
-      "price": 9500,
-      "atk": 630,
-      "def": 85,
-      "maxAmmo": 64,
-      "weight": 575
-    },
-    {
-      "id": 882,
-      "cat": 14,
-      "name": "火星爆射炮",
-      "price": 3000,
-      "atk": 650,
-      "def": 100,
-      "maxAmmo": 32,
-      "weight": 800
-    },
-    {
-      "id": 883,
-      "cat": 14,
-      "name": "土星爆射炮",
-      "price": 3000,
-      "atk": 650,
-      "def": 100,
-      "maxAmmo": 32,
-      "weight": 1500
-    },
-    {
-      "id": 887,
-      "cat": 14,
-      "name": "165mm远程T型",
-      "price": 14000,
-      "atk": 665,
-      "def": 80,
-      "maxAmmo": 48,
-      "weight": 500
-    },
-    {
-      "id": 888,
-      "cat": 14,
-      "name": "炸裂军刀炮",
-      "price": 5000,
-      "atk": 666,
-      "def": 66,
-      "maxAmmo": 16,
-      "weight": 1400
-    },
-    {
-      "id": 890,
-      "cat": 14,
-      "name": "195mm爆射炮",
-      "price": 23500,
-      "atk": 680,
-      "def": 80,
-      "maxAmmo": 24,
-      "weight": 1200
-    },
-    {
-      "id": 894,
-      "cat": 14,
-      "name": "205mm绯牡丹炮",
-      "price": 25500,
-      "atk": 700,
-      "def": 110,
-      "maxAmmo": 32,
-      "weight": 150
-    },
-    {
-      "id": 895,
-      "cat": 14,
-      "name": "特利昂炮",
-      "price": 40000,
-      "atk": 700,
-      "def": 130,
-      "maxAmmo": 0,
-      "weight": 2700
-    },
-    {
-      "id": 899,
-      "cat": 14,
-      "name": "225mm许德拉炮",
-      "price": 33300,
-      "atk": 765,
-      "def": 95,
-      "maxAmmo": 32,
-      "weight": 950
-    },
-    {
-      "id": 900,
-      "cat": 14,
-      "name": "噩运振动炮",
-      "price": 10000,
-      "atk": 777,
-      "def": 100,
-      "maxAmmo": 16,
-      "weight": 1200
-    },
-    {
-      "id": 904,
-      "cat": 14,
-      "name": "灵子加农炮",
-      "price": 4000,
-      "atk": 800,
-      "def": 120,
-      "maxAmmo": 32,
-      "weight": 1200
-    },
-    {
-      "id": 905,
-      "cat": 14,
-      "name": "杰克未完成炮",
-      "price": 23000,
-      "atk": 820,
-      "def": 100,
-      "maxAmmo": 32,
-      "weight": 1500
-    },
-    {
-      "id": 908,
-      "cat": 14,
-      "name": "虎王旋风",
-      "price": 30000,
-      "atk": 900,
-      "def": 200,
-      "maxAmmo": 32,
-      "weight": 3300
-    },
-    {
-      "id": 917,
-      "cat": 15,
-      "name": "7.7mm机枪",
-      "price": 500,
-      "atk": 125,
-      "def": 25,
-      "maxAmmo": 0,
-      "weight": 60
-    },
-    {
-      "id": 923,
-      "cat": 15,
-      "name": "9mm重机枪",
-      "price": 1000,
-      "atk": 195,
-      "def": 60,
-      "maxAmmo": 0,
-      "weight": 130
-    },
-    {
-      "id": 924,
-      "cat": 15,
-      "name": "15mm火神炮",
-      "price": 2000,
-      "atk": 200,
-      "def": 55,
-      "maxAmmo": 0,
-      "weight": 175
-    },
-    {
-      "id": 926,
-      "cat": 15,
-      "name": "音痴扩音器",
-      "price": 100,
-      "atk": 210,
-      "def": 50,
-      "maxAmmo": 0,
-      "weight": 200
-    },
-    {
-      "id": 927,
-      "cat": 15,
-      "name": "16mm机枪",
-      "price": 2500,
-      "atk": 220,
-      "def": 50,
-      "maxAmmo": 0,
-      "weight": 120
-    },
-    {
-      "id": 928,
-      "cat": 15,
-      "name": "激光骑士",
-      "price": 3000,
-      "atk": 225,
-      "def": 55,
-      "maxAmmo": 0,
-      "weight": 145
-    },
-    {
-      "id": 929,
-      "cat": 15,
-      "name": "雷电炸裂炮",
-      "price": 3500,
-      "atk": 230,
-      "def": 75,
-      "maxAmmo": 0,
-      "weight": 250
-    },
-    {
-      "id": 930,
-      "cat": 15,
-      "name": "爆炎喷射器",
-      "price": 3700,
-      "atk": 235,
-      "def": 65,
-      "maxAmmo": 0,
-      "weight": 260
-    },
-    {
-      "id": 931,
-      "cat": 15,
-      "name": "13mm重机枪",
-      "price": 4000,
-      "atk": 250,
-      "def": 70,
-      "maxAmmo": 0,
-      "weight": 210
-    },
-    {
-      "id": 935,
-      "cat": 15,
-      "name": "突击镭射枪",
-      "price": 5500,
-      "atk": 275,
-      "def": 75,
-      "maxAmmo": 0,
-      "weight": 280
-    },
-    {
-      "id": 943,
-      "cat": 15,
-      "name": "烈焰龙",
-      "price": 16500,
-      "atk": 345,
-      "def": 90,
-      "maxAmmo": 0,
-      "weight": 350
-    },
-    {
-      "id": 944,
-      "cat": 15,
-      "name": "22mm火神炮",
-      "price": 18000,
-      "atk": 350,
-      "def": 85,
-      "maxAmmo": 0,
-      "weight": 280
-    },
-    {
-      "id": 945,
-      "cat": 15,
-      "name": "猛牛火神炮",
-      "price": 4000,
-      "atk": 360,
-      "def": 85,
-      "maxAmmo": 0,
-      "weight": 11
-    },
-    {
-      "id": 946,
-      "cat": 15,
-      "name": "绯牡丹火神炮",
-      "price": 15000,
-      "atk": 365,
-      "def": 110,
-      "maxAmmo": 0,
-      "weight": 10
-    },
-    {
-      "id": 948,
-      "cat": 15,
-      "name": "雷电风暴",
-      "price": 25500,
-      "atk": 380,
-      "def": 85,
-      "maxAmmo": 0,
-      "weight": 300
-    },
-    {
-      "id": 950,
-      "cat": 15,
-      "name": "土星冻结炮",
-      "price": 7777,
-      "atk": 380,
-      "def": 100,
-      "maxAmmo": 0,
-      "weight": 700
-    },
-    {
-      "id": 951,
-      "cat": 15,
-      "name": "巨人炮",
-      "price": 5000,
-      "atk": 400,
-      "def": 120,
-      "maxAmmo": 0,
-      "weight": 700
-    },
-    {
-      "id": 952,
-      "cat": 15,
-      "name": "杰克清道夫",
-      "price": 30000,
-      "atk": 400,
-      "def": 100,
-      "maxAmmo": 0,
-      "weight": 650
-    },
-    {
-      "id": 965,
-      "cat": 16,
-      "name": "爆炎炸裂者",
-      "price": 2750,
-      "atk": 400,
-      "def": 55,
-      "maxAmmo": 4,
-      "weight": 400
-    },
-    {
-      "id": 969,
-      "cat": 16,
-      "name": "疯狂厨师",
-      "price": 7000,
-      "atk": 500,
-      "def": 60,
-      "maxAmmo": 4,
-      "weight": 500
-    },
-    {
-      "id": 981,
-      "cat": 16,
-      "name": "沙门菌猿导弹α",
-      "price": 12000,
-      "atk": 666,
-      "def": 100,
-      "maxAmmo": 12,
-      "weight": 666
-    },
-    {
-      "id": 989,
-      "cat": 16,
-      "name": "宇宙炸弹",
-      "price": 3000,
-      "atk": 700,
-      "def": 77,
-      "maxAmmo": 12,
-      "weight": 900
-    },
-    {
-      "id": 992,
-      "cat": 16,
-      "name": "雷电之冠",
-      "price": 30000,
-      "atk": 750,
-      "def": 75,
-      "maxAmmo": 4,
-      "weight": 1350
-    },
-    {
-      "id": 994,
-      "cat": 16,
-      "name": "ATM绯牡丹",
-      "price": 25500,
-      "atk": 777,
-      "def": 100,
-      "maxAmmo": 4,
-      "weight": 220
-    },
-    {
-      "id": 995,
-      "cat": 16,
-      "name": "高音风暴",
-      "price": 40000,
-      "atk": 780,
-      "def": 75,
-      "maxAmmo": 4,
-      "weight": 1450
-    },
-    {
-      "id": 997,
-      "cat": 16,
-      "name": "超越彩虹",
-      "price": 45000,
-      "atk": 798,
-      "def": 75,
-      "maxAmmo": 4,
-      "weight": 1550
-    },
     {
       "id": 716,
       "cat": 12,
@@ -564,7 +94,9 @@
       "atk": 400,
       "def": 10,
       "maxAmmo": 0,
-      "weight": 5
+      "weight": 5,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 717,
@@ -574,7 +106,9 @@
       "atk": 500,
       "def": 10,
       "maxAmmo": 0,
-      "weight": 6
+      "weight": 6,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 718,
@@ -584,7 +118,9 @@
       "atk": 600,
       "def": 10,
       "maxAmmo": 0,
-      "weight": 7
+      "weight": 7,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 719,
@@ -594,7 +130,9 @@
       "atk": 700,
       "def": 10,
       "maxAmmo": 0,
-      "weight": 8
+      "weight": 8,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 720,
@@ -604,7 +142,9 @@
       "atk": 850,
       "def": 35,
       "maxAmmo": 0,
-      "weight": 10
+      "weight": 10,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 721,
@@ -614,7 +154,9 @@
       "atk": 950,
       "def": 35,
       "maxAmmo": 0,
-      "weight": 15
+      "weight": 15,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 722,
@@ -624,7 +166,9 @@
       "atk": 1050,
       "def": 35,
       "maxAmmo": 0,
-      "weight": 20
+      "weight": 20,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 723,
@@ -634,7 +178,9 @@
       "atk": 1250,
       "def": 35,
       "maxAmmo": 0,
-      "weight": 25
+      "weight": 25,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 724,
@@ -644,7 +190,9 @@
       "atk": 1100,
       "def": 40,
       "maxAmmo": 0,
-      "weight": 10
+      "weight": 10,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 725,
@@ -654,7 +202,9 @@
       "atk": 1200,
       "def": 40,
       "maxAmmo": 0,
-      "weight": 20
+      "weight": 20,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 726,
@@ -664,7 +214,9 @@
       "atk": 1300,
       "def": 40,
       "maxAmmo": 0,
-      "weight": 30
+      "weight": 30,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 727,
@@ -674,7 +226,9 @@
       "atk": 1400,
       "def": 40,
       "maxAmmo": 0,
-      "weight": 40
+      "weight": 40,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 728,
@@ -684,7 +238,9 @@
       "atk": 1300,
       "def": 40,
       "maxAmmo": 0,
-      "weight": 30
+      "weight": 30,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 729,
@@ -694,7 +250,9 @@
       "atk": 1800,
       "def": 40,
       "maxAmmo": 0,
-      "weight": 40
+      "weight": 40,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 730,
@@ -704,7 +262,9 @@
       "atk": 2300,
       "def": 40,
       "maxAmmo": 0,
-      "weight": 60
+      "weight": 60,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 731,
@@ -714,7 +274,9 @@
       "atk": 2800,
       "def": 40,
       "maxAmmo": 0,
-      "weight": 80
+      "weight": 80,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 733,
@@ -724,7 +286,9 @@
       "atk": 2000,
       "def": 45,
       "maxAmmo": 0,
-      "weight": 50
+      "weight": 50,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 734,
@@ -734,7 +298,9 @@
       "atk": 2300,
       "def": 45,
       "maxAmmo": 0,
-      "weight": 60
+      "weight": 60,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 735,
@@ -744,7 +310,9 @@
       "atk": 2600,
       "def": 45,
       "maxAmmo": 0,
-      "weight": 70
+      "weight": 70,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 736,
@@ -754,7 +322,9 @@
       "atk": 3000,
       "def": 45,
       "maxAmmo": 0,
-      "weight": 70
+      "weight": 70,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 737,
@@ -764,7 +334,9 @@
       "atk": 2400,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 70
+      "weight": 70,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 738,
@@ -774,7 +346,9 @@
       "atk": 2800,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 80
+      "weight": 80,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 739,
@@ -784,7 +358,9 @@
       "atk": 3200,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 90
+      "weight": 90,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 740,
@@ -794,7 +370,9 @@
       "atk": 3600,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 741,
@@ -804,7 +382,9 @@
       "atk": 5000,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 110
+      "weight": 110,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 742,
@@ -814,7 +394,9 @@
       "atk": 2500,
       "def": 60,
       "maxAmmo": 0,
-      "weight": 70
+      "weight": 70,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 743,
@@ -824,7 +406,9 @@
       "atk": 2800,
       "def": 60,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 744,
@@ -834,7 +418,9 @@
       "atk": 3200,
       "def": 60,
       "maxAmmo": 0,
-      "weight": 120
+      "weight": 120,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 746,
@@ -844,7 +430,9 @@
       "atk": 2700,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 50
+      "weight": 50,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 747,
@@ -854,7 +442,9 @@
       "atk": 3000,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 60
+      "weight": 60,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 748,
@@ -864,7 +454,9 @@
       "atk": 3300,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 70
+      "weight": 70,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 749,
@@ -874,7 +466,9 @@
       "atk": 3600,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 80
+      "weight": 80,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 750,
@@ -884,7 +478,9 @@
       "atk": 3900,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 90
+      "weight": 90,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 751,
@@ -894,7 +490,9 @@
       "atk": 4200,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 752,
@@ -904,7 +502,9 @@
       "atk": 4500,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 110
+      "weight": 110,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 753,
@@ -914,7 +514,9 @@
       "atk": 4800,
       "def": 50,
       "maxAmmo": 0,
-      "weight": 120
+      "weight": 120,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 754,
@@ -924,7 +526,9 @@
       "atk": 2900,
       "def": 60,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 755,
@@ -934,7 +538,9 @@
       "atk": 3100,
       "def": 60,
       "maxAmmo": 0,
-      "weight": 110
+      "weight": 110,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 756,
@@ -944,7 +550,9 @@
       "atk": 3300,
       "def": 60,
       "maxAmmo": 0,
-      "weight": 120
+      "weight": 120,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 757,
@@ -954,7 +562,9 @@
       "atk": 3500,
       "def": 60,
       "maxAmmo": 0,
-      "weight": 130
+      "weight": 130,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 758,
@@ -964,7 +574,9 @@
       "atk": 2800,
       "def": 60,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 759,
@@ -974,7 +586,9 @@
       "atk": 3600,
       "def": 60,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 762,
@@ -984,7 +598,9 @@
       "atk": 6000,
       "def": 60,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 764,
@@ -994,7 +610,9 @@
       "atk": 3200,
       "def": 100,
       "maxAmmo": 0,
-      "weight": 70
+      "weight": 70,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 765,
@@ -1004,7 +622,9 @@
       "atk": 3600,
       "def": 100,
       "maxAmmo": 0,
-      "weight": 80
+      "weight": 80,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 766,
@@ -1014,7 +634,9 @@
       "atk": 3900,
       "def": 100,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 767,
@@ -1024,7 +646,9 @@
       "atk": 4200,
       "def": 100,
       "maxAmmo": 0,
-      "weight": 120
+      "weight": 120,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 768,
@@ -1034,7 +658,9 @@
       "atk": 5000,
       "def": 150,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 769,
@@ -1044,7 +670,9 @@
       "atk": 5500,
       "def": 150,
       "maxAmmo": 0,
-      "weight": 150
+      "weight": 150,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 770,
@@ -1054,7 +682,9 @@
       "atk": 6000,
       "def": 150,
       "maxAmmo": 0,
-      "weight": 200
+      "weight": 200,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 771,
@@ -1064,7 +694,9 @@
       "atk": 6500,
       "def": 150,
       "maxAmmo": 0,
-      "weight": 250
+      "weight": 250,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 772,
@@ -1074,7 +706,9 @@
       "atk": 600,
       "def": 10,
       "maxAmmo": 0,
-      "weight": 5
+      "weight": 5,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 773,
@@ -1084,7 +718,9 @@
       "atk": 1200,
       "def": 10,
       "maxAmmo": 0,
-      "weight": 10
+      "weight": 10,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 774,
@@ -1094,7 +730,9 @@
       "atk": 2400,
       "def": 10,
       "maxAmmo": 0,
-      "weight": 25
+      "weight": 25,
+      "tier": 2,
+      "effect": ""
     },
     {
       "id": 775,
@@ -1104,7 +742,9 @@
       "atk": 4800,
       "def": 10,
       "maxAmmo": 0,
-      "weight": 50
+      "weight": 50,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 776,
@@ -1114,7 +754,9 @@
       "atk": 4100,
       "def": 85,
       "maxAmmo": 0,
-      "weight": 50
+      "weight": 50,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 777,
@@ -1124,7 +766,9 @@
       "atk": 4400,
       "def": 85,
       "maxAmmo": 0,
-      "weight": 90
+      "weight": 90,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 778,
@@ -1134,7 +778,9 @@
       "atk": 4800,
       "def": 85,
       "maxAmmo": 0,
-      "weight": 150
+      "weight": 150,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 779,
@@ -1144,7 +790,9 @@
       "atk": 5200,
       "def": 85,
       "maxAmmo": 0,
-      "weight": 175
+      "weight": 175,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 780,
@@ -1154,7 +802,9 @@
       "atk": 5000,
       "def": 95,
       "maxAmmo": 0,
-      "weight": 50
+      "weight": 50,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 784,
@@ -1164,7 +814,9 @@
       "atk": 4400,
       "def": 95,
       "maxAmmo": 0,
-      "weight": 250
+      "weight": 250,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 785,
@@ -1174,7 +826,9 @@
       "atk": 4500,
       "def": 95,
       "maxAmmo": 0,
-      "weight": 50
+      "weight": 50,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 786,
@@ -1184,7 +838,9 @@
       "atk": 5000,
       "def": 95,
       "maxAmmo": 0,
-      "weight": 60
+      "weight": 60,
+      "tier": 4,
+      "effect": ""
     },
     {
       "id": 787,
@@ -1194,7 +850,9 @@
       "atk": 5500,
       "def": 95,
       "maxAmmo": 0,
-      "weight": 80
+      "weight": 80,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 788,
@@ -1204,7 +862,9 @@
       "atk": 6000,
       "def": 95,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 789,
@@ -1214,7 +874,9 @@
       "atk": 5500,
       "def": 95,
       "maxAmmo": 0,
-      "weight": 20
+      "weight": 20,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 790,
@@ -1224,7 +886,9 @@
       "atk": 6000,
       "def": 95,
       "maxAmmo": 0,
-      "weight": 25
+      "weight": 25,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 791,
@@ -1234,7 +898,9 @@
       "atk": 6500,
       "def": 95,
       "maxAmmo": 0,
-      "weight": 30
+      "weight": 30,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 792,
@@ -1244,7 +910,9 @@
       "atk": 5600,
       "def": 100,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 793,
@@ -1254,7 +922,9 @@
       "atk": 6100,
       "def": 100,
       "maxAmmo": 0,
-      "weight": 200
+      "weight": 200,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 794,
@@ -1264,7 +934,9 @@
       "atk": 6800,
       "def": 100,
       "maxAmmo": 0,
-      "weight": 300
+      "weight": 300,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 797,
@@ -1274,7 +946,9 @@
       "atk": 5600,
       "def": 60,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 801,
@@ -1284,7 +958,9 @@
       "atk": 5600,
       "def": 100,
       "maxAmmo": 0,
-      "weight": 100
+      "weight": 100,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 802,
@@ -1294,7 +970,9 @@
       "atk": 6800,
       "def": 100,
       "maxAmmo": 0,
-      "weight": 50
+      "weight": 50,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 803,
@@ -1304,7 +982,9 @@
       "atk": 5500,
       "def": 100,
       "maxAmmo": 0,
-      "weight": 1
+      "weight": 1,
+      "tier": 5,
+      "effect": ""
     },
     {
       "id": 804,
@@ -1314,7 +994,9 @@
       "atk": 3300,
       "def": 70,
       "maxAmmo": 0,
-      "weight": 160
+      "weight": 160,
+      "tier": 3,
+      "effect": ""
     },
     {
       "id": 805,
@@ -1324,7 +1006,1977 @@
       "atk": 300,
       "def": 5,
       "maxAmmo": 0,
-      "weight": 20
+      "weight": 20,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 807,
+      "cat": 13,
+      "name": "感恩Ⅲ",
+      "price": 1500,
+      "atk": 8,
+      "def": 55,
+      "maxAmmo": 8,
+      "weight": 100,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 808,
+      "cat": 13,
+      "name": "艾米",
+      "price": 3000,
+      "atk": 15,
+      "def": 70,
+      "maxAmmo": 0,
+      "weight": 300,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 809,
+      "cat": 13,
+      "name": "沃兹尼亚克SI",
+      "price": 2000,
+      "atk": 10,
+      "def": 45,
+      "maxAmmo": 10,
+      "weight": 20,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 810,
+      "cat": 13,
+      "name": "99式神话",
+      "price": 5000,
+      "atk": 0,
+      "def": 100,
+      "maxAmmo": 15,
+      "weight": 350,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 811,
+      "cat": 13,
+      "name": "拉克塔",
+      "price": 7000,
+      "atk": 15,
+      "def": 80,
+      "maxAmmo": 8,
+      "weight": 130,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 812,
+      "cat": 13,
+      "name": "诺伊曼加速器",
+      "price": 8000,
+      "atk": 8,
+      "def": 65,
+      "maxAmmo": 15,
+      "weight": 60,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 813,
+      "cat": 13,
+      "name": "所罗门3",
+      "price": 11000,
+      "atk": 10,
+      "def": 90,
+      "maxAmmo": 10,
+      "weight": 95,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 814,
+      "cat": 13,
+      "name": "出租系统",
+      "price": 0,
+      "atk": 10,
+      "def": 50,
+      "maxAmmo": 10,
+      "weight": 50,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 815,
+      "cat": 13,
+      "name": "生物主脑",
+      "price": 0,
+      "atk": 12,
+      "def": 75,
+      "maxAmmo": 12,
+      "weight": 30,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 816,
+      "cat": 13,
+      "name": "骑手主脑",
+      "price": 0,
+      "atk": 0,
+      "def": 10,
+      "maxAmmo": 0,
+      "weight": 10,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 818,
+      "cat": 13,
+      "name": "卡瓦耶罗2022",
+      "price": 0,
+      "atk": 0,
+      "def": 20,
+      "maxAmmo": 10,
+      "weight": 15,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 819,
+      "cat": 13,
+      "name": "跳舞人偶",
+      "price": 4000,
+      "atk": 0,
+      "def": 50,
+      "maxAmmo": 10,
+      "weight": 200,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 820,
+      "cat": 13,
+      "name": "跳舞人偶",
+      "price": 4000,
+      "atk": 0,
+      "def": 50,
+      "maxAmmo": 15,
+      "weight": 200,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 821,
+      "cat": 13,
+      "name": "天空观查者",
+      "price": 4500,
+      "atk": 10,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 300,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 822,
+      "cat": 13,
+      "name": "副炮核心",
+      "price": 5000,
+      "atk": 5,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 450,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 827,
+      "cat": 13,
+      "name": "19式",
+      "price": 3000,
+      "atk": 19,
+      "def": 65,
+      "maxAmmo": 0,
+      "weight": 400,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 828,
+      "cat": 13,
+      "name": "泰坦巨人",
+      "price": 10000,
+      "atk": 0,
+      "def": 150,
+      "maxAmmo": 0,
+      "weight": 800,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 829,
+      "cat": 13,
+      "name": "阿波罗尼亚",
+      "price": 20000,
+      "atk": 15,
+      "def": 100,
+      "maxAmmo": 15,
+      "weight": 1000,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 830,
+      "cat": 13,
+      "name": "埃及艳后",
+      "price": 50000,
+      "atk": 12,
+      "def": 95,
+      "maxAmmo": 12,
+      "weight": 25,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 831,
+      "cat": 13,
+      "name": "沃兹尼亚克SI",
+      "price": 2000,
+      "atk": 10,
+      "def": 85,
+      "maxAmmo": 10,
+      "weight": 90,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 832,
+      "cat": 13,
+      "name": "AT打击者",
+      "price": 5000,
+      "atk": 15,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 120,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 833,
+      "cat": 13,
+      "name": "塞纳2022",
+      "price": 4000,
+      "atk": 0,
+      "def": 50,
+      "maxAmmo": 15,
+      "weight": 30,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 834,
+      "cat": 13,
+      "name": "孤独杰克",
+      "price": 7000,
+      "atk": 15,
+      "def": 120,
+      "maxAmmo": 15,
+      "weight": 950,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 835,
+      "cat": 13,
+      "name": "天才777",
+      "price": 8000,
+      "atk": 20,
+      "def": 120,
+      "maxAmmo": 20,
+      "weight": 1200,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 843,
+      "cat": 13,
+      "name": "所罗门2",
+      "price": 10000,
+      "atk": 0,
+      "def": 190,
+      "maxAmmo": 0,
+      "weight": 200,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 845,
+      "cat": 13,
+      "name": "生锈的C装置",
+      "price": 100,
+      "atk": 0,
+      "def": 5,
+      "maxAmmo": 0,
+      "weight": 20,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 846,
+      "cat": 14,
+      "name": "45mm炮",
+      "price": 800,
+      "atk": 180,
+      "def": 40,
+      "maxAmmo": 10,
+      "weight": 100,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 847,
+      "cat": 14,
+      "name": "48mm炮",
+      "price": 1050,
+      "atk": 205,
+      "def": 45,
+      "maxAmmo": 16,
+      "weight": 120,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 848,
+      "cat": 14,
+      "name": "55mm炮",
+      "price": 1300,
+      "atk": 230,
+      "def": 45,
+      "maxAmmo": 16,
+      "weight": 160,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 849,
+      "cat": 14,
+      "name": "75mm炮",
+      "price": 1500,
+      "atk": 255,
+      "def": 50,
+      "maxAmmo": 24,
+      "weight": 190,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 850,
+      "cat": 14,
+      "name": "88mm炮",
+      "price": 2250,
+      "atk": 300,
+      "def": 50,
+      "maxAmmo": 24,
+      "weight": 210,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 851,
+      "cat": 14,
+      "name": "90mm远程T型",
+      "price": 2300,
+      "atk": 310,
+      "def": 50,
+      "maxAmmo": 32,
+      "weight": 230,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 852,
+      "cat": 14,
+      "name": "火炉加农炮",
+      "price": 2350,
+      "atk": 555,
+      "def": 55,
+      "maxAmmo": 16,
+      "weight": 480,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 853,
+      "cat": 14,
+      "name": "88mm火花炮",
+      "price": 2450,
+      "atk": 325,
+      "def": 60,
+      "maxAmmo": 48,
+      "weight": 420,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 854,
+      "cat": 14,
+      "name": "95mm炮",
+      "price": 2550,
+      "atk": 330,
+      "def": 50,
+      "maxAmmo": 24,
+      "weight": 260,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 855,
+      "cat": 14,
+      "name": "92mm火花炮",
+      "price": 2600,
+      "atk": 342,
+      "def": 60,
+      "maxAmmo": 48,
+      "weight": 450,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 856,
+      "cat": 14,
+      "name": "萌萌火炮",
+      "price": 8000,
+      "atk": 350,
+      "def": 35,
+      "maxAmmo": 48,
+      "weight": 120,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 857,
+      "cat": 14,
+      "name": "98mm炮",
+      "price": 2750,
+      "atk": 370,
+      "def": 50,
+      "maxAmmo": 32,
+      "weight": 225,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 858,
+      "cat": 14,
+      "name": "105mm加农炮",
+      "price": 2850,
+      "atk": 390,
+      "def": 55,
+      "maxAmmo": 32,
+      "weight": 280,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 859,
+      "cat": 14,
+      "name": "吊车炮",
+      "price": 10000,
+      "atk": 400,
+      "def": 50,
+      "maxAmmo": 64,
+      "weight": 600,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 860,
+      "cat": 14,
+      "name": "110mm低位炮",
+      "price": 10000,
+      "atk": 420,
+      "def": 50,
+      "maxAmmo": 32,
+      "weight": 90,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 861,
+      "cat": 14,
+      "name": "105mm爆射炮",
+      "price": 4000,
+      "atk": 440,
+      "def": 70,
+      "maxAmmo": 16,
+      "weight": 650,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 862,
+      "cat": 14,
+      "name": "115mm远程炮T",
+      "price": 3550,
+      "atk": 445,
+      "def": 50,
+      "maxAmmo": 48,
+      "weight": 300,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 863,
+      "cat": 14,
+      "name": "120mm加农炮",
+      "price": 3700,
+      "atk": 450,
+      "def": 60,
+      "maxAmmo": 32,
+      "weight": 320,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 864,
+      "cat": 14,
+      "name": "120mm远程炮T",
+      "price": 4000,
+      "atk": 460,
+      "def": 60,
+      "maxAmmo": 48,
+      "weight": 350,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 865,
+      "cat": 14,
+      "name": "激光加农炮",
+      "price": 10000,
+      "atk": 460,
+      "def": 75,
+      "maxAmmo": 0,
+      "weight": 500,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 866,
+      "cat": 14,
+      "name": "125mm加农炮",
+      "price": 4000,
+      "atk": 470,
+      "def": 60,
+      "maxAmmo": 32,
+      "weight": 330,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 867,
+      "cat": 14,
+      "name": "115mm火花炮",
+      "price": 4000,
+      "atk": 480,
+      "def": 65,
+      "maxAmmo": 64,
+      "weight": 475,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 869,
+      "cat": 14,
+      "name": "115mm爆射炮",
+      "price": 5000,
+      "atk": 485,
+      "def": 75,
+      "maxAmmo": 16,
+      "weight": 700,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 870,
+      "cat": 14,
+      "name": "125mm远程T型",
+      "price": 5000,
+      "atk": 495,
+      "def": 70,
+      "maxAmmo": 48,
+      "weight": 360,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 871,
+      "cat": 14,
+      "name": "白金殿堂炮",
+      "price": 50000,
+      "atk": 500,
+      "def": 65,
+      "maxAmmo": 32,
+      "weight": 750,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 873,
+      "cat": 14,
+      "name": "135mm加农炮",
+      "price": 6000,
+      "atk": 510,
+      "def": 70,
+      "maxAmmo": 32,
+      "weight": 380,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 874,
+      "cat": 14,
+      "name": "120mm火花炮",
+      "price": 6500,
+      "atk": 515,
+      "def": 80,
+      "maxAmmo": 64,
+      "weight": 500,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 875,
+      "cat": 14,
+      "name": "140mm火花炮",
+      "price": 8000,
+      "atk": 550,
+      "def": 90,
+      "maxAmmo": 64,
+      "weight": 525,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 876,
+      "cat": 14,
+      "name": "155mm加农炮",
+      "price": 8000,
+      "atk": 550,
+      "def": 75,
+      "maxAmmo": 32,
+      "weight": 400,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 877,
+      "cat": 14,
+      "name": "猴子加农炮",
+      "price": 1500,
+      "atk": 555,
+      "def": 95,
+      "maxAmmo": 64,
+      "weight": 600,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 878,
+      "cat": 14,
+      "name": "钻头加农炮",
+      "price": 40000,
+      "atk": 600,
+      "def": 130,
+      "maxAmmo": 0,
+      "weight": 2200,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 879,
+      "cat": 14,
+      "name": "155mm火花炮",
+      "price": 9500,
+      "atk": 630,
+      "def": 85,
+      "maxAmmo": 64,
+      "weight": 575,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 880,
+      "cat": 14,
+      "name": "八岐大蛇",
+      "price": 20000,
+      "atk": 650,
+      "def": 90,
+      "maxAmmo": 24,
+      "weight": 1000,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 881,
+      "cat": 14,
+      "name": "超声波加农炮",
+      "price": 40000,
+      "atk": 650,
+      "def": 75,
+      "maxAmmo": 16,
+      "weight": 800,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 882,
+      "cat": 14,
+      "name": "火星爆射炮",
+      "price": 3000,
+      "atk": 650,
+      "def": 100,
+      "maxAmmo": 32,
+      "weight": 800,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 883,
+      "cat": 14,
+      "name": "土星爆射炮",
+      "price": 3000,
+      "atk": 650,
+      "def": 100,
+      "maxAmmo": 32,
+      "weight": 1500,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 884,
+      "cat": 14,
+      "name": "165mm幽灵炮",
+      "price": 16500,
+      "atk": 650,
+      "def": 55,
+      "maxAmmo": 16,
+      "weight": 100,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 885,
+      "cat": 14,
+      "name": "180mm爆射炮",
+      "price": 12000,
+      "atk": 660,
+      "def": 70,
+      "maxAmmo": 24,
+      "weight": 850,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 887,
+      "cat": 14,
+      "name": "165mm远程T型",
+      "price": 14000,
+      "atk": 665,
+      "def": 80,
+      "maxAmmo": 48,
+      "weight": 500,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 888,
+      "cat": 14,
+      "name": "炸裂军刀炮",
+      "price": 5000,
+      "atk": 666,
+      "def": 66,
+      "maxAmmo": 16,
+      "weight": 1400,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 889,
+      "cat": 14,
+      "name": "177mm非晶态炮",
+      "price": 17700,
+      "atk": 677,
+      "def": 95,
+      "maxAmmo": 72,
+      "weight": 777,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 890,
+      "cat": 14,
+      "name": "195mm爆射炮",
+      "price": 23500,
+      "atk": 680,
+      "def": 80,
+      "maxAmmo": 24,
+      "weight": 1200,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 891,
+      "cat": 14,
+      "name": "195mm加农炮",
+      "price": 22000,
+      "atk": 680,
+      "def": 85,
+      "maxAmmo": 32,
+      "weight": 600,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 893,
+      "cat": 14,
+      "name": "电磁投射炮",
+      "price": 23000,
+      "atk": 695,
+      "def": 85,
+      "maxAmmo": 32,
+      "weight": 1000,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 894,
+      "cat": 14,
+      "name": "205mm绯牡丹炮",
+      "price": 25500,
+      "atk": 700,
+      "def": 110,
+      "maxAmmo": 32,
+      "weight": 150,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 895,
+      "cat": 14,
+      "name": "特利昂炮",
+      "price": 40000,
+      "atk": 700,
+      "def": 130,
+      "maxAmmo": 0,
+      "weight": 2700,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 897,
+      "cat": 14,
+      "name": "205mm加农炮",
+      "price": 27500,
+      "atk": 720,
+      "def": 85,
+      "maxAmmo": 32,
+      "weight": 750,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 899,
+      "cat": 14,
+      "name": "225mm许德拉炮",
+      "price": 33300,
+      "atk": 765,
+      "def": 95,
+      "maxAmmo": 32,
+      "weight": 950,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 900,
+      "cat": 14,
+      "name": "噩运振动炮",
+      "price": 10000,
+      "atk": 777,
+      "def": 100,
+      "maxAmmo": 16,
+      "weight": 1200,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 901,
+      "cat": 14,
+      "name": "导弹加农炮",
+      "price": 20000,
+      "atk": 800,
+      "def": 100,
+      "maxAmmo": 8,
+      "weight": 600,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 904,
+      "cat": 14,
+      "name": "灵子加农炮",
+      "price": 4000,
+      "atk": 800,
+      "def": 120,
+      "maxAmmo": 32,
+      "weight": 1200,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 905,
+      "cat": 14,
+      "name": "杰克未完成炮",
+      "price": 23000,
+      "atk": 820,
+      "def": 100,
+      "maxAmmo": 32,
+      "weight": 1500,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 906,
+      "cat": 14,
+      "name": "恐龙炮",
+      "price": 36500,
+      "atk": 834,
+      "def": 125,
+      "maxAmmo": 24,
+      "weight": 2500,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 907,
+      "cat": 14,
+      "name": "怪兽炮",
+      "price": 10000,
+      "atk": 888,
+      "def": 95,
+      "maxAmmo": 32,
+      "weight": 1200,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 908,
+      "cat": 14,
+      "name": "虎王旋风",
+      "price": 30000,
+      "atk": 900,
+      "def": 200,
+      "maxAmmo": 32,
+      "weight": 3300,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 911,
+      "cat": 14,
+      "name": "电气钻头",
+      "price": 40000,
+      "atk": 800,
+      "def": 120,
+      "maxAmmo": 16,
+      "weight": 2800,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 912,
+      "cat": 14,
+      "name": "U鲨潜艇炮",
+      "price": 25000,
+      "atk": 480,
+      "def": 90,
+      "maxAmmo": 16,
+      "weight": 250,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 913,
+      "cat": 14,
+      "name": "生锈大炮",
+      "price": 100,
+      "atk": 150,
+      "def": 5,
+      "maxAmmo": 8,
+      "weight": 300,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 916,
+      "cat": 15,
+      "name": "7mm机枪",
+      "price": 500,
+      "atk": 100,
+      "def": 20,
+      "maxAmmo": 0,
+      "weight": 20,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 917,
+      "cat": 15,
+      "name": "7.7mm机枪",
+      "price": 500,
+      "atk": 125,
+      "def": 25,
+      "maxAmmo": 0,
+      "weight": 60,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 918,
+      "cat": 15,
+      "name": "9mm机枪",
+      "price": 650,
+      "atk": 150,
+      "def": 30,
+      "maxAmmo": 0,
+      "weight": 80,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 919,
+      "cat": 15,
+      "name": "格林炮",
+      "price": 800,
+      "atk": 165,
+      "def": 40,
+      "maxAmmo": 0,
+      "weight": 110,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 920,
+      "cat": 15,
+      "name": "13mm机枪",
+      "price": 1150,
+      "atk": 170,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 100,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 921,
+      "cat": 15,
+      "name": "11mm火神炮",
+      "price": 1250,
+      "atk": 173,
+      "def": 55,
+      "maxAmmo": 0,
+      "weight": 150,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 922,
+      "cat": 15,
+      "name": "冷气放射器",
+      "price": 1450,
+      "atk": 180,
+      "def": 75,
+      "maxAmmo": 0,
+      "weight": 180,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 923,
+      "cat": 15,
+      "name": "9mm重机枪",
+      "price": 1000,
+      "atk": 195,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 130,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 924,
+      "cat": 15,
+      "name": "15mm火神炮",
+      "price": 2000,
+      "atk": 200,
+      "def": 55,
+      "maxAmmo": 0,
+      "weight": 175,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 925,
+      "cat": 15,
+      "name": "芥子毒蛇",
+      "price": 2250,
+      "atk": 210,
+      "def": 75,
+      "maxAmmo": 0,
+      "weight": 225,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 926,
+      "cat": 15,
+      "name": "音痴扩音器",
+      "price": 100,
+      "atk": 210,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 200,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 927,
+      "cat": 15,
+      "name": "16mm机枪",
+      "price": 2500,
+      "atk": 220,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 120,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 928,
+      "cat": 15,
+      "name": "激光骑士",
+      "price": 3000,
+      "atk": 225,
+      "def": 55,
+      "maxAmmo": 0,
+      "weight": 145,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 929,
+      "cat": 15,
+      "name": "雷电炸裂炮",
+      "price": 3500,
+      "atk": 230,
+      "def": 75,
+      "maxAmmo": 0,
+      "weight": 250,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 930,
+      "cat": 15,
+      "name": "爆炎喷射器",
+      "price": 3700,
+      "atk": 235,
+      "def": 65,
+      "maxAmmo": 0,
+      "weight": 260,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 931,
+      "cat": 15,
+      "name": "13mm重机枪",
+      "price": 4000,
+      "atk": 250,
+      "def": 70,
+      "maxAmmo": 0,
+      "weight": 210,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 932,
+      "cat": 15,
+      "name": "24mm机关炮",
+      "price": 0,
+      "atk": 250,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 240,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 933,
+      "cat": 15,
+      "name": "巨炮",
+      "price": 3000,
+      "atk": 260,
+      "def": 55,
+      "maxAmmo": 16,
+      "weight": 250,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 934,
+      "cat": 15,
+      "name": "重击角笛",
+      "price": 5000,
+      "atk": 265,
+      "def": 40,
+      "maxAmmo": 0,
+      "weight": 80,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 935,
+      "cat": 15,
+      "name": "突击镭射枪",
+      "price": 5500,
+      "atk": 275,
+      "def": 75,
+      "maxAmmo": 0,
+      "weight": 280,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 936,
+      "cat": 15,
+      "name": "时光停止器",
+      "price": 6500,
+      "atk": 295,
+      "def": 75,
+      "maxAmmo": 0,
+      "weight": 230,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 937,
+      "cat": 15,
+      "name": "18mm火神炮",
+      "price": 7000,
+      "atk": 285,
+      "def": 70,
+      "maxAmmo": 0,
+      "weight": 220,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 938,
+      "cat": 15,
+      "name": "火焰枪",
+      "price": 7500,
+      "atk": 310,
+      "def": 85,
+      "maxAmmo": 0,
+      "weight": 260,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 939,
+      "cat": 15,
+      "name": "破坏长笛",
+      "price": 8000,
+      "atk": 300,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 320,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 940,
+      "cat": 15,
+      "name": "冻结枪",
+      "price": 9800,
+      "atk": 315,
+      "def": 85,
+      "maxAmmo": 0,
+      "weight": 280,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 941,
+      "cat": 15,
+      "name": "重型枪",
+      "price": 5000,
+      "atk": 320,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 400,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 942,
+      "cat": 15,
+      "name": "Mr.烟囱",
+      "price": 11000,
+      "atk": 320,
+      "def": 50,
+      "maxAmmo": 0,
+      "weight": 120,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 943,
+      "cat": 15,
+      "name": "烈焰龙",
+      "price": 16500,
+      "atk": 345,
+      "def": 90,
+      "maxAmmo": 0,
+      "weight": 350,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 944,
+      "cat": 15,
+      "name": "22mm火神炮",
+      "price": 18000,
+      "atk": 350,
+      "def": 85,
+      "maxAmmo": 0,
+      "weight": 280,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 945,
+      "cat": 15,
+      "name": "猛牛火神炮",
+      "price": 4000,
+      "atk": 360,
+      "def": 85,
+      "maxAmmo": 0,
+      "weight": 11,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 946,
+      "cat": 15,
+      "name": "绯牡丹火神炮",
+      "price": 15000,
+      "atk": 365,
+      "def": 110,
+      "maxAmmo": 0,
+      "weight": 10,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 947,
+      "cat": 15,
+      "name": "玫瑰火神炮",
+      "price": 2000,
+      "atk": 365,
+      "def": 110,
+      "maxAmmo": 0,
+      "weight": 50,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 948,
+      "cat": 15,
+      "name": "雷电风暴",
+      "price": 25500,
+      "atk": 380,
+      "def": 85,
+      "maxAmmo": 0,
+      "weight": 300,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 949,
+      "cat": 15,
+      "name": "杨贵妃火神炮",
+      "price": 50000,
+      "atk": 380,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 250,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 950,
+      "cat": 15,
+      "name": "土星冻结炮",
+      "price": 7777,
+      "atk": 380,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 700,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 951,
+      "cat": 15,
+      "name": "巨人炮",
+      "price": 5000,
+      "atk": 400,
+      "def": 120,
+      "maxAmmo": 0,
+      "weight": 700,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 952,
+      "cat": 15,
+      "name": "杰克清道夫",
+      "price": 30000,
+      "atk": 400,
+      "def": 100,
+      "maxAmmo": 0,
+      "weight": 650,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 953,
+      "cat": 15,
+      "name": "炫日光束",
+      "price": 10000,
+      "atk": 500,
+      "def": 65,
+      "maxAmmo": 0,
+      "weight": 700,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 954,
+      "cat": 15,
+      "name": "生锈机枪",
+      "price": 100,
+      "atk": 80,
+      "def": 5,
+      "maxAmmo": 0,
+      "weight": 30,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 956,
+      "cat": 16,
+      "name": "小型导弹",
+      "price": 800,
+      "atk": 175,
+      "def": 30,
+      "maxAmmo": 8,
+      "weight": 55,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 957,
+      "cat": 16,
+      "name": "光束抹杀炮",
+      "price": 3000,
+      "atk": 200,
+      "def": 60,
+      "maxAmmo": 0,
+      "weight": 300,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 958,
+      "cat": 16,
+      "name": "导弹发射器",
+      "price": 1000,
+      "atk": 225,
+      "def": 70,
+      "maxAmmo": 12,
+      "weight": 100,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 959,
+      "cat": 16,
+      "name": "扩散光束炮",
+      "price": 5000,
+      "atk": 380,
+      "def": 75,
+      "maxAmmo": 0,
+      "weight": 750,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 960,
+      "cat": 16,
+      "name": "3的奇迹",
+      "price": 1200,
+      "atk": 333,
+      "def": 30,
+      "maxAmmo": 3,
+      "weight": 60,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 961,
+      "cat": 16,
+      "name": "ATM恶魔",
+      "price": 1550,
+      "atk": 350,
+      "def": 65,
+      "maxAmmo": 6,
+      "weight": 125,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 962,
+      "cat": 16,
+      "name": "踢踏舞者",
+      "price": 2250,
+      "atk": 370,
+      "def": 70,
+      "maxAmmo": 8,
+      "weight": 265,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 963,
+      "cat": 16,
+      "name": "大蛇导弹",
+      "price": 5000,
+      "atk": 390,
+      "def": 60,
+      "maxAmmo": 32,
+      "weight": 1000,
+      "tier": 1,
+      "effect": ""
+    },
+    {
+      "id": 964,
+      "cat": 16,
+      "name": "高精度导弹",
+      "price": 1950,
+      "atk": 400,
+      "def": 70,
+      "maxAmmo": 2,
+      "weight": 145,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 965,
+      "cat": 16,
+      "name": "爆炎炸裂者",
+      "price": 2750,
+      "atk": 400,
+      "def": 55,
+      "maxAmmo": 4,
+      "weight": 400,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 966,
+      "cat": 16,
+      "name": "超级导弹1号",
+      "price": 3000,
+      "atk": 420,
+      "def": 45,
+      "maxAmmo": 1,
+      "weight": 175,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 967,
+      "cat": 16,
+      "name": "诱导CAT",
+      "price": 3500,
+      "atk": 450,
+      "def": 75,
+      "maxAmmo": 3,
+      "weight": 345,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 968,
+      "cat": 16,
+      "name": "棒球发球机",
+      "price": 5500,
+      "atk": 480,
+      "def": 55,
+      "maxAmmo": 8,
+      "weight": 110,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 969,
+      "cat": 16,
+      "name": "疯狂厨师",
+      "price": 7000,
+      "atk": 500,
+      "def": 60,
+      "maxAmmo": 4,
+      "weight": 500,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 970,
+      "cat": 16,
+      "name": "小型包装袋",
+      "price": 20000,
+      "atk": 500,
+      "def": 30,
+      "maxAmmo": 48,
+      "weight": 50,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 971,
+      "cat": 16,
+      "name": "生化破坏者",
+      "price": 7500,
+      "atk": 520,
+      "def": 70,
+      "maxAmmo": 0,
+      "weight": 900,
+      "tier": 2,
+      "effect": ""
+    },
+    {
+      "id": 972,
+      "cat": 16,
+      "name": "机械粉碎者",
+      "price": 8000,
+      "atk": 525,
+      "def": 65,
+      "maxAmmo": 0,
+      "weight": 950,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 973,
+      "cat": 16,
+      "name": "轰天弹",
+      "price": 8500,
+      "atk": 550,
+      "def": 70,
+      "maxAmmo": 6,
+      "weight": 175,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 974,
+      "cat": 16,
+      "name": "蜈蚣炸弹",
+      "price": 12000,
+      "atk": 600,
+      "def": 80,
+      "maxAmmo": 8,
+      "weight": 550,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 975,
+      "cat": 16,
+      "name": "米加粒子炮",
+      "price": 20000,
+      "atk": 600,
+      "def": 90,
+      "maxAmmo": 0,
+      "weight": 1500,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 976,
+      "cat": 16,
+      "name": "沙门菌猿导弹",
+      "price": 2000,
+      "atk": 606,
+      "def": 80,
+      "maxAmmo": 24,
+      "weight": 700,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 977,
+      "cat": 16,
+      "name": "铁球巨人",
+      "price": 15000,
+      "atk": 625,
+      "def": 95,
+      "maxAmmo": 0,
+      "weight": 1750,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 978,
+      "cat": 16,
+      "name": "LI花生仁",
+      "price": 15000,
+      "atk": 650,
+      "def": 90,
+      "maxAmmo": 6,
+      "weight": 650,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 979,
+      "cat": 16,
+      "name": "火焰球",
+      "price": 10000,
+      "atk": 650,
+      "def": 75,
+      "maxAmmo": 28,
+      "weight": 300,
+      "tier": 3,
+      "effect": ""
+    },
+    {
+      "id": 980,
+      "cat": 16,
+      "name": "圆周破坏者",
+      "price": 10000,
+      "atk": 666,
+      "def": 40,
+      "maxAmmo": 4,
+      "weight": 180,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 981,
+      "cat": 16,
+      "name": "沙门菌猿导弹α",
+      "price": 12000,
+      "atk": 666,
+      "def": 100,
+      "maxAmmo": 12,
+      "weight": 666,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 982,
+      "cat": 16,
+      "name": "硝基清道夫",
+      "price": 17500,
+      "atk": 675,
+      "def": 65,
+      "maxAmmo": 8,
+      "weight": 700,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 983,
+      "cat": 16,
+      "name": "连续凤凰",
+      "price": 25000,
+      "atk": 680,
+      "def": 65,
+      "maxAmmo": 6,
+      "weight": 1350,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 986,
+      "cat": 16,
+      "name": "一发逆转神话",
+      "price": 6000,
+      "atk": 700,
+      "def": 100,
+      "maxAmmo": 1,
+      "weight": 1200,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 987,
+      "cat": 16,
+      "name": "二重身",
+      "price": 18000,
+      "atk": 700,
+      "def": 80,
+      "maxAmmo": 4,
+      "weight": 445,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 988,
+      "cat": 16,
+      "name": "疾风骤雨",
+      "price": 48000,
+      "atk": 700,
+      "def": 50,
+      "maxAmmo": 6,
+      "weight": 1500,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 989,
+      "cat": 16,
+      "name": "宇宙炸弹",
+      "price": 3000,
+      "atk": 700,
+      "def": 77,
+      "maxAmmo": 12,
+      "weight": 900,
+      "tier": 4,
+      "effect": ""
+    },
+    {
+      "id": 990,
+      "cat": 16,
+      "name": "北极风",
+      "price": 25000,
+      "atk": 725,
+      "def": 75,
+      "maxAmmo": 4,
+      "weight": 1200,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 992,
+      "cat": 16,
+      "name": "雷电之冠",
+      "price": 30000,
+      "atk": 750,
+      "def": 75,
+      "maxAmmo": 4,
+      "weight": 1350,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 993,
+      "cat": 16,
+      "name": "DDT暴雨",
+      "price": 35000,
+      "atk": 775,
+      "def": 75,
+      "maxAmmo": 4,
+      "weight": 1400,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 994,
+      "cat": 16,
+      "name": "ATM绯牡丹",
+      "price": 25500,
+      "atk": 777,
+      "def": 100,
+      "maxAmmo": 4,
+      "weight": 220,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 995,
+      "cat": 16,
+      "name": "高音风暴",
+      "price": 40000,
+      "atk": 780,
+      "def": 75,
+      "maxAmmo": 4,
+      "weight": 1450,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 996,
+      "cat": 16,
+      "name": "极光冻结者",
+      "price": 40000,
+      "atk": 785,
+      "def": 80,
+      "maxAmmo": 8,
+      "weight": 1250,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 997,
+      "cat": 16,
+      "name": "超越彩虹",
+      "price": 45000,
+      "atk": 798,
+      "def": 75,
+      "maxAmmo": 4,
+      "weight": 1550,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 1003,
+      "cat": 16,
+      "name": "S-龙卷",
+      "price": 17500,
+      "atk": 760,
+      "def": 120,
+      "maxAmmo": 16,
+      "weight": 1100,
+      "tier": 5,
+      "effect": ""
+    },
+    {
+      "id": 1004,
+      "cat": 16,
+      "name": "生锈导弹",
+      "price": 100,
+      "atk": 150,
+      "def": 5,
+      "maxAmmo": 1,
+      "weight": 200,
+      "tier": 1,
+      "effect": ""
     },
     {
       "id": 659,
@@ -1334,7 +2986,9 @@
       "atk": 100,
       "def": 0,
       "maxAmmo": 0,
-      "weight": 0
+      "weight": 0,
+      "tier": 1,
+      "effect": ""
     }
   ]
 }

@@ -15,6 +15,8 @@ internal static class RoguelikeRuntime
     private static bool s_originalOpen;
     private static bool s_originalAwaitingGame;
     private static string s_originalTab = "char";
+    private static string s_shopSubTab = "buy";
+    private static int s_compoundPouchStage = 0;
     private static RogueOriginalSnapshot? s_originalSnapshot;
     private static string? s_originalStatus;
     private static bool s_originalError;
@@ -24,6 +26,8 @@ internal static class RoguelikeRuntime
     private static string s_preBattleSavePath = "";
     private static string s_runResumeStatePath = "";
     private static string s_runResumeJsonPath = "";
+    private static string s_historyJsonPath = "";
+    private static string s_configJsonPath = "";
     private static bool s_autoSaveRequested;
     private static bool s_defeatReloadRequested;
     private static RogueEventNode? s_lastFailedNode;
@@ -44,9 +48,18 @@ internal static class RoguelikeRuntime
     private static bool s_headlessTestTriggered;
     private static bool s_headlessBattleLogged;
     private static readonly RoguelikeRunState s_runState = new();
+    internal const int SalvagePageSize = 6;
+    internal static int SalvagePage { get; private set; }
 
     internal static bool IsInitialized => s_initialized;
     internal static bool IsOverlayOpen => s_overlayOpen;
+    internal static string ShopSubTab => s_shopSubTab;
+    internal static int LastLrPulseDir { get; private set; }
+    internal static long LastLrPulseMs { get; private set; }
+    internal static bool IsShopView => s_originalTab == "shop" || s_phase == RogueRunPhase.TownShop;
+    internal static bool IsMainGameViewActive =>
+        (s_originalTab is "run" or "shop") ||
+        (s_phase is RogueRunPhase.ResumePrompt or RogueRunPhase.TownShop or RogueRunPhase.ChoiceEvent);
     internal static RogueRunPhase CurrentPhase => s_phase;
     internal static RoguelikeRunState RunState => s_runState;
     internal static bool StarterApplied => s_starterApplied;
@@ -55,6 +68,8 @@ internal static class RoguelikeRuntime
     internal static string PreBattleSavePath => s_preBattleSavePath;
     internal static string RunResumeStatePath => s_runResumeStatePath;
     internal static string RunResumeJsonPath => s_runResumeJsonPath;
+    internal static string EncounterHistoryJsonPath => s_historyJsonPath;
+    internal static string ConfigJsonPath => s_configJsonPath;
     internal static bool HasPreBattleSave => !string.IsNullOrWhiteSpace(s_preBattleSavePath) && File.Exists(s_preBattleSavePath);
     internal static bool HasRunResumeSave =>
         !string.IsNullOrWhiteSpace(s_runResumeStatePath) && File.Exists(s_runResumeStatePath) &&
@@ -80,49 +95,181 @@ internal static class RoguelikeRuntime
         return v;
     }
 
-    internal static List<string> GetVisiblePrimaryCommands()
+    internal static List<string> GetSalvageRowCommands(RogueOriginalSnapshot? snap)
     {
         var cmds = new List<string>();
+        if (snap == null) return cmds;
+        int consumableShown = 0;
+        foreach (var bag in snap.Bags)
+        {
+            bool equipmentBag = string.Equals(bag.Key, "equipment", StringComparison.Ordinal);
+            bool consumableBag = string.Equals(bag.Key, "recovery", StringComparison.Ordinal)
+                || string.Equals(bag.Key, "battle", StringComparison.Ordinal);
+            if (!equipmentBag && !consumableBag) continue;
+            foreach (var slot in bag.Slots.OrderBy(s => s.Index))
+            {
+                if (slot.Id == 0 || slot.Qty <= 0) continue;
+                if (!equipmentBag)
+                {
+                    if (consumableShown >= 12) break;
+                    consumableShown++;
+                }
+                cmds.Add($"orig_sell_bag:{bag.Key}:{slot.Index}");
+            }
+        }
+        foreach (var vehicle in snap.Vehicles)
+        {
+            foreach (var slot in vehicle.Slots.OrderBy(s => s.Index))
+                if (slot.Id != 0)
+                    cmds.Add($"orig_sell_veh:{vehicle.Record}:{slot.Index}");
+        }
+        return cmds;
+    }
+
+    internal static int GetSalvagePageCount(RogueOriginalSnapshot? snap)
+    {
+        int total = GetSalvageRowCommands(snap).Count;
+        return Math.Max(1, (total + SalvagePageSize - 1) / SalvagePageSize);
+    }
+
+    private static void ClampSalvagePage(RogueOriginalSnapshot? snap)
+    {
+        SalvagePage = Math.Clamp(SalvagePage, 0, GetSalvagePageCount(snap) - 1);
+    }
+
+    private static List<string> BuildTownActionRow(bool isSalvageOrModify)
+    {
+        var cmds = new List<string>
+        {
+            isSalvageOrModify ? "orig_shop_subtab:buy" : "orig_reroll_shop",
+        };
+        try
+        {
+            byte[]? ram = NTRModern.WanHooks.MainRam;
+            if (ram != null && ram.Length >= 0x400000)
+            {
+                var (missingSp, _, missingAmmo, _) = RoguelikeOriginalNative.ComputeVehicleRefillCosts(ram);
+                if (missingSp > 0) cmds.Add("orig_refill_sp");
+                if (missingAmmo > 0) cmds.Add("orig_refill_ammo");
+            }
+        }
+        catch { }
+        cmds.Add(s_phase == RogueRunPhase.TownShop ? "orig_leave_town" : "orig_tab:run");
+        return cmds;
+    }
+
+    private static void AppendSeatRowIfVehicles(List<List<string>> rows)
+    {
+        if (s_originalSnapshot == null || s_originalSnapshot.Vehicles.Count == 0) return;
+        var seatRow = s_originalSnapshot.Humans
+            .Where(h => h.Active)
+            .OrderBy(h => h.PartySlot)
+            .Select(h => $"orig_cycle_seat:{h.PartySlot}")
+            .ToList();
+        if (seatRow.Count > 0) rows.Add(seatRow);
+    }
+
+    internal static List<List<string>> GetVisibleCommandRows()
+    {
+        var rows = new List<List<string>>();
         if (s_phase == RogueRunPhase.ResumePrompt)
         {
-            cmds.Add("orig_resume_run");
-            cmds.Add("orig_new_run");
-            return cmds;
+            rows.Add(["orig_resume_run", "orig_new_run"]);
+            return rows;
         }
         if (s_originalTab == "shop" || s_phase == RogueRunPhase.TownShop)
         {
-            foreach (var o in s_runState.ShopOffers)
-                if (!o.Sold) cmds.Add($"orig_buy:{o.Id}");
-            cmds.Add("orig_reroll_shop");
-            if (s_phase == RogueRunPhase.TownShop) cmds.Add("orig_leave_town");
-            else cmds.Add("orig_tab:run");
-            return cmds;
+            if (s_shopSubTab == "salvage")
+            {
+                ClampSalvagePage(s_originalSnapshot);
+                var salvage = GetSalvageRowCommands(s_originalSnapshot);
+                int start = SalvagePage * SalvagePageSize;
+                int end = Math.Min(start + SalvagePageSize, salvage.Count);
+                for (int i = start; i < end; i += 2)
+                {
+                    var row = new List<string> { salvage[i] };
+                    if (i + 1 < end) row.Add(salvage[i + 1]);
+                    rows.Add(row);
+                }
+                if (GetSalvagePageCount(s_originalSnapshot) > 1)
+                    rows.Add(["orig_salvage_page:-1", "orig_salvage_page:1"]);
+                rows.Add(BuildTownActionRow(true));
+                AppendSeatRowIfVehicles(rows);
+                return rows;
+            }
+            if (s_shopSubTab == "modify")
+            {
+                var mods = new List<string>();
+                if (s_originalSnapshot != null)
+                {
+                    foreach (var vehicle in s_originalSnapshot.Vehicles)
+                        foreach (var part in vehicle.Parts.Where(p => p.Index >= 4).OrderBy(p => p.Index))
+                        {
+                            if (part.Id == 0) continue;
+                            mods.Add($"orig_mod_atk:{vehicle.Record}:{part.Index}");
+                            mods.Add($"orig_mod_wt:{vehicle.Record}:{part.Index}");
+                        }
+                }
+                for (int i = 0; i < mods.Count; i += 4)
+                    rows.Add(mods.GetRange(i, Math.Min(4, mods.Count - i)));
+                rows.Add(BuildTownActionRow(true));
+                AppendSeatRowIfVehicles(rows);
+                return rows;
+            }
+            var offers = s_runState.ShopOffers
+                .Where(o => !o.Sold)
+                .Select(o => $"orig_buy:{o.Id}")
+                .ToList();
+            for (int i = 0; i < offers.Count; i += 3)
+                rows.Add(offers.GetRange(i, Math.Min(3, offers.Count - i)));
+            rows.Add(BuildTownActionRow(false));
+            AppendSeatRowIfVehicles(rows);
+            return rows;
         }
         if (!s_starterApplied)
         {
             if (s_runState.CurrentStarterChoices.Count == 0) s_runState.RollStarterChoices();
-            foreach (var k in s_runState.CurrentStarterChoices)
-                cmds.Add($"orig_apply_starter:{k.Id}");
-            cmds.Add("orig_reroll_starters");
-            return cmds;
-        }
-        if (s_runState.PendingRewards.Count > 0 || s_phase == RogueRunPhase.RewardSelect)
-        {
-            foreach (var r in s_runState.PendingRewards)
-                cmds.Add($"orig_reward:{r.Id}");
-            return cmds;
+            rows.Add(s_runState.CurrentStarterChoices.Select(k => $"orig_apply_starter:{k.Id}").ToList());
+            rows.Add(["orig_set_difficulty:hunter", "orig_set_difficulty:coldblood", "orig_set_difficulty:cataclysm"]);
+            rows.Add(["orig_reroll_starters"]);
+            return rows;
         }
         if (s_runState.Victory || s_phase == RogueRunPhase.Victory)
         {
-            cmds.Add("orig_continue_endless");
-            cmds.Add("orig_new_run");
-            return cmds;
+            rows.Add(["orig_continue_endless", "orig_new_run"]);
+            return rows;
+        }
+        if (s_runState.PendingRewards.Count > 0 || s_phase == RogueRunPhase.RewardSelect)
+        {
+            var rewardRow = s_runState.PendingRewards.Select(r => $"orig_reward:{r.Id}").ToList();
+            if (rewardRow.Count > 0) rows.Add(rewardRow);
+            AppendSeatRowIfVehicles(rows);
+            return rows;
+        }
+        if (s_phase == RogueRunPhase.ChoiceEvent)
+        {
+            if (!string.IsNullOrWhiteSpace(s_runState.ActiveChoiceEncounterId))
+            {
+                var encounter = RoguelikeNarrative.FindEncounter(s_runState.ActiveChoiceEncounterId);
+                if (encounter != null)
+                {
+                    var choiceRow = encounter.Options.Select(o => $"orig_choice:{o.Id}").ToList();
+                    if (choiceRow.Count > 0) rows.Add(choiceRow);
+                }
+            }
+            return rows;
         }
         if (s_lastBattleLost && s_lastFailedNode != null)
-            cmds.Add("orig_retry_failed_battle");
-        foreach (var n in s_runState.CurrentNodes)
-            cmds.Add($"orig_event:{n.Id}");
-        return cmds;
+            rows.Add(["orig_retry_failed_battle"]);
+        var nodeRow = s_runState.CurrentNodes.Select(n => $"orig_event:{n.Id}").ToList();
+        if (nodeRow.Count > 0) rows.Add(nodeRow);
+        AppendSeatRowIfVehicles(rows);
+        return rows;
+    }
+
+    internal static List<string> GetVisiblePrimaryCommands()
+    {
+        return GetVisibleCommandRows().SelectMany(r => r).ToList();
     }
 
     internal static string? FocusedCommand
@@ -136,12 +283,75 @@ internal static class RoguelikeRuntime
         }
     }
 
+    internal static void NavigateGrid(int dx, int dy)
+    {
+        var rows = GetVisibleCommandRows();
+        if (rows.Count == 0) return;
+        int total = rows.Sum(r => r.Count);
+        if (total <= 0) return;
+        int index = Math.Clamp(s_focusedIndex, 0, total - 1);
+        int curRow = 0;
+        for (; curRow < rows.Count; curRow++)
+        {
+            if (index < rows[curRow].Count) break;
+            index -= rows[curRow].Count;
+        }
+        if (curRow >= rows.Count)
+        {
+            curRow = rows.Count - 1;
+            index = 0;
+        }
+        int curCol = index;
+        if (dx != 0)
+        {
+            string current = rows[curRow][curCol];
+            if (IsShopView && s_shopSubTab == "salvage" &&
+                current.StartsWith("orig_sell_", StringComparison.Ordinal))
+            {
+                int pageCount = GetSalvagePageCount(s_originalSnapshot);
+                if (pageCount > 1 && dx > 0 && curCol == rows[curRow].Count - 1)
+                {
+                    SalvagePage = (SalvagePage + 1) % pageCount;
+                    s_focusedIndex = 0;
+                    TryPlayUiSound(5);
+                    Render();
+                    return;
+                }
+                if (pageCount > 1 && dx < 0 && curCol == 0)
+                {
+                    SalvagePage = ((SalvagePage - 1) % pageCount + pageCount) % pageCount;
+                    s_focusedIndex = 0;
+                    TryPlayUiSound(5);
+                    Render();
+                    return;
+                }
+            }
+            curCol = (curCol + dx + rows[curRow].Count) % rows[curRow].Count;
+        }
+        if (dy != 0)
+        {
+            double ratio = rows[curRow].Count <= 1 ? 0.0 : curCol / (double)(rows[curRow].Count - 1);
+            curRow = (curRow + dy + rows.Count) % rows.Count;
+            curCol = rows[curRow].Count <= 1
+                ? 0
+                : Math.Clamp((int)Math.Round(ratio * (rows[curRow].Count - 1)), 0, rows[curRow].Count - 1);
+        }
+        int flat = curCol;
+        for (int r = 0; r < curRow; r++) flat += rows[r].Count;
+        s_focusedIndex = flat;
+        TryPlayUiSound(1);
+        try { UiBridge.mm3_ui_set_roguelike_focus(FocusedCommand ?? ""); }
+        catch { Render(); }
+    }
+
     internal static void NavigateUi(int delta)
     {
-        var cmds = GetVisiblePrimaryCommands();
-        if (cmds.Count == 0) return;
-        s_focusedIndex = ((s_focusedIndex + delta) % cmds.Count + cmds.Count) % cmds.Count;
-        Render();
+        if (delta is -1 or 1)
+        {
+            NavigateGrid(delta, 0);
+            return;
+        }
+        NavigateGrid(0, delta < 0 ? -1 : 1);
     }
 
     internal static string? GetFocusedCommand() => FocusedCommand;
@@ -238,6 +448,9 @@ internal static class RoguelikeRuntime
             s_selectedStarterId = saved.SelectedStarterId;
             if (!Enum.TryParse<RogueRunPhase>(saved.Phase, out var parsed) || parsed is RogueRunPhase.AwaitingBoot or RogueRunPhase.ResumePrompt or RogueRunPhase.InBattle)
                 parsed = s_starterApplied ? RogueRunPhase.Hub : RogueRunPhase.StarterSelect;
+            if (parsed == RogueRunPhase.ChoiceEvent &&
+                string.IsNullOrWhiteSpace(s_runState.ActiveChoiceEncounterId))
+                parsed = RogueRunPhase.Hub;
             s_phase = parsed;
             s_originalStatus = $"已继续上次远征：{saved.Summary}";
         }
@@ -325,6 +538,7 @@ internal static class RoguelikeRuntime
         s_headlessTestTriggered = false;
         s_headlessBattleLogged = false;
         s_runState.Reset();
+        s_compoundPouchStage = 0;
         string? saveDirectory = Path.GetDirectoryName(s_dedicatedSavePath);
         if (!string.IsNullOrEmpty(saveDirectory)) Directory.CreateDirectory(saveDirectory);
         bool needsSeed = resetToSeed || !File.Exists(s_dedicatedSavePath) ||
@@ -375,6 +589,10 @@ internal static class RoguelikeRuntime
         s_preBattleSavePath = Path.GetFullPath(Path.Combine(dataFolder, "saves", "roguelike", "prebattle.mm3state"));
         s_runResumeStatePath = Path.GetFullPath(Path.Combine(dataFolder, "saves", "roguelike", "run_resume.mm3state"));
         s_runResumeJsonPath = Path.GetFullPath(Path.Combine(dataFolder, "saves", "roguelike", "run_resume.json"));
+        s_historyJsonPath = Path.GetFullPath(Path.Combine(dataFolder, "saves", "roguelike", "encounter_history.json"));
+        s_configJsonPath = Path.GetFullPath(Path.Combine(dataFolder, "roguelike", "roguelike_config.json"));
+        RoguelikeConfig.ConfigurePath(s_configJsonPath, exportDefaultIfMissing: true);
+        RoguelikeRunState.ConfigureHistoryPath(s_historyJsonPath, loadExisting: true);
         s_initialized = true;
         GameLogger.Info("ROGUELIKE", $"原版数据整备台就绪：独立电池存档={s_dedicatedSavePath}");
     }
@@ -394,11 +612,18 @@ internal static class RoguelikeRuntime
                 s_originalSnapshot, s_originalTab, s_originalStatus, s_originalError,
                 s_originalEnemyId, s_originalEnemyCount);
             UiBridge.mm3_ui_set_roguelike_markup(markup);
+            try { UiBridge.mm3_ui_set_roguelike_focus(FocusedCommand ?? ""); } catch { }
         }
         catch (Exception ex)
         {
             GameLogger.Error("ROGUELIKE", "生成原版整备台标记失败：" + ex.Message, ex);
         }
+    }
+
+    private static void TryPlayUiSound(int kind)
+    {
+        if (!s_uiBound) return;
+        try { UiBridge.mm3_ui_roguelike_play_sound(kind); } catch { }
     }
 
     internal static void NotifyOverlayClosedExternally() => s_overlayOpen = false;
@@ -505,11 +730,22 @@ internal static class RoguelikeRuntime
             case "orig_tab":
                 if (arg is "run" or "shop" or "char" or "pair" or "bag" or "vehicle" or "enemy")
                 {
+                    bool enteringShop = arg == "shop" && s_originalTab != "shop";
                     s_originalTab = arg;
+                    if (arg == "shop") s_shopSubTab = "buy";
                     s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
                     if (arg == "shop" && s_runState.ShopOffers.Count == 0)
                         s_runState.GenerateShopOffers(s_originalSnapshot);
                     if (!s_originalSnapshot.Connected) s_originalError = true;
+                    if (enteringShop)
+                    {
+                        string interest = ApplyCompoundPouchInterest();
+                        if (interest.Length > 0)
+                        {
+                            s_originalError = false;
+                            s_originalStatus = interest;
+                        }
+                    }
                 }
                 Render();
                 return RogueCommandOutcome.None;
@@ -520,13 +756,253 @@ internal static class RoguelikeRuntime
                 {
                     s_originalError = true;
                     s_originalStatus = "主存尚未就绪，无法购买。";
+                    TryPlayUiSound(4);
                 }
                 else
                 {
                     s_originalError = !s_runState.TryBuyShopOffer(ram, arg.Trim(), out s_originalStatus);
                     s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
                     if (!s_originalError) s_autoSaveRequested = true;
+                    TryPlayUiSound(s_originalError ? 4 : 2);
                 }
+                Render();
+                return RogueCommandOutcome.None;
+            }
+            case "orig_shop_subtab":
+            {
+                string sub = arg.Trim();
+                if (sub is "buy" or "modify" or "salvage")
+                {
+                    s_shopSubTab = sub;
+                    if (sub == "salvage") SalvagePage = 0;
+                    s_focusedIndex = 0;
+                    s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                    TryPlayUiSound(5);
+                }
+                else
+                {
+                    s_originalError = true;
+                    s_originalStatus = $"未知驿站子页签：{sub}";
+                    TryPlayUiSound(4);
+                }
+                Render();
+                return RogueCommandOutcome.None;
+            }
+            case "orig_shop_tab_step":
+            {
+                if (s_originalTab == "shop" || s_phase == RogueRunPhase.TownShop)
+                {
+                    string[] shopTabs = ["buy", "modify", "salvage"];
+                    int dir = arg.Trim() == "-1" ? -1 : 1;
+                    int index = Array.IndexOf(shopTabs, s_shopSubTab);
+                    if (index < 0) index = 0;
+                    int next = ((index + dir) % shopTabs.Length + shopTabs.Length) % shopTabs.Length;
+                    s_shopSubTab = shopTabs[next];
+                    if (s_shopSubTab == "salvage") SalvagePage = 0;
+                    LastLrPulseDir = dir;
+                    LastLrPulseMs = Environment.TickCount64;
+                    s_focusedIndex = 0;
+                    s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                    TryPlayUiSound(5);
+                }
+                Render();
+                return RogueCommandOutcome.None;
+            }
+            case "orig_salvage_page":
+            {
+                int delta = arg.Trim() switch
+                {
+                    "-1" or "prev" => -1,
+                    "1" or "next" => 1,
+                    _ => 0,
+                };
+                if (delta != 0)
+                {
+                    int pageCount = GetSalvagePageCount(s_originalSnapshot);
+                    SalvagePage = ((SalvagePage + delta) % pageCount + pageCount) % pageCount;
+                    s_focusedIndex = 0;
+                    TryPlayUiSound(5);
+                    Render();
+                }
+                return RogueCommandOutcome.None;
+            }
+            case "orig_sell_bag":
+            {
+                string[] parts = arg.Trim().Split(':');
+                bool ok = false;
+                byte[]? ram = NTRModern.WanHooks.MainRam;
+                if (ram == null || ram.Length < 0x400000)
+                {
+                    s_originalStatus = "主存尚未就绪，无法变卖物品。";
+                }
+                else if (parts.Length == 2 && int.TryParse(parts[1], out int slotIndex))
+                {
+                    ok = RoguelikeOriginalNative.TrySellBagItem(ram, parts[0], slotIndex, out _, out s_originalStatus, s_runState.EffectiveSalvageMultiplier);
+                }
+                else
+                {
+                    s_originalStatus = "变卖背包参数无效，应为 orig_sell_bag:背包键:槽位。";
+                }
+                s_originalError = !ok;
+                if (ok) s_autoSaveRequested = true;
+                s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                ClampSalvagePage(s_originalSnapshot);
+                TryPlayUiSound(ok ? 2 : 4);
+                Render();
+                return RogueCommandOutcome.None;
+            }
+            case "orig_sell_veh":
+            {
+                string[] parts = arg.Trim().Split(':');
+                bool ok = false;
+                byte[]? ram = NTRModern.WanHooks.MainRam;
+                if (ram == null || ram.Length < 0x400000)
+                {
+                    s_originalStatus = "主存尚未就绪，无法变卖战车装备。";
+                }
+                else if (parts.Length == 2 && int.TryParse(parts[0], out int vehRec) && int.TryParse(parts[1], out int shelfSlot))
+                {
+                    ok = RoguelikeOriginalNative.TrySellVehicleShelfItem(ram, vehRec, shelfSlot, out _, out s_originalStatus, s_runState.EffectiveSalvageMultiplier);
+                }
+                else
+                {
+                    s_originalStatus = "变卖战车装备参数无效，应为 orig_sell_veh:战车记录:货架槽位。";
+                }
+                s_originalError = !ok;
+                if (ok) s_autoSaveRequested = true;
+                s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                ClampSalvagePage(s_originalSnapshot);
+                TryPlayUiSound(ok ? 2 : 4);
+                Render();
+                return RogueCommandOutcome.None;
+            }
+            case "orig_mod_atk":
+            case "orig_mod_wt":
+            {
+                bool lightweight = name == "orig_mod_wt";
+                string[] parts = arg.Trim().Split(':');
+                bool ok = false;
+                byte[]? ram = NTRModern.WanHooks.MainRam;
+                if (parts.Length != 2 || !int.TryParse(parts[0], out int vehRec) || !int.TryParse(parts[1], out int partIdx))
+                {
+                    s_originalStatus = lightweight
+                        ? "轻量化改造参数无效，应为 orig_mod_wt:战车记录:武器槽位。"
+                        : "火力升星参数无效，应为 orig_mod_atk:战车记录:武器槽位。";
+                }
+                else if (ram == null || ram.Length < 0x400000)
+                {
+                    s_originalStatus = "主存尚未就绪，无法改造战车武器。";
+                }
+                else
+                {
+                    var vehicle = s_originalSnapshot?.Vehicles.FirstOrDefault(v => v.Record == vehRec);
+                    var part = vehicle?.Parts.FirstOrDefault(p => p.Index == partIdx);
+                    if (part == null)
+                    {
+                        s_originalStatus = $"未找到战车 #{vehRec + 1} 的第 {partIdx} 号武器槽。";
+                    }
+                    else
+                    {
+                        var modMult = s_runState.EffectiveModCostMultiplier;
+                        int cost = lightweight
+                            ? Math.Max(50, (int)Math.Round(200 * (double)modMult))
+                            : Math.Max(60, (int)Math.Round((250 + part.Stars * 200) * (double)modMult));
+                        ok = RoguelikeOriginalNative.TryModifyVehicleWeapon(ram, vehRec, partIdx, lightweight, cost, out s_originalStatus);
+                    }
+                }
+                s_originalError = !ok;
+                if (ok)
+                {
+                    s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                    s_autoSaveRequested = true;
+                }
+                TryPlayUiSound(ok ? 2 : 4);
+                Render();
+                return RogueCommandOutcome.None;
+            }
+            case "orig_cycle_seat":
+            {
+                byte[]? ram = NTRModern.WanHooks.MainRam;
+                if (ram == null || ram.Length < 0x400000)
+                {
+                    s_originalError = true;
+                    s_originalStatus = "ARM9 主存尚未就绪，无法切换乘员座位。";
+                    TryPlayUiSound(4);
+                }
+                else if (!int.TryParse(arg.Trim(), out int partySlot))
+                {
+                    s_originalError = true;
+                    s_originalStatus = "乘员座位参数无效，应为 orig_cycle_seat:队伍槽位。";
+                    TryPlayUiSound(4);
+                }
+                else
+                {
+                    s_originalError = !RoguelikeOriginalNative.TryCycleMemberVehicleSeat(ram, partySlot, out s_originalStatus);
+                    if (!s_originalError)
+                    {
+                        s_autoSaveRequested = true;
+                        TryPlayUiSound(5);
+                    }
+                    else
+                    {
+                        TryPlayUiSound(4);
+                    }
+                }
+                s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                Render();
+                return RogueCommandOutcome.None;
+            }
+            case "orig_refill_sp":
+            {
+                byte[]? ram = NTRModern.WanHooks.MainRam;
+                if (ram == null || ram.Length < 0x400000)
+                {
+                    s_originalError = true;
+                    s_originalStatus = "ARM9 主存尚未就绪，无法补给战车。";
+                    TryPlayUiSound(4);
+                }
+                else
+                {
+                    s_originalError = !RoguelikeOriginalNative.TryPaidRefillVehicles(
+                        ram, refillSp: true, refillAmmo: false, out s_originalStatus);
+                    if (!s_originalError)
+                    {
+                        s_autoSaveRequested = true;
+                        TryPlayUiSound(2);
+                    }
+                    else
+                    {
+                        TryPlayUiSound(4);
+                    }
+                }
+                s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                Render();
+                return RogueCommandOutcome.None;
+            }
+            case "orig_refill_ammo":
+            {
+                byte[]? ram = NTRModern.WanHooks.MainRam;
+                if (ram == null || ram.Length < 0x400000)
+                {
+                    s_originalError = true;
+                    s_originalStatus = "ARM9 主存尚未就绪，无法补给战车。";
+                    TryPlayUiSound(4);
+                }
+                else
+                {
+                    s_originalError = !RoguelikeOriginalNative.TryPaidRefillVehicles(
+                        ram, refillSp: false, refillAmmo: true, out s_originalStatus);
+                    if (!s_originalError)
+                    {
+                        s_autoSaveRequested = true;
+                        TryPlayUiSound(2);
+                    }
+                    else
+                    {
+                        TryPlayUiSound(4);
+                    }
+                }
+                s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
                 Render();
                 return RogueCommandOutcome.None;
             }
@@ -536,18 +1012,64 @@ internal static class RoguelikeRuntime
                 return CommandOriginalNativeMenu(gameRunning, inBattle);
             case "orig_apply_starter":
                 s_originalError = !ApplyStarterKit(arg.Trim(), out s_originalStatus);
+                TryPlayUiSound(s_originalError ? 4 : 2);
                 Render();
                 return RogueCommandOutcome.None;
+            case "orig_set_difficulty":
+                if (!s_starterApplied)
+                {
+                    s_runState.SetDifficulty(arg.Trim());
+                    s_originalError = false;
+                    s_originalStatus = $"已切换远征难度：{s_runState.CurrentDifficulty.Title}（{s_runState.CurrentDifficulty.Summary}）";
+                    TryPlayUiSound(5);
+                }
+                else
+                {
+                    s_originalError = true;
+                    s_originalStatus = "已开局，无法更改远征难度。";
+                    TryPlayUiSound(4);
+                }
+                Render();
+                return RogueCommandOutcome.None;
+            case "orig_choice":
+            {
+                byte[]? ram = NTRModern.WanHooks.MainRam;
+                if (ram == null || ram.Length < 0x400000)
+                {
+                    s_originalError = true;
+                    s_originalStatus = "ARM9 主存尚未就绪，无法处理废土奇遇。";
+                    TryPlayUiSound(4);
+                    Render();
+                    return RogueCommandOutcome.None;
+                }
+                s_originalError = !s_runState.ApplyChoiceOption(ram, arg.Trim(), out s_originalStatus);
+                if (!s_originalError)
+                {
+                    s_phase = RogueRunPhase.Hub;
+                    s_focusedIndex = 0;
+                    s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                    s_autoSaveRequested = true;
+                    TryPlayUiSound(2);
+                }
+                else
+                {
+                    TryPlayUiSound(4);
+                }
+                Render();
+                return RogueCommandOutcome.None;
+            }
             case "orig_event":
                 return CommandOriginalEvent(arg.Trim(), gameRunning, inBattle);
             case "orig_reward":
                 if (!s_runState.ApplyReward(arg.Trim(), out s_originalStatus))
                 {
                     s_originalError = true;
+                    TryPlayUiSound(4);
                 }
                 else
                 {
                     s_originalError = false;
+                    TryPlayUiSound(2);
                     s_focusedIndex = 0;
                     s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
                     if (s_runState.Victory)
@@ -559,14 +1081,18 @@ internal static class RoguelikeRuntime
                         bool nextIsBoss = s_runState.Stage == 3 || s_runState.Stage == 6 ||
                             (s_runState.Stage > RoguelikeRunState.MaxStages && s_runState.Stage % 2 == 0);
                         bool openTown = nextIsBoss || (s_runState.ClearedBattles > 0 && s_runState.ClearedBattles % 2 == 0);
+                        string interestNote = "";
                         if (openTown)
                         {
                             // 仅在每 2 场战斗后或赏金首战前开放限时「荒野驿站」
                             s_runState.GenerateShopOffers(s_originalSnapshot);
                             s_phase = RogueRunPhase.TownShop;
-                            s_originalStatus = nextIsBoss
+                            s_shopSubTab = "buy";
+                            interestNote = ApplyCompoundPouchInterest();
+                            s_originalStatus = (nextIsBoss
                                 ? "赏金首战前 · 已抵达限时「荒野驿站」，整备完毕后再迎战！"
-                                : "已抵达限时「荒野驿站」，可采购补给后继续前进。";
+                                : "已抵达限时「荒野驿站」，可采购补给后继续前进。") +
+                                (interestNote.Length > 0 ? " · " + interestNote : "");
                         }
                         else
                         {
@@ -594,6 +1120,7 @@ internal static class RoguelikeRuntime
                             string names = string.Join("、", overloaded.Select(o => $"{o.Name}(缺{o.Deficit}载重)"));
                             s_originalError = true;
                             s_originalStatus = $"有未牵引战车超载无法出发：{names}！请点「原版菜单」卸下过重装备、改放牵引位或升级引擎。";
+                            TryPlayUiSound(4);
                             Render();
                             return RogueCommandOutcome.None;
                         }
@@ -609,6 +1136,7 @@ internal static class RoguelikeRuntime
                 s_originalError = false;
                 s_originalStatus = $"抵达第 {s_runState.Stage} 战区 · 词缀：{s_runState.CurrentMutator.Title}";
                 s_autoSaveRequested = true;
+                TryPlayUiSound(2);
                 if (!s_overlayOpen) ShowOverlay();
                 else Render();
                 return RogueCommandOutcome.None;
@@ -649,6 +1177,17 @@ internal static class RoguelikeRuntime
                 return RogueCommandOutcome.None;
             case "orig_continue_endless":
                 s_runState.ContinueEndless();
+                if (s_runState.PendingRewards.Count > 0)
+                {
+                    s_phase = RogueRunPhase.RewardSelect;
+                    s_focusedIndex = 0;
+                    s_originalTab = "run";
+                    s_originalError = false;
+                    s_originalStatus = "已开启无尽远征！请先领取最终赏金首战利品，随后进入无尽第 7 层。";
+                    s_autoSaveRequested = true;
+                    Render();
+                    return RogueCommandOutcome.None;
+                }
                 s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
                 s_runState.GenerateNodesForStage(s_originalSnapshot);
                 s_phase = RogueRunPhase.Hub;
@@ -798,7 +1337,8 @@ internal static class RoguelikeRuntime
         s_selectedStarterId = kit.Id;
         s_phase = RogueRunPhase.Hub;
         s_focusedIndex = 0;
-        s_runState.Reset();
+        s_runState.Reset(preserveDifficulty: true);
+        s_compoundPouchStage = 0;
         s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
         s_runState.GenerateNodesForStage(s_originalSnapshot);
         s_autoSaveRequested = true;
@@ -806,7 +1346,7 @@ internal static class RoguelikeRuntime
             $"[ROGUELIKE_STARTER] applied=1 kit={kit.Id} gold={s_originalSnapshot.Gold} bags={s_originalSnapshot.Bags.Sum(b => b.Used)}";
         GameLogger.Info("ROGUELIKE", starterLog);
         Console.Error.WriteLine(starterLog);
-        status = $"已应用开局套组「{kit.Title}」：" + string.Join(" ", notes);
+        status = $"[{s_runState.CurrentDifficulty.Title}] 已应用开局套组「{kit.Title}」：" + string.Join(" ", notes);
         return true;
     }
 
@@ -817,10 +1357,29 @@ internal static class RoguelikeRuntime
         {
             s_originalError = true;
             s_originalStatus = $"未找到事件节点：{nodeId}";
+            TryPlayUiSound(4);
             Render();
             return RogueCommandOutcome.None;
         }
-        if (node.Kind is RogueEventKind.RecruitAlly or RogueEventKind.SupplyCache or RogueEventKind.AcquireVehicle)
+        if (node.Kind == RogueEventKind.WastelandEncounter)
+        {
+            if (!s_runState.OpenChoiceEncounter(node.ChoiceEncounterId))
+            {
+                s_originalError = true;
+                s_originalStatus = $"无法开启废土奇遇「{node.Title}」。";
+                TryPlayUiSound(4);
+                Render();
+                return RogueCommandOutcome.None;
+            }
+            s_phase = RogueRunPhase.ChoiceEvent;
+            s_focusedIndex = 0;
+            s_originalError = false;
+            s_originalStatus = $"触发废土奇遇：{node.Title}";
+            TryPlayUiSound(5);
+            Render();
+            return RogueCommandOutcome.None;
+        }
+        if (node.Kind is RogueEventKind.RecruitAlly or RogueEventKind.SupplyCache or RogueEventKind.AcquireVehicle or RogueEventKind.RecruitPochy)
         {
             if (!s_runState.ApplyNonBattleNode(nodeId, out s_originalStatus))
             {
@@ -832,8 +1391,10 @@ internal static class RoguelikeRuntime
                 s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
                 // 不重新随机生成剩余事件卡，保留另外两张战斗卡不变。
                 s_phase = RogueRunPhase.Hub;
+                s_originalOpen = true;
                 s_autoSaveRequested = true;
             }
+            TryPlayUiSound(s_originalError ? 4 : 2);
             Render();
             return RogueCommandOutcome.None;
         }
@@ -841,6 +1402,7 @@ internal static class RoguelikeRuntime
         {
             s_originalError = true;
             s_originalStatus = !gameRunning ? "原版游戏尚未运行，无法进入遭遇战。" : "原版正在战斗中，请先结束当前战斗。";
+            TryPlayUiSound(4);
             Render();
             return RogueCommandOutcome.None;
         }
@@ -848,6 +1410,7 @@ internal static class RoguelikeRuntime
         {
             s_originalError = true;
             s_originalStatus = $"事件节点「{node.Title}」没有有效的原版敌群配置。";
+            TryPlayUiSound(4);
             Render();
             return RogueCommandOutcome.None;
         }
@@ -862,12 +1425,14 @@ internal static class RoguelikeRuntime
                     string names = string.Join("、", overloaded.Select(o => $"{o.Name}(缺{o.Deficit}载重)"));
                     s_originalError = true;
                     s_originalStatus = $"有未牵引战车超载无法出发：{names}！请点「原版菜单」卸下过重装备、改放牵引位或升级引擎。";
+                    TryPlayUiSound(4);
                     Render();
                     return RogueCommandOutcome.None;
                 }
             }
         }
         catch { }
+        var (chipPlayerMult, chipEnemyMult, chipArmorPenMult) = s_runState.ComputeBattleChipModifiers(s_originalSnapshot);
         var plan = new RogueBattlePlan
         {
             Title = node.Title,
@@ -875,8 +1440,12 @@ internal static class RoguelikeRuntime
             BackgroundId = node.BackgroundId,
             BgmId = node.BgmId,
             TargetEnemyHp = node.TargetEnemyHp,
+            InitialEnemyHpOverride = node.SavedRemainingHp > 0 ? node.SavedRemainingHp : 0,
             EnemyDamageScale = node.EnemyDamageScale,
             PlayerDamageBoost = node.PlayerDamageBoost,
+            ChipPlayerDamageMult = chipPlayerMult,
+            ChipEnemyDamageMult = chipEnemyMult,
+            ChipArmorPenBonus = chipArmorPenMult,
             TargetEnemyAtk = node.TargetEnemyAtk,
             TargetEnemyDef = node.TargetEnemyDef,
             PreventEnemyFlee = node.Kind == RogueEventKind.BountyBoss,
@@ -885,6 +1454,7 @@ internal static class RoguelikeRuntime
         {
             s_originalError = true;
             s_originalStatus = "遇敌队列正忙，或原版战斗场景尚未安装。";
+            TryPlayUiSound(4);
             Render();
             return RogueCommandOutcome.None;
         }
@@ -893,6 +1463,7 @@ internal static class RoguelikeRuntime
         s_originalError = false;
         s_originalStatus = $"已出击：{node.Title}";
         s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+        TryPlayUiSound(3);
         HideOverlay();
         try { UiBridge.mm3_ui_show_toast("info", "肉鸽事件", node.Title, 6000); }
         catch (Exception ex) { GameLogger.Warn("ROGUELIKE", "肉鸽事件提示失败：" + ex.Message); }
@@ -1234,31 +1805,84 @@ internal static class RoguelikeRuntime
             if (won && s_runState.ActiveBattleNode is { } clearedNode)
             {
                 s_lastBattleLost = false;
+                int bountyPayout = 0;
+                if (clearedNode.BountyRewardGold > 0)
+                {
+                    int payout = (int)Math.Round(clearedNode.BountyRewardGold * (double)s_runState.EffectiveGoldMultiplier);
+                    if (RoguelikeOriginalNative.TryAddGold(payout, out _))
+                    {
+                        bountyPayout = payout;
+                        s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+                    }
+                }
+                s_runState.RecordBattleVictory(clearedNode, bountyPayout);
+                string chipRecoveryNote = ApplyPostBattleChipRecovery();
                 s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
                 s_runState.GeneratePostBattleRewards(clearedNode, s_originalSnapshot);
-                s_phase = RogueRunPhase.RewardSelect;
+                bool isFinalClear = clearedNode.Kind == RogueEventKind.BountyBoss
+                    && s_runState.Stage == RoguelikeRunState.MaxStages;
+                if (isFinalClear)
+                {
+                    s_runState.MarkFinalVictory();
+                    s_phase = RogueRunPhase.Victory;
+                    s_focusedIndex = 0;
+                    s_autoSaveRequested = true;
+                }
+                else
+                {
+                    s_phase = RogueRunPhase.RewardSelect;
+                }
                 s_originalTab = "run";
                 s_originalOpen = true;
-                s_originalStatus = $"战斗胜利：{plan.Title}";
+                string baseStatus = bountyPayout > 0
+                    ? (clearedNode.Kind == RogueEventKind.BountyBoss
+                        ? $"赏金首击破：{plan.Title} · 猎人公会核销悬赏 +{bountyPayout} G！"
+                        : $"战斗胜利：{plan.Title} · 远征赏金 +{bountyPayout} G")
+                    : $"战斗胜利：{plan.Title}";
+                s_originalStatus = baseStatus + (chipRecoveryNote.Length > 0 ? " · " + chipRecoveryNote : "");
                 s_originalError = false;
             }
             else
             {
-                s_lastBattleLost = !won;
-                s_lastFailedNode = !won ? s_runState.ActiveBattleNode : null;
-                s_runState.SetActiveBattleNode(null);
-                if (!won && HasPreBattleSave)
+                bool bossFled = !won
+                    && capture.PartyAlive > 0
+                    && capture.EnemyAlive > 0
+                    && s_runState.ActiveBattleNode is { Kind: RogueEventKind.BountyBoss }
+                    && capture.LeadEnemyRemainingHp > 0;
+                if (bossFled)
                 {
-                    s_defeatReloadRequested = true;
-                    s_originalStatus = $"战斗失败：{plan.Title} · 正在自动读回整备存档…";
+                    var fledNode = s_runState.ActiveBattleNode!;
+                    var updated = s_runState.SaveBossRemainingHp(fledNode.Id, capture.LeadEnemyRemainingHp);
+                    s_runState.SetActiveBattleNode(null);
+                    s_lastBattleLost = false;
+                    s_lastFailedNode = null;
+                    s_defeatReloadRequested = false;
+                    s_phase = RogueRunPhase.Hub;
+                    s_originalTab = "run";
+                    s_originalOpen = true;
+                    s_originalError = false;
+                    s_autoSaveRequested = true;
+                    int remHp = updated?.SavedRemainingHp ?? capture.LeadEnemyRemainingHp;
+                    s_originalStatus = $"赏金首负伤逃遁！已锁定残余血量（剩 {remHp} HP），可直接追击再战将其彻底击破！";
                 }
                 else
                 {
-                    s_originalStatus = won
-                        ? $"战斗胜利：{plan.Title}"
-                        : $"战斗失败：{plan.Title}";
+                    s_lastBattleLost = !won;
+                    s_lastFailedNode = !won ? s_runState.ActiveBattleNode : null;
+                    s_runState.SetActiveBattleNode(null);
+                    if (!won && HasPreBattleSave)
+                    {
+                        s_defeatReloadRequested = true;
+                        s_originalStatus = $"战斗失败：{plan.Title} · 正在自动读回整备存档…";
+                    }
+                    else
+                    {
+                        s_originalStatus = won
+                            ? $"战斗胜利：{plan.Title}"
+                            : $"战斗失败：{plan.Title}";
+                    }
+                    s_originalError = !won;
                 }
-                s_originalError = !won;
             }
             GameLogger.Info("ROGUELIKE", $"原版约战结束：win={won}, title={plan.Title}, enemyAlive={capture.EnemyAlive}/{capture.EnemyTotal}, partyAlive={capture.PartyAlive}/{capture.PartyTotal}");
             s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
@@ -1267,5 +1891,51 @@ internal static class RoguelikeRuntime
         }
         if (RoguelikeBattleBridge.HasActivePlan && !s_originalOpen)
             RoguelikeBattleBridge.ResetActive();
+    }
+
+    private static string ApplyCompoundPouchInterest()
+    {
+        if (!s_runState.HasChip("compound_pouch")) return "";
+        if (s_compoundPouchStage == s_runState.Stage) return "";
+        byte[]? ram = NTRModern.WanHooks.MainRam;
+        if (ram == null || ram.Length < 0x400000) return "";
+        var snap = RoguelikeOriginalNative.Snapshot();
+        if (!snap.Connected || snap.Gold <= 0) return "";
+        int interest = Math.Clamp((int)Math.Round(snap.Gold * 0.12), 10, 400);
+        if (!RoguelikeOriginalNative.TryAddGold(ram, interest, out _)) return "";
+        s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+        s_compoundPouchStage = s_runState.Stage;
+        return $"复利赏金袋利息 +{interest} G";
+    }
+
+    private static string ApplyPostBattleChipRecovery()
+    {
+        byte[]? ram = NTRModern.WanHooks.MainRam;
+        if (ram == null || ram.Length < 0x400000) return "";
+        var notes = new List<string>();
+        if (s_runState.HasChip("medic_drone"))
+        {
+            string n = RoguelikeOriginalNative.ApplyPostBattleChipRecovery(ram, true, 35, true, false, 0, 0);
+            if (!string.IsNullOrWhiteSpace(n)) notes.Add(n);
+        }
+        if (s_runState.HasChip("tactical_visor"))
+        {
+            string n = RoguelikeOriginalNative.ApplyPostBattleChipRecovery(ram, true, 25, false, false, 0, 0);
+            if (!string.IsNullOrWhiteSpace(n)) notes.Add(n);
+        }
+        if (s_runState.HasChip("barrel_coolant"))
+        {
+            string n = RoguelikeOriginalNative.ApplyPostBattleChipRecovery(ram, false, 0, false, true, 35, 50);
+            if (!string.IsNullOrWhiteSpace(n)) notes.Add(n);
+        }
+        if (s_runState.HasChip("supply_magnet"))
+        {
+            if (RoguelikeOriginalNative.TryGrantItem(ram, 29, 2, out string n))
+                notes.Add("空投信标：" + (string.IsNullOrWhiteSpace(n) ? "恢复补给已投放" : n));
+            else if (RoguelikeOriginalNative.TryAddGold(ram, 100, out _))
+                notes.Add("空投信标：补给已满，折算 +100 G");
+        }
+        if (notes.Count > 0) s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+        return string.Join(" · ", notes);
     }
 }

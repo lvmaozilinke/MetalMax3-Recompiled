@@ -63,6 +63,10 @@ internal sealed class RogueOriginalVehicleSlot
     public int Index { get; set; }
     public int Id { get; set; }
     public string Name { get; set; } = "";
+    public int Stars { get; set; }
+    public int Atk { get; set; }
+    public int Weight { get; set; }
+    public int MaxAmmo { get; set; }
 }
 
 internal sealed class RogueOriginalVehicle
@@ -94,6 +98,7 @@ internal static class RoguelikeOriginalNative
     private const int LiveSeats = 0x0219F7FC;
     private const int CommittedSeats = 0x0219F804;
     private const int PendingSeats = 0x021A4830;
+    private const int DogSeat = 0x0219F808;
     private const int HumanBase = 0x021A0BCC;
     private const int HumanStride = 0x70;
     private const int HumanCount = 10;
@@ -131,6 +136,30 @@ internal static class RoguelikeOriginalNative
         return active;
     }
 
+    private static bool IsValidOwnedVehicleChassis(byte[] ram, int record)
+    {
+        int v = VehicleBase + record * VehicleStride;
+        RogueOriginalItem? chassis = RoguelikeOriginalData.Item(U16(ram, v + VehicleParts));
+        int capacity = U16(ram, v + VehicleCapacity);
+        return chassis != null && chassis.Cat == 11 && capacity is >= 1 and <= VehicleShelfSlots;
+    }
+
+    /// <summary>已拥有战车并集：队伍座位实时引用 + 地图对象已标记拥有（0x0008）且底盘有效的战车，升序去重。</summary>
+    internal static List<int> OwnedVehicleRecords(byte[] ram)
+    {
+        var owned = ActiveVehicleRecords(ram);
+        if (ram.Length >= RamSize)
+        {
+            for (int rec = 0; rec < VehicleCount; rec++)
+            {
+                if (owned.Contains(rec)) continue;
+                if (U16(ram, VehicleObjBase + rec * VehicleObjStride + 0x18) == 0x0008 && IsValidOwnedVehicleChassis(ram, rec))
+                    owned.Add(rec);
+            }
+        }
+        return owned.OrderBy(x => x).ToList();
+    }
+
     private sealed record BagDef(string Key, string Title, string Note, int Address, int Capacity, int Width, string Rule);
     private static readonly BagDef[] BagDefs =
     [
@@ -156,6 +185,19 @@ internal static class RoguelikeOriginalNative
     private static void W16(byte[] r, int a, int v) => BinaryPrimitives.WriteUInt16LittleEndian(r.AsSpan(At(a), 2), checked((ushort)v));
     private static void W32(byte[] r, int a, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(r.AsSpan(At(a), 4), v);
     private static int RecordAddress(int record) => HumanBase + record * HumanStride + StatOffset;
+
+    /// <summary>各职业每次升级的属性成长（HP、腕力、体力、速度、战斗、驾驶、破坏、男子气概）。</summary>
+    private static (int Hp, int Str, int Sta, int Spd, int Combat, int Drive, int Destroy, int Man) GetJobGrowth(int classId) => classId switch
+    {
+        0 or 1 or 9 => (19, 2, 2, 2, 4, 4, 2, 2),
+        2 or 10 => (23, 4, 3, 2, 4, 1, 2, 2),
+        3 or 11 => (17, 2, 2, 2, 2, 4, 4, 2),
+        4 or 12 => (16, 1, 2, 4, 2, 2, 2, 2),
+        5 or 13 => (28, 5, 4, 2, 3, 1, 2, 3),
+        6 or 14 => (17, 2, 2, 3, 3, 3, 4, 3),
+        15 => (20, 3, 3, 5, 3, 0, 1, 2),
+        _ => (18, 2, 2, 2, 3, 3, 2, 2),
+    };
 
     public static RogueOriginalSnapshot Snapshot()
     {
@@ -212,13 +254,15 @@ internal static class RoguelikeOriginalNative
             if (curLv < startLevel)
             {
                 int delta = startLevel - Math.Max(1, curLv);
+                var growth = GetJobGrowth(ram[At(h + 0x0C)]);
                 W16(ram, h + 0x10, startLevel);
-                int nextMaxHp = Math.Clamp(U16(ram, stats) + 18 * delta, 1, 9999);
+                int nextMaxHp = Math.Clamp(U16(ram, stats) + growth.Hp * delta, 1, 9999);
                 W16(ram, stats, nextMaxHp);
+                ReadOnlySpan<int> gains = [growth.Str, growth.Sta, growth.Spd, growth.Combat, growth.Drive, growth.Destroy, growth.Man];
                 for (int i = 0; i < 7; i++)
                 {
                     int addr = stats + 2 + i * 2;
-                    W16(ram, addr, Math.Clamp(U16(ram, addr) + 2 * delta, 0, 9999));
+                    W16(ram, addr, Math.Clamp(U16(ram, addr) + gains[i] * delta, 0, 9999));
                 }
             }
             ram[At(h + 0x0E)] = 0;
@@ -242,13 +286,102 @@ internal static class RoguelikeOriginalNative
             else if (live is >= 0 and < VehicleCount && comm < 0)
                 ram[At(CommittedSeats + slot)] = (byte)live;
         }
-        foreach (int rec in ActiveVehicleRecords(ram))
+        SyncOwnedVehicleWorldState(ram);
+    }
+
+    /// <summary>
+    /// 同步所有已拥有战车的世界对象状态：标记拥有（0x0008）、清除离队标记（+0x24E=0xFF），
+    /// 并把任意一台有坐标战车的 6 字节地图坐标（v+0x250..0x255）补拷贝给坐标全 0 的战车，
+    /// 修复换车/乘降后战车被留在地图 0 而丢车的问题。
+    /// </summary>
+    internal static void SyncOwnedVehicleWorldState(byte[] ram)
+    {
+        if (ram.Length < RamSize) return;
+        var owned = OwnedVehicleRecords(ram);
+        int refRecord = -1;
+        foreach (int rec in owned)
         {
-            int objFlagAddr = VehicleObjBase + rec * VehicleObjStride + 0x18;
-            if (U16(ram, objFlagAddr) != 0x0008)
-                W16(ram, objFlagAddr, 0x0008);
-            ram[At(VehicleBase + rec * VehicleStride + 0x24E)] = 0xFF;
+            int v = VehicleBase + rec * VehicleStride;
+            for (int k = 0; k < 6; k++)
+            {
+                if (ram[At(v + 0x250 + k)] != 0) { refRecord = rec; break; }
+            }
+            if (refRecord >= 0) break;
         }
+        foreach (int rec in owned)
+        {
+            int v = VehicleBase + rec * VehicleStride;
+            W16(ram, VehicleObjBase + rec * VehicleObjStride + 0x18, 0x0008);
+            ram[At(v + 0x24E)] = 0xFF;
+            if (refRecord < 0 || rec == refRecord) continue;
+            bool hasCoord = false;
+            for (int k = 0; k < 6; k++)
+            {
+                if (ram[At(v + 0x250 + k)] != 0) { hasCoord = true; break; }
+            }
+            if (hasCoord) continue;
+            int refV = VehicleBase + refRecord * VehicleStride;
+            ram.AsSpan(At(refV + 0x250), 6).CopyTo(ram.AsSpan(At(v + 0x250), 6));
+        }
+    }
+
+    /// <summary>
+    /// 外部 UI 一键乘降：在「步行 + 所有已拥有战车」之间循环，允许多名队员同乘一台战车；
+    /// 无人乘坐/未被牵引的已拥有战车会挂到牵引位 3 以保护不丢车，并同步世界坐标。
+    /// </summary>
+    internal static bool TryCycleMemberVehicleSeat(byte[] ram, int partySlot, out string note)
+    {
+        note = "";
+        if (ram.Length < RamSize || partySlot is < 0 or > 3) return false;
+        int member = unchecked((sbyte)ram[At(Party + partySlot)]);
+        if (member < 0) return false;
+        var owned = OwnedVehicleRecords(ram);
+        if (owned.Count == 0) return false;
+        int current;
+        if (partySlot == 3)
+        {
+            current = unchecked((sbyte)ram[At(DogSeat)]);
+            if (current is < 0 or >= VehicleCount) current = -1;
+        }
+        else
+        {
+            current = unchecked((sbyte)ram[At(LiveSeats + partySlot)]);
+            if (current is < 0 or >= VehicleCount) current = -1;
+        }
+        var cycle = new List<int>(owned.Count + 1) { -1 };
+        cycle.AddRange(owned);
+        int idx = cycle.IndexOf(current);
+        int nextVeh = cycle[idx >= 0 ? (idx + 1) % cycle.Count : 0];
+        if (partySlot == 3)
+        {
+            ram[At(DogSeat)] = nextVeh < 0 ? (byte)0xFF : (byte)nextVeh;
+        }
+        else
+        {
+            ram[At(LiveSeats + partySlot)] = nextVeh < 0 ? (byte)0xFF : (byte)nextVeh;
+            ram[At(CommittedSeats + partySlot)] = nextVeh < 0 ? (byte)0xFF : (byte)nextVeh;
+            ram[At(PendingSeats + partySlot)] = 0xFF;
+        }
+        foreach (int rec in owned)
+        {
+            bool seated = false;
+            for (int slot = 0; slot < 4; slot++)
+            {
+                if (ram[At(LiveSeats + slot)] == rec || ram[At(CommittedSeats + slot)] == rec) { seated = true; break; }
+            }
+            if (seated) continue;
+            if (ram[At(LiveSeats + 3)] == 0xFF && ram[At(CommittedSeats + 3)] == 0xFF)
+            {
+                ram[At(LiveSeats + 3)] = (byte)rec;
+                ram[At(CommittedSeats + 3)] = (byte)rec;
+                ram[At(PendingSeats + 3)] = 0xFF;
+            }
+        }
+        SyncOwnedVehicleWorldState(ram);
+        note = nextVeh < 0
+            ? "已切换为步行"
+            : $"已切换为乘坐「{RoguelikeOriginalData.VehicleDefaultName(nextVeh)}」";
+        return true;
     }
 
     /// <summary>从指定主存镜像生成快照；独立测试可使用合成证据，不接触正在运行的游戏。</summary>
@@ -282,6 +415,12 @@ internal static class RoguelikeOriginalNative
                 int liveSeat = unchecked((sbyte)ram[At(LiveSeats + row.PartySlot)]);
                 int seat = commSeat is >= 0 and < VehicleCount ? commSeat : (liveSeat is >= 0 and < VehicleCount ? liveSeat : -1);
                 row.VehicleRecord = seat;
+            }
+            else if (row.Active && row.PartySlot == 3 && row.IsAnimal)
+            {
+                // 随行犬的乘降座椅独立存于 DogSeat，不占人类座位表。
+                int dogSeat = unchecked((sbyte)ram[At(DogSeat)]);
+                if (dogSeat is >= 0 and < VehicleCount) row.VehicleRecord = dogSeat;
             }
             for (int g = 0; g < 6; g++) nameGlyphs[g] = U16(ram, h + g * 2);
             string decodedName = RoguelikeOriginalData.DecodeNameGlyphs(nameGlyphs);
@@ -345,7 +484,7 @@ internal static class RoguelikeOriginalNative
                 : decodedVehName;
             bool isTowed = ram[At(CommittedSeats + 3)] == record || ram[At(LiveSeats + 3)] == record;
             var riders = snap.Humans
-                .Where(h => h.Active && !h.IsAnimal && h.VehicleRecord == record)
+                .Where(h => h.Active && h.VehicleRecord == record && (!h.IsAnimal || h.PartySlot == 3))
                 .OrderBy(h => h.PartySlot)
                 .Select(h => h.Name)
                 .ToList();
@@ -373,6 +512,10 @@ internal static class RoguelikeOriginalNative
                 {
                     Index = i, Id = id,
                     Name = partName,
+                    Stars = ram[At(partAddr + 0x09)],
+                    Atk = U16(ram, partAddr + 0x0C),
+                    Weight = U16(ram, partAddr + 0x12),
+                    MaxAmmo = U16(ram, partAddr + 0x0E),
                 });
             }
             row.DamagedParts = damaged;
@@ -604,15 +747,20 @@ internal static class RoguelikeOriginalNative
             }
             if (levelGain > 0)
             {
+                var growth = GetJobGrowth(ram[At(h + 0x0C)]);
+                ReadOnlySpan<int> gains = [growth.Str, growth.Sta, growth.Spd, growth.Combat, growth.Drive, growth.Destroy, growth.Man];
+                int mainGrowth = 0;
+                for (int i = 0; i < 7; i++) mainGrowth = Math.Max(mainGrowth, gains[i]);
                 int nextLv = Math.Clamp(U16(ram, h + 0x10) + levelGain, 1, 99);
                 W16(ram, h + 0x10, nextLv);
-                int nextMaxHp = Math.Clamp(U16(ram, stats) + 18 * levelGain, 1, 9999);
+                int nextMaxHp = Math.Clamp(U16(ram, stats) + growth.Hp * levelGain, 1, 9999);
                 W16(ram, stats, nextMaxHp);
                 W16(ram, h + HumanHpOffset, nextMaxHp);
                 for (int i = 0; i < 7; i++)
                 {
                     int addr = stats + 2 + i * 2;
-                    int bonus = i is 0 or 3 or 4 ? 5 * levelGain : 2 * levelGain;
+                    int perLevel = gains[i] + (gains[i] == mainGrowth ? 1 : 0);
+                    int bonus = perLevel * levelGain;
                     int nextVal = Math.Clamp(U16(ram, addr) + bonus, 0, 9999);
                     W16(ram, addr, nextVal);
                 }
@@ -747,6 +895,108 @@ internal static class RoguelikeOriginalNative
         return true;
     }
 
+    /// <summary>原版风格付费补给报价：按所有出战战车缺失的 SP 与武器/特殊炮弹数量计算。</summary>
+    internal static (int MissingSp, int SpCost, int MissingAmmo, int AmmoCost) ComputeVehicleRefillCosts(byte[] ram)
+    {
+        if (ram.Length < RamSize) return (0, 0, 0, 0);
+        int missingSp = 0;
+        int missingAmmo = 0;
+        foreach (int rec in ActiveVehicleRecords(ram))
+        {
+            int v = VehicleBase + rec * VehicleStride;
+            int maxSp = ComputeVehicleMaxSp(ram, v);
+            int curSp = U16(ram, v + 0x12);
+            if (maxSp > curSp) missingSp += maxSp - curSp;
+            for (int partIndex = 4; partIndex <= 8; partIndex++)
+            {
+                int p = v + VehicleParts + partIndex * VehicleShelfStride;
+                if (U16(ram, p) == 0) continue;
+                int maxAmmo = U16(ram, p + 0x0E);
+                int curAmmo = ram[At(p + 0x08)];
+                if (maxAmmo > curAmmo) missingAmmo += maxAmmo - curAmmo;
+            }
+        }
+        var economy = RoguelikeConfig.Current.Economy;
+        double spPerPoint = double.IsFinite(economy.SpRefillCostPerPoint) ? Math.Max(0, economy.SpRefillCostPerPoint) : 0.12;
+        int spMinCost = Math.Max(0, economy.SpRefillMinCost);
+        int ammoPerRound = Math.Max(0, economy.AmmoRefillCostPerRound);
+        int ammoMinCost = Math.Max(0, economy.AmmoRefillMinCost);
+        int spCost = missingSp > 0 ? Math.Max(spMinCost, (int)Math.Ceiling(missingSp * spPerPoint)) : 0;
+        int ammoCost = missingAmmo > 0 ? Math.Max(ammoMinCost, missingAmmo * ammoPerRound) : 0;
+        return (missingSp, spCost, missingAmmo, ammoCost);
+    }
+
+    /// <summary>原版风格付费补给：花 G 修复全部出战战车破损部件并补满 SP，或补满弹药与特殊炮弹。</summary>
+    internal static bool TryPaidRefillVehicles(byte[] ram, bool refillSp, bool refillAmmo, out string note)
+    {
+        if (ram.Length < RamSize) { note = "主存镜像小于 4 MiB，无法补充战车。"; return false; }
+        var (missingSp, spCost, missingAmmo, ammoCost) = ComputeVehicleRefillCosts(ram);
+        bool doSp = refillSp && missingSp > 0;
+        bool doAmmo = refillAmmo && missingAmmo > 0;
+        if (!doSp && !doAmmo)
+        {
+            note = refillSp && refillAmmo
+                ? "出战战车 SP 与弹药均已满，无需补给。"
+                : refillSp
+                    ? "出战战车 SP 已满，无需补充。"
+                    : refillAmmo
+                        ? "出战战车弹药已满，无需补充。"
+                        : "未选择需要补充的项目。";
+            return false;
+        }
+        int totalCost = (doSp ? spCost : 0) + (doAmmo ? ammoCost : 0);
+        if (U32(ram, Gold) < (uint)totalCost)
+        {
+            note = $"资金不足（补给需要 {totalCost} G）。";
+            return false;
+        }
+        if (totalCost > 0 && !TryAddGold(ram, -totalCost, out _)) { note = "扣款失败。"; return false; }
+
+        int partsFixed = 0, spFilled = 0, ammoFilled = 0, shellsFilled = 0;
+        foreach (int rec in ActiveVehicleRecords(ram))
+        {
+            int v = VehicleBase + rec * VehicleStride;
+            if (doSp)
+            {
+                for (int i = 0; i < VehiclePartCount; i++)
+                {
+                    int p = v + VehicleParts + i * VehicleShelfStride;
+                    if (U16(ram, p) == 0) continue;
+                    if (ram[At(p + 0x06)] != 0) { ram[At(p + 0x06)] = 0; partsFixed++; }
+                }
+                int maxSp = ComputeVehicleMaxSp(ram, v);
+                if (U16(ram, v + 0x12) < maxSp) { W16(ram, v + 0x12, maxSp); spFilled++; }
+            }
+            if (doAmmo)
+            {
+                for (int i = 4; i <= 8; i++)
+                {
+                    int p = v + VehicleParts + i * VehicleShelfStride;
+                    if (U16(ram, p) == 0) continue;
+                    int maxAmmo = U16(ram, p + 0x0E);
+                    if (maxAmmo <= 0) continue;
+                    int target = Math.Min(maxAmmo, 255);
+                    if (ram[At(p + 0x08)] < target) { ram[At(p + 0x08)] = (byte)target; ammoFilled++; }
+                }
+                for (int i = 0; i < VehicleSpecialShellSlots; i++)
+                {
+                    int e = v + VehicleSpecialShells + i * 2;
+                    byte shellType = ram[At(e)];
+                    byte qty = ram[At(e + 1)];
+                    if (shellType != 0 && qty < 9) { ram[At(e + 1)] = 9; shellsFilled++; }
+                }
+            }
+        }
+
+        var details = new List<string>();
+        if (partsFixed > 0) details.Add($"修复破损部件 {partsFixed} 处");
+        if (spFilled > 0) details.Add($"补满装甲 SP {spFilled} 台（{missingSp} 点）");
+        if (ammoFilled > 0) details.Add($"补满武器弹药 {ammoFilled} 门（{missingAmmo} 发）");
+        if (shellsFilled > 0) details.Add($"补满特殊炮弹 {shellsFilled} 种");
+        note = $"战车补给完成（花费 {totalCost} G）：" + string.Join("、", details) + "。";
+        return true;
+    }
+
     public static bool TryRecruitHuman(int record, out string note)
     {
         try { return TryRecruitHuman(Ram, record, out note); }
@@ -807,14 +1057,16 @@ internal static class RoguelikeOriginalNative
             if (leadLv > lv)
             {
                 int delta = leadLv - Math.Max(1, lv);
+                var growth = GetJobGrowth(ram[At(h + 0x0C)]);
                 W16(ram, h + 0x10, leadLv);
                 int stats = h + StatOffset;
-                maxHp = Math.Clamp(U16(ram, stats) + 18 * delta, 1, 9999);
+                maxHp = Math.Clamp(U16(ram, stats) + growth.Hp * delta, 1, 9999);
                 W16(ram, stats, maxHp);
+                ReadOnlySpan<int> gains = [growth.Str, growth.Sta, growth.Spd, growth.Combat, growth.Drive, growth.Destroy, growth.Man];
                 for (int i = 0; i < 7; i++)
                 {
                     int addr = stats + 2 + i * 2;
-                    W16(ram, addr, Math.Clamp(U16(ram, addr) + 2 * delta, 0, 9999));
+                    W16(ram, addr, Math.Clamp(U16(ram, addr) + gains[i] * delta, 0, 9999));
                 }
                 lv = leadLv;
             }
@@ -826,6 +1078,279 @@ internal static class RoguelikeOriginalNative
         string job = RoguelikeOriginalData.JobName(ram[At(h + 0x0C)]);
         note = $"已招募 {job}（Lv.{lv}，HP {maxHp}）至出战第 {openSlot + 1} 位";
         return true;
+    }
+
+    /// <summary>荒野救助随行犬波奇：复用/初始化原版犬类角色记录并编入第 4 动物槽位。</summary>
+    internal static bool TryRecruitPochy(byte[] ram, out string note)
+    {
+        if (ram.Length < RamSize) { note = "主存镜像小于 4 MiB，无法救助随行犬。"; return false; }
+        if (unchecked((sbyte)ram[At(Party + 3)]) >= 0)
+        {
+            note = "随行犬波奇已在队伍中。";
+            return false;
+        }
+
+        int leadLv = 15;
+        int leadRec = unchecked((sbyte)ram[At(Party)]);
+        if (leadRec is >= 0 and < HumanCount)
+        {
+            int rawLeadLv = U16(ram, HumanBase + leadRec * HumanStride + 0x10);
+            if (rawLeadLv > 0) leadLv = rawLeadLv;
+        }
+        leadLv = Math.Max(15, leadLv);
+
+        int rec = -1;
+        for (int r = 0; r < HumanCount; r++)
+        {
+            if (ram[At(HumanBase + r * HumanStride + 0x0C)] == 15)
+            {
+                rec = r;
+                break;
+            }
+        }
+
+        bool fresh = false;
+        if (rec < 0)
+        {
+            bool IsHumanUsed(int r)
+            {
+                for (int slot = 0; slot < 3; slot++)
+                    if (unchecked((sbyte)ram[At(Party + slot)]) == r) return true;
+                return false;
+            }
+            bool IsEmptyRecord(int r)
+            {
+                int rh = HumanBase + r * HumanStride;
+                return U16(ram, rh + 0x10) == 0 && U16(ram, rh + StatOffset) == 0;
+            }
+
+            if (!IsHumanUsed(8) && IsEmptyRecord(8))
+            {
+                rec = 8;
+            }
+            else
+            {
+                for (int r = 7; r <= 9; r++)
+                {
+                    if (IsHumanUsed(r) || !IsEmptyRecord(r)) continue;
+                    rec = r;
+                    break;
+                }
+            }
+            if (rec < 0) { note = "找不到可用的随行犬角色记录槽（7..9 均被占用）。"; return false; }
+            fresh = true;
+        }
+
+        int h = HumanBase + rec * HumanStride;
+        var growth = GetJobGrowth(15);
+        int maxHp = Math.Clamp(120 + 20 * (leadLv - 1), 120, 9999);
+        if (fresh)
+        {
+            ram.AsSpan(At(h), HumanStride).Clear();
+            W16(ram, h + 0, 0x5162);
+            W16(ram, h + 2, 0x5165);
+            ram[At(h + 0x0C)] = 15;
+            ram[At(h + 0x0D)] = 15;
+            ram[At(h + 0x0E)] = 0;
+            ram[At(h + 0x51)] = 0xFF;
+        }
+
+        W16(ram, h + 0x10, leadLv);
+        W16(ram, h + 0x18, maxHp);
+        W16(ram, h + 0x1A, maxHp);
+        ReadOnlySpan<int> gains = [growth.Str, growth.Sta, growth.Spd, growth.Combat, 0, growth.Destroy, growth.Man];
+        for (int i = 0; i < 7; i++)
+            W16(ram, h + StatOffset + 2 + i * 2, 12 + gains[i] * (leadLv - 1));
+        ram[At(h + 0x0E)] = 0;
+
+        SyncCharacterSkillsForLevel(ram, rec);
+        ram[At(Party + 3)] = (byte)rec;
+        ram[At(LiveSeats + 3)] = 0xFF;
+        ram[At(CommittedSeats + 3)] = 0xFF;
+        ram[At(PendingSeats + 3)] = 0xFF;
+        s_knownAnimals.Add(rec);
+        RestorePartySkillUses(ram);
+
+        string weaponNote = "";
+        if (U16(ram, h + 0x2A) == 0)
+        {
+            var dogWeapon = RoguelikeOriginalData.Items
+                .Where(it => it.Cat == 1 && RoguelikeOriginalData.IsDogEquipment(it.Id))
+                .OrderBy(it => RoguelikeOriginalData.ItemTier(it.Id))
+                .ThenBy(it => it.Price)
+                .ThenBy(it => it.Id)
+                .FirstOrDefault();
+            if (dogWeapon != null)
+            {
+                W16(ram, h + 0x2A, dogWeapon.Id);
+                weaponNote = $" · 已配发犬用主手武器「{dogWeapon.DisplayName}」";
+            }
+        }
+
+        note = $"{(fresh ? "已救助并编入" : "已同步")}随行犬波奇（记录 {rec + 1}，Lv.{leadLv}，HP {maxHp}/{maxHp}）至第 4 动物槽位{weaponNote}";
+        return true;
+    }
+
+    /// <summary>战车武器火力升星或轻量化改造；返回是否实际改造成功。</summary>
+    internal static bool TryModifyVehicleWeapon(byte[] ram, int vehicleRecord, int partIndex, bool lightweight, int costGold, out string note)
+    {
+        if (ram.Length < RamSize) { note = "主存镜像小于 4 MiB，无法改造战车武器。"; return false; }
+        if (vehicleRecord is < 0 or >= VehicleCount) { note = "原版战车记录编号无效。"; return false; }
+        if (!ActiveVehicleRecords(ram).Contains(vehicleRecord))
+        {
+            note = $"原版战车记录 {vehicleRecord + 1} 当前未被占用，不能改造其武器。";
+            return false;
+        }
+        if (partIndex is < 4 or > 8) { note = "战车武器槽位必须在 4..8 之间。"; return false; }
+        int v = VehicleBase + vehicleRecord * VehicleStride;
+        int p = v + VehicleParts + partIndex * VehicleShelfStride;
+        int id = U16(ram, p);
+        if (id == 0) { note = $"战车「{RoguelikeOriginalData.VehicleDefaultName(vehicleRecord)}」第 {partIndex} 号武器槽为空。"; return false; }
+
+        int cost = Math.Max(0, costGold);
+        if (U32(ram, Gold) < (uint)cost)
+        {
+            note = $"资金不足（改造需要 {cost} G）。";
+            return false;
+        }
+
+        int stars = ram[At(p + 0x09)];
+        int atk = U16(ram, p + 0x0C);
+        int maxAmmo = U16(ram, p + 0x0E);
+        int wt = U16(ram, p + 0x12);
+        string vehicleName = RoguelikeOriginalData.VehicleDefaultName(vehicleRecord);
+        string weaponName = RoguelikeOriginalData.ItemDisplayName(id);
+
+        if (!lightweight)
+        {
+            if (stars >= 3) { note = "该武器已达 3★ 改造上限"; return false; }
+            int atkGain = Math.Max(20, (int)Math.Round(atk * 0.14));
+            int nativeAtk = RoguelikeOriginalData.VehiclePart(id)?.Atk ?? atk;
+            if (nativeAtk > atk)
+            {
+                int restoreStep = (int)Math.Ceiling((nativeAtk - atk) / (double)Math.Max(1, 3 - stars));
+                atkGain = Math.Max(atkGain, restoreStep);
+            }
+            int wtGain = Math.Max(5, (int)Math.Round(wt * 0.05));
+            if (ComputeVehicleNetSp(ram, v) - wtGain < Math.Max(0, RoguelikeConfig.Current.Vehicles.MinSafeSpMargin))
+            {
+                note = "净载重余量不足，请先轻量化或升级引擎";
+                return false;
+            }
+            if (cost > 0 && !TryAddGold(ram, -cost, out _)) { note = "扣款失败。"; return false; }
+
+            int nextAtk = Math.Min(9999, atk + atkGain);
+            int nextWt = Math.Min(65000, wt + wtGain);
+            ram[At(p + 0x09)] = (byte)(stars + 1);
+            W16(ram, p + 0x0C, nextAtk);
+            W16(ram, p + 0x12, nextWt);
+            string ammoText = "";
+            if (maxAmmo is >= 1 and < 99)
+            {
+                int nextAmmo = Math.Min(99, maxAmmo + 2);
+                W16(ram, p + 0x0E, nextAmmo);
+                ram[At(p + 0x08)] = (byte)nextAmmo;
+                ammoText = $"，弹药上限 {maxAmmo}→{nextAmmo}";
+            }
+            int newMaxSp = ComputeVehicleMaxSp(ram, v);
+            if (U16(ram, v + 0x12) > newMaxSp) W16(ram, v + 0x12, newMaxSp);
+            note = $"「{vehicleName}」{weaponName} 火力升星 {stars}★→{stars + 1}★：攻击 +{atkGain}，重量 +{wtGain}{ammoText}{(cost > 0 ? $"，费用 {cost} G" : "")}";
+            return true;
+        }
+
+        if (wt <= 15) { note = "该武器已达轻量化极限"; return false; }
+        int wtDrop = Math.Max(15, (int)Math.Round(wt * 0.22));
+        int newWt = Math.Max(10, wt - wtDrop);
+        int freed = wt - newWt;
+        if (cost > 0 && !TryAddGold(ram, -cost, out _)) { note = "扣款失败。"; return false; }
+
+        W16(ram, p + 0x12, newWt);
+        int spMax = ComputeVehicleMaxSp(ram, v);
+        int curSp = Math.Min(spMax, U16(ram, v + 0x12) + freed);
+        W16(ram, v + 0x12, curSp);
+        note = $"「{vehicleName}」{weaponName} 轻量化：重量 {wt}→{newWt}，释放载重 {freed}，当前 SP {curSp}/{spMax}{(cost > 0 ? $"，费用 {cost} G" : "")}";
+        return true;
+    }
+
+    /// <summary>战术芯片战后局部恢复：按百分比回复队伍 HP/SP 与武器弹药。</summary>
+    internal static string ApplyPostBattleChipRecovery(byte[] ram, bool healParty, int healHpPct, bool reviveParty, bool recoverVehicle, int spPct, int ammoPct)
+    {
+        if (ram.Length < RamSize) return "战术芯片战后恢复失败：主存镜像小于 4 MiB。";
+        var parts = new List<string>();
+        if (healParty)
+        {
+            int pct = Math.Clamp(healHpPct, 0, 100);
+            int healed = 0, revived = 0;
+            for (int slot = 0; slot < 4; slot++)
+            {
+                int rec = unchecked((sbyte)ram[At(Party + slot)]);
+                if (rec < 0 || rec >= HumanCount) continue;
+                int h = HumanBase + rec * HumanStride;
+                int maxHp = U16(ram, h + StatOffset);
+                if (maxHp <= 0) continue;
+                int hp = U16(ram, h + HumanHpOffset);
+                bool wasDead = (ram[At(h + 0x0E)] & 0x01) != 0 || hp == 0;
+                if (reviveParty)
+                {
+                    if (wasDead) revived++;
+                    ram[At(h + 0x0E)] = 0;
+                }
+                if (pct > 0)
+                {
+                    int next = Math.Min(maxHp, hp + maxHp * pct / 100);
+                    if (next > hp)
+                    {
+                        W16(ram, h + HumanHpOffset, next);
+                        healed++;
+                    }
+                }
+            }
+            if (healed > 0) parts.Add($"全队回复 HP {pct}%（{healed} 人）");
+            if (revived > 0) parts.Add($"复活 {revived} 人");
+        }
+
+        if (recoverVehicle)
+        {
+            int spRate = Math.Clamp(spPct, 0, 100);
+            int ammoRate = Math.Clamp(ammoPct, 0, 100);
+            int spRestored = 0, ammoRestored = 0;
+            foreach (int rec in ActiveVehicleRecords(ram))
+            {
+                int v = VehicleBase + rec * VehicleStride;
+                int maxSp = ComputeVehicleMaxSp(ram, v);
+                if (spRate > 0 && maxSp > 0)
+                {
+                    int curSp = U16(ram, v + 0x12);
+                    int nextSp = Math.Min(maxSp, curSp + maxSp * spRate / 100);
+                    if (nextSp > curSp)
+                    {
+                        W16(ram, v + 0x12, nextSp);
+                        spRestored++;
+                    }
+                }
+                if (ammoRate <= 0) continue;
+                for (int i = 4; i <= 8; i++)
+                {
+                    int p = v + VehicleParts + i * VehicleShelfStride;
+                    if (U16(ram, p) == 0) continue;
+                    int maxAmmo = U16(ram, p + 0x0E);
+                    if (maxAmmo <= 0) continue;
+                    int curAmmo = ram[At(p + 0x08)];
+                    int nextAmmo = Math.Min(Math.Min(maxAmmo, 255), curAmmo + maxAmmo * ammoRate / 100);
+                    if (nextAmmo > curAmmo)
+                    {
+                        ram[At(p + 0x08)] = (byte)nextAmmo;
+                        ammoRestored++;
+                    }
+                }
+            }
+            if (spRestored > 0) parts.Add($"战车回复 SP {spRate}%（{spRestored} 台）");
+            if (ammoRestored > 0) parts.Add($"回复武器弹药 {ammoRate}%（{ammoRestored} 门）");
+        }
+
+        return parts.Count > 0
+            ? "战术芯片战后恢复：" + string.Join(" · ", parts) + "。"
+            : "战术芯片战后恢复：当前没有可恢复目标。";
     }
 
     public static bool TryGrantItem(int itemId, int qty, out string note)
@@ -966,9 +1491,9 @@ internal static class RoguelikeOriginalNative
         catch (Exception ex) { note = "货架写回失败：" + ex.Message; return false; }
     }
 
-    public static bool TryGrantVehicleEquipment(int itemId, out string note)
+    public static bool TryGrantVehicleEquipment(int itemId, out string note, bool autoEquip = false)
     {
-        try { return TryGrantVehicleEquipment(Ram, itemId, out note); }
+        try { return TryGrantVehicleEquipment(Ram, itemId, out note, autoEquip); }
         catch (Exception ex) { note = "发放战车装备失败：" + ex.Message; return false; }
     }
 
@@ -1044,7 +1569,7 @@ internal static class RoguelikeOriginalNative
         }
         if (kit.StarterVehicleRecord >= 0)
         {
-            if (TryGrantVehicle(ram, kit.StarterVehicleRecord, out string vn))
+            if (TryGrantVehicle(ram, kit.StarterVehicleRecord, out string vn, stage: 1))
                 parts.Add(vn);
         }
         if (kit.StarterRecruitClassId >= 0)
@@ -1069,7 +1594,7 @@ internal static class RoguelikeOriginalNative
         return true;
     }
 
-    internal static bool TryGrantVehicleEquipment(byte[] ram, int itemId, out string note)
+    internal static bool TryGrantVehicleEquipment(byte[] ram, int itemId, out string note, bool autoEquip = false)
     {
         if (ram.Length < RamSize) { note = "主存镜像小于 4 MiB，无法发放战车装备。"; return false; }
         RogueVehiclePartDef? part = RoguelikeOriginalData.VehiclePart(itemId);
@@ -1082,14 +1607,15 @@ internal static class RoguelikeOriginalNative
         BinaryPrimitives.WriteUInt16LittleEndian(cache[0..2], (ushort)part.Id);
         cache[0x06] = 0; // intact
         cache[0x07] = (byte)(part.Cat is 14 or 15 or 16 ? 1 : 0);
-        cache[0x08] = (byte)Math.Clamp(part.MaxAmmo, 0, 255);
+        // C 装置（类别 13）的 +0x08 是星级/状态字节，不能写 MaxAmmo；命中/回避分别走 +0x0C/+0x0E。
+        cache[0x08] = part.Cat == 13 ? (byte)0 : (byte)Math.Clamp(part.MaxAmmo, 0, 255);
         BinaryPrimitives.WriteUInt16LittleEndian(cache[0x0A..0x0C], (ushort)Math.Clamp(part.Def, 0, 65535));
         BinaryPrimitives.WriteUInt16LittleEndian(cache[0x0C..0x0E], (ushort)Math.Clamp(part.Atk, 0, 65535));
         BinaryPrimitives.WriteUInt16LittleEndian(cache[0x0E..0x10], (ushort)Math.Clamp(part.MaxAmmo, 0, 65535));
         BinaryPrimitives.WriteUInt16LittleEndian(cache[0x12..0x14], (ushort)Math.Clamp(part.Weight, 0, 65535));
 
-        // 引擎：若某台已拥有战车的 1 号引擎载重更低，自动换装并按新最大 SP 回满
-        if (part.Cat == 12)
+        // 引擎：若某台已拥有战车的 1 号引擎载重更低，自动换装并按新最大 SP 回满（仅 autoEquip=true 时）
+        if (autoEquip && part.Cat == 12)
         {
             foreach (int rec in owned)
             {
@@ -1107,18 +1633,48 @@ internal static class RoguelikeOriginalNative
             }
         }
 
-        // 武器与车载道具：严格检查剩余引擎载重 >= 60，避免超出载重导致原版提示剥装甲片锁死移动
-        const int minSpMargin = 60;
-        int neededHole = part.Cat switch
+        // C 装置（类别 13）：若新件对某台已拥有战车的评分更高且装入后仍保留 >= 60 净载重，则直接写入 v+0x28（仅 autoEquip=true 时）。
+        if (autoEquip && part.Cat == 13)
         {
-            14 => 1,
-            15 => 2,
-            16 => 3,
-            _ => 0,
-        };
+            int minCDeviceSpMargin = Math.Max(0, RoguelikeConfig.Current.Vehicles.MinSafeSpMargin);
+            int cSlot = 0x28;
+            foreach (int rec in owned)
+            {
+                int v = VehicleBase + rec * VehicleStride;
+                int cAddr = v + cSlot;
+                int curId = U16(ram, cAddr);
+                int curWeight = curId != 0 ? U16(ram, cAddr + 0x12) : 0;
+                int curHit = curId != 0 ? U16(ram, cAddr + 0x0C) : 0;
+                int curEva = curId != 0 ? U16(ram, cAddr + 0x0E) : 0;
+                int curDef = curId != 0 ? U16(ram, cAddr + 0x0A) : 0;
+                int curScore = curHit + curEva + curDef / 10;
+                int newScore = part.Atk + part.MaxAmmo + part.Def / 10;
+                if (newScore <= curScore) continue;
+                if (ComputeVehicleNetSp(ram, v) + curWeight - part.Weight < minCDeviceSpMargin) continue;
+                cache.CopyTo(ram.AsSpan(At(cAddr), VehicleShelfStride));
+                int newMaxSp = ComputeVehicleMaxSp(ram, v);
+                if (U16(ram, v + 0x12) > newMaxSp) W16(ram, v + 0x12, newMaxSp);
+                if (U16(ram, cAddr) != part.Id) { note = $"战车「{RoguelikeOriginalData.VehicleDefaultName(rec)}」C 装置写入校验失败"; return false; }
+                GameLogger.Info("ROGUELIKE", $"[VEH_EQUIP] rec={rec} cdevice=0x{cSlot:X2} id={part.Id} w={part.Weight} maxSp={newMaxSp}");
+                note = $"已为「{RoguelikeOriginalData.VehicleDefaultName(rec)}」自动装备 C 装置「{part.Name}」（剩 SP {newMaxSp}）";
+                return true;
+            }
+        }
+
+        // 武器与车载道具：严格检查剩余引擎载重 >= 60，避免超出载重导致原版提示剥装甲片锁死移动
+        int minSpMargin = Math.Max(0, RoguelikeConfig.Current.Vehicles.MinSafeSpMargin);
+        int neededHole = autoEquip
+            ? (part.Cat switch
+            {
+                14 => 1,
+                15 => 2,
+                16 => 3,
+                _ => 0,
+            })
+            : 0;
 
         bool anyOverloadBlocked = false;
-        if (neededHole > 0)
+        if (autoEquip && neededHole > 0)
         {
             foreach (int rec in owned)
             {
@@ -1151,11 +1707,14 @@ internal static class RoguelikeOriginalNative
         foreach (int rec in owned)
         {
             int v = VehicleBase + rec * VehicleStride;
-            int spare = ComputeVehicleNetSp(ram, v);
-            if (part.Cat != 12 && spare - part.Weight < minSpMargin)
+            if (autoEquip && part.Cat != 12)
             {
-                anyOverloadBlocked = true;
-                continue;
+                int spare = ComputeVehicleNetSp(ram, v);
+                if (spare - part.Weight < minSpMargin)
+                {
+                    anyOverloadBlocked = true;
+                    continue;
+                }
             }
             int cap = Math.Clamp((int)U16(ram, v + VehicleCapacity), 0, VehicleShelfSlots);
             for (int s = 0; s < cap; s++)
@@ -1168,7 +1727,9 @@ internal static class RoguelikeOriginalNative
                     if (U16(ram, v + 0x12) > newMaxSp) W16(ram, v + 0x12, newMaxSp);
                     if (U16(ram, slotAddr) != part.Id) { note = $"战车「{RoguelikeOriginalData.VehicleDefaultName(rec)}」货架写入校验失败"; return false; }
                     GameLogger.Info("ROGUELIKE", $"[VEH_EQUIP] rec={rec} shelf={s} id={part.Id} w={part.Weight} maxSp={newMaxSp}");
-                    note = $"已放入「{RoguelikeOriginalData.VehicleDefaultName(rec)}」货架第 {s + 1} 格：「{part.Name}」";
+                    note = autoEquip
+                        ? $"已放入「{RoguelikeOriginalData.VehicleDefaultName(rec)}」货架第 {s + 1} 格：「{part.Name}」"
+                        : $"已放入「{RoguelikeOriginalData.VehicleDefaultName(rec)}」仓库第 {s + 1} 格：「{part.Name}」";
                     return true;
                 }
             }
@@ -1180,13 +1741,13 @@ internal static class RoguelikeOriginalNative
         return false;
     }
 
-    public static bool TryGrantVehicle(int vehicleRecord, out string note)
+    public static bool TryGrantVehicle(int vehicleRecord, out string note, int stage = 0)
     {
-        try { return TryGrantVehicle(Ram, vehicleRecord, out note); }
+        try { return TryGrantVehicle(Ram, vehicleRecord, out note, stage); }
         catch (Exception ex) { note = "授予战车失败：" + ex.Message; return false; }
     }
 
-    internal static bool TryGrantVehicle(byte[] ram, int vehicleRecord, out string note)
+    internal static bool TryGrantVehicle(byte[] ram, int vehicleRecord, out string note, int stage = 0)
     {
         if (ram.Length < RamSize) { note = "主存镜像小于 4 MiB，无法授予战车。"; return false; }
         if (vehicleRecord is < 0 or >= VehicleCount) { note = "原版战车槽位必须在 0..11 之间。"; return false; }
@@ -1224,9 +1785,65 @@ internal static class RoguelikeOriginalNative
             note = "所有驾驶员与牵引位均已占用战车，无法接收更多战车。";
             return false;
         }
+        // 生化坦克（槽位 6，底盘 1338）等配置了初始武器的战车：若获得时 5 个武器槽均为空，
+        // 自动预装配置表中的初始武器（默认 13mm机枪 #920 → partIndex=5），避免上阵无武器可用。
+        string bioWeaponNote = "";
+        var starterWeapon = RoguelikeConfig.GetStarterWeaponForVehicle(vehicleRecord);
+        if (starterWeapon != null && starterWeapon.ItemId > 0 && starterWeapon.PartIndex is >= 4 and <= 8)
+        {
+            bool hasAnyWeapon = false;
+            for (int partIndex = 4; partIndex <= 8; partIndex++)
+            {
+                if (U16(ram, v + VehicleParts + partIndex * VehicleShelfStride) != 0)
+                {
+                    hasAnyWeapon = true;
+                    break;
+                }
+            }
+            if (!hasAnyWeapon)
+            {
+                var starterPart = RoguelikeOriginalData.VehiclePart(starterWeapon.ItemId);
+                if (starterPart != null && ComputeVehicleNetSp(ram, v) - starterPart.Weight >= Math.Max(0, RoguelikeConfig.Current.Vehicles.MinSafeSpMargin))
+                {
+                    Span<byte> wCache = stackalloc byte[VehicleShelfStride];
+                    wCache.Clear();
+                    BinaryPrimitives.WriteUInt16LittleEndian(wCache[0..2], (ushort)starterPart.Id);
+                    wCache[0x06] = 0; // intact
+                    wCache[0x07] = 1; // paint
+                    wCache[0x08] = (byte)Math.Clamp(starterPart.MaxAmmo, 0, 255);
+                    BinaryPrimitives.WriteUInt16LittleEndian(wCache[0x0A..0x0C], (ushort)Math.Clamp(starterPart.Def, 0, 65535));
+                    BinaryPrimitives.WriteUInt16LittleEndian(wCache[0x0C..0x0E], (ushort)Math.Clamp(starterPart.Atk, 0, 65535));
+                    BinaryPrimitives.WriteUInt16LittleEndian(wCache[0x0E..0x10], (ushort)Math.Clamp(starterPart.MaxAmmo, 0, 65535));
+                    BinaryPrimitives.WriteUInt16LittleEndian(wCache[0x12..0x14], (ushort)Math.Clamp(starterPart.Weight, 0, 65535));
+                    int hole2Addr = v + VehicleParts + starterWeapon.PartIndex * VehicleShelfStride;
+                    wCache.CopyTo(ram.AsSpan(At(hole2Addr), VehicleShelfStride));
+                    bioWeaponNote = $"（已预装「{starterPart.Name}」）";
+                }
+            }
+        }
         // 默认补满新战车的破损、SP、武器弹药与特殊炮弹，并标记地图对象为已拥有（0x0008）
         int pf = 0, sr = 0, ar = 0, shr = 0;
         RepairSingleVehicle(ram, vehicleRecord, ref pf, ref sr, ref ar, ref shr);
+        // 前期强力战车按当前战区限幅初始武器攻击力（0★），可在驿站花钱升星恢复原版火力。
+        int limitedWeapons = 0;
+        int weaponCap = 0;
+        int? earlyWeaponCap = RoguelikeConfig.GetEarlyWeaponAtkCap(stage);
+        if (earlyWeaponCap is > 0)
+        {
+            int cap = earlyWeaponCap.Value;
+            weaponCap = cap;
+            for (int partIndex = 4; partIndex <= 8; partIndex++)
+            {
+                int p = v + VehicleParts + partIndex * VehicleShelfStride;
+                if (U16(ram, p) == 0) continue;
+                if (U16(ram, p + 0x0C) > cap)
+                {
+                    W16(ram, p + 0x0C, cap);
+                    ram[At(p + 0x09)] = 0;
+                    limitedWeapons++;
+                }
+            }
+        }
         W16(ram, VehicleObjBase + vehicleRecord * VehicleObjStride + 0x18, 0x0008);
         if (U16(ram, v) == 0 && U16(ram, v + 2) == 0)
         {
@@ -1234,29 +1851,19 @@ internal static class RoguelikeOriginalNative
             W16(ram, v, 0xFF10 + num / 10);
             W16(ram, v + 2, 0xFF10 + num % 10);
         }
-        // 同步车辆归队标记与地图坐标（从现有在队战车拷贝，避免下车后消失在地图 0）。
-        ram[At(v + 0x24E)] = 0xFF;
-        foreach (int existingRec in ActiveVehicleRecords(ram))
-        {
-            int ev = VehicleBase + existingRec * VehicleStride;
-            bool hasCoord = false;
-            for (int k = 0; k < 6; k++)
-            {
-                if (ram[At(ev + 0x250 + k)] != 0) { hasCoord = true; break; }
-            }
-            if (hasCoord)
-            {
-                ram.AsSpan(At(ev + 0x250), 6).CopyTo(ram.AsSpan(At(v + 0x250), 6));
-                break;
-            }
-        }
         ram[At(LiveSeats + targetSlot)] = (byte)vehicleRecord;
         ram[At(CommittedSeats + targetSlot)] = (byte)vehicleRecord;
         ram[At(PendingSeats + targetSlot)] = 0xFF;
+        // 同步所有已拥有战车的归队标记与地图坐标（从有坐标的在队战车拷贝，避免下车后消失在地图 0）。
+        SyncOwnedVehicleWorldState(ram);
         string vehName = RoguelikeOriginalData.VehicleDefaultName(vehicleRecord);
         note = targetSlot == 3
             ? $"已接收战车「{vehName}」并编入牵引位"
             : $"已接收战车「{vehName}」并分配给第 {targetSlot + 1} 位驾驶员";
+        if (!string.IsNullOrEmpty(bioWeaponNote))
+            note += bioWeaponNote;
+        if (limitedWeapons > 0)
+            note += $"（武器已按当前战区限幅至 {weaponCap} 攻·0★，可在驿站升星解锁原版火力）";
         return true;
     }
 
@@ -1436,5 +2043,89 @@ internal static class RoguelikeOriginalNative
             return true;
         }
         catch (Exception ex) { note = "写回失败：" + ex.Message; return false; }
+    }
+
+    /// <summary>装备变卖回收价：原价 45%，无原价时按档位兜底。</summary>
+    private static int ComputeSalvageValue(int itemId, bool isVehiclePart)
+    {
+        double rate = RoguelikeConfig.Current.Economy.SalvageRefundRate;
+        if (!double.IsFinite(rate)) rate = 0.45;
+        rate = Math.Clamp(rate, 0.05, 1.0);
+        if (isVehiclePart)
+        {
+            int price = RoguelikeOriginalData.VehiclePart(itemId)?.Price ?? 0;
+            int value = price > 0
+                ? (int)Math.Round(price * rate)
+                : RoguelikeOriginalData.VehiclePartTier(itemId) * 160;
+            return Math.Clamp(value, 60, 3500);
+        }
+        int itemPrice = RoguelikeOriginalData.Item(itemId)?.Price ?? 0;
+        int itemValue = itemPrice > 0
+            ? (int)Math.Round(itemPrice * rate)
+            : RoguelikeOriginalData.ItemTier(itemId) * 90;
+        return Math.Clamp(itemValue, 40, 2500);
+    }
+
+    /// <summary>变卖人类背包槽位中的 1 件装备，按回收价返还金钱。</summary>
+    internal static bool TrySellBagItem(byte[] ram, string bagKey, int slotIndex, out int refund, out string note, float salvageMult = 1.0f)
+    {
+        refund = 0;
+        note = "";
+        if (ram.Length < RamSize) { note = "主存镜像小于 4 MiB，无法变卖物品。"; return false; }
+        BagDef? def = BagDefs.FirstOrDefault(b => b.Key == bagKey);
+        if (def == null) { note = $"未知背包“{bagKey}”。"; return false; }
+        if (slotIndex < 0 || slotIndex >= def.Capacity) { note = $"{def.Title}槽位范围 0..{def.Capacity - 1}"; return false; }
+        int at = def.Address + slotIndex * def.Width;
+        int id = def.Width == 2 ? ram[At(at)] : U16(ram, at);
+        int qty = def.Width == 2 ? ram[At(at + 1)] : U16(ram, at + 2);
+        if (id == 0 || qty <= 0) { note = $"{def.Title}第 {slotIndex + 1} 槽为空，无法变卖。"; return false; }
+
+        int value = (int)Math.Round(ComputeSalvageValue(id, false) * Math.Clamp(salvageMult, 0.5f, 3.0f));
+        if (def.Width == 2)
+        {
+            if (qty > 1) ram[At(at + 1)] = (byte)(qty - 1);
+            else { ram[At(at)] = 0; ram[At(at + 1)] = 0; }
+        }
+        else
+        {
+            if (qty > 1) W16(ram, at + 2, qty - 1);
+            else { W16(ram, at, 0); W16(ram, at + 2, 0); }
+        }
+        if (!TryAddGold(ram, value, out string goldNote)) { note = goldNote; return false; }
+        refund = value;
+        string name = RoguelikeOriginalData.ItemDisplayName(id);
+        note = $"已变卖{def.Title}第 {slotIndex + 1} 槽「{name}」×1，回收 {value} G。{goldNote}";
+        return true;
+    }
+
+    /// <summary>变卖已拥有战车货架槽位中的 1 件装备，清空 20B 缓存并释放重量。</summary>
+    internal static bool TrySellVehicleShelfItem(byte[] ram, int vehicleRecord, int shelfSlot, out int refund, out string note, float salvageMult = 1.0f)
+    {
+        refund = 0;
+        note = "";
+        if (ram.Length < RamSize) { note = "主存镜像小于 4 MiB，无法变卖战车装备。"; return false; }
+        if (vehicleRecord is < 0 or >= VehicleCount) { note = "原版战车记录编号无效。"; return false; }
+        if (!ActiveVehicleRecords(ram).Contains(vehicleRecord))
+        {
+            note = $"原版战车记录 {vehicleRecord + 1} 当前未被占用，不能变卖其货架装备。";
+            return false;
+        }
+        int v = VehicleBase + vehicleRecord * VehicleStride;
+        int capacity = U16(ram, v + VehicleCapacity);
+        if (shelfSlot < 0 || shelfSlot >= capacity || capacity > VehicleShelfSlots)
+        { note = $"该原版战车货架容量为 {capacity}，槽位须在 1..{capacity} 之间。"; return false; }
+        int at = v + VehicleShelf + shelfSlot * VehicleShelfStride;
+        int id = U16(ram, at);
+        if (id == 0) { note = $"角色记录 {vehicleRecord + 1} 的战车货架第 {shelfSlot + 1} 格为空，无法变卖。"; return false; }
+
+        int value = (int)Math.Round(ComputeSalvageValue(id, true) * Math.Clamp(salvageMult, 0.5f, 3.0f));
+        ram.AsSpan(At(at), VehicleShelfStride).Clear();
+        int newMaxSp = ComputeVehicleMaxSp(ram, v);
+        if (U16(ram, v + 0x12) > newMaxSp) W16(ram, v + 0x12, newMaxSp);
+        if (!TryAddGold(ram, value, out string goldNote)) { note = goldNote; return false; }
+        refund = value;
+        string name = RoguelikeOriginalData.ItemDisplayName(id);
+        note = $"已变卖战车「{RoguelikeOriginalData.VehicleDefaultName(vehicleRecord)}」货架第 {shelfSlot + 1} 格「{name}」×1，回收 {value} G（剩 SP {newMaxSp}）。{goldNote}";
+        return true;
     }
 }

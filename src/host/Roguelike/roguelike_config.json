@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "monsters": {
+    "excludedMonsterIds": [258, 259, 260, 261, 262, 263, 264],
+    "excludedBountyIds": [],
+    "requireVehicleMonsterIds": [328, 344],
+    "monsterMinStage": {
+      "430": 8,
+      "455": 8,
+      "476": 8,
+      "513": 20
+    },
+    "bountyMinStage": {
+      "9": 8,
+      "18": 8,
+      "22": 8,
+      "30": 20
+    },
+    "monsterDisplayNameOverrides": {
+      "417": "多明戈斯",
+      "422": "沙门氏车",
+      "426": "火星水母",
+      "443": "阿尔梅达",
+      "450": "极速王者",
+      "452": "冥界列车",
+      "467": "奥罗克",
+      "509": "土星水母"
+    }
+  },
+  "scaling": {
+    "normalHpByStage": [180, 280, 420, 600, 850, 1150],
+    "bossHpByStage": [400, 650, 900, 1300, 1800, 2400],
+    "targetAtkByStage": [45, 72, 105, 145, 190, 240],
+    "targetDefByStage": [30, 50, 78, 110, 145, 185],
+    "eliteHpMult": 1.42,
+    "vehicleHpMultSingleEarly": 1.55,
+    "vehicleHpMultSingleLate": 1.62,
+    "vehicleHpMultMulti": 1.75,
+    "endlessNormalHpGrowthMid": 1.16,
+    "endlessNormalHpGrowthLate": 1.09,
+    "endlessBossHpGrowthMid": 1.18,
+    "endlessBossHpGrowthLate": 1.11,
+    "endlessAtkStepMid": 28,
+    "endlessAtkStepLate": 22,
+    "endlessAtkCap": 1150,
+    "endlessDefStepMid": 18,
+    "endlessDefStepLate": 12,
+    "endlessDefCap": 550,
+    "normalHpCap": 48000,
+    "bossHpCap": 60000,
+    "enemyDamageScaleMin": 0.12,
+    "enemyDamageScaleMax": 4.0,
+    "playerBoostMax": 5.0
+  },
+  "economy": {
+    "shopRerollCost": 50,
+    "salvageRefundRate": 0.45,
+    "spRefillCostPerPoint": 0.12,
+    "spRefillMinCost": 20,
+    "ammoRefillCostPerRound": 3,
+    "ammoRefillMinCost": 25,
+    "normalBattleBaseGold": 80,
+    "normalBattlePerStageGold": 20,
+    "eliteBattleBaseGold": 160,
+    "eliteBattlePerStageGold": 40,
+    "bountyBaseGold": 600,
+    "bountyPerStageGold": 220
+  },
+  "vehicles": {
+    "minSafeSpMargin": 60,
+    "earlyWeaponAtkCapByStage": {
+      "1": 360,
+      "2": 440,
+      "3": 540,
+      "4": 650,
+      "5": 780
+    },
+    "starterWeaponByVehicleRecord": {
+      "6": { "itemId": 920, "partIndex": 5 }
+    }
+  },
+  "run": {
+    "preferMonsterPortraitPct": 0,
+    "preferBountyPortraitPct": 0,
+    "endlessVehicleAirdropChancePct": 45
+  }
+}

@@ -422,10 +422,13 @@ internal static unsafe class Program
     private static bool _windowFocused = true;
     private static bool _prevFfKey;
     private static bool _prevRogueToggleHeld;
-    private static int _prevRogueNavHeld;
+    private static int _prevRogueNavCode = 4;
     private static bool _prevRogueConfirmHeld;
     private static bool _prevRogueCancelHeld;
     private static bool _prevRogueMenuHeld;
+    private static bool _prevRogueLHeld;
+    private static bool _prevRogueRHeld;
+    private static bool _prevRogueYHeld;
     private static bool _fastForwarding;
 
     /// <summary>实验性 120FPS 模式的上一状态:仅在真正切换的那一刻打一行日志,避免每帧刷屏。</summary>
@@ -1217,8 +1220,11 @@ internal static unsafe class Program
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
             Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
             experiments.Install(Game.GetValidatedRomHash(GameId), IsInBattle);
-            // 战斗桥只包装一次原版函数；必须在遇敌启动器安装之后，保证外层调用顺序稳定。
-            RoguelikeBattleBridge.Install();
+            // 战斗桥仅在肉鸽专属会话下安装，绝不干扰普通单机游戏。
+            if (RoguelikeRuntime.IsDedicatedSaveSession)
+                RoguelikeBattleBridge.Install();
+            else
+                RoguelikeBattleBridge.ResetActive();
             BattleAttackMemory.ResetBattle();
             // 只有启动器的肉鸽入口可以切换电池存档；普通入口始终使用原版 mm3.sav。
             Game.SavePathOverride = RoguelikeRuntime.DedicatedSavePathForStartup;
@@ -4986,7 +4992,7 @@ internal static unsafe class Program
 
         bool menuOpen = UiBridge.mm3_ui_is_menu_open();
         bool f2Down = Sdl3Native.SDL_SCANCODE_F2 < numKeys && keys[Sdl3Native.SDL_SCANCODE_F2] != 0;
-        if (f2Down && !_prevF2Key && !menuOpen)
+        if (f2Down && !_prevF2Key && !menuOpen && !RoguelikeRuntime.IsDedicatedSaveSession)
         {
             s_actionQueue.Enqueue((Mm3Action.CycleLayout, 0, null));
         }
@@ -5007,19 +5013,24 @@ internal static unsafe class Program
         _prevF4Key = f4Down;
 
         _activeGamepad = FirstGamepad();
-        // 肉鸽模式下：手柄 Select / 键盘 F9 快速切换外部 UI 与原生游戏；UI 打开时支持手柄方向键/A/B/X 与键盘方向键/Enter/Esc 导航。
+        // 肉鸽模式下：手柄 Select / 键盘 F2 快速切换外部 UI 与原生游戏；UI 打开且处于主视图时支持手柄方向键/A/B/X 与键盘方向键/Enter/Esc 导航。
         if (RoguelikeRuntime.IsDedicatedSaveSession && !IsInBattle() && !RoguelikeRuntime.IsAutoBootActive)
         {
-            const int scF9 = 66;
             const int scRight = 79;
             const int scLeft = 80;
             const int scDown = 81;
             const int scUp = 82;
             const int scReturn = 40;
             const int scEscape = 41;
-            bool f9Down = scF9 < numKeys && keys[scF9] != 0;
+            bool SlotKeyDown(ControlSlot slot)
+            {
+                int sc = _settings.KeyScancodes[(int)slot];
+                return sc > 0 && sc < numKeys && keys[sc] != 0;
+            }
+            short rogueLx = _activeGamepad != 0 ? Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, 0) : (short)0;
+            short rogueLy = _activeGamepad != 0 ? Sdl3Native.SDL_GetGamepadAxis(_activeGamepad, 1) : (short)0;
             bool selectPad = _activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Select]);
-            bool toggleDown = f9Down || selectPad;
+            bool toggleDown = f2Down || selectPad;
             if (toggleDown && !_prevRogueToggleHeld && _emulationStarted &&
                 RoguelikeRuntime.CurrentPhase is not (MetalMax3.Roguelike.RogueRunPhase.ResumePrompt or MetalMax3.Roguelike.RogueRunPhase.StarterSelect))
             {
@@ -5029,22 +5040,32 @@ internal static unsafe class Program
             }
             _prevRogueToggleHeld = toggleDown;
 
-            if (RoguelikeRuntime.IsOverlayOpen)
+            if (RoguelikeRuntime.IsOverlayOpen && RoguelikeRuntime.IsMainGameViewActive)
             {
-                int navDir = 0;
-                if ((_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Left])) ||
-                    (scLeft < numKeys && keys[scLeft] != 0)) navDir = -1;
-                else if ((_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Right])) ||
-                         (scRight < numKeys && keys[scRight] != 0)) navDir = 1;
-                else if ((_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Up])) ||
-                         (scUp < numKeys && keys[scUp] != 0)) navDir = -3;
-                else if ((_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Down])) ||
-                         (scDown < numKeys && keys[scDown] != 0)) navDir = 3;
-                if (navDir != 0 && navDir != _prevRogueNavHeld)
-                    RoguelikeRuntime.NavigateUi(navDir);
-                _prevRogueNavHeld = navDir;
+                int navDx = 0, navDy = 0;
+                bool navLeft = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Left])) ||
+                    SlotKeyDown(ControlSlot.Left) || (scLeft < numKeys && keys[scLeft] != 0) ||
+                    (_activeGamepad != 0 && rogueLx <= -16384);
+                bool navRight = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Right])) ||
+                    SlotKeyDown(ControlSlot.Right) || (scRight < numKeys && keys[scRight] != 0) ||
+                    (_activeGamepad != 0 && rogueLx >= 16384);
+                bool navUp = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Up])) ||
+                    SlotKeyDown(ControlSlot.Up) || (scUp < numKeys && keys[scUp] != 0) ||
+                    (_activeGamepad != 0 && rogueLy <= -16384);
+                bool navDown = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Down])) ||
+                    SlotKeyDown(ControlSlot.Down) || (scDown < numKeys && keys[scDown] != 0) ||
+                    (_activeGamepad != 0 && rogueLy >= 16384);
+                if (navLeft) navDx = -1;
+                else if (navRight) navDx = 1;
+                if (navUp) navDy = -1;
+                else if (navDown) navDy = 1;
+                int navCode = (navDx + 1) * 3 + (navDy + 1);
+                if (navCode != _prevRogueNavCode && navCode != 4)
+                    RoguelikeRuntime.NavigateGrid(navDx, navDy);
+                _prevRogueNavCode = navCode;
 
                 bool confirmDown = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.A])) ||
+                                   SlotKeyDown(ControlSlot.A) ||
                                    (scReturn < numKeys && keys[scReturn] != 0);
                 if (confirmDown && !_prevRogueConfirmHeld)
                 {
@@ -5055,6 +5076,7 @@ internal static unsafe class Program
                 _prevRogueConfirmHeld = confirmDown;
 
                 bool cancelDown = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.B])) ||
+                                  SlotKeyDown(ControlSlot.B) ||
                                   (scEscape < numKeys && keys[scEscape] != 0);
                 if (cancelDown && !_prevRogueCancelHeld && _emulationStarted &&
                     RoguelikeRuntime.CurrentPhase is not (MetalMax3.Roguelike.RogueRunPhase.ResumePrompt or MetalMax3.Roguelike.RogueRunPhase.StarterSelect))
@@ -5063,26 +5085,52 @@ internal static unsafe class Program
                 }
                 _prevRogueCancelHeld = cancelDown;
 
-                bool menuBtnDown = _activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.X]);
+                bool menuBtnDown = (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.X])) ||
+                                   SlotKeyDown(ControlSlot.X);
                 if (menuBtnDown && !_prevRogueMenuHeld && _emulationStarted)
                     s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_native_menu"));
                 _prevRogueMenuHeld = menuBtnDown;
+
+                bool shopView = RoguelikeRuntime.IsShopView;
+                bool lrLDown = shopView && (SlotKeyDown(ControlSlot.L) ||
+                    (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.L])));
+                bool lrRDown = shopView && (SlotKeyDown(ControlSlot.R) ||
+                    (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.R])));
+                if (lrLDown && !_prevRogueLHeld && _emulationStarted)
+                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_shop_tab_step:-1"));
+                if (lrRDown && !_prevRogueRHeld && _emulationStarted)
+                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_shop_tab_step:1"));
+                _prevRogueLHeld = lrLDown;
+                _prevRogueRHeld = lrRDown;
+
+                bool townShop = RoguelikeRuntime.CurrentPhase == MetalMax3.Roguelike.RogueRunPhase.TownShop;
+                bool yDown = townShop && (SlotKeyDown(ControlSlot.Y) ||
+                    (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.Y])));
+                if (yDown && !_prevRogueYHeld && _emulationStarted)
+                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_leave_town"));
+                _prevRogueYHeld = yDown;
             }
             else
             {
-                _prevRogueNavHeld = 0;
+                _prevRogueNavCode = 4;
                 _prevRogueConfirmHeld = false;
                 _prevRogueCancelHeld = false;
                 _prevRogueMenuHeld = false;
+                _prevRogueLHeld = false;
+                _prevRogueRHeld = false;
+                _prevRogueYHeld = false;
             }
         }
         else
         {
             _prevRogueToggleHeld = false;
-            _prevRogueNavHeld = 0;
+            _prevRogueNavCode = 4;
             _prevRogueConfirmHeld = false;
             _prevRogueCancelHeld = false;
             _prevRogueMenuHeld = false;
+            _prevRogueLHeld = false;
+            _prevRogueRHeld = false;
+            _prevRogueYHeld = false;
         }
         // 菜单内仍跟踪按住状态，避免关菜单时误存档或读档。
         bool allowSlots = _emulationStarted && !menuOpen;
