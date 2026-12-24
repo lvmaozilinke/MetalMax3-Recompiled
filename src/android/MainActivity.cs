@@ -60,6 +60,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private TextView? _startHint;
     private FrameLayout? _progress;
     private TextView? _progressText;
+    private Button? _roguelikeButton;
     private static int s_firstChanceLogCount;
     private static int s_firstOomStackCount;
 
@@ -154,6 +155,29 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Center));
 
         // Top native buttons are intentionally removed; pressing Back opens the left side drawer.
+        // 肉鸽模式专属浮动按钮：仅在肉鸽模式下显示，点击切换外部肉鸽 UI 与游戏画面。
+        _roguelikeButton = new Button(this)
+        {
+            Text = "肉鸽",
+            TextSize = 13f,
+            Visibility = ViewStates.Gone,
+        };
+        _roguelikeButton.SetAllCaps(false);
+        _roguelikeButton.SetTextColor(Color.Rgb(255, 248, 230));
+        _roguelikeButton.SetPadding(Dp(12), Dp(6), Dp(12), Dp(6));
+        _roguelikeButton.SetMinimumWidth(0);
+        _roguelikeButton.SetMinimumHeight(0);
+        var rlBg = new global::Android.Graphics.Drawables.GradientDrawable();
+        rlBg.SetColor(Color.Argb(205, 26, 36, 28));
+        rlBg.SetCornerRadius(Dp(16));
+        rlBg.SetStroke(Dp(1), Color.Rgb(242, 188, 78));
+        _roguelikeButton.Background = rlBg;
+        _roguelikeButton.Click += (_, _) => AndroidUi.RequestToggleRoguelike();
+        root.AddView(_roguelikeButton, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent,
+            GravityFlags.Top | GravityFlags.Right)
+        { TopMargin = Dp(8), RightMargin = Dp(10) });
+
         _status = new TextView(this)
         {
             TextSize = 11f,
@@ -300,6 +324,20 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                     if (!ready && _progressText is not null)
                     {
                         _progressText.Text = AndroidHost.StartupStatusText;
+                    }
+                }
+
+                if (_roguelikeButton is not null)
+                {
+                    bool showRl = AndroidHost.IsGameStarted
+                        && MetalMax3.Roguelike.RoguelikeRuntime.IsDedicatedSaveSession
+                        && !_drawerOpen
+                        && !_padEditMode
+                        && AndroidHost.RendererReady;
+                    var desiredRl = showRl ? ViewStates.Visible : ViewStates.Gone;
+                    if (_roguelikeButton.Visibility != desiredRl)
+                    {
+                        _roguelikeButton.Visibility = desiredRl;
                     }
                 }
         });
@@ -728,6 +766,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 statusParams.LeftMargin = owner.Dp(10) + left;
                 statusParams.BottomMargin = owner.Dp(8) + bottom;
                 status.LayoutParameters = statusParams;
+            }
+
+            if (owner._roguelikeButton?.LayoutParameters is FrameLayout.LayoutParams rlParams)
+            {
+                rlParams.TopMargin = owner.Dp(8) + top;
+                rlParams.RightMargin = owner.Dp(10) + right;
+                owner._roguelikeButton.LayoutParameters = rlParams;
             }
 
             return insets;

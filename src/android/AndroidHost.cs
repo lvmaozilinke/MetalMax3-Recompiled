@@ -104,6 +104,7 @@ internal static unsafe class AndroidHost
     private static volatile bool _gameStarted;
     private static volatile bool _rendererBusy;
     private static volatile bool _initializing;
+    private static bool s_hotMethodsWarmed;
 
     private static OverlayLayoutStore s_overlayLayouts = new();
     private static int s_overlayActivePreset = -1;
@@ -1074,8 +1075,12 @@ internal static unsafe class AndroidHost
             s_hashHdDone = false;
             ResetFieldHdAndroid();
 
-            StartupStatusText = "正在预热核心引擎（热编译）…";
-            WarmupHotMethods();
+            if (!s_hotMethodsWarmed)
+            {
+                StartupStatusText = "正在预热核心引擎（热编译）…";
+                WarmupHotMethods();
+                s_hotMethodsWarmed = true;
+            }
 
             _surfaceReady = true;
 

@@ -860,6 +860,8 @@ internal static unsafe class AndroidUi
     /// <c>ProcessActionQueue</c>). MUST NOT be called while the native UI lock is held: the actions call back into
     /// <see cref="ShowToast"/> / <c>mm3_ui_set_save_slots</c>.
     /// </summary>
+    public static void RequestToggleRoguelike() => s_pendingRoguelikeActions.Enqueue("__toggle__");
+
     public static void DrainPendingRoguelikeActions()
     {
         while (s_pendingRoguelikeActions.TryDequeue(out var cmd))
@@ -869,6 +871,10 @@ internal static unsafe class AndroidUi
                 if (cmd == "__launch__")
                 {
                     AndroidHost.StartRoguelikeFromUi();
+                }
+                else if (cmd == "__toggle__")
+                {
+                    MetalMax3.Roguelike.RoguelikeRuntime.ToggleOverlayFromHost();
                 }
                 else
                 {

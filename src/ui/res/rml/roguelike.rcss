@@ -874,17 +874,19 @@ progress.gm-bar-low fill { background-color: #E04F47; }
 .gm-cta-chip { background-color: #6B21A8; border-color: #C084FC; color: #FAF5FF; }
 .gm-cta-chip:hover { background-color: #7E22CE; border-color: #E9D5FF; }
 
-/* 驿站 · 战车改造：限高网格 + 每台战车武器卡片 */
+/* 驿站 · 战车改造：限高网格 + 每台战车武器卡片（支持纵向滚动） */
 .gm-mod-wrap {
-    width: 100%; max-width: 1100dp; max-height: 420dp;
+    width: 100%; max-width: 1100dp; flex: 1 1 auto; min-height: 0; max-height: 420dp;
     box-sizing: border-box; padding: 8dp; overflow: hidden;
     display: flex; flex-direction: column;
     border-width: 1dp; border-color: #4A4128; border-radius: 6dp;
     background-color: #0C120E;
 }
 .gm-mod-grid {
+    flex: 1 1 auto; min-height: 0;
     display: flex; flex-direction: row; flex-wrap: wrap;
-    align-content: flex-start; gap: 10dp; min-height: 0; overflow: hidden;
+    align-content: flex-start; gap: 10dp; padding-bottom: 12dp;
+    overflow-y: auto;
 }
 .gm-mod-empty {
     padding: 28dp 20dp; text-align: center; color: #C9B98A;
@@ -1092,6 +1094,9 @@ progress.gm-bar-low fill { background-color: #E04F47; }
         min-height: 40dp;
         padding-top: 8dp;
         padding-bottom: 8dp;
+    }
+    .gm-mod-wrap {
+        max-height: none;
     }
     .gm-btn, .gm-cta {
         min-height: 38dp;

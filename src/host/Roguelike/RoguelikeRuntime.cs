@@ -629,6 +629,20 @@ internal static class RoguelikeRuntime
     internal static void NotifyOverlayClosedExternally() => s_overlayOpen = false;
     internal static void NotifyOverlayOpenedExternally() => s_overlayOpen = true;
 
+    internal static void ToggleOverlayFromHost()
+    {
+        if (!s_launchDedicatedSave) return;
+        if (s_overlayOpen)
+        {
+            HideOverlay();
+        }
+        else
+        {
+            s_originalSnapshot = RoguelikeOriginalNative.Snapshot();
+            ShowOverlay();
+        }
+    }
+
     internal static bool ConsumeOverlayReopenRequest()
     {
         bool value = s_overlayReopenRequested;
