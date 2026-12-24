@@ -157,10 +157,14 @@ internal static class RoguelikeBattleBridge
         Volatile.Write(ref s_peakEnemyTotal, 0);
         Volatile.Write(ref s_peakPartyTotal, 0);
         EnemyHpOverride.RoguelikeTargetHp = plan.TargetEnemyHp;
+        EnemyHpOverride.RoguelikeInitialHp = plan.InitialEnemyHpOverride;
         EnemyDamageMultiplier.RoguelikeScale = plan.EnemyDamageScale;
         EnemyDamageMultiplier.RoguelikePlayerBoost = plan.PlayerDamageBoost;
         EnemyDamageMultiplier.RoguelikeTargetAtk = plan.TargetEnemyAtk;
         EnemyDamageMultiplier.RoguelikeTargetDef = plan.TargetEnemyDef;
+        EnemyDamageMultiplier.RoguelikeChipPlayerMult = plan.ChipPlayerDamageMult;
+        EnemyDamageMultiplier.RoguelikeChipEnemyMult = plan.ChipEnemyDamageMult;
+        EnemyDamageMultiplier.RoguelikeChipArmorPenMult = plan.ChipArmorPenBonus;
         try
         {
             byte[]? ram = NTRModern.WanHooks.MainRam;
@@ -171,10 +175,14 @@ internal static class RoguelikeBattleBridge
         if (!NativeEncounterLauncher.TryRequest(groups.ToArray(), NativeEncounterLauncher.MaxVisibleEnemies, plan.BackgroundId, plan.BgmId))
         {
             EnemyHpOverride.RoguelikeTargetHp = 0;
+            EnemyHpOverride.RoguelikeInitialHp = 0;
             EnemyDamageMultiplier.RoguelikeScale = 1.0f;
             EnemyDamageMultiplier.RoguelikePlayerBoost = 1.0f;
             EnemyDamageMultiplier.RoguelikeTargetAtk = 0f;
             EnemyDamageMultiplier.RoguelikeTargetDef = 0f;
+            EnemyDamageMultiplier.RoguelikeChipPlayerMult = 1.0f;
+            EnemyDamageMultiplier.RoguelikeChipEnemyMult = 1.0f;
+            EnemyDamageMultiplier.RoguelikeChipArmorPenMult = 1.0f;
             return false;
         }
         Volatile.Write(ref s_requestTick, Environment.TickCount64);
@@ -191,10 +199,14 @@ internal static class RoguelikeBattleBridge
         Volatile.Write(ref s_peakEnemyTotal, 0);
         Volatile.Write(ref s_peakPartyTotal, 0);
         EnemyHpOverride.RoguelikeTargetHp = 0;
+        EnemyHpOverride.RoguelikeInitialHp = 0;
         EnemyDamageMultiplier.RoguelikeScale = 1.0f;
         EnemyDamageMultiplier.RoguelikePlayerBoost = 1.0f;
         EnemyDamageMultiplier.RoguelikeTargetAtk = 0f;
         EnemyDamageMultiplier.RoguelikeTargetDef = 0f;
+        EnemyDamageMultiplier.RoguelikeChipPlayerMult = 1.0f;
+        EnemyDamageMultiplier.RoguelikeChipEnemyMult = 1.0f;
+        EnemyDamageMultiplier.RoguelikeChipArmorPenMult = 1.0f;
     }
 
     internal static bool TryTakeResolution(out RogueBattlePlan? plan, out RogueBattleCapture? capture)
@@ -210,10 +222,14 @@ internal static class RoguelikeBattleBridge
         Volatile.Write(ref s_peakEnemyTotal, 0);
         Volatile.Write(ref s_peakPartyTotal, 0);
         EnemyHpOverride.RoguelikeTargetHp = 0;
+        EnemyHpOverride.RoguelikeInitialHp = 0;
         EnemyDamageMultiplier.RoguelikeScale = 1.0f;
         EnemyDamageMultiplier.RoguelikePlayerBoost = 1.0f;
         EnemyDamageMultiplier.RoguelikeTargetAtk = 0f;
         EnemyDamageMultiplier.RoguelikeTargetDef = 0f;
+        EnemyDamageMultiplier.RoguelikeChipPlayerMult = 1.0f;
+        EnemyDamageMultiplier.RoguelikeChipEnemyMult = 1.0f;
+        EnemyDamageMultiplier.RoguelikeChipArmorPenMult = 1.0f;
         return plan != null && capture != null;
     }
 
@@ -234,6 +250,7 @@ internal static class RoguelikeBattleBridge
         try
         {
             int enemySlots = 0, enemyAlive = 0, partySlots = 0, partyAlive = 0;
+            int leadRemainingHp = 0;
             for (uint slot = BattleSlots.FirstEnemySlot; slot <= BattleSlots.LastEnemySlot; slot++)
             {
                 uint entry = BattleSlots.Entry(slot);
@@ -241,7 +258,11 @@ internal static class RoguelikeBattleBridge
                 enemySlots++;
                 byte active = Memory.Peek<byte>(entry + BattleSlots.ActiveFlagOffset);
                 ushort hp = Memory.Peek<ushort>(entry + BattleSlots.CurrentHpOffset);
-                if (active != 0 && hp > 0) enemyAlive++;
+                if (active != 0 && hp > 0)
+                {
+                    enemyAlive++;
+                    if (hp > leadRemainingHp) leadRemainingHp = hp;
+                }
             }
             int peakEnemy = Math.Max(Volatile.Read(ref s_peakEnemyTotal), enemySlots);
             if (peakEnemy <= 0) return null;
@@ -265,7 +286,7 @@ internal static class RoguelikeBattleBridge
                     if (lead is { Hp: > 0 }) { peakParty = 1; partyAlive = 1; }
                 }
             }
-            var c = new RogueBattleCapture(peakEnemy, enemyAlive, peakParty, partyAlive);
+            var c = new RogueBattleCapture(peakEnemy, enemyAlive, peakParty, partyAlive, leadRemainingHp);
             lock (s_sampleLock) Volatile.Write(ref s_capture, c);
             return c;
         }

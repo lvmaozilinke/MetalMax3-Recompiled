@@ -18,6 +18,10 @@ namespace ui {
 //   roguelike_open()                open (or bring back) the full-screen overlay
 //   roguelike_is_open()             true while a non-closed overlay is displayed or covered
 //                                   by another window (false after a local close / hide)
+//   roguelike_set_focus(command)    publish the focused data-roguelike command; visible windows
+//                                   diff only the gm-focused class on [data-focus-cmd] nodes
+//   roguelike_play_sound(kind)      play one UI sound: 0=Click 1=ItemFocus 2=ItemEnable
+//                                   3=Play 4=Warning 5=TabChanged
 //
 // Click delegation: any element carrying data-roguelike="<command>" emits
 // MM3_ACT_ROGUELIKE with arg 0 and path "<command>", except data-roguelike="close" which
@@ -28,6 +32,8 @@ void roguelike_set_visible(bool visible);
 void roguelike_open();
 bool roguelike_visible_requested() noexcept;
 bool roguelike_is_open() noexcept;
+void roguelike_set_focus(std::string command);
+void roguelike_play_sound(int32_t soundKind);
 
 class RoguelikeWindow final : public Document {
 public:
@@ -60,10 +66,13 @@ private:
         std::uint64_t revision = 0;
         bool visible = true;
         bool hasMarkup = false;
+        std::string focusedCommand;
+        std::uint64_t focusRevision = 0;
     };
 
     static Snapshot snapshot();
     void apply_content(const Snapshot& state);
+    void apply_focus(const Snapshot& state);
     void on_click(Rml::Event& event);
     void on_change(Rml::Event& event);
     void request_close();
@@ -71,6 +80,12 @@ private:
     Rml::Element* mMount = nullptr;
     std::uint64_t mAppliedRevision = 0;
     bool mHasApplied = false;
+    // Focus diff state: mHasAppliedFocus means the gm-focused classes currently in the DOM
+    // match mAppliedFocusRevision (reset whenever apply_content rebuilds the DOM).
+    std::uint64_t mAppliedFocusRevision = 0;
+    bool mHasAppliedFocus = false;
+    bool mFocusObserved = false;
+    bool mOpenSoundPlayed = false;
     // True while the overlay is hidden because the host requested visible=false.
     bool mVisibilityHidden = false;
     // True while another document is stacked on top of this one.

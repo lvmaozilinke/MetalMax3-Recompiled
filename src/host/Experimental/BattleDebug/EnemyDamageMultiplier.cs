@@ -53,11 +53,28 @@ internal static class EnemyDamageMultiplier
     /// <summary>肉鸽模式当前战区目标敌方防御力（>0 时按每个实际受击敌人的原版防御力逐怪计算破防增伤）。</summary>
     internal static volatile float RoguelikeTargetDef;
 
-    private static double EffectiveScale => Multiplier > 1 ? Multiplier : (double)RoguelikeScale;
+    /// <summary>肉鸽模式 BS 战术芯片：我方伤害倍率。1.0f = 无芯片加成。</summary>
+    internal static volatile float RoguelikeChipPlayerMult = 1.0f;
+
+    /// <summary>肉鸽模式 BS 战术芯片：敌方伤害倍率。1.0f = 无芯片加成。</summary>
+    internal static volatile float RoguelikeChipEnemyMult = 1.0f;
+
+    /// <summary>肉鸽模式 BS 战术芯片：破甲保底伤害倍率。1.0f = 无芯片加成。</summary>
+    internal static volatile float RoguelikeChipArmorPenMult = 1.0f;
+
+    private static bool IsRoguelikeSession => MetalMax3.Roguelike.RoguelikeRuntime.IsDedicatedSaveSession;
+
+    private static double EffectiveScale => Multiplier > 1 ? Multiplier : (IsRoguelikeSession ? (double)RoguelikeScale : 1.0);
+
+    /// <summary>破甲防刮痧保底：高防目标受到的低伤害至少抬到该值。</summary>
+    private static int ComputeArmorPenFloor(float targetDef, float nativeDef)
+        => Math.Clamp((int)Math.Round(targetDef * 0.55f + Math.Min(Math.Max(0f, nativeDef - targetDef), 250f) * 0.12f), 20, 240);
 
     private static double ComputePerAttackerEnemyScale(uint attackerSlot)
     {
-        if (Multiplier > 1) return Multiplier;
+        if (!IsRoguelikeSession) return Multiplier > 1 ? Multiplier : 1.0;
+        double chip = Math.Clamp((double)RoguelikeChipEnemyMult, 0.35, 2.5);
+        if (Multiplier > 1) return Multiplier * chip;
         float targetAtk = RoguelikeTargetAtk;
         if (targetAtk > 0f && BattleSlots.IsEnemySlot(attackerSlot))
         {
@@ -66,14 +83,15 @@ internal static class EnemyDamageMultiplier
             if (mon != null)
             {
                 float nativeAtk = Math.Max(15f, mon.Atk);
-                return Math.Clamp((double)(targetAtk / nativeAtk), 0.12, 4.0);
+                return Math.Clamp((double)(targetAtk / nativeAtk), 0.12, 4.0) * chip;
             }
         }
-        return EffectiveScale;
+        return EffectiveScale * chip;
     }
 
     private static double ComputePerVictimPlayerBoost(uint victimSlot)
     {
+        if (!IsRoguelikeSession) return 1.0;
         float targetDef = RoguelikeTargetDef;
         if (targetDef > 0f && BattleSlots.IsEnemySlot(victimSlot))
         {
@@ -82,12 +100,22 @@ internal static class EnemyDamageMultiplier
             if (mon != null)
             {
                 return mon.Defense > targetDef * 1.25f
-                    ? Math.Clamp((double)(mon.Defense / Math.Max(15f, targetDef)), 1.0, 5.0)
+                    ? Math.Clamp((double)(mon.Defense / Math.Max(15f, targetDef)), 1.0, 2.8)
                     : 1.0;
             }
         }
         return (double)RoguelikePlayerBoost;
     }
+
+    /// <summary>
+    /// 破防补偿只在被高防压制的低伤害区间生效：raw ≤ 100 全额补偿；
+    /// 100 &lt; raw &lt; 360 线性衰减到 1.0；raw ≥ 360（已打穿防御）强制回到原版倍率。
+    /// 该衰减只作用于队伍破防增伤（defBoost）；BS 芯片增伤（chipMult）独立相乘，不被衰减清零。
+    /// </summary>
+    private static double AttenuatePlayerBoost(double boost, int raw)
+        => raw >= 360 ? 1.0
+            : raw <= 100 ? boost
+            : 1.0 + (boost - 1.0) * (360 - raw) / 260.0;
 
     /// <summary>我方槽位数量（0..6），SP 快照只需要覆盖这些槽位。</summary>
     private const int PartySlotCount = 7;
@@ -97,21 +125,47 @@ internal static class EnemyDamageMultiplier
         var applyDamage = F.Patches.FUN_0208A268;
         F.Patches.FUN_0208A268 = ctx =>
         {
+            bool rogueActive = IsRoguelikeSession;
             uint attackerSlot = Memory.Peek<uint>(BattleSlots.BattleState + BattleSlots.AttackerSlotOffset);
             uint curVictimSlot = Memory.Peek<uint>(BattleSlots.BattleState + BattleSlots.VictimSlotOffset);
             bool enemyAttack = BattleSlots.IsEnemySlot(attackerSlot) && BattleSlots.IsPartySlot(curVictimSlot);
-            bool playerAttack = !enemyAttack && BattleSlots.IsPartySlot(attackerSlot) && BattleSlots.IsEnemySlot(curVictimSlot);
+            bool playerHitEnemy = rogueActive && BattleSlots.IsPartySlot(attackerSlot) && BattleSlots.IsEnemySlot(curVictimSlot);
+            bool playerAttack = !enemyAttack && playerHitEnemy;
+            int armorPenFloor = 0;
+            if (playerHitEnemy && RoguelikeTargetDef > 0f)
+            {
+                short monId = (short)Memory.Peek<ushort>(BattleSlots.Entry(curVictimSlot) + BattleSlots.MonsterIndexOffset);
+                var mon = MetalMax3.Roguelike.RoguelikeOriginalData.Monster(monId);
+                if (mon != null && mon.Defense > RoguelikeTargetDef * 1.25f)
+                {
+                    armorPenFloor = ComputeArmorPenFloor(RoguelikeTargetDef, mon.Defense);
+                    if (armorPenFloor > 0)
+                    {
+                        armorPenFloor = Math.Clamp(
+                            (int)Math.Round(armorPenFloor * Math.Clamp(RoguelikeChipArmorPenMult, 1.0f, 2.5f)),
+                            20, 360);
+                    }
+                }
+            }
+            bool armorPen = armorPenFloor > 0;
             double enemyScale = enemyAttack ? ComputePerAttackerEnemyScale(attackerSlot) : 1.0;
-            double playerBoost = playerAttack ? ComputePerVictimPlayerBoost(curVictimSlot) : 1.0;
+            double defBoost = playerAttack ? ComputePerVictimPlayerBoost(curVictimSlot) : 1.0;
+            double chipMult = rogueActive ? Math.Clamp((double)RoguelikeChipPlayerMult, 0.5, 2.0) : 1.0;
+            double basePlayerBoost = playerAttack ? defBoost * chipMult : 1.0;
             enemyAttack = enemyAttack && Math.Abs(enemyScale - 1.0) > 0.001;
-            playerAttack = playerAttack && playerBoost > 1.01;
-            bool ours = enemyAttack || playerAttack;
-            double scale = enemyAttack ? enemyScale : playerBoost;
+            bool basePlayerBoosted = playerAttack && Math.Abs(basePlayerBoost - 1.0) > 0.001;
+            bool ours = enemyAttack || basePlayerBoosted || armorPen;
+            double playerBoost = basePlayerBoost;
             uint victimSlot = ours ? curVictimSlot : 0;
             uint victimEntry = BattleSlots.Entry(victimSlot);
             int raw = ours
                 ? Memory.Peek<int>(BattleSlots.BattleState + BattleSlots.DamageOffset)
                 : 0;
+            // 只对队伍破防增伤（defBoost）做衰减，BS 芯片增伤（chipMult）独立相乘，永不被衰减清零。
+            if (ours && playerAttack && raw > 0)
+                playerBoost = AttenuatePlayerBoost(defBoost, raw) * chipMult;
+            bool playerBoosted = playerAttack && Math.Abs(playerBoost - 1.0) > 0.001;
+            double scale = enemyAttack ? enemyScale : (playerBoosted || armorPen ? playerBoost : 1.0);
             ushort hpBefore = ours
                 ? Memory.Peek<ushort>(victimEntry + BattleSlots.CurrentHpOffset)
                 : (ushort)0;
@@ -120,6 +174,7 @@ internal static class EnemyDamageMultiplier
             if (ours && raw > 0)
             {
                 int scaled = (int)Math.Clamp(Math.Round(raw * scale), 1, int.MaxValue);
+                if (armorPen && raw <= 15) scaled = Math.Max(scaled, armorPenFloor);
                 if (BattleDebugOptions.TraceEnabled)
                 {
                     GameLogger.Info("BATTLEDBG",
@@ -138,12 +193,20 @@ internal static class EnemyDamageMultiplier
             ushort hpAfter = Memory.Peek<ushort>(victimEntry + BattleSlots.CurrentHpOffset);
             if (hpAfter >= hpBefore) return;
             int loss = hpBefore - hpAfter;
-            int scaledLoss = Math.Max(1, (int)Math.Round(loss * scale));
+            double fallbackScale = scale;
+            if (playerAttack)
+            {
+                // 路径 B 同理：用实际掉血量 loss 替代 raw 做相同的破防补偿衰减；芯片增伤独立相乘，永不被衰减清零。
+                double fallbackBoost = AttenuatePlayerBoost(defBoost, loss) * chipMult;
+                fallbackScale = enemyAttack ? enemyScale : (Math.Abs(fallbackBoost - 1.0) > 0.001 || armorPen ? fallbackBoost : 1.0);
+            }
+            int scaledLoss = Math.Max(1, (int)Math.Round(loss * fallbackScale));
+            if (armorPen && loss <= 15) scaledLoss = Math.Max(scaledLoss, armorPenFloor);
             int targetHp = Math.Clamp(hpBefore - scaledLoss, 0, ushort.MaxValue);
             if (BattleDebugOptions.TraceEnabled)
             {
                 GameLogger.Info("BATTLEDBG",
-                    $"fallback damage victim={victimSlot} loss={loss} x{scale:0.##} -> hp {hpAfter}->{targetHp}");
+                    $"fallback damage victim={victimSlot} loss={loss} x{fallbackScale:0.##} -> hp {hpAfter}->{targetHp}");
             }
             Memory.Poke<ushort>(victimEntry + BattleSlots.CurrentHpOffset) = (ushort)targetHp;
         };
@@ -151,7 +214,9 @@ internal static class EnemyDamageMultiplier
         var resolveAttack = F.Patches.FUN_0208BCA8;
         F.Patches.FUN_0208BCA8 = ctx =>
         {
-            bool track = Multiplier > 1 || RoguelikeTargetAtk > 0f || Math.Abs((double)RoguelikeScale - 1.0) > 0.001;
+            bool track = Multiplier > 1 || (IsRoguelikeSession && (
+                RoguelikeTargetAtk > 0f || Math.Abs((double)RoguelikeScale - 1.0) > 0.001
+                || Math.Abs((double)RoguelikeChipEnemyMult - 1.0) > 0.001));
             Span<ushort> before = stackalloc ushort[PartySlotCount];
             if (track)
             {

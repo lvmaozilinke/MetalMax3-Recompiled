@@ -26,6 +26,9 @@ internal static class EnemyHpOverride
     /// <summary>肉鸽模式动态层数缩放目标 HP（以本场最高原版 MaxHp 敌人为基准按比例缩放）。0 = 关闭。</summary>
     internal static volatile int RoguelikeTargetHp;
 
+    /// <summary>肉鸽赏金首逃跑后的残余当前 HP，开战时继承到主槽位（不缩小 MaxHp）。0 = 关闭。</summary>
+    internal static volatile int RoguelikeInitialHp;
+
     /// <summary>当前战斗中已被缩放过的敌方槽位（7..16）位掩码，防止增援触发时把受伤敌人回满血。</summary>
     private static uint s_scaledEnemyMask;
 
@@ -79,6 +82,7 @@ internal static class EnemyHpOverride
             return;
         }
 
+        if (!MetalMax3.Roguelike.RoguelikeRuntime.IsDedicatedSaveSession) return;
         int targetHp = RoguelikeTargetHp;
         if (targetHp <= 0) return;
 
@@ -96,6 +100,7 @@ internal static class EnemyHpOverride
             if (maxNativeHp <= 0) return;
 
             double ratio = (double)targetHp / maxNativeHp;
+            int leadSlot = -1;
             for (uint slot = BattleSlots.FirstEnemySlot; slot <= BattleSlots.LastEnemySlot; slot++)
             {
                 uint entry = BattleSlots.Entry(slot);
@@ -105,6 +110,12 @@ internal static class EnemyHpOverride
                 ushort scaled = (ushort)Math.Clamp((int)Math.Round(nativeMax * ratio), 1, ushort.MaxValue);
                 Memory.Poke<ushort>(entry + BattleSlots.CurrentHpOffset) = scaled;
                 Memory.Poke<ushort>(entry + BattleSlots.MaxHpOffset) = scaled;
+                if (RoguelikeInitialHp > 0 && leadSlot < 0 && nativeMax == maxNativeHp)
+                {
+                    leadSlot = (int)slot;
+                    int inherited = Math.Clamp(RoguelikeInitialHp, 1, (int)scaled);
+                    Memory.Poke<ushort>(entry + BattleSlots.CurrentHpOffset) = (ushort)inherited;
+                }
                 s_scaledEnemyMask |= 1u << (int)(slot - BattleSlots.FirstEnemySlot);
             }
             return;
