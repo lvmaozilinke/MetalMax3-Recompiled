@@ -1082,12 +1082,14 @@ internal static unsafe class AndroidHost
                 s_hotMethodsWarmed = true;
             }
 
-            _surfaceReady = true;
-
             AndroidUi.SetViewport(_width, _height, UiDensity());
             AndroidUi.Initialize();
             // 把 8 个即时存档槽位的存在/时间/缩略图路径推给原生 UI（之前 Android 从未调用，槽位卡片一直是空的）。
             PublishSaveSlots();
+            // Set _running = true BEFORE _surfaceReady becomes true, so OnFrameFinished()
+            // can never spawn mm3-cpu2d while _running is still false.
+            _running = true;
+            _surfaceReady = true;
             StartPresentLoop();
             _paused = false;
             AndroidLog.Info("Renderer ready");
@@ -1757,7 +1759,7 @@ internal static unsafe class AndroidHost
     /// <summary>鎸夐渶鍚姩 CPU 2D 合成线程（§?.8锛夈€?/summary>
     private static void EnsureCpu2dWorker()
     {
-        if (_cpu2dWorker is { IsAlive: true })
+        if (!_running || _cpu2dWorker is { IsAlive: true })
         {
             return;
         }
@@ -1942,6 +1944,13 @@ internal static unsafe class AndroidHost
             _parked = false;
         }
 
+        // Never spawn mm3-cpu2d or reset _cpu2dDone while paused or tearing down the surface:
+        // if _running is false, a newly spawned worker exits before _cpu2dDone.Reset() and ARM9 deadlocks forever.
+        if (!_running || !_surfaceReady || _paused)
+        {
+            return;
+        }
+
         // 搂7.3 绗?2 步（仅测时）:寮€鍏虫墦寮€鏃跺湪妯℃嫙绾跨▼涓婅窇涓€娆?CPU 鍚堟垚锛岄噺瀹冨拰妯℃嫙骞惰鏃剁殑鐪熷疄鎴愭湰銆?
         // 涓嶆帴娓叉煋璺緞锛堢敾闈粛鐢?GPU 鍑猴級锛屽彧缁熻鑰楁椂銆?
         // 鍙湁 debugFlags bit3 鐪熸鐢ㄥ钩闈㈡椂鎵嶉渶瑕?CPU 鍚堟垚锛岄伩鍏嶇櫧鐑т竴涓嚎绋嬨€?
@@ -1957,7 +1966,15 @@ internal static unsafe class AndroidHost
                 // R11 instrumentation: measure the actual blocking time of waiting for the
                 // PREVIOUS cpu2d job (expected ~0 in steady state).
                 long c2dWaitStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                _cpu2dDone.Wait();
+                while (!_cpu2dDone.Wait(250))
+                {
+                    if (!_running || !_surfaceReady || _paused || _cpu2dWorker is not { IsAlive: true })
+                    {
+                        _cpu2dDone.Set();
+                        cpu2dWanted = false;
+                        break;
+                    }
+                }
                 long c2dWaitTicks = System.Diagnostics.Stopwatch.GetTimestamp() - c2dWaitStart;
                 Interlocked.Add(ref _c2dWaitTicks, c2dWaitTicks);
                 Interlocked.Increment(ref _c2dWaitCount);
@@ -1967,7 +1984,7 @@ internal static unsafe class AndroidHost
                 cpu2dWanted = false;
             }
         }
-        if (cpu2dWanted)
+        if (cpu2dWanted && _running && _surfaceReady && !_paused)
         {
             // 鍦ㄧ嫭绔嬪ぇ鏍哥嚎绋嬩笂涓?Submit 骞惰鍚堟垚 2D BG 骞抽潰锛屼絾鍦?OnFrameFinished 杩斿洖鍓嶇瓑寰呭畬鎴愶細
             // 1) 閬垮厤 VideoFrame 鍗曚緥琚笅涓€甯ф壂鎻忕嚎杈瑰啓杈硅瀵艰嚧婊氬姩鎾曡/榛戝潡锛?
@@ -2212,6 +2229,7 @@ internal static unsafe class AndroidHost
             if (hasNewGameFrame
                 && NDSRenderer.FrameRenderer.UseCpuComposition
                 && (NDSRenderer.FrameRenderer.DebugFlags & 8u) != 0
+                && _cpu2dWorker is { IsAlive: true }
                 && Interlocked.Read(ref _cpu2dCompletedSeq) < Volatile.Read(ref _lastFrameSeq))
             {
                 Interlocked.Increment(ref _presentC2dSkips);
