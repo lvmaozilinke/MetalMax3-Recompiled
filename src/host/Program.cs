@@ -8,6 +8,9 @@ using System.Text;
 using LibRecomp;
 using MetalMax3.Experimental;
 using MetalMax3.Experimental.BattleDebug;
+using MetalMax3.Ui;
+using MetalMax3.NativeGame;
+using MetalMax3.NativeGame.Service;
 using NDSRenderer;
 using NTRModern;
 
@@ -269,7 +272,7 @@ internal static unsafe class Program
 
     private static void SetAutoPressed(Buttons buttons)
     {
-        Keypad.Pressed = buttons;
+        Keypad.Pressed = GameDialogs.RouteButtons(buttons) ? Buttons.None : buttons;
         s_autoPressed = buttons;
     }
 
@@ -621,6 +624,9 @@ internal static unsafe class Program
         bool autoStart = false;
         string? captureDir = null;
         string? romOverride = null;
+        string? dumpNativePath = null; // --dump-native <path>:离线打印背包/战车后直接退出
+        bool dumpNativeLive = false;   // --dump-native-live:运行中定时把背包/战车快照写入日志
+        bool dumpNamesLive = false;    // --dump-names-live:运行中定时转储名字缓存（调查用）
         bool wanHostRequested = false;
         string? wanJoinCode = null;
         bool wanServerOverride = false;
@@ -641,6 +647,18 @@ internal static unsafe class Program
             else if (args[i] == "--rom" && i + 1 < args.Length)
             {
                 romOverride = args[++i];
+            }
+            else if (args[i] == "--dump-native" && i + 1 < args.Length)
+            {
+                dumpNativePath = args[++i];
+            }
+            else if (args[i] == "--dump-native-live")
+            {
+                dumpNativeLive = true;
+            }
+            else if (args[i] == "--dump-names-live")
+            {
+                dumpNamesLive = true;
             }
             else if (args[i] == "--window")
             {
@@ -718,7 +736,24 @@ internal static unsafe class Program
             }
         }
 
+        // --dump-native <path>:不启动游戏，离线读取 .mm3state 并打印背包/战车后退出。
+        if (dumpNativePath is not null)
+        {
+            try
+            {
+                Console.Out.WriteLine(NativeGameDebug.DumpStateFile(dumpNativePath));
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("[NativeGame] 读取失败: " + ex.Message);
+                return 1;
+            }
+        }
+
         bool headless = hasSeconds && !forceWindow;
+        if (headless && autoNewGame && Environment.GetEnvironmentVariable("MM3_DIALOG_INPUT_TEST") == "1")
+            GameDialogs.EnableHeadlessTest();
         s_autoNewGame = autoNewGame;
         s_pendingSlotSave = slotSave;
         s_pendingSlotLoad = slotLoad;
@@ -1278,6 +1313,10 @@ internal static unsafe class Program
                     {
                         Console.Error.WriteLine("[GXVERIFY] " + FrameRenderer.GxDiagnosticsReport());
                     }
+                    if (dumpNativeLive)
+                    {
+                        NativeGameDebug.TryLogLiveRam();
+                    }
                     nextTickMs += 2000;
                 }
             }
@@ -1295,6 +1334,8 @@ internal static unsafe class Program
             long lastFpsTimeMs = sw.ElapsedMilliseconds;
             long lastFpsFrames = 0;
             float measuredFps = 0.0f;
+            long nextNativeDumpMs = 2000;
+            long nextNameDumpMs = 2000;
 
             // 实验性 120FPS:120Hz 软限帧节拍。presentFrames 统计真实提交给交换链的帧数,
             // 叠加层用它的 500ms 窗口均值报告玩家真正看到的帧率(插值模式下 60 -> 120)。
@@ -1328,6 +1369,17 @@ internal static unsafe class Program
                 }
 
                 long nowMs = sw.ElapsedMilliseconds;
+                if (dumpNativeLive && _emulationStarted && nowMs >= nextNativeDumpMs)
+                {
+                    NativeGameDebug.TryLogLiveRam();
+                    nextNativeDumpMs = nowMs + 5000;
+                }
+                if (dumpNamesLive && _emulationStarted && nowMs >= nextNameDumpMs)
+                {
+                    try { GameLogger.Info("NativeGame", "\n" + NativeGameDebug.DumpNameCache()); }
+                    catch (Exception ex) { GameLogger.Warn("NativeGame", "名字缓存读取失败: " + ex.Message); }
+                    nextNameDumpMs = nowMs + 2000;
+                }
                 if (nowMs - lastFpsTimeMs >= 500)
                 {
                     long windowMs = nowMs - lastFpsTimeMs;
@@ -1356,6 +1408,10 @@ internal static unsafe class Program
 
                 var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
                 SyncCustomCheatsUi(force: false);
+
+				NativeGameUiData.Update(_emulationStarted);
+				GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default, _renderer?.SubScreenBounds ?? default);
+                BitmapOverlay.Flush();
                 UiBridge.mm3_ui_update(&telemetry);
                 Sdl3Native.SDL_GetWindowSizeInPixels(_sdlWindow, out _width, out _height);
                 _renderer?.Present(_width, _height);
@@ -1587,6 +1643,7 @@ internal static unsafe class Program
         _renderer?.Dispose();
         if (_sdlWindow != 0)
         {
+            GameDialogs.Shutdown();
             UiBridge.mm3_ui_shutdown();
             Sdl3Native.SDL_DestroyWindow(_sdlWindow);
             Sdl3Native.SDL_Quit();
@@ -4137,6 +4194,7 @@ internal static unsafe class Program
                     if (_emulationStarted)
                     {
                         _paused = false;
+                        GameDialogs.CancelActive();
                         if (Game.StopForReload())
                         {
                             _emulationStarted = false;
@@ -4257,6 +4315,106 @@ internal static unsafe class Program
                     UiBridge.mm3_ui_show_toast(disabled ? "info" : "warning", "自定义金手指", disableSummary, 4500);
                     break;
                 }
+                case Mm3Action.NativeGameSetVehicleItem:
+                {
+                    string result = "游戏尚未运行";
+                    if (_emulationStarted)
+                    {
+                        try
+                        {
+                            string[] parts = item.Path?.Split(':') ?? [];
+                            if (parts.Length == 3 && parts[0].Length == 1 &&
+                                int.TryParse(parts[1], out int slot) && int.TryParse(parts[2], out int newId))
+                            {
+                                uint? address = NativeVehicleService.SetItemId(item.Arg, parts[0][0], slot, newId);
+                                result = address is null
+                                    ? "参数无效（车辆/槽位/ID 超出范围）"
+                                    : $"已把槽位 {slot} 改为 ID {newId}（地址 0x{address.Value:X}，原版可能需要重新载入装备才生效）";
+                                NativeGameUiData.ForceRefresh();
+                            }
+                            else result = "参数格式错误";
+                        }
+                        catch (Exception ex) { result = "写入失败: " + ex.Message; }
+                    }
+                    UiBridge.mm3_ui_show_toast("info", "战车道具 ID", result, 3200);
+                    break;
+                }
+                case Mm3Action.NativeGameSetItemQuantity:
+                {
+                    string result = "游戏尚未运行";
+                    if (_emulationStarted)
+                    {
+                        try
+                        {
+                            string[] parts = item.Path?.Split(':') ?? [];
+                            if (parts.Length == 2 && int.TryParse(parts[0], out int slot) &&
+                                int.TryParse(parts[1], out int quantity))
+                            {
+                                uint? address = NativeInventoryService.SetQuantity(item.Arg, slot, quantity);
+                                result = address is null
+                                    ? "参数无效（分类/槽位/数量超出范围）"
+                                    : $"已把槽位 {slot} 数量改为 {quantity}（地址 0x{address.Value:X}）";
+                                NativeGameUiData.ForceRefresh();
+                            }
+                            else result = "参数格式错误";
+                        }
+                        catch (Exception ex) { result = "写入失败: " + ex.Message; }
+                    }
+                    UiBridge.mm3_ui_show_toast("info", "道具数量", result, 3200);
+                    break;
+                }
+                case Mm3Action.NativeGameSetVehicleByte:
+                {
+                    string result = "游戏尚未运行";
+                    if (_emulationStarted)
+                    {
+                        try
+                        {
+                            string[] parts = item.Path?.Split(':') ?? [];
+                            if (parts.Length == 3 && int.TryParse(parts[0], out int slot) &&
+                                int.TryParse(parts[1], out int off) && int.TryParse(parts[2], out int value))
+                            {
+                                uint? address = NativeVehicleService.SetByte(item.Arg, slot, off, value);
+                                result = address is null ? "参数无效"
+                                    : $"已把槽 {slot} 的 +{off:X} 字节改为 {value}（0x{address.Value:X}）";
+                                NativeGameUiData.ForceRefresh();
+                            }
+                            else result = "参数格式错误";
+                        }
+                        catch (Exception ex) { result = "写入失败: " + ex.Message; }
+                    }
+                    UiBridge.mm3_ui_show_toast("info", "装备字节", result, 3200);
+                    break;
+                }
+                case Mm3Action.NativeGameSetVehicleRaw:
+                {
+                    string result = "游戏尚未运行";
+                    if (_emulationStarted)
+                    {
+                        try
+                        {
+                            string[] parts = item.Path?.Split(':') ?? [];
+                            if (parts.Length == 3 && int.TryParse(parts[0], out int slot) &&
+                                int.TryParse(parts[1], out int word) && int.TryParse(parts[2], out int value))
+                            {
+                                uint? address = NativeVehicleService.SetRawField(item.Arg, slot, word, value);
+                                result = address is null
+                                    ? "参数无效（槽/偏移/值超出范围）"
+                                    : $"已把槽 {slot} 的 +{word * 2:X} 改为 {value}（地址 0x{address.Value:X}）";
+                                NativeGameUiData.ForceRefresh();
+                            }
+                            else result = "参数格式错误";
+                        }
+                        catch (Exception ex) { result = "写入失败: " + ex.Message; }
+                    }
+                    UiBridge.mm3_ui_show_toast("info", "装备字段", result, 3200);
+                    break;
+                }
+                case Mm3Action.NativeGameRefresh:
+                    NativeGameUiData.ForceRefresh();
+                    UiBridge.mm3_ui_show_toast("info", "游戏数据",
+                        _emulationStarted ? "已刷新背包与战车数据" : "游戏尚未运行", 1500);
+                    break;
                 case Mm3Action.NextSlot:
                     _saveSlot = _saveSlot % SaveSlots.Count + 1;
                     PublishSaveSlots();
@@ -4735,6 +4893,8 @@ internal static unsafe class Program
         held = down;
     }
 
+    private static bool s_releaseDialogButtons;
+
     private static void PollSdlInputs()
     {
         byte* keys = Sdl3Native.SDL_GetKeyboardState(out int numKeys);
@@ -4748,7 +4908,9 @@ internal static unsafe class Program
         }
         _prevFullscreenKey = fsDown;
 
-        bool menuOpen = UiBridge.mm3_ui_is_menu_open();
+        bool gameDialogOpen = GameDialogs.CapturesInput;
+        s_releaseDialogButtons |= gameDialogOpen;
+        bool menuOpen = gameDialogOpen || UiBridge.mm3_ui_is_menu_open();
         bool f2Down = Sdl3Native.SDL_SCANCODE_F2 < numKeys && keys[Sdl3Native.SDL_SCANCODE_F2] != 0;
         if (f2Down && !_prevF2Key && !menuOpen)
         {
@@ -4776,9 +4938,9 @@ internal static unsafe class Program
         PollSlot(ControlSlot.SlotSave, Mm3Action.SaveSlot, ref _saveHeld, keys, numKeys, allowSlots);
         PollSlot(ControlSlot.SlotPrev, Mm3Action.PrevSlot, ref _prevSlotHeld, keys, numKeys, allowSlots);
         PollSlot(ControlSlot.SlotNext, Mm3Action.NextSlot, ref _nextSlotHeld, keys, numKeys, allowSlots);
-        PollSlot(ControlSlot.SlotLoad, Mm3Action.LoadSlot, ref _loadHeld, keys, numKeys, allowSlots);
+        PollSlot(ControlSlot.SlotLoad, Mm3Action.LoadSlot, ref _loadHeld, keys, numKeys, allowSlots || (_emulationStarted && gameDialogOpen));
 
-        if (!_emulationStarted || menuOpen)
+        if (!_emulationStarted || (menuOpen && !gameDialogOpen))
         {
             _fastForwarding = false;
             _prevFfKey = false;
@@ -4818,6 +4980,11 @@ internal static unsafe class Program
             ffActive |= PadDown(_settings.PadBindings[(int)ControlSlot.FastForward]);
         }
 
+        if (s_autopressSequence is null && GameDialogs.RouteButtons(state))
+        {
+            Keypad.Pressed = Buttons.None;
+            return;
+        }
         if (ffActive && !_prevFfKey)
         {
             _fastForwarding = !_fastForwarding;
@@ -4830,6 +4997,12 @@ internal static unsafe class Program
             return;
         }
 
+        if (s_releaseDialogButtons)
+        {
+            const Buttons dialogButtons = Buttons.A | Buttons.B | Buttons.X | Buttons.Y | Buttons.Up | Buttons.Down | Buttons.Left | Buttons.Right | Buttons.L | Buttons.R;
+            s_releaseDialogButtons = (state & dialogButtons) != 0;
+            state &= ~dialogButtons;
+        }
         Keypad.Pressed = s_autoNewGame ? s_autoPressed : state;
     }
 

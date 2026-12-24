@@ -102,9 +102,26 @@ function Invoke-UiBuild {
         $cmdLine = "call `"$($vcvars.FullName)`" >nul && $configure && $build"
         & cmd.exe /c $cmdLine
     } else {
-        & $cmake -S $uiDir -B $uiBuild -DCMAKE_BUILD_TYPE=Release
-        if ($LASTEXITCODE -ne 0) { throw "UI CMake configure failed." }
+        # 便携 MinGW 环境没有 nmake。显式指定生成器及编译器，避免继承旧缓存。
+        $toolBin = 'D:/tools/mingw64/bin'
+        if (Test-Path (Join-Path $toolBin 'g++.exe')) { $env:Path = "$toolBin;$env:Path" }
+        $gcc = Get-Command gcc.exe -ErrorAction SilentlyContinue
+        $gxx = Get-Command g++.exe -ErrorAction SilentlyContinue
+        $ninja = Get-Command ninja.exe -ErrorAction SilentlyContinue
+        if (!$gcc -or !$gxx -or !$ninja) { throw '原生 UI 构建需要 Visual Studio C++ 工具链，或 PATH 中的 MinGW GCC 和 Ninja。' }
+        $uiBuild = Join-Path $uiDir 'build-mingw-ninja'
+        $uiOut = Join-Path $uiBuild 'out/mm3_ui.dll'
+        Write-Host "  Ninja + MinGW: $($gxx.Source)"
+        & $cmake -S $uiDir -B $uiBuild -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_COMPILER=$($gcc.Source)" "-DCMAKE_CXX_COMPILER=$($gxx.Source)" "-DCMAKE_MAKE_PROGRAM=$($ninja.Source)"
+        if ($LASTEXITCODE -ne 0) { throw 'UI CMake configure failed (MinGW + Ninja).' }
         & $cmake --build $uiBuild --config Release -j 8
+        if ($LASTEXITCODE -ne 0) { throw '原生 UI 编译失败（MinGW + Ninja）。' }
+        # 发布流程仍使用 src/ui/build 下的标准产物位置。
+        $publishUi = Join-Path $uiDir 'build/out'
+        $publishSdl = Join-Path $uiDir 'build/_deps/sdl3-build'
+        New-Item -ItemType Directory -Force $publishUi,$publishSdl | Out-Null
+        Copy-Item -LiteralPath $uiOut -Destination $publishUi -Force
+        Copy-Item -LiteralPath (Join-Path $uiBuild '_deps/sdl3-build/SDL3.dll') -Destination $publishSdl -Force
     }
     if ($LASTEXITCODE -ne 0) { throw "原生 UI 编译失败（mm3_ui.dll）。" }
     if (-not (Test-Path $uiOut)) { throw "UI 编译后没有找到 $uiOut" }
@@ -265,6 +282,17 @@ $uiBuild = Join-Path $root 'src\ui\build'
 $uiOut = Join-Path $uiBuild 'out\mm3_ui.dll'
 $uiNewest = Get-UiSourceNewest
 $distUi = Join-Path $dist 'mm3_ui.dll'
+# 工作区首次打包可以复用 dist 中仍与当前 UI 源码匹配的完整原生产物。
+$distSdl = Join-Path $dist 'SDL3.dll'
+if ((-not (Test-Path $uiOut)) -and (Test-UiExport $distUi) -and
+    (Test-Path $distSdl) -and ((Get-Item $distUi).LastWriteTime -ge $uiNewest)) {
+    $publishUi = Join-Path $uiBuild 'out'
+    $publishSdl = Join-Path $uiBuild '_deps/sdl3-build'
+    New-Item -ItemType Directory -Force $publishUi,$publishSdl | Out-Null
+    Copy-Item -LiteralPath $distUi -Destination $publishUi
+    Copy-Item -LiteralPath $distSdl -Destination $publishSdl
+    Write-Host '  已复用 dist 中的最新原生 UI 和 SDL3。'
+}
 $needUi = (-not (Test-Path $uiOut)) -or
           ($uiNewest -gt (Get-Item $uiOut).LastWriteTime) -or
           (-not (Test-UiExport $uiOut)) -or

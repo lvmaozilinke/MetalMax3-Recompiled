@@ -1,11 +1,15 @@
 using MetalMax3.Experimental.EncounterLure;
+using MetalMax3.Ui;
 
 namespace MetalMax3.Experimental;
 
 /// <summary>启动前固定需要重启的设置。即时设置在启动器和游戏中都可以更新。</summary>
 internal sealed class ExperimentalFeatures
 {
+    private readonly HostSettings _settings;
     private readonly bool _tankMenuY;
+    private readonly bool _rmiWindowed;
+    private readonly bool _rmiWindowedDebug;
     private readonly bool _vehiclePassengers;
     private readonly bool _allowDogVehicle;
     private readonly int[] _vehicleSeatLimits = new int[15];
@@ -14,7 +18,10 @@ internal sealed class ExperimentalFeatures
 
     public ExperimentalFeatures(HostSettings settings)
     {
+        _settings = settings;
         _tankMenuY = settings.TankMenuYSwitch;
+        _rmiWindowed = settings.RmiWindowed;
+        _rmiWindowedDebug = settings.RmiWindowedDebug;
         _vehiclePassengers = settings.VehiclePassengers;
         _allowDogVehicle = settings.AllowDogVehicle;
         Array.Copy(settings.VehicleSeatLimits, _vehicleSeatLimits, Math.Min(_vehicleSeatLimits.Length, settings.VehicleSeatLimits.Length));
@@ -66,6 +73,13 @@ internal sealed class ExperimentalFeatures
 
     public void Install(string? romHash, Func<bool>? inBattle = null)
     {
+        NativeUiTest.Install();
+        NativeTextProbe.Install(romHash);
+        if (_rmiWindowedDebug) NativeDialogTrace.Install(romHash);
+        if (_rmiWindowed) ConfiguredNpcDialogs.Install(romHash, _rmiWindowedDebug);
+        StampShopDialog.Install(romHash, _rmiWindowed, _rmiWindowedDebug);
+        // 自动扫描并安装所有标了 [UiModule] 的功能包（出售窗口等），新增功能不再改这里。
+        UiModuleRegistry.InstallAll(new UiModuleContext(romHash, _rmiWindowedDebug, _settings));
         MetalMax3.NativeGame.NativeEncounterLauncher.Reset();
         bool supportedRom = romHash is RomVersions.ChineseMerged or RomVersions.ChineseBase;
         if (supportedRom) MetalMax3.NativeGame.NativeEncounterLauncher.Install();

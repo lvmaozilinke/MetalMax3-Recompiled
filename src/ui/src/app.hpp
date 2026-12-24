@@ -12,6 +12,7 @@ constexpr int kSaveSlotCount = 8;
 struct App {
     Mm3UiSettings settings{};
     Mm3DebugTelemetry telemetry{};
+    Mm3NativeGameData native_game_data{};
     Mm3SaveSlotInfo save_slots[kSaveSlotCount]{};
     int save_slots_count = 0;
     int save_slots_revision = 0;

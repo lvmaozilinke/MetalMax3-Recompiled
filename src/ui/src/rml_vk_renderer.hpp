@@ -30,6 +30,16 @@ public:
                     uint32_t width, uint32_t height, VkImageLayout currentLayout);
     void EndFrame();
 
+    // 直接把一张 RGBA 位图贴到交换链矩形（通用 overlay，与 RmlUi 文档独立）。
+    // 坐标为交换链像素；仅在内容变化时调用，静止帧不重复上传。
+    bool SetOverlay(int slot, const Rml::byte* rgba, int width, int height,
+                    uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1);
+    void SetOverlayOffset(int slot, float offsetX, float offsetY);
+    void ClearOverlay(int slot);
+    void ClearOverlay();
+    // 在 RmlUi context->Render() 之前调用（同一 render pass 内），让 RmlUi 窗口盖在 overlay 之上。
+    void RenderOverlay();
+
     // Rml::RenderInterface
     Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices, Rml::Span<const int> indices) override;
     void RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation, Rml::TextureHandle texture) override;
@@ -110,6 +120,12 @@ private:
     VkCommandPool mUploadPool = VK_NULL_HANDLE;
     VkCommandBuffer mUploadCmd = VK_NULL_HANDLE;
     VkFence mUploadFence = VK_NULL_HANDLE;
+    // 异步上传：提交后不立即等待 fence，等下一次复用上传资源/销毁纹理/关闭时再等待，
+    // 避免 overlay 换页时在渲染线程上同步等 GPU 复制造成掉帧。
+    VkBuffer mPendingStaging = VK_NULL_HANDLE;
+    VmaAllocation mPendingStagingAlloc = VK_NULL_HANDLE;
+    bool mUploadInFlight = false;
+    void WaitPendingUpload();
 
     VkDescriptorSetLayout mUboLayout = VK_NULL_HANDLE;
     VkDescriptorSetLayout mTexLayout = VK_NULL_HANDLE;
@@ -152,6 +168,18 @@ private:
     bool mHasClipMaskRect = false;
     bool mInRenderPass = false;
     bool mInitialized = false;
+
+    // 通用 RGBA overlay 槽（3 个）：由各功能包自定义用途（如列表/顶部面板/光标）。
+    // 纹理与 quad 尽量复用，避免每帧重建导致掉帧。
+    struct OverlaySlot {
+        Rml::TextureHandle texture = 0;
+        Rml::CompiledGeometryHandle quad = 0;
+        bool active = false;
+        uint32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        int width = 0, height = 0;
+        float offsetX = 0.0f, offsetY = 0.0f;
+    };
+    OverlaySlot mOverlays[3];
 };
 
 }  // namespace ui

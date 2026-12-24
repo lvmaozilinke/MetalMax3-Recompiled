@@ -56,6 +56,16 @@ internal enum Mm3Action : int
     CustomCheatsToggle = 34,
     /// <summary>一键关闭所有自定义金手指分组：把每个分组标题写成 off 标记并重载。</summary>
     CustomCheatsDisableAll = 35,
+    /// <summary>立即强制重读背包/战车快照并推送给「游戏数据」页。</summary>
+    NativeGameRefresh = 36,
+    /// <summary>修改战车装备/容量道具 ID：arg=车辆 ID，path="E:槽:新ID" 或 "C:槽:新ID"。</summary>
+    NativeGameSetVehicleItem = 37,
+    /// <summary>修改背包道具数量：arg=分类(0..3)，path=槽位下标，另需 arg2——用 path="槽:数量"。</summary>
+    NativeGameSetItemQuantity = 38,
+    /// <summary>修改战车装备槽任意 u16 字段：arg=车辆ID，path="槽:字偏移:值"，字偏移=字节偏移/2。</summary>
+    NativeGameSetVehicleRaw = 39,
+    /// <summary>修改战车装备槽任意字节：arg=车辆ID，path="槽:字节偏移:值"。</summary>
+    NativeGameSetVehicleByte = 40,
 }
 
 internal static unsafe class UiBridge
@@ -150,8 +160,12 @@ internal static unsafe class UiBridge
         public int BountyEncounter;
         public int GuideEncounterMixNeighbors;
         public int GuideEncounterMaxEnemies;
-        // 战斗进入过渡:必须与 src/ui/src/mm3_ui_api.h 末尾字段顺序/类型完全一致。
-        // 0=旧版 UI 未写;1=关闭,2..10=九种动态转场(对应内部模式 1..9)。
+		
+		// 顺序必须与 src/ui/src/mm3_ui_api.h 的 Mm3UiSettings 末尾字段完全一致：
+		// RmiWindowed/RmiWindowedDebug 在战斗转场字段之前。
+		public int RmiWindowed;
+        public int RmiWindowedDebug;
+		// 战斗进入过渡:0=旧版 UI 未写;1=关闭,2..10=九种动态转场(对应内部模式 1..9)。
         public int BattleTransitionMode;
         // 0=旧版 UI 未写;1..100=强度。
         public int BattleTransitionStrength;
@@ -159,6 +173,9 @@ internal static unsafe class UiBridge
         public int TankReplaceConfirm;
         // 1=荒原终端（新版）, 2=经典版；0=旧版 UI 未写该字段。
         public int UiStyle;
+        // 追加字段(第五批):优化售出界面与调试日志（重启后生效）。
+        public int StampShopSellUi;
+        public int StampShopSellUiDebug;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -224,6 +241,68 @@ internal static unsafe class UiBridge
         public fixed byte ScreenshotPath[320];
     }
 
+    /// <summary>
+    /// UI「游戏数据」页使用的背包 / 战车实时快照。
+    /// 字段顺序与字节数必须与 src/ui/src/mm3_ui_api.h 的 Mm3NativeGameData 完全一致。
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct Mm3NativeGameData
+    {
+        public const int MaxItems = 560;
+        public const int MaxVehicles = 12;
+        public const int EquipSlots = 9;
+        public const int CargoSlots = 18;
+        public const int AmmoSlots = 16;
+        public const int NameBytes = 32;
+
+        public int Revision;
+        public int Running;       // 0=未运行/读取失败, 1=已读取
+        public int ItemCount;     // items 中有效条目数（仅非空道具）
+        public int VehicleCount;  // 当前可见战车数
+        public fixed int CategoryCount[4];  // 各分类非空件数：0恢复 1战斗 2特殊 3装备
+        public fixed int CategorySlots[4];  // 各分类总格数
+
+        public fixed ushort ItemSlot[MaxItems];
+        public fixed ushort ItemId[MaxItems];
+        public fixed ushort ItemQuantity[MaxItems];
+        public fixed ushort ItemCategory[MaxItems];
+
+        public fixed int VehicleRow[MaxVehicles];
+        public fixed int VehicleId[MaxVehicles];
+        public fixed int VehicleCapacity[MaxVehicles];
+        public fixed int VehicleUsedCapacity[MaxVehicles];
+        public fixed byte VehicleName[MaxVehicles * NameBytes]; // 每车 32 字节 UTF-8，NUL 结尾
+        public fixed ushort VehicleEquipItemId[MaxVehicles * EquipSlots];
+        public fixed ushort VehicleEquipStatus[MaxVehicles * EquipSlots];
+        /// <summary>每个装备槽 0x14 字节的 10 个 u16 原始字段（对照游戏内属性用）。</summary>
+        public fixed ushort VehicleEquipRaw[MaxVehicles * EquipSlots * 10];
+        /// <summary>同一槽的 20 字节视图（星级+9、当前弹+8、改造档+2/+3/+4 等字节字段）。</summary>
+        public fixed byte VehicleEquipBytes[MaxVehicles * EquipSlots * 20];
+        /// <summary>ROM 静态目录基础属性（与实例值对照）。</summary>
+        public fixed ushort VehicleEquipBaseAttack[MaxVehicles * EquipSlots];
+        public fixed ushort VehicleEquipBaseDefense[MaxVehicles * EquipSlots];
+        public fixed ushort VehicleEquipBaseAmmo[MaxVehicles * EquipSlots];
+        public fixed ushort VehicleEquipBaseWeight[MaxVehicles * EquipSlots];
+        public fixed byte VehicleEquipRangeCode[MaxVehicles * EquipSlots];
+        public fixed byte VehicleEquipAttributeCode[MaxVehicles * EquipSlots];
+        public fixed byte VehicleEquipKind[MaxVehicles * EquipSlots];
+        public fixed byte VehicleEquipStatusLevel[MaxVehicles * EquipSlots];
+        public fixed int VehicleEquipSellPrice[MaxVehicles * EquipSlots];
+        /// <summary>每槽 96 字节 UTF-8：类型/范围/属性/特性标签。</summary>
+        public fixed byte VehicleEquipTags[MaxVehicles * EquipSlots * 96];
+        public fixed ushort VehicleCargo[MaxVehicles * CargoSlots];
+        public fixed ushort VehicleCargoWeight[MaxVehicles * CargoSlots];
+        /// <summary>每货舱格 32 字节 UTF-8 中文名。</summary>
+        public fixed byte VehicleCargoName[MaxVehicles * CargoSlots * 32];
+        public fixed byte VehicleAmmoShell[MaxVehicles * AmmoSlots];
+        public fixed byte VehicleAmmoQuantity[MaxVehicles * AmmoSlots];
+
+        // 物品目录名称（UTF-8, NUL 结尾），从 ROM 归档导出；与上面的条目一一对应。
+        public fixed byte ItemName[MaxItems * 32];
+        public fixed byte ItemDescription[MaxItems * 128];
+        public fixed byte VehicleEquipName[MaxVehicles * EquipSlots * 32];
+    }
+
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool mm3_ui_init(
@@ -234,12 +313,50 @@ internal static unsafe class UiBridge
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_shutdown();
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DialogOption
+    {
+        internal int Id;
+        internal nint Label;
+    }
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static extern bool mm3_ui_open_dialog(ulong session,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string title,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string body,
+        DialogOption* options, int count, delegate* unmanaged[Cdecl]<ulong, int, int, void> onResult);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_close_dialog(ulong session);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_set_dialog_screen(uint x0, uint y0, uint x1, uint y1);
+
+    // 通用位图 overlay 槽（交换链像素坐标）：slot 0/1/2 由功能自定义用途（如列表/顶部面板/光标）。
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static extern unsafe bool mm3_ui_overlay_set_bitmap(int slot, byte* rgba, int width, int height,
+        uint x0, uint y0, uint x1, uint y1);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_overlay_set_offset(int slot, float offsetX, float offsetY);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_overlay_clear(int slot);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_focus_dialog(ulong session, int option);
+
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool mm3_ui_handle_event(void* sdlEvent);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_update(Mm3DebugTelemetry* telemetry);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_native_game_data(Mm3NativeGameData* data);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_set_save_slots(
