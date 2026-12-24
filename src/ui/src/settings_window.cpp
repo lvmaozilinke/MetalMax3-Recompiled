@@ -998,10 +998,10 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
     // PiP border width (Corner Overlay)
     {
         auto help = Rml::String(i18n::pick(
-            "调整画中画叠加时副屏四周黑边的宽度（-32~32 像素，默认 0）：负值向内收窄，0 为无黑边，正值向外扩展。改的是 PC 实际像素，窗口缩放后宽度不变；仅在画中画叠加布局下生效。",
-            "調整畫中畫疊加時副螢幕四周黑邊的寬度（-32~32 像素，預設 0）：負值向內收窄，0 為無黑邊，正值向外擴展。改的是 PC 實際像素，視窗縮放後寬度不變；僅在畫中畫疊加配置下生效。",
-            "Width of the black border around the overlaid screen in Corner Overlay (-32..32 px, default 0): negative values inset the picture, 0 removes the border, positive values expand it outward. This is in physical window pixels and does not scale with the window. Only applies to Corner Overlay.",
-            "ピクチャーインピクチャー時に重ねた画面の周囲の黒縁幅（-32〜32 ピクセル、既定 0）。負値は内側へ収め、0 は縁なし、正値は外側へ広げます。ウィンドウの物理ピクセル単位で、レイアウトは Corner Overlay のみ有効です。"));
+            "调整画中画叠加时副屏四周黑边的宽度（-32~32 像素，默认 0）：正值向外扩展黑边；0 不画黑边；负值从外向内裁剪副屏画面，裁掉的外围不再显示，剩余画面放大铺满原位置。改的是 PC 实际像素，窗口缩放后数值不变；仅在画中画叠加布局下生效。",
+            "調整畫中畫疊加時副螢幕四周黑邊的寬度（-32~32 像素，預設 0）：正值向外擴展黑邊；0 不畫黑邊；負值從外往內裁剪副螢幕畫面，裁掉的外圍不再顯示，剩餘畫面放大填滿原位置。改的是 PC 實際像素，視窗縮放後數值不變；僅在畫中畫疊加配置下生效。",
+            "Width of the black border around the overlaid screen in Corner Overlay (-32..32 px, default 0): positive values expand the border outward; 0 draws no border; negative values crop the picture inward from its outer edges and zoom the remaining image to fill the original PiP rectangle. Values are physical window pixels and do not scale with the window. Only applies to Corner Overlay.",
+            "ピクチャーインピクチャー時に重ねた画面の周囲の黒縁幅（-32〜32 ピクセル、既定 0）。正値は外側へ黒縁を広げ、0 は黒縁なし、負値は外側から内側へ画面を切り抜き、残った部分を元の領域いっぱいに拡大表示します。ウィンドウの物理ピクセル単位で、レイアウトは Corner Overlay のみ有効です。"));
         auto& row = left.add_child<NumberButton>(NumberButton::Props{
             .key = i18n::pick("下屏叠加黑边", "下屏疊加黑邊", "PiP Border Width", "下画面の縁取り幅"),
             .getValue = [] { return std::clamp(cfg().pip_border_width_bias, 1, 65) - 33; },

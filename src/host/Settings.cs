@@ -68,7 +68,7 @@ internal sealed unsafe class HostSettings
     public float UiScale { get; set; } = 0.0f;
     public PipCorner PipCorner { get; set; } = PipCorner.TopLeft;
     public int PipSize { get; set; } = 1; // 0=25%, 1=33%, 2=42%, 3=52%, 4=62%, 5=72%, 6=12%, 7=16%, 8=20%
-    /// <summary>画中画副屏黑边宽度（物理像素）：负值向内收，0 无黑边，正值向外扩。</summary>
+    /// <summary>画中画副屏黑边宽度（物理像素）：负值向内裁剪源画面并铺满原区域，0 无黑边，正值向外扩。</summary>
     public int PipBorderWidth { get; set; } = ViewOptions.DefaultPipBorderWidth;
     public bool PipPreferOutside { get; set; } = true;
     public GraphicsFilter Filter { get; set; } = GraphicsFilter.Auto;
