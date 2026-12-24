@@ -120,7 +120,7 @@ public readonly record struct ViewOptions(
     /// <summary>画中画副屏黑边的可调范围（物理像素；负值向内收，0 无黑边，正值向外扩）。</summary>
     public const int MinPipBorderWidth = -32;
     public const int MaxPipBorderWidth = 32;
-    public const int DefaultPipBorderWidth = 4;
+    public const int DefaultPipBorderWidth = 0;
 
     /// <summary>
     /// 左右并排(横屏)时上屏/下屏的相对缩放系数：<c>HorizontalSplit</c>=-150 时上屏 3/2、下屏 1/2；
