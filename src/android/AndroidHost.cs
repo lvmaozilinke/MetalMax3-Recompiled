@@ -365,6 +365,8 @@ internal static unsafe class AndroidHost
         // 必须在 UI 初始化前完成，这样「设置 → 金手指」页一打开就能看到状态与分组列表（与桌面 Program 启动顺序一致）。
         CustomCheats.Initialize(AndroidPaths.DataDir);
         AndroidLog.Info($"cheats: initialized custom file={CustomCheats.FilePath} status={CustomCheats.Status}");
+        // 肉鸽远征：独立存档位于 data/saves/roguelike，不占用原版存档槽。
+        MetalMax3.Roguelike.RoguelikeRuntime.Initialize(AndroidPaths.DataDir);
         // 侧边抽屉里选择的游戏速度（0.5x~4x）：帧节拍倍率，跨启动持久化。
         Video.SetSpeedMultiplier(Settings.GameSpeedMultiplier);
         if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MM3_HD_BATTLE_BG")))
@@ -932,6 +934,12 @@ internal static unsafe class AndroidHost
             : Model.DSLite;
 
         BattleAttackMemory.ResetBattle();
+        // 战斗桥仅在肉鸽专属会话下安装，绝不干扰普通单机游戏。
+        if (MetalMax3.Roguelike.RoguelikeRuntime.IsDedicatedSaveSession)
+            MetalMax3.Roguelike.RoguelikeBattleBridge.Install();
+        else
+            MetalMax3.Roguelike.RoguelikeBattleBridge.ResetActive();
+        Game.SavePathOverride = MetalMax3.Roguelike.RoguelikeRuntime.DedicatedSavePathForStartup;
         ResetBattleTransition();
         ResetFieldHdAndroid();
         bool ok = Game.Start(GameId, model, userSettings, message =>
@@ -1212,6 +1220,11 @@ internal static unsafe class AndroidHost
             if (_gameStarted)
             {
                 Game.FlushSave();
+                if (MetalMax3.Roguelike.RoguelikeRuntime.IsDedicatedSaveSession && !Program.IsInBattleNow &&
+                    SaveSlots.SaveStateToPath(MetalMax3.Roguelike.RoguelikeRuntime.RunResumeStatePath, out _))
+                {
+                    MetalMax3.Roguelike.RoguelikeRuntime.WriteRunResumeJson();
+                }
             }
         }
         catch (Exception e)
@@ -2104,6 +2117,8 @@ internal static unsafe class AndroidHost
                 // 暂停时 PresentLoop 不会走到下面的 AndroidUi.Update, 槽位动作队列也要在这里排空,
                 // 否则暂停状态下点即时存档会一直没反应。SaveSlot 内部会临时放行游戏线程再恢复暂停。
                 AndroidUi.DrainPendingSlotActions();
+                AndroidUi.DrainPendingRoguelikeActions();
+                TickRoguelike();
                 Thread.Sleep(16);
                 continue;
             }
@@ -2381,7 +2396,7 @@ internal static unsafe class AndroidHost
 
         // Visibility of the on-screen pad is owned by MainActivity's UI-thread poller (a View must not be touched
         // from this thread, and it also has to hide while the RmlUi UI is open).
-        Keypad.Pressed = buttons;
+        Keypad.Pressed = buttons | MetalMax3.Roguelike.RoguelikeRuntime.GetSyntheticButtons();
         if (buttons != 0)
         {
             Interlocked.Or(ref _heldButtonsMask, (int)buttons);
@@ -4158,5 +4173,143 @@ internal static unsafe class AndroidHost
         _saveSlot = _saveSlot <= 1 ? SaveSlots.Count : _saveSlot - 1;
         PublishSaveSlots();
         AndroidUi.ShowToast("即时存档槽位", $"当前槽位 {_saveSlot}/{SaveSlots.Count}", "info", 1400);
+    }
+
+    // -------------------------------------------------------- roguelike
+
+    public static void StartRoguelikeFromUi()
+    {
+        if (MetalMax3.Roguelike.RoguelikeRuntime.HasRunResumeSave)
+        {
+            UiBridge.mm3_ui_hide_prelaunch();
+            MetalMax3.Roguelike.RoguelikeRuntime.EnterResumePrompt();
+            return;
+        }
+        MetalMax3.Roguelike.RoguelikeRuntime.PrepareDedicatedSave(resetToSeed: true);
+        EnsureAudio();
+        bool ok = StartGame(message => AndroidLog.Error("ROGUELIKE START ERROR: " + message));
+        if (ok)
+        {
+            MetalMax3.Roguelike.RoguelikeRuntime.ShowBootCover();
+        }
+        else
+        {
+            UiBridge.mm3_ui_open_prelaunch();
+        }
+    }
+
+    public static void HandleRoguelikeCommand(string command)
+    {
+        var outcome = MetalMax3.Roguelike.RoguelikeRuntime.HandleCommand(command ?? "", _gameStarted, Program.IsInBattleNow);
+        if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.SaveRunProgress)
+        {
+            if (_gameStarted && !Program.IsInBattleNow &&
+                SaveSlots.SaveStateToPath(MetalMax3.Roguelike.RoguelikeRuntime.RunResumeStatePath, out string saveMsg))
+            {
+                MetalMax3.Roguelike.RoguelikeRuntime.WriteRunResumeJson();
+                MetalMax3.Roguelike.RoguelikeRuntime.NotifyManualSaveComplete(true, "已保存远征进度（下次进入可继续）。");
+                AndroidUi.ShowToast("肉鸽存档", "已保存当前远征进度。", "info", 2500);
+                AndroidLog.Info($"[ROGUELIKE] {saveMsg}");
+            }
+            else
+            {
+                MetalMax3.Roguelike.RoguelikeRuntime.NotifyManualSaveComplete(false, "当前状态无法保存（请在大世界非战斗状态下保存）。");
+            }
+        }
+        else if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.ResumeSavedRun)
+        {
+            ReloadRoguelikeState(MetalMax3.Roguelike.RoguelikeRuntime.RunResumeStatePath,
+                () => MetalMax3.Roguelike.RoguelikeRuntime.OnRunResumed(),
+                "继续远征存档");
+        }
+        else if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.StartFreshRun)
+        {
+            EnsureAudio();
+            bool ok = StartGame(message => AndroidLog.Error("ROGUELIKE FRESH START ERROR: " + message));
+            if (ok) MetalMax3.Roguelike.RoguelikeRuntime.ShowBootCover();
+        }
+        else if (outcome == MetalMax3.Roguelike.RogueCommandOutcome.LoadPreBattleSave)
+        {
+            ReloadRoguelikeState(MetalMax3.Roguelike.RoguelikeRuntime.PreBattleSavePath,
+                () => MetalMax3.Roguelike.RoguelikeRuntime.OnPreBattleSaveRestored(),
+                "读取战前即时存档");
+        }
+    }
+
+    private static void ReloadRoguelikeState(string statePath, Action onSuccess, string label)
+    {
+        if (string.IsNullOrWhiteSpace(statePath) || !File.Exists(statePath))
+        {
+            AndroidUi.ShowToast("肉鸽存档", $"{label}失败：文件不存在。", "warning", 3000);
+            return;
+        }
+        try
+        {
+            byte[] candidate = File.ReadAllBytes(statePath);
+            EnsureAudio();
+            if (_gameStarted)
+            {
+                _paused = false;
+                if (!Game.StopForReload())
+                {
+                    AndroidLog.Error($"[ROGUELIKE] {label}: stop for reload timed out");
+                    return;
+                }
+                _gameStarted = false;
+                Program.RegisterRecompiledSections();
+            }
+            bool ok = StartGame(message => AndroidLog.Error($"[ROGUELIKE] {label} failed: {message}"), candidate);
+            if (ok)
+            {
+                MetalMax3.Experimental.VehicleDogSeat.Reset();
+                MetalMax3.Experimental.VehiclePassengerCombat.ResetTransfers();
+                BattleAttackMemory.ResetBattle();
+                ResetBattleTransition();
+                ResetFieldHdAndroid();
+                onSuccess();
+            }
+            else
+            {
+                _gameStarted = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            AndroidLog.Error($"[ROGUELIKE] {label} exception", ex);
+        }
+    }
+
+    public static void TickRoguelike()
+    {
+        if (!MetalMax3.Roguelike.RoguelikeRuntime.IsInitialized) return;
+        bool inBattle = Program.IsInBattleNow;
+        MetalMax3.Roguelike.RoguelikeRuntime.Tick(inBattle, _gameStarted);
+        if (MetalMax3.Roguelike.RoguelikeRuntime.ConsumeDefeatReloadRequest() &&
+            MetalMax3.Roguelike.RoguelikeRuntime.HasPreBattleSave)
+        {
+            ReloadRoguelikeState(MetalMax3.Roguelike.RoguelikeRuntime.PreBattleSavePath,
+                () => MetalMax3.Roguelike.RoguelikeRuntime.OnDefeatAutoReloaded(),
+                "战败自动读回整备存档");
+        }
+        if (MetalMax3.Roguelike.RoguelikeRuntime.ConsumeAutoSaveRequest() && _gameStarted && !inBattle)
+        {
+            if (SaveSlots.SaveStateToPath(MetalMax3.Roguelike.RoguelikeRuntime.RunResumeStatePath, out _))
+            {
+                MetalMax3.Roguelike.RoguelikeRuntime.WriteRunResumeJson();
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(MetalMax3.Roguelike.RoguelikeRuntime.PreBattleSavePath))
+                        File.Copy(MetalMax3.Roguelike.RoguelikeRuntime.RunResumeStatePath,
+                            MetalMax3.Roguelike.RoguelikeRuntime.PreBattleSavePath, overwrite: true);
+                }
+                catch { }
+            }
+        }
+        if (AndroidUi.Ready)
+        {
+            bool open = UiBridge.mm3_ui_is_roguelike_open();
+            if (open) MetalMax3.Roguelike.RoguelikeRuntime.NotifyOverlayOpenedExternally();
+            else MetalMax3.Roguelike.RoguelikeRuntime.NotifyOverlayClosedExternally();
+        }
     }
 }

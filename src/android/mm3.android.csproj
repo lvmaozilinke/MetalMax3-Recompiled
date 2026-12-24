@@ -101,6 +101,22 @@
     <Compile Include="..\host\Experimental\TankMenu\TankMenuPrompts.cs" Link="Experimental\TankMenu\TankMenuPrompts.cs" />
     <Compile Include="..\host\Experimental\TankMenu\TankMenuSwitch.cs" Link="Experimental\TankMenu\TankMenuSwitch.cs" />
     <EmbeddedResource Include="..\host\Experimental\TankMenu\Resources\*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
+    <!-- 肉鸽远征模式：与桌面宿主共用同一套逻辑与内嵌数据资源（无桌面专属依赖）。 -->
+    <Compile Include="..\host\Roguelike\RoguelikeBattleBridge.cs" Link="Roguelike\RoguelikeBattleBridge.cs" />
+    <Compile Include="..\host\Roguelike\RoguelikeConfig.cs" Link="Roguelike\RoguelikeConfig.cs" />
+    <Compile Include="..\host\Roguelike\RoguelikeHtml.cs" Link="Roguelike\RoguelikeHtml.cs" />
+    <Compile Include="..\host\Roguelike\RoguelikeModels.cs" Link="Roguelike\RoguelikeModels.cs" />
+    <Compile Include="..\host\Roguelike\RoguelikeNarrative.cs" Link="Roguelike\RoguelikeNarrative.cs" />
+    <Compile Include="..\host\Roguelike\RoguelikeOriginalData.cs" Link="Roguelike\RoguelikeOriginalData.cs" />
+    <Compile Include="..\host\Roguelike\RoguelikeOriginalNative.cs" Link="Roguelike\RoguelikeOriginalNative.cs" />
+    <Compile Include="..\host\Roguelike\RoguelikeRunEngine.cs" Link="Roguelike\RoguelikeRunEngine.cs" />
+    <Compile Include="..\host\Roguelike\RoguelikeRuntime.cs" Link="Roguelike\RoguelikeRuntime.cs" />
+    <EmbeddedResource Include="..\host\Roguelike\roguelike_catalog.json" LogicalName="roguelike_catalog.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\Roguelike\roguelike_item_effects.json" LogicalName="roguelike_item_effects.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\Roguelike\roguelike_glyph_map.json" LogicalName="roguelike_glyph_map.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\Roguelike\roguelike_vehicle_parts.json" LogicalName="roguelike_vehicle_parts.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\Roguelike\roguelike_config.json" LogicalName="roguelike_config.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\Roguelike\Resources\roguelike_seed.bin" LogicalName="roguelike_seed.bin" WithCulture="false" />
   </ItemGroup>
 
   <ItemGroup>

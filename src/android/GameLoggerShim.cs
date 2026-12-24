@@ -11,4 +11,10 @@ internal static class GameLogger
 
     public static void Info(string tag, string message) =>
         MetalMax3.Android.AndroidLog.Info($"[{tag}] {message}");
+
+    public static void Warn(string tag, string message) =>
+        MetalMax3.Android.AndroidLog.Warn($"[{tag}] {message}");
+
+    public static void Error(string tag, string message, Exception? ex = null) =>
+        MetalMax3.Android.AndroidLog.Error($"[{tag}] {message}", ex);
 }

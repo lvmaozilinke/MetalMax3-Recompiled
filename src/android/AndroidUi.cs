@@ -34,6 +34,7 @@ internal static unsafe class AndroidUi
         Ready = true;
         // 自定义金手指文件/状态：与桌面端 Program.SyncCustomCheatsUi(force:true) 对齐，UI 一就绪就推送。
         SyncCustomCheatsUi(force: true);
+        MetalMax3.Roguelike.RoguelikeRuntime.BindUi();
         AndroidLog.Info("UI: RmlUi layer initialised");
         return true;
     }
@@ -321,6 +322,9 @@ internal static unsafe class AndroidUi
         DrainPendingSlotActions();
         // 自定义金手指动作（保存/重载/打开/逐组开关/全部停用）：同样在 presenter 线程排空，避免碰 RmlUi / 写文件交叉。
         DrainPendingCheatActions();
+        // 肉鸽远征动作队列与状态机：在 presenter 线程统一执行，保证 RmlUi 与 Vulkan 线程安全。
+        DrainPendingRoguelikeActions();
+        AndroidHost.TickRoguelike();
         // 联机事件/聊天: 与 PC 主循环一样在 UI 线程排空 dswan 队列 (只有 presenter 线程可以碰 RmlUi)。
         DrainWanEvents();
         if (!Ready)
@@ -603,7 +607,17 @@ internal static unsafe class AndroidUi
             switch ((Mm3Action)action)
             {
                 case Mm3Action.LaunchGame:
-                    AndroidHost.StartGameFromUi();
+                    if (string.Equals(ReadUtf8Arg(path), "roguelike", StringComparison.OrdinalIgnoreCase))
+                    {
+                        s_pendingRoguelikeActions.Enqueue("__launch__");
+                    }
+                    else
+                    {
+                        AndroidHost.StartGameFromUi();
+                    }
+                    break;
+                case Mm3Action.Roguelike:
+                    s_pendingRoguelikeActions.Enqueue(ReadUtf8Arg(path));
                     break;
                 case Mm3Action.ResumeGame:
                     AndroidHost.SetPausedFromUi(false);
@@ -753,6 +767,8 @@ internal static unsafe class AndroidUi
 
     // 自定义金手指动作队列（OnAction 主线程入队，presenter 线程排空；path 已在入队时从原生缓冲区拷成托管字符串）。
     private static readonly System.Collections.Concurrent.ConcurrentQueue<(Mm3Action Action, int Arg, string? Path)> s_pendingCheatActions = new();
+    // 肉鸽远征动作队列（OnAction 主线程入队，presenter 线程排空执行）。
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<string> s_pendingRoguelikeActions = new();
     private static long s_customCheatsUiVersion = -1;
 
     /// <summary>
@@ -842,6 +858,28 @@ internal static unsafe class AndroidUi
     /// <c>ProcessActionQueue</c>). MUST NOT be called while the native UI lock is held: the actions call back into
     /// <see cref="ShowToast"/> / <c>mm3_ui_set_save_slots</c>.
     /// </summary>
+    public static void DrainPendingRoguelikeActions()
+    {
+        while (s_pendingRoguelikeActions.TryDequeue(out var cmd))
+        {
+            try
+            {
+                if (cmd == "__launch__")
+                {
+                    AndroidHost.StartRoguelikeFromUi();
+                }
+                else
+                {
+                    AndroidHost.HandleRoguelikeCommand(cmd);
+                }
+            }
+            catch (Exception e)
+            {
+                AndroidLog.Error($"roguelike action '{cmd}' failed", e);
+            }
+        }
+    }
+
     public static void DrainPendingSlotActions()
     {
         while (s_pendingSlotActions.TryDequeue(out var pending))

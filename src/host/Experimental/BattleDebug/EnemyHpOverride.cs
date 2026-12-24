@@ -82,11 +82,7 @@ internal static class EnemyHpOverride
             return;
         }
 
-#if MM3_ANDROID
-        return;
-#else
         if (!MetalMax3.Roguelike.RoguelikeRuntime.IsDedicatedSaveSession) return;
-#endif
         int targetHp = RoguelikeTargetHp;
         if (targetHp <= 0) return;
 

@@ -1070,3 +1070,21 @@ progress.gm-bar-low fill { background-color: #E04F47; }
     background-color: #9A7418;
     color: #FFFFFF;
 }
+
+/* 移动端触控与矮横屏适配：增大按钮/标签页热区，确保手指点击顺畅。 */
+@media (max-height: 640dp) {
+    .gm-shell {
+        padding: 8dp 14dp;
+        gap: 6dp;
+    }
+    .gm-btn, .gm-cta {
+        min-height: 40dp;
+        padding-top: 8dp;
+        padding-bottom: 8dp;
+    }
+    .gm-hud-actions button, .gm-hud-actions .gm-btn {
+        min-height: 36dp;
+        padding-left: 12dp;
+        padding-right: 12dp;
+    }
+}

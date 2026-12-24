@@ -45,14 +45,9 @@ internal static class EnemyHp
         // Consume once per emulated frame, including while disabled, so cancel clears the HUD.
         uint target = s_target;
         s_target = 0;
-#if MM3_ANDROID
-        if (!inBattle || scope == 0 || target is < 0x02000000 or > 0x023FFF92 || !HasHuntersEye())
-            return null;
-#else
         if (!inBattle || scope == 0 || target is < 0x02000000 or > 0x023FFF92 ||
             (!MetalMax3.Roguelike.RoguelikeRuntime.IsDedicatedSaveSession && !HasHuntersEye()))
             return null;
-#endif
 
         // FUN_020A3BC8 maps battle objects to combatants. Slots 0..6 belong to the party.
         uint slot = Memory.Peek<byte>(target + 0x6D);
