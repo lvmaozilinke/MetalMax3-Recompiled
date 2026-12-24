@@ -70,10 +70,10 @@ internal static class NativeInventoryService
         return new InventorySnapshot(recovery, battle, special, equipment);
     }
 
-    /// <summary>把某个背包槽位的数量写入运行中主存（ID 保持不变）。</summary>
+    /// <summary>把某个背包槽位的数量写入运行中主存（数量 &gt; 0 时 ID 保持不变；数量 0 表示清空该槽）。</summary>
     /// <param name="category">0=恢复 1=战斗 2=特殊 3=装备（与 UI 的 item_category 一致）。</param>
     /// <param name="slot">槽位下标（从 0 起，与 UI 的 item_slot 一致）。</param>
-    /// <param name="quantity">新数量（0..255）。</param>
+    /// <param name="quantity">新数量（0..255）；0 = 清空槽位（连物品编号一起清零）。</param>
     /// <returns>写入成功返回主存地址；参数非法返回 null。</returns>
     internal static uint? SetQuantity(int category, int slot, int quantity)
     {
@@ -116,16 +116,17 @@ internal static class NativeInventoryService
             default: return null;
         }
 
+        // 数量为 0 视为清空该槽：编号一并置 0（否则会残留一个「数量 0 但物品还在」的幽灵条目）。
         if (wordSlot)
         {
             uint packed = NativeGameMemory.ReadU32(ram, address);
-            uint id = packed & 0xFFFFu;
+            uint id = quantity == 0 ? 0u : packed & 0xFFFFu;
             NativeGameMemory.WriteU32(ram, address, ((uint)quantity << 16) | id);
         }
         else
         {
             ushort packed = NativeGameMemory.ReadU16(ram, address);
-            int id = packed & 0xFF;
+            int id = quantity == 0 ? 0 : packed & 0xFF;
             NativeGameMemory.WriteU16(ram, address, (ushort)((quantity << 8) | id));
         }
         return address;

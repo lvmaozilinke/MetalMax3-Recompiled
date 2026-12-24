@@ -13,6 +13,9 @@ internal static class NativeShopService
     private const int VehicleStride = 0x256;
     private const int VehicleEquipSlots = 9;
     private const int VehicleCargoMax = 18;
+    private const uint VehicleCapacityOffset = 0x20u;
+    internal const string EmptySlotReason = "空栏位";
+    internal const string LockedSlotReason = "未开启";
     private const uint MoneyAddress = 0x0219F768u;
     private const long MoneyMax = 0x7FFFFFFF;
 
@@ -75,10 +78,18 @@ internal static class NativeShopService
     /// （原价 ≤ 2、底盘 Category=11、物品记录 +0x09 等于 2）。
     /// 装备是否装在车上、车辆类型和实例限制仍由原版店内分支检查。
     /// </remarks>
+    /// <summary>
+    /// 开放全部物品可售的总开关（测试/自由模式）：true 时只保留「未知物品」限制，
+    /// 忽略价格过低/0 元/底盘/禁止出售等原版静态限制。想恢复原版限制改为 false。
+    /// </summary>
+    internal const bool AllowAllSales = false;
+
     internal static bool EvaluateSellable(NativeItemCatalogEntry? item, out string? reason)
     {
         reason = null;
         if (item is null) { reason = "未知物品"; return false; }
+        if (item.ItemId >=699 && item.ItemId <= 702){ reason = "黏在车上了"; return false; }
+        if (AllowAllSales) return true;
         if (item.Price <= 0) { reason = "价格为0"; return false; }   // 新增：0 元物品不可出售
         if (item.Price <= 2) { reason = "价格过低"; return false; }   // 原版 FUN_0203D284
         if (item.Category == 11) { reason = "底盘"; return false; }
@@ -100,7 +111,8 @@ internal static class NativeShopService
             return null;
 
         int unitPrice = item.Price * 3 / 4;
-        if (quantity > int.MaxValue / unitPrice)
+        // 开放全物品可售后会碰到原价 0/1 的物品（卖价算出来为 0），避免下面除零，按 0 元报价。
+        if (unitPrice > 0 && quantity > int.MaxValue / unitPrice)
             return null;
 
         int total = unitPrice * quantity;
@@ -182,9 +194,18 @@ internal static class NativeShopService
         var rows = new List<SaleRow>();
         if (vehicleId is < 0 or >= 12) return rows;
         uint baseAddr = VehicleBase + (uint)vehicleId * VehicleStride;
-        // 前两页：货仓 18 格（+0xC8 + slot*0x14），高字节 1
+        int cargoCapacity = Math.Clamp(NativeGameMemory.ReadU8(ram, baseAddr + VehicleCapacityOffset), 0, VehicleCargoMax);
+        // 前两页：货仓 18 格（+0xC8 + slot*0x14），高字节 1；超出当前容量的格子标记为「未开启」。
         for (int slot = 0; slot < VehicleCargoMax; slot++)
+        {
+            if (slot >= cargoCapacity)
+            {
+                rows.Add(new SaleRow(SaleSourceKind.Vehicle, vehicleId, slot, 0x100 | slot,
+                    0, "", 0, 0, 0, 0, false, LockedSlotReason));
+                continue;
+            }
             AddVehicleRow(rows, ram, baseAddr + 0xC8u + (uint)slot * 0x14u, vehicleId, 0x100 | slot, slot);
+        }
         // 第三页：装备 9 格（+0x14 + slot*0x14），高字节 0
         for (int slot = 0; slot < VehicleEquipSlots; slot++)
             AddVehicleRow(rows, ram, baseAddr + 0x14u + (uint)slot * 0x14u, vehicleId, slot, slot);
@@ -197,7 +218,7 @@ internal static class NativeShopService
         if (itemId == 0)
         {
             rows.Add(new SaleRow(SaleSourceKind.Vehicle, vehicleId, slot, selectionCode,
-                0, "", 0, 0, 0, 0, false, "空栏位"));
+                0, "", 0, 0, 0, 0, false, EmptySlotReason));
             return;
         }
         NativeItemCatalogEntry? entry = NativeItemCatalog.Get(itemId);

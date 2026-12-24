@@ -15,6 +15,30 @@ internal static unsafe class StampShopSellRenderer
 {
     internal const int Width = 768;
     internal const int Height = 576;
+    // 图标 PNG 的目标绘制尺寸（像素）：改这里即可放大/缩小（源图任意尺寸，会自动等比缩放居中）。
+    internal const int HeaderIconSize = 64;          // 顶部“当前道具类型”大图标
+    internal const int RowIconSize = 48;             // 背包/普通列表每行左侧图标
+    internal const int VehicleCargoIconSize = 64;    // 战车道具（货舱 18 格，第 1~2 页）行图标
+    internal const int VehicleEquipIconSize = 64;    // 战车装备（9 槽，第 3 页）槽位图标
+    // 行图标位置（X 为绝对坐标；Y 是相对行顶部 yTop 的偏移）。PNG 覆盖图标按 yTop + Y偏移 绘制；
+    // 内置 SVG 图标的 Y 基准是 yTop + 6，再加 Y偏移。
+    internal const int RowIconX = 123;               // 背包/普通列表图标 X
+    internal const int RowIconYOffset = 0;           // 背包/普通列表图标 Y 偏移
+    internal const int VehicleCargoIconX = 118;      // 战车道具（货舱）图标 X
+    internal const int VehicleCargoIconYOffset = -8;  // 战车道具（货舱）图标 Y 偏移
+    internal const int VehicleEquipIconX = 118;      // 战车装备（9 槽）图标 X
+    internal const int VehicleEquipIconYOffset = -8;  // 战车装备（9 槽）图标 Y 偏移
+    // 仅“不可出售叉号（cross）”额外偏移：叠加在上面各页的行图标 X / YOffset 上，只影响叉号，
+    // 不会挪动任何正常物品图标。三套独立，方便各页叉号分别对齐。
+    // 三页叉号统一到同一屏幕位置（以背包页为准）：
+    //   背包：123 + (-5) = 118，yTop + 6 + 0 + (-5) = yTop + 1
+    //   战车：118 + 0 = 118，yTop + 6 + (-8) + 3 = yTop + 1
+    internal const int CrossBagOffsetX = -5;           // 背包/道具页叉号额外偏移
+    internal const int CrossBagOffsetY = -5;
+    internal const int CrossVehicleCargoOffsetX = 0;  // 战车货舱页叉号额外偏移
+    internal const int CrossVehicleCargoOffsetY = 3;
+    internal const int CrossVehicleEquipOffsetX = 0;  // 战车装备页叉号额外偏移
+    internal const int CrossVehicleEquipOffsetY = 3;
     private const int ItemsPerPage = 9;
     private const float TextBaselineRatio = 0.86f;
     private static readonly Color GreenText = StampShopSellTheme.Get("green-text");
@@ -24,6 +48,32 @@ internal static unsafe class StampShopSellRenderer
     private static readonly Regex AttrRegex = new("([a-zA-Z_-]+)=\"([^\"]*)\"", RegexOptions.Compiled);
     private static readonly Regex ShapeRegex = new("<(rect|polygon|circle)\\b([^>]*)/?>", RegexOptions.Compiled);
     private static Bitmap? s_cursorBitmap;
+
+
+    // 行内物品名文字（战车道具/装备页、背包页通用；描边=主文字右/下各 +2 像素）。
+    internal const int RowNameX = 190;             // 物品名文字 X
+    internal const int RowNameYOffset = 34;        // 物品名文字 Y（相对行顶部 yTop）
+    internal const float RowNameFontSize = 31f;    // 物品名字号
+
+    // 战车页顶部：编号（NO.xx）与车名文字。
+    internal const int TankNoX = 98;               // 编号文字 X（原 75+18）
+    internal const int TankNoY = 52;               // 编号文字 Y（原 18+34）
+    internal const float TankNoFontSize = 20f;     // 编号字号
+    internal const int TankNameX = 186;            // 车名文字 X
+    internal const int TankNameY = 51;             // 车名文字 Y
+    internal const float TankNameFontSize = 34f;   // 车名字号
+
+    internal const int CursorWidth = 46;
+    internal const int CursorHeight = 41;
+    internal const int CursorBaseX = 58;
+    internal const int CursorBaseY = 93;
+    internal const int CursorRowStep = 48;
+
+    // 战车头部左侧背景（TankNo 后面的剪影区域）位置与目标尺寸。
+    internal const int VehicleBgX = 13;
+    internal const int VehicleBgY = -15;
+    internal const int VehicleBgWidth = 220;
+    internal const int VehicleBgHeight = 112;
 
 
     private static Bitmap GetCursorBitmap()
@@ -65,12 +115,6 @@ internal static unsafe class StampShopSellRenderer
         return ToRgba(bmp);
     }
 
-    internal const int CursorWidth = 46;
-    internal const int CursorHeight = 41;
-    internal const int CursorBaseX = 58;
-    internal const int CursorBaseY = 93;
-    internal const int CursorRowStep = 48;
-
     private static void DrawHeader(Graphics g, SellPreviewFrame frame)
     {
         // headerFrame
@@ -83,50 +127,70 @@ internal static unsafe class StampShopSellRenderer
 
         if (frame.IsTank)
         {
-            // L 按钮
-            FillPoly(g, "#000000", "33,18 69,18 72,21 72,57 69,60 33,60 30,57 30,21");
-            FillRect(g, "#cbc6aa", 33, 21, 36, 36);
-            FillRect(g, "#efecd8", 33, 21, 36, 3);
-            FillRect(g, "#efecd8", 33, 21, 3, 36);
-            FillRect(g, "#6d6952", 33, 54, 36, 3);
-            FillRect(g, "#6d6952", 66, 21, 3, 36);
-            DrawText(g, "L", 45, 47, 22, Color.FromArgb(0x2c, 0x2b, 0x22));
-            DrawText(g, "L", 44, 46, 22, Color.White);
+            // L 按钮：有 icons/btn_L.png 用图片（按住时按钮变黑：btn_L_pressed.png 或代码压暗）；否则内置绘制。
+            bool lPressed = frame.PressedButtons.HasFlag(SellHeaderButtons.PrevVehicle);
+            if (!TryDrawButtonImage(g, "btn_L", lPressed, 30, 18, 42, 42))
+            {
+                FillPoly(g, "#000000", "33,18 69,18 72,21 72,57 69,60 33,60 30,57 30,21");
+                FillRect(g, "#cbc6aa", 33, 21, 36, 36);
+                FillRect(g, "#efecd8", 33, 21, 36, 3);
+                FillRect(g, "#efecd8", 33, 21, 3, 36);
+                FillRect(g, "#6d6952", 33, 54, 36, 3);
+                FillRect(g, "#6d6952", 66, 21, 3, 36);
+                DrawText(g, "L", 45, 47, 22, Color.FromArgb(0x2c, 0x2b, 0x22));
+                DrawText(g, "L", 44, 46, 22, Color.White);
+                if (lPressed) DimRect(g, 30, 18, 42, 42);
+            }
 
-            // 战车剪影 (translate 75,18)
-            FillRect(g, "#000000", 75 + 33, 18 + 0, 24, 6);
-            FillRect(g, "#000000", 75 + 57, 18 + 9, 36, 6);
-            FillPoly(g, "#000000", "21,6 60,6 66,18 15,18", 75, 18);
-            FillPoly(g, "#000000", "6,18 87,18 93,27 93,36 84,42 9,42 0,36 0,24", 75, 18);
-            DrawText(g, frame.TankNo, 75 + 18, 18 + 34, 16, Color.White);
+            // 战车背景剪影 (translate 75,18)：优先 icons/vehicle_bg_<车辆ID>.png → vehicle_bg_<类型>.png；
+            // 都没有时回退内置黑色战车剪影。背景图在 TankNo 文字下面。
+            if (!TryDrawVehicleBackground(g, frame.VehicleId))
+            {
+                FillRect(g, "#000000", 75 + 33, 18 + 0, 24, 6);
+                FillRect(g, "#000000", 75 + 57, 18 + 9, 36, 6);
+                FillPoly(g, "#000000", "21,6 60,6 66,18 15,18", 75, 18);
+                FillPoly(g, "#000000", "6,18 87,18 93,27 93,36 84,42 9,42 0,36 0,24", 75, 18);
+            }
+            DrawText(g, frame.TankNo, TankNoX, TankNoY, TankNoFontSize, Color.White);
 
-            DrawText(g, frame.TankName, 188, 53, 32, Color.Black);
-            DrawText(g, frame.TankName, 186, 51, 32, Color.White);
+            DrawText(g, frame.TankName, TankNameX + 2, TankNameY + 2, TankNameFontSize, Color.Black);
+            DrawText(g, frame.TankName, TankNameX, TankNameY, TankNameFontSize, Color.White);
 
-            // R 按钮
-            FillPoly(g, "#000000", "495,18 531,18 534,21 534,57 531,60 495,60 492,57 492,21");
-            FillRect(g, "#cbc6aa", 495, 21, 36, 36);
-            FillRect(g, "#efecd8", 495, 21, 36, 3);
-            FillRect(g, "#efecd8", 495, 21, 3, 36);
-            FillRect(g, "#6d6952", 495, 54, 36, 3);
-            FillRect(g, "#6d6952", 528, 21, 3, 36);
-            DrawText(g, "R", 506, 47, 22, Color.FromArgb(0x2c, 0x2b, 0x22));
-            DrawText(g, "R", 505, 46, 22, Color.White);
+            // R 按钮：有 icons/btn_R.png 用图片，按住时变黑；否则内置绘制。
+            bool rPressed = frame.PressedButtons.HasFlag(SellHeaderButtons.NextVehicle);
+            if (!TryDrawButtonImage(g, "btn_R", rPressed, 492, 18, 42, 42))
+            {
+                FillPoly(g, "#000000", "495,18 531,18 534,21 534,57 531,60 495,60 492,57 492,21");
+                FillRect(g, "#cbc6aa", 495, 21, 36, 36);
+                FillRect(g, "#efecd8", 495, 21, 36, 3);
+                FillRect(g, "#efecd8", 495, 21, 3, 36);
+                FillRect(g, "#6d6952", 495, 54, 36, 3);
+                FillRect(g, "#6d6952", 528, 21, 3, 36);
+                DrawText(g, "R", 506, 47, 22, Color.FromArgb(0x2c, 0x2b, 0x22));
+                DrawText(g, "R", 505, 46, 22, Color.White);
+                if (rPressed) DimRect(g, 492, 18, 42, 42);
+            }
         }
         else
         {
-            if (StampShopSellIconLoader.TryGet(frame.CategoryIcon, out var overrideIcon))
-                g.DrawImageUnscaled(overrideIcon, 123, 12);
+            // 顶部“当前道具类型”大图标的位置
+            if (StampShopSellIconLoader.TryGetScaled(frame.CategoryIcon, HeaderIconSize, HeaderIconSize, out var overrideIcon))
+                g.DrawImageUnscaled(overrideIcon, 111, 10);  // PNG 覆盖：改这里的 X/Y；大小改 HeaderIconSize
             else if (StampShopSellIcons.HeaderIcons.TryGetValue(frame.CategoryIcon, out var icon))
-                DrawSvg(g, icon, 123, 12);
+                DrawSvg(g, icon, 123, 12);  // 内置 SVG：改这里的 X/Y（内置矢量不随 HeaderIconSize 变）
             DrawText(g, frame.CategoryTitle, 180, 53, 32, Color.Black);
             DrawText(g, frame.CategoryTitle, 178, 51, 32, Color.White);
         }
 
-        // pagerWidget 左三角
-        FillPoly(g, "#000000", "546,39 567,24 567,54");
-        FillPoly(g, "#e60000", "549,39 564,28 564,50");
-        FillPoly(g, "#a80000", "549,39 564,39 564,50");
+        // pagerWidget 左三角：有 icons/btn_page_prev.png 用图片，按住时变黑；否则内置绘制。
+        bool prevPressed = frame.PressedButtons.HasFlag(SellHeaderButtons.PagePrev);
+        if (!TryDrawButtonImage(g, "btn_page_prev", prevPressed, 546, 24, 21, 30))
+        {
+            FillPoly(g, "#000000", "546,39 567,24 567,54");
+            FillPoly(g, "#e60000", "549,39 564,28 564,50");
+            FillPoly(g, "#a80000", "549,39 564,39 564,50");
+            if (prevPressed) DimRect(g, 546, 24, 21, 30);
+        }
         // 页码框
         FillRect(g, "#000000", 573, 21, 132, 39);
         FillRect(g, "#46573b", 576, 21, 129, 3);
@@ -135,10 +199,56 @@ internal static unsafe class StampShopSellRenderer
         FillRect(g, "#9eb48c", 702, 24, 3, 36);
         FillRect(g, "#000000", 579, 24, 123, 33);
         DrawText(g, $"{frame.Page + 1}/{Math.Max(1, frame.PageCount)}", 640, 49, 22, PagerGreen, middle: true);
-        // 右三角
-        FillPoly(g, "#000000", "735,39 714,24 714,54");
-        FillPoly(g, "#e60000", "732,39 717,28 717,50");
-        FillPoly(g, "#a80000", "732,39 717,39 717,50");
+        // 右三角：有 icons/btn_page_next.png 用图片，按住时变黑；否则内置绘制。
+        bool nextPressed = frame.PressedButtons.HasFlag(SellHeaderButtons.PageNext);
+        if (!TryDrawButtonImage(g, "btn_page_next", nextPressed, 714, 24, 21, 30))
+        {
+            FillPoly(g, "#000000", "735,39 714,24 714,54");
+            FillPoly(g, "#e60000", "732,39 717,28 717,50");
+            FillPoly(g, "#a80000", "732,39 717,39 717,50");
+            if (nextPressed) DimRect(g, 714, 24, 21, 30);
+        }
+    }
+
+    /// <summary>
+    /// 战车头部背景类型（按车辆 ID）：0/2/8 号为摩托（与 VehiclePassengers 的固定摩托槽位一致），
+    /// 其余默认普通战车。想细分单座/多座/多人战车等类型时改这里并新增对应图标键即可；
+    /// 也可以直接按车辆 ID 放 icons/vehicle_bg_&lt;ID&gt;.png 精确覆盖。
+    /// </summary>
+    internal static string VehicleBackgroundTypeKey(int vehicleId) =>
+        vehicleId is 0 or 2 or 8 ? "vehicle_bg_moto" : "vehicle_bg_tank";
+
+    private static bool TryDrawVehicleBackground(Graphics g, int vehicleId)
+    {
+        if (vehicleId < 0) return false;
+        string perIdKey = $"vehicle_bg_{vehicleId}";
+        if (StampShopSellIconLoader.TryGetScaled(perIdKey, VehicleBgWidth, VehicleBgHeight, out var perId))
+        {
+            g.DrawImageUnscaled(perId, VehicleBgX, VehicleBgY);
+            return true;
+        }
+        string perTypeKey = VehicleBackgroundTypeKey(vehicleId);
+        if (StampShopSellIconLoader.TryGetScaled(perTypeKey, VehicleBgWidth, VehicleBgHeight, out var perType))
+        {
+            g.DrawImageUnscaled(perType, VehicleBgX, VehicleBgY);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>尝试用 icons/&lt;key&gt;.png（或按住时的 &lt;key&gt;_pressed.png）绘制按钮；没有则返回 false 回退内置绘制。</summary>
+    private static bool TryDrawButtonImage(Graphics g, string key, bool pressed, int x, int y, int width, int height)
+    {
+        if (!StampShopSellIconLoader.TryGetButton(key, pressed, width, height, out var bitmap)) return false;
+        g.DrawImageUnscaled(bitmap, x, y);
+        return true;
+    }
+
+    /// <summary>按钮按下时叠一层半透明黑（内置矢量按钮用；图片按钮默认由加载器直接压暗图片像素）。</summary>
+    private static void DimRect(Graphics g, int x, int y, int width, int height, int alpha = 160)
+    {
+        using var brush = new SolidBrush(Color.FromArgb(alpha, 0, 0, 0));
+        g.FillRectangle(brush, x, y, width, height);
     }
 
     private static void DrawPanel(Graphics g, SellPreviewFrame frame)
@@ -165,24 +275,98 @@ internal static unsafe class StampShopSellRenderer
             SellPreviewRow? row = frame.Rows[i];
             if (row is null) continue;
             int yTop = 90 + i * 48;
-            // 图标：标记 OK → 橙黄 OK 徽章；不可出售 → 红色叉号；否则常规类别图标。
-            string iconType = row.Ok ? "ok" : !row.Sellable ? "cross" : row.IconType;
-            if (StampShopSellIconLoader.TryGet(iconType, out var overrideIcon))
-                g.DrawImageUnscaled(overrideIcon, 123, yTop + 6);
+            int globalRow = frame.Page * ItemsPerPage + i;
+            int rowIconSize, iconX, iconYOffset;
+            if (frame.IsTank && globalRow >= 18)
+            {
+                rowIconSize = VehicleEquipIconSize; iconX = VehicleEquipIconX; iconYOffset = VehicleEquipIconYOffset;
+            }
+            else if (frame.IsTank)
+            {
+                rowIconSize = VehicleCargoIconSize; iconX = VehicleCargoIconX; iconYOffset = VehicleCargoIconYOffset;
+            }
+            else
+            {
+                rowIconSize = RowIconSize; iconX = RowIconX; iconYOffset = RowIconYOffset;
+            }
+            // 图标：未开启格 → 居中的灰色链条；装备空槽占位 → 槽位专属图标；标记 OK → 橙黄 OK 徽章；
+            // 不可出售 → 红色叉号；否则常规图标。
+            string iconType = row.Locked ? "locked"
+                : row.Placeholder ? row.IconType
+                : row.Ok ? "ok"
+                : !row.Sellable ? "cross"
+                : row.IconType;
+            // 叉号有自己的额外偏移，独立于正常物品图标位置（按背包/货舱/装备页分别取）。
+            if (iconType == "cross")
+            {
+                if (frame.IsTank && globalRow >= 18)
+                {
+                    iconX += CrossVehicleEquipOffsetX; iconYOffset += CrossVehicleEquipOffsetY;
+                }
+                else if (frame.IsTank)
+                {
+                    iconX += CrossVehicleCargoOffsetX; iconYOffset += CrossVehicleCargoOffsetY;
+                }
+                else
+                {
+                    iconX += CrossBagOffsetX; iconYOffset += CrossBagOffsetY;
+                }
+            }
+            if (row.Locked)
+            {
+                // 未开启的容量格没有物品名，链条图标放在列表行中央（PNG 覆盖按 48×48 居中，SVG 为 96×30 居中）。
+                if (StampShopSellIconLoader.TryGet(iconType, out var lockedPng))
+                    g.DrawImageUnscaled(lockedPng, 366, yTop + 6);
+                else if (StampShopSellIcons.RowIcons.TryGetValue(iconType, out var lockedIcon))
+                    DrawSvg(g, lockedIcon, 342, yTop + 8);
+            }
+            else if (StampShopSellIconLoader.TryGetScaled(iconType, rowIconSize, rowIconSize, out var overrideIcon))
+                g.DrawImageUnscaled(overrideIcon, iconX, yTop + iconYOffset);
             else if (StampShopSellIcons.RowIcons.TryGetValue(iconType, out var icon))
-                DrawSvg(g, icon, 123, yTop + 6);
+                DrawSvg(g, icon, iconX + 10, yTop + 12 + iconYOffset);
 
-            // 不可出售行：名称与数量文字改为灰色（后端 Sellable=false 驱动）。
-            Color textColor = row.Sellable ? GreenText : Color.FromArgb(0x8c, 0x96, 0x84);
-            Color outlineColor = row.Sellable ? GreenOutline : Color.FromArgb(0x0c, 0x10, 0x0a);
-            DrawText(g, row.Name, 180, yTop + 36, 31, outlineColor);
-            DrawText(g, row.Name, 178, yTop + 34, 31, textColor);
+            // 不可出售行文字改为灰色（后端 Sellable=false 驱动）；未开启格保持绿色。
+            bool positive = row.Sellable || row.Locked;
+            Color textColor = positive ? GreenText : Color.FromArgb(0x8c, 0x96, 0x84);
+            Color outlineColor = positive ? GreenOutline : Color.FromArgb(0x0c, 0x10, 0x0a);
+            DrawText(g, row.Name, RowNameX + 2, yTop + RowNameYOffset + 2, RowNameFontSize, outlineColor);
+            DrawText(g, row.Name, RowNameX, yTop + RowNameYOffset, RowNameFontSize, textColor);
 
-            // demo qty 模式：x=606 处的 ":" 与右对齐数量。
-            DrawText(g, ":", 608, yTop + 36, 28, outlineColor);
-            DrawText(g, ":", 606, yTop + 34, 28, textColor);
-            DrawText(g, row.RightText, 656, yTop + 36, 28, outlineColor, end: true, shadowDx: 2, shadowDy: 2);
-            DrawText(g, row.RightText, 654, yTop + 34, 28, textColor, end: true);
+            // 右列：背包=「: 数量」；战车=无冒号重量，数字放大、单位「t」保持原字号。
+            if (frame.IsTank)
+            {
+                const float weightNumberSize = 36f;
+                const float weightUnitSize = 28f;
+                string weightText = row.RightText;
+                bool hasUnit = weightText.EndsWith('t') || weightText.EndsWith('T');
+                if (hasUnit)
+                {
+                    string number = weightText[..^1];
+                    string unit = weightText[^1..];
+                    float unitWidth = MeasureTextWidth(g, unit, weightUnitSize);
+                    // 数字部分右边缘贴在单位左边；单位右对齐在原数量列的位置。
+                    DrawText(g, number, 656f - unitWidth, yTop + 36, weightNumberSize, outlineColor, end: true, shadowDx: 2, shadowDy: 2);
+                    DrawText(g, number, 654f - unitWidth, yTop + 34, weightNumberSize, textColor, end: true);
+                    DrawText(g, unit, 656, yTop + 36, weightUnitSize, outlineColor, end: true, shadowDx: 2, shadowDy: 2);
+                    DrawText(g, unit, 654, yTop + 34, weightUnitSize, textColor, end: true);
+                }
+                else
+                {
+                    DrawText(g, weightText, 656, yTop + 36, weightNumberSize, outlineColor, end: true, shadowDx: 2, shadowDy: 2);
+                    DrawText(g, weightText, 654, yTop + 34, weightNumberSize, textColor, end: true);
+                }
+            }
+            else
+            {
+                // 背包/普通列表：':' + 右对齐数量（数量最多两位，位置保持原样）。
+                const float rightTextSize = 28f;
+                float rightTextWidth = MeasureTextWidth(g, row.RightText, rightTextSize);
+                float colonX = Math.Max(540f, 650f - rightTextWidth - 14f);
+                DrawText(g, ":", colonX + 2, yTop + 36, rightTextSize, outlineColor);
+                DrawText(g, ":", colonX, yTop + 34, rightTextSize, textColor);
+                DrawText(g, row.RightText, 656, yTop + 36, rightTextSize, outlineColor, end: true, shadowDx: 2, shadowDy: 2);
+                DrawText(g, row.RightText, 654, yTop + 34, rightTextSize, textColor, end: true);
+            }
         }
     }
 
@@ -190,25 +374,25 @@ internal static unsafe class StampShopSellRenderer
     {
         // SELECT / 整理 / Y 切换 / X 说明 均已移除；战车模式仅保留 L/R 切车提示（背包模式底栏留空）。
         if (!isTank) return;
-        const int circle = 250;
-        const int box = 271;
-        FillEllipse(g, "#000000", circle - 18, 555 - 18, 36, 36);
-        FillEllipse(g, "#4b5247", circle - 15, 555 - 15, 30, 30);
-        DrawText(g, "L", circle, 563, 21, Color.White, middle: true);
-        FillRect(g, "#000000", box, 537, 60, 36);
-        FillRect(g, "#192117", box + 3, 540, 54, 30);
-        FillRect(g, "#88a27b", box + 3, 540, 54, 3);
-        DrawText(g, "前车", box + 30, 564, 22, Color.White, middle: true);
-
-        const int rCircle = 386;
-        const int rBox = 407;
-        FillEllipse(g, "#000000", rCircle - 18, 555 - 18, 36, 36);
-        FillEllipse(g, "#4b5247", rCircle - 15, 555 - 15, 30, 30);
-        DrawText(g, "R", rCircle, 563, 21, Color.White, middle: true);
-        FillRect(g, "#000000", rBox, 537, 60, 36);
-        FillRect(g, "#192117", rBox + 3, 540, 54, 30);
-        FillRect(g, "#88a27b", rBox + 3, 540, 54, 3);
-        DrawText(g, "后车", rBox + 30, 564, 22, Color.White, middle: true);
+//         const int circle = 250;
+//         const int box = 271;
+//         FillEllipse(g, "#000000", circle - 18, 555 - 18, 36, 36);
+//         FillEllipse(g, "#4b5247", circle - 15, 555 - 15, 30, 30);
+//         DrawText(g, "L", circle, 563, 21, Color.White, middle: true);
+//         FillRect(g, "#000000", box, 537, 60, 36);
+//         FillRect(g, "#192117", box + 3, 540, 54, 30);
+//         FillRect(g, "#88a27b", box + 3, 540, 54, 3);
+//         DrawText(g, "前车", box + 30, 564, 22, Color.White, middle: true);
+//
+//         const int rCircle = 386;
+//         const int rBox = 407;
+//         FillEllipse(g, "#000000", rCircle - 18, 555 - 18, 36, 36);
+//         FillEllipse(g, "#4b5247", rCircle - 15, 555 - 15, 30, 30);
+//         DrawText(g, "R", rCircle, 563, 21, Color.White, middle: true);
+//         FillRect(g, "#000000", rBox, 537, 60, 36);
+//         FillRect(g, "#192117", rBox + 3, 540, 54, 30);
+//         FillRect(g, "#88a27b", rBox + 3, 540, 54, 3);
+//         DrawText(g, "后车", rBox + 30, 564, 22, Color.White, middle: true);
     }
 
     internal const int QtyPickWidth = 768;
@@ -330,6 +514,34 @@ internal static unsafe class StampShopSellRenderer
         return ToRgba(bmp);
     }
 
+    internal const int StampHudWidth = 208;
+    internal const int StampHudHeight = 44;
+
+    /// <summary>
+    /// 集换印章店选物时上屏常驻的小型 HUD（208×44 透明底，类似右上角金币栏大小）：
+    /// 只显示「当前积分 xxxx」。
+    /// </summary>
+    internal static byte[] RenderStampProgress(int total)
+    {
+        using var bmp = new Bitmap(StampHudWidth, StampHudHeight, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = SmoothingMode.None;
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+        g.Clear(Color.Transparent);
+
+        // 小型切角边框 + 深绿底（与列表标题栏/金币栏风格接近）
+        FillPoly(g, "#000000", "8,2 200,2 206,8 206,36 200,42 8,42 2,36 2,8");
+        FillPoly(g, StampShopSellTheme.Hex("border-hi"), "9,5 199,5 203,9 203,35 199,39 9,39 5,35 5,9");
+        FillPoly(g, "#1d3716", "9,7 199,7 201,10 201,34 199,37 9,37 7,34 7,10");
+        FillRect(g, StampShopSellTheme.Hex("qty-top-0"), 10, 8, 188, 2);
+
+        string text = $"当前积分 {total}";
+        DrawText(g, text, 104, 30, 22, Color.Black, middle: true, shadowDx: 2, shadowDy: 2);
+        DrawText(g, text, 104, 28, 22, Color.White, middle: true);
+
+        return ToRgba(bmp);
+    }
+
     private static void DrawDigit(Graphics g, string text, float x, float y, bool middle)
     {
         using var font = new Font("Consolas", 32f, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -402,23 +614,57 @@ internal static unsafe class StampShopSellRenderer
     private static float F(Dictionary<string, string> attrs, string key) =>
         attrs.TryGetValue(key, out var v) ? float.Parse(v, CultureInfo.InvariantCulture) : 0f;
 
+    private static float MeasureTextWidth(Graphics g, string text, float size)
+    {
+        if (string.IsNullOrEmpty(text)) return 0f;
+        return g.MeasureString(text, GetFont(size), 4096, s_noWrapFormat).Width;
+    }
+
+    // 字体/StringFormat 复用：原来每次 DrawText 都 new Font + new StringFormat + Dispose（GDI+ 原生对象分配很贵，
+    // 一整页要点几十次文字，翻页时累计成十几毫秒）；按字号缓存后无分配。字体对象不再 Dispose（生命周期=进程）。
+    private static readonly Dictionary<float, Font> s_fontCache = [];
+    private static readonly StringFormat s_noWrapFormat = CreateNoWrapFormat();
+
+    private static StringFormat CreateNoWrapFormat()
+    {
+        var sf = new StringFormat(StringFormat.GenericTypographic);
+        sf.FormatFlags |= StringFormatFlags.NoWrap;
+        return sf;
+    }
+
+    private static Font GetFont(float size)
+    {
+        lock (s_fontCache)
+        {
+            if (!s_fontCache.TryGetValue(size, out var font))
+            {
+                font = new Font("SimHei", size, FontStyle.Regular, GraphicsUnit.Pixel);
+                s_fontCache[size] = font;
+            }
+            return font;
+        }
+    }
+
     private static void DrawText(Graphics g, string text, float x, float y, float size, Color color,
         Color? shadow = null, bool middle = false, bool end = false, float shadowDx = 2, float shadowDy = 2)
     {
         if (string.IsNullOrEmpty(text)) return;
-        using var font = new Font("SimHei", size, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var sf = new StringFormat(StringFormat.GenericTypographic);
-        sf.FormatFlags |= StringFormatFlags.NoWrap;
-        float width = g.MeasureString(text, font, 4096, sf).Width;
-        float left = end ? x - width : middle ? x - width / 2f : x;
+        var font = GetFont(size);
+        // 只有需要右对齐/居中时才测宽；左对齐直接按 x 画，省一次 MeasureString。
+        float left = x;
+        if (end || middle)
+        {
+            float width = g.MeasureString(text, font, 4096, s_noWrapFormat).Width;
+            left = end ? x - width : x - width / 2f;
+        }
         float top = y - size * TextBaselineRatio;
         if (shadow.HasValue)
         {
             using var sb = new SolidBrush(shadow.Value);
-            g.DrawString(text, font, sb, left + shadowDx, top + shadowDy, sf);
+            g.DrawString(text, font, sb, left + shadowDx, top + shadowDy, s_noWrapFormat);
         }
         using var brush = new SolidBrush(color);
-        g.DrawString(text, font, brush, left, top, sf);
+        g.DrawString(text, font, brush, left, top, s_noWrapFormat);
     }
 
     private static void FillRect(Graphics g, string hex, float x, float y, float w, float h)

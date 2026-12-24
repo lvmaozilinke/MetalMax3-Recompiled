@@ -1,7 +1,19 @@
+using System.Globalization;
 using MetalMax3.NativeGame.Entity.Item;
 using MetalMax3.NativeGame.Service;
 
 namespace MetalMax3.Features.StampShopSell;
+
+/// <summary>顶部按钮的按住状态（由 Overlay 控制器根据当前按住的按键计算，用于按下视觉反馈）。</summary>
+[Flags]
+internal enum SellHeaderButtons
+{
+    None = 0,
+    PrevVehicle = 1,  // 顶部 L 按钮（上一辆车）
+    NextVehicle = 2,  // 顶部 R 按钮（下一辆车）
+    PagePrev = 4,     // 红色左翻页三角
+    PageNext = 8,     // 红色右翻页三角
+}
 
 /// <summary>1:1 复刻 <c>temp/出售物品demo.html</c> 的一行出售窗口数据（页面 ViewModel）。</summary>
 internal sealed record SellPreviewRow(
@@ -9,7 +21,9 @@ internal sealed record SellPreviewRow(
     string RightText,
     string IconType,
     bool Sellable,
-    bool Ok = false);
+    bool Ok = false,
+    bool Locked = false,
+    bool Placeholder = false);
 
 /// <summary>1:1 复刻 demo 的整屏出售窗口数据（768×576 = NDS 单屏 256×192 的 3 倍）。</summary>
 internal sealed record SellPreviewFrame(
@@ -22,7 +36,9 @@ internal sealed record SellPreviewFrame(
     int PageCount,
     IReadOnlyList<SellPreviewRow?> Rows,
     int Cursor,
-    bool ShowCursor = true);
+    bool ShowCursor = true,
+    SellHeaderButtons PressedButtons = SellHeaderButtons.None,
+    int VehicleId = -1);
 
 /// <summary>
 /// 出售窗口“页面组装层”（类似 Java 的 Page/ViewModel）：把业务行数据转成页面模型，
@@ -41,6 +57,13 @@ internal static class StampShopSellPage
     internal static readonly string[] BagCategoryIcons = ["items", "recovery", "battle", "equip"];
     internal static readonly string[] BagRowIcons = ["bag", "med", "grenade", "equip"];
     internal static readonly string[] TankRowIcons = ["tankBox", "tankChain", "tankScrap", "tankShield"];
+
+    /// <summary>战车装备页 9 个槽位的专属图标键：底盘 / C装置 / 引擎1 / 引擎2 / 装备1~5。</summary>
+    internal static readonly string[] EquipmentSlotIcons =
+    [
+        "equip_chassis", "equip_cunit", "equip_engine1", "equip_engine2",
+        "equip_1", "equip_2", "equip_3", "equip_4", "equip_5",
+    ];
 
     /// <summary>构建背包或车辆的可卖行（业务服务输出，页面只读）。</summary>
     internal static IReadOnlyList<NativeShopService.SaleRow> BuildRows(bool vehicleMode, int codeOrCategory)
@@ -61,6 +84,18 @@ internal static class StampShopSellPage
     /// </summary>
     internal static string ItemIconKey(int itemId, bool vehicleMode, int bagCategory, int rowOffset)
     {
+        // 战车特殊物品按 ID 单独给图标（它们目录 Category 也是 21/22/23/26，但用途/外观不同）：
+        //   666-671 伪装迷彩 + 碱性/镜面/隐形/防火/耐寒防护膜 → film（防护膜）
+        //   672-677 接地链/黑钢锁/毛绒兔兔/安全护符/邻居君/增值君 → auxx（战车辅助/接地类）
+        //   699-702 铅化蘑菇/巨大铅化蘑菇/鸟粪/信件印章 → stain（粘在战车物品栏上的污物；游戏里无法自行取下，只能去洗车清除）
+        string? specialIcon = itemId switch
+        {
+            >= 666 and <= 671 => "film",
+            >= 672 and <= 677 => "auxx",
+            >= 699 and <= 702 => "stain",
+            _ => null,
+        };
+        if (specialIcon is not null) return specialIcon;
         int cat = NativeItemCatalog.Get(itemId)?.Category ?? -1;
         if (vehicleMode)
         {
@@ -97,12 +132,19 @@ internal static class StampShopSellPage
         };
     }
 
+    /// <summary>物品重量文本（T）：NativeItemInfoService.WeightHundredths 单位为 0.01t，显示两位小数。</summary>
+    internal static string FormatItemWeight(int itemId)
+    {
+        int hundredths = NativeItemInfoService.Get(itemId).WeightHundredths;
+        return (hundredths / 100.0).ToString("0.00", CultureInfo.InvariantCulture) + "t";
+    }
+
     /// <summary>
     /// 组装一页出售列表页面数据。纯函数：不调用 overlay/不写主存。
     /// <paramref name="okQty"/> 的键是全局行号（page*9 + 行号）；类别预览传 null 且 showCursor=false。
     /// </summary>
     internal static SellPreviewFrame BuildFrame(bool vehicleMode, int codeOrCategory, int page, int pick,
-        IReadOnlyDictionary<int, int>? okQty, bool showCursor)
+        IReadOnlyDictionary<int, int>? okQty, bool showCursor, SellHeaderButtons pressedButtons = SellHeaderButtons.None)
     {
         IReadOnlyList<NativeShopService.SaleRow> rows = BuildRows(vehicleMode, codeOrCategory);
         int pageCount = Math.Max(1, (rows.Count + ItemsPerPage - 1) / ItemsPerPage);
@@ -112,11 +154,24 @@ internal static class StampShopSellPage
             int index = page * ItemsPerPage + i;
             if (index >= rows.Count) { frameRows.Add(null); continue; }
             var row = rows[index];
-            if (row.ItemId == 0) { frameRows.Add(null); continue; }
-            string icon = ItemIconKey(row.ItemId, vehicleMode, codeOrCategory, index);
+            // 战车第 3 页（索引 18..26）为 9 个装备槽：每行固定显示对应槽位的专属图标（空槽也显示图标占位）。
+            int equipSlot = vehicleMode && index >= 18 ? index - 18 : -1;
+            string slotIcon = equipSlot is >= 0 and < 9 ? EquipmentSlotIcons[equipSlot] : "";
+            if (row.ItemId == 0)
+            {
+                if (equipSlot >= 0)
+                    frameRows.Add(new SellPreviewRow("", "", slotIcon, Sellable: false, Placeholder: true));
+                else if (vehicleMode && row.BlockReason == NativeShopService.LockedSlotReason)
+                    frameRows.Add(new SellPreviewRow("", "0.00t", "locked", Sellable: false, Locked: true));
+                else
+                    frameRows.Add(null);
+                continue;
+            }
+            string icon = equipSlot >= 0 ? slotIcon : ItemIconKey(row.ItemId, vehicleMode, codeOrCategory, index);
             frameRows.Add(new SellPreviewRow(
                 row.Name,
-                vehicleMode ? $"{row.UnitPrice}" : $"{row.Quantity}",
+                // 背包列表右侧显示持有数量；战车列表右侧显示该物品重量（单位 t，如 0.05t）。
+                vehicleMode ? FormatItemWeight(row.ItemId) : $"{row.Quantity}",
                 icon,
                 row.Sellable,
                 Ok: okQty?.ContainsKey(index) == true));
@@ -141,6 +196,6 @@ internal static class StampShopSellPage
         }
 
         return new SellPreviewFrame(title, headerIcon, isTank, tankNo, tankName, page, pageCount,
-            frameRows, pick, showCursor);
+            frameRows, pick, showCursor, pressedButtons, vehicleMode ? codeOrCategory : -1);
     }
 }

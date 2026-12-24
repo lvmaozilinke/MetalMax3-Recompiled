@@ -272,6 +272,7 @@ void RmlVkRenderer::Shutdown() {
         vkDestroyShaderModule(mDevice, mFragTexShader, nullptr);
         mFragTexShader = VK_NULL_HANDLE;
     }
+    WaitPendingUpload();
     if (mUploadFence) {
         vkDestroyFence(mDevice, mUploadFence, nullptr);
         mUploadFence = VK_NULL_HANDLE;
@@ -576,6 +577,17 @@ void RmlVkRenderer::EndFrame() {
     mCmd = VK_NULL_HANDLE;
 }
 
+void RmlVkRenderer::WaitPendingUpload() {
+    if (!mUploadInFlight) return;
+    vkWaitForFences(mDevice, 1, &mUploadFence, VK_TRUE, UINT64_MAX);
+    if (mPendingStaging) {
+        vmaDestroyBuffer(mAllocator, mPendingStaging, mPendingStagingAlloc);
+        mPendingStaging = VK_NULL_HANDLE;
+        mPendingStagingAlloc = VK_NULL_HANDLE;
+    }
+    mUploadInFlight = false;
+}
+
 bool RmlVkRenderer::SetOverlay(int slot, const Rml::byte* rgba, int width, int height,
                                uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
     if (slot < 0 || slot >= 3 || !mInitialized || !rgba || width <= 0 || height <= 0 ||
@@ -608,6 +620,7 @@ bool RmlVkRenderer::SetOverlay(int slot, const Rml::byte* rgba, int width, int h
             return false;
         }
         std::memcpy(mInfo.pMappedData, rgba, bytes);
+        WaitPendingUpload(); // 等上一次异步上传完成，才能复用上传命令缓冲/fence
 
         vkResetFences(mDevice, 1, &mUploadFence);
         vkResetCommandPool(mDevice, mUploadPool, 0);
@@ -649,8 +662,10 @@ bool RmlVkRenderer::SetOverlay(int slot, const Rml::byte* rgba, int width, int h
         submitInfo.commandBufferCount = 1;
         submitInfo.pCommandBuffers = &mUploadCmd;
         vkQueueSubmit(mQueue, 1, &submitInfo, mUploadFence);
-        vkWaitForFences(mDevice, 1, &mUploadFence, VK_TRUE, UINT64_MAX);
-        vmaDestroyBuffer(mAllocator, staging, stagingAlloc);
+        // 异步：不在渲染线程同步等 GPU，暂存缓冲与等待延后到下一次上传/清理（同队列保证绘制顺序）。
+        mPendingStaging = staging;
+        mPendingStagingAlloc = stagingAlloc;
+        mUploadInFlight = true;
     }
 
     // quad 复用：仅当目标矩形变化时重新编译。
@@ -682,6 +697,7 @@ void RmlVkRenderer::SetOverlayOffset(int slot, float offsetX, float offsetY) {
 
 void RmlVkRenderer::ClearOverlay(int slot) {
     if (slot < 0 || slot >= 3) return;
+    WaitPendingUpload(); // 可能在拷贝该槽纹理，先等完成再释放
     OverlaySlot& s = mOverlays[slot];
     if (s.texture) { ReleaseTexture(s.texture); s.texture = 0; }
     if (s.quad) { ReleaseGeometry(s.quad); s.quad = 0; }
@@ -873,6 +889,7 @@ Rml::TextureHandle RmlVkRenderer::GenerateTexture(Rml::Span<const Rml::byte> sou
     if (!mInitialized || source.empty() || source_dimensions.x <= 0 || source_dimensions.y <= 0) {
         return 0;
     }
+    WaitPendingUpload(); // 会复用同一个上传池/命令缓冲/fence
 
     auto* t = new Texture{};
     const uint32_t w = static_cast<uint32_t>(source_dimensions.x);

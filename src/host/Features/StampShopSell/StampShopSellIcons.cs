@@ -135,6 +135,131 @@ internal static class StampShopSellIcons
             <rect x="27" y="12" width="12" height="3" fill="#00b49a"/>
             <rect x="15" y="18" width="15" height="6" fill="#008a76"/>
             """,
+        ["locked"] = """
+            <rect x="0" y="6" width="96" height="22" fill="#000000"/>
+            <rect x="4" y="8" width="26" height="18" fill="#8a9188"/>
+            <rect x="9" y="12" width="16" height="10" fill="#151815"/>
+            <rect x="66" y="8" width="26" height="18" fill="#8a9188"/>
+            <rect x="71" y="12" width="16" height="10" fill="#151815"/>
+            <rect x="28" y="12" width="40" height="10" fill="#8a9188"/>
+            <polygon points="42,17 48,12 54,17 54,22 48,27 42,22" fill="#151815"/>
+            <rect x="46" y="15" width="4" height="10" fill="#8a9188"/>
+            """,
+        // ---- 战车特殊物品图标（按物品 ID 匹配，见 StampShopSellPage.ItemIconKey） ----
+        // film：666 伪装迷彩 + 667-671 碱性/镜面/隐形/防火/耐寒防护膜（一张防护膜/贴膜）
+        ["film"] = """
+            <rect x="6" y="8" width="36" height="32" fill="#000000"/>
+            <rect x="9" y="11" width="30" height="26" fill="#3a8fa0"/>
+            <rect x="12" y="14" width="24" height="20" fill="#7fe3ef"/>
+            <rect x="15" y="17" width="18" height="3" fill="#ffffff"/>
+            <polygon points="42,34 42,42 34,42" fill="#000000"/>
+            <polygon points="39,35 39,39 35,39" fill="#c8f7ff"/>
+            <rect x="20" y="10" width="10" height="4" fill="#000000"/>
+            <rect x="22" y="11" width="6" height="2" fill="#e6ffff"/>
+            """,
+        // auxx：672-677 接地链/黑钢锁/毛绒兔兔/安全护符/邻居君/增值君（战车辅助/接地类挂件）
+        ["auxx"] = """
+            <rect x="4" y="28" width="40" height="12" fill="#000000"/>
+            <rect x="7" y="30" width="34" height="8" fill="#8a94a0"/>
+            <rect x="10" y="32" width="6" height="4" fill="#d0d8e0"/>
+            <rect x="30" y="32" width="6" height="4" fill="#d0d8e0"/>
+            <rect x="20" y="10" width="8" height="22" fill="#000000"/>
+            <rect x="22" y="12" width="4" height="20" fill="#c9a23a"/>
+            <circle cx="24" cy="12" r="6" fill="#000000"/>
+            <circle cx="24" cy="12" r="3" fill="#e0c060"/>
+            <rect x="10" y="16" width="20" height="3" fill="#000000"/>
+            <rect x="12" y="17" width="18" height="1" fill="#a0a8b0"/>
+            """,
+        // stain：699-702 铅化蘑菇/巨大铅化蘑菇/鸟粪/信件印章（粘在战车物品栏上、只能洗车清除的污物）
+        ["stain"] = """
+            <rect x="6" y="10" width="36" height="28" fill="#000000"/>
+            <rect x="9" y="12" width="30" height="24" fill="#46523c"/>
+            <polygon points="18,18 26,12 34,18 36,26 30,32 22,34 14,28 14,22" fill="#9a7a3a"/>
+            <polygon points="20,20 26,16 31,20 32,26 28,30 22,31 17,27 17,22" fill="#c9a23a"/>
+            <circle cx="23" cy="23" r="2" fill="#5a4520"/>
+            <circle cx="28" cy="27" r="2" fill="#e5d08a"/>
+            <rect x="12" y="34" width="8" height="3" fill="#c9a23a"/>
+            <rect x="26" y="34" width="10" height="3" fill="#9a7a3a"/>
+            """,
+        // ---- 战车装备页 9 个槽位的专属图标（equip_chassis/equip_cunit/equip_engine1/equip_engine2/equip_1..5） ----
+        ["equip_chassis"] = """
+            <rect x="4" y="28" width="40" height="10" fill="#000000"/>
+            <rect x="6" y="30" width="36" height="6" fill="#8d9a8d"/>
+            <rect x="10" y="18" width="28" height="12" fill="#000000"/>
+            <rect x="12" y="20" width="24" height="8" fill="#566b3d"/>
+            <rect x="20" y="12" width="8" height="8" fill="#000000"/>
+            <rect x="21" y="13" width="6" height="6" fill="#9aa894"/>
+            <rect x="1" y="38" width="46" height="4" fill="#000000"/>
+            """,
+        ["equip_cunit"] = """
+            <rect x="6" y="10" width="36" height="28" fill="#000000"/>
+            <rect x="9" y="13" width="30" height="18" fill="#39908a"/>
+            <rect x="13" y="17" width="22" height="10" fill="#061f1c"/>
+            <rect x="16" y="20" width="4" height="4" fill="#5ff0c0"/>
+            <rect x="24" y="20" width="8" height="4" fill="#5ff0c0"/>
+            <rect x="14" y="34" width="20" height="4" fill="#c9a23a"/>
+            """,
+        ["equip_engine1"] = """
+            <rect x="8" y="16" width="30" height="24" fill="#000000"/>
+            <rect x="11" y="19" width="24" height="18" fill="#8a94a0"/>
+            <rect x="2" y="22" width="8" height="10" fill="#000000"/>
+            <rect x="38" y="22" width="8" height="10" fill="#000000"/>
+            <rect x="18" y="8" width="8" height="8" fill="#000000"/>
+            <rect x="20" y="10" width="4" height="6" fill="#e0aa4c"/>
+            <rect x="16" y="25" width="14" height="4" fill="#3a424a"/>
+            """,
+        ["equip_engine2"] = """
+            <rect x="4" y="16" width="40" height="24" fill="#000000"/>
+            <rect x="7" y="19" width="16" height="18" fill="#8a94a0"/>
+            <rect x="25" y="19" width="16" height="18" fill="#8a94a0"/>
+            <rect x="10" y="8" width="6" height="8" fill="#000000"/>
+            <rect x="12" y="10" width="2" height="6" fill="#e0aa4c"/>
+            <rect x="30" y="8" width="6" height="8" fill="#000000"/>
+            <rect x="32" y="10" width="2" height="6" fill="#e0aa4c"/>
+            <rect x="9" y="25" width="12" height="4" fill="#3a424a"/>
+            <rect x="27" y="25" width="12" height="4" fill="#3a424a"/>
+            """,
+        ["equip_1"] = """
+            <rect x="6" y="18" width="22" height="16" fill="#000000"/>
+            <rect x="9" y="21" width="16" height="10" fill="#8a94a0"/>
+            <rect x="28" y="20" width="12" height="8" fill="#000000"/>
+            <rect x="30" y="23" width="10" height="3" fill="#b0bcc8"/>
+            <rect x="40" y="17" width="6" height="14" fill="#000000"/>
+            <rect x="41" y="20" width="4" height="8" fill="#c9a23a"/>
+            """,
+        ["equip_2"] = """
+            <rect x="4" y="16" width="24" height="12" fill="#000000"/>
+            <rect x="7" y="19" width="18" height="6" fill="#8a94a0"/>
+            <rect x="4" y="30" width="24" height="10" fill="#000000"/>
+            <rect x="7" y="32" width="18" height="6" fill="#8a94a0"/>
+            <rect x="28" y="18" width="14" height="5" fill="#000000"/>
+            <rect x="30" y="20" width="12" height="2" fill="#b0bcc8"/>
+            <rect x="28" y="32" width="14" height="5" fill="#000000"/>
+            <rect x="30" y="34" width="12" height="2" fill="#b0bcc8"/>
+            <rect x="40" y="15" width="6" height="24" fill="#000000"/>
+            <rect x="41" y="18" width="4" height="18" fill="#c9a23a"/>
+            """,
+        ["equip_3"] = """
+            <rect x="6" y="18" width="22" height="14" fill="#000000"/>
+            <rect x="9" y="21" width="16" height="8" fill="#6f8f4a"/>
+            <rect x="28" y="12" width="14" height="4" fill="#000000"/>
+            <rect x="28" y="23" width="14" height="4" fill="#000000"/>
+            <rect x="28" y="34" width="14" height="4" fill="#000000"/>
+            <rect x="40" y="10" width="6" height="30" fill="#000000"/>
+            <rect x="42" y="13" width="2" height="24" fill="#c9a23a"/>
+            """,
+        ["equip_4"] = """
+            <polygon points="6,38 28,14 38,8 44,14 38,22 16,44" fill="#000000"/>
+            <polygon points="10,37 29,17 37,12 40,15 34,21 15,40" fill="#c94a32"/>
+            <polygon points="37,10 43,8 43,14" fill="#e8e8e8"/>
+            <rect x="4" y="38" width="8" height="8" fill="#000000"/>
+            """,
+        ["equip_5"] = """
+            <polygon points="8,28 8,16 16,10 24,4 32,10 40,16 40,28 34,36 14,36" fill="#000000"/>
+            <polygon points="11,27 11,18 17,13 24,8 31,13 37,18 37,27 33,33 15,33" fill="#3a8fa0"/>
+            <polygon points="14,26 14,19 18,15 24,11 30,15 34,19 34,26 31,30 17,30" fill="#0a1c22"/>
+            <rect x="18" y="18" width="12" height="6" fill="#5fd8e8"/>
+            """,
         // ---- 按物品细分类型的行图标（Category 见 StampShopSellPage.ItemIconKey） ----
         ["weapon"] = """
             <polygon points="10,20 36,20 42,26 36,32 10,32" fill="#000000"/>

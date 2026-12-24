@@ -55,7 +55,12 @@ internal sealed class StampShopSellOverlay : IOverlayController
 
     // Y 卖出前二次确认面板。
     private bool _confirmSale;
+
+    // 顶部按钮按住状态（L/R 切车、红色左右翻页三角），用于按下视觉反馈。
+    private SellHeaderButtons _pressedButtons;
     private NativeShopService.SaleRow? _describedRow;
+    // X 键开关：是否让上屏显示当前选中物品的原版详情（默认开）。
+    private bool _showDescription = true;
 
     internal StampShopSellOverlay(StampShopSellController.SellShopProfile shop, bool vehicleMode,
         int currentVehicle, List<int> vehicleIds, IReadOnlyList<NativeShopService.SaleRow> rows)
@@ -94,6 +99,14 @@ internal sealed class StampShopSellOverlay : IOverlayController
 
     public bool HandleButtons(GameDialogs.Session session, Buttons pressed, Buttons held)
     {
+        UpdatePressedButtons(session, held);
+        if ((pressed & Buttons.X) != 0)
+        {
+            // X 键打开/关闭上屏原版物品说明；UpdateNative 下一拍按新开关同步显示/收起。
+            _showDescription = !_showDescription;
+            GameDialogs.QueueSe(session, NativeSe.Click);
+        }
+
         // Y 卖出二次确认：A 确认结算，B 返回列表（播取消音）。
         if (_confirmSale)
         {
@@ -308,11 +321,13 @@ internal sealed class StampShopSellOverlay : IOverlayController
         }
         else
         {
+            // 进入出售列表后隐藏顶部面板（累计积分 HUD 只在类别选择阶段显示）。
             StampShopSellOverlayView.HideQtyPick();
         }
 
         int pick = Math.Clamp(session.Selected, 0, perPage - 1);
-        var frame = StampShopSellPage.BuildFrame(_vehicleMode, _currentVehicle, _page, pick, _okQty, showCursor: true);
+        var frame = StampShopSellPage.BuildFrame(_vehicleMode, _currentVehicle, _page, pick, _okQty,
+            showCursor: true, pressedButtons: _pressedButtons);
         StampShopSellOverlayView.Show(frame);
     }
 
@@ -321,7 +336,8 @@ internal sealed class StampShopSellOverlay : IOverlayController
     public void UpdateNative(RecompContext ctx, GameDialogs.Session session)
     {
         int index = _page * StampShopSellPage.ItemsPerPage + Volatile.Read(ref session.Selected);
-        var row = !_qtyPick && !_confirmSale && (uint)index < (uint)_rows.Count && _rows[index].ItemId > 0
+        var row = _showDescription && !_qtyPick && !_confirmSale &&
+                  (uint)index < (uint)_rows.Count && _rows[index].ItemId > 0
             ? _rows[index]
             : null;
         if (row == _describedRow) return;
@@ -364,6 +380,27 @@ internal sealed class StampShopSellOverlay : IOverlayController
     }
 
     // ---------------- 本功能自己的状态迁移 ----------------
+
+    /// <summary>按当前按住状态更新顶部按钮的按下标记；状态变化时请求重绘一次。</summary>
+    private void UpdatePressedButtons(GameDialogs.Session session, Buttons held)
+    {
+        var flags = SellHeaderButtons.None;
+        if (_vehicleMode)
+        {
+            if ((held & Buttons.L) != 0) flags |= SellHeaderButtons.PrevVehicle;
+            if ((held & Buttons.R) != 0) flags |= SellHeaderButtons.NextVehicle;
+            if ((held & Buttons.Left) != 0) flags |= SellHeaderButtons.PagePrev;
+            if ((held & Buttons.Right) != 0) flags |= SellHeaderButtons.PageNext;
+        }
+        else
+        {
+            if ((held & (Buttons.Left | Buttons.L)) != 0) flags |= SellHeaderButtons.PagePrev;
+            if ((held & (Buttons.Right | Buttons.R)) != 0) flags |= SellHeaderButtons.PageNext;
+        }
+        if (flags == _pressedButtons) return;
+        _pressedButtons = flags;
+        session.OverlayDirty = true;
+    }
 
     private void StepQty(int dir)
     {

@@ -15,6 +15,10 @@ internal static class StampShopSellOverlayView
 
     // 类别菜单预览缓存：类别菜单期间背包/印章不变，同一类别的位图完全相同。
     private static readonly Dictionary<int, byte[]> s_previewCache = [];
+    // 槽 0 页面位图缓存（按签名）：翻页/切车/按键状态来回切换时直接复用已渲染 RGBA，跳过整屏 GDI+ 重绘。
+    private static readonly Dictionary<string, byte[]> s_pageCache = [];
+    private static readonly Queue<string> s_pageOrder = new();
+    private const int PageCacheCapacity = 12; // 12 × 768×576×4 ≈ 21MB
     // 槽 1（数量横条/确认面板）位图缓存：来回开关数量选择时避免重复 GDI+ 渲染。
     private static readonly Dictionary<string, byte[]> s_panelCache = [];
 
@@ -28,7 +32,8 @@ internal static class StampShopSellOverlayView
         var sb = new System.Text.StringBuilder(128);
         sb.Append("S|").Append(f.CategoryTitle).Append('|').Append(f.CategoryIcon).Append('|')
             .Append(f.IsTank ? '1' : '0').Append('|').Append(f.TankNo).Append('|').Append(f.TankName)
-            .Append('|').Append(f.Page).Append('/').Append(f.PageCount);
+            .Append('|').Append(f.Page).Append('/').Append(f.PageCount)
+            .Append('|').Append((int)f.PressedButtons); // 顶部按钮按下状态参与签名，松手后才会重绘回普通图
         for (int i = 0; i < f.Rows.Count; i++)
         {
             var r = f.Rows[i];
@@ -45,9 +50,28 @@ internal static class StampShopSellOverlayView
     {
         lock (Gate) s_frame = frame;
         string sig = ListSignature(frame);
-        BitmapOverlay.Show(0, sig, OverlayViewport.ListTarget,
-            StampShopSellRenderer.Width, StampShopSellRenderer.Height,
-            () => StampShopSellRenderer.Render(frame));
+        byte[]? cached;
+        lock (Gate) s_pageCache.TryGetValue(sig, out cached);
+        if (cached is not null)
+        {
+            // 命中页面位图缓存：只做纹理上传（同签名同矩形时 BitmapOverlay 连上传也跳过）。
+            BitmapOverlay.ShowRgba(0, sig, cached, OverlayViewport.ListTarget,
+                StampShopSellRenderer.Width, StampShopSellRenderer.Height);
+            return;
+        }
+        byte[] rendered = StampShopSellRenderer.Render(frame);
+        lock (Gate)
+        {
+            while (s_pageOrder.Count >= PageCacheCapacity)
+            {
+                string oldSig = s_pageOrder.Dequeue();
+                s_pageCache.Remove(oldSig);
+            }
+            s_pageCache[sig] = rendered;
+            s_pageOrder.Enqueue(sig);
+        }
+        BitmapOverlay.ShowRgba(0, sig, rendered, OverlayViewport.ListTarget,
+            StampShopSellRenderer.Width, StampShopSellRenderer.Height);
     }
 
     /// <summary>类别菜单实时预览：按类别 key 复用已渲染位图，槽 0 内容没变时跳过上传。</summary>
@@ -90,6 +114,8 @@ internal static class StampShopSellOverlayView
         lock (Gate)
         {
             s_previewCache.Clear();
+            s_pageCache.Clear();
+            s_pageOrder.Clear();
             s_panelCache.Clear();
         }
     }
@@ -128,6 +154,31 @@ internal static class StampShopSellOverlayView
             StampShopSellRenderer.QtyPickWidth, StampShopSellRenderer.QtyPickHeight,
             () => PanelBytes(sig, () => StampShopSellRenderer.RenderQtyPick(name, qty, maxQty, unitPrice, tens)));
     }
+
+    /// <summary>显示上屏顶部居中的小型累计积分 HUD（集换印章店选物时常驻；不遮挡数量/确认面板时显示）。</summary>
+    internal static void ShowStampProgress(int total)
+    {
+        string sig = $"T|{total}";
+        OverlayRect rect = default;
+        var m = OverlayViewport.MainScreen;
+        if (m.IsValid)
+        {
+            float sx = (float)(m.X1 - m.X0) / StampShopSellRenderer.Width; // 以 768×576 设计像素等比映射
+            uint w = (uint)Math.Max(1, Math.Round(StampShopSellRenderer.StampHudWidth * sx));
+            uint h = (uint)Math.Max(1, Math.Round(StampShopSellRenderer.StampHudHeight * sx));
+            // 水平居中后向左偏移约 4 个文字宽度（文字字号 22 设计像素）。
+            uint shift = (uint)Math.Round(4 * 22 * sx);
+            int centered = (int)(m.X0 + (m.X1 - m.X0) / 2) - (int)w / 2;
+            uint x0 = (uint)Math.Max((int)m.X0, centered - (int)shift);
+            uint y0 = m.Y0 + (uint)Math.Max(0, Math.Round(6 * sx)); // 距上屏顶部约 6 设计像素
+            rect = new OverlayRect(x0, y0, x0 + w, y0 + h);
+        }
+        BitmapOverlay.Show(1, sig, rect,
+            StampShopSellRenderer.StampHudWidth, StampShopSellRenderer.StampHudHeight,
+            () => PanelBytes(sig, () => StampShopSellRenderer.RenderStampProgress(total)));
+    }
+
+    internal static void HideStampProgress() => BitmapOverlay.Hide(1);
 
     /// <summary>显示上屏中央的卖出二次确认面板（件数 / 总价）。</summary>
     internal static void ShowConfirm(int count, int total)

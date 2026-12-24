@@ -333,8 +333,24 @@ ignored = [
     $distDir = Join-Path $PSScriptRoot 'dist'
     $distData = Join-Path $distDir 'data'
     New-Item -ItemType Directory -Force -Path $distDir, $distData | Out-Null
-    & $dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir
-    if ($LASTEXITCODE -ne 0) { throw "Host publish (ReadyToRun) failed." }
+    # ReadyToRun(crossgen2) 偶发退出码 5 / NETSDK1096：先清理 R2R 中间产物重试，多次失败后自动回退为不启用 ReadyToRun。
+    $publishOk = $false
+    for ($attempt = 1; $attempt -le 3 -and -not $publishOk; $attempt++) {
+        if ($attempt -gt 1) {
+            Write-Warning "Host publish（ReadyToRun/crossgen2）失败，清理 R2R 缓存后重试 $attempt/3..."
+            $r2rDir = Join-Path $PSScriptRoot 'src\host\obj\Release\net10.0\win-x64\R2R'
+            if (Test-Path $r2rDir) {
+                Get-ChildItem $r2rDir -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            }
+        }
+        & $dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir
+        $publishOk = ($LASTEXITCODE -eq 0)
+    }
+    if (-not $publishOk) {
+        Write-Warning "Host publish 多次在 ReadyToRun 阶段失败，回退为 PublishReadyToRun=false 再发布（功能不变，仅启动优化关闭）。"
+        & $dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir -p:PublishReadyToRun=false
+        if ($LASTEXITCODE -ne 0) { throw "Host publish failed (ReadyToRun retries and PublishReadyToRun=false fallback both failed)." }
+    }
     Copy-Item $RomPath (Join-Path $distData 'mm3.nds') -Force
 
     # 5. 原生 UI / SDL3 / MinGW 运行时:MSVC 产物在 src/ui/build/out(名为 mm3_ui.dll),

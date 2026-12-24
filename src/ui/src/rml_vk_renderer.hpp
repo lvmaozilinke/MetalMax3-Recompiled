@@ -120,6 +120,12 @@ private:
     VkCommandPool mUploadPool = VK_NULL_HANDLE;
     VkCommandBuffer mUploadCmd = VK_NULL_HANDLE;
     VkFence mUploadFence = VK_NULL_HANDLE;
+    // 异步上传：提交后不立即等待 fence，等下一次复用上传资源/销毁纹理/关闭时再等待，
+    // 避免 overlay 换页时在渲染线程上同步等 GPU 复制造成掉帧。
+    VkBuffer mPendingStaging = VK_NULL_HANDLE;
+    VmaAllocation mPendingStagingAlloc = VK_NULL_HANDLE;
+    bool mUploadInFlight = false;
+    void WaitPendingUpload();
 
     VkDescriptorSetLayout mUboLayout = VK_NULL_HANDLE;
     VkDescriptorSetLayout mTexLayout = VK_NULL_HANDLE;
