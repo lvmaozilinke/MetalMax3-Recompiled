@@ -2405,8 +2405,9 @@ internal sealed class RoguelikeRunState
     private RogueEventNode CreateRandomMonsterNode(string id, RogueEventKind kind, string label, bool hasVehicle, int ownedVehicles)
     {
         var bountyLeads = s_bountyLeadMonsterIds.Value;
+        int normalMaxId = RoguelikeConfig.GetNormalMonsterMaxId();
         var allValid = RoguelikeOriginalData.Monsters
-            .Where(m => m.Id is >= 1 and <= RoguelikeOriginalData.MaxNativeBattleMonsterId && m.Lvl > 0 && m.Hp > 0 && !string.IsNullOrWhiteSpace(m.Name))
+            .Where(m => m.Id is >= 1 and <= RoguelikeOriginalData.MaxNativeBattleMonsterId && m.Id <= normalMaxId && m.Lvl > 0 && m.Hp > 0 && !string.IsNullOrWhiteSpace(m.Name))
             .Where(m => !RoguelikeConfig.IsMonsterExcluded(m.Id))
             .Where(m => !RoguelikeConfig.RequiresVehicleForMonster(m.Id) || hasVehicle)
             .Where(m => Stage >= RoguelikeConfig.GetMonsterMinStage(m.Id))

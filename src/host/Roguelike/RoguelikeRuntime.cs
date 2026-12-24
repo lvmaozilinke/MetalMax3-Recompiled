@@ -1467,7 +1467,8 @@ internal static class RoguelikeRuntime
         HideOverlay();
         try { UiBridge.mm3_ui_show_toast("info", "肉鸽事件", node.Title, 6000); }
         catch (Exception ex) { GameLogger.Warn("ROGUELIKE", "肉鸽事件提示失败：" + ex.Message); }
-        GameLogger.Info("ROGUELIKE", $"肉鸽事件开战登记：id={node.Id}, title={node.Title}, bg={node.BackgroundId}, bgm={node.BgmId}");
+        string groupsText = string.Join(",", node.EnemyGroups.Select(g => $"{g[0]}x{g[1]}"));
+        GameLogger.Info("ROGUELIKE", $"肉鸽事件开战登记：id={node.Id}, title={node.Title}, groups=[{groupsText}], bg={node.BackgroundId}, bgm={node.BgmId}");
         return RogueCommandOutcome.EngageBattle;
     }
 
