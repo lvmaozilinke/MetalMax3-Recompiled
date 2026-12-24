@@ -41,7 +41,8 @@ internal sealed record RogueRewardOption(
     bool FullHeal,
     (int ItemId, int Qty)[] Items,
     int LevelGain = 0,
-    bool RepairVehicles = false);
+    bool RepairVehicles = false,
+    (int ItemId, int Qty)[]? VehicleItems = null);
 
 internal sealed class RogueShopOffer
 {
@@ -50,6 +51,41 @@ internal sealed class RogueShopOffer
     public int Qty { get; init; } = 1;
     public int Price { get; init; }
     public bool Sold { get; set; }
+    public bool IsVehiclePart { get; init; }
+}
+
+internal sealed class RogueRunSaveSnapshot
+{
+    public int Stage { get; set; } = 1;
+    public int ClearedBattles { get; set; }
+    public bool Victory { get; set; }
+    public bool ClaimedStageSupport { get; set; }
+    public bool ClaimedPreBossSupply { get; set; }
+    public bool StarterApplied { get; set; }
+    public string SelectedStarterId { get; set; } = "";
+    public string Phase { get; set; } = "Hub";
+    public List<RogueEventNode> CurrentNodes { get; set; } = [];
+    public List<RogueRewardOptionDto> PendingRewards { get; set; } = [];
+    public List<RogueShopOffer> ShopOffers { get; set; } = [];
+    public List<int> SeenBounties { get; set; } = [];
+    public List<int> SeenMonsters { get; set; } = [];
+    public string CurrentMutatorId { get; set; } = "clear";
+    public string SavedAt { get; set; } = "";
+    public string Summary { get; set; } = "";
+}
+
+internal sealed class RogueRewardOptionDto
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Description { get; set; } = "";
+    public int Gold { get; set; }
+    public int PartyExp { get; set; }
+    public bool FullHeal { get; set; }
+    public List<int[]> Items { get; set; } = [];
+    public int LevelGain { get; set; }
+    public bool RepairVehicles { get; set; }
+    public List<int[]> VehicleItems { get; set; } = [];
 }
 
 /// <summary>
@@ -76,6 +112,8 @@ internal sealed class RoguelikeRunState
     internal List<RogueEventNode> CurrentNodes { get; } = [];
     internal List<RogueRewardOption> PendingRewards { get; } = [];
     internal List<RogueShopOffer> ShopOffers { get; } = [];
+    internal List<RogueStarterKit> CurrentStarterChoices { get; } = [];
+    internal RogueStageMutator CurrentMutator { get; private set; } = RogueStageMutators.All[0];
     internal RogueEventNode? ActiveBattleNode { get; private set; }
 
     internal void Reset()
@@ -88,10 +126,45 @@ internal sealed class RoguelikeRunState
         CurrentNodes.Clear();
         PendingRewards.Clear();
         ShopOffers.Clear();
+        CurrentMutator = RogueStageMutators.All[0];
         ActiveBattleNode = null;
         _seenBounties.Clear();
         _seenMonsters.Clear();
         _lastBackgroundId = 255;
+        RollStarterChoices();
+    }
+
+    internal void RollStarterChoices()
+    {
+        CurrentStarterChoices.Clear();
+        var all = RogueStarterKits.All;
+        var combatPool = all.Where(k => k.Archetype is "猎人" or "格斗" or "爆破").ToList();
+        var specialPool = all.Where(k => k.Archetype is "战车" or "同伴").ToList();
+        var wildPool = all.Where(k => k.Archetype == "奇遇" || k.StarterVehicleRecord >= 0 || k.StarterRecruitClassId >= 0).ToList();
+
+        if (combatPool.Count > 0) CurrentStarterChoices.Add(combatPool[_rng.Next(combatPool.Count)]);
+        if (specialPool.Count > 0)
+        {
+            var pick = specialPool.Where(k => CurrentStarterChoices.All(c => c.Id != k.Id)).ToList();
+            if (pick.Count > 0) CurrentStarterChoices.Add(pick[_rng.Next(pick.Count)]);
+        }
+        if (wildPool.Count > 0)
+        {
+            var pick = wildPool.Where(k => CurrentStarterChoices.All(c => c.Id != k.Id)).ToList();
+            if (pick.Count > 0) CurrentStarterChoices.Add(pick[_rng.Next(pick.Count)]);
+        }
+        foreach (var k in all.OrderBy(_ => _rng.Next()))
+        {
+            if (CurrentStarterChoices.Count >= 3) break;
+            if (CurrentStarterChoices.All(c => c.Id != k.Id)) CurrentStarterChoices.Add(k);
+        }
+    }
+
+    internal void RollMutatorForStage()
+    {
+        CurrentMutator = Stage <= 1
+            ? RogueStageMutators.All[0]
+            : RogueStageMutators.All[_rng.Next(RogueStageMutators.All.Count)];
     }
 
     internal void SetActiveBattleNode(RogueEventNode? node) => ActiveBattleNode = node;
@@ -104,6 +177,170 @@ internal sealed class RoguelikeRunState
         ClaimedPreBossSupply = false;
         ActiveBattleNode = null;
         PendingRewards.Clear();
+    }
+
+    internal RogueRunSaveSnapshot ExportSaveSnapshot(
+        RogueOriginalSnapshot? snap,
+        RogueRunPhase phase,
+        bool starterApplied,
+        string selectedStarterId)
+    {
+        var lead = snap?.Humans.FirstOrDefault(h => h.Active && h.PartySlot == 0);
+        string floorText = Stage > MaxStages ? $"无尽 第 {Stage} 层" : $"第 {Stage}/{MaxStages} 层";
+        int vehCount = snap?.Vehicles.Count ?? 0;
+        int gold = snap?.Gold ?? 0;
+        string lvText = lead != null ? $"主角 Lv.{lead.Level}" : "队伍准备中";
+        return new RogueRunSaveSnapshot
+        {
+            Stage = Stage,
+            ClearedBattles = ClearedBattles,
+            Victory = Victory,
+            ClaimedStageSupport = ClaimedStageSupport,
+            ClaimedPreBossSupply = ClaimedPreBossSupply,
+            StarterApplied = starterApplied,
+            SelectedStarterId = selectedStarterId,
+            Phase = phase.ToString(),
+            CurrentNodes = CurrentNodes.ToList(),
+            PendingRewards = PendingRewards.Select(r => new RogueRewardOptionDto
+            {
+                Id = r.Id,
+                Title = r.Title,
+                Description = r.Description,
+                Gold = r.Gold,
+                PartyExp = r.PartyExp,
+                FullHeal = r.FullHeal,
+                Items = r.Items.Select(x => new[] { x.ItemId, x.Qty }).ToList(),
+                LevelGain = r.LevelGain,
+                RepairVehicles = r.RepairVehicles,
+                VehicleItems = (r.VehicleItems ?? []).Select(x => new[] { x.ItemId, x.Qty }).ToList(),
+            }).ToList(),
+            ShopOffers = ShopOffers.ToList(),
+            SeenBounties = _seenBounties.ToList(),
+            SeenMonsters = _seenMonsters.ToList(),
+            CurrentMutatorId = CurrentMutator.Id,
+            SavedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+            Summary = $"{floorText} · {lvText} · 战车 {vehCount} 台 · {gold} G",
+        };
+    }
+
+    internal void ImportSaveSnapshot(RogueRunSaveSnapshot data)
+    {
+        Stage = Math.Max(1, data.Stage);
+        ClearedBattles = Math.Max(0, data.ClearedBattles);
+        Victory = data.Victory;
+        ClaimedStageSupport = data.ClaimedStageSupport;
+        ClaimedPreBossSupply = data.ClaimedPreBossSupply;
+        CurrentNodes.Clear();
+        CurrentNodes.AddRange(data.CurrentNodes);
+        PendingRewards.Clear();
+        foreach (var r in data.PendingRewards)
+        {
+            PendingRewards.Add(new RogueRewardOption(
+                r.Id,
+                r.Title,
+                r.Description,
+                r.Gold,
+                r.PartyExp,
+                r.FullHeal,
+                r.Items.Where(x => x.Length >= 2).Select(x => (x[0], x[1])).ToArray(),
+                r.LevelGain,
+                r.RepairVehicles,
+                r.VehicleItems.Count > 0 ? r.VehicleItems.Where(x => x.Length >= 2).Select(x => (x[0], x[1])).ToArray() : null));
+        }
+        ShopOffers.Clear();
+        ShopOffers.AddRange(data.ShopOffers);
+        _seenBounties.Clear();
+        foreach (int id in data.SeenBounties) _seenBounties.Add(id);
+        _seenMonsters.Clear();
+        foreach (int id in data.SeenMonsters) _seenMonsters.Add(id);
+        CurrentMutator = RogueStageMutators.Find(data.CurrentMutatorId);
+        ActiveBattleNode = null;
+    }
+
+    private RogueVehiclePartDef? PickCompatibleVehicleWeapon(int stage, RogueOriginalSnapshot? snap)
+    {
+        if (snap == null || snap.Vehicles.Count == 0) return null;
+        var allowedCats = new HashSet<int>();
+        foreach (var v in snap.Vehicles)
+        {
+            foreach (int hole in RoguelikeOriginalData.VehicleChassisHoles(v.Record))
+            {
+                if (hole == 1) allowedCats.Add(14);
+                else if (hole == 2) allowedCats.Add(15);
+                else if (hole == 3) allowedCats.Add(16);
+            }
+        }
+        int spareLoad = 0;
+        try
+        {
+            byte[]? ram = NTRModern.WanHooks.MainRam;
+            if (ram != null && ram.Length >= 0x400000)
+                spareLoad = RoguelikeOriginalNative.GetMaxVehicleSpareLoad(ram);
+        }
+        catch { }
+        if (spareLoad <= 0) spareLoad = snap.Vehicles.Max(v => v.MaxSp);
+
+        var pool = RoguelikeOriginalData.VehicleParts
+            .Where(p => allowedCats.Contains(p.Cat) && p.Atk > 0)
+            .ToList();
+        if (pool.Count == 0) return null;
+        var loadSafe = pool.Where(p => p.Weight <= Math.Max(80, spareLoad - 60)).ToList();
+        if (loadSafe.Count > 0) pool = loadSafe;
+
+        var tiered = pool.Where(p => stage switch
+        {
+            <= 2 => p.Price <= 2200,
+            <= 5 => p.Price is >= 1000 and <= 8000,
+            _ => p.Price >= 2500,
+        }).ToList();
+        if (tiered.Count == 0) tiered = pool;
+        return tiered[_rng.Next(tiered.Count)];
+    }
+
+    private RogueVehiclePartDef? PickTieredVehicleEngine(int stage)
+    {
+        int curMaxLoad = 0;
+        try
+        {
+            byte[]? ram = NTRModern.WanHooks.MainRam;
+            if (ram != null && ram.Length >= 0x400000)
+                curMaxLoad = RoguelikeOriginalNative.GetMaxVehicleEngineLoad(ram);
+        }
+        catch { }
+        var pool = RoguelikeOriginalData.VehicleParts.Where(p => p.Cat == 12 && p.Atk > 0).ToList();
+        if (pool.Count == 0) return null;
+        var upgrades = pool.Where(p => p.Atk > curMaxLoad && p.Atk <= Math.Max(1800, curMaxLoad + 2200)).ToList();
+        if (upgrades.Count > 0) return upgrades[_rng.Next(upgrades.Count)];
+        var tiered = pool.Where(p => stage switch
+        {
+            <= 2 => p.Atk <= 1500,
+            <= 5 => p.Atk is >= 1000 and <= 3500,
+            _ => p.Atk >= 2500,
+        }).ToList();
+        if (tiered.Count == 0) tiered = pool;
+        return tiered[_rng.Next(tiered.Count)];
+    }
+
+    internal bool TryRerollShop(byte[] ram, RogueOriginalSnapshot? snap, out string note)
+    {
+        int cost = CurrentMutator.FreeShopReroll ? 0 : 50;
+        if (cost > 0)
+        {
+            uint gold = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(ram.AsSpan(0x0219F768 - 0x02000000, 4));
+            if (gold < (uint)cost)
+            {
+                note = $"资金不足（刷新货架需要 {cost} G）";
+                return false;
+            }
+            if (!RoguelikeOriginalNative.TryAddGold(ram, -cost, out _))
+            {
+                note = "扣款失败";
+                return false;
+            }
+        }
+        GenerateShopOffers(snap);
+        note = cost == 0 ? "废土顺风 · 已免费刷新货架" : $"已刷新货架（-{cost} G）";
+        return true;
     }
 
     internal static string? ResolveMonsterPortraitPath(int monsterId)
@@ -240,7 +477,10 @@ internal sealed class RoguelikeRunState
         var richGear = allGear.Where(it => RoguelikeOriginalData.HasItemEffect(it.Id)).ToList();
         var pool = richGear.Count >= 6 ? richGear : allGear;
 
-        // 按战区进度筛选攻击/防御与价格递进的装备
+        bool hasVehicle = snap?.Vehicles.Count > 0;
+        int humanCount = hasVehicle ? 2 : 4;
+
+        // 按战区进度筛选攻击/防御与价格递进的人类装备
         var tiered = pool
             .Where(it =>
             {
@@ -255,33 +495,72 @@ internal sealed class RoguelikeRunState
                 };
             })
             .OrderBy(_ => _rng.Next())
-            .Take(4)
+            .Take(humanCount)
             .ToList();
-        if (tiered.Count < 4)
+        if (tiered.Count < humanCount)
         {
             foreach (var it in pool.OrderBy(_ => _rng.Next()))
             {
-                if (tiered.Count >= 4) break;
+                if (tiered.Count >= humanCount) break;
                 if (tiered.All(x => x.Id != it.Id)) tiered.Add(it);
             }
         }
 
         int idx = 1;
+        float discount = (100 - Math.Clamp(CurrentMutator.ShopDiscountPct, 0, 50)) / 100f;
+        int humanCap = Stage switch { <= 2 => 450, <= 4 => 850, <= 6 => 1400, _ => Math.Min(3200, 900 + (Stage - 6) * 180) };
+        int humanFloor = Stage switch { <= 2 => 180, <= 4 => 350, <= 6 => 600, _ => Math.Min(1800, 700 + (Stage - 6) * 80) };
+        int vehCap = Stage switch { <= 2 => 700, <= 4 => 1300, <= 6 => 2200, _ => Math.Min(4200, 1400 + (Stage - 6) * 240) };
+        int vehFloor = Stage switch { <= 2 => 350, <= 4 => 600, <= 6 => 1000, _ => Math.Min(2400, 1100 + (Stage - 6) * 120) };
         foreach (var it in tiered)
         {
             var eff = RoguelikeOriginalData.ItemEffect(it.Id);
             int power = (eff?.Atk ?? 0) + (eff?.Def ?? 0);
-            int price = Math.Clamp(it.Price > 0 ? it.Price : (150 + Stage * 120 + power * 4), 100, 9999);
+            int scaled = humanFloor + Math.Min(power * 3, Math.Max(0, humanCap - humanFloor));
+            int rawPrice = Math.Clamp(it.Price > 0 ? Math.Min(it.Price, scaled) : scaled, humanFloor, humanCap);
+            int price = Math.Max(50, (int)Math.Round(rawPrice * discount));
             ShopOffers.Add(new RogueShopOffer { Id = $"shop_{idx++}", ItemId = it.Id, Qty = 1, Price = price });
         }
 
-        var consumables = PickVariedConsumables(2, Stage >= 3);
-        foreach (var (cid, qty) in consumables)
+        if (hasVehicle)
         {
-            var it = RoguelikeOriginalData.Item(cid);
-            int unit = it?.Price is > 0 ? it.Price : 80;
-            int price = Math.Clamp(unit * qty, 60, 1200);
-            ShopOffers.Add(new RogueShopOffer { Id = $"shop_{idx++}", ItemId = cid, Qty = qty, Price = price });
+            var vehWep = PickCompatibleVehicleWeapon(Stage, snap);
+            if (vehWep != null)
+            {
+                int rawW = vehWep.Price > 0 ? Math.Clamp(vehWep.Price / 2, vehFloor, vehCap) : vehFloor + Stage * 60;
+                int wPrice = Math.Max(150, (int)Math.Round(rawW * discount));
+                ShopOffers.Add(new RogueShopOffer { Id = $"shop_{idx++}", ItemId = vehWep.Id, Qty = 1, Price = wPrice, IsVehiclePart = true });
+            }
+            var vehEng = PickTieredVehicleEngine(Stage);
+            if (vehEng != null)
+            {
+                int rawE = vehEng.Price > 0 ? Math.Clamp(vehEng.Price / 2, vehFloor, vehCap) : vehFloor + Stage * 80;
+                int ePrice = Math.Max(180, (int)Math.Round(rawE * discount));
+                ShopOffers.Add(new RogueShopOffer { Id = $"shop_{idx++}", ItemId = vehEng.Id, Qty = 1, Price = ePrice, IsVehiclePart = true });
+            }
+            var consumables = PickVariedConsumables(1, Stage >= 3);
+            foreach (var (cid, qty) in consumables)
+            {
+                var it = RoguelikeOriginalData.Item(cid);
+                int unit = it?.Price is > 0 ? it.Price : 80;
+                int price = Math.Clamp(unit * qty, 60, 1200);
+                ShopOffers.Add(new RogueShopOffer { Id = $"shop_{idx++}", ItemId = cid, Qty = qty, Price = price });
+            }
+            if (RoguelikeOriginalData.VehiclePart(659) != null)
+            {
+                ShopOffers.Add(new RogueShopOffer { Id = $"shop_{idx++}", ItemId = 659, Qty = 1, Price = 80, IsVehiclePart = true });
+            }
+        }
+        else
+        {
+            var consumables = PickVariedConsumables(2, Stage >= 3);
+            foreach (var (cid, qty) in consumables)
+            {
+                var it = RoguelikeOriginalData.Item(cid);
+                int unit = it?.Price is > 0 ? it.Price : 80;
+                int price = Math.Clamp(unit * qty, 60, 1200);
+                ShopOffers.Add(new RogueShopOffer { Id = $"shop_{idx++}", ItemId = cid, Qty = qty, Price = price });
+            }
         }
     }
 
@@ -301,7 +580,11 @@ internal sealed class RoguelikeRunState
             note = "扣款失败";
             return false;
         }
-        if (!RoguelikeOriginalNative.TryGrantItem(ram, offer.ItemId, offer.Qty, out string grantNote))
+        string grantNote;
+        bool granted = offer.IsVehiclePart
+            ? RoguelikeOriginalNative.TryGrantVehicleEquipment(ram, offer.ItemId, out grantNote)
+            : RoguelikeOriginalNative.TryGrantItem(ram, offer.ItemId, offer.Qty, out grantNote);
+        if (!granted)
         {
             RoguelikeOriginalNative.TryAddGold(ram, offer.Price, out _);
             note = grantNote;
@@ -364,12 +647,32 @@ internal sealed class RoguelikeRunState
             }
             else
             {
-                var supplyItems = PickVariedConsumables(2, Stage >= 4);
-                int bonusGold = 150 + Math.Min(Stage, 12) * 50;
-                CurrentNodes.Add(new($"s{Stage}_supply", RogueEventKind.SupplyCache,
-                    "荒野补给箱",
-                    "领取物资 · 复活并回满 HP/技能 · 全修战车。",
-                    null, 0, null, bonusGold, supplyItems));
+                int roll = _rng.Next(3);
+                if (roll == 0)
+                {
+                    var supplyItems = PickVariedConsumables(2, Stage >= 4);
+                    int bonusGold = 150 + Math.Min(Stage, 12) * 50;
+                    CurrentNodes.Add(new($"s{Stage}_supply", RogueEventKind.SupplyCache,
+                        "荒野补给箱",
+                        "领取物资 · 复活并回满 HP/技能 · 全修战车。",
+                        null, 0, null, bonusGold, supplyItems));
+                }
+                else if (roll == 1)
+                {
+                    CurrentNodes.Add(new($"s{Stage}_workshop", RogueEventKind.SupplyCache,
+                        "战地改装工坊",
+                        "全队攻击/战斗/驾驶/破坏永久 +5 · 全修战车与回满状态。",
+                        null, 0, null, 80, null));
+                }
+                else
+                {
+                    int gearId = PickTieredEquipment(Stage, snap);
+                    string gn = RoguelikeOriginalData.Item(gearId)?.DisplayName ?? $"#{gearId}";
+                    CurrentNodes.Add(new($"s{Stage}_blackmarket", RogueEventKind.SupplyCache,
+                        $"废土黑市箱：{gn}",
+                        "意外缴获装备 · 空槽自动穿戴 · 附带 150G 与回复。",
+                        null, 0, null, 150, [(gearId, 1)]));
+                }
             }
         }
     }
@@ -395,18 +698,32 @@ internal sealed class RoguelikeRunState
             RogueEventKind.EliteBattle => (2, 350, 120),
             _ => (1, 200, 60),
         };
+        lvGain += CurrentMutator.ExtraTrainLevels;
+        gold = (int)Math.Round(gold * CurrentMutator.GoldMultiplier);
         PendingRewards.Add(new(
             "train",
-            $"战地特训（+{lvGain} 级）",
-            "全队升级 · 复活阵亡队友 · 回满 HP 与技能次数",
-            gold, exp, true, [], LevelGain: lvGain));
+            $"战地特训与全军整备（+{lvGain} 级）",
+            "全队升级增伤 · 复活并回满 HP/技能 · 全修战车并补满 SP 与弹药",
+            gold, exp, true, [], LevelGain: lvGain, RepairVehicles: true));
 
-        var supplyItems = PickVariedConsumables(2, Stage >= 3);
+        // 开启战利品宝箱：恢复/战斗道具各 1 种 + 人类装备 1 件 + 兼容战车武器 1 件（无车折算 250G）
+        var chestConsumables = PickVariedConsumables(2, Stage >= 3);
+        int chestHumanGearId = PickTieredEquipment(Stage, snap);
+        var chestItems = new List<(int ItemId, int Qty)>(chestConsumables)
+        {
+            (chestHumanGearId, 1),
+        };
+        var chestVehWep = PickCompatibleVehicleWeapon(Stage, snap);
+        (int ItemId, int Qty)[]? chestVehItems = chestVehWep != null ? [(chestVehWep.Id, 1)] : null;
+        int chestBonusGold = chestVehWep == null ? 250 : 0;
+        string chestDesc = chestVehWep != null
+            ? "随机恢复/战斗道具各 1 · 人类装备 1 · 适配战车武器 1"
+            : "随机恢复/战斗道具各 1 · 人类装备 1 · 暂未拥有战车折算 +250 G";
         PendingRewards.Add(new(
-            "supply",
-            "战备补给与全修",
-            "全修战车破损/SP/弹药/炮弹 · 复活并回满 HP 与技能",
-            0, 0, true, supplyItems, RepairVehicles: true));
+            "chest",
+            "开启战利品宝箱",
+            chestDesc,
+            chestBonusGold, 0, false, chestItems.ToArray(), VehicleItems: chestVehItems));
     }
 
     public bool ApplyReward(string rewardId, out string note)
@@ -458,6 +775,21 @@ internal sealed class RoguelikeRunState
             if (!RoguelikeOriginalNative.TryGrantItem(ram, itemId, qty, out string n)) { note = n; return false; }
             notes.Add(n);
         }
+        if (option.VehicleItems is { Length: > 0 })
+        {
+            foreach ((int vItemId, _) in option.VehicleItems)
+            {
+                if (RoguelikeOriginalNative.TryGrantVehicleEquipment(ram, vItemId, out string vn))
+                {
+                    notes.Add(vn);
+                }
+                else
+                {
+                    RoguelikeOriginalNative.TryAddGold(ram, 250, out _);
+                    notes.Add("战车货架已满，已折算 +250 G");
+                }
+            }
+        }
 
         bool isFinalVictory = ActiveBattleNode?.Kind == RogueEventKind.BountyBoss && Stage == MaxStages;
         PendingRewards.Clear();
@@ -472,6 +804,7 @@ internal sealed class RoguelikeRunState
             Stage++;
             ClaimedStageSupport = false;
             ClaimedPreBossSupply = false;
+            RollMutatorForStage();
             ShopOffers.Clear(); // 下个战区自动刷新商店货架
         }
         note = $"已领取「{option.Title}」：" + string.Join(" · ", notes);
@@ -533,6 +866,9 @@ internal sealed class RoguelikeRunState
                 notes.Add(healNote);
             if (RoguelikeOriginalNative.TryRepairActiveVehicles(ram, out string repNote))
                 notes.Add(repNote);
+            if (node.Id.EndsWith("_workshop", StringComparison.Ordinal) &&
+                RoguelikeOriginalNative.TryBoostPartyCombatStats(ram, 5, out string boostNote))
+                notes.Add(boostNote);
 
             ClaimedStageSupport = true;
             if (node.IsPreBossSupply) ClaimedPreBossSupply = true;
@@ -549,6 +885,8 @@ internal sealed class RoguelikeRunState
         var allValid = RoguelikeOriginalData.Monsters
             .Where(m => m.Id is >= 1 and <= RoguelikeOriginalData.MaxNativeBattleMonsterId && m.Lvl > 0 && m.Hp > 0 && !string.IsNullOrWhiteSpace(m.Name))
             .Where(m => hasVehicle || m.Id is not (328 or 344))
+            .Where(m => Stage >= 20 || m.Id != 513)
+            .Where(m => Stage >= 8 || m.Id is not (455 or 476))
             .ToList();
 
         var tiered = Stage switch
@@ -635,10 +973,10 @@ internal sealed class RoguelikeRunState
                 PlayerDamageBoost: fb, TargetEnemyAtk: fa, TargetEnemyDef: fdef);
         }
 
-        // 限制极后期/特殊机制赏金首（激钢钻虎、神风女王、激刚钻师）不要在前期出现
+        // 限制极后期/特殊机制赏金首（激钢钻虎、神风女王、激刚钻师）
         var stageAllowed = candidates.Where(c =>
         {
-            if (Stage < 10 && (c.Bounty.Id == 30 || c.Groups.Any(g => g[0] == 513))) return false;
+            if (Stage < 20 && (c.Bounty.Id == 30 || c.Groups.Any(g => g[0] == 513))) return false;
             if (Stage < 8 && c.Groups.Any(g => g[0] is 455 or 476)) return false;
             return true;
         }).ToList();

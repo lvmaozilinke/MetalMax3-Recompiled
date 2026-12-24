@@ -80,23 +80,30 @@ body {
 /* 6 战区进度轨 */
 .gm-track {
     display: flex;
+    flex-direction: row;
     align-items: center;
     gap: 5dp;
     padding: 4dp 9dp;
-    border: 1dp solid #2a3c4f;
+    border-width: 1dp;
+    border-color: #2a3c4f;
     border-radius: 4dp;
     background-color: #091018;
 }
 .gm-step {
-    min-width: 32dp; height: 24dp; padding: 0 6dp;
-    display: flex; align-items: center; justify-content: center;
-    border-radius: 3dp; border: 1dp solid #34485c; background-color: #131e29;
-    color: #8ca2b5; font-size: 14dp; font-weight: bold; white-space: nowrap;
+    min-width: 34dp; height: 26dp; padding: 0 7dp;
+    display: block; text-align: center; line-height: 26dp;
+    border-radius: 3dp; border-width: 1dp; border-color: #34485c; background-color: #131e29;
+    color: #9bb1c4; font-size: 14dp; font-weight: bold; white-space: nowrap;
 }
 .gm-step-done { border-color: #10b981; background-color: #0d2b22; color: #6ee7b7; }
 .gm-step-boss { border-color: #881337; background-color: #291019; color: #fda4af; }
-.gm-step-cur { border: 2dp solid #f59e0b; background-color: #f59e0b; color: #0b0803; }
+.gm-step-cur { border-width: 2dp; border-color: #f59e0b; background-color: #f59e0b; color: #0b0803; }
 .gm-step-boss.gm-step-cur { border-color: #f43f5e; background-color: #f43f5e; color: #ffffff; }
+.gm-step-endless { border-color: #a855f7; background-color: #291342; color: #e9d5ff; }
+.gm-focused { border-color: #fde047; }
+.gm-town-actions { display: flex; flex-direction: row; gap: 14dp; justify-content: center; width: 100%; max-width: 720dp; }
+.gm-nav-hint { color: #7e98ad; font-size: 12dp; letter-spacing: 0.5dp; }
+.gm-veh-overload { color: #fda4af; font-size: 12dp; font-weight: bold; margin-left: 6dp; }
 .gm-step-sep { width: 7dp; height: 2dp; background-color: #263748; }
 .gm-step-sep-done { background-color: #10b981; }
 
@@ -146,7 +153,7 @@ body {
     flex: 1 1 0; min-width: 0; max-width: 460dp; min-height: 215dp;
     padding: 11dp 14dp; box-sizing: border-box;
     display: flex; flex-direction: column; gap: 6dp; overflow: hidden;
-    border: 2dp solid #2c4054; border-top: 5dp solid #38bdf8; border-radius: 6dp;
+    border-width: 2dp; border-color: #2c4054; border-top-width: 5dp; border-top-color: #38bdf8; border-radius: 6dp;
     decorator: vertical-gradient(#162230F2 #0b1119F8);
 }
 .gm-card-battle { border-color: #1e4b6e; border-top-color: #38bdf8; decorator: vertical-gradient(#102436F2 #09121CF8); }
@@ -227,7 +234,7 @@ body {
     width: 31%; min-width: 280dp; min-height: 155dp;
     padding: 10dp 13dp; box-sizing: border-box;
     display: flex; flex-direction: column; gap: 6dp; overflow: hidden;
-    border: 2dp solid #78350f; border-top: 4dp solid #f59e0b; border-radius: 5dp;
+    border-width: 2dp; border-color: #78350f; border-top-width: 4dp; border-top-color: #f59e0b; border-radius: 5dp;
     decorator: vertical-gradient(#241a0dF2 #0f0b06F8);
 }
 .gm-shop-sold { opacity: 0.52; border-color: #3a4652; border-top-color: #5b6978; }
