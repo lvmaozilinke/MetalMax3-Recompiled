@@ -1206,6 +1206,10 @@ internal static unsafe class Program
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
             Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
             experiments.Install(Game.GetValidatedRomHash(GameId), IsInBattle);
+#if DEBUG
+            if (headless && !_settings.RmiWindowed && Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged)
+                Experimental.DialogRenderProbe.Probe.Install(() => Interlocked.Read(ref s_frames));
+#endif
             BattleAttackMemory.ResetBattle();
             byte[]? startState = s_pendingLoadState;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
