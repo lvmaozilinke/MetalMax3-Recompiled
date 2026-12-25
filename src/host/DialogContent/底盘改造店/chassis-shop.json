@@ -1,0 +1,29 @@
+{
+  "dialogues": [
+    {
+      "word": "「哦！\n　想改变这孩子的类型吗？\n「哪个，给我看看啊。",
+      "matches": [
+        {
+          "messageId": "0xE668F3E4",
+          "caller": "0x020483D1",
+          "npc": "底盘改造店"
+        }
+      ],
+      "title": "底盘改造店",
+      "endsConversation": true
+    },
+    {
+      "word": "「什么啊，不改造啊……\n「要是想瞬间提高战车性能的话，\n　就来这里哦！",
+      "matches": [
+        {
+          "messageId": "0x4D57C0DC",
+          "caller": "0x02048939",
+          "npc": "底盘改造店"
+        }
+      ],
+      "title": "底盘改造店",
+      "endsConversation": true
+    }
+  ],
+  "version": 1
+}

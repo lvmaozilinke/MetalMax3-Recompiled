@@ -27,6 +27,7 @@ public:
         Rml::String variant;
         Rml::String icon = "";
         bool isVertical = false;
+        Rml::String layout;
     };
 
     explicit Modal(Props props);

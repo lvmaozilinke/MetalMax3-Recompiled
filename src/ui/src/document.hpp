@@ -24,6 +24,7 @@ public:
     virtual bool active() const;
     virtual bool permanent() const { return false; }
     virtual bool obscures_game() const { return false; }
+    virtual bool allows_menu_above() const { return false; }
     virtual void cover() {
         mWasVisible = visible();
         hide(false);

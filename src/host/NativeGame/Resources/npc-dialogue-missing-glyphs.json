@@ -1,0 +1,5112 @@
+[
+  {
+    "code": 20241,
+    "hex": "0x4F11",
+    "occurrences": 6052
+  },
+  {
+    "code": 21886,
+    "hex": "0x557E",
+    "occurrences": 4077
+  },
+  {
+    "code": 20432,
+    "hex": "0x4FD0",
+    "occurrences": 2616
+  },
+  {
+    "code": 20282,
+    "hex": "0x4F3A",
+    "occurrences": 2469
+  },
+  {
+    "code": 22586,
+    "hex": "0x583A",
+    "occurrences": 1982
+  },
+  {
+    "code": 20443,
+    "hex": "0x4FDB",
+    "occurrences": 1570
+  },
+  {
+    "code": 20717,
+    "hex": "0x50ED",
+    "occurrences": 1486
+  },
+  {
+    "code": 24131,
+    "hex": "0x5E43",
+    "occurrences": 1240
+  },
+  {
+    "code": 20173,
+    "hex": "0x4ECD",
+    "occurrences": 1179
+  },
+  {
+    "code": 20426,
+    "hex": "0x4FCA",
+    "occurrences": 1055
+  },
+  {
+    "code": 20406,
+    "hex": "0x4FB6",
+    "occurrences": 1020
+  },
+  {
+    "code": 22150,
+    "hex": "0x5686",
+    "occurrences": 860
+  },
+  {
+    "code": 20725,
+    "hex": "0x50F5",
+    "occurrences": 775
+  },
+  {
+    "code": 24359,
+    "hex": "0x5F27",
+    "occurrences": 774
+  },
+  {
+    "code": 20659,
+    "hex": "0x50B3",
+    "occurrences": 749
+  },
+  {
+    "code": 20502,
+    "hex": "0x5016",
+    "occurrences": 718
+  },
+  {
+    "code": 20276,
+    "hex": "0x4F34",
+    "occurrences": 615
+  },
+  {
+    "code": 20472,
+    "hex": "0x4FF8",
+    "occurrences": 543
+  },
+  {
+    "code": 20440,
+    "hex": "0x4FD8",
+    "occurrences": 416
+  },
+  {
+    "code": 23435,
+    "hex": "0x5B8B",
+    "occurrences": 372
+  },
+  {
+    "code": 22402,
+    "hex": "0x5782",
+    "occurrences": 362
+  },
+  {
+    "code": 20116,
+    "hex": "0x4E94",
+    "occurrences": 339
+  },
+  {
+    "code": 22399,
+    "hex": "0x577F",
+    "occurrences": 299
+  },
+  {
+    "code": 20520,
+    "hex": "0x5028",
+    "occurrences": 286
+  },
+  {
+    "code": 20745,
+    "hex": "0x5109",
+    "occurrences": 264
+  },
+  {
+    "code": 20681,
+    "hex": "0x50C9",
+    "occurrences": 252
+  },
+  {
+    "code": 21697,
+    "hex": "0x54C1",
+    "occurrences": 236
+  },
+  {
+    "code": 20415,
+    "hex": "0x4FBF",
+    "occurrences": 222
+  },
+  {
+    "code": 23254,
+    "hex": "0x5AD6",
+    "occurrences": 201
+  },
+  {
+    "code": 22328,
+    "hex": "0x5738",
+    "occurrences": 197
+  },
+  {
+    "code": 20674,
+    "hex": "0x50C2",
+    "occurrences": 195
+  },
+  {
+    "code": 20803,
+    "hex": "0x5143",
+    "occurrences": 192
+  },
+  {
+    "code": 20737,
+    "hex": "0x5101",
+    "occurrences": 180
+  },
+  {
+    "code": 22369,
+    "hex": "0x5761",
+    "occurrences": 164
+  },
+  {
+    "code": 24665,
+    "hex": "0x6059",
+    "occurrences": 163
+  },
+  {
+    "code": 22372,
+    "hex": "0x5764",
+    "occurrences": 156
+  },
+  {
+    "code": 20534,
+    "hex": "0x5036",
+    "occurrences": 152
+  },
+  {
+    "code": 20397,
+    "hex": "0x4FAD",
+    "occurrences": 151
+  },
+  {
+    "code": 20102,
+    "hex": "0x4E86",
+    "occurrences": 148
+  },
+  {
+    "code": 24132,
+    "hex": "0x5E44",
+    "occurrences": 144
+  },
+  {
+    "code": 22327,
+    "hex": "0x5737",
+    "occurrences": 142
+  },
+  {
+    "code": 26092,
+    "hex": "0x65EC",
+    "occurrences": 141
+  },
+  {
+    "code": 20272,
+    "hex": "0x4F30",
+    "occurrences": 140
+  },
+  {
+    "code": 20660,
+    "hex": "0x50B4",
+    "occurrences": 139
+  },
+  {
+    "code": 23786,
+    "hex": "0x5CEA",
+    "occurrences": 136
+  },
+  {
+    "code": 21329,
+    "hex": "0x5351",
+    "occurrences": 135
+  },
+  {
+    "code": 23751,
+    "hex": "0x5CC7",
+    "occurrences": 134
+  },
+  {
+    "code": 21916,
+    "hex": "0x559C",
+    "occurrences": 131
+  },
+  {
+    "code": 20718,
+    "hex": "0x50EE",
+    "occurrences": 130
+  },
+  {
+    "code": 22635,
+    "hex": "0x586B",
+    "occurrences": 126
+  },
+  {
+    "code": 20754,
+    "hex": "0x5112",
+    "occurrences": 117
+  },
+  {
+    "code": 20010,
+    "hex": "0x4E2A",
+    "occurrences": 117
+  },
+  {
+    "code": 25234,
+    "hex": "0x6292",
+    "occurrences": 116
+  },
+  {
+    "code": 23673,
+    "hex": "0x5C79",
+    "occurrences": 108
+  },
+  {
+    "code": 20233,
+    "hex": "0x4F09",
+    "occurrences": 107
+  },
+  {
+    "code": 21988,
+    "hex": "0x55E4",
+    "occurrences": 103
+  },
+  {
+    "code": 20652,
+    "hex": "0x50AC",
+    "occurrences": 100
+  },
+  {
+    "code": 20841,
+    "hex": "0x5169",
+    "occurrences": 99
+  },
+  {
+    "code": 21898,
+    "hex": "0x558A",
+    "occurrences": 95
+  },
+  {
+    "code": 22434,
+    "hex": "0x57A2",
+    "occurrences": 93
+  },
+  {
+    "code": 21507,
+    "hex": "0x5403",
+    "occurrences": 93
+  },
+  {
+    "code": 21218,
+    "hex": "0x52E2",
+    "occurrences": 86
+  },
+  {
+    "code": 22890,
+    "hex": "0x596A",
+    "occurrences": 85
+  },
+  {
+    "code": 22721,
+    "hex": "0x58C1",
+    "occurrences": 84
+  },
+  {
+    "code": 22470,
+    "hex": "0x57C6",
+    "occurrences": 83
+  },
+  {
+    "code": 24515,
+    "hex": "0x5FC3",
+    "occurrences": 83
+  },
+  {
+    "code": 25406,
+    "hex": "0x633E",
+    "occurrences": 83
+  },
+  {
+    "code": 20588,
+    "hex": "0x506C",
+    "occurrences": 77
+  },
+  {
+    "code": 20104,
+    "hex": "0x4E88",
+    "occurrences": 75
+  },
+  {
+    "code": 24920,
+    "hex": "0x6158",
+    "occurrences": 71
+  },
+  {
+    "code": 22675,
+    "hex": "0x5893",
+    "occurrences": 70
+  },
+  {
+    "code": 23376,
+    "hex": "0x5B50",
+    "occurrences": 69
+  },
+  {
+    "code": 25173,
+    "hex": "0x6255",
+    "occurrences": 69
+  },
+  {
+    "code": 20379,
+    "hex": "0x4F9B",
+    "occurrences": 68
+  },
+  {
+    "code": 22475,
+    "hex": "0x57CB",
+    "occurrences": 66
+  },
+  {
+    "code": 25233,
+    "hex": "0x6291",
+    "occurrences": 65
+  },
+  {
+    "code": 22904,
+    "hex": "0x5978",
+    "occurrences": 61
+  },
+  {
+    "code": 21191,
+    "hex": "0x52C7",
+    "occurrences": 61
+  },
+  {
+    "code": 24162,
+    "hex": "0x5E62",
+    "occurrences": 59
+  },
+  {
+    "code": 24111,
+    "hex": "0x5E2F",
+    "occurrences": 59
+  },
+  {
+    "code": 20418,
+    "hex": "0x4FC2",
+    "occurrences": 57
+  },
+  {
+    "code": 23255,
+    "hex": "0x5AD7",
+    "occurrences": 56
+  },
+  {
+    "code": 24075,
+    "hex": "0x5E0B",
+    "occurrences": 56
+  },
+  {
+    "code": 23660,
+    "hex": "0x5C6C",
+    "occurrences": 55
+  },
+  {
+    "code": 20433,
+    "hex": "0x4FD1",
+    "occurrences": 54
+  },
+  {
+    "code": 23071,
+    "hex": "0x5A1F",
+    "occurrences": 54
+  },
+  {
+    "code": 20572,
+    "hex": "0x505C",
+    "occurrences": 54
+  },
+  {
+    "code": 22780,
+    "hex": "0x58FC",
+    "occurrences": 53
+  },
+  {
+    "code": 22830,
+    "hex": "0x592E",
+    "occurrences": 52
+  },
+  {
+    "code": 25187,
+    "hex": "0x6263",
+    "occurrences": 51
+  },
+  {
+    "code": 24907,
+    "hex": "0x614B",
+    "occurrences": 50
+  },
+  {
+    "code": 24213,
+    "hex": "0x5E95",
+    "occurrences": 49
+  },
+  {
+    "code": 20552,
+    "hex": "0x5048",
+    "occurrences": 49
+  },
+  {
+    "code": 22992,
+    "hex": "0x59D0",
+    "occurrences": 47
+  },
+  {
+    "code": 20840,
+    "hex": "0x5168",
+    "occurrences": 46
+  },
+  {
+    "code": 21775,
+    "hex": "0x550F",
+    "occurrences": 46
+  },
+  {
+    "code": 20791,
+    "hex": "0x5137",
+    "occurrences": 45
+  },
+  {
+    "code": 20581,
+    "hex": "0x5065",
+    "occurrences": 45
+  },
+  {
+    "code": 22766,
+    "hex": "0x58EE",
+    "occurrences": 44
+  },
+  {
+    "code": 20098,
+    "hex": "0x4E82",
+    "occurrences": 44
+  },
+  {
+    "code": 20513,
+    "hex": "0x5021",
+    "occurrences": 43
+  },
+  {
+    "code": 22882,
+    "hex": "0x5962",
+    "occurrences": 43
+  },
+  {
+    "code": 26483,
+    "hex": "0x6773",
+    "occurrences": 43
+  },
+  {
+    "code": 22840,
+    "hex": "0x5938",
+    "occurrences": 43
+  },
+  {
+    "code": 20405,
+    "hex": "0x4FB5",
+    "occurrences": 43
+  },
+  {
+    "code": 22408,
+    "hex": "0x5788",
+    "occurrences": 42
+  },
+  {
+    "code": 20342,
+    "hex": "0x4F76",
+    "occurrences": 40
+  },
+  {
+    "code": 20369,
+    "hex": "0x4F91",
+    "occurrences": 40
+  },
+  {
+    "code": 26708,
+    "hex": "0x6854",
+    "occurrences": 39
+  },
+  {
+    "code": 24373,
+    "hex": "0x5F35",
+    "occurrences": 39
+  },
+  {
+    "code": 21776,
+    "hex": "0x5510",
+    "occurrences": 38
+  },
+  {
+    "code": 22702,
+    "hex": "0x58AE",
+    "occurrences": 38
+  },
+  {
+    "code": 26517,
+    "hex": "0x6795",
+    "occurrences": 38
+  },
+  {
+    "code": 23734,
+    "hex": "0x5CB6",
+    "occurrences": 37
+  },
+  {
+    "code": 25313,
+    "hex": "0x62E1",
+    "occurrences": 37
+  },
+  {
+    "code": 21066,
+    "hex": "0x524A",
+    "occurrences": 37
+  },
+  {
+    "code": 20253,
+    "hex": "0x4F1D",
+    "occurrences": 36
+  },
+  {
+    "code": 20171,
+    "hex": "0x4ECB",
+    "occurrences": 36
+  },
+  {
+    "code": 23148,
+    "hex": "0x5A6C",
+    "occurrences": 36
+  },
+  {
+    "code": 26495,
+    "hex": "0x677F",
+    "occurrences": 36
+  },
+  {
+    "code": 20677,
+    "hex": "0x50C5",
+    "occurrences": 36
+  },
+  {
+    "code": 22570,
+    "hex": "0x582A",
+    "occurrences": 35
+  },
+  {
+    "code": 23234,
+    "hex": "0x5AC2",
+    "occurrences": 35
+  },
+  {
+    "code": 20399,
+    "hex": "0x4FAF",
+    "occurrences": 34
+  },
+  {
+    "code": 25235,
+    "hex": "0x6293",
+    "occurrences": 34
+  },
+  {
+    "code": 23449,
+    "hex": "0x5B99",
+    "occurrences": 33
+  },
+  {
+    "code": 23553,
+    "hex": "0x5C01",
+    "occurrences": 33
+  },
+  {
+    "code": 20523,
+    "hex": "0x502B",
+    "occurrences": 33
+  },
+  {
+    "code": 20794,
+    "hex": "0x513A",
+    "occurrences": 32
+  },
+  {
+    "code": 24358,
+    "hex": "0x5F26",
+    "occurrences": 32
+  },
+  {
+    "code": 20101,
+    "hex": "0x4E85",
+    "occurrences": 30
+  },
+  {
+    "code": 20018,
+    "hex": "0x4E32",
+    "occurrences": 30
+  },
+  {
+    "code": 24517,
+    "hex": "0x5FC5",
+    "occurrences": 28
+  },
+  {
+    "code": 23458,
+    "hex": "0x5BA2",
+    "occurrences": 28
+  },
+  {
+    "code": 22350,
+    "hex": "0x574E",
+    "occurrences": 27
+  },
+  {
+    "code": 25335,
+    "hex": "0x62F7",
+    "occurrences": 27
+  },
+  {
+    "code": 20762,
+    "hex": "0x511A",
+    "occurrences": 27
+  },
+  {
+    "code": 26696,
+    "hex": "0x6848",
+    "occurrences": 27
+  },
+  {
+    "code": 22331,
+    "hex": "0x573B",
+    "occurrences": 27
+  },
+  {
+    "code": 20999,
+    "hex": "0x5207",
+    "occurrences": 26
+  },
+  {
+    "code": 27329,
+    "hex": "0x6AC1",
+    "occurrences": 26
+  },
+  {
+    "code": 20066,
+    "hex": "0x4E62",
+    "occurrences": 25
+  },
+  {
+    "code": 22483,
+    "hex": "0x57D3",
+    "occurrences": 25
+  },
+  {
+    "code": 26087,
+    "hex": "0x65E7",
+    "occurrences": 25
+  },
+  {
+    "code": 26825,
+    "hex": "0x68C9",
+    "occurrences": 25
+  },
+  {
+    "code": 24774,
+    "hex": "0x60C6",
+    "occurrences": 25
+  },
+  {
+    "code": 24180,
+    "hex": "0x5E74",
+    "occurrences": 25
+  },
+  {
+    "code": 27131,
+    "hex": "0x69FB",
+    "occurrences": 25
+  },
+  {
+    "code": 24900,
+    "hex": "0x6144",
+    "occurrences": 24
+  },
+  {
+    "code": 20314,
+    "hex": "0x4F5A",
+    "occurrences": 24
+  },
+  {
+    "code": 26596,
+    "hex": "0x67E4",
+    "occurrences": 24
+  },
+  {
+    "code": 24179,
+    "hex": "0x5E73",
+    "occurrences": 24
+  },
+  {
+    "code": 20559,
+    "hex": "0x504F",
+    "occurrences": 24
+  },
+  {
+    "code": 20081,
+    "hex": "0x4E71",
+    "occurrences": 23
+  },
+  {
+    "code": 24910,
+    "hex": "0x614E",
+    "occurrences": 23
+  },
+  {
+    "code": 21216,
+    "hex": "0x52E0",
+    "occurrences": 23
+  },
+  {
+    "code": 20313,
+    "hex": "0x4F59",
+    "occurrences": 23
+  },
+  {
+    "code": 22996,
+    "hex": "0x59D4",
+    "occurrences": 23
+  },
+  {
+    "code": 22151,
+    "hex": "0x5687",
+    "occurrences": 23
+  },
+  {
+    "code": 24018,
+    "hex": "0x5DD2",
+    "occurrences": 23
+  },
+  {
+    "code": 21918,
+    "hex": "0x559E",
+    "occurrences": 22
+  },
+  {
+    "code": 23396,
+    "hex": "0x5B64",
+    "occurrences": 22
+  },
+  {
+    "code": 20816,
+    "hex": "0x5150",
+    "occurrences": 22
+  },
+  {
+    "code": 24614,
+    "hex": "0x6026",
+    "occurrences": 22
+  },
+  {
+    "code": 22066,
+    "hex": "0x5632",
+    "occurrences": 22
+  },
+  {
+    "code": 23365,
+    "hex": "0x5B45",
+    "occurrences": 21
+  },
+  {
+    "code": 21038,
+    "hex": "0x522E",
+    "occurrences": 21
+  },
+  {
+    "code": 23265,
+    "hex": "0x5AE1",
+    "occurrences": 21
+  },
+  {
+    "code": 22617,
+    "hex": "0x5859",
+    "occurrences": 21
+  },
+  {
+    "code": 23138,
+    "hex": "0x5A62",
+    "occurrences": 21
+  },
+  {
+    "code": 20670,
+    "hex": "0x50BE",
+    "occurrences": 21
+  },
+  {
+    "code": 22094,
+    "hex": "0x564E",
+    "occurrences": 21
+  },
+  {
+    "code": 23627,
+    "hex": "0x5C4B",
+    "occurrences": 21
+  },
+  {
+    "code": 26122,
+    "hex": "0x660A",
+    "occurrences": 21
+  },
+  {
+    "code": 24904,
+    "hex": "0x6148",
+    "occurrences": 20
+  },
+  {
+    "code": 21980,
+    "hex": "0x55DC",
+    "occurrences": 20
+  },
+  {
+    "code": 22868,
+    "hex": "0x5954",
+    "occurrences": 20
+  },
+  {
+    "code": 26801,
+    "hex": "0x68B1",
+    "occurrences": 20
+  },
+  {
+    "code": 24448,
+    "hex": "0x5F80",
+    "occurrences": 20
+  },
+  {
+    "code": 24715,
+    "hex": "0x608B",
+    "occurrences": 20
+  },
+  {
+    "code": 24220,
+    "hex": "0x5E9C",
+    "occurrences": 20
+  },
+  {
+    "code": 25309,
+    "hex": "0x62DD",
+    "occurrences": 19
+  },
+  {
+    "code": 26604,
+    "hex": "0x67EC",
+    "occurrences": 19
+  },
+  {
+    "code": 26494,
+    "hex": "0x677E",
+    "occurrences": 19
+  },
+  {
+    "code": 25275,
+    "hex": "0x62BB",
+    "occurrences": 19
+  },
+  {
+    "code": 25184,
+    "hex": "0x6260",
+    "occurrences": 19
+  },
+  {
+    "code": 27133,
+    "hex": "0x69FD",
+    "occurrences": 19
+  },
+  {
+    "code": 25212,
+    "hex": "0x627C",
+    "occurrences": 19
+  },
+  {
+    "code": 22616,
+    "hex": "0x5858",
+    "occurrences": 18
+  },
+  {
+    "code": 22941,
+    "hex": "0x599D",
+    "occurrences": 18
+  },
+  {
+    "code": 22581,
+    "hex": "0x5835",
+    "occurrences": 18
+  },
+  {
+    "code": 25300,
+    "hex": "0x62D4",
+    "occurrences": 18
+  },
+  {
+    "code": 20317,
+    "hex": "0x4F5D",
+    "occurrences": 18
+  },
+  {
+    "code": 24835,
+    "hex": "0x6103",
+    "occurrences": 18
+  },
+  {
+    "code": 23346,
+    "hex": "0x5B32",
+    "occurrences": 18
+  },
+  {
+    "code": 23411,
+    "hex": "0x5B73",
+    "occurrences": 17
+  },
+  {
+    "code": 22826,
+    "hex": "0x592A",
+    "occurrences": 17
+  },
+  {
+    "code": 23586,
+    "hex": "0x5C22",
+    "occurrences": 17
+  },
+  {
+    "code": 26574,
+    "hex": "0x67CE",
+    "occurrences": 17
+  },
+  {
+    "code": 22699,
+    "hex": "0x58AB",
+    "occurrences": 17
+  },
+  {
+    "code": 22435,
+    "hex": "0x57A3",
+    "occurrences": 17
+  },
+  {
+    "code": 20291,
+    "hex": "0x4F43",
+    "occurrences": 17
+  },
+  {
+    "code": 21069,
+    "hex": "0x524D",
+    "occurrences": 17
+  },
+  {
+    "code": 23742,
+    "hex": "0x5CBE",
+    "occurrences": 17
+  },
+  {
+    "code": 21315,
+    "hex": "0x5343",
+    "occurrences": 17
+  },
+  {
+    "code": 23386,
+    "hex": "0x5B5A",
+    "occurrences": 17
+  },
+  {
+    "code": 24765,
+    "hex": "0x60BD",
+    "occurrences": 16
+  },
+  {
+    "code": 23541,
+    "hex": "0x5BF5",
+    "occurrences": 16
+  },
+  {
+    "code": 24283,
+    "hex": "0x5EDB",
+    "occurrences": 16
+  },
+  {
+    "code": 25237,
+    "hex": "0x6295",
+    "occurrences": 16
+  },
+  {
+    "code": 22409,
+    "hex": "0x5789",
+    "occurrences": 16
+  },
+  {
+    "code": 23093,
+    "hex": "0x5A35",
+    "occurrences": 16
+  },
+  {
+    "code": 21508,
+    "hex": "0x5404",
+    "occurrences": 16
+  },
+  {
+    "code": 23408,
+    "hex": "0x5B70",
+    "occurrences": 16
+  },
+  {
+    "code": 24039,
+    "hex": "0x5DE7",
+    "occurrences": 16
+  },
+  {
+    "code": 25346,
+    "hex": "0x6302",
+    "occurrences": 16
+  },
+  {
+    "code": 20767,
+    "hex": "0x511F",
+    "occurrences": 16
+  },
+  {
+    "code": 26995,
+    "hex": "0x6973",
+    "occurrences": 16
+  },
+  {
+    "code": 23652,
+    "hex": "0x5C64",
+    "occurrences": 15
+  },
+  {
+    "code": 23835,
+    "hex": "0x5D1B",
+    "occurrences": 15
+  },
+  {
+    "code": 20560,
+    "hex": "0x5050",
+    "occurrences": 15
+  },
+  {
+    "code": 22956,
+    "hex": "0x59AC",
+    "occurrences": 15
+  },
+  {
+    "code": 21972,
+    "hex": "0x55D4",
+    "occurrences": 15
+  },
+  {
+    "code": 24193,
+    "hex": "0x5E81",
+    "occurrences": 15
+  },
+  {
+    "code": 22829,
+    "hex": "0x592D",
+    "occurrences": 15
+  },
+  {
+    "code": 25243,
+    "hex": "0x629B",
+    "occurrences": 15
+  },
+  {
+    "code": 26466,
+    "hex": "0x6762",
+    "occurrences": 15
+  },
+  {
+    "code": 25260,
+    "hex": "0x62AC",
+    "occurrences": 15
+  },
+  {
+    "code": 22464,
+    "hex": "0x57C0",
+    "occurrences": 15
+  },
+  {
+    "code": 25307,
+    "hex": "0x62DB",
+    "occurrences": 15
+  },
+  {
+    "code": 23461,
+    "hex": "0x5BA5",
+    "occurrences": 14
+  },
+  {
+    "code": 20196,
+    "hex": "0x4EE4",
+    "occurrences": 14
+  },
+  {
+    "code": 21424,
+    "hex": "0x53B0",
+    "occurrences": 14
+  },
+  {
+    "code": 25198,
+    "hex": "0x626E",
+    "occurrences": 14
+  },
+  {
+    "code": 24676,
+    "hex": "0x6064",
+    "occurrences": 14
+  },
+  {
+    "code": 22092,
+    "hex": "0x564C",
+    "occurrences": 14
+  },
+  {
+    "code": 23432,
+    "hex": "0x5B88",
+    "occurrences": 14
+  },
+  {
+    "code": 20367,
+    "hex": "0x4F8F",
+    "occurrences": 14
+  },
+  {
+    "code": 24093,
+    "hex": "0x5E1D",
+    "occurrences": 14
+  },
+  {
+    "code": 26999,
+    "hex": "0x6977",
+    "occurrences": 14
+  },
+  {
+    "code": 22618,
+    "hex": "0x585A",
+    "occurrences": 14
+  },
+  {
+    "code": 24935,
+    "hex": "0x6167",
+    "occurrences": 13
+  },
+  {
+    "code": 24337,
+    "hex": "0x5F11",
+    "occurrences": 13
+  },
+  {
+    "code": 22181,
+    "hex": "0x56A5",
+    "occurrences": 13
+  },
+  {
+    "code": 20474,
+    "hex": "0x4FFA",
+    "occurrences": 13
+  },
+  {
+    "code": 21256,
+    "hex": "0x5308",
+    "occurrences": 13
+  },
+  {
+    "code": 24385,
+    "hex": "0x5F41",
+    "occurrences": 13
+  },
+  {
+    "code": 24218,
+    "hex": "0x5E9A",
+    "occurrences": 13
+  },
+  {
+    "code": 22120,
+    "hex": "0x5668",
+    "occurrences": 13
+  },
+  {
+    "code": 26093,
+    "hex": "0x65ED",
+    "occurrences": 12
+  },
+  {
+    "code": 24943,
+    "hex": "0x616F",
+    "occurrences": 12
+  },
+  {
+    "code": 20419,
+    "hex": "0x4FC3",
+    "occurrences": 12
+  },
+  {
+    "code": 26166,
+    "hex": "0x6636",
+    "occurrences": 12
+  },
+  {
+    "code": 23068,
+    "hex": "0x5A1C",
+    "occurrences": 12
+  },
+  {
+    "code": 26666,
+    "hex": "0x682A",
+    "occurrences": 12
+  },
+  {
+    "code": 22871,
+    "hex": "0x5957",
+    "occurrences": 12
+  },
+  {
+    "code": 24500,
+    "hex": "0x5FB4",
+    "occurrences": 12
+  },
+  {
+    "code": 27147,
+    "hex": "0x6A0B",
+    "occurrences": 12
+  },
+  {
+    "code": 27146,
+    "hex": "0x6A0A",
+    "occurrences": 12
+  },
+  {
+    "code": 22122,
+    "hex": "0x566A",
+    "occurrences": 12
+  },
+  {
+    "code": 22612,
+    "hex": "0x5854",
+    "occurrences": 12
+  },
+  {
+    "code": 23475,
+    "hex": "0x5BB3",
+    "occurrences": 11
+  },
+  {
+    "code": 26707,
+    "hex": "0x6853",
+    "occurrences": 11
+  },
+  {
+    "code": 24537,
+    "hex": "0x5FD9",
+    "occurrences": 11
+  },
+  {
+    "code": 21491,
+    "hex": "0x53F3",
+    "occurrences": 11
+  },
+  {
+    "code": 26786,
+    "hex": "0x68A2",
+    "occurrences": 11
+  },
+  {
+    "code": 22036,
+    "hex": "0x5614",
+    "occurrences": 11
+  },
+  {
+    "code": 23004,
+    "hex": "0x59DC",
+    "occurrences": 11
+  },
+  {
+    "code": 23819,
+    "hex": "0x5D0B",
+    "occurrences": 11
+  },
+  {
+    "code": 22442,
+    "hex": "0x57AA",
+    "occurrences": 11
+  },
+  {
+    "code": 22684,
+    "hex": "0x589C",
+    "occurrences": 11
+  },
+  {
+    "code": 26172,
+    "hex": "0x663C",
+    "occurrences": 11
+  },
+  {
+    "code": 22557,
+    "hex": "0x581D",
+    "occurrences": 11
+  },
+  {
+    "code": 24450,
+    "hex": "0x5F82",
+    "occurrences": 11
+  },
+  {
+    "code": 23416,
+    "hex": "0x5B78",
+    "occurrences": 10
+  },
+  {
+    "code": 23110,
+    "hex": "0x5A46",
+    "occurrences": 10
+  },
+  {
+    "code": 24312,
+    "hex": "0x5EF8",
+    "occurrences": 10
+  },
+  {
+    "code": 22767,
+    "hex": "0x58EF",
+    "occurrences": 10
+  },
+  {
+    "code": 26920,
+    "hex": "0x6928",
+    "occurrences": 10
+  },
+  {
+    "code": 22533,
+    "hex": "0x5805",
+    "occurrences": 10
+  },
+  {
+    "code": 27102,
+    "hex": "0x69DE",
+    "occurrences": 10
+  },
+  {
+    "code": 27159,
+    "hex": "0x6A17",
+    "occurrences": 10
+  },
+  {
+    "code": 20451,
+    "hex": "0x4FE3",
+    "occurrences": 10
+  },
+  {
+    "code": 22825,
+    "hex": "0x5929",
+    "occurrences": 9
+  },
+  {
+    "code": 20485,
+    "hex": "0x5005",
+    "occurrences": 9
+  },
+  {
+    "code": 26702,
+    "hex": "0x684E",
+    "occurrences": 9
+  },
+  {
+    "code": 23578,
+    "hex": "0x5C1A",
+    "occurrences": 9
+  },
+  {
+    "code": 26089,
+    "hex": "0x65E9",
+    "occurrences": 9
+  },
+  {
+    "code": 26781,
+    "hex": "0x689D",
+    "occurrences": 9
+  },
+  {
+    "code": 26206,
+    "hex": "0x665E",
+    "occurrences": 9
+  },
+  {
+    "code": 26800,
+    "hex": "0x68B0",
+    "occurrences": 9
+  },
+  {
+    "code": 25244,
+    "hex": "0x629C",
+    "occurrences": 9
+  },
+  {
+    "code": 22880,
+    "hex": "0x5960",
+    "occurrences": 9
+  },
+  {
+    "code": 23452,
+    "hex": "0x5B9C",
+    "occurrences": 9
+  },
+  {
+    "code": 22794,
+    "hex": "0x590A",
+    "occurrences": 9
+  },
+  {
+    "code": 20811,
+    "hex": "0x514B",
+    "occurrences": 9
+  },
+  {
+    "code": 23460,
+    "hex": "0x5BA4",
+    "occurrences": 9
+  },
+  {
+    "code": 22124,
+    "hex": "0x566C",
+    "occurrences": 9
+  },
+  {
+    "code": 24548,
+    "hex": "0x5FE4",
+    "occurrences": 9
+  },
+  {
+    "code": 25391,
+    "hex": "0x632F",
+    "occurrences": 9
+  },
+  {
+    "code": 26590,
+    "hex": "0x67DE",
+    "occurrences": 9
+  },
+  {
+    "code": 26180,
+    "hex": "0x6644",
+    "occurrences": 9
+  },
+  {
+    "code": 26976,
+    "hex": "0x6960",
+    "occurrences": 9
+  },
+  {
+    "code": 26913,
+    "hex": "0x6921",
+    "occurrences": 9
+  },
+  {
+    "code": 26570,
+    "hex": "0x67CA",
+    "occurrences": 9
+  },
+  {
+    "code": 25246,
+    "hex": "0x629E",
+    "occurrences": 9
+  },
+  {
+    "code": 24803,
+    "hex": "0x60E3",
+    "occurrences": 9
+  },
+  {
+    "code": 26680,
+    "hex": "0x6838",
+    "occurrences": 8
+  },
+  {
+    "code": 22272,
+    "hex": "0x5700",
+    "occurrences": 8
+  },
+  {
+    "code": 20634,
+    "hex": "0x509A",
+    "occurrences": 8
+  },
+  {
+    "code": 21892,
+    "hex": "0x5584",
+    "occurrences": 8
+  },
+  {
+    "code": 26742,
+    "hex": "0x6876",
+    "occurrences": 8
+  },
+  {
+    "code": 26269,
+    "hex": "0x669D",
+    "occurrences": 8
+  },
+  {
+    "code": 24012,
+    "hex": "0x5DCC",
+    "occurrences": 8
+  },
+  {
+    "code": 19984,
+    "hex": "0x4E10",
+    "occurrences": 8
+  },
+  {
+    "code": 24413,
+    "hex": "0x5F5D",
+    "occurrences": 8
+  },
+  {
+    "code": 23916,
+    "hex": "0x5D6C",
+    "occurrences": 8
+  },
+  {
+    "code": 20452,
+    "hex": "0x4FE4",
+    "occurrences": 8
+  },
+  {
+    "code": 26175,
+    "hex": "0x663F",
+    "occurrences": 8
+  },
+  {
+    "code": 24187,
+    "hex": "0x5E7B",
+    "occurrences": 8
+  },
+  {
+    "code": 26881,
+    "hex": "0x6901",
+    "occurrences": 8
+  },
+  {
+    "code": 23566,
+    "hex": "0x5C0E",
+    "occurrences": 8
+  },
+  {
+    "code": 26885,
+    "hex": "0x6905",
+    "occurrences": 8
+  },
+  {
+    "code": 26895,
+    "hex": "0x690F",
+    "occurrences": 8
+  },
+  {
+    "code": 26991,
+    "hex": "0x696F",
+    "occurrences": 8
+  },
+  {
+    "code": 26937,
+    "hex": "0x6939",
+    "occurrences": 8
+  },
+  {
+    "code": 23724,
+    "hex": "0x5CAC",
+    "occurrences": 8
+  },
+  {
+    "code": 27331,
+    "hex": "0x6AC3",
+    "occurrences": 8
+  },
+  {
+    "code": 25171,
+    "hex": "0x6253",
+    "occurrences": 8
+  },
+  {
+    "code": 22793,
+    "hex": "0x5909",
+    "occurrences": 7
+  },
+  {
+    "code": 25407,
+    "hex": "0x633F",
+    "occurrences": 7
+  },
+  {
+    "code": 19977,
+    "hex": "0x4E09",
+    "occurrences": 7
+  },
+  {
+    "code": 24820,
+    "hex": "0x60F4",
+    "occurrences": 7
+  },
+  {
+    "code": 26467,
+    "hex": "0x6763",
+    "occurrences": 7
+  },
+  {
+    "code": 24736,
+    "hex": "0x60A0",
+    "occurrences": 7
+  },
+  {
+    "code": 26797,
+    "hex": "0x68AD",
+    "occurrences": 7
+  },
+  {
+    "code": 22025,
+    "hex": "0x5609",
+    "occurrences": 7
+  },
+  {
+    "code": 24089,
+    "hex": "0x5E19",
+    "occurrences": 7
+  },
+  {
+    "code": 23792,
+    "hex": "0x5CF0",
+    "occurrences": 7
+  },
+  {
+    "code": 23557,
+    "hex": "0x5C05",
+    "occurrences": 7
+  },
+  {
+    "code": 25327,
+    "hex": "0x62EF",
+    "occurrences": 7
+  },
+  {
+    "code": 23610,
+    "hex": "0x5C3A",
+    "occurrences": 7
+  },
+  {
+    "code": 24407,
+    "hex": "0x5F57",
+    "occurrences": 7
+  },
+  {
+    "code": 21978,
+    "hex": "0x55DA",
+    "occurrences": 7
+  },
+  {
+    "code": 23785,
+    "hex": "0x5CE9",
+    "occurrences": 7
+  },
+  {
+    "code": 23631,
+    "hex": "0x5C4F",
+    "occurrences": 7
+  },
+  {
+    "code": 22900,
+    "hex": "0x5974",
+    "occurrences": 7
+  },
+  {
+    "code": 20130,
+    "hex": "0x4EA2",
+    "occurrences": 7
+  },
+  {
+    "code": 25236,
+    "hex": "0x6294",
+    "occurrences": 7
+  },
+  {
+    "code": 27005,
+    "hex": "0x697D",
+    "occurrences": 7
+  },
+  {
+    "code": 27197,
+    "hex": "0x6A3D",
+    "occurrences": 7
+  },
+  {
+    "code": 20341,
+    "hex": "0x4F75",
+    "occurrences": 7
+  },
+  {
+    "code": 27503,
+    "hex": "0x6B6F",
+    "occurrences": 7
+  },
+  {
+    "code": 21261,
+    "hex": "0x530D",
+    "occurrences": 6
+  },
+  {
+    "code": 26487,
+    "hex": "0x6777",
+    "occurrences": 6
+  },
+  {
+    "code": 26743,
+    "hex": "0x6877",
+    "occurrences": 6
+  },
+  {
+    "code": 26097,
+    "hex": "0x65F1",
+    "occurrences": 6
+  },
+  {
+    "code": 25161,
+    "hex": "0x6249",
+    "occurrences": 6
+  },
+  {
+    "code": 26684,
+    "hex": "0x683C",
+    "occurrences": 6
+  },
+  {
+    "code": 24311,
+    "hex": "0x5EF7",
+    "occurrences": 6
+  },
+  {
+    "code": 22714,
+    "hex": "0x58BA",
+    "occurrences": 6
+  },
+  {
+    "code": 26806,
+    "hex": "0x68B6",
+    "occurrences": 6
+  },
+  {
+    "code": 21693,
+    "hex": "0x54BD",
+    "occurrences": 6
+  },
+  {
+    "code": 23890,
+    "hex": "0x5D52",
+    "occurrences": 6
+  },
+  {
+    "code": 25293,
+    "hex": "0x62CD",
+    "occurrences": 6
+  },
+  {
+    "code": 24807,
+    "hex": "0x60E7",
+    "occurrences": 6
+  },
+  {
+    "code": 26836,
+    "hex": "0x68D4",
+    "occurrences": 6
+  },
+  {
+    "code": 26849,
+    "hex": "0x68E1",
+    "occurrences": 6
+  },
+  {
+    "code": 22353,
+    "hex": "0x5751",
+    "occurrences": 6
+  },
+  {
+    "code": 23340,
+    "hex": "0x5B2C",
+    "occurrences": 6
+  },
+  {
+    "code": 23387,
+    "hex": "0x5B5B",
+    "occurrences": 6
+  },
+  {
+    "code": 22987,
+    "hex": "0x59CB",
+    "occurrences": 6
+  },
+  {
+    "code": 26943,
+    "hex": "0x693F",
+    "occurrences": 6
+  },
+  {
+    "code": 24202,
+    "hex": "0x5E8A",
+    "occurrences": 6
+  },
+  {
+    "code": 20318,
+    "hex": "0x4F5E",
+    "occurrences": 6
+  },
+  {
+    "code": 26888,
+    "hex": "0x6908",
+    "occurrences": 6
+  },
+  {
+    "code": 24086,
+    "hex": "0x5E16",
+    "occurrences": 6
+  },
+  {
+    "code": 22225,
+    "hex": "0x56D1",
+    "occurrences": 6
+  },
+  {
+    "code": 20376,
+    "hex": "0x4F98",
+    "occurrences": 6
+  },
+  {
+    "code": 20799,
+    "hex": "0x513F",
+    "occurrences": 6
+  },
+  {
+    "code": 26485,
+    "hex": "0x6775",
+    "occurrences": 6
+  },
+  {
+    "code": 27006,
+    "hex": "0x697E",
+    "occurrences": 6
+  },
+  {
+    "code": 27004,
+    "hex": "0x697C",
+    "occurrences": 6
+  },
+  {
+    "code": 26880,
+    "hex": "0x6900",
+    "occurrences": 6
+  },
+  {
+    "code": 26891,
+    "hex": "0x690B",
+    "occurrences": 6
+  },
+  {
+    "code": 24199,
+    "hex": "0x5E87",
+    "occurrences": 6
+  },
+  {
+    "code": 23617,
+    "hex": "0x5C41",
+    "occurrences": 6
+  },
+  {
+    "code": 26550,
+    "hex": "0x67B6",
+    "occurrences": 6
+  },
+  {
+    "code": 25405,
+    "hex": "0x633D",
+    "occurrences": 6
+  },
+  {
+    "code": 23529,
+    "hex": "0x5BE9",
+    "occurrences": 6
+  },
+  {
+    "code": 26407,
+    "hex": "0x6727",
+    "occurrences": 6
+  },
+  {
+    "code": 24459,
+    "hex": "0x5F8B",
+    "occurrences": 6
+  },
+  {
+    "code": 26474,
+    "hex": "0x676A",
+    "occurrences": 6
+  },
+  {
+    "code": 22482,
+    "hex": "0x57D2",
+    "occurrences": 6
+  },
+  {
+    "code": 23736,
+    "hex": "0x5CB8",
+    "occurrences": 6
+  },
+  {
+    "code": 27667,
+    "hex": "0x6C13",
+    "occurrences": 6
+  },
+  {
+    "code": 25214,
+    "hex": "0x627E",
+    "occurrences": 5
+  },
+  {
+    "code": 24939,
+    "hex": "0x616B",
+    "occurrences": 5
+  },
+  {
+    "code": 23403,
+    "hex": "0x5B6B",
+    "occurrences": 5
+  },
+  {
+    "code": 26713,
+    "hex": "0x6859",
+    "occurrences": 5
+  },
+  {
+    "code": 26705,
+    "hex": "0x6851",
+    "occurrences": 5
+  },
+  {
+    "code": 22602,
+    "hex": "0x584A",
+    "occurrences": 5
+  },
+  {
+    "code": 26753,
+    "hex": "0x6881",
+    "occurrences": 5
+  },
+  {
+    "code": 24050,
+    "hex": "0x5DF2",
+    "occurrences": 5
+  },
+  {
+    "code": 21325,
+    "hex": "0x534D",
+    "occurrences": 5
+  },
+  {
+    "code": 23229,
+    "hex": "0x5ABD",
+    "occurrences": 5
+  },
+  {
+    "code": 26479,
+    "hex": "0x676F",
+    "occurrences": 5
+  },
+  {
+    "code": 22190,
+    "hex": "0x56AE",
+    "occurrences": 5
+  },
+  {
+    "code": 22576,
+    "hex": "0x5830",
+    "occurrences": 5
+  },
+  {
+    "code": 26928,
+    "hex": "0x6930",
+    "occurrences": 5
+  },
+  {
+    "code": 24101,
+    "hex": "0x5E25",
+    "occurrences": 5
+  },
+  {
+    "code": 24833,
+    "hex": "0x6101",
+    "occurrences": 5
+  },
+  {
+    "code": 24661,
+    "hex": "0x6055",
+    "occurrences": 5
+  },
+  {
+    "code": 24505,
+    "hex": "0x5FB9",
+    "occurrences": 5
+  },
+  {
+    "code": 24433,
+    "hex": "0x5F71",
+    "occurrences": 5
+  },
+  {
+    "code": 23926,
+    "hex": "0x5D76",
+    "occurrences": 5
+  },
+  {
+    "code": 26907,
+    "hex": "0x691B",
+    "occurrences": 5
+  },
+  {
+    "code": 26654,
+    "hex": "0x681E",
+    "occurrences": 5
+  },
+  {
+    "code": 26894,
+    "hex": "0x690E",
+    "occurrences": 5
+  },
+  {
+    "code": 21914,
+    "hex": "0x559A",
+    "occurrences": 5
+  },
+  {
+    "code": 21465,
+    "hex": "0x53D9",
+    "occurrences": 5
+  },
+  {
+    "code": 26970,
+    "hex": "0x695A",
+    "occurrences": 5
+  },
+  {
+    "code": 24052,
+    "hex": "0x5DF4",
+    "occurrences": 5
+  },
+  {
+    "code": 26336,
+    "hex": "0x66E0",
+    "occurrences": 5
+  },
+  {
+    "code": 27073,
+    "hex": "0x69C1",
+    "occurrences": 5
+  },
+  {
+    "code": 26954,
+    "hex": "0x694A",
+    "occurrences": 5
+  },
+  {
+    "code": 24191,
+    "hex": "0x5E7F",
+    "occurrences": 5
+  },
+  {
+    "code": 26973,
+    "hex": "0x695D",
+    "occurrences": 5
+  },
+  {
+    "code": 21059,
+    "hex": "0x5243",
+    "occurrences": 5
+  },
+  {
+    "code": 27156,
+    "hex": "0x6A14",
+    "occurrences": 5
+  },
+  {
+    "code": 26580,
+    "hex": "0x67D4",
+    "occurrences": 5
+  },
+  {
+    "code": 26263,
+    "hex": "0x6697",
+    "occurrences": 5
+  },
+  {
+    "code": 23380,
+    "hex": "0x5B54",
+    "occurrences": 5
+  },
+  {
+    "code": 27287,
+    "hex": "0x6A97",
+    "occurrences": 5
+  },
+  {
+    "code": 22833,
+    "hex": "0x5931",
+    "occurrences": 5
+  },
+  {
+    "code": 26507,
+    "hex": "0x678B",
+    "occurrences": 5
+  },
+  {
+    "code": 26508,
+    "hex": "0x678C",
+    "occurrences": 5
+  },
+  {
+    "code": 27425,
+    "hex": "0x6B21",
+    "occurrences": 5
+  },
+  {
+    "code": 27263,
+    "hex": "0x6A7F",
+    "occurrences": 5
+  },
+  {
+    "code": 27450,
+    "hex": "0x6B3A",
+    "occurrences": 5
+  },
+  {
+    "code": 20453,
+    "hex": "0x4FE5",
+    "occurrences": 5
+  },
+  {
+    "code": 20307,
+    "hex": "0x4F53",
+    "occurrences": 5
+  },
+  {
+    "code": 24315,
+    "hex": "0x5EFB",
+    "occurrences": 5
+  },
+  {
+    "code": 27476,
+    "hex": "0x6B54",
+    "occurrences": 5
+  },
+  {
+    "code": 27481,
+    "hex": "0x6B59",
+    "occurrences": 5
+  },
+  {
+    "code": 25351,
+    "hex": "0x6307",
+    "occurrences": 5
+  },
+  {
+    "code": 25352,
+    "hex": "0x6308",
+    "occurrences": 5
+  },
+  {
+    "code": 26717,
+    "hex": "0x685D",
+    "occurrences": 4
+  },
+  {
+    "code": 26719,
+    "hex": "0x685F",
+    "occurrences": 4
+  },
+  {
+    "code": 23389,
+    "hex": "0x5B5D",
+    "occurrences": 4
+  },
+  {
+    "code": 20653,
+    "hex": "0x50AD",
+    "occurrences": 4
+  },
+  {
+    "code": 22993,
+    "hex": "0x59D1",
+    "occurrences": 4
+  },
+  {
+    "code": 24380,
+    "hex": "0x5F3C",
+    "occurrences": 4
+  },
+  {
+    "code": 26771,
+    "hex": "0x6893",
+    "occurrences": 4
+  },
+  {
+    "code": 23648,
+    "hex": "0x5C60",
+    "occurrences": 4
+  },
+  {
+    "code": 23507,
+    "hex": "0x5BD3",
+    "occurrences": 4
+  },
+  {
+    "code": 22916,
+    "hex": "0x5984",
+    "occurrences": 4
+  },
+  {
+    "code": 22603,
+    "hex": "0x584B",
+    "occurrences": 4
+  },
+  {
+    "code": 23635,
+    "hex": "0x5C53",
+    "occurrences": 4
+  },
+  {
+    "code": 24272,
+    "hex": "0x5ED0",
+    "occurrences": 4
+  },
+  {
+    "code": 26851,
+    "hex": "0x68E3",
+    "occurrences": 4
+  },
+  {
+    "code": 26862,
+    "hex": "0x68EE",
+    "occurrences": 4
+  },
+  {
+    "code": 20161,
+    "hex": "0x4EC1",
+    "occurrences": 4
+  },
+  {
+    "code": 24329,
+    "hex": "0x5F09",
+    "occurrences": 4
+  },
+  {
+    "code": 26918,
+    "hex": "0x6926",
+    "occurrences": 4
+  },
+  {
+    "code": 26552,
+    "hex": "0x67B8",
+    "occurrences": 4
+  },
+  {
+    "code": 27025,
+    "hex": "0x6991",
+    "occurrences": 4
+  },
+  {
+    "code": 24235,
+    "hex": "0x5EAB",
+    "occurrences": 4
+  },
+  {
+    "code": 27054,
+    "hex": "0x69AE",
+    "occurrences": 4
+  },
+  {
+    "code": 23491,
+    "hex": "0x5BC3",
+    "occurrences": 4
+  },
+  {
+    "code": 20054,
+    "hex": "0x4E56",
+    "occurrences": 4
+  },
+  {
+    "code": 23696,
+    "hex": "0x5C90",
+    "occurrences": 4
+  },
+  {
+    "code": 26874,
+    "hex": "0x68FA",
+    "occurrences": 4
+  },
+  {
+    "code": 26922,
+    "hex": "0x692A",
+    "occurrences": 4
+  },
+  {
+    "code": 26986,
+    "hex": "0x696A",
+    "occurrences": 4
+  },
+  {
+    "code": 24604,
+    "hex": "0x601C",
+    "occurrences": 4
+  },
+  {
+    "code": 22451,
+    "hex": "0x57B3",
+    "occurrences": 4
+  },
+  {
+    "code": 26963,
+    "hex": "0x6953",
+    "occurrences": 4
+  },
+  {
+    "code": 23043,
+    "hex": "0x5A03",
+    "occurrences": 4
+  },
+  {
+    "code": 20693,
+    "hex": "0x50D5",
+    "occurrences": 4
+  },
+  {
+    "code": 20685,
+    "hex": "0x50CD",
+    "occurrences": 4
+  },
+  {
+    "code": 27161,
+    "hex": "0x6A19",
+    "occurrences": 4
+  },
+  {
+    "code": 25290,
+    "hex": "0x62CA",
+    "occurrences": 4
+  },
+  {
+    "code": 23592,
+    "hex": "0x5C28",
+    "occurrences": 4
+  },
+  {
+    "code": 27315,
+    "hex": "0x6AB3",
+    "occurrences": 4
+  },
+  {
+    "code": 21336,
+    "hex": "0x5358",
+    "occurrences": 4
+  },
+  {
+    "code": 27397,
+    "hex": "0x6B05",
+    "occurrences": 4
+  },
+  {
+    "code": 23049,
+    "hex": "0x5A09",
+    "occurrences": 4
+  },
+  {
+    "code": 24571,
+    "hex": "0x5FFB",
+    "occurrences": 4
+  },
+  {
+    "code": 24037,
+    "hex": "0x5DE5",
+    "occurrences": 4
+  },
+  {
+    "code": 21956,
+    "hex": "0x55C4",
+    "occurrences": 4
+  },
+  {
+    "code": 22575,
+    "hex": "0x582F",
+    "occurrences": 4
+  },
+  {
+    "code": 26480,
+    "hex": "0x6770",
+    "occurrences": 4
+  },
+  {
+    "code": 22269,
+    "hex": "0x56FD",
+    "occurrences": 4
+  },
+  {
+    "code": 27347,
+    "hex": "0x6AD3",
+    "occurrences": 4
+  },
+  {
+    "code": 24603,
+    "hex": "0x601B",
+    "occurrences": 4
+  },
+  {
+    "code": 27470,
+    "hex": "0x6B4E",
+    "occurrences": 4
+  },
+  {
+    "code": 27603,
+    "hex": "0x6BD3",
+    "occurrences": 4
+  },
+  {
+    "code": 25273,
+    "hex": "0x62B9",
+    "occurrences": 4
+  },
+  {
+    "code": 26525,
+    "hex": "0x679D",
+    "occurrences": 4
+  },
+  {
+    "code": 25423,
+    "hex": "0x634F",
+    "occurrences": 4
+  },
+  {
+    "code": 20939,
+    "hex": "0x51CB",
+    "occurrences": 4
+  },
+  {
+    "code": 20316,
+    "hex": "0x4F5C",
+    "occurrences": 4
+  },
+  {
+    "code": 22713,
+    "hex": "0x58B9",
+    "occurrences": 4
+  },
+  {
+    "code": 24623,
+    "hex": "0x602F",
+    "occurrences": 4
+  },
+  {
+    "code": 26481,
+    "hex": "0x6771",
+    "occurrences": 4
+  },
+  {
+    "code": 24318,
+    "hex": "0x5EFE",
+    "occurrences": 4
+  },
+  {
+    "code": 23626,
+    "hex": "0x5C4A",
+    "occurrences": 3
+  },
+  {
+    "code": 22283,
+    "hex": "0x570B",
+    "occurrences": 3
+  },
+  {
+    "code": 21246,
+    "hex": "0x52FE",
+    "occurrences": 3
+  },
+  {
+    "code": 26185,
+    "hex": "0x6649",
+    "occurrences": 3
+  },
+  {
+    "code": 26119,
+    "hex": "0x6607",
+    "occurrences": 3
+  },
+  {
+    "code": 23525,
+    "hex": "0x5BE5",
+    "occurrences": 3
+  },
+  {
+    "code": 23527,
+    "hex": "0x5BE7",
+    "occurrences": 3
+  },
+  {
+    "code": 24118,
+    "hex": "0x5E36",
+    "occurrences": 3
+  },
+  {
+    "code": 24033,
+    "hex": "0x5DE1",
+    "occurrences": 3
+  },
+  {
+    "code": 26790,
+    "hex": "0x68A6",
+    "occurrences": 3
+  },
+  {
+    "code": 26779,
+    "hex": "0x689B",
+    "occurrences": 3
+  },
+  {
+    "code": 26601,
+    "hex": "0x67E9",
+    "occurrences": 3
+  },
+  {
+    "code": 26792,
+    "hex": "0x68A8",
+    "occurrences": 3
+  },
+  {
+    "code": 26840,
+    "hex": "0x68D8",
+    "occurrences": 3
+  },
+  {
+    "code": 23397,
+    "hex": "0x5B65",
+    "occurrences": 3
+  },
+  {
+    "code": 24735,
+    "hex": "0x609F",
+    "occurrences": 3
+  },
+  {
+    "code": 26829,
+    "hex": "0x68CD",
+    "occurrences": 3
+  },
+  {
+    "code": 20160,
+    "hex": "0x4EC0",
+    "occurrences": 3
+  },
+  {
+    "code": 26464,
+    "hex": "0x6760",
+    "occurrences": 3
+  },
+  {
+    "code": 24259,
+    "hex": "0x5EC3",
+    "occurrences": 3
+  },
+  {
+    "code": 26524,
+    "hex": "0x679C",
+    "occurrences": 3
+  },
+  {
+    "code": 24412,
+    "hex": "0x5F5C",
+    "occurrences": 3
+  },
+  {
+    "code": 21531,
+    "hex": "0x541B",
+    "occurrences": 3
+  },
+  {
+    "code": 26898,
+    "hex": "0x6912",
+    "occurrences": 3
+  },
+  {
+    "code": 27058,
+    "hex": "0x69B2",
+    "occurrences": 3
+  },
+  {
+    "code": 24258,
+    "hex": "0x5EC2",
+    "occurrences": 3
+  },
+  {
+    "code": 26965,
+    "hex": "0x6955",
+    "occurrences": 3
+  },
+  {
+    "code": 27057,
+    "hex": "0x69B1",
+    "occurrences": 3
+  },
+  {
+    "code": 27018,
+    "hex": "0x698A",
+    "occurrences": 3
+  },
+  {
+    "code": 21533,
+    "hex": "0x541D",
+    "occurrences": 3
+  },
+  {
+    "code": 26908,
+    "hex": "0x691C",
+    "occurrences": 3
+  },
+  {
+    "code": 22524,
+    "hex": "0x57FC",
+    "occurrences": 3
+  },
+  {
+    "code": 24291,
+    "hex": "0x5EE3",
+    "occurrences": 3
+  },
+  {
+    "code": 24742,
+    "hex": "0x60A6",
+    "occurrences": 3
+  },
+  {
+    "code": 21928,
+    "hex": "0x55A8",
+    "occurrences": 3
+  },
+  {
+    "code": 25342,
+    "hex": "0x62FE",
+    "occurrences": 3
+  },
+  {
+    "code": 27000,
+    "hex": "0x6978",
+    "occurrences": 3
+  },
+  {
+    "code": 27001,
+    "hex": "0x6979",
+    "occurrences": 3
+  },
+  {
+    "code": 26972,
+    "hex": "0x695C",
+    "occurrences": 3
+  },
+  {
+    "code": 26873,
+    "hex": "0x68F9",
+    "occurrences": 3
+  },
+  {
+    "code": 25259,
+    "hex": "0x62AB",
+    "occurrences": 3
+  },
+  {
+    "code": 26978,
+    "hex": "0x6962",
+    "occurrences": 3
+  },
+  {
+    "code": 24148,
+    "hex": "0x5E54",
+    "occurrences": 3
+  },
+  {
+    "code": 27010,
+    "hex": "0x6982",
+    "occurrences": 3
+  },
+  {
+    "code": 26884,
+    "hex": "0x6904",
+    "occurrences": 3
+  },
+  {
+    "code": 24335,
+    "hex": "0x5F0F",
+    "occurrences": 3
+  },
+  {
+    "code": 24285,
+    "hex": "0x5EDD",
+    "occurrences": 3
+  },
+  {
+    "code": 23358,
+    "hex": "0x5B3E",
+    "occurrences": 3
+  },
+  {
+    "code": 26548,
+    "hex": "0x67B4",
+    "occurrences": 3
+  },
+  {
+    "code": 23130,
+    "hex": "0x5A5A",
+    "occurrences": 3
+  },
+  {
+    "code": 26584,
+    "hex": "0x67D8",
+    "occurrences": 3
+  },
+  {
+    "code": 26586,
+    "hex": "0x67DA",
+    "occurrences": 3
+  },
+  {
+    "code": 27135,
+    "hex": "0x69FF",
+    "occurrences": 3
+  },
+  {
+    "code": 27310,
+    "hex": "0x6AAE",
+    "occurrences": 3
+  },
+  {
+    "code": 23493,
+    "hex": "0x5BC5",
+    "occurrences": 3
+  },
+  {
+    "code": 21250,
+    "hex": "0x5302",
+    "occurrences": 3
+  },
+  {
+    "code": 24357,
+    "hex": "0x5F25",
+    "occurrences": 3
+  },
+  {
+    "code": 22874,
+    "hex": "0x595A",
+    "occurrences": 3
+  },
+  {
+    "code": 27306,
+    "hex": "0x6AAA",
+    "occurrences": 3
+  },
+  {
+    "code": 27355,
+    "hex": "0x6ADB",
+    "occurrences": 3
+  },
+  {
+    "code": 26505,
+    "hex": "0x6789",
+    "occurrences": 3
+  },
+  {
+    "code": 24460,
+    "hex": "0x5F8C",
+    "occurrences": 3
+  },
+  {
+    "code": 24682,
+    "hex": "0x606A",
+    "occurrences": 3
+  },
+  {
+    "code": 24922,
+    "hex": "0x615A",
+    "occurrences": 3
+  },
+  {
+    "code": 23574,
+    "hex": "0x5C16",
+    "occurrences": 3
+  },
+  {
+    "code": 20885,
+    "hex": "0x5195",
+    "occurrences": 3
+  },
+  {
+    "code": 27572,
+    "hex": "0x6BB4",
+    "occurrences": 3
+  },
+  {
+    "code": 27563,
+    "hex": "0x6BAB",
+    "occurrences": 3
+  },
+  {
+    "code": 27523,
+    "hex": "0x6B83",
+    "occurrences": 3
+  },
+  {
+    "code": 23622,
+    "hex": "0x5C46",
+    "occurrences": 3
+  },
+  {
+    "code": 20805,
+    "hex": "0x5145",
+    "occurrences": 3
+  },
+  {
+    "code": 24343,
+    "hex": "0x5F17",
+    "occurrences": 3
+  },
+  {
+    "code": 20905,
+    "hex": "0x51A9",
+    "occurrences": 3
+  },
+  {
+    "code": 24027,
+    "hex": "0x5DDB",
+    "occurrences": 3
+  },
+  {
+    "code": 27544,
+    "hex": "0x6B98",
+    "occurrences": 3
+  },
+  {
+    "code": 23233,
+    "hex": "0x5AC1",
+    "occurrences": 3
+  },
+  {
+    "code": 27635,
+    "hex": "0x6BF3",
+    "occurrences": 3
+  },
+  {
+    "code": 26623,
+    "hex": "0x67FF",
+    "occurrences": 3
+  },
+  {
+    "code": 27668,
+    "hex": "0x6C14",
+    "occurrences": 3
+  },
+  {
+    "code": 24615,
+    "hex": "0x6027",
+    "occurrences": 3
+  },
+  {
+    "code": 25305,
+    "hex": "0x62D9",
+    "occurrences": 3
+  },
+  {
+    "code": 27798,
+    "hex": "0x6C96",
+    "occurrences": 3
+  },
+  {
+    "code": 21311,
+    "hex": "0x533F",
+    "occurrences": 3
+  },
+  {
+    "code": 26667,
+    "hex": "0x682B",
+    "occurrences": 2
+  },
+  {
+    "code": 26674,
+    "hex": "0x6832",
+    "occurrences": 2
+  },
+  {
+    "code": 26613,
+    "hex": "0x67F5",
+    "occurrences": 2
+  },
+  {
+    "code": 26704,
+    "hex": "0x6850",
+    "occurrences": 2
+  },
+  {
+    "code": 26388,
+    "hex": "0x6714",
+    "occurrences": 2
+  },
+  {
+    "code": 24509,
+    "hex": "0x5FBD",
+    "occurrences": 2
+  },
+  {
+    "code": 26716,
+    "hex": "0x685C",
+    "occurrences": 2
+  },
+  {
+    "code": 24688,
+    "hex": "0x6070",
+    "occurrences": 2
+  },
+  {
+    "code": 23418,
+    "hex": "0x5B7A",
+    "occurrences": 2
+  },
+  {
+    "code": 26750,
+    "hex": "0x687E",
+    "occurrences": 2
+  },
+  {
+    "code": 24296,
+    "hex": "0x5EE8",
+    "occurrences": 2
+  },
+  {
+    "code": 24534,
+    "hex": "0x5FD6",
+    "occurrences": 2
+  },
+  {
+    "code": 23888,
+    "hex": "0x5D50",
+    "occurrences": 2
+  },
+  {
+    "code": 24942,
+    "hex": "0x616E",
+    "occurrences": 2
+  },
+  {
+    "code": 26606,
+    "hex": "0x67EE",
+    "occurrences": 2
+  },
+  {
+    "code": 26775,
+    "hex": "0x6897",
+    "occurrences": 2
+  },
+  {
+    "code": 26799,
+    "hex": "0x68AF",
+    "occurrences": 2
+  },
+  {
+    "code": 26809,
+    "hex": "0x68B9",
+    "occurrences": 2
+  },
+  {
+    "code": 22154,
+    "hex": "0x568A",
+    "occurrences": 2
+  },
+  {
+    "code": 26810,
+    "hex": "0x68BA",
+    "occurrences": 2
+  },
+  {
+    "code": 24035,
+    "hex": "0x5DE3",
+    "occurrences": 2
+  },
+  {
+    "code": 23739,
+    "hex": "0x5CBB",
+    "occurrences": 2
+  },
+  {
+    "code": 25226,
+    "hex": "0x628A",
+    "occurrences": 2
+  },
+  {
+    "code": 26839,
+    "hex": "0x68D7",
+    "occurrences": 2
+  },
+  {
+    "code": 23521,
+    "hex": "0x5BE1",
+    "occurrences": 2
+  },
+  {
+    "code": 26837,
+    "hex": "0x68D5",
+    "occurrences": 2
+  },
+  {
+    "code": 26834,
+    "hex": "0x68D2",
+    "occurrences": 2
+  },
+  {
+    "code": 26842,
+    "hex": "0x68DA",
+    "occurrences": 2
+  },
+  {
+    "code": 23066,
+    "hex": "0x5A1A",
+    "occurrences": 2
+  },
+  {
+    "code": 26863,
+    "hex": "0x68EF",
+    "occurrences": 2
+  },
+  {
+    "code": 23492,
+    "hex": "0x5BC4",
+    "occurrences": 2
+  },
+  {
+    "code": 26969,
+    "hex": "0x6959",
+    "occurrences": 2
+  },
+  {
+    "code": 23569,
+    "hex": "0x5C11",
+    "occurrences": 2
+  },
+  {
+    "code": 26657,
+    "hex": "0x6821",
+    "occurrences": 2
+  },
+  {
+    "code": 22216,
+    "hex": "0x56C8",
+    "occurrences": 2
+  },
+  {
+    "code": 22198,
+    "hex": "0x56B6",
+    "occurrences": 2
+  },
+  {
+    "code": 26915,
+    "hex": "0x6923",
+    "occurrences": 2
+  },
+  {
+    "code": 26996,
+    "hex": "0x6974",
+    "occurrences": 2
+  },
+  {
+    "code": 26977,
+    "hex": "0x6961",
+    "occurrences": 2
+  },
+  {
+    "code": 23528,
+    "hex": "0x5BE8",
+    "occurrences": 2
+  },
+  {
+    "code": 26934,
+    "hex": "0x6936",
+    "occurrences": 2
+  },
+  {
+    "code": 22549,
+    "hex": "0x5815",
+    "occurrences": 2
+  },
+  {
+    "code": 27036,
+    "hex": "0x699C",
+    "occurrences": 2
+  },
+  {
+    "code": 27040,
+    "hex": "0x69A0",
+    "occurrences": 2
+  },
+  {
+    "code": 24382,
+    "hex": "0x5F3E",
+    "occurrences": 2
+  },
+  {
+    "code": 21513,
+    "hex": "0x5409",
+    "occurrences": 2
+  },
+  {
+    "code": 24107,
+    "hex": "0x5E2B",
+    "occurrences": 2
+  },
+  {
+    "code": 21983,
+    "hex": "0x55DF",
+    "occurrences": 2
+  },
+  {
+    "code": 25384,
+    "hex": "0x6328",
+    "occurrences": 2
+  },
+  {
+    "code": 24369,
+    "hex": "0x5F31",
+    "occurrences": 2
+  },
+  {
+    "code": 27060,
+    "hex": "0x69B4",
+    "occurrences": 2
+  },
+  {
+    "code": 22492,
+    "hex": "0x57DC",
+    "occurrences": 2
+  },
+  {
+    "code": 26906,
+    "hex": "0x691A",
+    "occurrences": 2
+  },
+  {
+    "code": 22834,
+    "hex": "0x5932",
+    "occurrences": 2
+  },
+  {
+    "code": 22419,
+    "hex": "0x5793",
+    "occurrences": 2
+  },
+  {
+    "code": 26224,
+    "hex": "0x6670",
+    "occurrences": 2
+  },
+  {
+    "code": 24189,
+    "hex": "0x5E7D",
+    "occurrences": 2
+  },
+  {
+    "code": 26997,
+    "hex": "0x6975",
+    "occurrences": 2
+  },
+  {
+    "code": 23554,
+    "hex": "0x5C02",
+    "occurrences": 2
+  },
+  {
+    "code": 26974,
+    "hex": "0x695E",
+    "occurrences": 2
+  },
+  {
+    "code": 27009,
+    "hex": "0x6981",
+    "occurrences": 2
+  },
+  {
+    "code": 26914,
+    "hex": "0x6922",
+    "occurrences": 2
+  },
+  {
+    "code": 26124,
+    "hex": "0x660C",
+    "occurrences": 2
+  },
+  {
+    "code": 20806,
+    "hex": "0x5146",
+    "occurrences": 2
+  },
+  {
+    "code": 27085,
+    "hex": "0x69CD",
+    "occurrences": 2
+  },
+  {
+    "code": 25159,
+    "hex": "0x6247",
+    "occurrences": 2
+  },
+  {
+    "code": 27115,
+    "hex": "0x69EB",
+    "occurrences": 2
+  },
+  {
+    "code": 27117,
+    "hex": "0x69ED",
+    "occurrences": 2
+  },
+  {
+    "code": 27122,
+    "hex": "0x69F2",
+    "occurrences": 2
+  },
+  {
+    "code": 27129,
+    "hex": "0x69F9",
+    "occurrences": 2
+  },
+  {
+    "code": 27101,
+    "hex": "0x69DD",
+    "occurrences": 2
+  },
+  {
+    "code": 27148,
+    "hex": "0x6A0C",
+    "occurrences": 2
+  },
+  {
+    "code": 22411,
+    "hex": "0x578B",
+    "occurrences": 2
+  },
+  {
+    "code": 27178,
+    "hex": "0x6A2A",
+    "occurrences": 2
+  },
+  {
+    "code": 27167,
+    "hex": "0x6A1F",
+    "occurrences": 2
+  },
+  {
+    "code": 27138,
+    "hex": "0x6A02",
+    "occurrences": 2
+  },
+  {
+    "code": 27154,
+    "hex": "0x6A12",
+    "occurrences": 2
+  },
+  {
+    "code": 27192,
+    "hex": "0x6A38",
+    "occurrences": 2
+  },
+  {
+    "code": 27189,
+    "hex": "0x6A35",
+    "occurrences": 2
+  },
+  {
+    "code": 25356,
+    "hex": "0x630C",
+    "occurrences": 2
+  },
+  {
+    "code": 27442,
+    "hex": "0x6B32",
+    "occurrences": 2
+  },
+  {
+    "code": 23291,
+    "hex": "0x5AFB",
+    "occurrences": 2
+  },
+  {
+    "code": 23030,
+    "hex": "0x59F6",
+    "occurrences": 2
+  },
+  {
+    "code": 27278,
+    "hex": "0x6A8E",
+    "occurrences": 2
+  },
+  {
+    "code": 24472,
+    "hex": "0x5F98",
+    "occurrences": 2
+  },
+  {
+    "code": 27280,
+    "hex": "0x6A90",
+    "occurrences": 2
+  },
+  {
+    "code": 24455,
+    "hex": "0x5F87",
+    "occurrences": 2
+  },
+  {
+    "code": 23980,
+    "hex": "0x5DAC",
+    "occurrences": 2
+  },
+  {
+    "code": 23982,
+    "hex": "0x5DAE",
+    "occurrences": 2
+  },
+  {
+    "code": 25297,
+    "hex": "0x62D1",
+    "occurrences": 2
+  },
+  {
+    "code": 27224,
+    "hex": "0x6A58",
+    "occurrences": 2
+  },
+  {
+    "code": 27225,
+    "hex": "0x6A59",
+    "occurrences": 2
+  },
+  {
+    "code": 24351,
+    "hex": "0x5F1F",
+    "occurrences": 2
+  },
+  {
+    "code": 27449,
+    "hex": "0x6B39",
+    "occurrences": 2
+  },
+  {
+    "code": 27330,
+    "hex": "0x6AC2",
+    "occurrences": 2
+  },
+  {
+    "code": 24892,
+    "hex": "0x613C",
+    "occurrences": 2
+  },
+  {
+    "code": 26681,
+    "hex": "0x6839",
+    "occurrences": 2
+  },
+  {
+    "code": 27431,
+    "hex": "0x6B27",
+    "occurrences": 2
+  },
+  {
+    "code": 26406,
+    "hex": "0x6726",
+    "occurrences": 2
+  },
+  {
+    "code": 26594,
+    "hex": "0x67E2",
+    "occurrences": 2
+  },
+  {
+    "code": 23451,
+    "hex": "0x5B9B",
+    "occurrences": 2
+  },
+  {
+    "code": 27589,
+    "hex": "0x6BC5",
+    "occurrences": 2
+  },
+  {
+    "code": 23515,
+    "hex": "0x5BDB",
+    "occurrences": 2
+  },
+  {
+    "code": 27530,
+    "hex": "0x6B8A",
+    "occurrences": 2
+  },
+  {
+    "code": 27513,
+    "hex": "0x6B79",
+    "occurrences": 2
+  },
+  {
+    "code": 27508,
+    "hex": "0x6B74",
+    "occurrences": 2
+  },
+  {
+    "code": 27520,
+    "hex": "0x6B80",
+    "occurrences": 2
+  },
+  {
+    "code": 22039,
+    "hex": "0x5617",
+    "occurrences": 2
+  },
+  {
+    "code": 27598,
+    "hex": "0x6BCE",
+    "occurrences": 2
+  },
+  {
+    "code": 24247,
+    "hex": "0x5EB7",
+    "occurrences": 2
+  },
+  {
+    "code": 27595,
+    "hex": "0x6BCB",
+    "occurrences": 2
+  },
+  {
+    "code": 27562,
+    "hex": "0x6BAA",
+    "occurrences": 2
+  },
+  {
+    "code": 27550,
+    "hex": "0x6B9E",
+    "occurrences": 2
+  },
+  {
+    "code": 27700,
+    "hex": "0x6C34",
+    "occurrences": 2
+  },
+  {
+    "code": 27671,
+    "hex": "0x6C17",
+    "occurrences": 2
+  },
+  {
+    "code": 27628,
+    "hex": "0x6BEC",
+    "occurrences": 2
+  },
+  {
+    "code": 27656,
+    "hex": "0x6C08",
+    "occurrences": 2
+  },
+  {
+    "code": 27726,
+    "hex": "0x6C4E",
+    "occurrences": 2
+  },
+  {
+    "code": 27728,
+    "hex": "0x6C50",
+    "occurrences": 2
+  },
+  {
+    "code": 27733,
+    "hex": "0x6C55",
+    "occurrences": 2
+  },
+  {
+    "code": 26534,
+    "hex": "0x67A6",
+    "occurrences": 2
+  },
+  {
+    "code": 24195,
+    "hex": "0x5E83",
+    "occurrences": 2
+  },
+  {
+    "code": 27770,
+    "hex": "0x6C7A",
+    "occurrences": 2
+  },
+  {
+    "code": 24059,
+    "hex": "0x5DFB",
+    "occurrences": 2
+  },
+  {
+    "code": 27742,
+    "hex": "0x6C5E",
+    "occurrences": 2
+  },
+  {
+    "code": 23729,
+    "hex": "0x5CB1",
+    "occurrences": 2
+  },
+  {
+    "code": 25353,
+    "hex": "0x6309",
+    "occurrences": 2
+  },
+  {
+    "code": 27788,
+    "hex": "0x6C8C",
+    "occurrences": 2
+  },
+  {
+    "code": 27801,
+    "hex": "0x6C99",
+    "occurrences": 2
+  },
+  {
+    "code": 27803,
+    "hex": "0x6C9B",
+    "occurrences": 2
+  },
+  {
+    "code": 26441,
+    "hex": "0x6749",
+    "occurrences": 1
+  },
+  {
+    "code": 26701,
+    "hex": "0x684D",
+    "occurrences": 1
+  },
+  {
+    "code": 25420,
+    "hex": "0x634C",
+    "occurrences": 1
+  },
+  {
+    "code": 26740,
+    "hex": "0x6874",
+    "occurrences": 1
+  },
+  {
+    "code": 26723,
+    "hex": "0x6863",
+    "occurrences": 1
+  },
+  {
+    "code": 26727,
+    "hex": "0x6867",
+    "occurrences": 1
+  },
+  {
+    "code": 26543,
+    "hex": "0x67AF",
+    "occurrences": 1
+  },
+  {
+    "code": 26751,
+    "hex": "0x687F",
+    "occurrences": 1
+  },
+  {
+    "code": 23039,
+    "hex": "0x59FF",
+    "occurrences": 1
+  },
+  {
+    "code": 26118,
+    "hex": "0x6606",
+    "occurrences": 1
+  },
+  {
+    "code": 26765,
+    "hex": "0x688D",
+    "occurrences": 1
+  },
+  {
+    "code": 26767,
+    "hex": "0x688F",
+    "occurrences": 1
+  },
+  {
+    "code": 26755,
+    "hex": "0x6883",
+    "occurrences": 1
+  },
+  {
+    "code": 26772,
+    "hex": "0x6894",
+    "occurrences": 1
+  },
+  {
+    "code": 26757,
+    "hex": "0x6885",
+    "occurrences": 1
+  },
+  {
+    "code": 26791,
+    "hex": "0x68A7",
+    "occurrences": 1
+  },
+  {
+    "code": 26783,
+    "hex": "0x689F",
+    "occurrences": 1
+  },
+  {
+    "code": 26784,
+    "hex": "0x68A0",
+    "occurrences": 1
+  },
+  {
+    "code": 26812,
+    "hex": "0x68BC",
+    "occurrences": 1
+  },
+  {
+    "code": 26803,
+    "hex": "0x68B3",
+    "occurrences": 1
+  },
+  {
+    "code": 26805,
+    "hex": "0x68B5",
+    "occurrences": 1
+  },
+  {
+    "code": 24480,
+    "hex": "0x5FA0",
+    "occurrences": 1
+  },
+  {
+    "code": 26826,
+    "hex": "0x68CA",
+    "occurrences": 1
+  },
+  {
+    "code": 22786,
+    "hex": "0x5902",
+    "occurrences": 1
+  },
+  {
+    "code": 26292,
+    "hex": "0x66B4",
+    "occurrences": 1
+  },
+  {
+    "code": 23777,
+    "hex": "0x5CE1",
+    "occurrences": 1
+  },
+  {
+    "code": 24693,
+    "hex": "0x6075",
+    "occurrences": 1
+  },
+  {
+    "code": 26820,
+    "hex": "0x68C4",
+    "occurrences": 1
+  },
+  {
+    "code": 26822,
+    "hex": "0x68C6",
+    "occurrences": 1
+  },
+  {
+    "code": 26827,
+    "hex": "0x68CB",
+    "occurrences": 1
+  },
+  {
+    "code": 25209,
+    "hex": "0x6279",
+    "occurrences": 1
+  },
+  {
+    "code": 26847,
+    "hex": "0x68DF",
+    "occurrences": 1
+  },
+  {
+    "code": 26855,
+    "hex": "0x68E7",
+    "occurrences": 1
+  },
+  {
+    "code": 26848,
+    "hex": "0x68E0",
+    "occurrences": 1
+  },
+  {
+    "code": 26866,
+    "hex": "0x68F2",
+    "occurrences": 1
+  },
+  {
+    "code": 22519,
+    "hex": "0x57F7",
+    "occurrences": 1
+  },
+  {
+    "code": 26941,
+    "hex": "0x693D",
+    "occurrences": 1
+  },
+  {
+    "code": 23692,
+    "hex": "0x5C8C",
+    "occurrences": 1
+  },
+  {
+    "code": 26917,
+    "hex": "0x6925",
+    "occurrences": 1
+  },
+  {
+    "code": 27022,
+    "hex": "0x698E",
+    "occurrences": 1
+  },
+  {
+    "code": 22276,
+    "hex": "0x5704",
+    "occurrences": 1
+  },
+  {
+    "code": 27035,
+    "hex": "0x699B",
+    "occurrences": 1
+  },
+  {
+    "code": 20120,
+    "hex": "0x4E98",
+    "occurrences": 1
+  },
+  {
+    "code": 19998,
+    "hex": "0x4E1E",
+    "occurrences": 1
+  },
+  {
+    "code": 27084,
+    "hex": "0x69CC",
+    "occurrences": 1
+  },
+  {
+    "code": 25402,
+    "hex": "0x633A",
+    "occurrences": 1
+  },
+  {
+    "code": 27075,
+    "hex": "0x69C3",
+    "occurrences": 1
+  },
+  {
+    "code": 26893,
+    "hex": "0x690D",
+    "occurrences": 1
+  },
+  {
+    "code": 27029,
+    "hex": "0x6995",
+    "occurrences": 1
+  },
+  {
+    "code": 26989,
+    "hex": "0x696D",
+    "occurrences": 1
+  },
+  {
+    "code": 24394,
+    "hex": "0x5F4A",
+    "occurrences": 1
+  },
+  {
+    "code": 26609,
+    "hex": "0x67F1",
+    "occurrences": 1
+  },
+  {
+    "code": 27028,
+    "hex": "0x6994",
+    "occurrences": 1
+  },
+  {
+    "code": 24163,
+    "hex": "0x5E63",
+    "occurrences": 1
+  },
+  {
+    "code": 27047,
+    "hex": "0x69A7",
+    "occurrences": 1
+  },
+  {
+    "code": 27082,
+    "hex": "0x69CA",
+    "occurrences": 1
+  },
+  {
+    "code": 27083,
+    "hex": "0x69CB",
+    "occurrences": 1
+  },
+  {
+    "code": 25343,
+    "hex": "0x62FF",
+    "occurrences": 1
+  },
+  {
+    "code": 25345,
+    "hex": "0x6301",
+    "occurrences": 1
+  },
+  {
+    "code": 23104,
+    "hex": "0x5A40",
+    "occurrences": 1
+  },
+  {
+    "code": 27070,
+    "hex": "0x69BE",
+    "occurrences": 1
+  },
+  {
+    "code": 27071,
+    "hex": "0x69BF",
+    "occurrences": 1
+  },
+  {
+    "code": 26905,
+    "hex": "0x6919",
+    "occurrences": 1
+  },
+  {
+    "code": 27079,
+    "hex": "0x69C7",
+    "occurrences": 1
+  },
+  {
+    "code": 26892,
+    "hex": "0x690C",
+    "occurrences": 1
+  },
+  {
+    "code": 23749,
+    "hex": "0x5CC5",
+    "occurrences": 1
+  },
+  {
+    "code": 26987,
+    "hex": "0x696B",
+    "occurrences": 1
+  },
+  {
+    "code": 25417,
+    "hex": "0x6349",
+    "occurrences": 1
+  },
+  {
+    "code": 26990,
+    "hex": "0x696E",
+    "occurrences": 1
+  },
+  {
+    "code": 24456,
+    "hex": "0x5F88",
+    "occurrences": 1
+  },
+  {
+    "code": 26964,
+    "hex": "0x6954",
+    "occurrences": 1
+  },
+  {
+    "code": 27067,
+    "hex": "0x69BB",
+    "occurrences": 1
+  },
+  {
+    "code": 26932,
+    "hex": "0x6934",
+    "occurrences": 1
+  },
+  {
+    "code": 22982,
+    "hex": "0x59C6",
+    "occurrences": 1
+  },
+  {
+    "code": 27111,
+    "hex": "0x69E7",
+    "occurrences": 1
+  },
+  {
+    "code": 27088,
+    "hex": "0x69D0",
+    "occurrences": 1
+  },
+  {
+    "code": 27112,
+    "hex": "0x69E8",
+    "occurrences": 1
+  },
+  {
+    "code": 27086,
+    "hex": "0x69CE",
+    "occurrences": 1
+  },
+  {
+    "code": 27091,
+    "hex": "0x69D3",
+    "occurrences": 1
+  },
+  {
+    "code": 24038,
+    "hex": "0x5DE6",
+    "occurrences": 1
+  },
+  {
+    "code": 27096,
+    "hex": "0x69D8",
+    "occurrences": 1
+  },
+  {
+    "code": 27097,
+    "hex": "0x69D9",
+    "occurrences": 1
+  },
+  {
+    "code": 27177,
+    "hex": "0x6A29",
+    "occurrences": 1
+  },
+  {
+    "code": 26579,
+    "hex": "0x67D3",
+    "occurrences": 1
+  },
+  {
+    "code": 27170,
+    "hex": "0x6A22",
+    "occurrences": 1
+  },
+  {
+    "code": 27171,
+    "hex": "0x6A23",
+    "occurrences": 1
+  },
+  {
+    "code": 27163,
+    "hex": "0x6A1B",
+    "occurrences": 1
+  },
+  {
+    "code": 27166,
+    "hex": "0x6A1E",
+    "occurrences": 1
+  },
+  {
+    "code": 27169,
+    "hex": "0x6A21",
+    "occurrences": 1
+  },
+  {
+    "code": 26589,
+    "hex": "0x67DD",
+    "occurrences": 1
+  },
+  {
+    "code": 27155,
+    "hex": "0x6A13",
+    "occurrences": 1
+  },
+  {
+    "code": 27141,
+    "hex": "0x6A05",
+    "occurrences": 1
+  },
+  {
+    "code": 24030,
+    "hex": "0x5DDE",
+    "occurrences": 1
+  },
+  {
+    "code": 27190,
+    "hex": "0x6A36",
+    "occurrences": 1
+  },
+  {
+    "code": 27182,
+    "hex": "0x6A2E",
+    "occurrences": 1
+  },
+  {
+    "code": 24722,
+    "hex": "0x6092",
+    "occurrences": 1
+  },
+  {
+    "code": 26503,
+    "hex": "0x6787",
+    "occurrences": 1
+  },
+  {
+    "code": 24043,
+    "hex": "0x5DEB",
+    "occurrences": 1
+  },
+  {
+    "code": 27194,
+    "hex": "0x6A3A",
+    "occurrences": 1
+  },
+  {
+    "code": 26191,
+    "hex": "0x664F",
+    "occurrences": 1
+  },
+  {
+    "code": 22863,
+    "hex": "0x594F",
+    "occurrences": 1
+  },
+  {
+    "code": 23077,
+    "hex": "0x5A25",
+    "occurrences": 1
+  },
+  {
+    "code": 27179,
+    "hex": "0x6A2B",
+    "occurrences": 1
+  },
+  {
+    "code": 27193,
+    "hex": "0x6A39",
+    "occurrences": 1
+  },
+  {
+    "code": 27277,
+    "hex": "0x6A8D",
+    "occurrences": 1
+  },
+  {
+    "code": 27368,
+    "hex": "0x6AE8",
+    "occurrences": 1
+  },
+  {
+    "code": 27370,
+    "hex": "0x6AEA",
+    "occurrences": 1
+  },
+  {
+    "code": 20796,
+    "hex": "0x513C",
+    "occurrences": 1
+  },
+  {
+    "code": 26465,
+    "hex": "0x6761",
+    "occurrences": 1
+  },
+  {
+    "code": 27402,
+    "hex": "0x6B0A",
+    "occurrences": 1
+  },
+  {
+    "code": 27323,
+    "hex": "0x6ABB",
+    "occurrences": 1
+  },
+  {
+    "code": 26646,
+    "hex": "0x6816",
+    "occurrences": 1
+  },
+  {
+    "code": 24332,
+    "hex": "0x5F0C",
+    "occurrences": 1
+  },
+  {
+    "code": 27421,
+    "hex": "0x6B1D",
+    "occurrences": 1
+  },
+  {
+    "code": 27423,
+    "hex": "0x6B1F",
+    "occurrences": 1
+  },
+  {
+    "code": 27448,
+    "hex": "0x6B38",
+    "occurrences": 1
+  },
+  {
+    "code": 27256,
+    "hex": "0x6A78",
+    "occurrences": 1
+  },
+  {
+    "code": 27204,
+    "hex": "0x6A44",
+    "occurrences": 1
+  },
+  {
+    "code": 22178,
+    "hex": "0x56A2",
+    "occurrences": 1
+  },
+  {
+    "code": 27386,
+    "hex": "0x6AFA",
+    "occurrences": 1
+  },
+  {
+    "code": 27387,
+    "hex": "0x6AFB",
+    "occurrences": 1
+  },
+  {
+    "code": 27396,
+    "hex": "0x6B04",
+    "occurrences": 1
+  },
+  {
+    "code": 27238,
+    "hex": "0x6A66",
+    "occurrences": 1
+  },
+  {
+    "code": 27250,
+    "hex": "0x6A72",
+    "occurrences": 1
+  },
+  {
+    "code": 26688,
+    "hex": "0x6840",
+    "occurrences": 1
+  },
+  {
+    "code": 27234,
+    "hex": "0x6A62",
+    "occurrences": 1
+  },
+  {
+    "code": 27424,
+    "hex": "0x6B20",
+    "occurrences": 1
+  },
+  {
+    "code": 26451,
+    "hex": "0x6753",
+    "occurrences": 1
+  },
+  {
+    "code": 27358,
+    "hex": "0x6ADE",
+    "occurrences": 1
+  },
+  {
+    "code": 27359,
+    "hex": "0x6ADF",
+    "occurrences": 1
+  },
+  {
+    "code": 22640,
+    "hex": "0x5870",
+    "occurrences": 1
+  },
+  {
+    "code": 27207,
+    "hex": "0x6A47",
+    "occurrences": 1
+  },
+  {
+    "code": 27233,
+    "hex": "0x6A61",
+    "occurrences": 1
+  },
+  {
+    "code": 24181,
+    "hex": "0x5E75",
+    "occurrences": 1
+  },
+  {
+    "code": 27320,
+    "hex": "0x6AB8",
+    "occurrences": 1
+  },
+  {
+    "code": 27268,
+    "hex": "0x6A84",
+    "occurrences": 1
+  },
+  {
+    "code": 27345,
+    "hex": "0x6AD1",
+    "occurrences": 1
+  },
+  {
+    "code": 27208,
+    "hex": "0x6A48",
+    "occurrences": 1
+  },
+  {
+    "code": 25326,
+    "hex": "0x62EE",
+    "occurrences": 1
+  },
+  {
+    "code": 27211,
+    "hex": "0x6A4B",
+    "occurrences": 1
+  },
+  {
+    "code": 27354,
+    "hex": "0x6ADA",
+    "occurrences": 1
+  },
+  {
+    "code": 26501,
+    "hex": "0x6785",
+    "occurrences": 1
+  },
+  {
+    "code": 21215,
+    "hex": "0x52DF",
+    "occurrences": 1
+  },
+  {
+    "code": 27410,
+    "hex": "0x6B12",
+    "occurrences": 1
+  },
+  {
+    "code": 27414,
+    "hex": "0x6B16",
+    "occurrences": 1
+  },
+  {
+    "code": 26519,
+    "hex": "0x6797",
+    "occurrences": 1
+  },
+  {
+    "code": 27292,
+    "hex": "0x6A9C",
+    "occurrences": 1
+  },
+  {
+    "code": 22176,
+    "hex": "0x56A0",
+    "occurrences": 1
+  },
+  {
+    "code": 27296,
+    "hex": "0x6AA0",
+    "occurrences": 1
+  },
+  {
+    "code": 27298,
+    "hex": "0x6AA2",
+    "occurrences": 1
+  },
+  {
+    "code": 27299,
+    "hex": "0x6AA3",
+    "occurrences": 1
+  },
+  {
+    "code": 27264,
+    "hex": "0x6A80",
+    "occurrences": 1
+  },
+  {
+    "code": 22609,
+    "hex": "0x5851",
+    "occurrences": 1
+  },
+  {
+    "code": 24508,
+    "hex": "0x5FBC",
+    "occurrences": 1
+  },
+  {
+    "code": 26643,
+    "hex": "0x6813",
+    "occurrences": 1
+  },
+  {
+    "code": 23531,
+    "hex": "0x5BEB",
+    "occurrences": 1
+  },
+  {
+    "code": 27308,
+    "hex": "0x6AAC",
+    "occurrences": 1
+  },
+  {
+    "code": 27427,
+    "hex": "0x6B23",
+    "occurrences": 1
+  },
+  {
+    "code": 25144,
+    "hex": "0x6238",
+    "occurrences": 1
+  },
+  {
+    "code": 27231,
+    "hex": "0x6A5F",
+    "occurrences": 1
+  },
+  {
+    "code": 27447,
+    "hex": "0x6B37",
+    "occurrences": 1
+  },
+  {
+    "code": 21847,
+    "hex": "0x5557",
+    "occurrences": 1
+  },
+  {
+    "code": 27453,
+    "hex": "0x6B3D",
+    "occurrences": 1
+  },
+  {
+    "code": 27454,
+    "hex": "0x6B3E",
+    "occurrences": 1
+  },
+  {
+    "code": 26381,
+    "hex": "0x670D",
+    "occurrences": 1
+  },
+  {
+    "code": 21737,
+    "hex": "0x54E9",
+    "occurrences": 1
+  },
+  {
+    "code": 22534,
+    "hex": "0x5806",
+    "occurrences": 1
+  },
+  {
+    "code": 26566,
+    "hex": "0x67C6",
+    "occurrences": 1
+  },
+  {
+    "code": 27468,
+    "hex": "0x6B4C",
+    "occurrences": 1
+  },
+  {
+    "code": 27465,
+    "hex": "0x6B49",
+    "occurrences": 1
+  },
+  {
+    "code": 24264,
+    "hex": "0x5EC8",
+    "occurrences": 1
+  },
+  {
+    "code": 25312,
+    "hex": "0x62E0",
+    "occurrences": 1
+  },
+  {
+    "code": 27472,
+    "hex": "0x6B50",
+    "occurrences": 1
+  },
+  {
+    "code": 27475,
+    "hex": "0x6B53",
+    "occurrences": 1
+  },
+  {
+    "code": 27463,
+    "hex": "0x6B47",
+    "occurrences": 1
+  },
+  {
+    "code": 27459,
+    "hex": "0x6B43",
+    "occurrences": 1
+  },
+  {
+    "code": 27483,
+    "hex": "0x6B5B",
+    "occurrences": 1
+  },
+  {
+    "code": 21646,
+    "hex": "0x548E",
+    "occurrences": 1
+  },
+  {
+    "code": 26462,
+    "hex": "0x675E",
+    "occurrences": 1
+  },
+  {
+    "code": 24435,
+    "hex": "0x5F73",
+    "occurrences": 1
+  },
+  {
+    "code": 22642,
+    "hex": "0x5872",
+    "occurrences": 1
+  },
+  {
+    "code": 26106,
+    "hex": "0x65FA",
+    "occurrences": 1
+  },
+  {
+    "code": 27526,
+    "hex": "0x6B86",
+    "occurrences": 1
+  },
+  {
+    "code": 27529,
+    "hex": "0x6B89",
+    "occurrences": 1
+  },
+  {
+    "code": 22521,
+    "hex": "0x57F9",
+    "occurrences": 1
+  },
+  {
+    "code": 25375,
+    "hex": "0x631F",
+    "occurrences": 1
+  },
+  {
+    "code": 27542,
+    "hex": "0x6B96",
+    "occurrences": 1
+  },
+  {
+    "code": 27578,
+    "hex": "0x6BBA",
+    "occurrences": 1
+  },
+  {
+    "code": 21274,
+    "hex": "0x531A",
+    "occurrences": 1
+  },
+  {
+    "code": 27512,
+    "hex": "0x6B78",
+    "occurrences": 1
+  },
+  {
+    "code": 27515,
+    "hex": "0x6B7B",
+    "occurrences": 1
+  },
+  {
+    "code": 27519,
+    "hex": "0x6B7F",
+    "occurrences": 1
+  },
+  {
+    "code": 27579,
+    "hex": "0x6BBB",
+    "occurrences": 1
+  },
+  {
+    "code": 27583,
+    "hex": "0x6BBF",
+    "occurrences": 1
+  },
+  {
+    "code": 27492,
+    "hex": "0x6B64",
+    "occurrences": 1
+  },
+  {
+    "code": 27590,
+    "hex": "0x6BC6",
+    "occurrences": 1
+  },
+  {
+    "code": 27489,
+    "hex": "0x6B61",
+    "occurrences": 1
+  },
+  {
+    "code": 27490,
+    "hex": "0x6B62",
+    "occurrences": 1
+  },
+  {
+    "code": 27575,
+    "hex": "0x6BB7",
+    "occurrences": 1
+  },
+  {
+    "code": 27602,
+    "hex": "0x6BD2",
+    "occurrences": 1
+  },
+  {
+    "code": 27567,
+    "hex": "0x6BAF",
+    "occurrences": 1
+  },
+  {
+    "code": 25220,
+    "hex": "0x6284",
+    "occurrences": 1
+  },
+  {
+    "code": 27569,
+    "hex": "0x6BB1",
+    "occurrences": 1
+  },
+  {
+    "code": 27570,
+    "hex": "0x6BB2",
+    "occurrences": 1
+  },
+  {
+    "code": 27541,
+    "hex": "0x6B95",
+    "occurrences": 1
+  },
+  {
+    "code": 27507,
+    "hex": "0x6B73",
+    "occurrences": 1
+  },
+  {
+    "code": 27597,
+    "hex": "0x6BCD",
+    "occurrences": 1
+  },
+  {
+    "code": 27524,
+    "hex": "0x6B84",
+    "occurrences": 1
+  },
+  {
+    "code": 24642,
+    "hex": "0x6042",
+    "occurrences": 1
+  },
+  {
+    "code": 24746,
+    "hex": "0x60AA",
+    "occurrences": 1
+  },
+  {
+    "code": 23551,
+    "hex": "0x5BFF",
+    "occurrences": 1
+  },
+  {
+    "code": 27556,
+    "hex": "0x6BA4",
+    "occurrences": 1
+  },
+  {
+    "code": 26528,
+    "hex": "0x67A0",
+    "occurrences": 1
+  },
+  {
+    "code": 27571,
+    "hex": "0x6BB3",
+    "occurrences": 1
+  },
+  {
+    "code": 26529,
+    "hex": "0x67A1",
+    "occurrences": 1
+  },
+  {
+    "code": 25151,
+    "hex": "0x623F",
+    "occurrences": 1
+  },
+  {
+    "code": 21361,
+    "hex": "0x5371",
+    "occurrences": 1
+  },
+  {
+    "code": 27491,
+    "hex": "0x6B63",
+    "occurrences": 1
+  },
+  {
+    "code": 26685,
+    "hex": "0x683D",
+    "occurrences": 1
+  },
+  {
+    "code": 27498,
+    "hex": "0x6B6A",
+    "occurrences": 1
+  },
+  {
+    "code": 27494,
+    "hex": "0x6B66",
+    "occurrences": 1
+  },
+  {
+    "code": 27580,
+    "hex": "0x6BBC",
+    "occurrences": 1
+  },
+  {
+    "code": 22856,
+    "hex": "0x5948",
+    "occurrences": 1
+  },
+  {
+    "code": 27531,
+    "hex": "0x6B8B",
+    "occurrences": 1
+  },
+  {
+    "code": 27533,
+    "hex": "0x6B8D",
+    "occurrences": 1
+  },
+  {
+    "code": 27573,
+    "hex": "0x6BB5",
+    "occurrences": 1
+  },
+  {
+    "code": 27487,
+    "hex": "0x6B5F",
+    "occurrences": 1
+  },
+  {
+    "code": 27584,
+    "hex": "0x6BC0",
+    "occurrences": 1
+  },
+  {
+    "code": 21477,
+    "hex": "0x53E5",
+    "occurrences": 1
+  },
+  {
+    "code": 27497,
+    "hex": "0x6B69",
+    "occurrences": 1
+  },
+  {
+    "code": 27627,
+    "hex": "0x6BEB",
+    "occurrences": 1
+  },
+  {
+    "code": 26676,
+    "hex": "0x6834",
+    "occurrences": 1
+  },
+  {
+    "code": 21736,
+    "hex": "0x54E8",
+    "occurrences": 1
+  },
+  {
+    "code": 27608,
+    "hex": "0x6BD8",
+    "occurrences": 1
+  },
+  {
+    "code": 23649,
+    "hex": "0x5C61",
+    "occurrences": 1
+  },
+  {
+    "code": 27704,
+    "hex": "0x6C38",
+    "occurrences": 1
+  },
+  {
+    "code": 27683,
+    "hex": "0x6C23",
+    "occurrences": 1
+  },
+  {
+    "code": 20285,
+    "hex": "0x4F3D",
+    "occurrences": 1
+  },
+  {
+    "code": 20284,
+    "hex": "0x4F3C",
+    "occurrences": 1
+  },
+  {
+    "code": 27675,
+    "hex": "0x6C1B",
+    "occurrences": 1
+  },
+  {
+    "code": 20756,
+    "hex": "0x5114",
+    "occurrences": 1
+  },
+  {
+    "code": 27663,
+    "hex": "0x6C0F",
+    "occurrences": 1
+  },
+  {
+    "code": 22931,
+    "hex": "0x5993",
+    "occurrences": 1
+  },
+  {
+    "code": 26627,
+    "hex": "0x6803",
+    "occurrences": 1
+  },
+  {
+    "code": 27631,
+    "hex": "0x6BEF",
+    "occurrences": 1
+  },
+  {
+    "code": 27684,
+    "hex": "0x6C24",
+    "occurrences": 1
+  },
+  {
+    "code": 27703,
+    "hex": "0x6C37",
+    "occurrences": 1
+  },
+  {
+    "code": 27611,
+    "hex": "0x6BDB",
+    "occurrences": 1
+  },
+  {
+    "code": 26391,
+    "hex": "0x6717",
+    "occurrences": 1
+  },
+  {
+    "code": 24775,
+    "hex": "0x60C7",
+    "occurrences": 1
+  },
+  {
+    "code": 27712,
+    "hex": "0x6C40",
+    "occurrences": 1
+  },
+  {
+    "code": 27713,
+    "hex": "0x6C41",
+    "occurrences": 1
+  },
+  {
+    "code": 27714,
+    "hex": "0x6C42",
+    "occurrences": 1
+  },
+  {
+    "code": 23970,
+    "hex": "0x5DA2",
+    "occurrences": 1
+  },
+  {
+    "code": 25216,
+    "hex": "0x6280",
+    "occurrences": 1
+  },
+  {
+    "code": 24838,
+    "hex": "0x6106",
+    "occurrences": 1
+  },
+  {
+    "code": 27615,
+    "hex": "0x6BDF",
+    "occurrences": 1
+  },
+  {
+    "code": 20114,
+    "hex": "0x4E92",
+    "occurrences": 1
+  },
+  {
+    "code": 27665,
+    "hex": "0x6C11",
+    "occurrences": 1
+  },
+  {
+    "code": 27710,
+    "hex": "0x6C3E",
+    "occurrences": 1
+  },
+  {
+    "code": 27604,
+    "hex": "0x6BD4",
+    "occurrences": 1
+  },
+  {
+    "code": 25287,
+    "hex": "0x62C7",
+    "occurrences": 1
+  },
+  {
+    "code": 20873,
+    "hex": "0x5189",
+    "occurrences": 1
+  },
+  {
+    "code": 27735,
+    "hex": "0x6C57",
+    "occurrences": 1
+  },
+  {
+    "code": 27738,
+    "hex": "0x6C5A",
+    "occurrences": 1
+  },
+  {
+    "code": 27789,
+    "hex": "0x6C8D",
+    "occurrences": 1
+  },
+  {
+    "code": 27762,
+    "hex": "0x6C72",
+    "occurrences": 1
+  },
+  {
+    "code": 24128,
+    "hex": "0x5E40",
+    "occurrences": 1
+  },
+  {
+    "code": 27763,
+    "hex": "0x6C73",
+    "occurrences": 1
+  },
+  {
+    "code": 27773,
+    "hex": "0x6C7D",
+    "occurrences": 1
+  },
+  {
+    "code": 27754,
+    "hex": "0x6C6A",
+    "occurrences": 1
+  },
+  {
+    "code": 27779,
+    "hex": "0x6C83",
+    "occurrences": 1
+  },
+  {
+    "code": 27744,
+    "hex": "0x6C60",
+    "occurrences": 1
+  },
+  {
+    "code": 21518,
+    "hex": "0x540E",
+    "occurrences": 1
+  },
+  {
+    "code": 27746,
+    "hex": "0x6C62",
+    "occurrences": 1
+  },
+  {
+    "code": 22949,
+    "hex": "0x59A5",
+    "occurrences": 1
+  },
+  {
+    "code": 27778,
+    "hex": "0x6C82",
+    "occurrences": 1
+  },
+  {
+    "code": 27760,
+    "hex": "0x6C70",
+    "occurrences": 1
+  },
+  {
+    "code": 27741,
+    "hex": "0x6C5D",
+    "occurrences": 1
+  },
+  {
+    "code": 27795,
+    "hex": "0x6C93",
+    "occurrences": 1
+  },
+  {
+    "code": 27774,
+    "hex": "0x6C7E",
+    "occurrences": 1
+  },
+  {
+    "code": 27792,
+    "hex": "0x6C90",
+    "occurrences": 1
+  },
+  {
+    "code": 27777,
+    "hex": "0x6C81",
+    "occurrences": 1
+  },
+  {
+    "code": 27752,
+    "hex": "0x6C68",
+    "occurrences": 1
+  },
+  {
+    "code": 27743,
+    "hex": "0x6C5F",
+    "occurrences": 1
+  },
+  {
+    "code": 27784,
+    "hex": "0x6C88",
+    "occurrences": 1
+  },
+  {
+    "code": 26611,
+    "hex": "0x67F3",
+    "occurrences": 1
+  },
+  {
+    "code": 27794,
+    "hex": "0x6C92",
+    "occurrences": 1
+  },
+  {
+    "code": 24304,
+    "hex": "0x5EF0",
+    "occurrences": 1
+  },
+  {
+    "code": 26178,
+    "hex": "0x6642",
+    "occurrences": 1
+  },
+  {
+    "code": 23616,
+    "hex": "0x5C40",
+    "occurrences": 1
+  },
+  {
+    "code": 25218,
+    "hex": "0x6282",
+    "occurrences": 1
+  },
+  {
+    "code": 27822,
+    "hex": "0x6CAE",
+    "occurrences": 1
+  },
+  {
+    "code": 27819,
+    "hex": "0x6CAB",
+    "occurrences": 1
+  },
+  {
+    "code": 24801,
+    "hex": "0x60E1",
+    "occurrences": 1
+  },
+  {
+    "code": 27809,
+    "hex": "0x6CA1",
+    "occurrences": 1
+  },
+  {
+    "code": 24452,
+    "hex": "0x5F84",
+    "occurrences": 1
+  },
+  {
+    "code": 27802,
+    "hex": "0x6C9A",
+    "occurrences": 1
+  },
+  {
+    "code": 23072,
+    "hex": "0x5A20",
+    "occurrences": 1
+  },
+  {
+    "code": 27810,
+    "hex": "0x6CA2",
+    "occurrences": 1
+  },
+  {
+    "code": 27825,
+    "hex": "0x6CB1",
+    "occurrences": 1
+  },
+  {
+    "code": 26140,
+    "hex": "0x661C",
+    "occurrences": 1
+  }
+]

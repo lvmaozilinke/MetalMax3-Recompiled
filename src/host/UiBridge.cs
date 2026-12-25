@@ -172,6 +172,8 @@ internal static unsafe class UiBridge
         // 追加字段(第五批):优化售出界面与调试日志（重启后生效）。
         public int StampShopSellUi;
         public int StampShopSellUiDebug;
+        public int NpcDialogueGlyphDebug;
+        public int DisabledNpcDialogueModes;
 	}
 
     [StructLayout(LayoutKind.Sequential)]
@@ -327,6 +329,17 @@ internal static unsafe class UiBridge
     internal static extern void mm3_ui_close_dialog(ulong session);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static extern bool mm3_ui_open_centered_dialog_layout(ulong session,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string title,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string body,
+        DialogOption* options, int count, delegate* unmanaged[Cdecl]<ulong, int, int, void> onResult, int leftAligned);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_set_dialog_body(ulong session,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string body);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void mm3_ui_set_dialog_screen(uint x0, uint y0, uint x1, uint y1);
 
     // 通用位图 overlay 槽（交换链像素坐标）：slot 0/1/2 由功能自定义用途（如列表/顶部面板/光标）。
@@ -374,6 +387,10 @@ internal static unsafe class UiBridge
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool mm3_ui_is_menu_open();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool mm3_ui_is_system_menu_open();
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]

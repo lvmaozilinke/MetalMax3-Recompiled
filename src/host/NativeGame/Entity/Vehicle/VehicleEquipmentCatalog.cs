@@ -50,6 +50,21 @@ internal static class VehicleEquipmentCatalog
 
     private static readonly Lazy<Dictionary<int, VehicleEquipmentEntry>> s_items = new(Load);
     private static readonly Lazy<CatalogLabels> s_labels = new(LoadLabels);
+    private static readonly Lazy<Dictionary<int, byte[]>> s_chassis = new(LoadChassis);
+
+    internal static IReadOnlyDictionary<int, byte[]> ChassisRecords => s_chassis.Value;
+
+    private static Dictionary<int, byte[]> LoadChassis()
+    {
+        using var stream = typeof(VehicleEquipmentCatalog).Assembly.GetManifestResourceStream(ResourceName)
+            ?? throw new InvalidDataException("Missing vehicle equipment catalog.");
+        using var document = JsonDocument.Parse(stream);
+        return document.RootElement.GetProperty("itemsById").EnumerateObject()
+            .Select(property => property.Value)
+            .Where(item => item.GetProperty("kind").GetString() == "chassis")
+            .ToDictionary(item => item.GetProperty("itemId").GetInt32(), item =>
+                Convert.FromHexString(item.GetProperty("source").GetProperty("equipmentRecordHex").GetString()!));
+    }
 
     /// <summary>状态分界与卖价系数等随目录导出的标签常量。</summary>
     internal sealed record CatalogLabels(

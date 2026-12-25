@@ -1,5 +1,9 @@
 # `src/host/Ui` — 通用 UI 框架
 
+只读会话可请求居中样式，宿主调用同版原生 UI 的 `mm3_ui_open_centered_dialog`。编号菜单可请求保留当前原版正文，并通过原版忙碌状态通知框架关闭选择会话。
+
+剧情逐字显示通过 `GameDialogs.SetPassiveBody` 在同一会话更新正文。SDL 线程只向原生 UI 提交变化后的正文，原生接口缺失时会话报告中止。调用方负责恢复原版底板。
+
 > 这里只放**与具体游戏功能无关**的 UI 基础设施。新功能请放到 `src/host/Features/<功能名>/`，
 > 不要往这个目录里塞某家商店/某个菜单的专用逻辑。
 
@@ -29,6 +33,7 @@ if (!NativeDialogPresentation.TryChoose(ctx, "标题", "正文", [new(0, "继续
     return true; // 被取消/栈展开
 ```
 - 选项 `Id` 会通过 `OptionId` 回调；`choice` 返回选中项 Id。
+- 普通对话框的确认与取消统一在模拟线程消费结果时调用 NativeSe.Play（0x27 确认、0x28 取消），键盘和鼠标均适用。自动推进与会话中止不播放音效；位图列表由自身控制器通过 QueueSe 请求音效。
 - 长文本请自行按行折页（参见出售功能包里的汇总分页做法）。
 
 ### 3. 自定义像素/位图页面（overlay）
@@ -96,3 +101,4 @@ internal sealed class MyModule : IUiModule
 - 会话状态在 `GameDialogs.Gate` 锁内；`BitmapOverlay` 自有一把锁。功能代码不要在持有 `BitmapOverlay` 锁时反向等待业务锁。
 - 任何调用原版 ARM9 函数后要检查 `Recomp.IsUnwinding`。
 - 通用层不要引用 `MetalMax3.Features.*`（依赖方向：Features → Ui → C++）。
+- 剧情页可由 `NativeDialogPresentation.RunNativeWait` 在原版确认等待期间显示只读正文。选项会话可传入原版默认位置及 B 取消规则，窗口创建失败时由调用方接续原版流程。

@@ -36,4 +36,18 @@ internal static class NativeGlyphMap
         }
         return text.ToString();
     }
+
+    /// <summary>严格解码已展开的原版字串，遇到未解析控制码或未知字形时返回空。</summary>
+    internal static string? DecodeResolved(ReadOnlySpan<ushort> glyphs)
+    {
+        var text = new System.Text.StringBuilder(glyphs.Length);
+        foreach (ushort glyph in glyphs)
+        {
+            if (glyph == 0) return text.ToString().TrimEnd();
+            if (glyph == 10) text.Append('\n');
+            else if (glyph == 0x24 || glyph < 0x20 || !s_map.Value.TryGetValue(glyph, out string? value)) return null;
+            else text.Append(value);
+        }
+        return null; // 缓冲区未结束，可能还有未读取的内容。
+    }
 }

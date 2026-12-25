@@ -278,7 +278,7 @@ void Overlay::check_toasts() {
         Rml::Element* elem = create_toast(stack, toast);
         if (toast.type == "rmi-debug") {
             auto* label = append(elem, "copy-label");
-            append_text(label, "复制 ID 和 LR");
+            append_text(label, "复制调试信息");
             elem->SetAttribute("debug-copy", toast.content);
         }
         Rml::Element* prog = elem->QuerySelector("progress");

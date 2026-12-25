@@ -65,8 +65,11 @@ set(MM3_UI_RES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/res)
 file(GLOB MM3_UI_STYLES CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/rml/*.rcss)
 file(GLOB MM3_UI_IMAGES CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/images/*.png)
 set(MM3_UI_ASSET_FILES
+  ${MM3_UI_RES_DIR}/components/game-dialog/dialog.rml
+  ${MM3_UI_RES_DIR}/components/game-dialog/theme.rcss
   ${MM3_UI_STYLES}
   ${MM3_UI_IMAGES}
+  ${MM3_UI_RES_DIR}/fonts/ConcisePixel-12-Regular.ttf
   ${MM3_UI_RES_DIR}/fonts/AlegreyaSans-Regular.ttf
   ${MM3_UI_RES_DIR}/fonts/AlegreyaSans-Bold.ttf
   ${MM3_UI_RES_DIR}/fonts/Cinzel.ttf
@@ -93,6 +96,7 @@ file(GLOB MM3_UI_SOURCES CONFIGURE_DEPENDS
 )
 
 add_library(mm3_ui SHARED
+  res/components/game-dialog/game_dialog.cpp
   ${MM3_UI_SOURCES}
   ${MM3_UI_ASSETS_CPP}
   ${RMLUI_BACKENDS}/RmlUi_Platform_SDL.cpp

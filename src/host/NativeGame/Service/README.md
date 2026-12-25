@@ -48,6 +48,7 @@ uint money = NativeGameMemory.ReadU32(ram, 0x021A5CA8u); // 例：金钱
 | 方法 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
 | `Decode(ReadOnlySpan<ushort> glyphs)` | 字形码位序列，遇 0 结束 | `string` | 未收录字形以 `?` 占位 |
+| `DecodeResolved(ReadOnlySpan<ushort> glyphs)` | 有零终止符的已展开字形序列 | `string?` | 保留换行，遇未知字形或未展开控制码时返回 null |
 
 ```csharp
 string text = NativeGlyphMap.Decode(glyphs); // 例：狼一05
@@ -89,3 +90,7 @@ NativeGameDebug.TryLogLiveRam();
 - 所有 `ItemId == 0` 表示空槽，返回列表通常包含空槽；需要非空时用实体上的 `Filled` / `Equipped` / `CargoItems`。
 - 主存地址均为 ARM9 绝对地址，`NativeGameMemory` 内部会减去 `0x02000000` 映射到数组下标。
 - 当前物品/战车部件的**中文名表尚未从 ROM 名字库解析**，实体里的 `Name` 暂为空，ID 与数量可正常使用。
+
+## 通用对话文本
+
+通用对话使用 `NativePromptText.ResolvePages` 调用中文版原版消息查询、分页读取与格式化。地图脚本已经取得消息对象时，可直接传入该对象。正常返回时恢复消息游标。提问和选项使用 `ResolveSinglePage`，遇到多页时由调用方执行回退。普通对白要求每一页均完整解码，未知字形或不完整的输出会尝试静态目录或原版显示。

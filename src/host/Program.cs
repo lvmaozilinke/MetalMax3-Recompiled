@@ -910,7 +910,7 @@ internal static unsafe class Program
             else
             {
                 _uiReady = true;
-                var synced = new UiBridge.Mm3UiSettings();
+                var synced = _settings.ToNative();
                 UiBridge.mm3_ui_get_settings(&synced);
                 _settings.FromNative(in synced);
                 if (autoStart)
@@ -4438,7 +4438,7 @@ internal static unsafe class Program
                     int oldScale = _settings.Scale;
                     var oldLayout = _settings.Layout;
                     int oldMargin = _settings.MarginWidth;
-                    var native = new UiBridge.Mm3UiSettings();
+                    var native = _settings.ToNative();
                     UiBridge.mm3_ui_get_settings(&native);
                     _settings.FromNative(in native);
                     _settings.Save(_settingsPath);
@@ -4541,7 +4541,7 @@ internal static unsafe class Program
                 case Mm3Action.RestartApp:
                 {
                     // 设置窗口关闭时用户点了「立即重启」:先落盘设置与电池存档,再拉起新实例并退出主循环。
-                    var native = new UiBridge.Mm3UiSettings();
+                    var native = _settings.ToNative();
                     UiBridge.mm3_ui_get_settings(&native);
                     _settings.FromNative(in native);
                     _settings.Save(_settingsPath);
@@ -4914,7 +4914,7 @@ internal static unsafe class Program
         PollSlot(ControlSlot.SlotNext, Mm3Action.NextSlot, ref _nextSlotHeld, keys, numKeys, allowSlots);
         PollSlot(ControlSlot.SlotLoad, Mm3Action.LoadSlot, ref _loadHeld, keys, numKeys, allowSlots || (_emulationStarted && gameDialogOpen));
 
-        if (!_emulationStarted || (menuOpen && !gameDialogOpen))
+        if (!_emulationStarted || (menuOpen && !gameDialogOpen && UiBridge.mm3_ui_is_system_menu_open()))
         {
             _fastForwarding = false;
             _prevFfKey = false;
@@ -4954,7 +4954,8 @@ internal static unsafe class Program
             ffActive |= PadDown(_settings.PadBindings[(int)ControlSlot.FastForward]);
         }
 
-        if (s_autopressSequence is null && GameDialogs.RouteButtons(state))
+        if (s_autopressSequence is null && GameDialogs.RouteButtons(state,
+                suspended: gameDialogOpen && UiBridge.mm3_ui_is_system_menu_open()))
         {
             Keypad.Pressed = Buttons.None;
             return;

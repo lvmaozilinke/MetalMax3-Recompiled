@@ -88,6 +88,8 @@ internal sealed unsafe class HostSettings
     public bool TankMenuYSwitch { get; set; }
     public bool RmiWindowed { get; set; }
     public bool RmiWindowedDebug { get; set; }
+    public bool NpcDialogueGlyphDebug { get; set; }
+    public int DisabledNpcDialogueModes { get; set; }
     /// <summary>优化售出界面：用 1:1 下屏像素窗口显示商店批量出售（重启后生效）。</summary>
     public bool StampShopSellUi { get; set; }
     /// <summary>优化售出界面 Debug：输出 [STAMP-SELL] 日志（重启后生效）。</summary>
@@ -255,6 +257,8 @@ internal sealed unsafe class HostSettings
             TankMenuYSwitch = TankMenuYSwitch ? 1 : 0,
             RmiWindowed = RmiWindowed ? 1 : 0,
             RmiWindowedDebug = RmiWindowedDebug ? 1 : 0,
+            NpcDialogueGlyphDebug = NpcDialogueGlyphDebug ? 1 : 0,
+            DisabledNpcDialogueModes = DisabledNpcDialogueModes,
             StampShopSellUi = StampShopSellUi ? 1 : 0,
             StampShopSellUiDebug = StampShopSellUiDebug ? 1 : 0,
             GuideEncounter = GuideEncounter ? 1 : 0,
@@ -344,6 +348,8 @@ internal sealed unsafe class HostSettings
         TankMenuYSwitch = n.TankMenuYSwitch != 0;
         RmiWindowed = n.RmiWindowed != 0;
         RmiWindowedDebug = n.RmiWindowedDebug != 0;
+        NpcDialogueGlyphDebug = n.NpcDialogueGlyphDebug != 0;
+        DisabledNpcDialogueModes = n.DisabledNpcDialogueModes;
         StampShopSellUi = n.StampShopSellUi != 0;
         StampShopSellUiDebug = n.StampShopSellUiDebug != 0;
         GuideEncounter = n.GuideEncounter != 0;
@@ -779,6 +785,13 @@ internal sealed unsafe class HostSettings
                 case "gameplay.rmi_windowed":
                     if (bool.TryParse(val, out bool rmiWindowed)) s.RmiWindowed = rmiWindowed;
                     break;
+                case "gameplay.npc_dialogue_glyph_debug":
+                    if (bool.TryParse(val, out bool glyphDebug)) s.NpcDialogueGlyphDebug = glyphDebug;
+                    break;
+                case "gameplay.disabled_npc_dialogue_modes":
+                    if (int.TryParse(val, out int disabledModes) && disabledModes >= 0)
+                        s.DisabledNpcDialogueModes = disabledModes;
+                    break;
                 case "gameplay.rmi_windowed_debug":
                     if (bool.TryParse(val, out bool rmiDebug)) s.RmiWindowedDebug = rmiDebug;
                     break;
@@ -949,6 +962,8 @@ internal sealed unsafe class HostSettings
             $"gameplay.tank_menu_y_switch = {(TankMenuYSwitch ? "true" : "false")}",
             $"gameplay.rmi_windowed = {(RmiWindowed ? "true" : "false")}",
             $"gameplay.rmi_windowed_debug = {(RmiWindowedDebug ? "true" : "false")}",
+            $"gameplay.npc_dialogue_glyph_debug = {(NpcDialogueGlyphDebug ? "true" : "false")}",
+            $"gameplay.disabled_npc_dialogue_modes = {DisabledNpcDialogueModes}",
             $"gameplay.stamp_shop_sell_ui = {(StampShopSellUi ? "true" : "false")}",
             $"gameplay.stamp_shop_sell_ui_debug = {(StampShopSellUiDebug ? "true" : "false")}",
             $"gameplay.guide_encounter = {(GuideEncounter ? "true" : "false")}",

@@ -112,26 +112,34 @@ bool handle_event(const SDL_Event& event) noexcept {
     }
 
     const bool uiWasVisible = any_document_visible();
+    auto* top = top_document();
+    const bool canOpenMenu = !uiWasVisible || (top && top->allows_menu_above());
 
     // Hotkey for OpenMenu (F1 or F10) when no window captures
     if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat &&
         (ev.key.scancode == SDL_SCANCODE_F1 || ev.key.scancode == SDL_SCANCODE_F10) &&
         !is_prelaunch_open()) {
         if (auto* mb = dynamic_cast<MenuBar*>(find_document(DocumentScope::MenuBar))) {
-            if (top_document() == mb || !uiWasVisible) {
+            if (top == mb || canOpenMenu) {
+                if (!mb->visible()) {
+                    bring_document_to_front(*mb);
+                    mb->raw()->PullToFront();
+                }
                 mb->toggle();
                 return true;
             }
-        } else if (!uiWasVisible && app().telemetry.game_running) {
+        } else if (canOpenMenu && app().telemetry.game_running) {
             push_document(std::make_unique<MenuBar>(), true);
             return true;
         }
     }
 
     // Hover top edge of window during gameplay to reveal MenuBar
-    if (ev.type == SDL_EVENT_MOUSE_MOTION && !uiWasVisible && app().telemetry.game_running) {
+    if (ev.type == SDL_EVENT_MOUSE_MOTION && canOpenMenu && app().telemetry.game_running) {
         if (ev.motion.y >= 0.0f && ev.motion.y <= 14.0f) {
             if (auto* mb = dynamic_cast<MenuBar*>(find_document(DocumentScope::MenuBar))) {
+                bring_document_to_front(*mb);
+                mb->raw()->PullToFront();
                 // 标记「由鼠标触发」:鼠标移开后菜单栏自动收起,而键盘 F1 打开时不受影响。
                 mb->show_from_hover();
             } else {
@@ -292,7 +300,7 @@ bool game_obscured_below(const Document& doc) noexcept {
 
 Document* top_document() noexcept {
     for (auto& doc : std::views::reverse(sDocumentStack)) {
-        if (doc->active()) {
+        if (doc->active() && (doc->scope() != DocumentScope::MenuBar || doc->visible())) {
             return doc.get();
         }
     }
@@ -328,7 +336,7 @@ void update() noexcept {
 
     if (host::context() != nullptr) {
         for (auto& doc : std::views::reverse(sDocumentStack)) {
-            if (doc->active() && (doc->has_focus() || doc->focus())) {
+            if (doc->active() && doc->visible() && (doc->has_focus() || doc->focus())) {
                 break;
             }
         }
