@@ -698,6 +698,8 @@ void SettingsWindow::snapshot_restart_settings() {
     mInitialTankMenuY = cfg().tank_menu_y_switch;
     mInitialRmiWindowed = cfg().rmi_windowed;
     mInitialRmiWindowedDebug = cfg().rmi_windowed_debug;
+    mInitialNpcDialogueGlyphDebug = cfg().npc_dialogue_glyph_debug;
+    mInitialDisabledNpcDialogueModes = cfg().disabled_npc_dialogue_modes;
     mInitialStampShopSellUi = cfg().stamp_shop_sell_ui;
     mInitialStampShopSellUiDebug = cfg().stamp_shop_sell_ui_debug;
     mInitialVehiclePassengers = cfg().vehicle_passengers;
@@ -735,6 +737,8 @@ void SettingsWindow::hide(bool close) {
          cfg().tank_menu_y_switch != mInitialTankMenuY ||
          cfg().rmi_windowed != mInitialRmiWindowed ||
          cfg().rmi_windowed_debug != mInitialRmiWindowedDebug ||
+         cfg().npc_dialogue_glyph_debug != mInitialNpcDialogueGlyphDebug ||
+         cfg().disabled_npc_dialogue_modes != mInitialDisabledNpcDialogueModes ||
          cfg().stamp_shop_sell_ui != mInitialStampShopSellUi ||
          cfg().stamp_shop_sell_ui_debug != mInitialStampShopSellUiDebug ||
          cfg().vehicle_passengers != mInitialVehiclePassengers ||
@@ -1627,18 +1631,125 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
         });
     }
 
-    bool_row(left, right, i18n::pick("RMI窗口化", "RMI視窗化", "RMI Dialogs", "RMIダイアログ"),
-        [](auto& s) -> int32_t& { return s.rmi_windowed; },
-        i18n::pick("用框架显示已接入的游戏对话,重启后生效。",
-                   "以框架顯示已接入的遊戲對話,重啟後生效。",
-                   "Use framework dialogs at supported interactions. Currently supports the stamp shop. Requires restart.",
-                   "対応する会話をフレームワークで表示します。現在はスタンプ交換店に対応。要再起動。"));
-    bool_row(left, right, i18n::pick("RMI窗口化 Debug", "RMI視窗化 Debug", "RMI Dialog Debug", "RMIダイアログのデバッグ"),
-        [](auto& s) -> int32_t& { return s.rmi_windowed_debug; },
-        i18n::pick("记录窗口化对话的调用点和选择结果，重启后生效。",
-                   "記錄視窗化對話的呼叫點和選擇結果，重啟後生效。",
-                   "Log framework dialog call sites and results. Requires restart.",
-                   "会話の呼び出し元と選択結果をログに記録します。要再起動。"));
+    {
+        auto& npc = left.add_select_button({
+            .key = i18n::pick("NPC 对话接管", "NPC 對話接管", "NPC Dialogue Takeover", "NPC 会話の置換"),
+            .getValue = [] { return Rml::String(cfg().rmi_windowed ? i18n::pick("开启", "開啟", "On", "オン") : i18n::pick("关闭", "關閉", "Off", "オフ")); },
+        });
+        left.register_control(npc, right, [](Pane& pane) {
+            auto addToggle = [&pane](Rml::String key, auto getRef, Rml::String help) {
+                pane.add_child<BoolButton>(BoolButton::Props{
+                    .key = std::move(key),
+                    .getValue = [getRef] { return getRef(cfg()) != 0; },
+                    .setValue = [getRef](bool enabled) { getRef(cfg()) = enabled ? 1 : 0; commit(); },
+                    .isModified = [] { return false; },
+                });
+                pane.add_text(help);
+            };
+            addToggle(i18n::pick("RMI窗口化", "RMI視窗化", "RMI Dialogs", "RMIダイアログ"),
+                [](auto& s) -> int32_t& { return s.rmi_windowed; },
+                i18n::pick("用框架显示已接入的游戏对话,重启后生效。",
+                           "以框架顯示已接入的遊戲對話,重啟後生效。",
+                           "Use framework dialogs for supported interactions. Requires restart.",
+                           "対応する会話をフレームワークで表示します。要再起動。"));
+            auto dialogueMode = [&pane](int32_t bit, Rml::String key, Rml::String help) {
+                pane.add_child<BoolButton>(BoolButton::Props{
+                    .key = std::move(key),
+                    .getValue = [bit] { return (cfg().disabled_npc_dialogue_modes & bit) == 0; },
+                    .setValue = [bit](bool enabled) {
+                        if (enabled) cfg().disabled_npc_dialogue_modes &= ~bit;
+                        else cfg().disabled_npc_dialogue_modes |= bit;
+                        commit();
+                    },
+                    .isModified = [] { return false; },
+                });
+                pane.add_text(help);
+            };
+            dialogueMode(1, i18n::pick("接管普通对白", "接管普通對白", "Replace Normal Dialogue", "通常会話を置換"),
+                i18n::pick("0203C0D8。原版展开或按消息 ID 取文，逐页用自绘框。需开启 RMI 窗口化并重启。",
+                           "0203C0D8。原版展開或按訊息 ID 取文，逐頁用自繪框。需開啟 RMI 視窗化並重啟。",
+                           "0203C0D8. Replaces supported dialogue pages. Requires RMI Dialogs and restart.",
+                           "0203C0D8。対応する通常会話を置換します。RMI ダイアログと再起動が必要です。"));
+            dialogueMode(2, i18n::pick("接管确认后清字或保留", "接管確認後清字或保留", "Replace Confirm-to-clear or Retain Dialogue", "確認後に消去・保持する会話を置換"),
+                i18n::pick("公共正文 0206FC38。确认末页后清字或保留正文，包含地图脚本调用。需开启 RMI 窗口化并重启。",
+                           "公共正文 0206FC38。確認末頁後清字或保留正文，包含地圖腳本呼叫。需開啟 RMI 視窗化並重啟。",
+                           "0206FC38. Confirm the final page, then clear or retain text. Includes map script calls. Requires restart.",
+                           "0206FC38。最終ページの確認後に本文を消去または保持します。マップ会話を含みます。要再起動。"));
+            dialogueMode(16, i18n::pick("接管确认后关闭对白", "接管確認後關閉對白", "Replace Confirm-to-close Dialogue", "確認後に閉じる会話を置換"),
+                i18n::pick("末页等待确认，再调用原版收框。需开启 RMI 窗口化并重启。",
+                           "末頁等待確認，再呼叫原版收框。需開啟 RMI 視窗化並重啟。",
+                           "Waits for confirmation on the final page, then closes through the original game. Requires RMI Dialogs and restart.",
+                           "最終ページで入力を待ち、原版の処理で閉じます。RMI ダイアログと再起動が必要です。"));
+            dialogueMode(32, i18n::pick("接管末页不等待对白", "接管末頁不等待對白", "Replace Dialogue Without Final Wait", "最終ページで待たない会話を置換"),
+                i18n::pick("末页直接交回脚本，按原参数保留正文、清字或收框。需开启 RMI 窗口化并重启。",
+                           "末頁直接交回腳本，按原參數保留正文、清字或收框。需重啟。",
+                           "Return on the final page and retain, clear or close as requested by the script. Requires restart.",
+                           "最終ページでスクリプトに戻り、指定に従い本文を保持・消去、または閉じます。要再起動。"));
+            dialogueMode(64, i18n::pick("接管定时正文", "接管定時正文", "Replace Timed Dialogue", "時間指定の会話を置換"),
+                i18n::pick("按原版帧数推进，负时长允许原版输入提前结束。需开启 RMI 窗口化并重启。",
+                           "按原版影格數推進，負時長允許原版輸入提前結束。需開啟 RMI 視窗化並重啟。",
+                           "Advances using game frames. Negative durations allow early input. Requires RMI Dialogs and restart.",
+                           "ゲーム内フレームで進行します。負の指定では入力で進めます。要再起動。"));
+            dialogueMode(128, i18n::pick("接管追加正文", "接管追加正文", "Replace Appended Dialogue", "追記の会話を置換"),
+                i18n::pick("可关联自绘或已捕获的原版前文时接管追加。找不到前文时由原版显示。需重启。",
+                           "可關聯自繪或已擷取的原版前文時接管追加。需重啟。",
+                           "Append to a retained framework page or a captured native page. Requires restart.",
+                           "表示中の自作本文または取得した原版本文に追記します。要再起動。"));
+            dialogueMode(4, i18n::pick("接管通用提问和选项", "接管通用提問和選項", "Replace General Prompts and Choices", "共通の質問と選択肢を置換"),
+                i18n::pick("0203C2F8 / 02045898 / 020458DC。接管能关联提问的菜单，保留原版编号和取消规则。需重启。",
+                           "0203C2F8 / 02045898。接管可關聯的提問與選項，保留原版編號。需開啟 RMI 視窗化並重啟。",
+                           "0203C2F8 / 02045898. Replaces linked prompts and choices and preserves original results. Requires RMI Dialogs and restart.",
+                           "0203C2F8 / 02045898。対応する質問と選択肢を置換します。RMI ダイアログと再起動が必要です。"));
+            dialogueMode(2048, i18n::pick("接管专用多行正文", "接管專用多行正文", "Replace Multiline Dialogue", "複数行の専用会話を置換"),
+                i18n::pick("0206F5F0。显示多行正文，原版逐页等待并处理末页停留与收尾。需重启。",
+                           "0206F5F0。顯示多行正文，原版逐頁等待並處理末頁停留與收尾。需重啟。",
+                           "0206F5F0. Replaces multiline text with original page waits, final hold and cleanup. Requires restart.",
+                           "0206F5F0。複数行の本文に対応し、ページ待機と終了は原版が処理します。要再起動。"));
+            dialogueMode(4096, i18n::pick("接管居中正文", "接管置中正文", "Replace Centered Dialogue", "中央表示の会話を置換"),
+                i18n::pick("0206F8E8。支持居中、左对齐、末页保留，以及可关联前文的追加。等待和清字由原版处理。需重启。",
+                           "0206F8E8。支援置中、靠左、末頁保留及可關聯前文的追加。原版處理等待及清字。需重啟。",
+                           "0206F8E8. Supports centered and left-aligned text, final-page retention and append with a captured preceding page. Requires restart.",
+                           "0206F8E8。中央・左揃え、最終ページの保持、取得済み本文への追記に対応。要再起動。"));
+            dialogueMode(8192, i18n::pick("接管独立编号菜单", "接管獨立編號選單", "Replace Indexed Choices", "番号付き選択肢を置換"),
+                i18n::pick("020457E0。原版筛选并展开选项，保留取消规则和原始编号。需重启。",
+                           "020457E0。原版篩選並展開選項，保留取消規則與原始編號。需重啟。",
+                           "020457E0. The game filters and formats choices and keeps its cancellation rules and original indices. Requires restart.",
+                           "020457E0。絞り込みと整形は原版が行い、取消ルールと選択番号を保ちます。要再起動。"));
+            dialogueMode(8, i18n::pick("剧情对白接管总开关", "劇情對白接管總開關", "Story Dialogue Takeover", "イベント会話の置換"),
+                i18n::pick("0205CEA8。控制以下三项剧情显示。原版解释器继续处理控制码和剧情分支。需重启。",
+                           "0205CEA8。控制以下三項劇情顯示。原版直譯器繼續處理控制碼和劇情分支。需重啟。",
+                           "0205CEA8. Enables the three story options below. The game interprets control codes and story branches. Requires restart.",
+                           "0205CEA8。以下のイベント会話の設定を有効にします。制御コードと分岐は原版が処理します。要再起動。"));
+            dialogueMode(1024, i18n::pick("接管剧情确认与选项", "接管劇情確認與選項", "Replace Story Confirmation and Choices", "イベントの確認と選択肢を置換"),
+                i18n::pick("模式 0 的即时正文、独立确认页和可解码选项。返回原版选项编号。",
+                           "模式 0 的即時正文、獨立確認頁和可解碼選項。回傳原版選項編號。",
+                           "Mode 0 immediate text, standalone confirmation pages and decodable choices. Preserves original choice indices.",
+                           "モード 0 の即時表示、確認ページ、選択肢に対応します。原版の選択番号を返します。"));
+            dialogueMode(256, i18n::pick("接管剧情逐字显示", "接管劇情逐字顯示", "Replace Story Typewriter Display", "イベントの逐次表示を置換"),
+                i18n::pick("模式 0。跟随原版逐字光标，每帧只显示原版已推进的正文。",
+                           "模式 0。跟隨原版逐字游標，每影格只顯示原版已推進的正文。",
+                           "Mode 0. Reveals text at the original interpreter's glyph cursor on each frame.",
+                           "モード 0。原版の文字カーソルに従って表示します。"));
+            dialogueMode(512, i18n::pick("接管剧情非零模式直绘", "接管劇情非零模式直繪", "Replace Alternate Story Text Draws", "非ゼロモードのイベント本文を置換"),
+                i18n::pick("接管 0205CFAB、0205CFC1、0205D0A9 的可读正文。原版继续等待与收尾。",
+                           "接管 0205CFAB、0205CFC1、0205D0A9 的可讀正文。原版繼續等待與收尾。",
+                           "Replaces decodable text at 0205CFAB, 0205CFC1 and 0205D0A9. The game handles waits and cleanup.",
+                           "0205CFAB、0205CFC1、0205D0A9 の本文に対応し、待機と終了は原版が処理します。"));
+            addToggle( i18n::pick("NPC 对话字形码", "NPC 對話字形碼", "NPC Dialogue Glyph Codes", "NPC 会話の字形コード"),
+                [](auto& s) -> int32_t& { return s.npc_dialogue_glyph_debug; },
+                i18n::pick("在右上角显示对话的字形码，重启后生效。",
+                           "在右上角顯示對話的字形碼，重啟後生效。",
+                           "Show dialogue glyph codes in the upper-right corner. Requires restart.",
+                           "会話の字形コードを右上に表示します。要再起動。"));
+            addToggle( i18n::pick("RMI窗口化 Debug", "RMI視窗化 Debug", "RMI Dialog Debug", "RMIダイアログのデバッグ"),
+                [](auto& s) -> int32_t& { return s.rmi_windowed_debug; },
+                i18n::pick("记录窗口化对话的调用点和选择结果，重启后生效。",
+                           "記錄視窗化對話的呼叫點和選擇結果，重啟後生效。",
+                           "Log framework dialog call sites and results. Requires restart.",
+                           "会話の呼び出し元と選択結果をログに記録します。要再起動。"));
+
+        });
+    }
 
     {
         auto& sellUi = left.add_select_button({

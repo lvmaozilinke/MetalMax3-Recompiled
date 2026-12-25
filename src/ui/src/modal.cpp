@@ -37,9 +37,14 @@ Modal::Modal(Props props) : WindowSmall("modal"), mProps(std::move(props)) {
         mRoot->SetClass(mProps.variant, true);
     }
 
-    auto* header = append(mDialog, "modal-header");
+    if (!mProps.layout.empty()) mDialog->SetInnerRML(mProps.layout);
+    const auto slot = [](Rml::Element* parent, const char* tag) {
+        if (auto* child = parent->QuerySelector(tag)) return child;
+        return append(parent, tag);
+    };
+    auto* header = slot(mDialog, "modal-header");
 
-    auto* title = append(header, "modal-title");
+    auto* title = slot(header, "modal-title");
     append_text(title, mProps.title);
 
     if (!mProps.icon.empty()) {
@@ -47,7 +52,7 @@ Modal::Modal(Props props) : WindowSmall("modal"), mProps(std::move(props)) {
         icon->SetClass(mProps.icon, true);
     }
 
-    auto* body = append(mDialog, "modal-body");
+    auto* body = slot(mDialog, "modal-body");
     if (mProps.bodyText) {
         // 游戏对话框每段话都以「开头；其余弹窗保持原样。
         if (mProps.variant == "game-dialog") {
@@ -60,13 +65,13 @@ Modal::Modal(Props props) : WindowSmall("modal"), mProps(std::move(props)) {
         body->SetInnerRML(mProps.bodyRml);
     }
 
-    mContentRoot = append(mDialog, "modal-content");
+    mContentRoot = slot(mDialog, "modal-content");
 
     // 单个「继续」选项（宿主就是这么传的）按纯对白态处理，只显示倒三角、不显示文字按钮。
     const bool dialogueOnly = mProps.variant == "game-dialog" && mProps.actions.size() == 1 &&
         (mProps.actions.front().label.empty() || mProps.actions.front().label == "继续");
     mRoot->SetClass("dialogue-only", dialogueOnly);
-    auto* actions = append(mDialog, "modal-actions");
+    auto* actions = slot(mDialog, "modal-actions");
     if (mProps.isVertical) {
         actions->SetClass("vertical", true);
     }

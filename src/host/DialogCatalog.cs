@@ -7,7 +7,12 @@ internal static class DialogCatalog
 {
     internal sealed record Match(string Npc, string? MessageId, string? Caller, string? Function);
     internal sealed record Option(int NativeResult, string Label);
-    internal sealed record Entry(string Title, string Text, Match[] Matches, Option[]? Options, int? CancelResult, bool EndsConversation);
+    internal sealed record Entry(string Title, string Text, Match[] Matches, Option[]? Options, int? CancelResult, bool EndsConversation)
+    {
+        public string? Word { get; init; }
+
+        internal string DisplayText => string.IsNullOrWhiteSpace(Word) ? Text : Word;
+    }
     internal sealed record Document(int Version, Entry[] Dialogues);
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);

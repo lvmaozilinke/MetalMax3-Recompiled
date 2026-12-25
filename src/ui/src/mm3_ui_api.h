@@ -168,6 +168,8 @@ struct Mm3UiSettings {
     // 追加字段(第五批):必须与 C# 端 Mm3UiSettings 末尾字段顺序/类型完全一致。
     int32_t stamp_shop_sell_ui;         // 0/1: 优化售出界面（1:1 下屏多选窗口），重启后生效
     int32_t stamp_shop_sell_ui_debug;   // 0/1: 优化售出界面调试日志，重启后生效
+    int32_t npc_dialogue_glyph_debug;
+    int32_t disabled_npc_dialogue_modes;
 	};
 
 struct Mm3DebugTelemetry {
@@ -300,6 +302,7 @@ typedef void (*Mm3DialogCallback)(uint64_t session, int32_t outcome, int32_t opt
 MM3_UI_API bool mm3_ui_open_dialog(uint64_t session, const char* title, const char* body,
     const Mm3DialogOption* options, int32_t count, Mm3DialogCallback onResult);
 MM3_UI_API void mm3_ui_close_dialog(uint64_t session);
+MM3_UI_API void mm3_ui_set_dialog_body(uint64_t session, const char* body);
 // 通用 RGBA 位图 overlay：宿主把位图贴到指定屏幕矩形（交换链像素坐标）。
 // slot 0 = 主页面，slot 1 = 顶部面板，slot 2 = 光标等辅助层（约定由功能包自定义）。
 MM3_UI_API bool mm3_ui_overlay_set_bitmap(int32_t slot, const uint8_t* rgba, int32_t width, int32_t height,
@@ -307,6 +310,7 @@ MM3_UI_API bool mm3_ui_overlay_set_bitmap(int32_t slot, const uint8_t* rgba, int
 MM3_UI_API void mm3_ui_overlay_set_offset(int32_t slot, float offsetX, float offsetY);
 MM3_UI_API void mm3_ui_overlay_clear(int32_t slot);
 MM3_UI_API bool mm3_ui_is_menu_open();
+MM3_UI_API bool mm3_ui_is_system_menu_open();
 MM3_UI_API bool mm3_ui_is_game_paused();
 MM3_UI_API void mm3_ui_open_prelaunch();
 MM3_UI_API void mm3_ui_open_menu_bar();

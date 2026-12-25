@@ -68,6 +68,8 @@ private:
     int32_t mInitialTankMenuY = 0;
     int32_t mInitialRmiWindowed = 0;
     int32_t mInitialRmiWindowedDebug = 0;
+    int32_t mInitialNpcDialogueGlyphDebug = 0;
+    int32_t mInitialDisabledNpcDialogueModes = 0;
     int32_t mInitialStampShopSellUi = 0;
     int32_t mInitialStampShopSellUiDebug = 0;
     int32_t mInitialVehiclePassengers = 0;

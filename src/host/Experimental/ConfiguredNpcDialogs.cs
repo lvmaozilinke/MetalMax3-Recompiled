@@ -32,7 +32,7 @@ internal static class ConfiguredNpcDialogs
                 }
                 foreach (var entry in config.Dialogues)
                 {
-                    if (entry?.Matches is null || string.IsNullOrWhiteSpace(entry.Title) || string.IsNullOrWhiteSpace(entry.Text)) continue;
+                    if (entry?.Matches is null || string.IsNullOrWhiteSpace(entry.Title) || string.IsNullOrWhiteSpace(entry.DisplayText)) continue;
                     foreach (var match in entry.Matches)
                     {
                         if (entry.Options is not null)
@@ -51,7 +51,7 @@ internal static class ConfiguredNpcDialogs
                         if (message == 0xB6F5713E && caller == 0x0204B1D3) continue;
                         var key = (message, match.Caller is null ? (uint?)null : caller);
                         // 冲突时禁用这个键，避免目录顺序决定显示哪位 NPC 的文字。
-                        if (!Dialogues.TryAdd(key, new Dialogue(match.Npc, entry.Title, entry.Text, entry.EndsConversation)))
+                        if (!Dialogues.TryAdd(key, new Dialogue(match.Npc, entry.Title, entry.DisplayText, entry.EndsConversation)))
                         {
                             Dialogues[key] = null;
                             GameLogger.Info("DIALOG-CONFIG", $"重复匹配 ID=0x{message:X8} LR={match.Caller ?? "*"}：{path}");
@@ -149,7 +149,7 @@ internal static class ConfiguredNpcDialogs
         }
         // 印章店菜单由专用适配器维持开场与子菜单返回状态。
         if (caller == 0x0204B2BF) return;
-        var menu = new Menu(new Dialogue(match.Npc, entry.Title, entry.Text),
+        var menu = new Menu(new Dialogue(match.Npc, entry.Title, entry.DisplayText),
             options.Select(option => new GameDialogs.Option(option.NativeResult, option.Label)).ToArray(), cancel);
         if (!Menus.TryAdd(caller, menu))
         {
