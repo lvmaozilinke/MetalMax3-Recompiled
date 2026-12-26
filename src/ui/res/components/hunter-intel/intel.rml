@@ -1,0 +1,13 @@
+<!-- 每个 .report 是一页。复制一整段即可添加情报。 -->
+<div class="report">
+    <div class="category">01　/　荒野目击</div>
+    <div class="headline">北山上空的怪云</div>
+    <div class="summary">附近的猎人报告，北山一带出现了气象云。普通攻击很难把它彻底击倒。</div>
+    <div class="clue">线索　　到 DOOM 球场附近打听消息。</div>
+</div>
+<div class="report">
+    <div class="category">02　/　猎人手记</div>
+    <div class="headline">出发前的检查</div>
+    <div class="summary">先确认战车的装甲和弹药，再检查道具袋。准备好了，就去办事处听听最新的情报。</div>
+    <div class="clue">提示　　翻阅手记不会领取任务或消耗道具。</div>
+</div>

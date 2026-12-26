@@ -710,6 +710,22 @@ uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBel
     }
 
     uint window = WindowControl(line, engine, x, object.isInObjectWindow);
+    // 只移动经过宿主核对的正文。按源坐标保留 WIN0、滚动和未解码字格。
+    uint dialogStart = frame[MarginPolygonsStartWord] + frame[MarginPolygonCountWord] * 55;
+    uint placement = engine == EngineA ? frame[dialogStart] : 0;
+    if ((placement & 4) != 0)
+    {
+        if (line >= 144 && line < 191) window &= ~4u;
+        if (x >= 4 && x < 92 && line >= 115 && line < 139) window &= ~2u;
+    }
+    int sourceX = x - (int((placement >> 8) & 255) - 4);
+    int sourceY = int(line) - (int((placement >> 16) & 255) - 137);
+    if ((placement & 1) != 0 && (sourceX != x || sourceY != int(line)))
+    {
+        window &= ~4u;
+        if (sourceY >= 144 && sourceY < 191 && sourceX >= 0 && sourceX < 255 && x >= 0 && x < 256)
+            window |= 4u;
+    }
     if ((window & (1u << LayerOBJ)) == 0)
     {
         object.color = Transparent;
@@ -759,7 +775,31 @@ uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBel
             }
             else
             {
-                uint color = BackgroundPixel(line, engine, bg, kind, x);
+                uint color;
+                if (bg == 2 && (placement & 1) != 0 && sourceY >= 144 && sourceY < 191 && sourceX >= 0 && sourceX < 255)
+                {
+                    color = BackgroundPixel(uint(sourceY), engine, bg, kind, sourceX);
+                    uint2 sub = min(uint2(frac(position) * 3.0), uint2(2, 2));
+                    uint i = ((uint(sourceY) - 144) * 3 + sub.y) * 768 + uint(sourceX) * 3 + sub.x;
+                    uint ink = (frame[dialogStart + 2 + (i >> 2)] >> ((i & 3) * 8)) & 255;
+                    if (ink == 1) color = Transparent;
+                    else if (ink >= 2)
+                    {
+                        uint rgb = frame[dialogStart + 1];
+                        uint level = (ink-2)*31/253;
+                        color = (((rgb>>16)&255)*level/255) | ((((rgb>>8)&255)*level/255)<<5) | (((rgb&255)*level/255)<<10);
+                    }
+                }
+                else if (bg == 1 && (placement & 2) != 0)
+                {
+                    int labelY = sourceY - (((placement >> 16) & 255) < 23 ? 76 : 0);
+                    if (sourceX >= 4 && sourceX < 92 && labelY >= 115 && labelY < 139)
+                        color = BackgroundPixel(uint(labelY), engine, bg, kind, sourceX);
+                    else if (x >= 4 && x < 92 && line >= 115 && line < 139)
+                        color = Transparent;
+                    else color = BackgroundPixel(line, engine, bg, kind, x);
+                }
+                else color = BackgroundPixel(line, engine, bg, kind, x);
                 if (color == Transparent)
                 {
                     continue;

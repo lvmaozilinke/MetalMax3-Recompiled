@@ -70,3 +70,5 @@ if (NativeDialogPresentation.TryChoose(ctx, "底盘改造店", "要继续改造�
 
 
 默认正文行高为 1.18em，配合宿主普通对白的三行分页。调整主题字号、行高或内边距后需重新检查三行正文是否完整。
+
+自定义邮差使用现有 dialog.rml 和 theme.rcss，问候与事件选项来自[对话配置](../../../../host/Experimental/DialogueEvents/README.md)。合并中文版 --dev-tools，存档 8 当前地图创建后按 A 测试。

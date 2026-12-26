@@ -1,0 +1,17 @@
+# 原生设置窗口
+
+合并中文版单机调试见[开发者工具](../host/Experimental/DeveloperTools/README.md)。默认关闭，用 --window --autostart --dev-tools 启动，在地图自由行动时按 F8。仅另加 --inspect-npc 才写最近交谈NPC.txt。
+
+实际 NPC 高清正文框的位置、字体、颜色统一维护在 [hd-dialog](res/components/hd-dialog/README.md)。它由宿主和 Vulkan 使用，样式单独复制到 data/components/hd-dialog，不经过 CMake 嵌入。旧 game-dialog 和扩展情报是独立的 RmlUi 文档。
+
+[扩展情报窗口](res/components/hunter-intel/README.md)由游戏内 Ctrl+I 或高清文字设置页的预览按钮打开。RML 与 RCSS 随 DLL 嵌入，支持在可执行文件旁 data/components/hunter-intel/ 中分别覆盖，重开窗口刷新。只展示自定义情报，未接管游戏选项。
+
+CMakeLists.txt 构建 SDL3、FreeType、RmlUi 和 mm3_ui.dll。src/mm3_ui_api.cpp 负责与宿主交互，src/mm3_ui_api.h 的 Mm3UiSettings 与宿主 UiBridge.cs 字段布局必须一致。src/settings_window.cpp 构建设置页，settings_window.hpp 保存启动值以判断重启。资源见 res。
+
+实验性功能中的高清文字渲染使用 hd_dialog_text 开关和末尾三个 int32 字段 hd_dialog_font、hd_dialog_size、hd_dialog_tint。右栏的字体、字号和框色按钮按列表索引保存，经 commit 交给宿主 Settings.cs 持久化，重启生效。索引顺序见[功能说明](../host/Experimental/HdDialogText/README.md)。旧 RMI 接管优先。RmlUi 负责设置，正文和底板仍由 Vulkan 绘制。
+
+本机本轮使用已有 build-mingw-ninja 和 D:/tools/mingw64/bin 的 Ninja，运行 cmake --build src/ui/build-mingw-ninja --target mm3_ui，配套部署 out/mm3_ui.dll、SDL3.dll 和 MinGW 运行库。宿主默认从 src/ui/build/out 复制 UI，需同步产物。使用 MSVC 时按根目录 AGENTS.md 加载 vcvars64 并处理头文件依赖。新旧结构大小不同，避免混用宿主和 UI。
+
+## 开发者工具按键
+
+按键设置中的「开发者工具」支持键盘和手柄，默认 F8，仍需 --dev-tools。与即时读档共用 F8 时开发模式优先打开工具。改成 F9 后 F8 可恢复读档。普通启动不占用读档键。配置位于 settings.ini 的 controls.scancode.developertools 和 controls.pad.developertools。 原生 mm3_ui_api.h、input_defs.hpp 及宿主 UiBridge.cs、Settings.cs 同步新增末尾槽位 20，总数 21。两个按键页面由 controls_window.cpp、settings_window.cpp 生成，ui.cpp 处理事件，Program.PollSlot 避免同键读档。设置结构布局改变，必须配套部署 mm3.dll 和 mm3_ui.dll。

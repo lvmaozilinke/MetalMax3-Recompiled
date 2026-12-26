@@ -45,6 +45,7 @@ internal enum ControlSlot
     SlotPrev = 17,
     SlotNext = 18,
     OpenCheats = 19,
+    DeveloperTools = 20,
 }
 
 internal sealed unsafe class HostSettings
@@ -90,6 +91,10 @@ internal sealed unsafe class HostSettings
     public bool RmiWindowedDebug { get; set; }
     public bool NpcDialogueGlyphDebug { get; set; }
     public int DisabledNpcDialogueModes { get; set; }
+    public bool HdDialogText { get; set; }
+    public int HdDialogFont { get; set; }
+    public int HdDialogSize { get; set; }
+    public int HdDialogTint { get; set; }
     /// <summary>优化售出界面：用 1:1 下屏像素窗口显示商店批量出售（重启后生效）。</summary>
     public bool StampShopSellUi { get; set; }
     /// <summary>优化售出界面 Debug：输出 [STAMP-SELL] 日志（重启后生效）。</summary>
@@ -206,6 +211,7 @@ internal sealed unsafe class HostSettings
         Sdl3Native.SDL_SCANCODE_F6,  // SlotPrev
         Sdl3Native.SDL_SCANCODE_F7,  // SlotNext
         0,                          // OpenCheats (unbound)
+        Sdl3Native.SDL_SCANCODE_F8,  // DeveloperTools (--dev-tools only)
     ];
 
     public static Buttons ButtonForSlot(int slot) => (ControlSlot)slot switch
@@ -259,6 +265,10 @@ internal sealed unsafe class HostSettings
             RmiWindowedDebug = RmiWindowedDebug ? 1 : 0,
             NpcDialogueGlyphDebug = NpcDialogueGlyphDebug ? 1 : 0,
             DisabledNpcDialogueModes = DisabledNpcDialogueModes,
+            HdDialogText = HdDialogText ? 1 : 0,
+            HdDialogFont = HdDialogFont,
+            HdDialogSize = HdDialogSize,
+            HdDialogTint = HdDialogTint,
             StampShopSellUi = StampShopSellUi ? 1 : 0,
             StampShopSellUiDebug = StampShopSellUiDebug ? 1 : 0,
             GuideEncounter = GuideEncounter ? 1 : 0,
@@ -350,6 +360,10 @@ internal sealed unsafe class HostSettings
         RmiWindowedDebug = n.RmiWindowedDebug != 0;
         NpcDialogueGlyphDebug = n.NpcDialogueGlyphDebug != 0;
         DisabledNpcDialogueModes = n.DisabledNpcDialogueModes;
+        HdDialogText = n.HdDialogText != 0;
+        HdDialogFont = Math.Clamp(n.HdDialogFont, 0, 3);
+        HdDialogSize = Math.Clamp(n.HdDialogSize, 0, 4);
+        HdDialogTint = Math.Clamp(n.HdDialogTint, 0, 4);
         StampShopSellUi = n.StampShopSellUi != 0;
         StampShopSellUiDebug = n.StampShopSellUiDebug != 0;
         GuideEncounter = n.GuideEncounter != 0;
@@ -782,6 +796,18 @@ internal sealed unsafe class HostSettings
                         if (int.TryParse(limitParts[i], out int seatLimit))
                             s.VehicleSeatLimits[i] = Math.Clamp(seatLimit, 1, 4);
                     break;
+                case "gameplay.hd_dialog_text":
+                    if (bool.TryParse(val, out bool hdText)) s.HdDialogText = hdText;
+                    break;
+                case "gameplay.hd_dialog_font":
+                    if (int.TryParse(val, out int vHdDialogFont) && vHdDialogFont is >= 0 and <= 3) s.HdDialogFont = vHdDialogFont;
+                    break;
+                case "gameplay.hd_dialog_size":
+                    if (int.TryParse(val, out int vHdDialogSize) && vHdDialogSize is >= 0 and <= 4) s.HdDialogSize = vHdDialogSize;
+                    break;
+                case "gameplay.hd_dialog_tint":
+                    if (int.TryParse(val, out int vHdDialogTint) && vHdDialogTint is >= 0 and <= 4) s.HdDialogTint = vHdDialogTint;
+                    break;
                 case "gameplay.rmi_windowed":
                     if (bool.TryParse(val, out bool rmiWindowed)) s.RmiWindowed = rmiWindowed;
                     break;
@@ -964,6 +990,10 @@ internal sealed unsafe class HostSettings
             $"gameplay.rmi_windowed_debug = {(RmiWindowedDebug ? "true" : "false")}",
             $"gameplay.npc_dialogue_glyph_debug = {(NpcDialogueGlyphDebug ? "true" : "false")}",
             $"gameplay.disabled_npc_dialogue_modes = {DisabledNpcDialogueModes}",
+            $"gameplay.hd_dialog_text = {(HdDialogText ? "true" : "false")}",
+            $"gameplay.hd_dialog_font = {HdDialogFont}",
+            $"gameplay.hd_dialog_size = {HdDialogSize}",
+            $"gameplay.hd_dialog_tint = {HdDialogTint}",
             $"gameplay.stamp_shop_sell_ui = {(StampShopSellUi ? "true" : "false")}",
             $"gameplay.stamp_shop_sell_ui_debug = {(StampShopSellUiDebug ? "true" : "false")}",
             $"gameplay.guide_encounter = {(GuideEncounter ? "true" : "false")}",

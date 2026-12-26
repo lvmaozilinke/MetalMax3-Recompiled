@@ -70,7 +70,7 @@ internal enum Mm3Action : int
 
 internal static unsafe class UiBridge
 {
-    public const int ControlCount = 20;
+    public const int ControlCount = 21;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Mm3UiSettings
@@ -174,6 +174,10 @@ internal static unsafe class UiBridge
         public int StampShopSellUiDebug;
         public int NpcDialogueGlyphDebug;
         public int DisabledNpcDialogueModes;
+        public int HdDialogText;
+        public int HdDialogFont;
+        public int HdDialogSize;
+        public int HdDialogTint;
 	}
 
     [StructLayout(LayoutKind.Sequential)]

@@ -116,6 +116,13 @@ internal sealed class ExperimentalFeatures
         // 自动扫描并安装所有标了 [UiModule] 的功能包（出售窗口等），新增功能不再改这里。
         UiModuleRegistry.InstallAll(new UiModuleContext(romHash, _rmiWindowedDebug, _settings));
         NativeNpcChoices.InstallTracking(_rmiWindowedDebug);
+        if (romHash == RomVersions.ChineseMerged && (DeveloperTools.Enabled || Environment.GetCommandLineArgs().Contains("--inspect-npc")))
+            DialogueEvents.NpcInspector.Install();
+        if (romHash == RomVersions.ChineseMerged && DeveloperTools.Enabled) DeveloperTools.InstallLimits();
+        // 在通用 RmlUi 选择器外层匹配猎人扩展。仅命中完整指纹时消费菜单，否则转交原选择器。
+        if (romHash == RomVersions.ChineseMerged)
+            DialogueEvents.HunterOffice.Install();
+        if (romHash == RomVersions.ChineseMerged && DeveloperTools.Enabled) DialogueEvents.CustomNpcRegistry.Install();
         bool supportedRom = romHash is RomVersions.ChineseMerged or RomVersions.ChineseBase;
         if (supportedRom && (_rmiWindowed || _rmiWindowedDebug))
         {

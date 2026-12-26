@@ -198,7 +198,7 @@ public sealed unsafe partial class FrameRenderer
     /// </summary>
     private void SnapshotRealGxPolygons()
     {
-        int length = _polygonBytes;
+        int length = _polygonBytes + sizeof(uint); // 保留紧跟多边形的正文标记
         if (length <= 0 || _polygonsOffset + length > _frame.Length)
         {
             _gxRealPolygonLength = 0;
@@ -327,8 +327,10 @@ public sealed unsafe partial class FrameRenderer
         long mainBytes = (long)mainWords * sizeof(uint);
         long marginBytes = (long)marginWords * sizeof(uint);
         long end = _polygonsOffset + mainBytes + marginBytes;
+        // 插帧不能把正文平面的头部移入多边形数据，或把多边形误读成皮肤参数。
+        if (_hasDialogPlane && end != _polygonsOffset + _polygonBytes) return false;
         int capacity = Math.Min(_frame.Length, _frameCapacity);
-        if (end > capacity)
+        if (end + sizeof(uint) > capacity)
         {
             return false;
         }
@@ -347,7 +349,8 @@ public sealed unsafe partial class FrameRenderer
         header[3] = (uint)sortedMargin.Count;
         header[4] = (uint)(marginOffset / sizeof(uint));
 
-        UploadGxRegions((int)(mainBytes + marginBytes));
+        if (!_hasDialogPlane) span.Slice((int)end,sizeof(uint)).Clear();
+        UploadGxRegions((int)(mainBytes + marginBytes) + sizeof(uint));
         return true;
     }
 

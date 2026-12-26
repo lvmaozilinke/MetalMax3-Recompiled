@@ -17,8 +17,16 @@
     <!-- 印章店 1:1 出售窗口位图绘制器使用 System.Drawing.Common (GDI+)。 -->
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <InternalsVisibleTo Include="Experimental.Tests" />
+    <Content Include="Experimental/DialogueEvents/dialogue.json" Link="data/dialogue-events/dialogue.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Experimental/DialogueEvents/extensions/**/*.json" Link="data/extensions/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Experimental/DialogueEvents/courier.json" Link="data/dialogue-events/courier.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Include="../ui/res/components/hd-dialog/DialogSkin.cs" Link="Experimental/HdDialogText/DialogSkin.cs" />
+    <Content Include="../ui/res/components/hd-dialog/theme.rcss" Link="data/components/hd-dialog/theme.rcss" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Experimental/TankMenu/Resources/*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="NativeGame/Resources/NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" />
+    <EmbeddedResource Include="NativeGame/Resources/NativeSkillCatalog.json" LogicalName="NativeSkillCatalog.json" />
+    <EmbeddedResource Include="NativeGame/Resources/NativeNpcCatalog.json" LogicalName="NativeNpcCatalog.json" />
+    <EmbeddedResource Include="NativeGame/Resources/NativeMapCatalog.json" LogicalName="NativeMapCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeGlyphMap.json" LogicalName="NativeGlyphMap.json" />
     <EmbeddedResource Include="NativeGame/Resources/npc-dialogue-all.json" LogicalName="NpcDialogueCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeItemCatalog.json" LogicalName="NativeItemCatalog.json" />

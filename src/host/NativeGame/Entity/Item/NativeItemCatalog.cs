@@ -26,6 +26,8 @@ internal static class NativeItemCatalog
     /// <summary>按物品 ID 查询中文名（字库缺字以 ? 占位）；未收录返回空串。</summary>
     internal static string GetName(int itemId) => Get(itemId)?.Name ?? "";
 
+    internal static IEnumerable<NativeItemCatalogEntry> Entries => s_items.Value.Values;
+
     private static Dictionary<int, NativeItemCatalogEntry> Load()
     {
         using var stream = typeof(NativeItemCatalog).Assembly.GetManifestResourceStream(ResourceName)

@@ -67,6 +67,8 @@ private:
     int32_t mInitialHdBattleBg = 0;
     int32_t mInitialTankMenuY = 0;
     int32_t mInitialRmiWindowed = 0;
+    int32_t mInitialHdDialogText = 0;
+    int32_t mInitialDialogFont = 0, mInitialDialogSize = 0, mInitialDialogTint = 0;
     int32_t mInitialRmiWindowedDebug = 0;
     int32_t mInitialNpcDialogueGlyphDebug = 0;
     int32_t mInitialDisabledNpcDialogueModes = 0;

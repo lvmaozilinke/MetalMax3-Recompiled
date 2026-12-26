@@ -1,0 +1,43 @@
+body { padding: 12dp; }
+window.modal.dev-tools { decorator: none; background-color: #10242c; border: 1dp #53737b; border-radius: 10dp; width: 94%; max-width: 1020dp; height: 92%; }
+.dev-tools modal-dialog { flex: 1 1 auto; height: 100%; padding: 16dp; gap: 8dp; }
+.dev-tools modal-title { color: #95dec7; font-size: 18dp; }
+.dev-tools modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.dev-tools .deck { display: flex; flex-direction: row; gap: 16dp; min-height: 530dp; height: 100%; font-size: 15dp; color: #e3f0ed; }
+.dev-tools .rail { width: 116dp; flex-shrink: 0; }
+.dev-tools .main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.dev-tools .tab, .dev-tools .op { display: block; background-color: #203d49; padding: 8dp 10dp; border-radius: 4dp; margin-bottom: 5dp; cursor: pointer; }
+.dev-tools .tab.selected { background-color: #267465; color: #ffffff; }
+.dev-tools .tab:hover, .dev-tools .op:hover { background-color: #396478; }
+.dev-tools .title { font-size: 22dp; color: #f2f9fa; margin-bottom: 10dp; font-weight: bold; }
+.dev-tools .fields, .dev-tools .ops { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6dp; }
+.dev-tools .field { width: 116dp; color: #b3d0d3; font-size: 14dp; }
+.dev-tools input { display: block; box-sizing: border-box; width: 110dp; height: 38dp; min-height: 38dp; font-size: 16dp; line-height: 22dp; padding: 6dp 9dp; background-color: #081a22; border: 1dp #48646c; color: white; margin-top: 4dp; }
+.dev-tools input:focus { border-color: #79eaca; }
+.dev-tools .hint { color: #b4cbd1; margin: 7dp 0; font-size: 14dp; }
+.dev-tools #status { color: #9ed5c9; margin: 8dp 0; font-size: 14dp; }
+.dev-tools #report { flex: 1 1 0; min-height: 156dp; overflow-y: auto; line-height: 155%; padding: 12dp; background-color: #0a1c24; border-left: 3dp #59baa4; }
+.dev-tools modal-actions { justify-content: flex-end; }
+.dev-tools .page, .dev-tools #status { flex-shrink: 0; }
+.dev-tools .wide, .dev-tools .wide input { width: 220dp; }
+.dev-tools .field { margin-bottom: 4dp; }
+.dev-tools .rail { overflow-y: auto; }
+.dev-tools .line { display: flex; align-items: center; gap: 8dp; padding: 5dp 8dp; border-bottom: 1dp #213a45; }
+.dev-tools .line:hover { background-color: #122e39; }
+.dev-tools .name { flex: 1 1 0; min-width: 72dp; font-size: 14dp; }
+.dev-tools .line input, .dev-tools .col { flex-shrink: 0; width: 66dp; margin: 0; }
+.dev-tools .save, .dev-tools .end { flex-shrink: 0; width: 68dp; text-align: center; }
+.dev-tools .save { background-color: #237562; border-radius: 5dp; color: white; padding: 6dp; cursor: pointer; }
+.dev-tools .save:hover { background-color: #31967c; }
+.dev-tools .heading { color: #8acdbf; font-size: 13dp; }
+.dev-tools .tab { padding: 8dp; }
+.dev-tools .ops { margin-top: 4dp; }
+
+.dev-tools #picker { display: none; flex-direction: column; height: 100%; min-height: 360dp; padding: 14dp; background-color: #112e38; color: #e3f0ed; font-size: 15dp; border: 1dp #446572; border-radius: 8dp; }
+.dev-tools #results { flex: 1 1 0; min-height: 144dp; overflow-y: auto; background-color: #091c24; padding: 10dp; }
+.dev-tools #pick-status { color: #9ed5c9; margin: 8dp 0; }
+.dev-tools .pick, .dev-tools .skill-name { background-color: #246659; color: #edfff9; padding: 8dp 10dp; border-radius: 4dp; cursor: pointer; margin-bottom: 5dp; }
+.dev-tools .pick:hover, .dev-tools .skill-name:hover { background-color: #338572; }
+.dev-tools #query { margin: 0; }
+
+.dev-tools .line input.xyz { width: 108dp; }

@@ -1,0 +1,15 @@
+# NDSRenderer 渲染器
+
+Submit 的 hideHunterPrompt 仅用于猎人办事处扩展正文。启用时从排序副本剔除匹配的正文框、名牌、箭头，跳过 GX 重放并将正文标记置为 4。Frame.slang 在引擎 A 屏蔽 BG2 正文行和 BG1 名牌矩形。DrawFrame.spv 和宿主需同步构建。普通选项页不启用此标记。
+
+当前 [hd-dialog 皮肤](../../src/ui/res/components/hd-dialog/README.md)通过 DialogOffset、DialogColor、DialogInk 指定位置、乘色与文字颜色。Submit 核对九宫格后移动打包的顶点和包围盒，配合 Frame.slang 对 BG2 与已识别的 BG1 名牌反向采样，保留原版滚动和点阵。移动时跳过 GX 插帧，普通正文插帧要求多边形总长度保持一致。无正文插帧重写尾部零标记，快照恢复也包含该标记。
+
+DialogTint 默认 0，合并中文版由宿主在高清正文启用时选择 1 至 4 的调色预设。FrameRenderer.cs 的 DialogStart 核对连续九块、纹理、属性、调色板、首顶点深度和四角坐标，未匹配保持原样。WritePolygons 仅更改打包后的顶点颜色，普通提交和 FrameRenderer.Gx.cs 的重放共用此路径。验证请参照[窗口几何记录](../../docs/research/dialog-display/WINDOW-GX.md)的猎人办事处样本。动画、不同内部分辨率和其他布局可能不命中。
+
+FrameRenderer.cs 接收 NTRModern.VideoFrame，复制扫描线、VRAM 和多边形至 Vulkan 帧缓冲。FrameRenderer.Gx.cs 处理 GX 插值，Shaders/Frame.slang 的 DrawFrame 完成双屏混合。正常由宿主 Program 的 FrameFinished 调用 Submit，再由窗口 Present 或无窗口 Render 输出。
+
+## 高清正文通道
+
+Submit 最后一个可选参数 dialog 是 768×144 字节的引擎 A 正文图层。多边形区末尾的 uint 第 0 位表示正文有效，第 1 位为名牌，位 8–15 和 16–23 分别为左、上坐标。有效时紧跟 0xRRGGBB 和字形平面。多个显存布局或长度不符时标记为 0。修改 PolygonWords（当前 55）需同步 Frame.slang 和 Rasterize.slang。字节 0 保留原值，1 透明，2–255 为黑到指定字色，仍由后续混合和亮度逻辑处理。对应 [宿主开关与限制](../../src/host/Experimental/HdDialogText/README.md)。
+
+更新 Frame.slang 后用 C:/Games/MM3/work/slang/bin/slangc.exe runtime/NDSRenderer/Shaders/Frame.slang -target spirv -entry DrawFrame -o C:/Games/MM3/work/DrawFrame.spv，复制覆盖 Shaders/DrawFrame.spv，再重建 NDSRenderer 和宿主。项目会优先嵌入已有 SPV。验证时用同一帧开关对照，检查下屏和 BG1，避免混用旧 DLL。

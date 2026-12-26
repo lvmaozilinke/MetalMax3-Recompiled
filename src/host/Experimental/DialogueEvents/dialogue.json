@@ -1,0 +1,58 @@
+{
+  "enabled": false,
+  "npcs": [
+    {
+      "id": "hunter-office.h17",
+      "binding": "H17_N1",
+      "name": "猎人办事处",
+      "greeting": "欢迎来到猎人办事处！\n　有什么事吗？",
+      "options": [
+        {
+          "id": "request",
+          "text": "支线委托",
+          "eventId": 1001
+        },
+        {
+          "id": "clue",
+          "text": "打听线索",
+          "eventId": 1002
+        },
+        {
+          "id": "gift",
+          "text": "测试领道具",
+          "eventId": 1003
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": 1001,
+      "text": "有人在北山附近看见了奇怪的云。\n要听听目击者的说法吗？",
+      "options": [
+        {
+          "id": "details",
+          "text": "听听看",
+          "eventId": 1002
+        },
+        {
+          "id": "back",
+          "text": "下次再说",
+          "eventId": 0
+        }
+      ]
+    },
+    {
+      "id": 1002,
+      "text": "商队说，怪云正往球场方向飘。\n这条情报仅供参考。",
+      "options": []
+    },
+    {
+      "id": 1003,
+      "text": "我将给你发放一个道具",
+      "action": "giveItem",
+      "itemId": 22,
+      "options": []
+    }
+  ]
+}

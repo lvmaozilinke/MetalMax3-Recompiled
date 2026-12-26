@@ -1,0 +1,30 @@
+{
+  "enabled": true,
+  "npcs": [
+    {
+      "id": "custom.guide.001",
+      "binding": "H01_GUIDE",
+      "name": "向导小禾",
+      "greeting": "头一回来泣母镇？\n你想去哪儿？",
+      "options": [
+        {
+          "id": "directions",
+          "text": "找明奇博士",
+          "eventId": 32001
+        },
+        {
+          "id": "leave",
+          "text": "我自己转转",
+          "eventId": 0
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": 32001,
+      "text": "往北走，绕过两边的石像。\n博士就在屋子里头。",
+      "options": []
+    }
+  ]
+}

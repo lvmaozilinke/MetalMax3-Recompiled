@@ -1,0 +1,11 @@
+{
+  "id": "custom.guide.001",
+  "map": 164,
+  "local": 2,
+  "model": 19,
+  "x": -7451,
+  "y": -1,
+  "z": 28791,
+  "direction": 1,
+  "autoSpawn": true
+}

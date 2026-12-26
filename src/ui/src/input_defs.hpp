@@ -29,6 +29,7 @@ enum class Action {
     SlotPrev = MM3_CTRL_SLOT_PREV,
     SlotNext = MM3_CTRL_SLOT_NEXT,
     OpenCheats = MM3_CTRL_OPEN_CHEATS,
+    DeveloperTools = MM3_CTRL_DEV_TOOLS,
     Count = MM3_CTRL_COUNT
 };
 constexpr int kActionCount = int(Action::Count);
@@ -78,6 +79,7 @@ struct Bindings {
         b.key[int(Action::Fullscreen)] = SDL_SCANCODE_F11;
         b.key[int(Action::FastForward)] = SDL_SCANCODE_TAB;
         b.key[int(Action::SlotSave)] = SDL_SCANCODE_F5;
+        b.key[int(Action::DeveloperTools)] = SDL_SCANCODE_F8;
         b.key[int(Action::SlotLoad)] = SDL_SCANCODE_F8;
         b.key[int(Action::SlotPrev)] = SDL_SCANCODE_F6;
         b.key[int(Action::SlotNext)] = SDL_SCANCODE_F7;

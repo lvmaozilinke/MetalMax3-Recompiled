@@ -160,7 +160,7 @@ internal static class NativeChassisRestoration
         return (type, type == FixedHole ? U16(data, offset + 2) : (ushort)0);
     }
 
-    private static string HoleLabel(byte[] data, int hole)
+    internal static string HoleLabel(byte[] data, int hole)
     {
         var (type, fixedWeapon) = ReadHole(data, hole);
         return type switch

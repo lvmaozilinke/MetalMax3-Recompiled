@@ -1,0 +1,100 @@
+<div class="deck"><div class="rail"><div class="tab" data-page="0">人物</div>
+<div class="tab" data-page="1">背包</div>
+<div class="tab" data-page="2">装备</div>
+<div class="tab" data-page="3">金钱与住宿</div>
+<div class="tab" data-page="4">战车</div>
+<div class="tab" data-page="5">地图</div>
+<div class="tab" data-page="6">商店</div>
+<div class="tab" data-page="7">NPC 与字形</div><div class="tab" data-page="8">部件调试</div><div class="tab">添加物品</div><div class="tab">角色特技</div><div class="tab">游戏数据库</div><div class="tab">战车工坊</div><div class="tab">NPC 浏览器</div><div class="tab">自定义 NPC</div></div><div class="main">
+<div class="page" id="page0"><div class="title">人物</div><div class="fields"><div class="field">队员 0–3<input type="text" maxlength="32" value="0"/></div>
+<div class="field">属性 0–6<input type="text" maxlength="32" value="0"/></div>
+<div class="field">数值<input type="text" maxlength="32" value="120"/></div>
+<div class="field">元素 0–5<input type="text" maxlength="32" value="0"/></div></div><div class="hint">0 战斗等级　1 驾驶等级　2 伤痕　3 男子气概　4 腕力　5 体力　6 速度<br/>元素 0 火　1 冰　2 电　3 音波　4 毒气　5 激光</div><div class="ops"><div class="op" data-op="player" data-label="读取人物">读取人物</div>
+<div class="op" data-op="set" data-label="修改属性">修改属性</div>
+<div class="op" data-op="res" data-label="临时抗性">临时抗性</div>
+<div class="op" data-op="heal" data-label="恢复生命">恢复生命</div>
+<div class="op" data-op="clear" data-label="清除异常">清除异常</div></div></div>
+<div class="page" id="page1"><div class="title">背包</div><div class="fields"><div class="field">物品 ID<input type="text" maxlength="32" value="22"/></div>
+<div class="field">数量<input type="text" maxlength="32" value="1"/></div>
+<div class="field">分类 0–3<input type="text" maxlength="32" value="0"/></div>
+<div class="field">格号<input type="text" maxlength="32" value="17"/></div>
+<div class="field">快捷格<input type="text" maxlength="32" value="0"/></div></div><div class="hint">0 恢复　1 战斗　2 特殊　3 装备。数量填 0 清空，每次保存一行。添加请用左侧「添加物品」。</div><div class="ops"><div class="pick" data-kind="bag">添加道具</div><div class="pick" data-kind="item">选择物品</div><div class="op" data-op="bag" data-label="查看分类">查看分类</div>
+<div class="op" data-op="item" data-label="查询持有">查询持有</div>
+<div class="op" data-op="give" data-label="发放">发放</div>
+<div class="op" data-op="take" data-label="扣除">扣除</div>
+<div class="op" data-op="quantity" data-label="改格数量">改格数量</div>
+<div class="op" data-op="shortcut" data-label="登记恢复格">登记恢复格</div></div></div>
+<div class="page" id="page2"><div class="title">装备</div><div class="fields"><div class="field">队员 0–3<input type="text" maxlength="32" value="0"/></div>
+<div class="field">装备槽<input type="text" maxlength="32" value="3"/></div>
+<div class="field">物品 ID<input type="text" maxlength="32" value="387"/></div></div><div class="hint">0–2 武器　3–7 防具。安装时自动归还旧装备。</div><div class="ops"><div class="pick" data-kind="gear">选择装备</div><div class="op" data-op="gear" data-label="查看装备">查看装备</div>
+<div class="op" data-op="equip" data-label="安装">安装</div>
+<div class="op" data-op="remove" data-label="卸下">卸下</div></div></div>
+<div class="page" id="page3"><div class="title">金钱与住宿</div><div class="fields"><div class="field">金额<input type="text" maxlength="32" value="32"/></div></div><div class="hint">增减按正负金额执行。住宿填正数总价，恢复在场队员。</div><div class="ops"><div class="op" data-op="wallet" data-label="查看余额">查看余额</div>
+<div class="op" data-op="cash" data-label="增减金钱">增减金钱</div>
+<div class="op" data-op="rest" data-label="付费住宿">快速住宿</div><div class="op" data-op="sleep" data-label="免费睡觉演出">睡觉演出</div></div></div>
+<div class="page" id="page4"><div class="title">战车</div><div class="fields"><div class="field">车号<input type="text" maxlength="32" value="4"/></div>
+<div class="field">货舱格<input type="text" maxlength="32" value="0"/></div>
+<div class="field">目标格<input type="text" maxlength="32" value="1"/></div>
+<div class="field">快捷格<input type="text" maxlength="32" value="0"/></div></div><div class="hint">车号取队伍中的车辆 ID。货舱交换会移动整条记录。</div><div class="ops"><div class="pick" data-kind="cargo">添加车载道具</div><div class="op" data-op="cars" data-label="车辆列表">车辆列表</div>
+<div class="op" data-op="car" data-label="查看战车">查看战车</div>
+<div class="op" data-op="swap" data-label="交换货舱">交换货舱</div>
+<div class="op" data-op="register" data-label="登记车载道具">登记车载道具</div>
+<div class="op" data-op="plan" data-label="还原报价">还原报价</div>
+<div class="op" data-op="restore" data-label="付费还原底盘">付费还原底盘</div>
+<div class="op" data-op="vrows" data-label="车辆估价">车辆估价</div></div></div>
+<div class="page" id="page5"><div class="title">地图</div><div class="fields"><div class="field">地图 ID<input type="text" maxlength="32" value="164"/></div>
+<div class="field">入口<input type="text" maxlength="32" value="2"/></div>
+<div class="field">方向 0–3<input type="text" maxlength="32" value="0"/></div>
+<div class="field">搜索<input type="text" maxlength="32" value="泣母镇"/></div></div><div class="hint">按编号、名称或代码搜索。方向 0 北　1 南　2 西　3 东。带车切图可能停车。</div><div class="ops"><div class="pick" data-kind="map">选择地图</div><div class="op" data-op="here" data-label="当前队形">当前队形</div>
+<div class="op" data-op="doors" data-label="查看入口">查看入口</div>
+<div class="op" data-op="search" data-label="搜索地图">搜索地图</div>
+<div class="op" data-op="face" data-label="转身">转身</div>
+<div class="op" data-op="travel" data-label="步行传送">步行传送</div>
+<div class="op" data-op="park" data-label="允许停车传送">允许停车传送</div></div></div>
+<div class="page" id="page6"><div class="title">商店</div><div class="fields"><div class="field">分类 0–3<input type="text" maxlength="32" value="0"/></div>
+<div class="field">格号<input type="text" maxlength="32" value="17"/></div>
+<div class="field">物品 ID<input type="text" maxlength="32" value="22"/></div>
+<div class="field">数量<input type="text" maxlength="32" value="1"/></div></div><div class="hint">按背包分类和格号结算，物品 ID 必须与当前格一致。印章结算会累计印章。</div><div class="ops"><div class="op" data-op="shop" data-label="印章与奖励">印章与奖励</div>
+<div class="op" data-op="quote" data-label="估价">估价</div>
+<div class="op" data-op="rows" data-label="可售列表">可售列表</div>
+<div class="op" data-op="sell" data-label="普通出售">普通出售</div>
+<div class="op" data-op="stamp" data-label="印章出售">印章出售</div></div></div>
+<div class="page" id="page7"><div class="title">NPC 与字形</div><div class="fields"><div class="field">十六进制字码<input type="text" maxlength="32" value="548B 530F 53AE"/></div></div><div class="hint">交谈结束后查看最近的 NPC 回调和消息。字码之间用空格分隔。</div><div class="ops"><div class="op" data-op="npc" data-label="最近交谈">最近交谈</div>
+<div class="op" data-op="glyph" data-label="解码字形">解码字形</div></div></div>
+<div class="page" id="page8"><div class="title">战车部件 · 原始记录</div>
+<div class="fields"><div class="field">车号<input type="text" maxlength="2" value="4"/></div>
+<div class="field">槽号<input type="text" maxlength="2" value="0"/></div>
+<div class="field">偏移索引<input type="text" maxlength="2" value="6"/></div>
+<div class="field">新值<input type="text" maxlength="5" value="0"/></div></div>
+<div class="hint">仅限存档副本。装备槽 0–8，字节索引 0–19，双字节索引 0–9。直接改记录可能破坏部件。</div>
+<div class="ops"><div class="op" data-op="raw" data-label="查看部件">查看部件</div>
+<div class="op" data-op="byte" data-label="改字节">改字节</div>
+<div class="op" data-op="word" data-label="改双字节">改双字节</div>
+<div class="op" data-op="part" data-label="替换装备ID">替换装备ID</div>
+<div class="op" data-op="cargo" data-label="替换货舱ID">替换货舱ID</div></div></div>
+<div class="page" id="page9">
+<div class="title">添加物品</div>
+<div class="hint">背包按分类入袋。点击下方车辆的添加按钮，直接指定货舱。</div>
+<div class="ops"><div class="pick" data-kind="bag">添加道具</div><div class="op" data-op="cars">刷新战车</div></div></div>
+<div class="page" id="page10"><div class="title">角色特技</div>
+<div class="fields"><div class="field">队员 0–3<input type="text" maxlength="1" value="0"/></div><div class="field">出战格 1–9<input type="text" value="1"/></div><div class="field">后备格 10–20<input type="text" value="10"/></div></div>
+<div class="hint">点技能名选择，保存后生效。编号 0 清除，上限 0 随原版。第 10–20 格为后备，交换到前九格才可参战。</div>
+<div class="ops"><div class="op" data-op="skills">读取特技</div><div class="op" data-op="exchange" data-label="交换出战与后备">交换出战与后备</div></div></div>
+<div class="page" id="page11"><div class="title">游戏数据库</div><div class="ops"><div class="op" data-op="overview">总览</div><div class="pick" data-kind="skill">特技</div><div class="pick" data-kind="all">物品总表</div><div class="pick" data-kind="models">战车部件</div><div class="pick" data-kind="gear">装备</div><div class="pick" data-kind="map">地图</div></div></div>
+<div class="page" id="page12"><div class="title">战车工坊</div>
+<div class="fields"><div class="field">当前车号<input type="text" maxlength="2" value=""/></div><div class="field">卸甲 SP<input type="text" maxlength="5" value="100"/></div></div>
+<div class="hint">先点车辆行进入。添加部件后在货舱行选择目标槽，安装时原件回舱。100 SP 占 1 吨。</div>
+<div class="ops"><div class="op" data-op="fleet">选择战车</div><div class="op" data-op="inspectcar">刷新</div><div class="pick" data-kind="parts">添加部件</div>
+<div class="op" data-op="fixcar" data-label="修理已装部件">修理</div><div class="op" data-op="reloadcar" data-label="补满普通弹仓">补弹</div>
+<div class="op" data-op="armor" data-label="补满装甲">补满装甲</div><div class="op" data-op="shed" data-label="减少装甲">卸甲</div><div class="op" data-op="tuning">改造与星级</div><div class="op" data-op="shells">特殊弹药</div><div class="op" data-op="routes">底盘路线</div><div class="op" data-op="parked">停放查询</div></div></div>
+<div class="page" id="page13"><div class="title">地图 NPC</div>
+<div class="fields"><div class="wide">名称、台词、地图、回调或编号<input type="text" maxlength="48" value=""/></div></div>
+<div class="ops"><div class="op" data-op="npchere">当前地图</div><div class="op" data-op="npcall">全游戏搜索</div></div>
+<div class="hint">● 已加载。详情可控制当前地图标准对象，修改需二次确认。步行传送检查地面与占位。配置与预览见自定义 NPC 页。</div></div>
+<div class="page" id="page14"><div class="title">自定义 NPC</div>
+<div class="ops"><div class="op" data-op="actors">角色列表</div></div>
+<div class="hint">选择角色编辑或预览。现场调整只在本图有效，保存后下次进图自动生成。写入需再次点击确认。</div></div>
+<div id="status">自由行动时可读取数据</div><div id="report"></div></div></div>
+<div id="picker"><div class="title" id="pick-title">选择</div>
+<div class="ops"><div class="wide"><input type="text" maxlength="40" id="query"/></div><div class="pick" id="lookup">搜索</div><div class="pick" id="prev">上一页</div><div class="pick" id="next">下一页</div><div class="pick" id="back">返回</div></div>
+<div id="pick-status">输入中文名称或 ID</div><div id="results"></div></div>
