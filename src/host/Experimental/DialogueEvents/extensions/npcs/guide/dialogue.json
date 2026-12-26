@@ -18,12 +18,40 @@
           "eventId": 0
         }
       ]
+    },
+    {
+      "id": "custom.courier.001",
+      "binding": "DEMO_H01_24",
+      "name": "邮差阿岚",
+      "greeting": "总算赶上你了！\n这里有一份给猎人的补给，要收下吗？",
+      "options": [
+        {
+          "id": "supply",
+          "text": "领取补给",
+          "eventId": 31001
+        },
+        {
+          "id": "chat",
+          "text": "路上还好吗",
+          "eventId": 31002
+        },
+        {
+          "id": "leave",
+          "text": "下次再说",
+          "eventId": 0
+        }
+      ]
     }
   ],
   "events": [
     {
       "id": 32001,
       "text": "往北走，绕过两边的石像。\n博士就在屋子里头。",
+      "options": []
+    },
+    {
+      "id": 31002,
+      "text": "风沙把路牌都埋了。\n还好，明奇家门口的灯一直亮着。",
       "options": []
     }
   ]

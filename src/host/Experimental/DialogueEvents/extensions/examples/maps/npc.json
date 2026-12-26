@@ -1,0 +1,52 @@
+[
+  {
+    "id": "lab.passenger.00",
+    "map": 164,
+    "model": 10,
+    "x": -10451,
+    "y": -1,
+    "z": 25791,
+    "direction": 0,
+    "autoSpawn": false
+  },
+  {
+    "id": "lab.passenger.01",
+    "map": 163,
+    "model": 19,
+    "x": -57619,
+    "y": 0,
+    "z": 31650,
+    "direction": 0,
+    "autoSpawn": false
+  },
+  {
+    "id": "lab.passenger.02",
+    "map": 165,
+    "model": 23,
+    "x": -4264,
+    "y": 1,
+    "z": -13740,
+    "direction": 0,
+    "autoSpawn": false
+  },
+  {
+    "id": "lab.passenger.03",
+    "map": 1,
+    "model": 24,
+    "x": 5100,
+    "y": 6603,
+    "z": -2871,
+    "direction": 0,
+    "autoSpawn": false
+  },
+  {
+    "id": "lab.passenger.04",
+    "map": 2,
+    "model": 5,
+    "x": 20126,
+    "y": 0,
+    "z": -8445,
+    "direction": 0,
+    "autoSpawn": false
+  }
+]

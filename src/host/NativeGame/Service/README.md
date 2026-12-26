@@ -1,5 +1,9 @@
 # NativeGame Service 层接口文档
 
+## 第三十五阶段　按地图分配 NPC 编号
+
+见[服务、落点诊断与测试范围](README.Npc.md)和[可复制的五图配置](../../Experimental/DialogueEvents/extensions/README.md)。FirstExtra(map) 返回候选起点，0 表示关闭。每张地图最多注册 10 人，#164 的旧版载体也计算在内。
+
 合并中文版单机调试见[开发者工具](../../Experimental/DeveloperTools/README.md)。默认关闭，用 --window --autostart --dev-tools 启动，在地图自由行动时按 F8。仅另加 --inspect-npc 才写最近交谈NPC.txt。
 
 [特技数据库、后备栏与旅店演出](README.Skills.md) 记录原版地址、调用条件和数据导出流程。
@@ -148,4 +152,4 @@ NativeGameDebug.TryLogLiveRam();
 
 [自定义 NPC 发奖样例](../../Experimental/DialogueEvents/README.md)用 NativeNpcService.IsOwnedInteraction 区分实例，确认后从 ItemGift 调用 NativeGameActions.ChangeItem。
 
-[第三十二阶段](README.Npc.md)新增两个独立节点的创建回收、进图生成与安全落点编辑，载体仅限 #164 的 24 和 2。
+[第三十二阶段](README.Npc.md)新增两个独立节点的创建回收、进图生成与安全落点编辑，第三十四阶段开放 #164 的扩展号 45–54，旧号 24 和 2 仍兼容，合计最多 10 人。

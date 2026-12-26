@@ -1,5 +1,11 @@
 # 即时槽扩展存档
 
+## dev.npcs v1
+
+合并中文版 --dev-tools 下由 Program 在 SaveExtensions.Begin 后注册 [CustomNpcSnapshot.cs](../../Experimental/DialogueEvents/CustomNpcSnapshot.cs)。保存时只采集本场景已认领的自定义 NPC，字段为字符串 Id、Map、Local、Node 和当前外观 Model。只有配对快照通过 ROM 和快照摘要检查后才暂存，第一次安全地图回调再校验配置、场景节点、分配头及地图定义。记录中的地址只用于比较，不直接解引用。
+
+迁移即时槽时请一起复制同名 .mm3state.extensions.json。旧档缺少模块或配置变动时，不按编号猜测身份，已有对象需切图重建。已回收的 autoSpawn 角色可能按进图规则重新创建。此模块不保存永久任务进度，不修改 .sav。
+
 宿主为 C# 功能包保存可序列化的数据。原版 EEPROM 和双 CPU 快照布局保持原样。只覆盖 SaveSlots.SaveState 生成的即时槽，未接入记忆中心、联机、调试原始内存导出。无需单独命令行开关。普通启动仍可透传未启用模块，开发工具模块只在 --dev-tools 和合并中文版下注册。
 
 ## 文件与恢复

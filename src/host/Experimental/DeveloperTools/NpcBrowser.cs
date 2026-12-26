@@ -17,10 +17,13 @@ internal static partial class DeveloperTools
         var rows=new List<string>();
         string Clean(string s)=>s.Replace('\r',' ').Replace('\n',' ').Replace('\t',' ');
         void Note(string s)=>rows.Add($"head\t{Clean(s)}\t—");
+        if(here)Note(PlayerPosition(NativeMapService.Current));
         if(here && detail<0 && page==0)
         {
             if(notice.Length>0)Note(notice);
-            if(scene.Valid && scene.Map==N.SupportedMap)
+            int first=N.FirstExtra(scene.Map);
+            Note(first>0?$"自定义 NPC 候选号 #{first}–{first+N.ExtraCount-1}　请在自定义 NPC 页管理":"此图暂无可用扩展编号");
+            if(scene.Valid && scene.Map==N.LegacyMap)
             {
                 var npc=DialogueEvents.CustomNpcRegistry.Find(N.CourierSlot)?.Character;
                 if(npc!=null)Note($"{npc.Name}　{npc.Id}　原版载体 #24");
@@ -34,7 +37,6 @@ internal static partial class DeveloperTools
                     rows.Add("npcspawn|164\t创建方向　0南 1西 2北 3东\t创建\t2");
                 else if(npc!=null)Note("#24 已存在，非本次创建，禁止回收");
             }
-            else Note("动态 NPC 实验请进入泣母镇明奇室内 #164（存档 8）");
         }
         if(detail>=0)
         {

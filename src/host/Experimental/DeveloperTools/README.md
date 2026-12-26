@@ -1,5 +1,13 @@
 # 开发者工具
 
+## 查看玩家坐标
+
+单机自由行动时按 F8，默认“人物”页读取结果首行显示当前地图编号、中文名和队长 X、Y、Z。点击“读取人物”刷新。“地图 → 当前队形”、“NPC 浏览器 → 当前地图”和“自定义 NPC → 角色列表 / 编辑”也可查看。人物和当前队形查询会将位置作为首行写入游戏日志的 DEV 记录。数据由 DeveloperTools.PlayerPosition 格式化，来自 NativeMapService.Current 或队形快照，单位与 npc.json 一致。按查询时刻显示，不逐帧刷新。
+
+## 第三十五阶段　跨图自定义 NPC
+
+合并中文版 --dev-tools，F8 → NPC → 当前地图第一页查看候选号。F8 → 自定义 NPC 优先排列本图角色，显示本图注册数、局部号及落点错误。动作使用启动时注册表索引，执行前复查地图、节点和所有权。其他地图允许预览，不允许跨图修改。旧 #24 快捷操作仍限 #164。参见[五图配置和测试路线](../DialogueEvents/extensions/README.md)。
+
 仅支持合并中文版、单机窗口模式。普通启动不注册面板入口。启动参数必须传给 mm3.exe，不能写到 settings.ini。
 
 ~~~powershell
@@ -79,6 +87,6 @@ F8 左栏滚动至 NPC 浏览器。默认当前地图，输入猎人办事处、
 
 ## 自定义 NPC 编辑页
 
-F8 → 自定义 NPC → 编辑。CustomNpcs.cs 在地图回调处理角色列表、方向、XYZ、外观、回收与创建。预览退出面板展示菜单但不执行事件。保存只写已应用的现场值到 data/extensions/npcs 下对应 npc.json 并启用自动生成，详见[注册器说明](../DialogueEvents/README.md)。
+F8 → 自定义 NPC → 编辑。列表显示实际 local、注册数与上限，详情区分扩展号和旧载体。注册数包含未生成的 NPC，切图后请看在场标记和失败原因。CustomNpcs.cs 在地图回调处理角色列表、方向、XYZ、外观、回收与创建。预览退出面板展示菜单但不执行事件。保存只写已应用的现场值到 data/extensions/npcs 下对应 npc.json 并启用自动生成，详见[注册器说明](../DialogueEvents/README.md)。
 
 [多人配置](../DialogueEvents/README.md)支持一个 npc.json 放多条记录。保存按 ID 更新当前角色并固定所用 local，保留同文件其他人物。

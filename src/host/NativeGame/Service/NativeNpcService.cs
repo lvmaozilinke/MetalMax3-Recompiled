@@ -61,7 +61,7 @@ internal static partial class NativeNpcService
             if(!Valid(node,128) || !seen.Add(node))return Invalid();
             if(M.ReadU16(ram,node+32)!=0x1004)continue;
             ushort id=M.ReadU16(ram,node+34);
-            bool extra=map==SupportedMap && size==FirstExtra && IsExtra(id);
+            bool extra=id>=size && ranges.Value.TryGetValue(map,out var range) && size==range.Count && IsExtra(map,id);
             if(id>=size && !extra)continue;
             uint record=table+32u*id;
             string binding=extra?"":System.Text.Encoding.ASCII.GetString(M.ReadBytes(ram,record+8,16)).Split('\0')[0];

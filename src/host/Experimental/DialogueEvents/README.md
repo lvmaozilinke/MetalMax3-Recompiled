@@ -1,10 +1,22 @@
 # NPC 对话与通用事件实验
 
-## 第三十三阶段　多人配置和进图时机
+## 交谈时面向玩家
+
+单机 --dev-tools 下，自建 NPC 被玩家按 A 选中后，CustomNpcInteraction.cs 在打开 game-dialog 前调用 FacePlayerForTalk。选项和通用事件执行期间保持面向玩家。结束或取消后恢复交谈前的现场方向，不改 npc.json。F8 预览、原版 NPC 和未认领节点不参与。
+
+## 第三十五阶段　按地图注册和恢复
+
+从[五图示例](extensions/README.md)开始。CustomNpcRegistry.cs 在启动时统一验证 ID，先分配显式号，再按 ID 在各图候选段独立分配，切图时只创建当前地图配置。CustomNpcInteraction.cs 按当前地图、局部编号和原版选中的节点派发。正文中的固定编号和容量按对应阶段理解，以[最新服务说明](../../NativeGame/Service/README.Npc.md)为准。
+
+CustomNpcSnapshot.cs 注册 dev.npcs v1。读即时槽时先暂存配对信息，到第一次安全地图回调认领已存在节点。缺少配对记录或身份不符时不接管，待切图重建。现场换装会随匹配的快照恢复。未生成的 autoSpawn 角色仍按进图策略创建，手动回收并非永久删除。
+
+## 第三十四阶段　多人配置和进图时机
+
+请用字符串 id 关联对话和业务数据。local 是地图内的运行编号，新增或删除排在前面的 ID 可能改变自动分配结果。多个包共用名额，超限或冲突时仅跳过出错项，原因见 F8 列表。安全落点失败也会跳过，不主动挤开原生 NPC。详见[压力测试和底层调用](../../NativeGame/Service/README.Npc.md)。
 
 现在 npc.json 既可放一个对象，也可放对象数组。完整可用的[两人放置](extensions/examples/duo/npc.json)和[两人对话](extensions/examples/duo/dialogue.json)位于 data/extensions/examples/duo，示例默认不扫描。实际扫描 data/extensions/npcs 下每个一级目录。要试用合并配置，先停用 courier、guide 两个包（各自 dialogue.json 中 enabled 改为 false），再将 duo 整个目录复制到 npcs 下，保留 common-events/items.json，重启。每个目录使用一份 dialogue.json，npcs 和放置表按 id 一一匹配，不要求同序。包内 binding 要非空且互异，事件数组供同包所有角色使用，不能与共享事件重号。
 
-- local 可以省略。先注册显式指定的载体，再按自定义 ID 的序号顺序从 24、2 中分配。仅 #164 的这两个载体经过验证，数组长度不代表可同时生成的数量。autoSpawn 为 false 仍占用注册名额。F8 保存按 ID 更新数组中的目标，记录实际分配的 local，其他条目的字段和顺序保留。手工修改后重启。
+- local 可以省略。先注册显式指定的载体，再按自定义 ID 的序号顺序从当前地图候选段中分配。每图所有包合计最多 10 人，旧配置显式指定的 #24、#2 也占名额。autoSpawn 为 false 仍占用注册名额。F8 保存按 ID 更新数组中的目标，记录实际分配的 local，其他条目的字段和顺序保留。手工修改后重启。
 - 合并中文版正常切图走 020633DC。020618B4 返回时已放置原生对象，但队伍坐标仍属前图。改在 02063BB6 调用 02060A7C 返回后（LR 02063BBB）执行同一注册器，早于后面的两次 020249A8 刷新。该入口不调度开发者写操作，F8 仍等自由行动。没有改 ROM、NPCT 表或原版事件。
 - 即时读档跳过上述入口。Program 在游戏启动前调用 BeginRestore，目标图有自动生成配置时，等待安全回调并为绘制队列留出 3 帧，总等待最多 12 个模拟帧。只延后提交画面，仍处理输入、时钟和模拟。若读档处在剧情、战斗，或地面、占位条件不满足，不能保证第一帧出现。已存在的未认领节点不会被接管。
 - 隔离槽 8 复测。单文件两人、省略 local、台词顺序反转，两个事件分别命中 31001 和 32001。保存邮差后向导未新增 local。通过原版传送 164 → 163 → 164，回到室内加载期间记录原生对象 20，追加两人后 22。截图见开发机 build/lab27/pics33c 第 298、302 帧。即时档最初第 2 至 5 帧可见空地，修正后 pics33final 首张捕获为第 7 帧，已见两人。没有覆盖所有入口或设备。
@@ -24,7 +36,7 @@
 |[npcs/guide/dialogue.json](extensions/npcs/guide/dialogue.json)|向导指路 32001，eventId 为 0 表示离开。|
 |[common-events/items.json](extensions/common-events/items.json)|事件数组。31001 调 giveItem，物品 22 能量胶囊，数量 1。每个包都能引用。共享编号不能与该包的局部编号重复。|
 
-只有 #164 的 24、2 两个已实测空闲载体可用。想换人可以先将一个包的 enabled 设为 false，再复制目录并修改两处 id、姓名、台词、位置和事件。没有开放任意 NPCT 编号。显式载体优先，再按 ID 排序，跨包重复 ID 或重复载体保留先通过校验的一项。错误显示在角色列表和 NPC-EVENT 日志。共享事件文件整体解析失败会影响全部包。
+新人物建议省略 local。旧版 #24、#2 仅地图 #164 支持显式指定。想换人可以先将一个包的 enabled 设为 false，再复制目录并修改两处 id、姓名、台词、位置和事件。没有开放任意 NPCT 编号。显式载体优先，再按 ID 排序，跨包重复 ID 或重复载体保留先通过校验的一项。错误显示在角色列表和 NPC-EVENT 日志。共享事件文件整体解析失败会影响全部包。
 
 ### 现场编辑
 

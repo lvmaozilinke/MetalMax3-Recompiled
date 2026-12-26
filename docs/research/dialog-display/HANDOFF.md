@@ -1,6 +1,23 @@
 # 对话显示接续记录
 
-## 第三十三阶段，最新接续入口
+## 战斗提示补充
+
+[原版脚本消息的自绘等待页](../../../src/host/Features/NpcDialog/README.md)已覆盖遇敌开场 0x65–67 / LR 0x020927F1 和 AT 爱国者禁用提示 0x45 / LR 0x02080D0B。后续重影请同时核对调用点、格式化 flags 和原版等待边界，避免全局清空仍需追加的正文。
+
+## 第三十五阶段，最新接续入口
+
+1. [服务说明与测试记录](../../../src/host/NativeGame/Service/README.Npc.md)和[五图配置](../../../src/host/Experimental/DialogueEvents/extensions/README.md)。合并中文版 --dev-tools 单机。每图自动分配最多 10 人，字符串 ID 全局唯一。#164 旧载体仍兼容。F8 编辑动作传注册表索引，交谈用地图、local 和节点核验。没有修改 NpcDialog。
+2. 在仓库根分别运行 python tools/export_npc_ranges.py 和 python tools/export_npc_catalog.py，均传合并中文版 ROM 路径，后者先准备同版脚本索引。两个脚本共用 map_rom.npc_group。MAP_INFO +0 逻辑名称与 +4 资源代码在 24 张子地图上前三位不同。按资源名初筛的 361 张候选和 10 张表外占用已作废。校正后 363 条中 356 张有候选，18 张存在表外 COP 人物。当前明确关闭 0、79、352、353、356、357、359。需保留场景消息表校验。
+3. 槽 8 副本验证泣母镇、麦秆、商人营地、艾尔鲁斯及恶徒博物馆共 10 个地图号的创建与交谈，#108 实测 local 879。槽 3 验证载具限制。临时切图、站位测试代码均已移除。测试记录见服务说明。没有逐图或长期压力验证。
+4. [dev.npcs v1](../../../src/host/NativeGame/SaveExtensions/README.md) 使用既有即时槽配对文件，保存与重启验证 1 和 10 人。缺少配对时拒绝认领，切图重建。不要根据地址或 local 单独接管。后续优先研究 #0 WORLD_ATT 分区装卸、载具下车时机和剧情地图切换。未改 .sav。
+
+## 第三十四阶段，历史记录
+
+- 合并中文版，单机 --dev-tools → F8 → 自定义 NPC。先看[十人包](../../../src/host/Experimental/DialogueEvents/extensions/README.md)和[服务与结果表](../../../src/host/NativeGame/Service/README.Npc.md)。仅 #164。local 省略时按字符串 ID 分配 45–54。旧 24、2 仅显式支持，共用十人上限。F8 保存会固定编号。未修改 NpcDialog、ROM 或存档格式。
+- 槽 8 隔离副本，3、5、10 人各用模拟按键确认首人事件 34001 和阻挡，回收后能通过。临时测试代码调用 Travel 切到 163 再回 164，回收后均余 20 个原生对象，重建后分别为 23、25、30。另在十人同场时用临时 Place 对调站位，保持玩家不动，依次模拟 A、A、B，日志逐一对应 lab.passenger.00 至 .09 和 34001 至 34010。换位只用于验证交谈路由，未证明所有站位均可步行到达。测试代码已移除。
+- 原 47 号位置在回图时失效，示例已改用两次都通过检查的位置。若注册数正确但缺人，检查 NPC-EVENT 的 local、spawn 和 F8 落点错误。后续应区分地形、原生人物和队伍占位，验证其他入口与已含扩展节点的即时档。不能把 45 当作全地图通用起点。
+
+## 第三十三阶段，历史记录
 
 [多人数组与进图时序](../../../src/host/Experimental/DialogueEvents/README.md)。npc.json 兼容单对象或数组，按 id 关联 dialogue.json，省略 local 自动选 24、2。#164 仍最多两人。正常切图在 02063BB6 返回后初始化。即时档走安全回调，目标图短暂延后提交画面。槽 8 验证配置反序匹配、保存、事件与切图。开发者工具仍需 --dev-tools。不要直接在 020618B4 后放置，队伍尚未就绪。NpcDialog 未改。
 

@@ -26,6 +26,35 @@ internal static partial class NativeNpcService
         M.Poke<ushort>(p+0x48)&=0xfffd;
     }
 
+    private static void TurnActor(RecompContext c,uint node,int direction)
+    {
+        Vector(node+0x68,axes[direction]);
+        c.R0=node+0x44; c.R1=(uint)direction; F.FUN_02032ADC(c);
+    }
+
+    // 交谈钩子在自由行动回调之外，由调用者保护寄存器。只允许操作原版选中的自建节点。
+    internal static int FacePlayerForTalk(RecompContext c,int local,uint node)
+    {
+        var scene=Current();
+        if(!NativeGameActions.Ready || !Owns(scene,local) || scene.Objects[local].Node!=node)return -1;
+        var actor=scene.Objects[local];
+        var player=NativeMapService.Current;
+        long dx=(long)player.X-actor.X,dz=(long)player.Z-actor.Z;
+        if((uint)actor.Direction>=4 || (dx==0 && dz==0))return -1;
+        var facing=Math.Abs(dx)>Math.Abs(dz)
+            ? (dx>0?Facing.East:Facing.West)
+            : (dz>0?Facing.South:Facing.North);
+        if(actor.Direction==(int)facing)return -1;
+        TurnActor(c,node,(int)facing);
+        return actor.Direction;
+    }
+
+    internal static void RestoreTalkDirection(RecompContext c,int local,uint node,int previous)
+    {
+        if((uint)previous<4 && NativeGameActions.Ready && IsOwnedInteraction(local,node))
+            TurnActor(c,node,previous);
+    }
+
     /// <summary>只在地图回调执行。成功返回 null。Turn 和 Approach 的参数为朝向或落点侧，Costume 为 NPC TEX 编号。</summary>
     internal static string? Control(RecompContext c,Target target,Operation op,int value=0,V? point=null)
     {
@@ -46,8 +75,7 @@ internal static partial class NativeNpcService
                     break;
                 case Operation.Turn:
                     if((uint)value>=4)return "朝向无效";
-                    Vector(p+0x68,axes[value]);
-                    c.R0=p+0x44; c.R1=(uint)value; F.FUN_02032ADC(c);
+                    TurnActor(c,p,value);
                     break;
                 case Operation.Hide: case Operation.Show:
                     bool show=op==Operation.Show;
@@ -65,6 +93,13 @@ internal static partial class NativeNpcService
                     if(!o.Visible || (uint)value>=4 || !InRange(o.X)||!InRange(o.Y)||!InRange(o.Z))return "请选择可见 NPC 和有效落点侧";
                     return Approach(c,scene,o,axes[value]);
                 default:return "未知操作";
+            }
+            // 02037968 换装时用 02036F70(...,0,0) 固定首帧，单改方向不会刷新贴图。
+            // -1 恢复按方向选帧。仅处理自建角色，避免打断原生剧情指定的动作。
+            if(op is Operation.Turn or Operation.Costume && NativeGameActions.Ready &&
+               Owns(scene,o.Local) && (M.Peek<ushort>(p+0xD8)&0x10)==0)
+            {
+                c.R0=p+0x44; c.R1=uint.MaxValue; c.R2=0; F.FUN_02036F70(c);
             }
             return NativeGameActions.Ready?null:"原版调用中断，请重新读取";
         }

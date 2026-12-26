@@ -25,6 +25,7 @@
     <EmbeddedResource Include="Experimental/TankMenu/Resources/*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="NativeGame/Resources/NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeSkillCatalog.json" LogicalName="NativeSkillCatalog.json" />
+    <EmbeddedResource Include="NativeGame/Resources/NativeNpcRanges.json" LogicalName="NativeNpcRanges.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeNpcCatalog.json" LogicalName="NativeNpcCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeMapCatalog.json" LogicalName="NativeMapCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeGlyphMap.json" LogicalName="NativeGlyphMap.json" />

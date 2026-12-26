@@ -208,6 +208,13 @@ def analyze_code_overlay(oid: int, ram: int, ram_sz: int, s_init: int, s_end: in
         funcs.pop(la, None)
         funcs.pop(la + 2, None)
 
+    # 入口/退出是两个无序言的 Thumb bx lr。ov2 的状态机用长跳转连接同一栈帧。
+    if oid in (1, 2, 3) and dec[:8] == bytes.fromhex("7047000070470000"):
+        funcs[ram] = funcs[ram + 4] = True
+    if oid == 2 and ram == 0x022802E0 and dec[0x249c:0x24a6] == bytes.fromhex("6868062801dafe f730fc"):
+        funcs.pop(0x02280FE6, None)
+        funcs.pop(0x0228277C, None)
+
     starts = sorted(funcs.keys())
     entries = []
     for idx, st in enumerate(starts):

@@ -1,6 +1,6 @@
 """合并中文版。先用 index_npc_dialogue.mjs 生成同一 ROM 的脚本索引。"""
 from collections import defaultdict, Counter
-from map_rom import P, R, members, records, d, json, struct, files, rom
+from map_rom import npc_group, P, R, members, records, d, json, struct, files, rom
 
 index = json.loads(P('build/npc-dialogue-index.json').read_text('utf8'))
 archives = {a['path']: a for a in index['archives']}
@@ -87,11 +87,11 @@ for source, archive in [('SubMap',d),('World',members('World'))]:
     for path,blob in sorted(archive.items()):
         if not path.endswith('.COP'):
             continue
-        group = 'FIELD' if source=='World' else path[:3]
         for i,kind,x,y,z,flags in records(blob):
             if kind != 0x1004:
                 continue
             for map_id in ([0] if source=='World' else by_code.get(path,[-1])):
+                group = npc_group(map_id) if map_id >= 0 else path[:3]
                 item = rows.get((group,i))
                 used.add((group,i))
                 output.append(dict(Map=map_id,Source=path,Point=[x,y,z],Data=item,Local=i))

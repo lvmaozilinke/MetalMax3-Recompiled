@@ -54,6 +54,10 @@ internal static partial class DeveloperTools
         })) Reply("已有待处理的游戏操作，请稍后重试。");
     }
 
+    // 地图回调中读取队长的世界坐标，与 npc.json 使用同一套原始单位。
+    private static string PlayerPosition(Map.Location l) =>
+        $"玩家位置　#{l.Map} {Map.Find(l.Map)?.Name ?? "未知地图"}　X {l.X}　Y {l.Y}　Z {l.Z}";
+
     private static string Execute(RecompContext ctx,string[] a)
     {
         int N(int index,int min=0,int max=int.MaxValue)
@@ -65,14 +69,13 @@ internal static partial class DeveloperTools
         string Result(Actions.Result r) => r.Error ?? $"操作完成　{r.Before} → {r.After}";
         string Item(int id) => id==0 ? "空" : $"#{id} {NativeItemCatalog.GetName(id)}";
         string Lines(IEnumerable<string> lines) => string.Join("\n",lines.DefaultIfEmpty("没有匹配的记录"));
-        string Describe(Map.Location l) => $"{l.Map}  {Map.Find(l.Map)?.Name}　入口 {l.Entrance}　XYZ ({l.X}, {l.Y}, {l.Z})";
         var op=a[0];
         switch(op)
         {
             case "player": case "gear":
                 var p = Player.Read(N(1,0,3));
                 if (p==null) return "队伍位置为空。";
-                return $"角色 #{p.Id}　职业 {p.Job}　Lv.{p.Level}　经验 {p.Experience}　HP {p.Hp}/{p.MaxHp}\n"+
+                return PlayerPosition(Map.Current)+"\n"+$"角色 #{p.Id}　职业 {p.Job}　Lv.{p.Level}　经验 {p.Experience}　HP {p.Hp}/{p.MaxHp}\n"+
                     $"战斗 {p.BattleLevel}　驾驶 {p.DrivingLevel}　伤痕 {p.Scars}　男子气概 {p.BaseManliness} → {p.Manliness}\n"+
                     $"腕力 {p.BaseAttack}　体力 {p.BaseDefense}　防御 {p.Defense}　速度 {p.BaseSpeed} → {p.Speed}　状态 0x{p.Status:X2}\n"+
                     string.Join("　",Enum.GetValues<Player.Element>().Select(e=>$"{ "火冰电音毒光"[(int)e]} {p.Resistance(e)}%"))+"\n"+
@@ -230,7 +233,7 @@ internal static partial class DeveloperTools
                     Lines(car.CargoItems.Select(v=>$"货舱 {v.Slot}　{Item(v.ItemId)}"));
             case "here":
                 var state=Map.Snapshot();
-                return Describe(state.Location)+$"\n最近入口 {Map.Nearest(state.Location)?.Id}　牵引 {state.Tow}　255 表示无车\n"+
+                return PlayerPosition(state.Location)+$"\n入口 {state.Location.Entrance}　最近入口 {Map.Nearest(state.Location)?.Id}　牵引 {state.Tow}　255 表示无车\n"+
                     Lines(state.Members.Select(m=>$"队员 {m.Position}　角色 {m.Actor}　车 {m.Vehicle}　{m.Point}　朝向 {m.Facing}"));
             case "doors":
                 var map=Map.Find(N(1));
