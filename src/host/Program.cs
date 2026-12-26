@@ -1234,7 +1234,11 @@ internal static unsafe class Program
             BattleAttackMemory.ResetBattle();
             byte[]? startState = s_pendingLoadState;
             SaveExtensions.Begin(Game.GetValidatedRomHash(GameId));
-            if(s_developerTools) DeveloperTools.RegisterSaveData();
+            if(s_developerTools)
+            {
+                DeveloperTools.RegisterSaveData();
+                Experimental.DialogueEvents.CustomNpcRegistry.RegisterSaveData();
+            }
             SaveExtensions.Restore(s_pendingStatePath,startState);
             if(SaveExtensions.Warning is string warning && !headless && _sdlWindow!=0)
                 UiBridge.mm3_ui_show_toast("warning","扩展存档",warning,6500);

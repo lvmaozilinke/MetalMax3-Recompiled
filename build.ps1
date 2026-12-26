@@ -70,12 +70,20 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Building NDSRecomp failed." }
         $recompDll = Join-Path $PSScriptRoot 'tools\NDSRecomp\bin\Release\net10.0\NDSRecomp.dll'
 
-        Copy-Item (Join-Path $PSScriptRoot 'build\mm3_merged.xmap') (Join-Path $buildDir 'mm3_arm9_with_ov.xmap') -Force -ErrorAction SilentlyContinue
-        if (-not (Test-Path (Join-Path $buildDir 'mm3_arm9_with_ov.xmap'))) {
-            Copy-Item (Join-Path $PSScriptRoot 'recomp\mm3_arm9_with_ov.xmap') (Join-Path $buildDir 'mm3_arm9_with_ov.xmap') -Force
+        # 合并符号表可能来自旧工作区。小游戏模块的边界始终取仓库版本，保留合并版独有段。
+        $baseMap = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'recomp\mm3_arm9_with_ov.xmap'))
+        $mergedPath = Join-Path $buildDir 'mm3_merged.xmap'
+        $symbols = $baseMap
+        if (Test-Path $mergedPath) {
+            $merged = [IO.File]::ReadAllText($mergedPath)
+            $start = $merged.IndexOf('# .ov1')
+            $end = $merged.LastIndexOf('(ov3.o)') + '(ov3.o)'.Length
+            if ($start -lt 0 -or $end -le $start) { throw 'Unknown merged overlay symbol layout.' }
+            $symbols = $merged.Substring(0,$start) + $baseMap.Substring($baseMap.IndexOf('# .ov1')).TrimEnd() + $merged.Substring($end)
         }
-        Copy-Item (Join-Path $PSScriptRoot 'recomp\mm3_arm7.xmap') (Join-Path $buildDir 'mm3_arm7.xmap') -Force
+        [IO.File]::WriteAllText((Join-Path $buildDir 'mm3_arm9_with_ov.xmap'), $symbols, [Text.UTF8Encoding]::new($false))
 
+        Copy-Item (Join-Path $PSScriptRoot 'recomp\mm3_arm7.xmap') (Join-Path $buildDir 'mm3_arm7.xmap') -Force
         $arm9Toml = @"
 [input]
 rom_file_path = "$($romForRecomp -replace '\\', '/')"
@@ -118,7 +126,6 @@ ignored = [
   "OV0_FUN_02281238",
   "OV0_FUN_02281A48",
   "OV0_FUN_02281F08",
-  "OV2_FUN_02280FE6",
 ]
 
 [[patches.instruction]]
@@ -285,48 +292,11 @@ ignored = [
         Write-Warning "ARM9 cheat patch or generated marker not found; ARM9 cheat flags will be ineffective."
     }
 
-    # 4. Build standalone SDL3 + RmlUi native UI module (if cmake available) and host executable -> dist\mm3.exe
+    # 4. 与一键发布共用工具链和产物检查，避免回落到默认的 NMake 生成器。
     Write-Host "[4/4] Building Release host -> dist\mm3.exe..."
-    $uiDir = Join-Path $PSScriptRoot 'src\ui'
-    $uiBuild = Join-Path $uiDir 'build'
-    $uiDll = Join-Path $uiBuild 'out\mm3_ui.dll'
-    $uiSourceFiles = @()
-    foreach ($d in @('src', 'cmake', 'res')) {
-        $p = Join-Path $uiDir $d
-        if (Test-Path $p) {
-            $uiSourceFiles += @(Get-ChildItem $p -Recurse -File -ErrorAction SilentlyContinue)
-        }
-    }
-    $uiCmake = Join-Path $uiDir 'CMakeLists.txt'
-    if (Test-Path $uiCmake) { $uiSourceFiles += @(Get-Item $uiCmake) }
-    $uiNewest = if ($uiSourceFiles.Count -gt 0) {
-        ($uiSourceFiles | Measure-Object -Property LastWriteTime -Maximum).Maximum
-    } else { [datetime]::MinValue }
-    # 原生 UI 必须先于宿主打包：源文件比 DLL 新时也要重建，避免新宿主调用旧 mm3_ui.dll 缺少的导出函数
-    # （例如自定义金手指的 mm3_ui_set_custom_cheats_text）。
-    $needUiBuild = (-not (Test-Path $uiDll)) -or ($uiNewest -gt (Get-Item $uiDll).LastWriteTime)
-    if ($needUiBuild) {
-        $cmakeCmd = Get-Command cmake -ErrorAction SilentlyContinue
-        if (-not $cmakeCmd) {
-            $vsCmake = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio' -Recurse -File -Filter 'cmake.exe' -ErrorAction SilentlyContinue |
-                Where-Object { $_.FullName -match 'CMake\\bin\\cmake.exe$' } | Select-Object -First 1
-            if ($vsCmake) { $cmakeCmd = $vsCmake.FullName }
-        }
-        if ($cmakeCmd) {
-            $oldCC = $env:CC; $oldCXX = $env:CXX
-            $env:CC = $null; $env:CXX = $null
-            try {
-                Write-Host "       Rebuilding native UI (mm3_ui.dll is missing or older than src/ui)..."
-                & cmake -S $uiDir -B $uiBuild -DCMAKE_BUILD_TYPE=Release
-                if ($LASTEXITCODE -ne 0) { throw "UI CMake configure failed." }
-                & cmake --build $uiBuild --config Release -j 8
-                if ($LASTEXITCODE -ne 0) { throw "UI build failed." }
-            } finally {
-                $env:CC = $oldCC; $env:CXX = $oldCXX
-            }
-        } else {
-            Write-Warning "mm3_ui.dll is missing or older than src/ui, but cmake was not found; native UI may be stale."
-        }
+    . (Join-Path $PSScriptRoot 'tools\NativeUiBuild.ps1')
+    if (Test-UiBuildRequired $PSScriptRoot) {
+        Invoke-UiBuild $PSScriptRoot
     }
 
     $hostProj = Join-Path $PSScriptRoot 'src\host\mm3.csproj'
@@ -372,6 +342,9 @@ ignored = [
         }
     }
     $gcc = Get-Command gcc -ErrorAction SilentlyContinue
+    if (-not $gcc -and (Test-Path 'D:\tools\mingw64\bin\gcc.exe')) {
+        $gcc = Get-Command 'D:\tools\mingw64\bin\gcc.exe'
+    }
     if ($gcc) {
         $gccDir = Split-Path $gcc.Source -Parent
         foreach ($dll in 'libgcc_s_seh-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll') {

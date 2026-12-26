@@ -1,0 +1,12 @@
+[
+  {"id": "lab.passenger.00", "map": 164, "model": 10, "x": -10451, "y": -1, "z": 25791, "direction": 0, "autoSpawn": true},
+  {"id": "lab.passenger.01", "map": 164, "model": 19, "x": -7451, "y": -1, "z": 28791, "direction": 0, "autoSpawn": true},
+  {"id": "lab.passenger.02", "map": 164, "model": 23, "x": -7451, "y": -1, "z": 19791, "direction": 0, "autoSpawn": true},
+  {"id": "lab.passenger.03", "map": 164, "model": 24, "x": -7451, "y": -1, "z": 25791, "direction": 0, "autoSpawn": true},
+  {"id": "lab.passenger.04", "map": 164, "model": 5, "x": -13451, "y": -1, "z": 25791, "direction": 0, "autoSpawn": true},
+  {"id": "lab.passenger.05", "map": 164, "model": 54, "x": -4451, "y": -1, "z": 28791, "direction": 0, "autoSpawn": true},
+  {"id": "lab.passenger.06", "map": 164, "model": 18, "x": -4451, "y": -1, "z": 25791, "direction": 0, "autoSpawn": true},
+  {"id": "lab.passenger.07", "map": 164, "model": 26, "x": -7451, "y": -1, "z": 22791, "direction": 0, "autoSpawn": true},
+  {"id": "lab.passenger.08", "map": 164, "model": 12, "x": -4451, "y": -1, "z": 22791, "direction": 0, "autoSpawn": true},
+  {"id": "lab.passenger.09", "map": 164, "model": 55, "x": -1451, "y": -1, "z": 22791, "direction": 0, "autoSpawn": true}
+]

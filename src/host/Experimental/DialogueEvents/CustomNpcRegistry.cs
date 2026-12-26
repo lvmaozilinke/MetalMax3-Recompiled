@@ -59,7 +59,8 @@ internal static partial class CustomNpcRegistry
     private static readonly List<Entry> entries=new();
     internal static IReadOnlyList<Entry> All=>entries;
     internal static readonly List<string> Errors=new();
-    internal static Entry? Find(int local)=>entries.FirstOrDefault(x=>x.Local==local);
+    internal static Entry? Find(int local)=>Find(NativeMapService.Current.Map,local);
+    private static Entry? Find(int map,int local)=>entries.FirstOrDefault(x=>x.Config.Map==map && x.Local==local);
     // 对象格式兼容旧包，数组按 ID 与 dialogue.json 匹配。禁止部分写回非法数组。
     private static (Placement[] Items,bool Array) ParsePlacements(string source)
     {
@@ -109,8 +110,12 @@ internal static partial class CustomNpcRegistry
             {
                 if(character.Greeting==null || p.Id.Any(char.IsControl) || character.Name.Any(char.IsControl))throw new InvalidDataException("名字或问候无效");
                 if(entries.Any(e=>string.Equals(p.Id,e.Config.Id,StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("重复 ID");
-                int local=p.Local??N.SupportedSlots.FirstOrDefault(n=>Find(n)==null);
-                if(p.Map!=N.SupportedMap || !N.SupportsSlot(local) || Find(local)!=null)throw new InvalidDataException("地图或载体不支持，或没有空闲编号");
+                int first=N.FirstExtra(p.Map);
+                if(first==0)throw new InvalidDataException($"地图 #{p.Map} 缺少可用的 NPC 表或 COP");
+                if(entries.Count(e=>e.Config.Map==p.Map)>=N.ExtraCount)throw new InvalidDataException($"地图 #{p.Map} 最多注册 {N.ExtraCount} 人，含旧版载体");
+                int local=p.Local??Enumerable.Range(first,N.ExtraCount).First(n=>Find(p.Map,n)==null);
+                if(!N.SupportsSlot(p.Map,local))throw new InvalidDataException($"地图 #{p.Map} 不支持编号 #{local}，请省略 local 自动分配");
+                if(Find(p.Map,local) is { } conflict)throw new InvalidDataException($"编号 #{local} 已由 {conflict.Config.Id} 使用");
                 if(Math.Abs((long)p.X)>9999999 || Math.Abs((long)p.Y)>9999999 || Math.Abs((long)p.Z)>9999999)throw new InvalidDataException("坐标超出范围");
                 if(!N.HasCostume(p.Model) || (uint)p.Direction>3)throw new InvalidDataException("外观或方向无效");
                 entries.Add(new(file,p,local,character,events));
@@ -122,6 +127,7 @@ internal static partial class CustomNpcRegistry
     internal static string? Create(RecompContext c,Entry entry,int? side=null)
     {
         var p=entry.Config;
+        if(p.Map!=NativeMapService.Current.Map)return "请先进入角色所属地图";
         if(side is <0 or >3)return "创建方向应为 0 至 3";
         var error=N.SpawnOrRemove(c,entry.Local,false,(N.Facing)(side??p.Direction),fixedPoint:side==null?new V(p.X,p.Y,p.Z):null,costume:p.Model);
         entry.Status=error??"";
@@ -138,7 +144,7 @@ internal static partial class CustomNpcRegistry
     internal static bool HoldRestoredFrame()
     {
         if(restoreBudget==0)return false;
-        if(WanMultiplayer.IsActive || NativeMapService.Current.Map!=N.SupportedMap || settle==0)
+        if(WanMultiplayer.IsActive || !entries.Any(e=>e.Config.Map==NativeMapService.Current.Map && e.Config.AutoSpawn) || settle==0)
         {
             restoreBudget=0;
             return false;
@@ -154,15 +160,26 @@ internal static partial class CustomNpcRegistry
         int map=NativeMapService.Current.Map;
         if(map==lastMap)return;
         lastMap=map;
+        RestoreOwners(map);
         bool placed=false;
+        if(!entries.Any(e=>e.Config.Map==map))return;
+        var initial=N.Current();
         foreach(var entry in entries)
         {
             entry.Status="";
-            if(entry.Config.Map!=map || !entry.Config.AutoSpawn)continue;
+            if(entry.Config.Map!=map)continue;
+            if(N.Owns(initial,entry.Local)){placed=true;continue;}
+            if(initial.Objects.ContainsKey(entry.Local))
+            {
+                entry.Status=$"#{entry.Local} 已存在且未认领，不接管。请切图后返回";
+                GameLogger.Info("NPC-EVENT",$"map={map} npc={entry.Config.Id} local={entry.Local} spawn={entry.Status}");
+                continue;
+            }
+            if(!entry.Config.AutoSpawn)continue;
             if(!NativeGameActions.Ready || NativeMapService.TransitionRequested)break;
             var error=Create(c,entry);
             placed|=error==null;
-            GameLogger.Info("NPC-EVENT",$"map={map} npc={entry.Config.Id} spawn={error??"ok"}");
+            GameLogger.Info("NPC-EVENT",$"map={map} npc={entry.Config.Id} local={entry.Local} spawn={error??"ok"}");
         }
         if(restoreBudget>0)settle=placed?3:0;
     }

@@ -36,9 +36,12 @@ internal static partial class CustomNpcRegistry
             var saved=(c.R0,c.R1,c.R2,c.R3,c.R12,c.R14,c.N,c.Z,c.C,c.V,c.Q);
             uint node=c.R4;
             bool shown=false;
+            int previous=-1;
             talking=true;
             try
             {
+                previous=N.FacePlayerForTalk(c,entry.Local,node);
+                if(!NativeGameActions.Ready)return;
                 shown=CommonEvents.Choose(c,npc,npc.Greeting,options,out int index);
                 if(shown && (uint)index<options.Length && NativeGameActions.Ready && !WanMultiplayer.IsActive && N.IsOwnedInteraction(entry.Local,node))
                     CommonEvents.Run(c,npc,npc.Options[index],entry.Events);
@@ -46,6 +49,7 @@ internal static partial class CustomNpcRegistry
             finally
             {
                 talking=false;
+                N.RestoreTalkDirection(c,entry.Local,node,previous);
                 if(NativeGameActions.Ready)(c.R0,c.R1,c.R2,c.R3,c.R12,c.R14,c.N,c.Z,c.C,c.V,c.Q)=saved;
             }
             if(!NativeGameActions.Ready)return;

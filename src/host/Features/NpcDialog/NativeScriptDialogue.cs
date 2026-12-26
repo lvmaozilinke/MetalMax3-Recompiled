@@ -72,6 +72,10 @@ internal static class NativeScriptDialogue
             s_captureReward = capture;
             s_rewardWaitBody = confirm ? s_rewardText : null;
             s_keepWaitPage = active && (capture || confirm || (ctx.R1, ctx.R14) is
+                // 战斗开场三种遭遇提示会等待并追加正文。RML 呈现后清原版文字，保留原版光标和等待。
+                (0x65 or 0x66 or 0x67, 0x020927F1) or
+                // 武器列表拒绝非攻击武器（如 AT 爱国者），等待确认时同样需要清除原版字面。
+                (0x45, 0x02080D0B) or
                 (0x16C, 0x02064F93) or (0x98, 0x02085D43) or (0xFB, 0x02086EB3));
             if (s_rewardSequence && !s_keepWaitPage) ReleaseRewardWindow(ctx);
             if (Recomp.IsUnwinding) return;

@@ -195,7 +195,9 @@ internal sealed class Engine2D
                 value = (ushort)((value & ~DISP3DCNTAcknowledged) | (_registers[offset / 2] & DISP3DCNTAcknowledged & ~value));
                 break;
             case DISPCAPCNT + 2 when (value & mask & CaptureEnable) != 0:
-                throw new NotSupportedException("The ARM9 started a display capture, which isn't supported.");
+                Console.Error.WriteLine($"CAPTEST {merged:X4}{_registers[DISPCAPCNT/2]:X4}");
+                value &= 0x7fff;
+                break;
             case DISP_MMEM_FIFO or DISP_MMEM_FIFO + 2:
                 throw new NotSupportedException("The ARM9 wrote to the main memory display FIFO, which isn't supported.");
             case MASTER_BRIGHT when (value & mask & MasterBrightReserved) == MasterBrightReserved:

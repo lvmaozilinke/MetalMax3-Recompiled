@@ -52,6 +52,14 @@ d = members('SubMap')
 xls = members('xls/data')
 table = xls['MAP_INFO.ARR']
 
+def npc_group(map_id):
+    """MAP_INFO +0 为逻辑场景名，+4 的资源名在商人营地等地图会复用。"""
+    if not map_id:
+        return 'FIELD'
+    offset = struct.unpack_from('<H', table, map_id * 20)[0]
+    return xls['MAP_INFOA.NAM'][offset:].split(b'\0')[0].decode('ascii').upper()[:3]
+
+
 def records(b):
     """读取变长 COP 对象，逐个验证末尾的 7 型终止记录。"""
     off = 0
