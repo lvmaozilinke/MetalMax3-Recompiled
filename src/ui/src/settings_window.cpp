@@ -1,4 +1,5 @@
 #include "settings_window.hpp"
+#include "../res/components/hunter-intel/hunter_intel.hpp"
 
 #include "app.hpp"
 #include "bool_button.hpp"
@@ -117,6 +118,7 @@ const char* control_action_name(::input::Action a) {
     case A::Start: return "START";
     case A::OpenMenu: return i18n::pick("打开菜单", "開啟選單", "Open Menu", "メニューを開く");
     case A::Fullscreen: return i18n::pick("切换全屏", "切換全螢幕", "Fullscreen", "フルスクリーン");
+    case A::DeveloperTools: return i18n::pick("开发者工具（需 --dev-tools）", "開發者工具（需 --dev-tools）", "Developer tools (--dev-tools)", "開発ツール (--dev-tools)");
     case A::OpenCheats: return i18n::pick("打开金手指面板", "開啟金手指面板", "Open Cheats", "チート画面を開く");
     case A::FastForward: return i18n::pick("快进 / 加速", "快進 / 加速", "Fast Forward", "早送り");
     case A::SlotSave: return i18n::pick("即时存档：保存", "即時存檔：保存", "Save State: Save", "ステート保存");
@@ -697,6 +699,10 @@ void SettingsWindow::snapshot_restart_settings() {
     mInitialHdBattleBg = cfg().hd_battle_bg;
     mInitialTankMenuY = cfg().tank_menu_y_switch;
     mInitialRmiWindowed = cfg().rmi_windowed;
+    mInitialHdDialogText = cfg().hd_dialog_text;
+    mInitialDialogFont = cfg().hd_dialog_font;
+    mInitialDialogSize = cfg().hd_dialog_size;
+    mInitialDialogTint = cfg().hd_dialog_tint;
     mInitialRmiWindowedDebug = cfg().rmi_windowed_debug;
     mInitialNpcDialogueGlyphDebug = cfg().npc_dialogue_glyph_debug;
     mInitialDisabledNpcDialogueModes = cfg().disabled_npc_dialogue_modes;
@@ -736,6 +742,10 @@ void SettingsWindow::hide(bool close) {
         (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg ||
          cfg().tank_menu_y_switch != mInitialTankMenuY ||
          cfg().rmi_windowed != mInitialRmiWindowed ||
+         cfg().hd_dialog_text != mInitialHdDialogText ||
+         cfg().hd_dialog_font != mInitialDialogFont ||
+         cfg().hd_dialog_size != mInitialDialogSize ||
+         cfg().hd_dialog_tint != mInitialDialogTint ||
          cfg().rmi_windowed_debug != mInitialRmiWindowedDebug ||
          cfg().npc_dialogue_glyph_debug != mInitialNpcDialogueGlyphDebug ||
          cfg().disabled_npc_dialogue_modes != mInitialDisabledNpcDialogueModes ||
@@ -1632,6 +1642,51 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
     }
 
     {
+        auto& hd = left.add_select_button({
+            .key = i18n::pick("高清文字渲染", "高畫質文字渲染", "HD Dialogue Text", "高精細テキスト"),
+            .getValue = [] { return Rml::String(cfg().hd_dialog_text ? i18n::pick("开启", "開啟", "On", "オン") : i18n::pick("关闭", "關閉", "Off", "オフ")); },
+        });
+        left.register_control(hd, right, [](Pane& pane) {
+            auto& preview = pane.add_button({.text = i18n::pick("预览扩展情报窗口", "預覽擴展情報視窗", "Preview Hunter Intel", "ハンター情報を表示")});
+            preview.on_pressed([] { hunter_intel::open(); });
+            pane.add_child<BoolButton>(BoolButton::Props{
+                .key = i18n::pick("高清对话正文", "高畫質對話正文", "HD dialogue", "高精細な会話文"),
+                .getValue = [] { return cfg().hd_dialog_text != 0; },
+                .setValue = [](bool enabled) { cfg().hd_dialog_text = enabled ? 1 : 0; commit(); },
+                .isModified = [] { return false; },
+            });
+            auto choices = [&pane](const char* title, int32_t Mm3UiSettings::*field, std::initializer_list<const char*> labels) {
+                pane.add_text(title);
+                int index = 0;
+                for (auto label : labels) {
+                    const int value = index++;
+                    auto& button = pane.add_button({
+                        .text = label,
+                        .isSelected = [field, value] { return cfg().*field == value; },
+                    });
+                    button.on_pressed([field, value] {
+                        play_sound(kSoundClick);
+                        cfg().*field = value;
+                        commit();
+                    });
+                }
+            };
+            choices(i18n::pick("正文字体", "正文字體", "Font", "フォント"), &Mm3UiSettings::hd_dialog_font, {
+                i18n::pick("微软雅黑", "微軟雅黑", "YaHei", "YaHei"), i18n::pick("宋体", "宋體", "SimSun", "SimSun"),
+                i18n::pick("黑体", "黑體", "SimHei", "SimHei"), i18n::pick("楷体", "楷體", "KaiTi", "KaiTi") });
+            choices(i18n::pick("字号（原屏像素）", "字級（原屏像素）", "Size (DS pixels)", "サイズ (px)"),
+                    &Mm3UiSettings::hd_dialog_size, { "11.5", "10", "11", "12", "13" });
+            choices(i18n::pick("正文框调色", "正文框調色", "Window tint", "会話枠の色"), &Mm3UiSettings::hd_dialog_tint, {
+                i18n::pick("原色", "原色", "Original", "オリジナル"), i18n::pick("紫罗兰", "紫羅蘭", "Violet", "紫"),
+                i18n::pick("海蓝", "海藍", "Ocean", "青"), i18n::pick("暖棕", "暖棕", "Chestnut", "茶"),
+                i18n::pick("墨绿", "墨綠", "Forest", "深緑") });
+            pane.add_text(i18n::pick("重启生效。请关闭 NPC 对话接管。仅替换已识别的正文，保留原版输入和翻页。",
+                "重新啟動生效。請關閉 NPC 對話接管。僅替換已識別的正文。",
+                "Restart required. Turn off NPC Dialogue Takeover. Original input and timing are preserved.",
+                "再起動後に有効。NPC 会話の置換をオフにしてください。"));
+        });
+    }
+    {
         auto& npc = left.add_select_button({
             .key = i18n::pick("NPC 对话接管", "NPC 對話接管", "NPC Dialogue Takeover", "NPC 会話の置換"),
             .getValue = [] { return Rml::String(cfg().rmi_windowed ? i18n::pick("开启", "開啟", "On", "オン") : i18n::pick("关闭", "關閉", "Off", "オフ")); },
@@ -2136,7 +2191,7 @@ void SettingsWindow::render_controls_page(Pane& pane, ControlsPage page) {
     }
 
     pane.add_section(i18n::pick("系统快捷键", "系統快捷鍵", "Shortcuts", "ショートカット"));
-    for (A a : {A::OpenMenu, A::Fullscreen, A::FastForward, A::OpenCheats}) {
+    for (A a : {A::OpenMenu, A::Fullscreen, A::FastForward, A::OpenCheats, A::DeveloperTools}) {
         add_binding_row(a);
     }
 

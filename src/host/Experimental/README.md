@@ -1,5 +1,11 @@
 # 实验性功能开发指南
 
+合并中文版单机调试见[开发者工具](DeveloperTools/README.md)。默认关闭，用 --window --autostart --dev-tools 启动，在地图自由行动时按 F8。仅另加 --inspect-npc 才写最近交谈NPC.txt。
+
+[NPC 对话与通用事件](DialogueEvents/README.md)读取 data/dialogue-events/dialogue.json，默认关闭。合并中文版的猎人办事处示例通过已验证的交互绑定扩展菜单，复用 RmlUi 输入会话。可与 gameplay.rmi_windowed 同时启用。猎人扩展匹配成功时接收该次菜单，其他消息沿用原来的通用处理与回退。
+
+[高清文字渲染](HdDialogText/README.md) 由 Program 单独安装，随 Vulkan 提交原版 BG2 正文的高清字形。它与 [只读画布探针](DialogRenderProbe/README.md) 分开，玩家版无需启用探针。
+
 本目录管理由 PC 宿主挂载的游戏逻辑补丁。新增功能时，先看 [ExperimentalFeatures.cs](ExperimentalFeatures.cs)，再按生效时机选择参考实现。配置保存在运行目录的 `data/settings.ini`。
 
 | 设置页功能 | 配置键 | 生效时机 | 实现 |
@@ -130,3 +136,7 @@ dotnet run --project tools/LibRecomp.Tests -c Release
 - 在启动器中修改战车菜单开关并选择稍后重启，当次游戏保持原行为。重启后确认配置生效，再关闭并重启确认恢复。
 - 在战车装备、道具和背包入口分别验证 Y、SELECT 和光标位置。角色道具页不应误切换到战车菜单。
 - 在菜单中即时保存、读取并离开页面，检查提示是否恢复、退出后是否残留。
+
+[第三十一阶段的邮差实验](DialogueEvents/README.md)随合并中文版 --dev-tools 启用，使用既有 game-dialog 和通用事件。按键设置中的「开发者工具」支持键盘和手柄，默认 F8，仍需 --dev-tools。与即时读档共用 F8 时开发模式优先打开工具。改成 F9 后 F8 可恢复读档。普通启动不占用读档键。配置位于 settings.ini 的 controls.scancode.developertools 和 controls.pad.developertools。
+
+[自定义 NPC 注册器](DialogueEvents/README.md)随 --dev-tools 扫描 data/extensions。存档 8 自动载入邮差与向导，F8 自定义 NPC 页可编辑。

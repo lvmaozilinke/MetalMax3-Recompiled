@@ -50,18 +50,21 @@ internal static class VehicleEquipmentCatalog
 
     private static readonly Lazy<Dictionary<int, VehicleEquipmentEntry>> s_items = new(Load);
     private static readonly Lazy<CatalogLabels> s_labels = new(LoadLabels);
-    private static readonly Lazy<Dictionary<int, byte[]>> s_chassis = new(LoadChassis);
+    private static readonly Lazy<Dictionary<int, byte[]>> s_records = new(LoadRecords);
+    internal static IReadOnlyDictionary<int,byte[]> Records => s_records.Value;
+    private static readonly Lazy<Dictionary<int,byte[]>> s_chassis = new(() =>
+        Records.Where(pair => Get(pair.Key)?.Kind=="chassis").ToDictionary(pair=>pair.Key,pair=>pair.Value));
 
+    internal static IEnumerable<VehicleEquipmentEntry> Entries => s_items.Value.Values;
     internal static IReadOnlyDictionary<int, byte[]> ChassisRecords => s_chassis.Value;
 
-    private static Dictionary<int, byte[]> LoadChassis()
+    private static Dictionary<int, byte[]> LoadRecords()
     {
         using var stream = typeof(VehicleEquipmentCatalog).Assembly.GetManifestResourceStream(ResourceName)
             ?? throw new InvalidDataException("Missing vehicle equipment catalog.");
         using var document = JsonDocument.Parse(stream);
         return document.RootElement.GetProperty("itemsById").EnumerateObject()
             .Select(property => property.Value)
-            .Where(item => item.GetProperty("kind").GetString() == "chassis")
             .ToDictionary(item => item.GetProperty("itemId").GetInt32(), item =>
                 Convert.FromHexString(item.GetProperty("source").GetProperty("equipmentRecordHex").GetString()!));
     }

@@ -1,0 +1,10 @@
+[
+  {
+    "id": 31001,
+    "text": "这是给你的随身补给。\n确认放进道具袋吗？",
+    "action": "giveItem",
+    "itemId": 22,
+    "amount": 1,
+    "options": []
+  }
+]

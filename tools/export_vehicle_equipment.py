@@ -92,7 +92,7 @@ def build_catalog(rom, glyph_map, labels):
             tags['attribute'] = label('attribute', stats['attributeCode'])
         if 'traitId' in stats:
             tags['trait'] = label('trait', stats['traitId'])
-        if category in labels.get('category', {}):
+        if str(category) in labels.get('category', {}):
             tags['category'] = label('category', category)
         if tags:
             out['labels'] = tags

@@ -36,7 +36,7 @@ internal static class NativeItemShortcutService
                 NativeGameMemory.ReadU8(ram, ShortcutVehicleSources + (uint)slot) == vehicleId))
             return false;
 
-        var cargo = NativeVehicleService.Parse(ram).FirstOrDefault(vehicle => vehicle.Id == vehicleId)?.Cargo;
+        var cargo = NativeVehicleService.FieldVehicles(ram).FirstOrDefault(vehicle => vehicle.Id == vehicleId)?.Cargo;
         if (cargo is null || cargoSlot >= cargo.Count)
             return false;
         int itemId = cargo[cargoSlot].ItemId;

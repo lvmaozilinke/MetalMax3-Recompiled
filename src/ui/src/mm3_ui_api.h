@@ -77,7 +77,8 @@ enum Mm3ControlIndex : int32_t {
     MM3_CTRL_SLOT_PREV = 17,
     MM3_CTRL_SLOT_NEXT = 18,
     MM3_CTRL_OPEN_CHEATS = 19,
-    MM3_CTRL_COUNT = 20,
+    MM3_CTRL_DEV_TOOLS = 20,
+    MM3_CTRL_COUNT = 21,
 };
 
 struct Mm3UiSettings {
@@ -170,6 +171,8 @@ struct Mm3UiSettings {
     int32_t stamp_shop_sell_ui_debug;   // 0/1: 优化售出界面调试日志，重启后生效
     int32_t npc_dialogue_glyph_debug;
     int32_t disabled_npc_dialogue_modes;
+    int32_t hd_dialog_text;
+    int32_t hd_dialog_font, hd_dialog_size, hd_dialog_tint;
 	};
 
 struct Mm3DebugTelemetry {

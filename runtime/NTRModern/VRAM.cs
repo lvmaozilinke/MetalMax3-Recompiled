@@ -121,7 +121,7 @@ internal static class VRAM
         MapPages();
     }
 
-    private static void MapPages()
+    internal static void MapPages()
     {
         Array.Clear(Pages);
         for (int bank = 0; bank < Banks.Length; bank++)
