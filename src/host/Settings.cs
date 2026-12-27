@@ -129,6 +129,9 @@ internal sealed unsafe class HostSettings
     /// 联机时强制为 1（关闭）。
     /// </summary>
     public int BattleAttackMemoryMode { get; set; } = 1;
+    public int BattleActionGap { get; set; } = 1;
+    public int BattleAnimationSpeed { get; set; } = 1;
+    public int BattleMessageSpeed { get; set; } = 1;
     public int EnemyDamageMultiplier { get; set; } = 1;
     /// <summary>战斗优化 · 变身可控（变身优化）：开启后变身形态仍由玩家下指令。默认关闭，联机时强制关闭。</summary>
     public bool BattleTransformControl { get; set; } = true;
@@ -283,6 +286,9 @@ internal sealed unsafe class HostSettings
             BattleEnemyHpOverride = Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride),
             BattleEnemyDamageMult = Math.Clamp(EnemyDamageMultiplier, 1, 5),
             BattleAttackMemoryMode = BattleAttackMemoryMode,
+            BattleActionGap = BattleActionGap,
+            BattleAnimationSpeed = BattleAnimationSpeed,
+            BattleMessageSpeed = BattleMessageSpeed,
             BattleTransformControl = BattleTransformControl ? 1 : 0,
             BattleTransformAutoRelease = BattleTransformAutoRelease ? 1 : 0,
             BattleTransformReleaseHpPercent = Math.Clamp(BattleTransformReleaseHpPercent, 0, 99),
@@ -384,6 +390,9 @@ internal sealed unsafe class HostSettings
                 VehicleSeatLimits[i] = Math.Clamp(vehicleNative.VehicleSeatLimits[i], 1, 4);
         }
         BattleAttackMemoryMode = Math.Clamp(n.BattleAttackMemoryMode, 0, 2);
+        BattleActionGap = Math.Clamp(n.BattleActionGap, 1, 4);
+        BattleAnimationSpeed = n.BattleAnimationSpeed == 2 ? 2 : 1;
+        BattleMessageSpeed = n.BattleMessageSpeed == -1 ? -1 : Math.Clamp(n.BattleMessageSpeed, 1, 4);
         BattleTransformControl = n.BattleTransformControl != 0;
         BattleTransformAutoRelease = n.BattleTransformAutoRelease != 0;
         BattleTransformReleaseHpPercent = Math.Clamp(n.BattleTransformReleaseHpPercent, 0, 99);
@@ -751,6 +760,16 @@ internal sealed unsafe class HostSettings
                     // 0 = 关闭;上限 65535 与界面输入一致(敌人 HP 是 u16)。
                     if (int.TryParse(val, out int hpOverride)) s.EnemyHpOverride = Math.Clamp(hpOverride, 0, MaxEnemyHpOverride);
                     break;
+                case "battle.action_gap":
+                    if (int.TryParse(val, out int actionGap) && actionGap is >= 1 and <= 4) s.BattleActionGap = actionGap;
+                    break;
+                case "battle.animation_speed":
+                    if (int.TryParse(val, out int animationSpeed) && animationSpeed is 1 or 2)
+                        s.BattleAnimationSpeed = animationSpeed;
+                    break;
+                case "battle.message_speed":
+                    if (int.TryParse(val, out int messageSpeed) && messageSpeed is -1 or >= 1 and <= 4) s.BattleMessageSpeed = messageSpeed;
+                    break;
                 case "battle.attack_memory":
                     if (int.TryParse(val, out int memoryMode)) s.BattleAttackMemoryMode = Math.Clamp(memoryMode, 0, 2);
                     break;
@@ -973,6 +992,9 @@ internal sealed unsafe class HostSettings
             $"display.enemy_hp_style = {EnemyHpStyle}",
             $"battle.enemy_hp_override = {Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride)}",
             $"battle.attack_memory = {BattleAttackMemoryMode}",
+            $"battle.action_gap = {BattleActionGap}",
+            $"battle.animation_speed = {BattleAnimationSpeed}",
+            $"battle.message_speed = {BattleMessageSpeed}",
             $"battle.transform_control = {(BattleTransformControl ? "true" : "false")}",
             $"battle.transform_auto_release = {(BattleTransformAutoRelease ? "true" : "false")}",
             $"battle.transform_release_hp_percent = {Math.Clamp(BattleTransformReleaseHpPercent, 0, 99)}",

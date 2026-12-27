@@ -93,6 +93,8 @@ internal sealed class ExperimentalFeatures
 
     public void Install(string? romHash, Func<bool>? inBattle = null)
     {
+        BattleIntroWait.Install(romHash);
+        BattleTempo.Install(romHash, inBattle);
         NativeUiTest.Install();
         NativeTextProbe.Install(romHash);
         bool glyphDebug = _settings.NpcDialogueGlyphDebug &&
@@ -185,6 +187,9 @@ internal sealed class ExperimentalFeatures
         GuideEncounter.MaxCatalogEnemies = Math.Clamp(settings.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
         EncounterRate.Enabled = settings.EncounterRateOpt;
         BattleAttackMemory.Mode = multiplayerActive ? 0 : settings.BattleAttackMemoryMode;
+        BattleTempo.ActionGap = multiplayerActive ? 1 : settings.BattleActionGap;
+        BattleTempo.AnimationSpeed = multiplayerActive ? 1 : settings.BattleAnimationSpeed;
+        BattleTempo.MessageSpeed = multiplayerActive ? 1 : settings.BattleMessageSpeed;
         // 首次启用时才安装钩子；关闭时保留原来的执行路径。
         if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
             BattleAttackMemory.Install();

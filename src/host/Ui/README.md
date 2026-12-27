@@ -16,7 +16,7 @@
 | `IOverlayController.cs` | 自定义位图页面接口：功能包实现它，由框架驱动 |
 | `NativeDialogPresentation.cs` | `TryChoose`（RmlUi 中文对话框）与 `RunOverlay`（位图页面通用驱动循环） |
 | `BitmapOverlay.cs` | 3 个 Vulkan overlay 槽的位图提交/签名去重/偏移/清除/`Flush`，以及 `OverlayViewport` 屏幕矩形 |
-| `NativeSe.cs` | 播放原版 SE（`FUN_020CCAA0`：0x27 点击 / 0x28 取消 / 0x29 拒绝） |
+| `NativeSe.cs` | 播放/停止原版 SE（`FUN_020CCAA0`：0x27 点击 / 0x28 取消 / 0x29 拒绝；`Play` 可返回句柄，`Stop` 走 `FUN_020CCBC0`） |
 
 底层 C++ 通道已打通：`UiBridge.cs` → `mm3_ui_api.cpp/.h` → `host.cpp/.hpp` → `rml_vk_renderer.cpp/.hpp`，
 导出函数统一叫 `mm3_ui_overlay_set_bitmap / mm3_ui_overlay_set_offset / mm3_ui_overlay_clear`。

@@ -31,3 +31,5 @@ page13 当前地图第一页由宿主 NpcBrowser.cs 下发 npcspawn 方向输入
 按键设置中的「开发者工具」支持键盘和手柄，默认 F8，仍需 --dev-tools。与即时读档共用 F8 时开发模式优先打开工具。改成 F9 后 F8 可恢复读档。普通启动不占用读档键。配置位于 settings.ini 的 controls.scancode.developertools 和 controls.pad.developertools。 页面第 13 组显示宿主提供的自定义 ID、名字与创建、回收操作。关闭面板后按 A 进入共用 game-dialog。
 
 page14 自定义 NPC 对应 CustomNpcs.cs。actors、actor 只读，actorpreview 提交后退出面板进入无奖励预览，其他操作要求二次确认。修改 panel.rml 或 developer_tools.cpp 后重编嵌入资源。
+
+page15 音效测试对应 SoundTest.cs。seinfo 为页面首个只读命令，只显示有效数量与当前试听状态，不会播放；se 播放输入框中的代码并自动停止上一个试听音效；sestop 立即停止当前试听音效。三个命令均为只读单次点击，输入框原样传给宿主，支持十进制或 0x 十六进制。宿主校验 0–580 并调用原版 SE，异常只显示结果。

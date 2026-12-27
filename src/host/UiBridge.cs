@@ -178,6 +178,9 @@ internal static unsafe class UiBridge
         public int HdDialogFont;
         public int HdDialogSize;
         public int HdDialogTint;
+        public int BattleActionGap;
+        public int BattleMessageSpeed;
+        public int BattleAnimationSpeed;
 	}
 
     [StructLayout(LayoutKind.Sequential)]

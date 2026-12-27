@@ -32,9 +32,10 @@ internal static partial class DeveloperTools
         string[] a = Marshal.PtrToStringUTF8(ptr)!.Split('|');
         void Reply(string text)
         {
-            GameLogger.Info("DEV",$"{a[0]} {text.Split('\n')[0]}");
-            replies.Enqueue((session,text));
+            GameLogger.Info("DEV", $"{a[0]} {text.Split('\n')[0]}");
+            replies.Enqueue((session, text));
         }
+        // 仅自有行动时可保存
         if (!running || WanMultiplayer.IsActive || !NativeFieldService.CanSave)
         {
             Reply("请在单机地图自由行动时操作，退出暂停、对话或战斗后重试。");
@@ -258,6 +259,9 @@ internal static partial class DeveloperTools
                 if(row==null || N(4,1,99)>row.Quantity)return "无法出售，请检查格号、物品 ID 和数量。";
                 var sale=Shop.SettleBatchSale([(row,N(4))],op=="stamp");
                 return $"出售完成　+{sale.TotalPrice} G　当前印章 {sale.StampTotal}";
+            case "seinfo": return SoundInfo();
+            case "se": return SoundTest(ctx,a.Length>1?a[1]:"");
+            case "sestop": return SoundStop(ctx);
             case "npc": return DialogueEvents.NpcInspector.Latest ?? "尚未记录交谈。关闭工具与 NPC 交谈，再按 F8。";
             case "glyph":return NativeGlyphMap.Decode(a[1].Split(' ',StringSplitOptions.RemoveEmptyEntries).Select(x=>Convert.ToUInt16(x,16)).ToArray());
             default:return "未知操作";

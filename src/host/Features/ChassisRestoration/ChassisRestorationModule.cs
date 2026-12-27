@@ -97,8 +97,10 @@ internal sealed class ChassisRestorationModule : IUiModule
         if (!Ask(ctx, "以防万一，我还是要再好好提醒你一下，\n你确定要进行调整吗？", out confirmed)) return false;
         if (!confirmed) return Say(ctx, Refusal);
         if (!Say(ctx, "好了！交给我吧！\n我不会捣蛋的！")) return false;
-        if (!NativeDialogPresentation.TryChoose(ctx, Title, "", Continue, out _,
-                autoAdvance: TimeSpan.FromSeconds(1)) || Recomp.IsUnwinding) return false;
+        uint returnAddress = ctx.R14;
+        if (!NativeSe.Play(ctx, returnAddress, NativeSe.Repair_Vehicle4)) return true;
+        if (!NativeDialogPresentation.TryChoose(ctx, Title, "正在调整中~~", Continue, out _,
+                autoAdvance: TimeSpan.FromSeconds(2)) || Recomp.IsUnwinding) return false;
         if (!plan.TryApply()) return Say(ctx, "战车状态或金钱变了，请重新确认。");
         if (debug) GameLogger.Info("CHASSIS", $"战车 {name} 已还原，扣费 {plan.Price} G，减重 {plan.WeightSaved} × 0.01 t");
 

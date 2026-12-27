@@ -98,7 +98,7 @@ class Panel final : public Modal {
     void send(const Rml::String& command,const Rml::String& label) {
         if(!request.empty()) return;
         auto op=command.substr(0,command.find('|'));
-        static const Rml::String read = "|actors|actor|actorpreview|npchere|npcall|npcpage|npcinfo|routes|parked|shells|tuning|fleet|inspectcar|detail|catalog|overview|skills|player|bag|item|gear|wallet|cars|car|here|doors|search|shop|quote|rows|npc|glyph|raw|plan|vrows|";
+        static const Rml::String read = "|actors|actor|actorpreview|npchere|npcall|npcpage|npcinfo|routes|parked|shells|tuning|fleet|inspectcar|detail|catalog|overview|skills|player|bag|item|gear|wallet|cars|car|here|doors|search|shop|quote|rows|npc|glyph|raw|plan|vrows|seinfo|se|sestop|";
         if (read.find("|" + op + "|") == Rml::String::npos && (confirm != command || SDL_GetTicks() > deadline)) {
             confirm = command;
             deadline = SDL_GetTicks()+7000;
