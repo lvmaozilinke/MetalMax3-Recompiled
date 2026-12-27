@@ -479,6 +479,18 @@ internal static unsafe class StampShopSellRenderer
     internal static byte[] RenderConfirm(int count, int total)
     {
         int stamps = total / 100;
+        return RenderConfirmPanel("确认卖出", $"共 {count} 件   合计 {total} G   印章 +{stamps}");
+    }
+
+    /// <summary>
+    /// 仓库寄存（战车道具批量存入）的二次确认面板（768×216 透明底），贴到上屏中央：
+    /// 显示选中格数与仓库剩余空格，A 确认 / B 返回列表。
+    /// </summary>
+    internal static byte[] RenderConfirmDeposit(int count, int remainingSlots) =>
+        RenderConfirmPanel("确认寄存", $"共 {count} 件   仓库剩余 {remainingSlots} 格");
+
+    private static byte[] RenderConfirmPanel(string title, string line)
+    {
         using var bmp = new Bitmap(QtyPickWidth, QtyPickHeight, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bmp);
         g.SmoothingMode = SmoothingMode.None;
@@ -495,14 +507,13 @@ internal static unsafe class StampShopSellRenderer
             28f, 188f);
 
         // 标题
-        DrawText(g, "确认卖出", 384, 76, 32, Color.Black, middle: true);
-        DrawText(g, "确认卖出", 382, 74, 32, Color.White, middle: true);
+        DrawText(g, title, 384, 76, 32, Color.Black, middle: true);
+        DrawText(g, title, 382, 74, 32, Color.White, middle: true);
         // 分隔线
         FillRect(g, "#000000", 160, 92, 448, 3);
         FillRect(g, "#9eb48c", 160, 95, 448, 3);
 
-        // 件数与总价
-        string line = $"共 {count} 件   合计 {total} G   印章 +{stamps}";
+        // 汇总行
         DrawText(g, line, 384, 138, 28, Color.Black, middle: true);
         DrawText(g, line, 382, 136, 28, StampShopSellTheme.Get("green-text"), middle: true);
 
