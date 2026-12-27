@@ -1437,6 +1437,7 @@ internal static unsafe class Program
 
 				NativeGameUiData.Update(_emulationStarted);
 				GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default, _renderer?.SubScreenBounds ?? default);
+				MetalMax3.Experimental.SoldierTrial.PresentNotice();
                 BitmapOverlay.Flush();
                 if (s_developerTools && _emulationStarted)
                     DeveloperTools.Pump(!_paused);

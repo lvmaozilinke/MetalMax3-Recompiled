@@ -48,3 +48,5 @@ git -c core.autocrlf=false apply -p1 --directory=build/recompiled --whitespace=n
   如果以后再次修改 `tools/NDSRecomp/CSharpGenerator.cs` 导致生成代码结构变化，
   `git apply --check` 会直接失败，此时需要重新核对上下文后再更新补丁（不要静默跳过）。
 - 不要删除 `build.ps1` 里的补丁应用步骤；否则重新编译后的版本又会丢失 ARM9 金手指。
+
+合并版 funcs_76.cs 的 02084D42 至 02084EC6 四个回调配合 NTRModern.SoldierTrialHooks 和[士兵测试模块](../../src/host/Experimental/SoldierTrial/README.md)使用。默认走原版九格，调试时设置 MM3_SOLDIER_TRIAL=1。
