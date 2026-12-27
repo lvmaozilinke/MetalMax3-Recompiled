@@ -148,3 +148,5 @@ dotnet run --project tools/LibRecomp.Tests -c Release
 ### 战斗结算优化
 
 [BattleSettlement](BattleSettlement/README.md) 由 ExperimentalFeatures 安装。合并中文版单机可选启用，保留原版升级与物品发放，集中显示累计成长和战利品。
+
+[士兵副职业测试](SoldierTrial/README.md)仅合并中文版单机可用，设置 MM3_SOLDIER_TRIAL=1 后主角战斗特技用 L/R，强度和地图特技用左右切页，旅店同时补充士兵次数。

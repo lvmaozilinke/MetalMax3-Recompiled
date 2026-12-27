@@ -175,6 +175,9 @@ internal sealed class ExperimentalFeatures
             BattleAttackMemory.Install();
         if (s_battleTransformControlSupported)
             BattleTransformControl.Install();
+        if (romHash == RomVersions.ChineseMerged &&
+            Environment.GetEnvironmentVariable("MM3_SOLDIER_TRIAL") == "1")
+            SoldierTrial.Install();
         if (romHash == RomVersions.ChineseMerged) BattleSettlement.Install();
     }
 
@@ -182,6 +185,7 @@ internal sealed class ExperimentalFeatures
     /// <param name="multiplayerActive">联机中时，战斗调试两个开关都会被强制关闭。</param>
     public static void ApplyLiveSettings(HostSettings settings, bool multiplayerActive = false)
     {
+        SoldierTrial.Multiplayer = multiplayerActive;
         GuideEncounter.CatalogEnabled = settings.GuideEncounter;
         GuideEncounter.BountyEnabled = settings.BountyEncounter;
         GuideEncounter.MixNeighbors = settings.GuideEncounterMixNeighbors;
