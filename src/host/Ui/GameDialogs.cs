@@ -163,6 +163,7 @@ internal static unsafe class GameDialogs
         lock (Gate)
         {
             CloseRetainedBody();
+            RetireClosedOverlayLocked();
             if (!s_available || s_current is { Closed: false } || options.Length > 12 || (options.Length == 0) != passive) return null;
             if (s_current is { Presented: true } previous) s_closeOnUi = previous.Id;
             return s_current = new Session(++s_nextId, title, body, options.ToArray(), bottomScreen, timed, allowCancel)
@@ -182,6 +183,7 @@ internal static unsafe class GameDialogs
         lock (Gate)
         {
             CloseRetainedBody();
+            RetireClosedOverlayLocked();
             if (!s_available || s_current is { Closed: false } || options.Length is < 1 or > 12) return null;
             if (s_current is { Presented: true } previous) s_closeOnUi = previous.Id;
             return s_current = new Session(++s_nextId, title, "", options.ToArray(), true)
@@ -239,6 +241,14 @@ internal static unsafe class GameDialogs
             session.Closed = true;
             session.Result ??= new Result(DialogCode.Aborted);
         }
+    }
+
+    // 模拟线程关闭 overlay 后可能立刻打开下一个对话框，抢在 UI 线程处理 Closed 之前替换 s_current。
+    // 替换前先让旧 overlay 控制器收尾，避免位图槽残留。
+    private static void RetireClosedOverlayLocked()
+    {
+        if (s_current is { Closed: true, OverlayMode: true, OverlayController: { } retired })
+            retired.Close();
     }
 
     internal static void CancelActive()

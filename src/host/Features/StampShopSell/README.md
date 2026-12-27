@@ -78,6 +78,7 @@
   光标走槽 2 偏移，因此不会掉帧。库存变化时记得调 `StampShopSellOverlayView.InvalidatePreviewCache()`。
 - `RunOverlay` 结束返回的 `GameDialogs.Result.Code` 是功能自定义码（100..106 见 `SellOverlayCode`）；
   `DialogCode.Cancelled/Aborted` 是通用对话框码。
+- 取消（B 键）或未标记物品退出时必须在 `TrySelectSaleItem` 里显式 `overlay.Close()` 隐藏位图槽；模拟线程随后可能立刻打开下一个对话框，早于 UI 线程处理 `session.Closed`，仅依赖 UI 线程收尾会让下屏残留出售列表。`GameDialogs.Open/OpenOverlay` 也会在替换已关闭 overlay 会话前补调旧控制器 `Close()`。
 ## 上屏原版物品说明
 - 列表选物时默认在上屏显示当前选中物品的原版详情；**按 X 键可随时打开/关闭**（`StampShopSellOverlay._showDescription`，默认 `true`；关闭时调用 `FUN_020739E0(0,0,0)` 收起）。
 
