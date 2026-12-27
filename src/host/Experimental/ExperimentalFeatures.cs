@@ -175,6 +175,7 @@ internal sealed class ExperimentalFeatures
             BattleAttackMemory.Install();
         if (s_battleTransformControlSupported)
             BattleTransformControl.Install();
+        if (romHash == RomVersions.ChineseMerged) BattleSettlement.Install();
     }
 
     /// <param name="settings">当前宿主设置。</param>
@@ -187,6 +188,7 @@ internal sealed class ExperimentalFeatures
         GuideEncounter.MaxCatalogEnemies = Math.Clamp(settings.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
         EncounterRate.Enabled = settings.EncounterRateOpt;
         BattleAttackMemory.Mode = multiplayerActive ? 0 : settings.BattleAttackMemoryMode;
+        BattleSettlement.Enabled = !multiplayerActive && settings.BattleSettlement;
         BattleTempo.ActionGap = multiplayerActive ? 1 : settings.BattleActionGap;
         BattleTempo.AnimationSpeed = multiplayerActive ? 1 : settings.BattleAnimationSpeed;
         BattleTempo.MessageSpeed = multiplayerActive ? 1 : settings.BattleMessageSpeed;

@@ -175,6 +175,7 @@ struct Mm3UiSettings {
     int32_t hd_dialog_font, hd_dialog_size, hd_dialog_tint;
     int32_t battle_action_gap, battle_message_speed;
     int32_t battle_animation_speed;
+    int32_t battle_settlement;
 	};
 
 struct Mm3DebugTelemetry {

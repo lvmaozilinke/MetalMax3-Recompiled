@@ -131,6 +131,7 @@ internal sealed unsafe class HostSettings
     public int BattleAttackMemoryMode { get; set; } = 1;
     public int BattleActionGap { get; set; } = 1;
     public int BattleAnimationSpeed { get; set; } = 1;
+    public bool BattleSettlement { get; set; }
     public int BattleMessageSpeed { get; set; } = 1;
     public int EnemyDamageMultiplier { get; set; } = 1;
     /// <summary>战斗优化 · 变身可控（变身优化）：开启后变身形态仍由玩家下指令。默认关闭，联机时强制关闭。</summary>
@@ -288,6 +289,7 @@ internal sealed unsafe class HostSettings
             BattleAttackMemoryMode = BattleAttackMemoryMode,
             BattleActionGap = BattleActionGap,
             BattleAnimationSpeed = BattleAnimationSpeed,
+            BattleSettlement = BattleSettlement ? 1 : 0,
             BattleMessageSpeed = BattleMessageSpeed,
             BattleTransformControl = BattleTransformControl ? 1 : 0,
             BattleTransformAutoRelease = BattleTransformAutoRelease ? 1 : 0,
@@ -392,6 +394,7 @@ internal sealed unsafe class HostSettings
         BattleAttackMemoryMode = Math.Clamp(n.BattleAttackMemoryMode, 0, 2);
         BattleActionGap = Math.Clamp(n.BattleActionGap, 1, 4);
         BattleAnimationSpeed = n.BattleAnimationSpeed == 2 ? 2 : 1;
+        BattleSettlement = n.BattleSettlement != 0;
         BattleMessageSpeed = n.BattleMessageSpeed == -1 ? -1 : Math.Clamp(n.BattleMessageSpeed, 1, 4);
         BattleTransformControl = n.BattleTransformControl != 0;
         BattleTransformAutoRelease = n.BattleTransformAutoRelease != 0;
@@ -767,6 +770,9 @@ internal sealed unsafe class HostSettings
                     if (int.TryParse(val, out int animationSpeed) && animationSpeed is 1 or 2)
                         s.BattleAnimationSpeed = animationSpeed;
                     break;
+                case "battle.settlement":
+                    if (bool.TryParse(val, out bool settlement)) s.BattleSettlement = settlement;
+                    break;
                 case "battle.message_speed":
                     if (int.TryParse(val, out int messageSpeed) && messageSpeed is -1 or >= 1 and <= 4) s.BattleMessageSpeed = messageSpeed;
                     break;
@@ -994,6 +1000,7 @@ internal sealed unsafe class HostSettings
             $"battle.attack_memory = {BattleAttackMemoryMode}",
             $"battle.action_gap = {BattleActionGap}",
             $"battle.animation_speed = {BattleAnimationSpeed}",
+            $"battle.settlement = {(BattleSettlement ? "true" : "false")}",
             $"battle.message_speed = {BattleMessageSpeed}",
             $"battle.transform_control = {(BattleTransformControl ? "true" : "false")}",
             $"battle.transform_auto_release = {(BattleTransformAutoRelease ? "true" : "false")}",

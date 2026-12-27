@@ -1504,6 +1504,14 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
     }
 
     bool_row(left, right,
+        i18n::pick("战斗结算优化", "戰鬥結算優化", "Battle results", "戦闘結果のまとめ"),
+        [](auto& s) -> int32_t& { return s.battle_settlement; },
+        i18n::pick("单机战斗结束后，一次显示全队升级、属性变化和战利品。技能和背包选择仍按原版处理。",
+                   "單機戰鬥結束後，一次顯示全隊升級、屬性變化和戰利品。技能和背包選擇仍按原版處理。",
+                   "Summarize level gains, stats and loot offline. Skill and inventory prompts are preserved.",
+                   "オフライン戦闘後の成長と戦利品を一覧表示します。スキルと所持品の選択はそのままです。"));
+
+    bool_row(left, right,
         i18n::pick("战斗场景玩家信息布局优化", "戰鬥場景玩家資訊佈局優化",
                    "Battle Player Info Layout Optimization", "戦闘プレイヤー情報レイアウト最適化"),
         [](auto& s) -> int32_t& { return s.battle_hud_split; },
