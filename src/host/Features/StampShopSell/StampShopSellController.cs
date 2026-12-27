@@ -249,6 +249,7 @@ internal static class StampShopSellController
 
         if (end.Code != SellOverlayCode.ConfirmSale)
         {
+            overlay.Close();
             ctx.R0 = 0xFFFFFFFFu;
             if (s_trace) Log($"取消 mode={(vehicleMode ? "车辆" : "背包")} code={overlay.CurrentVehicle} rows={overlay.Rows.Count} " +
                 $"outcome={end.Code} dialog=[{GameDialogs.Diagnose()}]");
@@ -259,6 +260,7 @@ internal static class StampShopSellController
         var picked = overlay.BuildPicked();
         if (picked.Count == 0)
         {
+            overlay.Close();
             ctx.R0 = 0xFFFFFFFFu;
             if (s_trace) Log("Y键卖出：未标记任何可卖物品");
             return true;
