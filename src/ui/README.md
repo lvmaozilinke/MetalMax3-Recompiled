@@ -21,3 +21,7 @@ CMakeLists.txt 构建 SDL3、FreeType、RmlUi 和 mm3_ui.dll。src/mm3_ui_api.cp
 settings_window.cpp 的 build_experimental_tab 首行「战斗加速」右栏分别设置行动间隔、战斗动画和战报速度。battle_action_gap 的 1 至 4 表示原版、短、更短、最短，控制相邻队员普攻起手和命中特效收尾的交接。battle_animation_speed 只有原速和 2×，作用于战斗行动阶段。战报速度可选原速、2 至 4 倍、半速。commit 后即时保存，联机禁用。详见 [战斗节奏实验](../host/Experimental/BattleTempo/README.md)。
 
 mm3_ui_api.h 的 Mm3UiSettings 末尾三个 int32_t 与 UiBridge.cs 保持一致，偏移 656、660、664，总大小 668 字节。修改后重编所有 UI 对象，并成对部署 mm3_ui.dll 和 mm3.dll。用 tools/Experimental.Tests 核对布局和设置往返。
+
+### 战斗结算开关
+
+settings_window.cpp 的实验性功能页使用 battle_settlement，与 mm3_ui_api.h、宿主 UiBridge.cs 末尾的 32 位字段成对更新。运行入口和测试见 [战斗结算优化](../host/Experimental/BattleSettlement/README.md)。

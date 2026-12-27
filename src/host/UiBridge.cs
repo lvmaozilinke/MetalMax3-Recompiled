@@ -181,6 +181,7 @@ internal static unsafe class UiBridge
         public int BattleActionGap;
         public int BattleMessageSpeed;
         public int BattleAnimationSpeed;
+        public int BattleSettlement;
 	}
 
     [StructLayout(LayoutKind.Sequential)]

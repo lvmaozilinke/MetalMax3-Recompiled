@@ -102,3 +102,5 @@ internal sealed class MyModule : IUiModule
 - 任何调用原版 ARM9 函数后要检查 `Recomp.IsUnwinding`。
 - 通用层不要引用 `MetalMax3.Features.*`（依赖方向：Features → Ui → C++）。
 - 剧情页可由 `NativeDialogPresentation.RunNativeWait` 在原版确认等待期间显示只读正文。选项会话可传入原版默认位置及 B 取消规则，窗口创建失败时由调用方接续原版流程。
+
+GameDialogs.CanOpenOverlay 供同步面板预检主屏、现有会话及窗口状态。最终会话仍由 OpenOverlay 持锁创建，调用方需处理无法打开的情况。

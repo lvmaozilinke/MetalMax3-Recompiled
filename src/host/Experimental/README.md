@@ -144,3 +144,7 @@ dotnet run --project tools/LibRecomp.Tests -c Release
 ## 战斗节奏
 
 [BattleTempo](BattleTempo/README.md) 提供「实验性功能 → 战斗加速」中的行动间隔、战斗动画和战报速度。相邻队员在步行普攻期间可提前起手，动画可在原速与 2× 之间切换。ExperimentalFeatures.Install 注册中文合并版 ARM9 钩子，ApplyLiveSettings 实时设置三项参数，联机时禁用。进战等待的独立启动脚本不影响回合内设置。ROM 地址、调试日志和待验证范围见包内说明。
+
+### 战斗结算优化
+
+[BattleSettlement](BattleSettlement/README.md) 由 ExperimentalFeatures 安装。合并中文版单机可选启用，保留原版升级与物品发放，集中显示累计成长和战利品。

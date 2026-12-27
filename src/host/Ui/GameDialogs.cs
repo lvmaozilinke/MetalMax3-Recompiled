@@ -115,6 +115,11 @@ internal static unsafe class GameDialogs
         }
     }
 
+    internal static bool CanOpenOverlay
+    {
+        get { lock (Gate) return s_available && !s_headlessTest && OverlayViewport.MainScreen.IsValid && s_current is not { Closed: false }; }
+    }
+
     internal static bool CapturesInput
     {
         get { lock (Gate) return s_current is { Closed: false, Presented: true, Passive: false }; }
