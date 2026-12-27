@@ -1442,6 +1442,67 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
     auto& left = add_child<Pane>(content, Pane::Type::Controlled);
     auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
 
+    {
+        auto label = [](int value) -> Rml::String {
+            if (value == -1) return "0.5x";
+            if (value >= 2 && value <= 4) return std::to_string(value) + "x";
+            return i18n::pick("原速", "原速", "Normal", "通常");
+        };
+        auto gapLabel = []() -> Rml::String {
+            switch (cfg().battle_action_gap) {
+                case 2: return i18n::pick("短", "短", "Short", "短い");
+                case 3: return i18n::pick("更短", "更短", "Shorter", "より短い");
+                case 4: return i18n::pick("最短", "最短", "Shortest", "最短");
+                default: return i18n::pick("原版", "原版", "Original", "通常");
+            }
+        };
+        auto animationLabel = []() -> Rml::String {
+            return cfg().battle_animation_speed == 2 ? "2x" : "1x";
+        };
+        auto& tempo = left.add_select_button({
+            .key = i18n::pick("战斗加速", "戰鬥加速", "Battle Speed", "戦闘速度"),
+            .getValue = [gapLabel, label, animationLabel] {
+                return gapLabel() + " / " + animationLabel() + " / " + label(cfg().battle_message_speed);
+            },
+        });
+        left.register_control(tempo, right, [gapLabel, label, animationLabel](Pane& pane) {
+            pane.add_section(i18n::pick("战斗加速", "戰鬥加速", "Battle Speed", "戦闘速度"));
+            auto& gap = pane.add_select_button({
+                .key = i18n::pick("行动间隔", "行動間隔", "Action gap", "行動間隔"),
+                .getValue = gapLabel,
+            });
+            gap.on_pressed([] {
+                auto& value = cfg().battle_action_gap;
+                value = value >= 1 && value < 4 ? value + 1 : 1;
+                commit();
+            });
+            pane.add_text(i18n::pick("连续行动的队员可在前一人普攻时提前出招。命中特效收尾时也可提前交接。选原版关闭间隔优化。动画速度单独设置，最高 2 倍。",
+                                     "連續行動的隊員可在前一人普攻時提前出招。命中特效收尾時也可提前交接。選原版關閉間隔最佳化。動畫速度單獨設定，最高 2 倍。",
+                                     "Consecutive allies can start during the previous normal attack. Hit effects may overlap. Original disables gap reduction. Animation speed is separate, up to 2x.",
+                                     "味方の通常攻撃や命中演出が終わる前に次の行動を開始します。通常で間隔短縮を解除。アニメ速度は別設定で最大2倍です。"));
+            auto& animation = pane.add_select_button({
+                .key = i18n::pick("战斗动画", "戰鬥動畫", "Battle animations", "戦闘アニメ"),
+                .getValue = animationLabel,
+            });
+            animation.on_pressed([] {
+                auto& value = cfg().battle_animation_speed;
+                value = value == 2 ? 1 : 2;
+                commit();
+            });
+            auto& messages = pane.add_select_button({
+                .key = i18n::pick("战报速度", "戰報速度", "Battle messages", "戦闘メッセージ"),
+                .getValue = [label] { return label(cfg().battle_message_speed); },
+            });
+            messages.on_pressed([] {
+                auto& value = cfg().battle_message_speed;
+                value = value == 4 ? -1 : (value >= 1 && value < 4 ? value + 1 : 1);
+                commit();
+            });
+            pane.add_text(i18n::pick("战报从下一条生效。三项均仅限单机。", "戰報從下一條生效。三項均僅限單機。",
+                                     "Applies to new messages. All options are offline only.", "次のメッセージから反映。すべてオフライン専用。"));
+        });
+    }
+
     bool_row(left, right,
         i18n::pick("战斗场景玩家信息布局优化", "戰鬥場景玩家資訊佈局優化",
                    "Battle Player Info Layout Optimization", "戦闘プレイヤー情報レイアウト最適化"),

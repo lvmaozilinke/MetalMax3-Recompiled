@@ -371,7 +371,10 @@ finally
 // ---------------------------------------------------------------------------
 {
     // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
-    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 600,
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 668 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleActionGap)) == 656 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleMessageSpeed)) == 660 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleAnimationSpeed)) == 664,
         "UI settings struct size matches the native layout");
 
     // 默认值：HP 覆盖关闭、伤害倍率 ×1。
@@ -384,6 +387,9 @@ finally
     {
         EnemyHpOverride = 500,
         EnemyDamageMultiplier = 3,
+        BattleActionGap = 2,
+        BattleMessageSpeed = 4,
+        BattleAnimationSpeed = 2,
         BattleRoarArmorPercent = 30,
         BattleRoarExtraActionPercent = 40,
         BattleSteelClawDamagePercent = 140,
@@ -392,6 +398,9 @@ finally
     };
     var restoredDebug = new HostSettings();
     restoredDebug.FromNative(debug.ToNative());
+    Check(restoredDebug.BattleActionGap == 2 && restoredDebug.BattleMessageSpeed == 4 &&
+        restoredDebug.BattleAnimationSpeed == 2,
+        "action gap, animation speed and message speed survive the native UI bridge");
     Check(restoredDebug.BattleRoarArmorPercent == 30 && restoredDebug.BattleRoarExtraActionPercent == 40,
         "roar probabilities survive the native UI bridge");
     Check(restoredDebug.BattleSteelClawDamagePercent == 140 && restoredDebug.BattleAtSlashDamagePercent == 80 &&
@@ -586,4 +595,170 @@ Check(BattleTransformHooks.HpAfterManualRelease(0, 1000, 20) == 0, "manual HP co
     }
 }
 
+static void TestBattleTempo()
+{
+    var enqueue = F.Patches.FUN_020934E4;
+    var ready = F.Patches.FUN_02098B7C;
+    var action = F.Patches.FUN_020905F0;
+    var scene = F.Patches.FUN_02027008;
+    var shot = F.Patches.FUN_020C7F98;
+    var actor = F.Patches.FUN_0209C100;
+    var effect = F.Patches.FUN_020A3EA8;
+    var move = F.Patches.FUN_020C7A7C;
+    var model = F.Patches.FUN_020C4228;
+    var sceneTask = F.Patches.FUN_0206C414;
+    const uint battle = 0x021A5C98, obj = 0x02150000, actors = 0x02160000;
+    var call = new RecompContext(Processor.ARM9);
+    bool active = true;
+    uint duration = 0;
+    uint sceneCalls = 0;
+    uint actorCalls = 0;
+    uint Gate(uint link = 0x02090F35)
+    {
+        call.R14 = link;
+        F.Patches.FUN_02098B7C(call);
+        return call.R0;
+    }
+    try
+    {
+        F.Patches.FUN_020934E4 = c => duration = c.R0;
+        F.Patches.FUN_02098B7C = c => c.R0 = 0;
+        F.Patches.FUN_02027008 = c => sceneCalls++;
+        F.Patches.FUN_0209C100 = c =>
+        {
+            actorCalls++;
+            c.R0 = obj;
+        };
+        BattleTempo.Install(RomVersions.ChineseMerged, () => active);
+        Check(F.Patches.FUN_02027008 != scene && F.Patches.FUN_020C7F98 != shot &&
+            F.Patches.FUN_0209C100 != actor && F.Patches.FUN_020A3EA8 != effect,
+            "battle animation hooks are installed");
+        M.Write32(battle + 0x28, 4);
+        M.Write32(battle + 0x40, 0);
+        M.Write32(battle + 0x44, 2);
+        M.Write32(battle + 0x18, 1);
+        M.Write32(battle + 0x74, 0);
+        M.Write32(0x021A5D30, 0);
+        M.Write32(0x021A5D88, 7);
+        M.Write32(0x021A7550, 1);
+        M.Write32(0x021A7540, actors);
+        for (uint i = 0; i < 19; i++) M.Write32(actors + i * 0x120 + 0x84, 0);
+        M.Write32(0x021218B0, 0);
+        M.Write32(0x021218C0, 0);
+        M.Write32(0x021218D0, obj);
+        M.Write32(obj, 0x02150100);
+        M.Write32(obj + 12, 0);
+        M.Write32(0x02150108, 0x020A3EA9);
+        M.Write32(0x02150108, 0x0209C101);
+        M.Write32(obj + 4, 1);
+        call.R0 = obj;
+        call.R14 = 0x02024923;
+        BattleTempo.AnimationSpeed = 1;
+        F.Patches.FUN_0209C100(call);
+        Check(actorCalls == 1, "animation stays original at 1x");
+        BattleTempo.AnimationSpeed = 2;
+        actorCalls = 0;
+        F.Patches.FUN_0209C100(call);
+        Check(actorCalls == 2, "battle animation runs twice per update at 2x");
+        active = false;
+        actorCalls = 0;
+        F.Patches.FUN_0209C100(call);
+        Check(actorCalls == 1, "animation speed does not apply outside battle");
+        active = true;
+        M.Write32(battle + 0x28, 3);
+        actorCalls = 0;
+        F.Patches.FUN_0209C100(call);
+        Check(actorCalls == 1, "animation speed does not affect non-action phases");
+        M.Write32(battle + 0x28, 4);
+        call.R14 = 0x02024B5D;
+        BattleTempo.AnimationSpeed = 1;
+        sceneCalls = 0;
+        F.Patches.FUN_02027008(call);
+        Check(sceneCalls == 1, "scene update stays original at 1x");
+        BattleTempo.AnimationSpeed = 2;
+        sceneCalls = 0;
+        F.Patches.FUN_02027008(call);
+        Check(sceneCalls == 2, "scene update runs twice at 2x");
+        ExperimentalFeatures.ApplyLiveSettings(new HostSettings { BattleAnimationSpeed = 2 }, true);
+        Check(BattleTempo.AnimationSpeed == 1, "animation speed is disabled online");
+        M.Write32(0x02150108, 0x020A3EA9);
+        for (int mode = 1; mode <= 4; mode++)
+        {
+            var config = new HostSettings { BattleActionGap = mode, BattleMessageSpeed = 4 };
+            ExperimentalFeatures.ApplyLiveSettings(config);
+            call.R14 = 0x020871DF;
+            call.R0 = 30;
+            F.Patches.FUN_020934E4(call);
+            Check(duration == 8, "independent message speed");
+            foreach (ushort life in new ushort[] { 0, 15, 30, 31, 45, 46, 60, 61 })
+            {
+                M.Write16(obj + 0x5DC, life);
+                bool allow = mode > 1 && life > 0 && life <= mode * 15;
+                Check(Gate() == (allow ? 1u : 0u) && Gate(0x02090F19) == (allow ? 1u : 0u),
+                    "handoff limited to impact tail");
+                Check(M.Read16(obj + 0x5DC) == life && Gate(0x02090F3F) == 0,
+                    "preserve animation lifetime and end-of-round wait");
+            }
+            M.Write16(obj + 0x5DC, 12);
+            ExperimentalFeatures.ApplyLiveSettings(config, true);
+            Check(Gate() == 0 && BattleTempo.MessageSpeed == 1, "online disabled");
+        }
+        BattleTempo.ActionGap = 4;
+        M.Write32(actors + 0x84, 1);
+        Check(Gate() == 0, "actor is still executing");
+        M.Write32(actors + 0x84, 0);
+        M.Write32(0x021A7550, 2);
+        Check(Gate() == 0, "unidentified effect is active");
+        M.Write32(0x021A7550, 1);
+        M.Write32(0x02150108, 0x020C7F99);
+        Check(Gate() == 0, "projectile is in flight");
+        M.Write32(0x02150108, 0x020A3EA9);
+        M.Write32(0x021A5D88, 1);
+        Check(Gate() == 0, "no same-actor shortcut");
+        M.Write32(0x021A5D88, 7);
+        active = false;
+        Check(Gate() == 0, "outside battle");
+
+        // 人物连着普攻时，下一位的时间点往往早于第一次命中，此时还没有伤害数字。
+        active = true;
+        M.Write32(0x021A7550, 0);
+        M.Write32(0x021A5D84, 1);
+        M.Write32(0x021A5D88, 0);
+        M.Write32(0x021A5DD0, 29);
+        M.Write32(battle + 0x58, 1);
+        M.Write32(actors + 2 * 0x120 + 0x84, obj);
+        M.Write8(obj, 0);
+        for (int mode = 1; mode <= 4; mode++)
+        {
+            BattleTempo.ActionGap = mode;
+            M.Write32(battle + 0x6C, 19);
+            M.Write32(battle + 0x14, 0);
+            uint expected = mode switch { 2 => 20, 3 => 22, 4 => 29, _ => 19 };
+            Check(Gate() == 0 && M.Read32(battle + 0x6C) == expected, "party readiness advances to next deadline only");
+            Check(M.Read32(battle + 0x44) == 2 && M.Read32(battle + 0x18) == 1, "preserve current actor and turn order");
+        }
+        M.Write32(battle + 0x6C, 19);
+        M.Write8(obj, 1);
+        Check(Gate() == 0 && M.Read32(battle + 0x6C) == 19, "no advance for vehicle command");
+        M.Write8(obj, 0);
+        M.Write32(0x021A5D88, 7);
+        Check(Gate() == 0 && M.Read32(battle + 0x6C) == 19, "no advance for enemy turn");
+    }
+    finally
+    {
+        F.Patches.FUN_020934E4 = enqueue;
+        F.Patches.FUN_02098B7C = ready;
+        F.Patches.FUN_02027008 = scene;
+        F.Patches.FUN_020C7F98 = shot;
+        F.Patches.FUN_0209C100 = actor;
+        F.Patches.FUN_020A3EA8 = effect;
+        F.Patches.FUN_020C7A7C = move;
+        F.Patches.FUN_020C4228 = model;
+        F.Patches.FUN_0206C414 = sceneTask;
+        F.Patches.FUN_020905F0 = action;
+        BattleTempo.AnimationSpeed = BattleTempo.MessageSpeed = BattleTempo.ActionGap = 1;
+    }
+}
+
+TestBattleTempo();
 Console.WriteLine("Experimental features: ALL PASS");

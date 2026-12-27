@@ -140,3 +140,7 @@ dotnet run --project tools/LibRecomp.Tests -c Release
 [第三十一阶段的邮差实验](DialogueEvents/README.md)随合并中文版 --dev-tools 启用，使用既有 game-dialog 和通用事件。按键设置中的「开发者工具」支持键盘和手柄，默认 F8，仍需 --dev-tools。与即时读档共用 F8 时开发模式优先打开工具。改成 F9 后 F8 可恢复读档。普通启动不占用读档键。配置位于 settings.ini 的 controls.scancode.developertools 和 controls.pad.developertools。
 
 [自定义 NPC 注册器](DialogueEvents/README.md)随 --dev-tools 扫描 data/extensions。存档 8 自动载入邮差与向导，F8 自定义 NPC 页可编辑。
+
+## 战斗节奏
+
+[BattleTempo](BattleTempo/README.md) 提供「实验性功能 → 战斗加速」中的行动间隔、战斗动画和战报速度。相邻队员在步行普攻期间可提前起手，动画可在原速与 2× 之间切换。ExperimentalFeatures.Install 注册中文合并版 ARM9 钩子，ApplyLiveSettings 实时设置三项参数，联机时禁用。进战等待的独立启动脚本不影响回合内设置。ROM 地址、调试日志和待验证范围见包内说明。

@@ -5,7 +5,7 @@
 <div class="tab" data-page="4">战车</div>
 <div class="tab" data-page="5">地图</div>
 <div class="tab" data-page="6">商店</div>
-<div class="tab" data-page="7">NPC 与字形</div><div class="tab" data-page="8">部件调试</div><div class="tab">添加物品</div><div class="tab">角色特技</div><div class="tab">游戏数据库</div><div class="tab">战车工坊</div><div class="tab">NPC 浏览器</div><div class="tab">自定义 NPC</div></div><div class="main">
+<div class="tab" data-page="7">NPC 与字形</div><div class="tab" data-page="8">部件调试</div><div class="tab">添加物品</div><div class="tab">角色特技</div><div class="tab">游戏数据库</div><div class="tab">战车工坊</div><div class="tab">NPC 浏览器</div><div class="tab">自定义 NPC</div><div class="tab">音效测试</div></div><div class="main">
 <div class="page" id="page0"><div class="title">人物</div><div class="fields"><div class="field">队员 0–3<input type="text" maxlength="32" value="0"/></div>
 <div class="field">属性 0–6<input type="text" maxlength="32" value="0"/></div>
 <div class="field">数值<input type="text" maxlength="32" value="120"/></div>
@@ -94,6 +94,10 @@
 <div class="page" id="page14"><div class="title">自定义 NPC</div>
 <div class="ops"><div class="op" data-op="actors">角色列表</div></div>
 <div class="hint">选择角色编辑或预览。现场调整只在本图有效，保存后下次进图自动生成。写入需再次点击确认。</div></div>
+<div class="page" id="page15"><div class="title">音效测试</div>
+<div class="fields"><div class="field">音效代码 0–580<input type="text" maxlength="8" value="0"/></div></div>
+<div class="hint">输入十进制或 0x 十六进制代码。进入页面只显示有效数量，不会自动播放；切换代码会先停止上一个音效。异常只显示不退出。</div>
+<div class="ops"><div class="op" data-op="seinfo" data-label="查看音效表">查看音效表</div><div class="op" data-op="se" data-label="播放音效">播放音效</div><div class="op" data-op="sestop" data-label="停止音效">停止音效</div></div></div>
 <div id="status">自由行动时可读取数据</div><div id="report"></div></div></div>
 <div id="picker"><div class="title" id="pick-title">选择</div>
 <div class="ops"><div class="wide"><input type="text" maxlength="40" id="query"/></div><div class="pick" id="lookup">搜索</div><div class="pick" id="prev">上一页</div><div class="pick" id="next">下一页</div><div class="pick" id="back">返回</div></div>
