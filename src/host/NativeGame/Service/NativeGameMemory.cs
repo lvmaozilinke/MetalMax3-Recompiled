@@ -116,6 +116,10 @@ internal static class NativeGameMemory
     internal static byte[] ReadBytes(byte[] ram, uint address, int length) =>
         ram.AsSpan((int)(address - MainMemoryBase), length).ToArray();
 
+    /// <summary>按 ARM9 绝对地址写入一段字节。直接修改运行中的主存。</summary>
+    internal static void WriteBytes(byte[] ram, uint address, ReadOnlySpan<byte> data) =>
+        data.CopyTo(ram.AsSpan((int)(address - MainMemoryBase)));
+
     /// <summary>从只读缓冲区按小端读取 u32 并推进偏移（仅用于解包 MachineState 块）。</summary>
     private static uint ReadU32(ReadOnlySpan<byte> data, ref int offset)
     {
