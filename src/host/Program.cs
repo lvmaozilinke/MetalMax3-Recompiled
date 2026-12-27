@@ -684,7 +684,7 @@ internal static unsafe class Program
                 try
                 {
                     byte[] candidate = File.ReadAllBytes(args[++i]);
-                    if (LibRecomp.Savestate.TryRead(candidate, out _, out _, out _, out _, out _, out string stateError))
+                    if (LibRecomp.Savestate.TryValidate(candidate, out string stateError))
                     {
                         loadState = candidate;
                         s_pendingStatePath = Path.GetFullPath(args[i]);
@@ -768,7 +768,7 @@ internal static unsafe class Program
             try
             {
                 byte[] candidate = File.ReadAllBytes(statePath);
-                if (LibRecomp.Savestate.TryRead(candidate, out _, out _, out _, out _, out _, out string stateError))
+                if (LibRecomp.Savestate.TryValidate(candidate, out string stateError))
                 {
                     loadState = candidate;
                     s_pendingStatePath = statePath;
@@ -4177,6 +4177,7 @@ internal static unsafe class Program
                 {
                     int slot = item.Arg is >= 1 and <= SaveSlots.Count ? item.Arg : _saveSlot;
                     string statePath = SaveSlots.StatePathOf(_dataFolder, slot);
+                    var loadClock = Stopwatch.StartNew();
                     Console.Error.WriteLine($"[STATE] load slot {slot}: {statePath}");
                     if (!File.Exists(statePath))
                     {
@@ -4190,7 +4191,7 @@ internal static unsafe class Program
                     try
                     {
                         candidate = File.ReadAllBytes(statePath);
-                        if (!LibRecomp.Savestate.TryRead(candidate, out _, out _, out _, out _, out _, out string stateError))
+                        if (!LibRecomp.Savestate.TryValidate(candidate, out string stateError))
                         {
                             Console.Error.WriteLine($"[STATE] invalid slot {slot}: {stateError}");
                             UiBridge.mm3_ui_show_toast("warning", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
@@ -4211,6 +4212,7 @@ internal static unsafe class Program
                     // 优先走进程内恢复：只停止并重建游戏线程，UI/窗口/渲染器不重启。
                     // 旧线程无法在超时内停下时才回退到原来的「重启进程 + --load-state」。
                     s_pendingStatePath = statePath;
+                    double readMs = loadClock.Elapsed.TotalMilliseconds;
                     bool loadedInProcess = false;
                     if (_emulationStarted)
                     {
@@ -4220,10 +4222,12 @@ internal static unsafe class Program
                         if (Game.StopForReload())
                         {
                             _emulationStarted = false;
+                            double stopMs = loadClock.Elapsed.TotalMilliseconds;
                             ResetRecompiledFunctionTables();
+                            double tablesMs = loadClock.Elapsed.TotalMilliseconds;
                             s_pendingLoadState = candidate;
                             loadedInProcess = startEmulation();
-                            Console.Error.WriteLine($"[STATE] in-process load slot {slot}: start={loadedInProcess}");
+                            Console.Error.WriteLine($"[STATE] in-process load slot {slot}: start={loadedInProcess} readMs={readMs:F1} stopMs={stopMs-readMs:F1} tablesMs={tablesMs-stopMs:F1} startMs={loadClock.Elapsed.TotalMilliseconds-tablesMs:F1}");
                             if (!loadedInProcess)
                             {
                                 s_pendingLoadState = null;
