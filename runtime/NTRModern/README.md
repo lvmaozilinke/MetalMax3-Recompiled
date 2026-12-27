@@ -9,3 +9,11 @@
 ## 验证与维护
 
 用 .NET 10 构建 NTRModern.csproj，确保宿主加载本次生成的 NTRModern.dll。当前合并中文版可用存档 6 冷启动，检查获得护镜提示的前几十帧。若发生缺字，检查 Restore 后的 VRAMCNT 和 Pages，再查 DMA 目标。改变银行映射规则时检查 CPUMapping 与 MapPages，避免仅修改读档路径。回放输入及验证边界见[对话显示交接](../../docs/research/dialog-display/HANDOFF.md)。
+
+## 即时读档后的几何处理
+
+GeometryEngine.cs 的 Execute 按 GX 命令分发。矩阵加载和乘法的局部变量限定在各自 case 的块中，避免其他命令分配捕获变量的闭包。保留这两个作用域。
+
+GeometryEngine.Polygons.cs 的 Clip 为每个线程保留两份临时顶点列表。每个轴先裁正面、再裁负面，然后按原顺序处理颜色。临时列表只用于同步、非重入的裁剪，输出顶点列表仍独立分配。IsHiddenOneDot 逐顶点检查屏幕位置和深度，避免捕获谓词。
+
+随 NTRModern 自动启用，依赖宿主的几何命令流。调试时比较同一槽位、同一视角的分配量和帧率，检查屏幕边缘和单点多边形。当前只在静止地图做了性能采样，复杂战斗与其他地图仍需回归。

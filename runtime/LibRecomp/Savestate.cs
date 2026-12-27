@@ -89,8 +89,17 @@ public static class Savestate
     }
 
     /// <summary>读取快照文件,拆出机器状态与两个 CPU 的上下文/续点。</summary>
+    public static bool TryValidate(ReadOnlySpan<byte> data, out string error) =>
+        TryParse(data, false, out _, out _, out _, out _, out _, out error);
+
     public static bool TryRead(
+        ReadOnlySpan<byte> data, out byte[] machine, out byte[] arm9Context, out uint arm9Pc,
+        out byte[] arm7Context, out uint arm7Pc, out string error) =>
+        TryParse(data, true, out machine, out arm9Context, out arm9Pc, out arm7Context, out arm7Pc, out error);
+
+    private static bool TryParse(
         ReadOnlySpan<byte> data,
+        bool materialize,
         out byte[] machine,
         out byte[] arm9Context,
         out uint arm9Pc,
@@ -105,26 +114,30 @@ public static class Savestate
         arm7Pc = 0;
         try
         {
-            using var stream = new MemoryStream(data.ToArray(), writable: false);
-            using var reader = new BinaryReader(stream, Encoding.UTF8);
-            if (reader.ReadUInt32() != Magic)
+            if (ReadWord(ref data) != Magic)
             {
                 error = "不是 MM3 即时存档(magic 不匹配)。";
                 return false;
             }
 
-            int version = reader.ReadInt32();
+            int version = (int)ReadWord(ref data);
             if (version != Version)
             {
                 error = $"快照版本 {version} 与运行时 {Version} 不一致。";
                 return false;
             }
 
-            machine = ReadBlock(reader);
-            arm9Context = ReadBlock(reader);
-            arm9Pc = reader.ReadUInt32();
-            arm7Context = ReadBlock(reader);
-            arm7Pc = reader.ReadUInt32();
+            var snapshot = ReadBlock(ref data);
+            var arm9 = ReadBlock(ref data);
+            arm9Pc = ReadWord(ref data);
+            var arm7 = ReadBlock(ref data);
+            arm7Pc = ReadWord(ref data);
+            if (materialize)
+            {
+                machine = snapshot.ToArray();
+                arm9Context = arm9.ToArray();
+                arm7Context = arm7.ToArray();
+            }
             error = "";
             return true;
         }
@@ -295,14 +308,25 @@ public static class Savestate
         writer.Write(data);
     }
 
-    private static byte[] ReadBlock(BinaryReader reader)
+    private static uint ReadWord(ref ReadOnlySpan<byte> data)
     {
-        int length = reader.ReadInt32();
+        if (data.Length < 4) throw new EndOfStreamException();
+        uint value = BinaryPrimitives.ReadUInt32LittleEndian(data);
+        data = data[4..];
+        return value;
+    }
+
+    private static ReadOnlySpan<byte> ReadBlock(ref ReadOnlySpan<byte> data)
+    {
+        int length = (int)ReadWord(ref data);
         if (length < 0 || length > 64 * 1024 * 1024)
         {
             throw new InvalidDataException($"快照块长度异常: {length}");
         }
 
-        return reader.ReadBytes(length);
+        if (length > data.Length) throw new EndOfStreamException();
+        var block = data[..length];
+        data = data[length..];
+        return block;
     }
 }
