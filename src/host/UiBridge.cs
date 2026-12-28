@@ -182,6 +182,8 @@ internal static unsafe class UiBridge
         public int BattleMessageSpeed;
         public int BattleAnimationSpeed;
         public int BattleSettlement;
+        public int Subjobs;
+        public int SubjobDedup;
 	}
 
     [StructLayout(LayoutKind.Sequential)]
@@ -342,6 +344,9 @@ internal static unsafe class UiBridge
         [MarshalAs(UnmanagedType.LPUTF8Str)] string title,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string body,
         DialogOption* options, int count, delegate* unmanaged[Cdecl]<ulong, int, int, void> onResult, int leftAligned);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_subjob(int* rects, nint* text, int percent);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void mm3_ui_set_dialog_body(ulong session,

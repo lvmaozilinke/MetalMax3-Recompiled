@@ -27,6 +27,7 @@ internal sealed class ExperimentalFeatures
     }
 
     private readonly HostSettings _settings;
+    private readonly bool _subjobs, _subjobDedup, _trial;
     private readonly bool _tankMenuY;
     private readonly bool _rmiWindowed;
     private readonly bool _rmiWindowedDebug;
@@ -39,6 +40,9 @@ internal sealed class ExperimentalFeatures
     public ExperimentalFeatures(HostSettings settings)
     {
         _settings = settings;
+        _subjobs = settings.Subjobs;
+        _subjobDedup = settings.SubjobDedup;
+        _trial = !settings.SubjobsConfigured && Environment.GetEnvironmentVariable("MM3_SOLDIER_TRIAL") == "1";
         _tankMenuY = settings.TankMenuYSwitch;
         _rmiWindowed = settings.RmiWindowed;
         _rmiWindowedDebug = settings.RmiWindowedDebug;
@@ -93,6 +97,7 @@ internal sealed class ExperimentalFeatures
 
     public void Install(string? romHash, Func<bool>? inBattle = null)
     {
+        if (romHash == RomVersions.ChineseMerged) SoldierTrial.InstallLevelText();
         BattleIntroWait.Install(romHash);
         BattleTempo.Install(romHash, inBattle);
         NativeUiTest.Install();
@@ -176,8 +181,9 @@ internal sealed class ExperimentalFeatures
         if (s_battleTransformControlSupported)
             BattleTransformControl.Install();
         if (romHash == RomVersions.ChineseMerged &&
-            Environment.GetEnvironmentVariable("MM3_SOLDIER_TRIAL") == "1")
-            SoldierTrial.Install();
+            (_subjobs || _trial))
+            SoldierTrial.Install(_subjobs, _subjobDedup);
+        if (romHash == RomVersions.ChineseMerged) SoldierTrial.InstallNativeRecords();
         if (romHash == RomVersions.ChineseMerged) BattleSettlement.Install();
     }
 

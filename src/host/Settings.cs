@@ -131,6 +131,9 @@ internal sealed unsafe class HostSettings
     public int BattleAttackMemoryMode { get; set; } = 1;
     public int BattleActionGap { get; set; } = 1;
     public int BattleAnimationSpeed { get; set; } = 1;
+    public bool SubjobDedup { get; set; }
+    public bool Subjobs { get; set; }
+    internal bool SubjobsConfigured { get; private set; }
     public bool BattleSettlement { get; set; }
     public int BattleMessageSpeed { get; set; } = 1;
     public int EnemyDamageMultiplier { get; set; } = 1;
@@ -289,6 +292,8 @@ internal sealed unsafe class HostSettings
             BattleAttackMemoryMode = BattleAttackMemoryMode,
             BattleActionGap = BattleActionGap,
             BattleAnimationSpeed = BattleAnimationSpeed,
+            SubjobDedup = SubjobDedup ? 1 : 0,
+            Subjobs = Subjobs ? 1 : 0,
             BattleSettlement = BattleSettlement ? 1 : 0,
             BattleMessageSpeed = BattleMessageSpeed,
             BattleTransformControl = BattleTransformControl ? 1 : 0,
@@ -394,6 +399,8 @@ internal sealed unsafe class HostSettings
         BattleAttackMemoryMode = Math.Clamp(n.BattleAttackMemoryMode, 0, 2);
         BattleActionGap = Math.Clamp(n.BattleActionGap, 1, 4);
         BattleAnimationSpeed = n.BattleAnimationSpeed == 2 ? 2 : 1;
+        SubjobDedup = n.SubjobDedup != 0;
+        Subjobs = n.Subjobs != 0;
         BattleSettlement = n.BattleSettlement != 0;
         BattleMessageSpeed = n.BattleMessageSpeed == -1 ? -1 : Math.Clamp(n.BattleMessageSpeed, 1, 4);
         BattleTransformControl = n.BattleTransformControl != 0;
@@ -770,6 +777,16 @@ internal sealed unsafe class HostSettings
                     if (int.TryParse(val, out int animationSpeed) && animationSpeed is 1 or 2)
                         s.BattleAnimationSpeed = animationSpeed;
                     break;
+                case "gameplay.subjob_dedup":
+                    if (bool.TryParse(val, out bool dedup)) s.SubjobDedup = dedup;
+                    break;
+                case "gameplay.subjobs":
+                    if (bool.TryParse(val, out bool subjobs))
+                    {
+                        s.Subjobs = subjobs;
+                        s.SubjobsConfigured = true;
+                    }
+                    break;
                 case "battle.settlement":
                     if (bool.TryParse(val, out bool settlement)) s.BattleSettlement = settlement;
                     break;
@@ -1000,6 +1017,8 @@ internal sealed unsafe class HostSettings
             $"battle.attack_memory = {BattleAttackMemoryMode}",
             $"battle.action_gap = {BattleActionGap}",
             $"battle.animation_speed = {BattleAnimationSpeed}",
+            $"gameplay.subjob_dedup = {(SubjobDedup ? "true" : "false")}",
+            $"gameplay.subjobs = {(Subjobs ? "true" : "false")}",
             $"battle.settlement = {(BattleSettlement ? "true" : "false")}",
             $"battle.message_speed = {BattleMessageSpeed}",
             $"battle.transform_control = {(BattleTransformControl ? "true" : "false")}",

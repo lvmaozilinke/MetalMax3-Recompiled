@@ -21,6 +21,12 @@ internal static class NativeGlyphMap
         return map;
     });
 
+    private static readonly Lazy<Dictionary<char, ushort>> Codes = new(() => s_map.Value
+        .Where(pair => pair.Key >= 32 && pair.Key != 36 && pair.Value.Length == 1)
+        .GroupBy(pair => pair.Value[0]).ToDictionary(group => group.Key, group => group.First().Key));
+
+    internal static ushort Encode(char ch) => ch == 10 ? (ushort)10 : Codes.Value.GetValueOrDefault(ch);
+
     /// <summary>
     /// 把字形码位序列解码成中文文本。
     /// </summary>

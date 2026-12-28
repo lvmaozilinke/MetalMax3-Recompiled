@@ -1,5 +1,4 @@
 #include "settings_window.hpp"
-#include "../res/components/hunter-intel/hunter_intel.hpp"
 
 #include "app.hpp"
 #include "bool_button.hpp"
@@ -699,6 +698,8 @@ void SettingsWindow::snapshot_restart_settings() {
     mInitialHdBattleBg = cfg().hd_battle_bg;
     mInitialTankMenuY = cfg().tank_menu_y_switch;
     mInitialRmiWindowed = cfg().rmi_windowed;
+    mInitialSubjobs = cfg().subjobs;
+    mInitialSubjobDedup = cfg().subjob_dedup;
     mInitialHdDialogText = cfg().hd_dialog_text;
     mInitialDialogFont = cfg().hd_dialog_font;
     mInitialDialogSize = cfg().hd_dialog_size;
@@ -742,6 +743,8 @@ void SettingsWindow::hide(bool close) {
         (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg ||
          cfg().tank_menu_y_switch != mInitialTankMenuY ||
          cfg().rmi_windowed != mInitialRmiWindowed ||
+         cfg().subjobs != mInitialSubjobs ||
+         cfg().subjob_dedup != mInitialSubjobDedup ||
          cfg().hd_dialog_text != mInitialHdDialogText ||
          cfg().hd_dialog_font != mInitialDialogFont ||
          cfg().hd_dialog_size != mInitialDialogSize ||
@@ -1503,6 +1506,34 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
         });
     }
 
+    {
+        auto& jobs = left.add_select_button({
+            .key = i18n::pick("副职业", "副職業", "Subjobs", "サブ職業"),
+            .getValue = [] { return Rml::String(cfg().subjobs ? i18n::pick("开启", "開啟", "On", "オン") : i18n::pick("关闭", "關閉", "Off", "オフ")); },
+        });
+        left.register_control(jobs, right, [](Pane& pane) {
+            pane.add_child<BoolButton>(BoolButton::Props{
+                .key = i18n::pick("副职业", "副職業", "Subjobs", "サブ職業"),
+                .getValue = [] { return cfg().subjobs != 0; },
+                .setValue = [](bool on) { cfg().subjobs = on; commit(); },
+                .isModified = [] { return false; },
+            });
+            pane.add_text(i18n::pick("合并中文版单机可用。两项设置均重启生效，关闭后保留进度。", "合併中文版單機可用。兩項設定均重啟生效，關閉後保留進度。", "Merged Chinese ROM, offline only. Both settings require a restart. Progress is retained.", "統合中国語版のオフライン専用。両設定とも再起動後に反映。進行を保持。"));
+            pane.add_child<BoolButton>(BoolButton::Props{
+                .key = i18n::pick("职业排重", "職業排重", "Prevent duplicate jobs", "同職業の重複防止"),
+                .getValue = [] { return cfg().subjob_dedup != 0; },
+                .setValue = [](bool on) { cfg().subjob_dedup = on; commit(); },
+                .isModified = [] { return false; },
+            });
+            pane.add_text(i18n::pick("同职业使用副职业为主职业时，不增加新技能。", "同職業使用副職業為主職業時，不增加新技能。", "Matching main and secondary jobs grant no extra skills.", "主職と副職が同じ場合、特技は追加されません。"));
+            pane.add_text(i18n::pick(
+                "该功能已脱离原版sav记忆体，后续转为mm3save文件。若在已开启副职业的存档中，关闭副职业再进行保存，会使之前副职业的进度清零，请注意。",
+                "此功能已脫離原版sav記憶體，改為使用mm3save檔案。若於已開啟副職業的存檔中關閉副職業後儲存，先前副職業進度將會清空，請留意。",
+                "This feature no longer uses the original sav memory and now uses mm3save files. If you disable subjob and save in a subjob-enabled save, your subjob progress will be cleared.",
+                "この機能は元のsavメモリを使用せず、mm3saveファイルで管理します。サブジョブを有効にしたセーブデータでサブジョブを無効にして保存すると、サブジョブの進捗が消去されますのでご注意ください。"
+            ));
+        });
+    }
     bool_row(left, right,
         i18n::pick("战斗结算优化", "戰鬥結算優化", "Battle results", "戦闘結果のまとめ"),
         [](auto& s) -> int32_t& { return s.battle_settlement; },
@@ -1709,52 +1740,51 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                        &Mm3UiSettings::battle_hunter_killer_damage_percent, 10, 300);
         });
     }
-
-    {
-        auto& hd = left.add_select_button({
-            .key = i18n::pick("高清文字渲染", "高畫質文字渲染", "HD Dialogue Text", "高精細テキスト"),
-            .getValue = [] { return Rml::String(cfg().hd_dialog_text ? i18n::pick("开启", "開啟", "On", "オン") : i18n::pick("关闭", "關閉", "Off", "オフ")); },
-        });
-        left.register_control(hd, right, [](Pane& pane) {
-            auto& preview = pane.add_button({.text = i18n::pick("预览扩展情报窗口", "預覽擴展情報視窗", "Preview Hunter Intel", "ハンター情報を表示")});
-            preview.on_pressed([] { hunter_intel::open(); });
-            pane.add_child<BoolButton>(BoolButton::Props{
-                .key = i18n::pick("高清对话正文", "高畫質對話正文", "HD dialogue", "高精細な会話文"),
-                .getValue = [] { return cfg().hd_dialog_text != 0; },
-                .setValue = [](bool enabled) { cfg().hd_dialog_text = enabled ? 1 : 0; commit(); },
-                .isModified = [] { return false; },
-            });
-            auto choices = [&pane](const char* title, int32_t Mm3UiSettings::*field, std::initializer_list<const char*> labels) {
-                pane.add_text(title);
-                int index = 0;
-                for (auto label : labels) {
-                    const int value = index++;
-                    auto& button = pane.add_button({
-                        .text = label,
-                        .isSelected = [field, value] { return cfg().*field == value; },
-                    });
-                    button.on_pressed([field, value] {
-                        play_sound(kSoundClick);
-                        cfg().*field = value;
-                        commit();
-                    });
-                }
-            };
-            choices(i18n::pick("正文字体", "正文字體", "Font", "フォント"), &Mm3UiSettings::hd_dialog_font, {
-                i18n::pick("微软雅黑", "微軟雅黑", "YaHei", "YaHei"), i18n::pick("宋体", "宋體", "SimSun", "SimSun"),
-                i18n::pick("黑体", "黑體", "SimHei", "SimHei"), i18n::pick("楷体", "楷體", "KaiTi", "KaiTi") });
-            choices(i18n::pick("字号（原屏像素）", "字級（原屏像素）", "Size (DS pixels)", "サイズ (px)"),
-                    &Mm3UiSettings::hd_dialog_size, { "11.5", "10", "11", "12", "13" });
-            choices(i18n::pick("正文框调色", "正文框調色", "Window tint", "会話枠の色"), &Mm3UiSettings::hd_dialog_tint, {
-                i18n::pick("原色", "原色", "Original", "オリジナル"), i18n::pick("紫罗兰", "紫羅蘭", "Violet", "紫"),
-                i18n::pick("海蓝", "海藍", "Ocean", "青"), i18n::pick("暖棕", "暖棕", "Chestnut", "茶"),
-                i18n::pick("墨绿", "墨綠", "Forest", "深緑") });
-            pane.add_text(i18n::pick("重启生效。请关闭 NPC 对话接管。仅替换已识别的正文，保留原版输入和翻页。",
-                "重新啟動生效。請關閉 NPC 對話接管。僅替換已識別的正文。",
-                "Restart required. Turn off NPC Dialogue Takeover. Original input and timing are preserved.",
-                "再起動後に有効。NPC 会話の置換をオフにしてください。"));
-        });
-    }
+//
+//     {
+//         auto& hd = left.add_select_button({
+//             .key = i18n::pick("高清文字渲染[可能不生效]", "高畫質文字渲染", "HD Dialogue Text", "高精細テキスト"),
+//             .getValue = [] { return Rml::String(cfg().hd_dialog_text ? i18n::pick("开启", "開啟", "On", "オン") : i18n::pick("关闭", "關閉", "Off", "オフ")); },
+//         });
+//         left.register_control(hd, right, [](Pane& pane) {
+//             pane.add_child<BoolButton>(BoolButton::Props{
+//                 .key = i18n::pick("高清对话正文", "高畫質對話正文", "HD dialogue", "高精細な会話文"),
+//                 .getValue = [] { return cfg().hd_dialog_text != 0; },
+//                 .setValue = [](bool enabled) { cfg().hd_dialog_text = enabled ? 1 : 0; commit(); },
+//                 .isModified = [] { return false; },
+//             });
+//             auto choices = [&pane](const char* title, int32_t Mm3UiSettings::*field, std::initializer_list<const char*> labels) {
+//                 pane.add_text(title);
+//                 int index = 0;
+//                 for (auto label : labels) {
+//                     const int value = index++;
+//                     auto& button = pane.add_button({
+//                         .text = label,
+//                         .isSelected = [field, value] { return cfg().*field == value; },
+//                     });
+//                     button.on_pressed([field, value] {
+//                         play_sound(kSoundClick);
+//                         cfg().*field = value;
+//                         commit();
+//                     });
+//                 }
+//             };
+//             choices(i18n::pick("正文字体", "正文字體", "Font", "フォント"), &Mm3UiSettings::hd_dialog_font, {
+//                 i18n::pick("微软雅黑", "微軟雅黑", "YaHei", "YaHei"), i18n::pick("宋体", "宋體", "SimSun", "SimSun"),
+//                 i18n::pick("黑体", "黑體", "SimHei", "SimHei"), i18n::pick("楷体", "楷體", "KaiTi", "KaiTi") });
+//             choices(i18n::pick("字号（原屏像素）", "字級（原屏像素）", "Size (DS pixels)", "サイズ (px)"),
+//                     &Mm3UiSettings::hd_dialog_size, { "11.5", "10", "11", "12", "13" });
+//             choices(i18n::pick("正文框调色", "正文框調色", "Window tint", "会話枠の色"), &Mm3UiSettings::hd_dialog_tint, {
+//                 i18n::pick("原色", "原色", "Original", "オリジナル"), i18n::pick("紫罗兰", "紫羅蘭", "Violet", "紫"),
+//                 i18n::pick("海蓝", "海藍", "Ocean", "青"), i18n::pick("暖棕", "暖棕", "Chestnut", "茶"),
+//                 i18n::pick("墨绿", "墨綠", "Forest", "深緑") });
+//             pane.add_text(i18n::pick("重启生效。请关闭 NPC 对话接管。仅替换已识别的正文，保留原版输入和翻页。",
+//                 "重新啟動生效。請關閉 NPC 對話接管。僅替換已識別的正文。",
+//                 "Restart required. Turn off NPC Dialogue Takeover. Original input and timing are preserved.",
+//                 "再起動後に有効。NPC 会話の置換をオフにしてください。"));
+//         });
+//     }
+//
     {
         auto& npc = left.add_select_button({
             .key = i18n::pick("NPC 对话接管", "NPC 對話接管", "NPC Dialogue Takeover", "NPC 会話の置換"),
@@ -2377,11 +2407,11 @@ void SettingsWindow::build_debug_tab(Rml::Element* content) {
 
     left.add_section(i18n::pick("存档操作", "存檔操作", "Save Data", "セーブデータ"));    add_action(i18n::pick("立即写入当前存档到磁盘", "立即寫入目前存檔到磁碟", "Flush Save to Disk", "セーブをディスクへ書込"),
                MM3_ACT_SAVE_BATTERY);
-    add_action(i18n::pick("导入 / 加载存档 (.sav)...", "匯入 / 載入存檔 (.sav)...", "Load / Import Save (.sav)...",
-                          "セーブデータ読込 (.sav)..."),
+    add_action(i18n::pick("导入 / 加载存档 (.mm3save / .sav)...", "匯入 / 載入存檔 (.mm3save / .sav)...", "Load / Import Save (.mm3save / .sav)...",
+                          "セーブデータ読込 (.mm3save / .sav)..."),
                MM3_ACT_IMPORT_SAVE);
-    add_action(i18n::pick("导出 / 备份存档 (.sav)...", "匯出 / 備份存檔 (.sav)...", "Export / Backup Save (.sav)...",
-                          "セーブデータ書き出し (.sav)..."),
+    add_action(i18n::pick("导出 / 备份存档 (.mm3save / .sav)...", "匯出 / 備份存檔 (.mm3save / .sav)...", "Export / Backup Save (.mm3save / .sav)...",
+                          "セーブデータ書き出し (.mm3save / .sav)..."),
                MM3_ACT_EXPORT_SAVE);
 
     left.add_text(i18n::pick("存档类操作会弹出系统文件对话框;暂停状态下可用单帧步进配合寄存器观察。",

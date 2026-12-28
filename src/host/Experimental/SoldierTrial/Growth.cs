@@ -1,3 +1,4 @@
+using MetalMax3.Ui;
 using MetalMax3.NativeGame.Service;
 using RecompiledFuncs.ARM9;
 using M = NTRModern.ARM9.Memory;
@@ -6,10 +7,17 @@ namespace MetalMax3.Experimental;
 
 internal static partial class SoldierTrial
 {
-    private static readonly bool Growth = Environment.GetEnvironmentVariable("MM3_SOLDIER_GROWTH") == "1";
-    internal static int Level { get; private set; } = Growth ? 0 : 60;
-    internal static uint Experience { get; private set; }
-    private static string? notice;
+    private static bool Growth = Environment.GetEnvironmentVariable("MM3_SOLDIER_GROWTH") == "1";
+    internal static int Level => Growth ? LevelAt(Experience) : 60;
+    internal static uint Experience { get => Growth ? Current.Exp : Thresholds[60]; private set => Current.Exp = value; }
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<(string Title, string Text)> notices = new();
+    private static string PlayerName()
+    {
+        Span<ushort> name = stackalloc ushort[6];
+        for (uint i = 0; i < 6; i++) name[(int)i] = M.Peek<ushort>(Player(owner) + i * 2);
+        string text = NativeGlyphMap.Decode(name);
+        return string.IsNullOrWhiteSpace(text) || text.Contains('?') ? $"队员 #{owner}" : text;
+    }
 
     // 2R cumulative thresholds, indexed by attained level (including zero).
     private static ReadOnlySpan<uint> Thresholds =>
@@ -35,50 +43,41 @@ internal static partial class SoldierTrial
 
     private static void ResetGrowth()
     {
-        Level = Growth ? 0 : 60;
-        Experience = 0;
-        Interlocked.Exchange(ref notice, null);
+        owner = 0;
+        for (int i = 0; i < Members.Length; i++) Members[i] = new Member();
+        notices.Clear();
     }
 
-    private static string Progress => Level == 99 ? "Lv.99 已满级" :
-        $"Lv.{Level}  EXP {Experience}  距升级 {Thresholds[Level + 1] - Experience}";
 
     // Do not invoke the native UI from the emulation thread.
     internal static void PresentNotice()
     {
-        if (Volatile.Read(ref notice) != null && Interlocked.Exchange(ref notice, null) is { } text)
-            UiBridge.mm3_ui_show_toast("info", "副职业 · 士兵", text, 5000);
+        DrawManager();
+        if (notices.TryDequeue(out var message))
+            UiBridge.mm3_ui_show_toast("info", message.Title, message.Text, 5000);
     }
 
     private static bool CanOpen(uint mask)
     {
-        if (!Growth) return true;
-        if (mask == 7)
-        {
-            Interlocked.Exchange(ref notice, Progress);
-            return true;
-        }
-        // An empty battle list would fall through to the native "no skills" path.
-        int first = 100;
+        if (Suppressed(owner)) return false;
+        if (mask == 7) return true;
         for (uint i = 0; i < 9; i++)
         {
             uint row = Record(i);
-            if ((M.Peek<byte>(0x02106058u + M.Peek<byte>(row + 8)) & mask) == 0) continue;
-            first = Math.Min(first, (int)M.Peek<byte>(row + 4));
+            if ((M.Peek<byte>(0x02106058u + M.Peek<byte>(row + 8)) & mask) == 0 ||
+                Level < M.Peek<byte>(row + 4)) continue;
+            if (!Limited(i) || (Current.Initialized ? Uses[i] : Maximum(i)) > 0) return true;
         }
-        if (Level >= first) return true;
-        Interlocked.Exchange(ref notice, $"{Progress}，Lv.{first} 解锁首个{(mask == 1 ? "地图" : "战斗")}技能");
         return false;
     }
 
-    private static void Award(uint amount)
+    private static BattleSettlement.Subjob? Award(uint amount)
     {
-        if (amount == 0 || Experience == 9_999_999) return;
-        if (!initialized) Refill();
+        if (amount == 0 || Experience == 9_999_999) return null;
+        if (!Current.Initialized) Refill();
         int before = Level;
         uint gain = Math.Min(amount, 9_999_999u - Experience);
         Experience += gain;
-        Level = LevelAt(Experience);
         List<string> learned = [];
         for (uint i = 0; i < 9; i++)
         {
@@ -86,11 +85,9 @@ internal static partial class SoldierTrial
             if (before >= required || Level < required) continue;
             // A multi-level jump initializes only the newly unlocked skills.
             Uses[i] = (byte)Maximum(i);
-            learned.Add(NativeSkillService.Find((int)Skill(i))?.Name ?? $"技能 {Skill(i)}");
+            if (!Suppressed(owner)) learned.Add(NativeSkillService.Find((int)Skill(i))?.Name ?? $"技能 {Skill(i)}");
         }
-        string change = before == Level ? Progress : $"Lv.{before} → {Progress}";
-        string skills = learned.Count == 0 ? "" : $"  习得 {string.Join("、", learned)}";
-        Interlocked.Exchange(ref notice, $"+{gain} EXP  {change}{skills}");
+        return new(PlayerName(), Names[job], before, Level, gain, learned.ToArray());
     }
 
     private static void InstallGrowth()
@@ -99,11 +96,20 @@ internal static partial class SoldierTrial
         var level = Funcs.Patches.FUN_0209112C;
         Funcs.Patches.FUN_0209112C = ctx =>
         {
-            // The same function grants scripted EXP. Only accept the battle payout call.
-            uint reward = Fresh && !Multiplayer && ctx.R14 == 0x02091B17 &&
-                ctx.R0 == 0 && ctx.R3 < 4 ? ctx.R1 : 0;
+            uint id = ctx.R0;
+            bool battle = ctx.R14 == 0x02091B17 && ctx.R3 < 4;
+            // 086B02 grants party EXP outside combat. 07FB6E passes zero for a
+            // native level check and must not grant the same experience twice.
+            bool field = ctx.R14 == 0x02086B07 && ctx.R3 == uint.MaxValue;
+            uint reward = Fresh && (field || battle) && Human(id) ? ctx.R1 : 0;
             level(ctx);
-            if (Fresh && reward != 0) Award(reward);
+            if (!Fresh || reward == 0) return;
+            BattleSettlement.Subjob? message = null;
+            ForMember(id, () => message = Award(reward));
+            if (message == null || (battle && BattleSettlement.AddSubjob(message))) return;
+            if (message.Before != message.After)
+                ShowLevel(ctx, [$"{message.Name}的副职业{message.Job}\n升到了{message.After}级！",
+                    .. message.Learned.Select(name => $"习得了{name}！")]);
         };
     }
 }
