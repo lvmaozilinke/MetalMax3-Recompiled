@@ -44,8 +44,8 @@ constexpr int kAxisCaptureThreshold = 22000;
 // 调试遥测文本的刷新间隔(毫秒)。
 constexpr Uint64 kTelemetryRefreshMs = 200;
 
-// 「战斗调试」敌人入场 HP 覆盖的上限。游戏里敌人 HP 用 u16 存,原生上限就是 65535。
-constexpr int kMaxEnemyHpOverride = 65535;
+// 「战斗调试」敌人入场 HP 覆盖的上限。超过 65535 由宿主保存。
+constexpr int kMaxEnemyHpOverride = 9999999;
 
 Mm3UiSettings& cfg() { return app().settings; }
 
@@ -698,6 +698,7 @@ void SettingsWindow::snapshot_restart_settings() {
     mInitialHdBattleBg = cfg().hd_battle_bg;
     mInitialTankMenuY = cfg().tank_menu_y_switch;
     mInitialRmiWindowed = cfg().rmi_windowed;
+    mInitialDifficulty = cfg().ng_difficulty;
     mInitialScrap = cfg().scrap_transfer;
     mInitialSubjobs = cfg().subjobs;
     mInitialSubjobDedup = cfg().subjob_dedup;
@@ -744,6 +745,7 @@ void SettingsWindow::hide(bool close) {
         (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg ||
          cfg().tank_menu_y_switch != mInitialTankMenuY ||
          cfg().rmi_windowed != mInitialRmiWindowed ||
+         cfg().ng_difficulty != mInitialDifficulty ||
          cfg().scrap_transfer != mInitialScrap || cfg().subjobs != mInitialSubjobs ||
          cfg().subjob_dedup != mInitialSubjobDedup ||
          cfg().hd_dialog_text != mInitialHdDialogText ||
@@ -1467,6 +1469,12 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                 });
                 pane.add_text(std::move(help));
             };
+            addToggle(i18n::pick("多周目难度设置", "多周目難度設定", "New Game+ Difficulty", "周回難易度設定"),
+                      &Mm3UiSettings::ng_difficulty,
+                      i18n::pick("合并中文版单机，重启生效。继承重开时选择难度，已有星星的存档可改变游戏模式。在记忆中心保存后写入对应槽位。",
+                                 "合併中文版單機，重啟生效。繼承重開時選擇難度，有星星的存檔可改變模式。在記憶中心保存。",
+                                 "Merged Chinese ROM, offline. Restart required. Choose difficulty on inheritance or change it on a starred save. Save at the memory center.",
+                                 "統合中国語版・オフライン専用。再起動後、引き継ぎ時や星付きデータで難易度を選択。記録センターで保存。"));
             addToggle(i18n::pick("废铁分装", "廢鐵分裝", "Split scrap", "鉄くず分割"),
                                   &Mm3UiSettings::scrap_transfer,
                     i18n::pick("合并中文版单机，重启生效。普通废铁交换时左右选位，上下改数。捡到废铁时不是替换而是合并。回收与出售待验证，请先备份存档。",
@@ -1783,11 +1791,11 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                                      "During Roar, choose up to one bonus command per round.",
                                      "咆哮の効果中は、各ターンに最大1回の追加行動を選べます。"));
             addPercent(i18n::pick("裂钢爪伤害", "裂鋼爪傷害", "Steel Claw Damage", "鋼裂爪のダメージ"),
-                       &Mm3UiSettings::battle_steel_claw_damage_percent, 10, 300);
+                       &Mm3UiSettings::battle_steel_claw_damage_percent, 10, 1000);
             addPercent(i18n::pick("AT斩击伤害", "AT斬擊傷害", "AT Slash Damage", "AT斬撃のダメージ"),
-                       &Mm3UiSettings::battle_at_slash_damage_percent, 10, 300);
+                       &Mm3UiSettings::battle_at_slash_damage_percent, 10, 1000);
             addPercent(i18n::pick("猎人杀手伤害", "獵人殺手傷害", "Hunter Killer Damage", "ハンターキラーのダメージ"),
-                       &Mm3UiSettings::battle_hunter_killer_damage_percent, 10, 300);
+                       &Mm3UiSettings::battle_hunter_killer_damage_percent, 10, 1000);
         });
     }
 //
@@ -2421,7 +2429,7 @@ void SettingsWindow::build_debug_tab(Rml::Element* content) {
                              "Save actions open the system file dialog; while paused, use single-frame stepping to inspect registers.",
                              "セーブ操作ではシステムのファイルダイアログが開きます。一時停止中は1フレーム実行でレジスタを確認できます。"));
 
-    // 战斗调试:敌人入场 HP 覆盖 + 敌方伤害倍率。两个都是即时生效的调试项,不需要重启。
+    // 战斗调试：属性倍率只影响之后入场的敌人。
     // 直接放在左栏,不占用右栏的实时遥测面板。
     left.add_section(i18n::pick("战斗调试", "戰鬥除錯", "Battle Debug", "バトルデバッグ"));
 
@@ -2439,6 +2447,44 @@ void SettingsWindow::build_debug_tab(Rml::Element* content) {
         .step = 100,
     });
 
+    auto stat_percent = [&left](Rml::String title, int32_t Mm3UiSettings::*field) {
+        const int limit = (field == &Mm3UiSettings::enemy_hp_pct ? kMaxEnemyHpOverride : 65535) * 100;
+        left.add_child<NumberButton>(NumberButton::Props{
+            .key = std::move(title),
+            .getValue = [field] { return cfg().*field; },
+            .setValue = [field, limit](int v) {
+                cfg().*field = std::clamp(v, 1, limit);
+                commit();
+            },
+            .isDisabled = [] { return cheats_disabled(); },
+            .isModified = [field] { return cfg().*field != 100; },
+            .min = 1, .max = limit, .step = 5, .suffix = "%",
+        });
+    };
+    stat_percent(i18n::pick("敌人 HP 倍率", "敵人 HP 倍率", "Enemy HP", "敵HP倍率"), &Mm3UiSettings::enemy_hp_pct);
+    stat_percent(i18n::pick("敌人攻击力倍率", "敵人攻擊力倍率", "Enemy ATK", "敵攻撃倍率"), &Mm3UiSettings::enemy_attack_pct);
+    stat_percent(i18n::pick("敌人防御力倍率", "敵人防禦力倍率", "Enemy DEF", "敵防御倍率"), &Mm3UiSettings::enemy_defense_pct);
+    stat_percent(i18n::pick("敌人速度倍率", "敵人速度倍率", "Enemy SPD", "敵速度倍率"), &Mm3UiSettings::enemy_speed_pct);
+    left.add_child<BoolButton>(BoolButton::Props{
+        .key = i18n::pick("调试倍率全部覆盖难度", "除錯倍率全部覆蓋難度", "Override all difficulty stats", "全倍率をデバッグ値で上書き"),
+        .getValue = [] { return cfg().enemy_force_defaults != 0; },
+        .setValue = [](bool v) { cfg().enemy_force_defaults = v; commit(); },
+        .isDisabled = [] { return cheats_disabled(); },
+        .isModified = [] { return false; },
+    });
+    left.add_child<BoolButton>(BoolButton::Props{
+        .key = i18n::pick("实时敌人属性", "即時敵人屬性", "Live enemy stats", "敵ステータス表示"),
+        .getValue = [] { return cfg().enemy_stats_hud != 0; },
+        .setValue = [](bool v) { cfg().enemy_stats_hud = v; commit(); },
+        .isDisabled = [] { return cheats_disabled(); },
+        .isModified = [] { return false; },
+    });
+    left.add_text(i18n::pick(
+        "100% 沿用难度，其他值逐项覆盖。开启全部覆盖后 100% 为原值。HP 输入 50000 即 500 倍，上限 9999999 点。仅新入场生效，固定 HP 优先。",
+        "100% 沿用難度，其他值逐項覆蓋。全部覆蓋時 100% 為原值。固定 HP 優先，僅新入場生效。",
+        "100% inherits difficulty unless overriding all stats. Fixed HP wins. New enemies only.",
+        "100%は難易度を継承。全上書き時は原作値。固定HP優先。以後の出現時に適用。"));
+
     left.add_child<NumberButton>(NumberButton::Props{
         .key = i18n::pick("敌方伤害倍率", "敵方傷害倍率", "Enemy Damage Multiplier", "敵のダメージ倍率"),
         .getValue = [] { return std::clamp(cfg().battle_enemy_damage_mult, 1, 5); },
@@ -2455,15 +2501,15 @@ void SettingsWindow::build_debug_tab(Rml::Element* content) {
     });
 
     left.add_text(i18n::pick(
-        "敌人入场 HP 覆盖:敌人出现后把当前 HP 与最大 HP 一起改成设定值,0 表示关闭,上限 65535(按确认键可直接输入数值);只对之后入场的敌人生效。",
-        "敵人入場 HP 覆蓋:敵人出現後把目前 HP 與最大 HP 一起改成設定值,設為 0 表示關閉,上限 65535(按確認鍵可直接輸入數值);只對之後入場的敵人生效。",
-        "Enemy Entry HP Override: when an enemy enters, its current and maximum HP are both set to the chosen value; 0 disables it and the maximum is 65535 (press Confirm to type an exact value). It only applies to enemies that enter afterwards.",
-        "敵出現時のHP上書き:敵が出現すると現在HPと最大HPを設定値に変更します。0で無効、上限は65535(決定キーで数値を直接入力できます)。後から出現する敵にのみ有効。"));
+        "敌人入场 HP 覆盖:敌人出现后把当前 HP 与最大 HP 一起改成设定值,0 表示关闭,上限 9999999(按确认键可直接输入数值);只对之后入场的敌人生效。",
+        "敵人入場 HP 覆蓋:敵人出現後把目前 HP 與最大 HP 一起改成設定值,設為 0 表示關閉,上限 9999999(按確認鍵可直接輸入數值);只對之後入場的敵人生效。",
+        "Enemy Entry HP Override: when an enemy enters, its current and maximum HP are both set to the chosen value; 0 disables it and the maximum is 9999999 (press Confirm to type an exact value). It only applies to enemies that enter afterwards.",
+        "敵出現時のHP上書き:敵が出現すると現在HPと最大HPを設定値に変更します。0で無効、上限は9999999(決定キーで数値を直接入力できます)。後から出現する敵にのみ有効。"));
     left.add_text(i18n::pick(
-        "敌方伤害倍率:把敌方对我方造成的伤害放大到设定倍数(1 为原版),不影响我方输出;联机时这两项都停用。",
-        "敵方傷害倍率:把敵方對我方造成的傷害放大到設定倍數(1 為原版),不影響我方輸出;連線時這兩項都停用。",
-        "Enemy Damage Multiplier: multiplies the damage enemies deal to your party (1 = unmodified); your own attacks are unaffected. Both options are forced off during multiplayer.",
-        "敵のダメージ倍率:敵から受けるダメージを指定倍に増やします(1で原作通り)。味方の攻撃には影響しません。オンライン中は両方無効になります。"));
+        "敌方伤害倍率:把敌方对我方造成的伤害放大到设定倍数(1 为原版),不影响我方输出;联机时战斗调试停用。",
+        "敵方傷害倍率:把敵方對我方造成的傷害放大到設定倍數(1 為原版),不影響我方輸出;連線時戰鬥除錯停用。",
+        "Enemy Damage Multiplier: multiplies the damage enemies deal to your party (1 = unmodified); your own attacks are unaffected. Battle debug is disabled in multiplayer.",
+        "敵のダメージ倍率:敵から受けるダメージを指定倍に増やします(1で原作通り)。味方の攻撃には影響しません。オンライン中は無効です。"));
 
     // 右栏:实时遥测文本(在 update() 中每 200 ms 刷新一次)。
     render_debug_telemetry(right);

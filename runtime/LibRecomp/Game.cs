@@ -245,6 +245,9 @@ public static class Game
         }
     }
 
+    /// <summary>Live cartridge data for synchronous read-only inspection on the emulation thread.</summary>
+    public static ReadOnlySpan<byte> CurrentSave => SaveMemory.Data;
+
     /// <summary>Exports current save RAM (or the stored <c>.sav</c> file if idle) to <paramref name="destPath"/>.</summary>
     public static bool ExportSave(string destPath, string gameId, out string message)
     {

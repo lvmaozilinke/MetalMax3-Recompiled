@@ -977,7 +977,7 @@ internal static unsafe class Program
             WanMultiplayer.Poll();
             // 金手指每帧即时生效:联机激活时 IsActive=true,Cheats.ApplyFrame 内部直接 return(联机零执行)。
             Cheats.ApplyFrame((CheatFlags)(_settings.CheatFlags | s_forcedCheats), WanMultiplayer.IsActive);
-            // 战斗调试(敌人入场 HP 覆盖 / 敌方伤害倍率)每帧复核:联机中强制关闭,
+            // 入场属性与结算倍率每帧同步，联机时关闭，
             // 避免两端数值不一致导致状态不同步。
             ExperimentalFeatures.ApplyLiveSettings(_settings, WanMultiplayer.IsActive);
             // 自定义金手指（文件驱动 / AR 码）同样每帧执行；内部会按半秒节流检查文件热重载，
@@ -1237,6 +1237,7 @@ internal static unsafe class Program
             RecordExtensions.Begin();
             if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged)
                 Experimental.SoldierTrial.RegisterSaveData();
+            NgDifficulty.RegisterSaveData();
             if(s_developerTools)
             {
                 DeveloperTools.RegisterSaveData();
@@ -2061,6 +2062,7 @@ internal static unsafe class Program
                 {
                     if (Volatile.Read(ref s_inBattle))
                     {
+                        NTRModern.ARM9.EnemyHealth.Clear();
                         Volatile.Write(ref s_inBattle, false);
                         Console.Error.WriteLine($"[BATTLE] exit via FUN_02027280 R14=0x{ctx.R14:X8}");
                     }
@@ -2128,6 +2130,7 @@ internal static unsafe class Program
             origBattleCleanup(ctx);
             if (!LibRecomp.ARM9.Recomp.IsUnwinding && Volatile.Read(ref s_inBattle))
             {
+                NTRModern.ARM9.EnemyHealth.Clear();
                 Volatile.Write(ref s_inBattle, false);
                 VehiclePassengerCombat.ResetTransfers();
                 BattleAttackMemory.ResetBattle();
@@ -3072,6 +3075,8 @@ internal static unsafe class Program
         telemetry.HdMs = hdMs;
         telemetry.HdCacheMb = hdCacheMb;
 
+        if (_emulationStarted && _settings.EnemyStatsHud && !WanMultiplayer.IsActive && IsInBattle())
+            EnemyEntryStats.ReadHud(telemetry.EnemyStats);
         return telemetry;
     }
 
