@@ -4,6 +4,10 @@ internal static partial class GeometryEngine
 {
     private const int MaxPolygons = 2048;
     private const int MaxVertices = 6144;
+    // 宽屏扩展区裁剪范围比主屏更宽，沿用主屏 2048/6144 上限会导致地形/建筑先占满顶点数，
+    // 从而静默丢弃后续提交的角色与 NPC 精灵。这里独立扩容，原版主屏限制保持不变。
+    private const int MaxMarginPolygons = 4096;
+    private const int MaxMarginVertices = 16384;
     private const int Triangles = 0;
     private const int Quads = 1;
     private const int TriangleStrips = 2;
@@ -36,8 +40,8 @@ internal static partial class GeometryEngine
 
     private static readonly List<Vertex> VertexRAM = new(MaxVertices);
     private static readonly List<Polygon> PolygonRAM = new(MaxPolygons);
-    private static readonly List<Vertex> MarginVertices = new(MaxVertices);
-    private static readonly List<Polygon> MarginPolygons = new(MaxPolygons);
+    private static readonly List<Vertex> MarginVertices = new(MaxMarginVertices);
+    private static readonly List<Polygon> MarginPolygons = new(MaxMarginPolygons);
     private static readonly (Vertex Vertex, int Index)[] Pending = new (Vertex, int)[4];
 
     private static int? _primitive;
@@ -642,7 +646,7 @@ internal static partial class GeometryEngine
         }
 
         clipped = onScreen;
-        if (IsHiddenOneDot(clipped) || MarginPolygons.Count >= MaxPolygons || MarginVertices.Count + clipped.Count > MaxVertices)
+        if (IsHiddenOneDot(clipped) || MarginPolygons.Count >= MaxMarginPolygons || MarginVertices.Count + clipped.Count > MaxMarginVertices)
         {
             return;
         }
