@@ -1944,6 +1944,16 @@ internal static unsafe class Program
                         LibRecomp.ARM9.Recomp.RegisterOverlayFunc(addr, DsProtectPass);
                     }
                 }
+                else if (ovId == 2)
+                {
+                    // OV2 以下 9 个地址实测均为 2 字节空桩 70 47（bx lr），被 xmap 并入相邻函数末尾导致虚表调用崩溃。
+                    foreach (uint addr in (uint[])[
+                        0x02283498u, 0x0228349Cu, 0x022834C8u, 0x022834CCu,
+                        0x022834F8u, 0x02283564u, 0x02283590u, 0x022835BCu, 0x022836F8u])
+                    {
+                        LibRecomp.ARM9.Recomp.RegisterOverlayFunc(addr, static _ => { });
+                    }
+                }
             }
             origStartOverlay(ctx);
         };
