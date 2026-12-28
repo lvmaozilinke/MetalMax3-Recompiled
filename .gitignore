@@ -74,3 +74,7 @@ recomp/mm3_merged.xmap
 src/ui/build-mingw*/
 src/ui/build-check/
 .workbuddy/memory
+
+# === 安卓本地依赖与原生构建产物 ===
+.deps/
+android/native/build-*/
