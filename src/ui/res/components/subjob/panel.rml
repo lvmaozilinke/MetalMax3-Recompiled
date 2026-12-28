@@ -1,0 +1,18 @@
+<rml>
+<head><title>Subjob</title><link type="text/rcss" href="/res/components/subjob/theme.rcss"/></head>
+<body id="subjob-panel">
+  <div id="upper"><div id="choices"></div></div>
+  <div id="lower">
+    <div class="backdrop"></div>
+    <div class="panel">
+      <div class="inset info">
+        <div class="line title"><div id="job"></div><div id="stars"></div></div>
+        <div class="line"><div id="level"></div><div class="label">EXP</div><div id="exp"></div></div>
+        <div class="line"><div class="next-label">距离升级还有</div><div id="next"></div></div>
+        <div class="track"><div id="fill"></div></div>
+      </div>
+      <div class="inset" id="skills"></div>
+    </div>
+  </div>
+</body>
+</rml>

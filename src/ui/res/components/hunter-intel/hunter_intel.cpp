@@ -12,18 +12,18 @@
 namespace ui::hunter_intel {
 namespace {
 Rml::String read_asset(const char* name, bool external) {
-    if (external) {
-        if (auto* base = SDL_GetBasePath()) {
-            std::ifstream file(std::filesystem::u8path(base) / "data" / "components" / "hunter-intel" / name, std::ios::binary);
-            if (file) {
-                Rml::String s{std::istreambuf_iterator<char>(file), {}};
-                if (s.starts_with("\xEF\xBB\xBF")) s.erase(0, 3);
-                if (!s.empty()) return s;
-            }
-        }
-    }
+    // if (external) {
+    //     if (auto* base = SDL_GetBasePath()) {
+    //         std::ifstream file(std::filesystem::u8path(base) / "data" / "components" / "hunter-intel" / name, std::ios::binary);
+    //         if (file) {
+    //             Rml::String s{std::istreambuf_iterator<char>(file), {}};
+    //             if (s.starts_with("\xEF\xBB\xBF")) s.erase(0, 3);
+    //             if (!s.empty()) return s;
+    //         }
+    //     }
+    // }
     Rml::String s;
-    Rml::GetFileInterface()->LoadFile(Rml::String("res/components/hunter-intel/") + name, s);
+    // Rml::GetFileInterface()->LoadFile(Rml::String("res/components/hunter-intel/") + name, s);
     return s;
 }
 
@@ -60,14 +60,14 @@ private:
 
 void open() {
     if (dynamic_cast<IntelWindow*>(top_document())) return;
-    Modal::Props props{};
-    props.title = i18n::pick("猎人办事处 · 扩展情报", "獵人辦事處 · 擴展情報", "Hunter Intel", "ハンター情報");
-    props.variant = "hunter-intel";
-    props.bodyRml = read_asset("intel.rml", true);
-    props.actions.push_back({.label = i18n::pick("下一条", "下一條", "Next", "次へ"),
-        .onPressed = [](Modal& modal) { static_cast<IntelWindow&>(modal).next(); }});
-    props.actions.push_back({.label = i18n::pick("返回", "返回", "Back", "戻る"),
-        .onPressed = [](Modal& modal) { modal.pop(); }});
-    push_document(std::make_unique<IntelWindow>(std::move(props)));
+    // Modal::Props props{};
+    // props.title = i18n::pick("猎人办事处 · 扩展情报", "獵人辦事處 · 擴展情報", "Hunter Intel", "ハンター情報");
+    // props.variant = "hunter-intel";
+    // props.bodyRml = read_asset("intel.rml", true);
+    // props.actions.push_back({.label = i18n::pick("下一条", "下一條", "Next", "次へ"),
+    //     .onPressed = [](Modal& modal) { static_cast<IntelWindow&>(modal).next(); }});
+    // props.actions.push_back({.label = i18n::pick("返回", "返回", "Back", "戻る"),
+    //     .onPressed = [](Modal& modal) { modal.pop(); }});
+    // push_document(std::make_unique<IntelWindow>(std::move(props)));
 }
 } // namespace ui::hunter_intel

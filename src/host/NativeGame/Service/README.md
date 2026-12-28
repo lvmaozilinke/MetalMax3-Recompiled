@@ -153,3 +153,5 @@ NativeGameDebug.TryLogLiveRam();
 [自定义 NPC 发奖样例](../../Experimental/DialogueEvents/README.md)用 NativeNpcService.IsOwnedInteraction 区分实例，确认后从 ItemGift 调用 NativeGameActions.ChangeItem。
 
 [第三十二阶段](README.Npc.md)新增两个独立节点的创建回收、进图生成与安全落点编辑，第三十四阶段开放 #164 的扩展号 45–54，旧号 24 和 2 仍兼容，合计最多 10 人。
+
+NativeGlyphMap.Encode 反查内嵌字形表，换行返回 10，缺字返回 0，排除控制码和格式占位符。合并中文版的 [LevelText.cs](../../Experimental/SoldierTrial/LevelText.cs) 用此方法生成原版升级消息，缺字回退为通知。

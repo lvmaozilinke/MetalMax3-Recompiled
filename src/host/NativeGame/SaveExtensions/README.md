@@ -30,3 +30,8 @@ SaveExtensions.Register("example.quest", 1,
 Restore 委托负责验证数据并迁移可识别的旧版本，无法迁移时抛 InvalidDataException。Reset 须可重复执行。模块只存稳定 ID 和纯数据，不保存指针、委托、窗口。SaveSlots 在主线程捕获快照、复查自由行动后调用 Commit。当前注册的开发模块只经宿主提交操作，新的后台写入者需要另行同步，不可假设任意模拟线程对象与快照一起冻结。
 
 [独立测试](../../../../tools/SaveExtensionChecks/README.md)可在没有 ROM 的环境检查版本兼容、槽位隔离和提交中断。实际读档路径含 --load-state、--state-load 和进程内重载，当前回归实测了 --load-state 和 --state-load。
+合并中文版副职业成长测试在实验性功能开启副职业并重启或使用旧版成长调试入口时注册 [mm3.subjobs](../../Experimental/SoldierTrial/Snapshot.cs) 版本 1。仅保存自由行动时稳定的职业选择、等级、经验和次数。校验后的数据在 MachineState 恢复角色状态时应用，未开启时沿用宿主保留未知模块的规则。
+
+## 记忆中心完整包
+
+新增 RecordExtensions.cs，独立管理正式三槽模块。版本迁移、禁用透传、双注册示例与回归见[完整存档与功能模块接入指南](SavePackages.md)。

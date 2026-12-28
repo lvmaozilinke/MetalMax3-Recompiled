@@ -34,8 +34,18 @@ internal static class BattleSettlement
         }
     }
 
+    internal sealed record Subjob(string Name, string Job, int Before, int After, uint Gain, string[] Learned);
+
+    internal static bool AddSubjob(Subjob message)
+    {
+        if (current is not { Awarding: true } result) return false;
+        result.Subjobs.Add(message);
+        return true;
+    }
+
     internal sealed class Summary
     {
+        internal readonly List<Subjob> Subjobs = [];
         internal uint Experience, Gold;
         internal readonly List<Growth> Growth = [];
         internal readonly List<string> Drops = [];
@@ -94,7 +104,7 @@ internal static class BattleSettlement
                 result.FinishTank();
                 result.Gold = M.Peek<uint>(Battle + 0x50);
                 if (Trace) Console.Error.WriteLine($"[SETTLE] phase={M.Peek<uint>(Battle+0x28)} exp={result.Experience} gold={result.Gold} tank={result.InitialLevel}->{result.FinalLevel} tankExp={result.TankExpGain} growth={result.Growth.Count} drops={string.Join(",",result.Drops)}");
-                if (result.Experience == 0 && result.Gold == 0 && result.Drops.Count == 0 && result.Growth.Count == 0) return;
+                if (result.Experience == 0 && result.Gold == 0 && result.Drops.Count == 0 && result.Growth.Count == 0 && result.Subjobs.Count == 0) return;
                 var answer = NativeDialogPresentation.RunOverlay(ctx, "战斗结算", [new(0, "继续")], new SettlementPanel(result));
                 if (Trace || answer.Code == DialogCode.Aborted)
                     Console.Error.WriteLine($"[SETTLE] panel result={answer.Code}");

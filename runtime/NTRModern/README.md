@@ -19,3 +19,5 @@ GeometryEngine.Polygons.cs 的 Clip 为每个线程保留两份临时顶点列�
 随 NTRModern 自动启用，依赖宿主的几何命令流。调试时比较同一槽位、同一视角的分配量和帧率，检查屏幕边缘和单点多边形。当前只在静止地图做了性能采样，复杂战斗与其他地图仍需回归。
 
 SoldierTrialHooks.cs 为合并中文版战斗特技窗口提供可选切页、构表、次数上限和确认回调。默认未注册，入口、调试与适用范围见[士兵测试模块](../../src/host/Experimental/SoldierTrial/README.md)。
+
+合并中文版单机副职业由宿主 SoldierTrial.Install 注册 SoldierTrialHooks.HasPassive。arm9_cheats.patch 在 funcs_74 的 02079E80 和 funcs_76 的 0207E6C8 将角色地址及技能 ID 9 或 29 交给回调，复用原成功分支。未启用时委托为空。已有旧补丁的生成目录需重新生成 ARM9 后应用完整补丁，检查上述两处 HasPassive，再编译并运行 tools/Experimental.Tests。模拟检查不覆盖实际药品效果。

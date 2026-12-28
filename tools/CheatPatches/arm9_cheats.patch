@@ -1737,3 +1737,25 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              // 02084EC8: movs r1, #0x2e
              ctx.R1 = 0x2Eu;
              // 02084ECA: ldrsh r1, [r0, r1]
+diff --git a/ARM9/funcs_74.cs b/ARM9/funcs_74.cs
+--- a/ARM9/funcs_74.cs
++++ b/ARM9/funcs_74.cs
+@@ -6860,6 +6860,7 @@
+             ctx.R2 = ctx.R2 + 0x3Au;
+             // 02079E80: ldrb r2, [r2]
+             ctx.R2 = Memory.Read8(ctx.R2);
++            if (ctx.R0 == 0 && NTRModern.SoldierTrialHooks.HasPassive?.Invoke(ctx.R1, 9) == true) ctx.R2 = 9;
+             // 02079E82: cmp r2, #0x9
+             {
+                 uint rn = ctx.R2;
+diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
+--- a/ARM9/funcs_76.cs
++++ b/ARM9/funcs_76.cs
+@@ -2604,6 +2604,7 @@
+             ctx.R2 = ctx.R2 + 0x3Au;
+             // 0207E6C8: ldrb r0, [r2]
+             ctx.R0 = Memory.Read8(ctx.R2);
++            if (NTRModern.SoldierTrialHooks.HasPassive?.Invoke(ctx.R2 - 0x3Au, 29) == true) ctx.R0 = 29;
+             // 0207E6CA: cmp r0, #0x1d
+             {
+                 uint rn = ctx.R0;

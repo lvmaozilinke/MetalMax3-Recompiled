@@ -50,3 +50,5 @@ git -c core.autocrlf=false apply -p1 --directory=build/recompiled --whitespace=n
 - 不要删除 `build.ps1` 里的补丁应用步骤；否则重新编译后的版本又会丢失 ARM9 金手指。
 
 合并版 funcs_76.cs 的 02084D42 至 02084EC6 四个回调配合 NTRModern.SoldierTrialHooks 和[士兵测试模块](../../src/host/Experimental/SoldierTrial/README.md)使用。默认走原版九格，调试时设置 MM3_SOLDIER_TRIAL=1。
+
+合并中文版单机副职业由宿主 SoldierTrial.Install 注册 SoldierTrialHooks.HasPassive。arm9_cheats.patch 在 funcs_74 的 02079E80 和 funcs_76 的 0207E6C8 将角色地址及技能 ID 9 或 29 交给回调，复用原成功分支。未启用时委托为空。已有旧补丁的生成目录需重新生成 ARM9 后应用完整补丁，检查上述两处 HasPassive，再编译并运行 tools/Experimental.Tests。模拟检查不覆盖实际药品效果。

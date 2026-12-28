@@ -13,3 +13,11 @@ FrameRenderer.cs 接收 NTRModern.VideoFrame，复制扫描线、VRAM 和多边�
 Submit 最后一个可选参数 dialog 是 768×144 字节的引擎 A 正文图层。多边形区末尾的 uint 第 0 位表示正文有效，第 1 位为名牌，位 8–15 和 16–23 分别为左、上坐标。有效时紧跟 0xRRGGBB 和字形平面。多个显存布局或长度不符时标记为 0。修改 PolygonWords（当前 55）需同步 Frame.slang 和 Rasterize.slang。字节 0 保留原值，1 透明，2–255 为黑到指定字色，仍由后续混合和亮度逻辑处理。对应 [宿主开关与限制](../../src/host/Experimental/HdDialogText/README.md)。
 
 更新 Frame.slang 后用 C:/Games/MM3/work/slang/bin/slangc.exe runtime/NDSRenderer/Shaders/Frame.slang -target spirv -entry DrawFrame -o C:/Games/MM3/work/DrawFrame.spv，复制覆盖 Shaders/DrawFrame.spv，再重建 NDSRenderer 和宿主。项目会优先嵌入已有 SPV。验证时用同一帧开关对照，检查下屏和 BG1，避免混用旧 DLL。
+
+## 合并版副职业菜单
+
+实验性功能开启副职业后由 Manager.cs 注册 ReadSkillMenu。FrameRenderer.Submit 在提交显存副本中处理 FrameRenderer.SkillMenu.cs。上屏匹配 3220BEAC 纹理，复用装备与特技栏的边框，选中时重绘 2bpp 标题，WritePolygons 调整手形位置。战斗分页使用 A 引擎 BG3，地图分页使用 B 引擎 BG1。仅修改提交副本，避免改动游戏存档和菜单索引。改纹理或内部分辨率后需对照强度、地图和战斗截图检查标题、光标、分页与退出清理。
+
+SkillMenu.Total 由副职模块与切页条件共用。战斗和地图无可用技能时绘制 1/1，隐藏箭头。强度在未触发职业排重时保留双页，技能内容由宿主构表。
+
+职业排重生效时强度也只显示一页。合并版即时档可能重分配手形纹理和调色板，WritePolygons 在选中副职且存在 3220BEAC 图标栏时，按 2D90 高位、左侧 16×16 四边形和原始 y=44 定位手形，下移 20 逻辑像素。用即时槽 1 的副本进入强度后依次按下两次和确认，在 1×、3× 核对星标和标题。

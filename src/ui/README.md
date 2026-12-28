@@ -4,7 +4,7 @@
 
 实际 NPC 高清正文框的位置、字体、颜色统一维护在 [hd-dialog](res/components/hd-dialog/README.md)。它由宿主和 Vulkan 使用，样式单独复制到 data/components/hd-dialog，不经过 CMake 嵌入。旧 game-dialog 和扩展情报是独立的 RmlUi 文档。
 
-[扩展情报窗口](res/components/hunter-intel/README.md)由游戏内 Ctrl+I 或高清文字设置页的预览按钮打开。RML 与 RCSS 随 DLL 嵌入，支持在可执行文件旁 data/components/hunter-intel/ 中分别覆盖，重开窗口刷新。只展示自定义情报，未接管游戏选项。
+[扩展情报窗口](res/components/hunter-intel/README.md)由游戏内 Ctrl+I 打开。高清文字设置页不再提供预览按钮。RML 与 RCSS 随 DLL 嵌入，支持在可执行文件旁 data/components/hunter-intel/ 中分别覆盖，重开窗口刷新。只展示自定义情报，未接管游戏选项。
 
 CMakeLists.txt 构建 SDL3、FreeType、RmlUi 和 mm3_ui.dll。src/mm3_ui_api.cpp 负责与宿主交互，src/mm3_ui_api.h 的 Mm3UiSettings 与宿主 UiBridge.cs 字段布局必须一致。src/settings_window.cpp 构建设置页，settings_window.hpp 保存启动值以判断重启。资源见 res。
 
@@ -25,3 +25,9 @@ mm3_ui_api.h 的 Mm3UiSettings 末尾三个 int32_t 与 UiBridge.cs 保持一致
 ### 战斗结算开关
 
 settings_window.cpp 的实验性功能页使用 battle_settlement，与 mm3_ui_api.h、宿主 UiBridge.cs 末尾的 32 位字段成对更新。运行入口和测试见 [战斗结算优化](../host/Experimental/BattleSettlement/README.md)。
+
+## 副职业与存档
+
+settings_window.cpp 在实验性功能页通过副职业二级面板设置 subjobs 和 subjob_dedup（职业排重，默认关闭），变更后关闭设置时提示重启。mm3_ui_api.h 与 UiBridge.cs 末尾两个 int32 偏移 672、676，总长 680 字节。宿主与 UI 必须配套编译。menu_bar.cpp 的导入和导出由 Program.cs 处理 .mm3save 和 .sav。操作及测试见[副职业说明](../host/Experimental/SoldierTrial/README.md)。
+
+[副职管理组件](res/components/subjob/README.md) 的 panel.rml 和 theme.rcss 由 CMake 嵌入，subjob.cpp 导出 mm3_ui_subjob。它使用原版角色栏，独立于模态窗口栈。

@@ -167,13 +167,34 @@ internal sealed class SettlementPanel(BattleSettlement.Summary summary) : IOverl
         const int panelX = 52, panelW = 920, contentX = 70, contentW = 884;
         const int padTop = 14, padBottom = 14, headerH = 78, footerH = 56, sectionH = 42, thH = 40;
         const int idealRowH = 50, minRowH = 36, idealLootH = 46, minLootH = 34;
-        int growthRows = summary.Growth.Count;
+        // A multi-level jump may unlock several skills. Wrap between names so none disappear.
+        string[] SkillLines(string[] names)
+        {
+            if (names.Length == 0) return ["—"];
+            List<string> lines = [];
+            string line = "";
+            foreach (var name in names)
+            {
+                string candidate = line.Length == 0 ? name : line + "、" + name;
+                if (line.Length > 0 && Measure(candidate, nameFont) > 296)
+                {
+                    lines.Add(line);
+                    line = name;
+                }
+                else line = candidate;
+            }
+            lines.Add(line);
+            return lines.ToArray();
+        }
+        var learned = summary.Subjobs.Select(job => SkillLines(job.Learned)).ToArray();
+        int growthRows = summary.Growth.Count, jobs = summary.Subjobs.Count;
+        int jobRows = learned.Sum(lines => lines.Length);
         bool showTank = summary.TankBefore != null || summary.TankExpGain > 0;
         int lootRows = Math.Max(1, (summary.Drops.Count + 1) / 2);
-        int sections = (growthRows > 0 ? 1 : 0) + (showTank ? 1 : 0) + 1;
-        int tableRows = growthRows + (showTank ? 1 : 0);
+        int sections = (jobs > 0 ? 1 : 0) + (growthRows > 0 ? 1 : 0) + (showTank ? 1 : 0) + 1;
+        int tableRows = jobRows + growthRows + (showTank ? 1 : 0);
         int fixedH = padTop + padBottom + headerH + footerH + sections * sectionH
-                   + (growthRows > 0 ? thH : 0) + (showTank ? thH : 0);
+                   + (jobs > 0 ? thH : 0) + (growthRows > 0 ? thH : 0) + (showTank ? thH : 0);
         int availRowsH = (Height - 8) - fixedH;
         int idealRowsH = tableRows * idealRowH + lootRows * idealLootH;
         double k = idealRowsH > availRowsH && idealRowsH > 0 ? (double)availRowsH / idealRowsH : 1.0;
@@ -182,7 +203,13 @@ internal sealed class SettlementPanel(BattleSettlement.Summary summary) : IOverl
         int panelH = fixedH + tableRows * rowH + lootRows * lootRowH;
         int panelY = (Height - panelH) / 2;
 
-        g.TranslateTransform(0, panelY);
+        if (panelH > Height - 8)
+        {
+            float scale = (Height - 8f) / panelH;
+            g.TranslateTransform(Width * (1 - scale) / 2, 4);
+            g.ScaleTransform(scale, scale);
+        }
+        else g.TranslateTransform(0, panelY);
 
         // ── 主面板：圆角半透明绿 + 内高光/暗边 + 2px 边框 + 投影 ──────────
         using (var panel = RoundedRect(panelX, 0, panelW, panelH, 12))
@@ -243,12 +270,12 @@ internal sealed class SettlementPanel(BattleSettlement.Summary summary) : IOverl
             }
             y += sectionH;
         }
-        void TableFrame(float[] widths, string[] heads)
+        void TableFrame(int rows, float[] widths, string[] heads)
         {
-            using var frame = RoundedRect(contentX, y, contentW, thH + tableRows * rowH, 5);
+            using var frame = RoundedRect(contentX, y, contentW, thH + rows * rowH, 5);
             g.FillPath(scrollBg, frame);
             g.DrawPath(scrollBorderPen, frame);
-            g.DrawLine(shadowPen, contentX + 2, y + thH + tableRows * rowH + 1, contentX + contentW - 2, y + thH + tableRows * rowH + 1);
+            g.DrawLine(shadowPen, contentX + 2, y + thH + rows * rowH + 1, contentX + contentW - 2, y + thH + rows * rowH + 1);
             g.FillRectangle(thBg, contentX + 2, y + 2, contentW - 4, thH - 2);
             float cx = contentX;
             for (int i = 0; i < heads.Length; i++)
@@ -287,7 +314,7 @@ internal sealed class SettlementPanel(BattleSettlement.Summary summary) : IOverl
         {
             Section("队员成长");
             float[] widths = [140, 196, 92, 76, 76, 76, 76, 76, 76];
-            TableFrame(widths, ["队员", "等级变化", "HP上限", "腕力", "体力", "速度", "战斗", "驾驶", "男子气概"]);
+            TableFrame(growthRows, widths, ["队员", "等级变化", "HP上限", "腕力", "体力", "速度", "战斗", "驾驶", "男子气概"]);
             for (int r = 0; r < growthRows; r++)
             {
                 var growth = summary.Growth[r];
@@ -310,12 +337,32 @@ internal sealed class SettlementPanel(BattleSettlement.Summary summary) : IOverl
             }
         }
 
+        if (jobs > 0)
+        {
+            Section("副职业成长");
+            TableFrame(jobRows, [150, 110, 200, 115, 309], ["队员", "副职业", "等级变化", "获得经验", "习得技能"]);
+            for (int r = 0; r < jobs; r++)
+            {
+                var job = summary.Subjobs[r];
+                Cell(job.Name, contentX, 150, nameBrush, nameFont, true);
+                Cell(job.Job, contentX + 150, 110, levelBrush, levelFont);
+                if (job.After > job.Before) LevelCell(job.Before, job.After, contentX + 260, 200);
+                else Cell($"Lv.{job.After}", contentX + 260, 200, nameBrush, levelFont);
+                Cell($"+{job.Gain:N0}", contentX + 460, 115, cellBrush, cellFont);
+                foreach (string skills in learned[r])
+                {
+                    Cell(skills, contentX + 575, 309, job.Learned.Length == 0 ? mutedBrush : cellBrush, nameFont);
+                    EndRow(r);
+                }
+            }
+        }
+
         // ── 生物战车成长 ───────────────────────────────────────────────
         if (showTank)
         {
             Section("生物战车成长");
             float[] widths = [220, 230, 144, 144, 146];
-            TableFrame(widths, ["生物战车", "等级变化", "防御", "弹仓", "进化 / 经验"]);
+            TableFrame(1, widths, ["生物战车", "等级变化", "防御", "弹仓", "进化 / 经验"]);
             int gain = summary.FinalLevel - summary.InitialLevel;
             Cell(summary.TankBefore?.Name ?? "生物战车", contentX, widths[0], nameBrush, nameFont, true);
             if (gain > 0)

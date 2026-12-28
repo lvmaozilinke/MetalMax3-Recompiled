@@ -176,7 +176,11 @@ struct Mm3UiSettings {
     int32_t battle_action_gap, battle_message_speed;
     int32_t battle_animation_speed;
     int32_t battle_settlement;
+    int32_t subjobs;
+    int32_t subjob_dedup;
 	};
+
+static_assert(sizeof(Mm3UiSettings) == 680);
 
 struct Mm3DebugTelemetry {
     float fps;

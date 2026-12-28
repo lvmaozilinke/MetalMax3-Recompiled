@@ -149,4 +149,7 @@ dotnet run --project tools/LibRecomp.Tests -c Release
 
 [BattleSettlement](BattleSettlement/README.md) 由 ExperimentalFeatures 安装。合并中文版单机可选启用，保留原版升级与物品发放，集中显示累计成长和战利品。
 
-[士兵副职业测试](SoldierTrial/README.md)仅合并中文版单机可用，设置 MM3_SOLDIER_TRIAL=1 后主角战斗特技用 L/R，强度和地图特技用左右切页，旅店同时补充士兵次数。
+[全队人类六职业测试](SoldierTrial/README.md)仅合并中文版单机可用，在实验性功能开启副职业并重启后所有人类独立成长，狗除外。战斗特技用左右或 L/R，强度和地图特技用左右切页，强度的特技下方可选副职业。旅店同时补充当前副职次数。
+六职业动作见 [MotionMapping.cs](SoldierTrial/MotionMapping.cs)。成长模式自动启用记忆中心三档完整包和即时槽的独立配对。
+
+副职业二级设置的职业排重由 ExperimentalFeatures 构造时读取，重启后生效。EnemyHp.cs 在主职未找到猎人之眼时查询同一角色的副职。合并版地址、验证入口与限制见 [SoldierTrial](SoldierTrial/README.md#六职业核对与职业排重)。

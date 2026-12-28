@@ -153,7 +153,11 @@ internal static class SaveSlots
                 return false;
             }
 
-            if (!LibRecomp.Game.ImportSave(path, gameId, out string info))
+            string info;
+            bool imported = gameId == "mm3"
+                ? Experimental.SoldierTrial.ImportSave(path, out info)
+                : LibRecomp.Game.ImportSave(path, gameId, out info);
+            if (!imported)
             {
                 message = "读档失败: " + info;
                 return false;
