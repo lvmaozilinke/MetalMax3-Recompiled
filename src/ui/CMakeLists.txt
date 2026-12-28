@@ -20,6 +20,12 @@ set(SDL_SHARED ON CACHE BOOL "" FORCE)
 set(SDL_STATIC OFF CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libusb/bin/libusb-1.0.dll")
+  set(LibUSB_INCLUDE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libusb/include" CACHE PATH "" FORCE)
+  set(LibUSB_LIBRARY "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libusb/lib/libusb-1.0.lib" CACHE FILEPATH "" FORCE)
+  set(SDL_HIDAPI_LIBUSB ON CACHE BOOL "" FORCE)
+  set(SDL_HIDAPI_LIBUSB_SHARED ON CACHE BOOL "" FORCE)
+endif()
 FetchContent_Declare(
   SDL3
   GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
@@ -64,6 +70,7 @@ FetchContent_MakeAvailable(RmlUi)
 set(MM3_UI_RES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/res)
 file(GLOB MM3_UI_STYLES CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/rml/*.rcss)
 file(GLOB MM3_UI_IMAGES CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/images/*.png)
+file(GLOB MM3_UI_PROMPTS CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/prompts/*.png)
 set(MM3_UI_ASSET_FILES
   ${MM3_UI_RES_DIR}/components/game-dialog/dialog.rml
   ${MM3_UI_RES_DIR}/components/game-dialog/theme.rcss
@@ -73,6 +80,7 @@ set(MM3_UI_ASSET_FILES
   ${MM3_UI_RES_DIR}/components/developer-tools/panel.rml
   ${MM3_UI_STYLES}
   ${MM3_UI_IMAGES}
+  ${MM3_UI_PROMPTS}
   ${MM3_UI_RES_DIR}/fonts/FusionPixel12-ZH.ttf
   ${MM3_UI_RES_DIR}/fonts/ConcisePixel-12-Regular.ttf
   ${MM3_UI_RES_DIR}/fonts/AlegreyaSans-Regular.ttf

@@ -27,9 +27,11 @@ protected:
 private:
     void build_menu_buttons();
     void update_status();
+    void update_prompt_bar();
 
     Rml::Element* mRoot = nullptr;
     Rml::Element* mMenuList = nullptr;
+    Rml::Element* mPromptBar = nullptr;
     Rml::Element* mRomStatus = nullptr;
     Rml::Element* mRomStatusLabel = nullptr;
     Rml::Element* mRomDetail = nullptr;
@@ -48,6 +50,9 @@ private:
     int mLastLang = -1;
     int mLastRunning = -1;
     int mLastRomReady = -1;
+    uint64_t mLastPromptRev = 0;
+    int mLastPromptRunning = -1;
+    int mLastPromptLang = -1;
     std::string mLastRomLabel;
     bool mHiding = false;
     uint64_t mHideStartMs = 0;

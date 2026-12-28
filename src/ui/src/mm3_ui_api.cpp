@@ -5,6 +5,7 @@
 #include "input.hpp"
 #include "menu_bar.hpp"
 #include "../res/components/game-dialog/game_dialog.hpp"
+#include "prompts.hpp"
 #include "overlay.hpp"
 #include "prelaunch.hpp"
 #include "roguelike_window.hpp"
@@ -270,6 +271,10 @@ MM3_UI_API void mm3_ui_set_roguelike_visible(bool visible) {
 
 MM3_UI_API bool mm3_ui_is_roguelike_open(void) {
     return ui::roguelike_is_open();
+}
+
+MM3_UI_API int32_t mm3_ui_get_active_prompt_device(void) {
+    return static_cast<int32_t>(ui::prompts::active_device());
 }
 
 MM3_UI_API void mm3_ui_set_roguelike_focus(const char* command) {

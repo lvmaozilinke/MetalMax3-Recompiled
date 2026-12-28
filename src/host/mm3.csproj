@@ -56,6 +56,7 @@
     </PropertyGroup>
     <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
     <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json" DestinationFolder="$(OutDir)data\roguelike\" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json')" />
   </Target>
@@ -66,6 +67,7 @@
     </PropertyGroup>
     <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
     <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json" DestinationFolder="$(PublishDir)data\roguelike\" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json')" />
   </Target>

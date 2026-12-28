@@ -9,6 +9,7 @@ namespace ui::developer_tools { bool open(); }
 #include "menu_bar.hpp"
 #include "overlay.hpp"
 #include "prelaunch.hpp"
+#include "prompts.hpp"
 #include "settings_window.hpp"
 #include "ui_i18n.hpp"
 
@@ -168,6 +169,8 @@ void set_event_capture(EventCapture capture) noexcept {
 
 bool handle_event(const SDL_Event& event) noexcept {
     if (!host::is_initialized()) return false;
+
+    prompts::note_event(event);
 
     if (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
         apply_scale();

@@ -447,6 +447,9 @@ internal static unsafe class UiBridge
     public static extern bool mm3_ui_is_roguelike_open();
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern int mm3_ui_get_active_prompt_device();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_set_roguelike_focus(
         [MarshalAs(UnmanagedType.LPUTF8Str)] string command);
 
