@@ -1006,6 +1006,9 @@ internal sealed class GxInterpolator
 
     private GxSceneSnapshot? _prev;
     private GxSceneSnapshot? _curr;
+    private GxSceneSnapshot? _lastIncoming;
+    private GxEntry[] _prevEntriesBuf = [];
+    private GxEntry[] _currEntriesBuf = [];
     private GxMatchPlan? _plan;
     private GxEntry[] _blendBuffer = [];
 
@@ -1054,6 +1057,7 @@ internal sealed class GxInterpolator
         {
             _prev = null;
             _curr = null;
+            _lastIncoming = null;
             _plan = null;
             CurrTimestamp = 0;
             _hasSceneDuration = false;
@@ -1085,7 +1089,14 @@ internal sealed class GxInterpolator
         {
             if (_curr is null)
             {
-                _curr = incoming;
+                if (_currEntriesBuf.Length < incoming.Count)
+                {
+                    _currEntriesBuf = new GxEntry[Math.Max(incoming.Count, 4096)];
+                }
+
+                incoming.Entries.AsSpan(0, incoming.Count).CopyTo(_currEntriesBuf);
+                _curr = new GxSceneSnapshot(incoming.StartState, _currEntriesBuf, incoming.Count, incoming.SwapParameters, incoming.HideFarBackground);
+                _lastIncoming = incoming;
                 CurrTimestamp = nowTicks;
                 _prev = null;
                 _plan = null;
@@ -1093,12 +1104,13 @@ internal sealed class GxInterpolator
                 return;
             }
 
-            if (ReferenceEquals(incoming, _curr))
+            if (ReferenceEquals(incoming, _lastIncoming))
             {
                 // 重复帧(没有新的 SWAP_BUFFERS):保持 _prev / _curr 与时间戳不动。
                 return;
             }
 
+            _lastIncoming = incoming;
             double intervalMs = (nowTicks - CurrTimestamp) * 1000.0 / Stopwatch.Frequency;
             LastIntervalMs = intervalMs;
             LastPrevEntries = GxCommandMatcher.EntriesOf(_curr).Length;
@@ -1111,8 +1123,16 @@ internal sealed class GxInterpolator
             // 两种情况都不混合(显示真帧),同时把场景间隔重置为当前值,避免下一帧 alpha 被拉伸。
             bool plausible = intervalMs >= MinBlendIntervalMs && intervalMs <= MaxBlendIntervalMs;
 
+            (_prevEntriesBuf, _currEntriesBuf) = (_currEntriesBuf, _prevEntriesBuf);
+            if (_currEntriesBuf.Length < incoming.Count)
+            {
+                _currEntriesBuf = new GxEntry[Math.Max(incoming.Count, 4096)];
+            }
+
+            incoming.Entries.AsSpan(0, incoming.Count).CopyTo(_currEntriesBuf);
+            var ownedCurr = new GxSceneSnapshot(incoming.StartState, _currEntriesBuf, incoming.Count, incoming.SwapParameters, incoming.HideFarBackground);
             _prev = _curr;
-            _curr = incoming;
+            _curr = ownedCurr;
             CurrTimestamp = nowTicks;
 
             // LCS 对齐 / 切镜判定每帧只算一次,渲染线程不再重复。

@@ -396,8 +396,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             var rendering = frame.Rendering;
             LastFrameHasFarBackground = ContainsFarBackground(rendering.Polygons);
-            var polygons = SortPolygons(rendering.Polygons, rendering.Vertices, rendering.SwapParameters);
-            List<SortedPolygon> marginPolygons = margins.Width == 0 ? [] : SortPolygons(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters);
+            var polygons = SortPolygons(rendering.Polygons, rendering.Vertices, rendering.SwapParameters, _sortMainResult);
+            List<SortedPolygon> marginPolygons = margins.Width == 0 ? [] : SortPolygons(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters, _sortMarginResult);
             if (hideHunterPrompt)
             {
                 // 只过滤本帧排序副本，不能清除 ARM9 的正文、名牌或后续菜单需要的显存。
@@ -1208,7 +1208,30 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// 错误钳制到 192。因此 scale3D &gt; 1 时在这里按顶点重算包围盒并用 16 位字段排序;
     /// scale3D == 1 时完全走 <see cref="YSorting.Sort"/>,与原版逐位一致。
     /// </summary>
-    private List<SortedPolygon> SortPolygons(IReadOnlyList<GeometryEngine.Polygon> input, IReadOnlyList<GeometryEngine.Vertex> vertices, uint? swapParameters)
+    private readonly record struct IndexedPolygon(long SortKey, int Order, SortedPolygon Polygon);
+
+    private readonly List<IndexedPolygon> _sortOpaque = new(2048);
+    private readonly List<IndexedPolygon> _sortTranslucent = new(512);
+    private readonly List<SortedPolygon> _sortMainResult = new(2048);
+    private readonly List<SortedPolygon> _sortMarginResult = new(4096);
+    private static readonly Comparison<IndexedPolygon> IndexedSortComparison = static (a, b) =>
+    {
+        int cmp = a.SortKey.CompareTo(b.SortKey);
+        return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
+    };
+
+    private List<SortedPolygon> SortPolygons(IReadOnlyList<GeometryEngine.Polygon> input, IReadOnlyList<GeometryEngine.Vertex> vertices, uint? swapParameters, List<SortedPolygon>? target = null)
+    {
+        return SortPolygonsCore(input, vertices, swapParameters, _sortOpaque, _sortTranslucent, target ?? _sortMainResult);
+    }
+
+    private List<SortedPolygon> SortPolygonsCore(
+        IReadOnlyList<GeometryEngine.Polygon> input,
+        IReadOnlyList<GeometryEngine.Vertex> vertices,
+        uint? swapParameters,
+        List<IndexedPolygon> opaque,
+        List<IndexedPolygon> translucent,
+        List<SortedPolygon> result)
     {
         if (Scale3D <= 1)
         {
@@ -1218,14 +1241,47 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // YSorting.ManualSort 是 private const,这里按同值展开(1u << 0)。
         const uint manualSort = 1u;
 
-        var polygons = input
-            .Select(polygon => FixBounds(SortedPolygon.From(polygon, vertices), vertices))
-            .Where(polygon => !polygon.HasZeroW)
-            .ToList();
-        var opaque = polygons.Where(polygon => !polygon.IsTranslucent).OrderBy(HighResSortKey);
-        var translucent = polygons.Where(polygon => polygon.IsTranslucent);
+        opaque.Clear();
+        translucent.Clear();
+        result.Clear();
+
+        for (int i = 0; i < input.Count; i++)
+        {
+            var sorted = FixBounds(SortedPolygon.From(input[i], vertices), vertices);
+            if (sorted.HasZeroW)
+            {
+                continue;
+            }
+
+            var indexed = new IndexedPolygon(HighResSortKey(sorted), i, sorted);
+            if (sorted.IsTranslucent)
+            {
+                translucent.Add(indexed);
+            }
+            else
+            {
+                opaque.Add(indexed);
+            }
+        }
+
+        opaque.Sort(IndexedSortComparison);
         bool isManual = ((swapParameters ?? 0) & manualSort) != 0;
-        return [.. opaque, .. isManual ? translucent : translucent.OrderBy(HighResSortKey)];
+        if (!isManual)
+        {
+            translucent.Sort(IndexedSortComparison);
+        }
+
+        for (int i = 0; i < opaque.Count; i++)
+        {
+            result.Add(opaque[i].Polygon);
+        }
+
+        for (int i = 0; i < translucent.Count; i++)
+        {
+            result.Add(translucent[i].Polygon);
+        }
+
+        return result;
     }
 
     /// <summary>用真实顶点重算 top/bottom 与上下顶点索引,修掉 192 哨兵在高分辨率下的钳制。</summary>
@@ -1376,19 +1432,29 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 | ((uint)ordered.TopVertex << 8) | ((uint)ordered.BottomVertex << 12);
             words[4] = (uint)(ordered.Top+dy) | ((uint)(ordered.Bottom+dy) << 16);
 
+            int minX = int.MaxValue;
+            int maxX = int.MinValue;
             for (int v = 0; v < polygon.Vertices.Length; v++)
             {
                 var vertex = vertices[polygon.Vertices[v]];
                 var vertexWords = words.Slice(PolygonHeaderWords + (v * VertexWords), VertexWords);
+                int sx = vertex.ScreenX + dx;
+                if (sx < minX) minX = sx;
+                if (sx > maxX) maxX = sx;
                 // 位宽:X 走有符号 16 位(着色器 SignExtend(...,16)),Y 走无符号 16 位。
                 // 8x 时边距窗口 X 范围约 -2048..4096、Y <= 192*8=1536,均在 16 位内,打包安全。
-                vertexWords[0] = (ushort)(vertex.ScreenX+dx) | (((uint)(vertex.ScreenY+dy) & 0xFFFF) << 16);
+                vertexWords[0] = (ushort)sx | (((uint)(vertex.ScreenY+dy) & 0xFFFF) << 16);
                 vertexWords[1] = (uint)polygon.Depths[v];
                 vertexWords[2] = (uint)polygon.NormalizedWs[v];
                 vertexWords[3] = FinalColor(vertex.Red) | (FinalColor(vertex.Green) << 10) | (FinalColor(vertex.Blue) << 20);
                 if (panel && recolor) vertexWords[3] = tint;
                 vertexWords[4] = (ushort)vertex.S | ((uint)(ushort)vertex.T << 16);
             }
+
+            // 将 X-AABB 按 32px 量化为有符号 8 位写入 flags(words[3]) 高 16 位，供 Rasterize.slang Stage A 预剔除。
+            int qMin = polygon.Vertices.Length == 0 ? -128 : Math.Clamp(minX >> 5, -128, 127);
+            int qMax = polygon.Vertices.Length == 0 ? 127 : Math.Clamp(maxX >> 5, -128, 127);
+            words[3] |= ((uint)(byte)(sbyte)qMin << 16) | ((uint)(byte)(sbyte)qMax << 24);
         }
     }
 
@@ -1450,6 +1516,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _lastRenderedAlpha = -1f;
             return false;
         }
+
         lock (_submittedLock)
         {
             if (!_gxActive || !_hasSubmittedFrame || _dialogMoved)
