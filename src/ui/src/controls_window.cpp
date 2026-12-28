@@ -72,6 +72,7 @@ const char* action_name(::input::Action a) {
     case A::Start: return "START";
     case A::OpenMenu: return i18n::pick("打开菜单", "開啟選單", "Open Menu", "メニューを開く");
     case A::Fullscreen: return i18n::pick("切换全屏", "切換全螢幕", "Fullscreen", "フルスクリーン");
+    case A::DeveloperTools: return i18n::pick("开发者工具（需 --dev-tools）", "開發者工具（需 --dev-tools）", "Developer tools (--dev-tools)", "開発ツール (--dev-tools)");
     case A::OpenCheats: return i18n::pick("打开金手指面板", "開啟金手指面板", "Open Cheats", "チート画面を開く");
     case A::FastForward: return i18n::pick("快进 / 加速", "快進 / 加速", "Fast Forward", "早送り");
     default: return "";
@@ -172,7 +173,7 @@ void ControlsWindow::render_page(Pane& pane, Page page) {
     }
 
     pane.add_section(i18n::pick("系统快捷键", "系統快捷鍵", "Shortcuts", "ショートカット"));
-    for (A a : {A::OpenMenu, A::Fullscreen, A::FastForward, A::OpenCheats}) {
+    for (A a : {A::OpenMenu, A::Fullscreen, A::FastForward, A::OpenCheats, A::DeveloperTools}) {
         add_binding_row(a);
     }
 

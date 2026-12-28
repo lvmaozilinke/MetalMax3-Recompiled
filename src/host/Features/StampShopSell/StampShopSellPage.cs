@@ -144,9 +144,18 @@ internal static class StampShopSellPage
     /// <paramref name="okQty"/> 的键是全局行号（page*9 + 行号）；类别预览传 null 且 showCursor=false。
     /// </summary>
     internal static SellPreviewFrame BuildFrame(bool vehicleMode, int codeOrCategory, int page, int pick,
+        IReadOnlyDictionary<int, int>? okQty, bool showCursor, SellHeaderButtons pressedButtons = SellHeaderButtons.None) =>
+        BuildFrameFromRows(BuildRows(vehicleMode, codeOrCategory), vehicleMode, codeOrCategory, page, pick,
+            okQty, showCursor, pressedButtons);
+
+    /// <summary>
+    /// 用外部传入的行数据组装页面（仓库寄存等「战车道具」流程复用同一套绘制与页面模型：
+    /// 行是否可用由业务服务按寄存规则计算，页面只读 <see cref="NativeShopService.SaleRow"/>）。
+    /// </summary>
+    internal static SellPreviewFrame BuildFrameFromRows(IReadOnlyList<NativeShopService.SaleRow> rows,
+        bool vehicleMode, int codeOrCategory, int page, int pick,
         IReadOnlyDictionary<int, int>? okQty, bool showCursor, SellHeaderButtons pressedButtons = SellHeaderButtons.None)
     {
-        IReadOnlyList<NativeShopService.SaleRow> rows = BuildRows(vehicleMode, codeOrCategory);
         int pageCount = Math.Max(1, (rows.Count + ItemsPerPage - 1) / ItemsPerPage);
         var frameRows = new List<SellPreviewRow?>(ItemsPerPage);
         for (int i = 0; i < ItemsPerPage; i++)

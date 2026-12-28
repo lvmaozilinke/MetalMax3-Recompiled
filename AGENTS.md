@@ -25,3 +25,8 @@
 - **自重启环境变量清理**：`MM3_ACT_RESTART_APP` 拉起新进程前，必须在 `ProcessStartInfo.Environment` 中移除宿主注入的 `MM3_IR_SCALE` / `MM3_HD_BATTLE_BG` / `MM3_CPU_BUDGET_SCALE` / `MM3_UNLOCK_GE_CYCLES`，避免子进程继承旧值覆盖 `settings.ini`。
 - **战斗状态检测**：纯事件锁存、禁用帧号超时。进战斗由 `FUN_02092A80` / `FUN_02095720` / `FUN_02027280` 置位；出战斗由 `FUN_020955B4`（终态清理，免推摇杆）与 `FUN_02027280`（大世界相机）清位。禁止将 `FUN_02095720` 返回或 `FUN_02039C94`/`FUN_02039E74`/`FUN_020272A4` 用作清位。
 - **性能监控与 Windows 打包**：叠加层 FPS 取 `min(VBlank FPS, GPU Present FPS)` 并展示 `GPU waitGpuMs`；`src/host/mm3.csproj` 保持 `<OutputType>WinExe</OutputType>`（缺 .NET 10 时自动弹窗引导下载，对外分发建议 `--self-contained true`）。
+
+## 5. 功能包 README 维护规范
+- 新建或修改功能包、通用模块、UI 组件时，必须在对应包目录创建或同步更新中文 `README.md`，已有 README 则直接维护。
+- README 应说明包的用途、目录及文件职责、运行入口与主要流程、启用和调试方法、依赖关系，以及常见修改位置。涉及原版函数、内存地址或选项返回值时，说明其用途和适用版本。
+- 文档应与实际代码一致，明确当前支持范围和待验证事项。功能扩展、入口变更或行为修复时同步更新对应包的文档。

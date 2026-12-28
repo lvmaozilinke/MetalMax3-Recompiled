@@ -35,6 +35,7 @@ public static class Game
 
     private static readonly Dictionary<string, GameEntry> Games = [];
     private static (string GameId, byte[] ROM, string Sha1)? _storedROM;
+    private static (string GameId, byte[] ROM, string Sha1)? _runningROM;
 
     private static string? _configPath;
     private static SaveFile? _saveFile;
@@ -122,6 +123,7 @@ public static class Game
             return false;
         }
 
+        _runningROM = _storedROM;
         _storedROM = null;
         Current = game;
         var saveFile = new SaveFile(ResolveSavePath(gameId), Path.Combine(ConfigPath, "saves", $"{gameId}.{model}.firmware"));
@@ -188,6 +190,8 @@ public static class Game
         }
 
         _saveFile?.Flush();
+        // GameCard 保持同一只读数组。仅在旧线程退出后复用，显式选择的新 ROM 优先。
+        _storedROM ??= _runningROM;
         return true;
     }
 

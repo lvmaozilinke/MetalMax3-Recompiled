@@ -5,6 +5,7 @@
 
 ## 现有功能包
 - `StampShopSell/` — 印章店/普通店/战车店的「卖东西」多选窗口（完整示例，新增功能可照抄结构）。
+- `StorageDeposit/` — 仓库管理员的「存东西 → 战车道具」批量寄存窗口：接管原版 `FUN_0203FC2C` 在 `0x0204C52A` 的调用，复用 `StampShopSell` 的列表页/渲染/位图槽，数据读写见 `NativeGame/Service/NativeStorageService.cs`。
 
 ## 新增一个功能包的最小步骤
 1. 新建 `src/host/Features/MyFeature/`。

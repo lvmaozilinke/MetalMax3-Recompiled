@@ -63,7 +63,7 @@ internal sealed record NativeVehicleInfo
     public int UsedCapacity => Cargo.Count(slot => slot.ItemId != 0);
 
     /// <summary>
-    /// 炮弹携带表（13 组：弹种 + 数量，来自 <c>0x021A1DBC + id*0x256</c>）。
+    /// 炮弹携带表（14 组：弹种 + 数量，来自 <c>0x021A1DBC + id*0x256</c>）。
     /// 每项第一个字节是弹种 ID，第二个是数量；0 表示空槽。
     /// </summary>
     public required IReadOnlyList<NativeVehicleAmmo> Ammo { get; init; }

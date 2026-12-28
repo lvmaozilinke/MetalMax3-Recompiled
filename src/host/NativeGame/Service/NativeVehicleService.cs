@@ -23,8 +23,8 @@ internal static class NativeVehicleService
     private const uint CargoOffset = 0xC8u;          // 载货数组相对车辆记录的偏移
     private const uint CargoStride = 0x14u;
     private const int MaxCargoSlots = 18;            // FUN_0203CD8C: cmp r4,#0x12 / blt
-    private const uint AmmoBase = 0x021A1DBCu;       // = 0x021A1B8C + 0x430
-    private const int AmmoEntries = 13;
+    private const uint AmmoBase = 0x021A1DBCu;       // = 0x021A1B8C + 0x230
+    private const int AmmoEntries = 14;
     private const int NameGlyphCount = 8;
 
     /// <summary>把指定战车的装备槽或容量槽物品 ID 写入运行中主存。</summary>
@@ -132,12 +132,24 @@ internal static class NativeVehicleService
     internal static bool TrySwapVehicleCargoSlots(int vehicleId, int fromSlot, int toSlot) =>
         TrySwapVehicleCargoSlots(NativeGameMemory.ReadLiveRam(), vehicleId, fromSlot, toSlot);
 
-    internal static bool TrySwapVehicleCargoSlots(byte[] ram, int vehicleId, int fromSlot, int toSlot)
+    internal static bool TrySwapVehicleCargoSlots(byte[] ram, int vehicleId, int fromSlot, int toSlot) =>
+        Swap(ram, vehicleId, fromSlot, toSlot, false);
+
+    /// <summary>兼容旧入口。逐件入舱，并核对重量。</summary>
+    internal static bool AddFieldItems(int vehicleId,int itemId,int count) =>
+        NativeVehicleWorkshop.AddCargo(vehicleId,itemId,count).Ok;
+
+    /// <summary>地图中菜单临时表可能为空，只允许当前乘坐或牵引的车辆。</summary>
+    internal static bool SwapFieldCargo(int vehicleId, int fromSlot, int toSlot) =>
+        Swap(NativeGameMemory.ReadLiveRam(),vehicleId,fromSlot,toSlot,true);
+
+    private static bool Swap(byte[] ram, int vehicleId, int fromSlot, int toSlot, bool field)
     {
         if ((uint)vehicleId >= 20 || fromSlot < 0 || toSlot < 0 || fromSlot == toSlot)
             return false;
 
-        if (!Enumerable.Range(0, Rows).Any(row =>
+        if (field ? !Enumerable.Range(0,4).Any(i => NativeGameMemory.ReadU8(ram,0x0219F804u+(uint)i)==vehicleId)
+                  : !Enumerable.Range(0, Rows).Any(row =>
             NativeGameMemory.ReadU32(ram, Types + (uint)row * 4) == 2 &&
             NativeGameMemory.ReadU32(ram, Vehicles + (uint)row * 4) == vehicleId))
             return false;
@@ -162,15 +174,20 @@ internal static class NativeVehicleService
 
     /// <summary>把 4MB 主存解析成可见战车列表（车辆记录 + 装备槽 + 容量 + 炮弹）。</summary>
     internal static IReadOnlyList<NativeVehicleInfo> Parse(byte[] ram)
+        => ParseVehicles(ram,false);
+
+    /// <summary>从驾驶位和牵引位读取车辆，不依赖尚未打开的装备菜单，合并同车成员。</summary>
+    internal static IReadOnlyList<NativeVehicleInfo> FieldVehicles(byte[] ram) => ParseVehicles(ram,true);
+
+    private static IReadOnlyList<NativeVehicleInfo> ParseVehicles(byte[] ram,bool field)
     {
         var result = new List<NativeVehicleInfo>();
-        for (int row = 0; row < Rows; row++)
+        for (int row = 0; row < (field ? 4 : Rows); row++)
         {
-            uint type = NativeGameMemory.ReadU32(ram, Types + (uint)row * 4);
-            if (type != 2) continue; // 只有 type==2 的行是战车
-
-            uint id = NativeGameMemory.ReadU32(ram, Vehicles + (uint)row * 4);
-            if (id >= 20) continue; // 与 TankMenuSwitch 相同的合法范围校验
+            if (!field && NativeGameMemory.ReadU32(ram, Types + (uint)row * 4) != 2) continue;
+            uint id = field ? (uint)NativeGameMemory.ReadU8(ram,0x0219F804u+(uint)row)
+                            : NativeGameMemory.ReadU32(ram, Vehicles + (uint)row * 4);
+            if (id >= 20 || (field && result.Any(v=>v.Id==id))) continue;
 
             uint record = VehicleRecordBase + id * VehicleRecordStride;
             var glyphs = new ushort[NameGlyphCount];

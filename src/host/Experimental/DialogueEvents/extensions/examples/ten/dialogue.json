@@ -1,0 +1,27 @@
+{
+  "enabled": true,
+  "npcs": [
+    {"id": "lab.passenger.00", "binding": "LAB0", "name": "旅人1", "greeting": "我是第1位旅人。", "options": [{"id": "check", "text": "你是谁", "eventId": 34001}, {"id": "exit", "text": "返回", "eventId": 0}]},
+    {"id": "lab.passenger.01", "binding": "LAB1", "name": "旅人2", "greeting": "我是第2位旅人。", "options": [{"id": "check", "text": "你是谁", "eventId": 34002}, {"id": "exit", "text": "返回", "eventId": 0}]},
+    {"id": "lab.passenger.02", "binding": "LAB2", "name": "旅人3", "greeting": "我是第3位旅人。", "options": [{"id": "check", "text": "你是谁", "eventId": 34003}, {"id": "exit", "text": "返回", "eventId": 0}]},
+    {"id": "lab.passenger.03", "binding": "LAB3", "name": "旅人4", "greeting": "我是第4位旅人。", "options": [{"id": "check", "text": "你是谁", "eventId": 34004}, {"id": "exit", "text": "返回", "eventId": 0}]},
+    {"id": "lab.passenger.04", "binding": "LAB4", "name": "旅人5", "greeting": "我是第5位旅人。", "options": [{"id": "check", "text": "你是谁", "eventId": 34005}, {"id": "exit", "text": "返回", "eventId": 0}]},
+    {"id": "lab.passenger.05", "binding": "LAB5", "name": "旅人6", "greeting": "我是第6位旅人。", "options": [{"id": "check", "text": "你是谁", "eventId": 34006}, {"id": "exit", "text": "返回", "eventId": 0}]},
+    {"id": "lab.passenger.06", "binding": "LAB6", "name": "旅人7", "greeting": "我是第7位旅人。", "options": [{"id": "check", "text": "你是谁", "eventId": 34007}, {"id": "exit", "text": "返回", "eventId": 0}]},
+    {"id": "lab.passenger.07", "binding": "LAB7", "name": "旅人8", "greeting": "我是第8位旅人。", "options": [{"id": "check", "text": "你是谁", "eventId": 34008}, {"id": "exit", "text": "返回", "eventId": 0}]},
+    {"id": "lab.passenger.08", "binding": "LAB8", "name": "旅人9", "greeting": "我是第9位旅人。", "options": [{"id": "check", "text": "你是谁", "eventId": 34009}, {"id": "exit", "text": "返回", "eventId": 0}]},
+    {"id": "lab.passenger.09", "binding": "LAB9", "name": "旅人10", "greeting": "我是第10位旅人。", "options": [{"id": "check", "text": "你是谁", "eventId": 34010}, {"id": "exit", "text": "返回", "eventId": 0}]}
+  ],
+  "events": [
+    {"id": 34001, "text": "编号 45", "options": []},
+    {"id": 34002, "text": "编号 46", "options": []},
+    {"id": 34003, "text": "编号 47", "options": []},
+    {"id": 34004, "text": "编号 48", "options": []},
+    {"id": 34005, "text": "编号 49", "options": []},
+    {"id": 34006, "text": "编号 50", "options": []},
+    {"id": 34007, "text": "编号 51", "options": []},
+    {"id": 34008, "text": "编号 52", "options": []},
+    {"id": 34009, "text": "编号 53", "options": []},
+    {"id": 34010, "text": "编号 54", "options": []}
+  ]
+}
