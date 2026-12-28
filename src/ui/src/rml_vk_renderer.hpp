@@ -85,6 +85,10 @@ private:
         VmaAllocation alloc = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
         VkDescriptorSet set = VK_NULL_HANDLE;
+        std::vector<Rml::byte> pendingPixels;
+        uint32_t pendingWidth = 0;
+        uint32_t pendingHeight = 0;
+        bool pending = false;
     };
 
     struct FramebufferKey {
@@ -106,6 +110,8 @@ private:
     bool EnsureRenderPassAndPipelines(VkFormat format);
     void DestroyRenderPassAndPipelines();
     VkFramebuffer GetOrCreateFramebuffer(VkImageView view, uint32_t width, uint32_t height);
+    bool UploadTexture(Texture* t, const Rml::byte* data, size_t size, uint32_t w, uint32_t h);
+    void FlushPendingTextures();
     void FlushGarbage();
     // Recomputes and applies the effective scissor rectangle (viewport ∩ scissor region ∩ clip mask).
     void ApplyActiveScissor();
@@ -153,6 +159,7 @@ private:
     std::unordered_map<FramebufferKey, VkFramebuffer, FramebufferKeyHash> mFramebuffers;
     std::vector<Geometry*> mGarbageGeometry;
     std::vector<Texture*> mGarbageTextures;
+    std::vector<Texture*> mPendingTextures;
 
     VkCommandBuffer mCmd = VK_NULL_HANDLE;
     uint32_t mWidth = 0;

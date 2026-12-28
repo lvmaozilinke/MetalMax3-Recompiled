@@ -1,6 +1,8 @@
 #include "game_dialog.hpp"
 #include "input.hpp"
 #include "modal.hpp"
+#include "prompts.hpp"
+#include "ui_i18n.hpp"
 #include <SDL3/SDL.h>
 #include <RmlUi/Core/Factory.h>
 #include <RmlUi/Core/FileInterface.h>
@@ -15,7 +17,7 @@ struct DialogScreen { uint32_t x0, y0, x1, y1; } sDialogScreen{};
 
 class GameDialog final : public ui::Modal {
 public:
-    GameDialog(Props props, uint64_t id, bool hasSpeaker, bool passive) : Modal(std::move(props)), session(id) {
+    GameDialog(Props props, uint64_t id, bool hasSpeaker, bool passive) : Modal(std::move(props)), session(id), mHasOptions(!passive) {
         if (passive) {
             if (auto* actions = raw()->QuerySelector("modal-actions")) {
                 actions->SetProperty("display", "none");
@@ -43,6 +45,15 @@ public:
             baseStyle->MergeStyleSheetContainer(*theme);
         }
         if (baseStyle) raw()->SetStyleSheetContainer(baseStyle);
+        // 所有 NPC 接管对话（包括纯文字翻页与选项菜单）都显示底部按键提示栏。
+        Rml::Element* container = raw()->QuerySelector("modal-dialog");
+        if (!container) container = raw()->QuerySelector("modal-body");
+        if (container) {
+            auto bar = raw()->CreateElement("div");
+            bar->SetClassNames("prompt-bar dialog-prompt-bar");
+            mPromptBar = container->AppendChild(std::move(bar));
+            update_prompt_bar();
+        }
     }
     const uint64_t session;
     bool allows_menu_above() const override { return true; }
@@ -103,6 +114,7 @@ public:
             // }
         }
         Modal::update();
+        update_prompt_bar();
         if (scrollBody) {
             if (auto* element = raw()->QuerySelector("modal-body")) {
                 element->SetScrollTop(element->GetScrollHeight());
@@ -110,7 +122,33 @@ public:
         }
     }
 private:
+    void update_prompt_bar() {
+        if (!mPromptBar) return;
+        const uint64_t rev = ui::prompts::device_revision();
+        if (mLastPromptRev == rev) return;
+        mLastPromptRev = rev;
+        ui::clear_children(mPromptBar);
+
+        const auto device = ui::prompts::active_device();
+        const char* confirmFallback = device == ui::prompts::DeviceKind::Keyboard ? "K" : "A";
+        const char* cancelFallback = device == ui::prompts::DeviceKind::Keyboard ? "J" : "B";
+        if (mHasOptions) {
+            ui::prompts::append_prompt_item(mPromptBar, ui::prompts::vertical_move_icon_path(device), "↑↓",
+                                            ui::i18n::pick("选择", "選擇", "Select", "選択"));
+            ui::prompts::append_prompt_item(mPromptBar, ui::prompts::action_icon_path(::input::Action::A, device),
+                                            confirmFallback, ui::i18n::pick("确认", "確認", "Confirm", "決定"));
+            ui::prompts::append_prompt_item(mPromptBar, ui::prompts::action_icon_path(::input::Action::B, device),
+                                            cancelFallback, ui::i18n::pick("取消", "取消", "Cancel", "キャンセル"));
+        } else {
+            ui::prompts::append_prompt_item(mPromptBar, ui::prompts::action_icon_path(::input::Action::A, device),
+                                            confirmFallback, ui::i18n::pick("继续", "繼續", "Next", "次へ"));
+        }
+    }
+
     bool scrollBody = false;
+    bool mHasOptions = false;
+    Rml::Element* mPromptBar = nullptr;
+    uint64_t mLastPromptRev = 0;
     std::filesystem::path themePath;
     Rml::SharedPtr<Rml::StyleSheetContainer> baseStyle;
     std::filesystem::file_time_type themeModified = std::filesystem::file_time_type::min();
