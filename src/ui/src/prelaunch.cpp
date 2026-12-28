@@ -367,6 +367,44 @@ bool Prelaunch::handle_nav_command(Rml::Event& event, NavCommand cmd) {
         hide(true);
         return true;
     }
+    if (cmd == NavCommand::Up || cmd == NavCommand::Down) {
+        Button* buttons[] = {
+            mPlayButton.get(),
+            mRoguelikeButton.get(),
+            mSettingsButton.get(),
+            mStyleButton.get(),
+            mSelectRomButton.get(),
+            mCreditsButton.get(),
+            mQuitButton.get(),
+        };
+        constexpr int kCount = static_cast<int>(sizeof(buttons) / sizeof(buttons[0]));
+        const int direction = cmd == NavCommand::Down ? 1 : -1;
+        auto* target = event.GetTargetElement();
+        int current = -1;
+        for (int i = 0; i < kCount; ++i) {
+            if (buttons[i] != nullptr && buttons[i]->contains(target)) {
+                current = i;
+                break;
+            }
+        }
+        if (current < 0) {
+            for (int i = 0; i < kCount; ++i) {
+                if (buttons[i] != nullptr && buttons[i]->focus()) {
+                    play_sound(kSoundItemFocus);
+                    return true;
+                }
+            }
+            return false;
+        }
+        for (int step = 1; step <= kCount; ++step) {
+            const int next = (current + direction * step + kCount) % kCount;
+            if (buttons[next] != nullptr && buttons[next]->focus()) {
+                play_sound(kSoundItemFocus);
+                return true;
+            }
+        }
+        return false;
+    }
     return Document::handle_nav_command(event, cmd);
 }
 

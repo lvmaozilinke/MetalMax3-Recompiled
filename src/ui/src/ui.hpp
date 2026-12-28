@@ -81,6 +81,7 @@ Document* find_document(DocumentScope scope) noexcept;
 void close_all_documents() noexcept;
 bool any_document_visible() noexcept;
 bool is_prelaunch_open() noexcept;
+bool toggle_menu_bar() noexcept;
 bool game_obscured_below(const Document& doc) noexcept;
 Document* top_document() noexcept;
 

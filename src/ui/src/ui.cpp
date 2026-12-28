@@ -213,20 +213,8 @@ bool handle_event(const SDL_Event& event) noexcept {
     // Hotkey for OpenMenu (F1 or F10) when no window captures
     if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat &&
         (ev.key.scancode == SDL_SCANCODE_F1 || ev.key.scancode == SDL_SCANCODE_F10) &&
-        !is_prelaunch_open()) {
-        if (auto* mb = dynamic_cast<MenuBar*>(find_document(DocumentScope::MenuBar))) {
-            if (top == mb || canOpenMenu) {
-                if (!mb->visible()) {
-                    bring_document_to_front(*mb);
-                    mb->raw()->PullToFront();
-                }
-                mb->toggle();
-                return true;
-            }
-        } else if (canOpenMenu && app().telemetry.game_running) {
-            push_document(std::make_unique<MenuBar>(), true);
-            return true;
-        }
+        toggle_menu_bar()) {
+        return true;
     }
 
     // Hover top edge of window during gameplay to reveal MenuBar
@@ -383,6 +371,27 @@ bool is_prelaunch_open() noexcept {
         const auto* prelaunch = dynamic_cast<const Prelaunch*>(doc.get());
         return prelaunch != nullptr && prelaunch->active();
     });
+}
+
+bool toggle_menu_bar() noexcept {
+    if (is_prelaunch_open()) return false;
+    const bool uiWasVisible = any_document_visible();
+    auto* top = top_document();
+    const bool canOpenMenu = !uiWasVisible || (top && top->allows_menu_above());
+    if (auto* mb = dynamic_cast<MenuBar*>(find_document(DocumentScope::MenuBar))) {
+        if (top == mb || canOpenMenu) {
+            if (!mb->visible()) {
+                bring_document_to_front(*mb);
+                mb->raw()->PullToFront();
+            }
+            mb->toggle();
+            return true;
+        }
+    } else if (canOpenMenu && app().telemetry.game_running) {
+        push_document(std::make_unique<MenuBar>(), true);
+        return true;
+    }
+    return false;
 }
 
 bool game_obscured_below(const Document& doc) noexcept {
