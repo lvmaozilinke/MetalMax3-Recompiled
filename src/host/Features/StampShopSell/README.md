@@ -52,6 +52,7 @@
 | 翻页/切车/数量/确认 | `StampShopSellOverlay.ApplyResult` 及 `ChangePage/SwitchVehicle/MarkOk/ConfirmQty` |
 | 可售规则/价格/印章 | `src/host/NativeGame/Service/NativeShopService.cs`（唯一业务判定入口；`AllowAllSales=true` 开放全部物品可售） |
 | 结算汇总文字/分页 | `StampShopSellController.TrySelectSaleItem` / `PaginateDialogText` |
+| Y 卖出二次确认面板 | `StampShopSellOverlay.Paint` 把 `_shop.CountsStamps` 传给 `StampShopSellOverlayView.ShowConfirm` → `StampShopSellRenderer.RenderConfirm`；仅印章店（`CountsStamps=true`）在「共 N 件 合计 X G」后追加「印章 +总额/100」，普通店只显示件数与总价 |
 | 顶部累计印章面板 | 集换印章店（`shop.CountsStamps`）**类别选择阶段**（`UpdateCategoryPreview`）调 `StampShopSellOverlayView.ShowStampProgress` → `StampShopSellRenderer.RenderStampProgress`（208×44 小横条，上屏顶部偏左约 4 个文字宽度，仅显示「当前积分 xxxx」）；进入出售列表后隐藏，退回类别菜单再显示；普通店不显示 |
 | 配色 | `theme.css`（运行时读取）或 `StampShopSellTheme.cs` 默认值 |
 | 不吃字/兼容布局 | `StampShopSellRenderer.cs` 的绘制坐标与 `Summary` 分页（`maxUnitsPerLine`/`maxLinesPerPage`） |
