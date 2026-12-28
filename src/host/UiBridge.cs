@@ -184,6 +184,7 @@ internal static unsafe class UiBridge
         public int BattleSettlement;
         public int Subjobs;
         public int SubjobDedup;
+        public int BattleBikeSkills;
 	}
 
     [StructLayout(LayoutKind.Sequential)]

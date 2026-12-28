@@ -137,6 +137,7 @@ internal sealed unsafe class HostSettings
     public bool BattleSettlement { get; set; }
     public int BattleMessageSpeed { get; set; } = 1;
     public int EnemyDamageMultiplier { get; set; } = 1;
+    public bool BattleBikeSkills { get; set; }
     /// <summary>战斗优化 · 变身可控（变身优化）：开启后变身形态仍由玩家下指令。默认关闭，联机时强制关闭。</summary>
     public bool BattleTransformControl { get; set; } = true;
     public bool BattleTransformAutoRelease { get; set; }
@@ -296,6 +297,7 @@ internal sealed unsafe class HostSettings
             Subjobs = Subjobs ? 1 : 0,
             BattleSettlement = BattleSettlement ? 1 : 0,
             BattleMessageSpeed = BattleMessageSpeed,
+            BattleBikeSkills = BattleBikeSkills ? 1 : 0,
             BattleTransformControl = BattleTransformControl ? 1 : 0,
             BattleTransformAutoRelease = BattleTransformAutoRelease ? 1 : 0,
             BattleTransformReleaseHpPercent = Math.Clamp(BattleTransformReleaseHpPercent, 0, 99),
@@ -403,6 +405,7 @@ internal sealed unsafe class HostSettings
         Subjobs = n.Subjobs != 0;
         BattleSettlement = n.BattleSettlement != 0;
         BattleMessageSpeed = n.BattleMessageSpeed == -1 ? -1 : Math.Clamp(n.BattleMessageSpeed, 1, 4);
+        BattleBikeSkills = n.BattleBikeSkills != 0;
         BattleTransformControl = n.BattleTransformControl != 0;
         BattleTransformAutoRelease = n.BattleTransformAutoRelease != 0;
         BattleTransformReleaseHpPercent = Math.Clamp(n.BattleTransformReleaseHpPercent, 0, 99);
@@ -817,6 +820,9 @@ internal sealed unsafe class HostSettings
                 case "battle.transform_auto_release":
                     if (bool.TryParse(val, out bool autoRelease)) s.BattleTransformAutoRelease = autoRelease;
                     break;
+                case "battle.bike_skills":
+                    if (bool.TryParse(val, out bool bikeSkills)) s.BattleBikeSkills = bikeSkills;
+                    break;
                 case "battle.transform_control":
                     if (bool.TryParse(val, out bool transformControl)) s.BattleTransformControl = transformControl;
                     break;
@@ -1021,6 +1027,7 @@ internal sealed unsafe class HostSettings
             $"gameplay.subjobs = {(Subjobs ? "true" : "false")}",
             $"battle.settlement = {(BattleSettlement ? "true" : "false")}",
             $"battle.message_speed = {BattleMessageSpeed}",
+            $"battle.bike_skills = {(BattleBikeSkills ? "true" : "false")}",
             $"battle.transform_control = {(BattleTransformControl ? "true" : "false")}",
             $"battle.transform_auto_release = {(BattleTransformAutoRelease ? "true" : "false")}",
             $"battle.transform_release_hp_percent = {Math.Clamp(BattleTransformReleaseHpPercent, 0, 99)}",

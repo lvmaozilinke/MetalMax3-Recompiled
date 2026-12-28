@@ -21,3 +21,8 @@ GeometryEngine.Polygons.cs 的 Clip 为每个线程保留两份临时顶点列�
 SoldierTrialHooks.cs 为合并中文版战斗特技窗口提供可选切页、构表、次数上限和确认回调。默认未注册，入口、调试与适用范围见[士兵测试模块](../../src/host/Experimental/SoldierTrial/README.md)。
 
 合并中文版单机副职业由宿主 SoldierTrial.Install 注册 SoldierTrialHooks.HasPassive。arm9_cheats.patch 在 funcs_74 的 02079E80 和 funcs_76 的 0207E6C8 将角色地址及技能 ID 9 或 29 交给回调，复用原成功分支。未启用时委托为空。已有旧补丁的生成目录需重新生成 ARM9 后应用完整补丁，检查上述两处 HasPassive，再编译并运行 tools/Experimental.Tests。模拟检查不覆盖实际药品效果。
+
+
+### 摩托特技（实验性）
+
+BattleBikeSkills.cs 仅对前四个我方槽位的摩托状态 1 和技能 13、14、15、17、18、20 返回步行比较值。实际战斗对象 +0x0C 不变。在单机战斗优化中开启后，用摩托测试挑衅稻草人、速攻、大吼、双重攻击、疯狂投掷和全力打击，并对照步行、普通战车和次数耗尽的情况。完整回合效果仍待实机验证。
