@@ -698,6 +698,7 @@ void SettingsWindow::snapshot_restart_settings() {
     mInitialHdBattleBg = cfg().hd_battle_bg;
     mInitialTankMenuY = cfg().tank_menu_y_switch;
     mInitialRmiWindowed = cfg().rmi_windowed;
+    mInitialScrap = cfg().scrap_transfer;
     mInitialSubjobs = cfg().subjobs;
     mInitialSubjobDedup = cfg().subjob_dedup;
     mInitialHdDialogText = cfg().hd_dialog_text;
@@ -743,7 +744,7 @@ void SettingsWindow::hide(bool close) {
         (cfg().render_scale_3d != mInitialRenderScale3D || cfg().hd_battle_bg != mInitialHdBattleBg ||
          cfg().tank_menu_y_switch != mInitialTankMenuY ||
          cfg().rmi_windowed != mInitialRmiWindowed ||
-         cfg().subjobs != mInitialSubjobs ||
+         cfg().scrap_transfer != mInitialScrap || cfg().subjobs != mInitialSubjobs ||
          cfg().subjob_dedup != mInitialSubjobDedup ||
          cfg().hd_dialog_text != mInitialHdDialogText ||
          cfg().hd_dialog_font != mInitialDialogFont ||
@@ -1445,64 +1446,64 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
     auto& left = add_child<Pane>(content, Pane::Type::Controlled);
     auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
 
+    // 生活质量更新：把常用的体验优化集中在一个详情页，开关本体都放在右栏，避免左栏误触。
     {
-        auto label = [](int value) -> Rml::String {
-            if (value == -1) return "0.5x";
-            if (value >= 2 && value <= 4) return std::to_string(value) + "x";
-            return i18n::pick("原速", "原速", "Normal", "通常");
-        };
-        auto gapLabel = []() -> Rml::String {
-            switch (cfg().battle_action_gap) {
-                case 2: return i18n::pick("短", "短", "Short", "短い");
-                case 3: return i18n::pick("更短", "更短", "Shorter", "より短い");
-                case 4: return i18n::pick("最短", "最短", "Shortest", "最短");
-                default: return i18n::pick("原版", "原版", "Original", "通常");
-            }
-        };
-        auto animationLabel = []() -> Rml::String {
-            return cfg().battle_animation_speed == 2 ? "2x" : "1x";
-        };
-        auto& tempo = left.add_select_button({
-            .key = i18n::pick("战斗加速", "戰鬥加速", "Battle Speed", "戦闘速度"),
-            .getValue = [gapLabel, label, animationLabel] {
-                return gapLabel() + " / " + animationLabel() + " / " + label(cfg().battle_message_speed);
-            },
+        auto& qol = left.add_select_button({
+            .key = i18n::pick("生活质量更新", "生活品質更新", "Quality of Life", "生活质量向上"),
         });
-        left.register_control(tempo, right, [gapLabel, label, animationLabel](Pane& pane) {
-            pane.add_section(i18n::pick("战斗加速", "戰鬥加速", "Battle Speed", "戦闘速度"));
-            auto& gap = pane.add_select_button({
-                .key = i18n::pick("行动间隔", "行動間隔", "Action gap", "行動間隔"),
-                .getValue = gapLabel,
-            });
-            gap.on_pressed([] {
-                auto& value = cfg().battle_action_gap;
-                value = value >= 1 && value < 4 ? value + 1 : 1;
-                commit();
-            });
-            pane.add_text(i18n::pick("连续行动的队员可在前一人普攻时提前出招。命中特效收尾时也可提前交接。选原版关闭间隔优化。动画速度单独设置，最高 2 倍。",
-                                     "連續行動的隊員可在前一人普攻時提前出招。命中特效收尾時也可提前交接。選原版關閉間隔最佳化。動畫速度單獨設定，最高 2 倍。",
-                                     "Consecutive allies can start during the previous normal attack. Hit effects may overlap. Original disables gap reduction. Animation speed is separate, up to 2x.",
-                                     "味方の通常攻撃や命中演出が終わる前に次の行動を開始します。通常で間隔短縮を解除。アニメ速度は別設定で最大2倍です。"));
-            auto& animation = pane.add_select_button({
-                .key = i18n::pick("战斗动画", "戰鬥動畫", "Battle animations", "戦闘アニメ"),
-                .getValue = animationLabel,
-            });
-            animation.on_pressed([] {
-                auto& value = cfg().battle_animation_speed;
-                value = value == 2 ? 1 : 2;
-                commit();
-            });
-            auto& messages = pane.add_select_button({
-                .key = i18n::pick("战报速度", "戰報速度", "Battle messages", "戦闘メッセージ"),
-                .getValue = [label] { return label(cfg().battle_message_speed); },
-            });
-            messages.on_pressed([] {
-                auto& value = cfg().battle_message_speed;
-                value = value == 4 ? -1 : (value >= 1 && value < 4 ? value + 1 : 1);
-                commit();
-            });
-            pane.add_text(i18n::pick("战报从下一条生效。三项均仅限单机。", "戰報從下一條生效。三項均僅限單機。",
-                                     "Applies to new messages. All options are offline only.", "次のメッセージから反映。すべてオフライン専用。"));
+        left.register_control(qol, right, [](Pane& pane) {
+            auto addToggle = [&pane](const char* key, int32_t Mm3UiSettings::*field, Rml::String help) {
+                auto& toggle = pane.add_select_button({
+                    .key = key,
+                    .getValue = [field] {
+                        return Rml::String(cfg().*field
+                            ? i18n::pick("开启", "開啟", "On", "オン")
+                            : i18n::pick("关闭", "關閉", "Off", "オフ"));
+                    },
+                });
+                toggle.on_pressed([field] {
+                    cfg().*field = cfg().*field == 0 ? 1 : 0;
+                    commit();
+                });
+                pane.add_text(std::move(help));
+            };
+            addToggle(i18n::pick("废铁分装", "廢鐵分裝", "Split scrap", "鉄くず分割"),
+                                  &Mm3UiSettings::scrap_transfer,
+                    i18n::pick("合并中文版单机，重启生效。普通废铁交换时左右选位，上下改数。捡到废铁时不是替换而是合并。回收与出售待验证，请先备份存档。",
+                                "合併中文版單機，重啟生效。撿到廢鐵時不會覆蓋，而是合併。請先備份存檔。",
+                                "Merged Chinese ROM, offline. Restart required. Scrap is added instead of replaced when picked up. Back up saves first.",
+                                "統合中国語版のオフライン専用。再起動が必要です。鉄くず入手時は上書きせず加算されます。セーブをバックアップしてください。"));
+            addToggle(i18n::pick("遇敌率优化", "遇敵率優化", "Encounter Rate Optimization", "エンカウント率最適化"),
+                      &Mm3UiSettings::encounter_rate_opt,
+                      i18n::pick("降低野外过高的遇敌率，减少长途行走时的连续战斗。修改后立即生效。",
+                                 "降低野外過高的遇敵率，減少長途行走時的連續戰鬥。修改後立即生效。",
+                                 "Reduces back-to-back battles in areas with high encounter rates. Takes effect immediately.",
+                                 "敵の出現率が高い場所で、移動中の連戦を減らします。変更はすぐに反映されます。"));
+            addToggle(i18n::pick("战车菜单：Y 切换，SELECT 整理", "戰車選單：Y 切換，SELECT 整理",
+                                 "Vehicle Menu: Y to Switch, SELECT to Sort", "戦車メニュー：Yで切替、SELECTで整理"),
+                      &Mm3UiSettings::tank_menu_y_switch,
+                      i18n::pick("开启后，可像《重装机兵2R》一样，按 Y 在战车装备列表和道具列表之间快速切换。整理道具的按键由 Y 改为 SELECT。重启游戏后生效，仅支持中文版 ROM。",
+                                 "開啟後，可像《重裝機兵2R》一樣，按 Y 在戰車裝備清單和道具清單之間快速切換。整理道具的按鍵由 Y 改為 SELECT。重新啟動遊戲後生效，僅支援中文版 ROM。",
+                                 "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
+                                 "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
+            addToggle(i18n::pick("战斗结算优化", "戰鬥結算優化", "Battle results", "戦闘結果のまとめ"),
+                      &Mm3UiSettings::battle_settlement,
+                      i18n::pick("单机战斗结束后，一次显示全队升级、属性变化和战利品。技能和背包选择仍按原版处理。",
+                                 "單機戰鬥結束後，一次顯示全隊升級、屬性變化和戰利品。技能和背包選擇仍按原版處理。",
+                                 "Summarize level gains, stats and loot offline. Skill and inventory prompts are preserved.",
+                                 "オフライン戦闘後の成長と戦利品を一覧表示します。スキルと所持品の選択はそのままです。"));
+            addToggle(i18n::pick("优化售出界面", "優化售出介面", "Enhanced Sell UI", "売却画面の最適化"),
+                      &Mm3UiSettings::stamp_shop_sell_ui,
+                      i18n::pick("用 1:1 像素窗口显示商店的卖东西列表：支持多选 OK、数量选择、Y 批量卖出、战车 L/R 切换。重启后生效。",
+                                 "用 1:1 像素視窗顯示商店的賣東西清單：支援多選 OK、數量選擇、Y 批次賣出、戰車 L/R 切換。重新啟動後生效。",
+                                 "Show shop selling lists in a 1:1 pixel window with multi-select, quantity picker, batch sell and vehicle switching. Requires restart.",
+                                 "1:1のピクセルウィンドウで商店の売却リストを表示します（複数選択・数量選択・一括売却・戦車切替）。再起動後に反映されます。"));
+            addToggle(i18n::pick("Debug 日志模式", "Debug 日誌模式", "Debug Log", "デバッグログ"),
+                      &Mm3UiSettings::stamp_shop_sell_ui_debug,
+                      i18n::pick("输出出售窗口的调用点、切车、确认与结算日志（[STAMP-SELL]），排查问题时开启。重启后生效。",
+                                 "輸出出售視窗的呼叫點、切車、確認與結算日誌（[STAMP-SELL]），排查問題時開啟。重新啟動後生效。",
+                                 "Log sell-window call sites, vehicle switching and settlement under [STAMP-SELL]. Requires restart.",
+                                 "売却ウィンドウの呼び出し元・戦車切替・精算ログ（[STAMP-SELL]）を出力します。再起動後に反映されます。"));
         });
     }
 
@@ -1535,14 +1536,6 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
         });
     }
     bool_row(left, right,
-        i18n::pick("战斗结算优化", "戰鬥結算優化", "Battle results", "戦闘結果のまとめ"),
-        [](auto& s) -> int32_t& { return s.battle_settlement; },
-        i18n::pick("单机战斗结束后，一次显示全队升级、属性变化和战利品。技能和背包选择仍按原版处理。",
-                   "單機戰鬥結束後，一次顯示全隊升級、屬性變化和戰利品。技能和背包選擇仍按原版處理。",
-                   "Summarize level gains, stats and loot offline. Skill and inventory prompts are preserved.",
-                   "オフライン戦闘後の成長と戦利品を一覧表示します。スキルと所持品の選択はそのままです。"));
-
-    bool_row(left, right,
         i18n::pick("战斗场景玩家信息布局优化", "戰鬥場景玩家資訊佈局優化",
                    "Battle Player Info Layout Optimization", "戦闘プレイヤー情報レイアウト最適化"),
         [](auto& s) -> int32_t& { return s.battle_hud_split; },
@@ -1554,14 +1547,6 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                    "keeping battle info compact in widescreen (Corner Overlay mode).",
                    "戦闘中、下画面のパーティステータス欄を切り出して右端のスプライト横に配置し、"
                    "ワイド画面でも戦闘情報をコンパクトに表示します。"));
-
-    bool_row(left, right,
-        i18n::pick("遇敌率优化", "遇敵率優化", "Encounter Rate Optimization", "エンカウント率最適化"),
-        [](auto& s) -> int32_t& { return s.encounter_rate_opt; },
-        i18n::pick("降低野外过高的遇敌率，减少长途行走时的连续战斗。修改后立即生效。",
-                   "降低野外過高的遇敵率，減少長途行走時的連續戰鬥。修改後立即生效。",
-                   "Reduces back-to-back battles in areas with high encounter rates. Takes effect immediately.",
-                   "敵の出現率が高い場所で、移動中の連戦を減らします。変更はすぐに反映されます。"));
 
     // 进入战斗时的动态画面过渡（实验性）。
     {
@@ -1646,6 +1631,57 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
             },
         });
         left.register_control(battle, right, [mode_label](Pane& pane) {
+            auto label = [](int value) -> Rml::String {
+                if (value == -1) return "0.5x";
+                if (value >= 2 && value <= 4) return std::to_string(value) + "x";
+                return i18n::pick("原速", "原速", "Normal", "通常");
+            };
+            auto gapLabel = []() -> Rml::String {
+                switch (cfg().battle_action_gap) {
+                    case 2: return i18n::pick("短", "短", "Short", "短い");
+                    case 3: return i18n::pick("更短", "更短", "Shorter", "より短い");
+                    case 4: return i18n::pick("最短", "最短", "Shortest", "最短");
+                    default: return i18n::pick("原版", "原版", "Original", "通常");
+                }
+            };
+            auto animationLabel = []() -> Rml::String {
+                return cfg().battle_animation_speed == 2 ? "2x" : "1x";
+            };
+            pane.add_section(i18n::pick("战斗加速", "戰鬥加速", "Battle Speed", "戦闘速度"));
+            auto& gap = pane.add_select_button({
+                .key = i18n::pick("行动间隔", "行動間隔", "Action gap", "行動間隔"),
+                .getValue = gapLabel,
+            });
+            gap.on_pressed([] {
+                auto& value = cfg().battle_action_gap;
+                value = value >= 1 && value < 4 ? value + 1 : 1;
+                commit();
+            });
+            pane.add_text(i18n::pick("连续行动的队员可在前一人普攻时提前出招。命中特效收尾时也可提前交接。选原版关闭间隔优化。动画速度单独设置，最高 2 倍。",
+                                     "連續行動的隊員可在前一人普攻時提前出招。命中特效收尾時也可提前交接。選原版關閉間隔最佳化。動畫速度單獨設定，最高 2 倍。",
+                                     "Consecutive allies can start during the previous normal attack. Hit effects may overlap. Original disables gap reduction. Animation speed is separate, up to 2x.",
+                                     "味方の通常攻撃や命中演出が終わる前に次の行動を開始します。通常で間隔短縮を解除。アニメ速度は別設定で最大2倍です。"));
+            auto& animation = pane.add_select_button({
+                .key = i18n::pick("战斗动画", "戰鬥動畫", "Battle animations", "戦闘アニメ"),
+                .getValue = animationLabel,
+            });
+            animation.on_pressed([] {
+                auto& value = cfg().battle_animation_speed;
+                value = value == 2 ? 1 : 2;
+                commit();
+            });
+            auto& messages = pane.add_select_button({
+                .key = i18n::pick("战报速度", "戰報速度", "Battle messages", "戦闘メッセージ"),
+                .getValue = [label] { return label(cfg().battle_message_speed); },
+            });
+            messages.on_pressed([] {
+                auto& value = cfg().battle_message_speed;
+                value = value == 4 ? -1 : (value >= 1 && value < 4 ? value + 1 : 1);
+                commit();
+            });
+            pane.add_text(i18n::pick("战报从下一条生效。三项均仅限单机。", "戰報從下一條生效。三項均僅限單機。",
+                                     "Applies to new messages. All options are offline only.", "次のメッセージから反映。すべてオフライン専用。"));
+
             pane.add_section(i18n::pick("回合记忆", "回合記憶", "Battle Memory", "戦闘記憶"));
             auto& memory = pane.add_select_button({
                 .key = i18n::pick("战斗内回合光标记忆（连射装置）", "戰鬥內回合游標記憶（連射裝置）",
@@ -1920,56 +1956,6 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
     }
 
     {
-        auto& sellUi = left.add_select_button({
-            .key = i18n::pick("优化售出界面", "優化售出介面", "Enhanced Sell UI", "売却画面の最適化"),
-            .getValue = [] {
-                return Rml::String(cfg().stamp_shop_sell_ui
-                    ? i18n::pick("开启", "開啟", "On", "オン")
-                    : i18n::pick("关闭", "關閉", "Off", "オフ"));
-            },
-        });
-        left.register_control(sellUi, right, [](Pane& pane) {
-            auto addToggle = [&pane](const char* title, int32_t Mm3UiSettings::*field) {
-                auto& toggle = pane.add_select_button({
-                    .key = title,
-                    .getValue = [field] {
-                        return Rml::String(cfg().*field
-                            ? i18n::pick("开启", "開啟", "On", "オン")
-                            : i18n::pick("关闭", "關閉", "Off", "オフ"));
-                    },
-                });
-                toggle.on_pressed([field] {
-                    cfg().*field = cfg().*field == 0 ? 1 : 0;
-                    commit();
-                });
-            };
-            addToggle(i18n::pick("优化售出界面", "優化售出介面", "Enhanced Sell UI", "売却画面の最適化"),
-                      &Mm3UiSettings::stamp_shop_sell_ui);
-            pane.add_text(i18n::pick(
-                "用 1:1 像素窗口显示商店的卖东西列表：支持多选 OK、数量选择、Y 批量卖出、战车 L/R 切换。重启后生效。",
-                "用 1:1 像素視窗顯示商店的賣東西清單：支援多選 OK、數量選擇、Y 批次賣出、戰車 L/R 切換。重新啟動後生效。",
-                "Show shop selling lists in a 1:1 pixel window with multi-select, quantity picker, batch sell and vehicle switching. Requires restart.",
-                "1:1のピクセルウィンドウで商店の売却リストを表示します（複数選択・数量選択・一括売却・戦車切替）。再起動後に反映されます。"));
-            addToggle(i18n::pick("Debug 日志模式", "Debug 日誌模式", "Debug Log", "デバッグログ"),
-                      &Mm3UiSettings::stamp_shop_sell_ui_debug);
-            pane.add_text(i18n::pick(
-                "输出出售窗口的调用点、切车、确认与结算日志（[STAMP-SELL]），排查问题时开启。重启后生效。",
-                "輸出出售視窗的呼叫點、切車、確認與結算日誌（[STAMP-SELL]），排查問題時開啟。重新啟動後生效。",
-                "Log sell-window call sites, vehicle switching and settlement under [STAMP-SELL]. Requires restart.",
-                "売却ウィンドウの呼び出し元・戦車切替・精算ログ（[STAMP-SELL]）を出力します。再起動後に反映されます。"));
-        });
-    }
-
-    bool_row(left, right,
-        i18n::pick("战车菜单：Y 切换，SELECT 整理", "戰車選單：Y 切換，SELECT 整理",
-                   "Vehicle Menu: Y to Switch, SELECT to Sort", "戦車メニュー：Yで切替、SELECTで整理"),
-        [](auto& s) -> int32_t& { return s.tank_menu_y_switch; },
-        i18n::pick("开启后，可像《重装机兵2R》一样，按 Y 在战车装备列表和道具列表之间快速切换。整理道具的按键由 Y 改为 SELECT。重启游戏后生效，仅支持中文版 ROM。",
-                   "開啟後，可像《重裝機兵2R》一樣，按 Y 在戰車裝備清單和道具清單之間快速切換。整理道具的按鍵由 Y 改為 SELECT。重新啟動遊戲後生效，僅支援中文版 ROM。",
-                   "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
-                   "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
-
-    {
         auto& encounters = left.add_select_button({
             .key = i18n::pick("图鉴诱敌", "圖鑑誘敵", "Guide Encounters", "図鑑エンカウント"),
         });
@@ -2124,16 +2110,11 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
         });
     }
 
-    auto hp_row = [&](const char* title, int32_t Mm3UiSettings::*field,
-                      std::vector<Rml::String> labels, Rml::String help) {
-        auto& btn = left.add_select_button({
-            .key = title,
-            .getValue = [field, labels] {
-                auto index = static_cast<size_t>(cfg().*field);
-                return labels[index < labels.size() ? index : 0];
-            },
-        });
-        left.register_control(btn, right, [field, labels, help](Pane& pane) {
+    // 血条显示：把敌人血量的显示范围与显示方式收在一个详情页里。
+    {
+        auto hp_choices = [](Pane& pane, const char* title, int32_t Mm3UiSettings::*field,
+                             std::vector<Rml::String> labels, Rml::String help) {
+            pane.add_section(title);
             for (int i = 0; i < static_cast<int>(labels.size()); ++i) {
                 auto& opt = pane.add_button({
                     .text = labels[i],
@@ -2145,22 +2126,29 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                     commit();
                 });
             }
-            pane.add_text(help);
-        });
-    };
+            pane.add_text(std::move(help));
+        };
 
-    hp_row(i18n::pick("敌人血量 · 显示范围", "敵人血量 · 顯示範圍", "Enemy HP · Targets", "敵HP・表示対象"),
-        &Mm3UiSettings::enemy_hp_scope,
-        {i18n::pick("关闭","關閉","Off","オフ"), i18n::pick("全部敌人","全部敵人","All enemies","すべて"),
-         i18n::pick("仅 Boss","僅 Boss","Bosses only","ボスのみ"), i18n::pick("仅小怪","僅小怪","Regular enemies only","通常の敵のみ")},
-        i18n::pick("当前角色拥有「猎人之眼」时，选择攻击目标可在敌人名称下方查看血量。默认显示全部敌人。", "目前角色擁有「獵人之眼」時，選擇攻擊目標可在敵人名稱下方查看血量。預設顯示全部敵人。",
-                   "Shows HP below the selected enemy’s name if the acting character has Hunter’s Eye. Defaults to all enemies.", "行動するキャラクターがハンターアイを習得していると、選択した敵の名前の下に残りHPを表示します。"));
-    hp_row(i18n::pick("敌人血量 · 显示方式", "敵人血量 · 顯示方式", "Enemy HP · Format", "敵HP・表示形式"),
-        &Mm3UiSettings::enemy_hp_style,
-        {i18n::pick("血条和数值","血條和數值","Bar and numbers","ゲージと数値"),
-         i18n::pick("仅血条","僅血條","Bar only","ゲージのみ"), i18n::pick("仅数值","僅數值","Numbers only","数値のみ")},
-        i18n::pick("血条表示剩余生命比例，数值显示当前 HP / 最大 HP。", "血條表示剩餘生命比例，數值顯示目前 HP / 最大 HP。",
-                   "The bar shows remaining health. Numbers show current / maximum HP.", "ゲージは残りHPの割合、数値は現在HP / 最大HPを示します。"));
+        auto& hp = left.add_select_button({
+            .key = i18n::pick("血条显示", "血條顯示", "HP Bar Display", "HPゲージ表示"),
+        });
+        left.register_control(hp, right, [hp_choices](Pane& pane) {
+            hp_choices(pane,
+                i18n::pick("显示范围", "顯示範圍", "Targets", "表示対象"),
+                &Mm3UiSettings::enemy_hp_scope,
+                {i18n::pick("关闭","關閉","Off","オフ"), i18n::pick("全部敌人","全部敵人","All enemies","すべて"),
+                 i18n::pick("仅 Boss","僅 Boss","Bosses only","ボスのみ"), i18n::pick("仅小怪","僅小怪","Regular enemies only","通常の敵のみ")},
+                i18n::pick("当前角色拥有「猎人之眼」时，选择攻击目标可在敌人名称下方查看血量。默认显示全部敌人。", "目前角色擁有「獵人之眼」時，選擇攻擊目標可在敵人名稱下方查看血量。預設顯示全部敵人。",
+                           "Shows HP below the selected enemy’s name if the acting character has Hunter’s Eye. Defaults to all enemies.", "行動するキャラクターがハンターアイを習得していると、選択した敵の名前の下に残りHPを表示します。"));
+            hp_choices(pane,
+                i18n::pick("显示方式", "顯示方式", "Format", "表示形式"),
+                &Mm3UiSettings::enemy_hp_style,
+                {i18n::pick("血条和数值","血條和數值","Bar and numbers","ゲージと数値"),
+                 i18n::pick("仅血条","僅血條","Bar only","ゲージのみ"), i18n::pick("仅数值","僅數值","Numbers only","数値のみ")},
+                i18n::pick("血条表示剩余生命比例，数值显示当前 HP / 最大 HP。", "血條表示剩餘生命比例，數值顯示目前 HP / 最大 HP。",
+                           "The bar shows remaining health. Numbers show current / maximum HP.", "ゲージは残りHPの割合、数値は現在HP / 最大HPを示します。"));
+        });
+    }
 
     show_help(right, i18n::pick(
         "实验性功能：可能随版本调整或移除。",

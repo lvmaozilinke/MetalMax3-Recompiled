@@ -185,6 +185,7 @@ internal static unsafe class UiBridge
         public int Subjobs;
         public int SubjobDedup;
         public int BattleBikeSkills;
+        public int ScrapTransfer;
 	}
 
     [StructLayout(LayoutKind.Sequential)]
@@ -345,6 +346,9 @@ internal static unsafe class UiBridge
         [MarshalAs(UnmanagedType.LPUTF8Str)] string title,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string body,
         DialogOption* options, int count, delegate* unmanaged[Cdecl]<ulong, int, int, void> onResult, int leftAligned);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_scrap(int* rect, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void mm3_ui_subjob(int* rects, nint* text, int percent);

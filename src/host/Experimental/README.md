@@ -158,3 +158,5 @@ dotnet run --project tools/LibRecomp.Tests -c Release
 ### 摩托特技（实验性）
 
 ExperimentalFeatures 根据 battle.bike_skills 同步开关，默认关闭，联机禁用。按技能编号判断，副职业习得也适用。在单机战斗优化中开启后，用摩托测试挑衅稻草人、速攻、大吼、双重攻击、疯狂投掷和全力打击，并对照步行、普通战车和次数耗尽的情况。完整回合效果仍待实机验证。
+
+[废铁分装](ScrapTransfer/README.md) 在合并中文版单机的战车道具交换中按重量拆分、跨车移动或合并普通废铁，默认关闭。

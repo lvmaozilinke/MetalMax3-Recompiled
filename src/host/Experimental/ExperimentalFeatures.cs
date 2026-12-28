@@ -185,6 +185,7 @@ internal sealed class ExperimentalFeatures
             SoldierTrial.Install(_subjobs, _subjobDedup);
         if (romHash == RomVersions.ChineseMerged) SoldierTrial.InstallNativeRecords();
         if (romHash == RomVersions.ChineseMerged) BattleSettlement.Install();
+        if (romHash == RomVersions.ChineseMerged && _settings.ScrapTransfer) ScrapTransfer.Install();
     }
 
     /// <param name="settings">当前宿主设置。</param>
@@ -192,6 +193,7 @@ internal sealed class ExperimentalFeatures
     public static void ApplyLiveSettings(HostSettings settings, bool multiplayerActive = false)
     {
         SoldierTrial.Multiplayer = multiplayerActive;
+        ScrapTransfer.Multiplayer = multiplayerActive;
         GuideEncounter.CatalogEnabled = settings.GuideEncounter;
         GuideEncounter.BountyEnabled = settings.BountyEncounter;
         GuideEncounter.MixNeighbors = settings.GuideEncounterMixNeighbors;

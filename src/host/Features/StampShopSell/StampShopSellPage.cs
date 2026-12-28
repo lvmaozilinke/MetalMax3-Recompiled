@@ -132,10 +132,10 @@ internal static class StampShopSellPage
         };
     }
 
-    /// <summary>物品重量文本（T）：NativeItemInfoService.WeightHundredths 单位为 0.01t，显示两位小数。</summary>
-    internal static string FormatItemWeight(int itemId)
+    /// <summary>优先显示槽内实际重量。只有没有实例快照的行才使用目录基础重量。</summary>
+    internal static string FormatItemWeight(NativeShopService.SaleRow row)
     {
-        int hundredths = NativeItemInfoService.Get(itemId).WeightHundredths;
+        int hundredths = row.WeightHundredths ?? NativeItemInfoService.Get(row.ItemId).WeightHundredths;
         return (hundredths / 100.0).ToString("0.00", CultureInfo.InvariantCulture) + "t";
     }
 
@@ -180,7 +180,7 @@ internal static class StampShopSellPage
             frameRows.Add(new SellPreviewRow(
                 row.Name,
                 // 背包列表右侧显示持有数量；战车列表右侧显示该物品重量（单位 t，如 0.05t）。
-                vehicleMode ? FormatItemWeight(row.ItemId) : $"{row.Quantity}",
+                vehicleMode ? FormatItemWeight(row) : $"{row.Quantity}",
                 icon,
                 row.Sellable,
                 Ok: okQty?.ContainsKey(index) == true));
