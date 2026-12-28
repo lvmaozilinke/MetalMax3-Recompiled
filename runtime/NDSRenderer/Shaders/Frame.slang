@@ -1052,3 +1052,94 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
     uint3 color = ScreenColor(line, engine, x, frame[HiddenLayersStart + engine], showsBothScreens && !isTop, position, pixel3D);
     output[id.xy] = float4(float3(InsetsOver(color, view, line, engine, x, pixel3D)) / 63.0, 1);
 }
+
+uint3 CaptureSourceColor(uint line, uint x, uint capCnt, uint capW)
+{
+    uint captureSource = (capCnt >> 29) & 3u;
+    uint eva = min(capCnt & 0x1Fu, 16u);
+    uint evb = min((capCnt >> 8) & 0x1Fu, 16u);
+    uint dispcnt = Register32(line, EngineA, DISPCNT);
+
+    uint3 colorA = uint3(0, 0, 0);
+    if (captureSource != 1u)
+    {
+        if (((capCnt >> 24) & 1u) != 0u)
+        {
+            uint scale3D = Scale3D();
+            uint rendered = rendering[Output3D() + (line * scale3D) * Width3D() + (x * scale3D)];
+            if ((rendered >> 24) != 0u)
+            {
+                colorA = uint3(rendered & 0x3Fu, (rendered >> 8) & 0x3Fu, (rendered >> 16) & 0x3Fu) >> 1;
+            }
+        }
+        else
+        {
+            uint powcnt1 = LineWord(line, POWCNT1Word);
+            uint3 raw;
+            if ((powcnt1 & BothLCDsEnable) == 0u || (powcnt1 & EnginePower[EngineA]) == 0u)
+            {
+                raw = Black;
+            }
+            else if (((dispcnt >> 16) & 3u) == 0u || (dispcnt & 0x80u) != 0u)
+            {
+                raw = White;
+            }
+            else
+            {
+                int scale3D = int(Scale3D());
+                raw = GraphicsColor(line, EngineA, int(x), 0u, false, float2(float(x), float(line)), int2(int(x) * scale3D, int(line) * scale3D));
+            }
+            colorA = ApplyMasterBrightness(raw, Register(line, EngineA, MASTER_BRIGHT)) >> 1;
+        }
+    }
+
+    if (captureSource == 0u)
+    {
+        return colorA;
+    }
+
+    uint3 colorB = uint3(0, 0, 0);
+    if (((capCnt >> 25) & 1u) == 0u)
+    {
+        uint readBank = (dispcnt >> 18) & 3u;
+        uint readOffset = (((capCnt >> 26) & 3u) * 0x8000u + (line * capW + x) * 2u) & 0x1FFFFu;
+        uint word = BankWord(line, readBank, readOffset & ~3u);
+        uint c = (word >> ((readOffset & 2u) * 8u)) & 0x7FFFu;
+        colorB = Channels(c);
+    }
+
+    if (captureSource == 1u)
+    {
+        return colorB;
+    }
+
+    return min((colorA * eva + colorB * evb) >> 4, uint3(31u, 31u, 31u));
+}
+
+uint PackRGB555(uint3 color)
+{
+    return 0x8000u | (color.x & 31u) | ((color.y & 31u) << 5) | ((color.z & 31u) << 10);
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void CaptureDisplay(uint3 id : SV_DispatchThreadID)
+{
+    uint capCnt = parameters.captureCnt;
+    uint sizeMode = (capCnt >> 20) & 3u;
+    uint capW = sizeMode == 0u ? 128u : 256u;
+    uint capH = sizeMode == 0u ? 128u : sizeMode == 1u ? 64u : sizeMode == 2u ? 128u : 192u;
+    uint x0 = id.x * 2u;
+    uint y = id.y;
+    if (x0 >= capW || y >= capH)
+    {
+        return;
+    }
+
+    uint bank = (capCnt >> 16) & 3u;
+    uint writeOffset = ((capCnt >> 18) & 3u) * 0x8000u;
+    uint c0 = PackRGB555(CaptureSourceColor(y, x0, capCnt, capW));
+    uint c1 = PackRGB555(CaptureSourceColor(y, x0 + 1u, capCnt, capW));
+    uint dstByte = (writeOffset + (y * capW + x0) * 2u) & 0x1FFFCu;
+    vramCapture[bank * 0x8000u + (dstByte >> 2)] = c0 | (c1 << 16);
+}
