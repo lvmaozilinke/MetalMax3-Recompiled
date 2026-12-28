@@ -212,6 +212,8 @@ internal sealed class AndroidSettings
     public int PadROffsetY { get; set; }
     public int PadPillOffsetX { get; set; }
     public int PadPillOffsetY { get; set; }
+    public int PadMenuOffsetX { get; set; }
+    public int PadMenuOffsetY { get; set; }
 
     // ---- per-group scale (60..180%, relative to global PadScalePercent) ----------------------------------------
     public int PadDpadScalePercent { get; set; } = 100;
@@ -219,6 +221,7 @@ internal sealed class AndroidSettings
     public int PadLScalePercent { get; set; } = 100;
     public int PadRScalePercent { get; set; } = 100;
     public int PadPillScalePercent { get; set; } = 100;
+    public int PadMenuScalePercent { get; set; } = 100;
 
     // ---- per-group opacity (20..100%, relative to global PadAlphaPercent) --------------------------------------
     public int PadDpadAlphaPercent { get; set; } = 100;
@@ -226,6 +229,7 @@ internal sealed class AndroidSettings
     public int PadLAlphaPercent { get; set; } = 100;
     public int PadRAlphaPercent { get; set; } = 100;
     public int PadPillAlphaPercent { get; set; } = 100;
+    public int PadMenuAlphaPercent { get; set; } = 100;
 
     public void ResetPadOffsets()
     {
@@ -239,6 +243,8 @@ internal sealed class AndroidSettings
         PadROffsetY = 0;
         PadPillOffsetX = 0;
         PadPillOffsetY = 0;
+        PadMenuOffsetX = 0;
+        PadMenuOffsetY = 0;
     }
 
     public void ResetPadGroupStyles()
@@ -248,11 +254,13 @@ internal sealed class AndroidSettings
         PadLScalePercent = 100;
         PadRScalePercent = 100;
         PadPillScalePercent = 100;
+        PadMenuScalePercent = 100;
         PadDpadAlphaPercent = 100;
         PadFaceAlphaPercent = 100;
         PadLAlphaPercent = 100;
         PadRAlphaPercent = 100;
         PadPillAlphaPercent = 100;
+        PadMenuAlphaPercent = 100;
     }
 
     public int PipPercent => PipSize switch
@@ -372,16 +380,20 @@ internal sealed class AndroidSettings
                     case "pad_r_oy": PadROffsetY = Int(value, PadROffsetY); break;
                     case "pad_pill_ox": PadPillOffsetX = Int(value, PadPillOffsetX); break;
                     case "pad_pill_oy": PadPillOffsetY = Int(value, PadPillOffsetY); break;
+                    case "pad_menu_ox": PadMenuOffsetX = Int(value, PadMenuOffsetX); break;
+                    case "pad_menu_oy": PadMenuOffsetY = Int(value, PadMenuOffsetY); break;
                     case "pad_dpad_scale": PadDpadScalePercent = Int(value, PadDpadScalePercent); break;
                     case "pad_face_scale": PadFaceScalePercent = Int(value, PadFaceScalePercent); break;
                     case "pad_l_scale": PadLScalePercent = Int(value, PadLScalePercent); break;
                     case "pad_r_scale": PadRScalePercent = Int(value, PadRScalePercent); break;
                     case "pad_pill_scale": PadPillScalePercent = Int(value, PadPillScalePercent); break;
+                    case "pad_menu_scale": PadMenuScalePercent = Int(value, PadMenuScalePercent); break;
                     case "pad_dpad_alpha": PadDpadAlphaPercent = Int(value, PadDpadAlphaPercent); break;
                     case "pad_face_alpha": PadFaceAlphaPercent = Int(value, PadFaceAlphaPercent); break;
                     case "pad_l_alpha": PadLAlphaPercent = Int(value, PadLAlphaPercent); break;
                     case "pad_r_alpha": PadRAlphaPercent = Int(value, PadRAlphaPercent); break;
                     case "pad_pill_alpha": PadPillAlphaPercent = Int(value, PadPillAlphaPercent); break;
+                    case "pad_menu_alpha": PadMenuAlphaPercent = Int(value, PadMenuAlphaPercent); break;
                 }
             }
         }
@@ -463,16 +475,20 @@ internal sealed class AndroidSettings
                 $"pad_r_oy={PadROffsetY}",
                 $"pad_pill_ox={PadPillOffsetX}",
                 $"pad_pill_oy={PadPillOffsetY}",
+                $"pad_menu_ox={PadMenuOffsetX}",
+                $"pad_menu_oy={PadMenuOffsetY}",
                 $"pad_dpad_scale={PadDpadScalePercent}",
                 $"pad_face_scale={PadFaceScalePercent}",
                 $"pad_l_scale={PadLScalePercent}",
                 $"pad_r_scale={PadRScalePercent}",
                 $"pad_pill_scale={PadPillScalePercent}",
+                $"pad_menu_scale={PadMenuScalePercent}",
                 $"pad_dpad_alpha={PadDpadAlphaPercent}",
                 $"pad_face_alpha={PadFaceAlphaPercent}",
                 $"pad_l_alpha={PadLAlphaPercent}",
                 $"pad_r_alpha={PadRAlphaPercent}",
                 $"pad_pill_alpha={PadPillAlphaPercent}",
+                $"pad_menu_alpha={PadMenuAlphaPercent}",
             ]);
         }
         catch (IOException)

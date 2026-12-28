@@ -42,6 +42,8 @@ internal sealed class VirtualPadView : View
     private readonly Paint _smallText = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
     private readonly Paint _arrowText = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
     private readonly Paint _arrowActiveText = new(PaintFlags.AntiAlias) { TextAlign = Paint.Align.Center };
+    private readonly Paint _gearPaint = new(PaintFlags.AntiAlias);
+    private readonly Paint _gearHolePaint = new(PaintFlags.AntiAlias);
 
     private readonly Dictionary<int, Buttons> _pointerButtons = new();
     private readonly Dictionary<int, PointF> _pointerOrigins = new();
@@ -50,6 +52,12 @@ internal sealed class VirtualPadView : View
     private bool _stickActive;
     private int _stickPointer = -1;
     private Buttons _stickButtons = Buttons.None;
+
+    private int _menuPointer = -1;
+    private bool _menuPressed;
+    private bool _menuLongPressed;
+    private readonly Java.Lang.Runnable _menuLongPressRunnable;
+    private bool _showMenuButton = true;
 
     private float _scale = 1f;
     private float _alpha = 0.85f;
@@ -73,6 +81,8 @@ internal sealed class VirtualPadView : View
     private float _rOyDp;
     private float _pillOxDp;
     private float _pillOyDp;
+    private float _menuOxDp;
+    private float _menuOyDp;
 
     // Per-group scale & opacity multipliers (applied on top of global _scale / _alpha).
     private int _dpadScalePct = 100;
@@ -80,13 +90,15 @@ internal sealed class VirtualPadView : View
     private int _lScalePct = 100;
     private int _rScalePct = 100;
     private int _pillScalePct = 100;
+    private int _menuScalePct = 100;
     private int _dpadAlphaPct = 100;
     private int _faceAlphaPct = 100;
     private int _lAlphaPct = 100;
     private int _rAlphaPct = 100;
     private int _pillAlphaPct = 100;
+    private int _menuAlphaPct = 100;
 
-    internal enum PadGroup { None, Dpad, Face, L, R, Pill }
+    internal enum PadGroup { None, Dpad, Face, L, R, Pill, Menu }
     private bool _editMode;
     private PadGroup _dragging = PadGroup.None;
     private PadGroup _selected = PadGroup.None;
@@ -96,6 +108,12 @@ internal sealed class VirtualPadView : View
 
     /// <summary>Raised when the selected group changes in edit mode (name, scalePct, alphaPct).</summary>
     public event Action<string?, int, int>? EditSelectionChanged;
+
+    /// <summary>Raised when the virtual gear settings button is tapped.</summary>
+    public event Action? MenuTapped;
+
+    /// <summary>Raised when the virtual gear settings button is long-pressed.</summary>
+    public event Action? MenuLongPressed;
 
     public VirtualPadView(Context context) : base(context)
     {
@@ -126,6 +144,19 @@ internal sealed class VirtualPadView : View
         _smallText.FakeBoldText = true;
         _arrowText.FakeBoldText = true;
         _arrowActiveText.FakeBoldText = true;
+        _gearPaint.SetStyle(Paint.Style.Fill);
+        _gearHolePaint.SetStyle(Paint.Style.Fill);
+
+        _menuLongPressRunnable = new Java.Lang.Runnable(() =>
+        {
+            if (_menuPointer >= 0 && _menuPressed && !_editMode && _showMenuButton)
+            {
+                _menuLongPressed = true;
+                PerformHapticFeedback(FeedbackConstants.LongPress);
+                Invalidate();
+                MenuLongPressed?.Invoke();
+            }
+        });
 
         SetWillNotDraw(false);
         Focusable = false;
@@ -144,6 +175,35 @@ internal sealed class VirtualPadView : View
     public float VerticalBias => _verticalBias;
     public bool EditMode => _editMode;
 
+    public void SetShowMenuButton(bool show)
+    {
+        if (_showMenuButton == show)
+        {
+            return;
+        }
+
+        _showMenuButton = show;
+        if (!show)
+        {
+            CancelMenuPress();
+        }
+        Invalidate();
+    }
+
+    private void CancelMenuPress()
+    {
+        RemoveCallbacks(_menuLongPressRunnable);
+        _menuPointer = -1;
+        _menuPressed = false;
+        _menuLongPressed = false;
+    }
+
+    protected override void OnDetachedFromWindow()
+    {
+        CancelMenuPress();
+        base.OnDetachedFromWindow();
+    }
+
     /// <summary>Enables or disables free-drag editing of button group positions.</summary>
     public void SetEditMode(bool enabled)
     {
@@ -153,6 +213,7 @@ internal sealed class VirtualPadView : View
         }
 
         _editMode = enabled;
+        CancelMenuPress();
         _dragging = PadGroup.None;
         _selected = enabled ? (_anchor == PadAnchor.RightOnly ? PadGroup.Face : PadGroup.Dpad) : PadGroup.None;
         _dragPointer = -1;
@@ -164,13 +225,13 @@ internal sealed class VirtualPadView : View
         _pointerOrigins.Clear();
         HeldButtons = Buttons.None;
 
-        if (enabled && _anchor != PadAnchor.Hidden)
+        if (enabled)
         {
             Visibility = ViewStates.Visible;
         }
-        else if (!enabled)
+        else
         {
-            Visibility = (_anchor == PadAnchor.Hidden || AndroidUi.IsUiOpen || AndroidGamepad.LastInputWasPhysical)
+            Visibility = (AndroidUi.IsUiOpen || (!_showMenuButton && (_anchor == PadAnchor.Hidden || AndroidGamepad.LastInputWasPhysical)))
                 ? ViewStates.Gone
                 : ViewStates.Visible;
         }
@@ -186,6 +247,7 @@ internal sealed class VirtualPadView : View
         PadGroup.L => "L 肩键",
         PadGroup.R => "R 肩键",
         PadGroup.Pill => "SEL/STA",
+        PadGroup.Menu => "设置键",
         _ => "",
     };
 
@@ -196,6 +258,7 @@ internal sealed class VirtualPadView : View
         PadGroup.L => _lScalePct,
         PadGroup.R => _rScalePct,
         PadGroup.Pill => _pillScalePct,
+        PadGroup.Menu => _menuScalePct,
         _ => 100,
     };
 
@@ -209,6 +272,7 @@ internal sealed class VirtualPadView : View
             case PadGroup.L: _lScalePct = clamped; break;
             case PadGroup.R: _rScalePct = clamped; break;
             case PadGroup.Pill: _pillScalePct = clamped; break;
+            case PadGroup.Menu: _menuScalePct = clamped; break;
         }
     }
 
@@ -219,6 +283,7 @@ internal sealed class VirtualPadView : View
         PadGroup.L => _lAlphaPct,
         PadGroup.R => _rAlphaPct,
         PadGroup.Pill => _pillAlphaPct,
+        PadGroup.Menu => _menuAlphaPct,
         _ => 100,
     };
 
@@ -232,6 +297,7 @@ internal sealed class VirtualPadView : View
             case PadGroup.L: _lAlphaPct = clamped; break;
             case PadGroup.R: _rAlphaPct = clamped; break;
             case PadGroup.Pill: _pillAlphaPct = clamped; break;
+            case PadGroup.Menu: _menuAlphaPct = clamped; break;
         }
     }
 
@@ -284,16 +350,20 @@ internal sealed class VirtualPadView : View
         _rOyDp = s.PadROffsetY;
         _pillOxDp = s.PadPillOffsetX;
         _pillOyDp = s.PadPillOffsetY;
+        _menuOxDp = s.PadMenuOffsetX;
+        _menuOyDp = s.PadMenuOffsetY;
         _dpadScalePct = Math.Clamp(s.PadDpadScalePercent, 60, 180);
         _faceScalePct = Math.Clamp(s.PadFaceScalePercent, 60, 180);
         _lScalePct = Math.Clamp(s.PadLScalePercent, 60, 180);
         _rScalePct = Math.Clamp(s.PadRScalePercent, 60, 180);
         _pillScalePct = Math.Clamp(s.PadPillScalePercent, 60, 180);
+        _menuScalePct = Math.Clamp(s.PadMenuScalePercent, 60, 180);
         _dpadAlphaPct = Math.Clamp(s.PadDpadAlphaPercent, 20, 100);
         _faceAlphaPct = Math.Clamp(s.PadFaceAlphaPercent, 20, 100);
         _lAlphaPct = Math.Clamp(s.PadLAlphaPercent, 20, 100);
         _rAlphaPct = Math.Clamp(s.PadRAlphaPercent, 20, 100);
         _pillAlphaPct = Math.Clamp(s.PadPillAlphaPercent, 20, 100);
+        _menuAlphaPct = Math.Clamp(s.PadMenuAlphaPercent, 20, 100);
         if (_editMode)
         {
             NotifyEditSelection();
@@ -313,16 +383,20 @@ internal sealed class VirtualPadView : View
         s.PadROffsetY = (int)MathF.Round(_rOyDp);
         s.PadPillOffsetX = (int)MathF.Round(_pillOxDp);
         s.PadPillOffsetY = (int)MathF.Round(_pillOyDp);
+        s.PadMenuOffsetX = (int)MathF.Round(_menuOxDp);
+        s.PadMenuOffsetY = (int)MathF.Round(_menuOyDp);
         s.PadDpadScalePercent = _dpadScalePct;
         s.PadFaceScalePercent = _faceScalePct;
         s.PadLScalePercent = _lScalePct;
         s.PadRScalePercent = _rScalePct;
         s.PadPillScalePercent = _pillScalePct;
+        s.PadMenuScalePercent = _menuScalePct;
         s.PadDpadAlphaPercent = _dpadAlphaPct;
         s.PadFaceAlphaPercent = _faceAlphaPct;
         s.PadLAlphaPercent = _lAlphaPct;
         s.PadRAlphaPercent = _rAlphaPct;
         s.PadPillAlphaPercent = _pillAlphaPct;
+        s.PadMenuAlphaPercent = _menuAlphaPct;
     }
 
     /// <summary>Updates safe-area insets (in px) so the virtual pad stays clear of cutouts and gesture bars.</summary>
@@ -348,7 +422,7 @@ internal sealed class VirtualPadView : View
         _anchor = (PadAnchor)Math.Clamp(anchor, 0, 3);
         _verticalBias = Math.Clamp(verticalPercent, 0, 100) / 100f;
         ApplyPaints();
-        Visibility = (_anchor == PadAnchor.Hidden || AndroidUi.IsUiOpen || AndroidGamepad.LastInputWasPhysical)
+        Visibility = (AndroidUi.IsUiOpen || (!_editMode && !_showMenuButton && (_anchor == PadAnchor.Hidden || AndroidGamepad.LastInputWasPhysical)))
             ? ViewStates.Gone
             : ViewStates.Visible;
         Invalidate();
@@ -393,7 +467,8 @@ internal sealed class VirtualPadView : View
             float shoulderLW, float shoulderLH, float shoulderLcx, float shoulderLcy,
             float shoulderRW, float shoulderRH, float shoulderRcx, float shoulderRcy,
             float pillW, float pillH, float selectCx, float startCx, float pillCy,
-            bool showStick, bool showFace)
+            float menuCx, float menuCy, float menuR,
+            bool showStick, bool showFace, bool showShoulders)
         {
             Width = width;
             Height = height;
@@ -418,8 +493,12 @@ internal sealed class VirtualPadView : View
             SelectCx = selectCx;
             StartCx = startCx;
             PillCy = pillCy;
+            MenuCx = menuCx;
+            MenuCy = menuCy;
+            MenuR = menuR;
             ShowStick = showStick;
             ShowFace = showFace;
+            ShowShoulders = showShoulders;
         }
 
         public float Width { get; }
@@ -445,8 +524,12 @@ internal sealed class VirtualPadView : View
         public float SelectCx { get; }
         public float StartCx { get; }
         public float PillCy { get; }
+        public float MenuCx { get; }
+        public float MenuCy { get; }
+        public float MenuR { get; }
         public bool ShowStick { get; }
         public bool ShowFace { get; }
+        public bool ShowShoulders { get; }
     }
 
     public string DescribeGeometry()
@@ -524,8 +607,14 @@ internal sealed class VirtualPadView : View
         float startCx = centerX + (pillW * 0.5f + pillGap * 0.5f);
         float pillCy = ClampY(Height - safeB - pillH * 0.55f - shift * 0.25f + _pillOyDp * _density, pillH * 0.5f);
 
-        bool showStick = _anchor is PadAnchor.Both or PadAnchor.LeftOnly;
-        bool showFace = _anchor is PadAnchor.Both or PadAnchor.RightOnly;
+        float menuScale = _menuScalePct / 100f;
+        float menuR = Math.Max(18f * _density, unit * 0.38f * menuScale);
+        float menuCx = ClampX(Width - _safeRight - 10f * _density - menuR + _menuOxDp * _density, menuR);
+        float menuCy = ClampY(_safeTop + 8f * _density + menuR + _menuOyDp * _density, menuR);
+
+        bool showGamepadControls = _editMode || (!AndroidGamepad.LastInputWasPhysical && _anchor != PadAnchor.Hidden);
+        bool showStick = showGamepadControls && _anchor is PadAnchor.Both or PadAnchor.LeftOnly;
+        bool showFace = showGamepadControls && _anchor is PadAnchor.Both or PadAnchor.RightOnly;
         return new PadGeometry(
             Width, Height, unit, stickR,
             stickCx, stickCy,
@@ -533,7 +622,8 @@ internal sealed class VirtualPadView : View
             shoulderLW, shoulderLH, shoulderLcx, shoulderLcy,
             shoulderRW, shoulderRH, shoulderRcx, shoulderRcy,
             pillW, pillH, selectCx, startCx, pillCy,
-            showStick, showFace);
+            menuCx, menuCy, menuR,
+            showStick, showFace, showGamepadControls);
     }
 
     protected override void OnDraw(Canvas canvas)
@@ -562,23 +652,82 @@ internal sealed class VirtualPadView : View
             DrawFaceButton(canvas, g.FaceCx + g.FaceSpread, g.FaceCy, g.FaceBtnR, "A", Buttons.A, Color.Rgb(236, 108, 92), faceEffAlpha);
         }
 
-        float lEffAlpha = _alpha * (_lAlphaPct / 100f);
-        ApplyGroupStyle(_scale * (_lScalePct / 100f), lEffAlpha);
-        DrawPillButton(canvas, g.ShoulderLcx, g.ShoulderLcy, g.ShoulderLW, g.ShoulderLH, "L", Buttons.L, _text, lEffAlpha);
+        if (g.ShowShoulders)
+        {
+            float lEffAlpha = _alpha * (_lAlphaPct / 100f);
+            ApplyGroupStyle(_scale * (_lScalePct / 100f), lEffAlpha);
+            DrawPillButton(canvas, g.ShoulderLcx, g.ShoulderLcy, g.ShoulderLW, g.ShoulderLH, "L", Buttons.L, _text, lEffAlpha);
 
-        float rEffAlpha = _alpha * (_rAlphaPct / 100f);
-        ApplyGroupStyle(_scale * (_rScalePct / 100f), rEffAlpha);
-        DrawPillButton(canvas, g.ShoulderRcx, g.ShoulderRcy, g.ShoulderRW, g.ShoulderRH, "R", Buttons.R, _text, rEffAlpha);
+            float rEffAlpha = _alpha * (_rAlphaPct / 100f);
+            ApplyGroupStyle(_scale * (_rScalePct / 100f), rEffAlpha);
+            DrawPillButton(canvas, g.ShoulderRcx, g.ShoulderRcy, g.ShoulderRW, g.ShoulderRH, "R", Buttons.R, _text, rEffAlpha);
 
-        float pillEffAlpha = _alpha * (_pillAlphaPct / 100f);
-        ApplyGroupStyle(_scale * (_pillScalePct / 100f), pillEffAlpha);
-        DrawPillButton(canvas, g.SelectCx, g.PillCy, g.PillW, g.PillH, "SEL", Buttons.Select, _smallText, pillEffAlpha);
-        DrawPillButton(canvas, g.StartCx, g.PillCy, g.PillW, g.PillH, "STA", Buttons.Start, _smallText, pillEffAlpha);
+            float pillEffAlpha = _alpha * (_pillAlphaPct / 100f);
+            ApplyGroupStyle(_scale * (_pillScalePct / 100f), pillEffAlpha);
+            DrawPillButton(canvas, g.SelectCx, g.PillCy, g.PillW, g.PillH, "SEL", Buttons.Select, _smallText, pillEffAlpha);
+            DrawPillButton(canvas, g.StartCx, g.PillCy, g.PillW, g.PillH, "STA", Buttons.Start, _smallText, pillEffAlpha);
+        }
+
+        if (_showMenuButton || _editMode)
+        {
+            float menuEffAlpha = _alpha * (_menuAlphaPct / 100f);
+            ApplyGroupStyle(_scale * (_menuScalePct / 100f), menuEffAlpha);
+            DrawGearButton(canvas, g.MenuCx, g.MenuCy, g.MenuR, menuEffAlpha);
+        }
 
         if (_editMode)
         {
             DrawEditHandles(canvas, g);
         }
+    }
+
+    private void DrawGearButton(Canvas canvas, float cx, float cy, float r, float effAlpha)
+    {
+        bool pressed = _menuPressed;
+        float drawR = pressed ? r * 0.93f : r;
+        float shadowOff = pressed ? 0.8f * _density : 2.0f * _density;
+
+        canvas.DrawCircle(cx, cy + shadowOff, drawR * 1.02f, _shadowFill);
+        if (pressed)
+        {
+            _activeFill.Color = Color.Argb(Math.Clamp((int)Math.Round(195 * effAlpha), 0, 255), 232, 178, 72);
+            canvas.DrawCircle(cx, cy, drawR, _activeFill);
+            canvas.DrawCircle(cx, cy, drawR, _accentStroke);
+        }
+        else
+        {
+            canvas.DrawCircle(cx, cy, drawR, _capFill);
+            canvas.DrawCircle(cx, cy, drawR, _rimStroke);
+            canvas.DrawCircle(cx, cy, drawR * 0.88f, _innerHighlight);
+        }
+
+        // Vector gear icon (8 rounded teeth + body ring + center hole).
+        int A(int value) => Math.Clamp((int)Math.Round(value * effAlpha), 0, 255);
+        _gearPaint.Color = pressed
+            ? Color.Argb(A(250), 28, 22, 10)
+            : Color.Argb(A(238), 240, 244, 248);
+        _gearHolePaint.Color = pressed
+            ? Color.Argb(A(230), 232, 178, 72)
+            : Color.Argb(A(235), 30, 38, 46);
+
+        float outerR = drawR * 0.56f;
+        float bodyR = drawR * 0.42f;
+        float holeR = drawR * 0.19f;
+        float toothHalfW = drawR * 0.115f;
+        float toothCr = toothHalfW * 0.45f;
+
+        canvas.Save();
+        canvas.Translate(cx, cy);
+        for (int i = 0; i < 8; i++)
+        {
+            canvas.Save();
+            canvas.Rotate(i * 45f);
+            canvas.DrawRoundRect(-toothHalfW, -outerR, toothHalfW, -bodyR * 0.7f, toothCr, toothCr, _gearPaint);
+            canvas.Restore();
+        }
+        canvas.DrawCircle(0f, 0f, bodyR, _gearPaint);
+        canvas.DrawCircle(0f, 0f, holeR, _gearHolePaint);
+        canvas.Restore();
     }
 
     private void DrawEditHandles(Canvas canvas, PadGeometry g)
@@ -607,6 +756,8 @@ internal sealed class VirtualPadView : View
         float pillRight = g.StartCx + g.PillW * 0.5f + pad;
         canvas.DrawRoundRect(pillLeft, g.PillCy - g.PillH * 0.5f - pad,
             pillRight, g.PillCy + g.PillH * 0.5f + pad, cr, cr, P(PadGroup.Pill));
+
+        canvas.DrawCircle(g.MenuCx, g.MenuCy, g.MenuR + pad, P(PadGroup.Menu));
     }
 
     private void DrawDpad(Canvas canvas, PadGeometry g)
@@ -752,6 +903,16 @@ internal sealed class VirtualPadView : View
             {
                 float x = e.GetX(index);
                 float y = e.GetY(index);
+                if (_showMenuButton && Near(x, y, g.MenuCx, g.MenuCy, g.MenuR * 1.25f))
+                {
+                    _menuPointer = pointerId;
+                    _menuPressed = true;
+                    _menuLongPressed = false;
+                    RemoveCallbacks(_menuLongPressRunnable);
+                    PostDelayed(_menuLongPressRunnable, ViewConfiguration.LongPressTimeout);
+                    Invalidate();
+                    return true;
+                }
                 if (g.ShowStick && Near(x, y, g.StickCx, g.StickCy, g.StickR * 1.25f))
                 {
                     _stickPointer = pointerId;
@@ -777,7 +938,16 @@ internal sealed class VirtualPadView : View
             }
             case MotionEventActions.Move:
             {
-                if (_stickPointer < 0 && _pointerButtons.Count == 0)
+                if (_menuPointer >= 0)
+                {
+                    int menuIdx = e.FindPointerIndex(_menuPointer);
+                    if (menuIdx >= 0 && !Near(e.GetX(menuIdx), e.GetY(menuIdx), g.MenuCx, g.MenuCy, g.MenuR * 1.45f))
+                    {
+                        CancelMenuPress();
+                        Invalidate();
+                    }
+                }
+                if (_stickPointer < 0 && _pointerButtons.Count == 0 && _menuPointer < 0)
                 {
                     return false;
                 }
@@ -796,6 +966,17 @@ internal sealed class VirtualPadView : View
             case MotionEventActions.Up:
             case MotionEventActions.PointerUp:
             {
+                if (pointerId == _menuPointer)
+                {
+                    bool triggerTap = _menuPressed && !_menuLongPressed;
+                    CancelMenuPress();
+                    Invalidate();
+                    if (triggerTap)
+                    {
+                        MenuTapped?.Invoke();
+                    }
+                    return true;
+                }
                 bool tracked = pointerId == _stickPointer || _pointerButtons.ContainsKey(pointerId);
                 _pointerOrigins.Remove(pointerId);
                 if (pointerId == _stickPointer)
@@ -816,7 +997,8 @@ internal sealed class VirtualPadView : View
             }
             case MotionEventActions.Cancel:
             {
-                bool tracked = _stickPointer >= 0 || _pointerButtons.Count > 0;
+                bool tracked = _stickPointer >= 0 || _pointerButtons.Count > 0 || _menuPointer >= 0;
+                CancelMenuPress();
                 _stickPointer = -1;
                 _stickActive = false;
                 _stickX = _stickY = 0;
@@ -939,6 +1121,10 @@ internal sealed class VirtualPadView : View
                         _pillOxDp = Math.Clamp(_pillOxDp + dxDp, -320f, 320f);
                         _pillOyDp = Math.Clamp(_pillOyDp + dyDp, -360f, 220f);
                         break;
+                    case PadGroup.Menu:
+                        _menuOxDp = Math.Clamp(_menuOxDp + dxDp, -420f, 420f);
+                        _menuOyDp = Math.Clamp(_menuOyDp + dyDp, -240f, 420f);
+                        break;
                 }
 
                 Invalidate();
@@ -964,6 +1150,8 @@ internal sealed class VirtualPadView : View
     private PadGroup HitDragGroup(float x, float y, PadGeometry g)
     {
         float pad = 12f * _density;
+        if (Near(x, y, g.MenuCx, g.MenuCy, g.MenuR + pad))
+            return PadGroup.Menu;
         if (g.ShowStick && Near(x, y, g.StickCx, g.StickCy, g.StickR * 1.18f))
             return PadGroup.Dpad;
         if (g.ShowFace && InRect(x, y, g.FaceCx, g.FaceCy, (g.FaceSpread + g.FaceBtnR) * 2f + pad, (g.FaceSpread + g.FaceBtnR) * 2f + pad))
@@ -981,6 +1169,11 @@ internal sealed class VirtualPadView : View
 
     private Buttons HitButton(float x, float y, PadGeometry g)
     {
+        if (!g.ShowShoulders)
+        {
+            return Buttons.None;
+        }
+
         if (g.ShowFace)
         {
             // Slightly generous hit radii (1.12x) reduce missed taps during combat.

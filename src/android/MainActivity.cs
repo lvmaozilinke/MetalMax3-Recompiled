@@ -110,6 +110,20 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
         _pad = new VirtualPadView(this);
+        _pad.MenuTapped += () =>
+        {
+            if (!_drawerOpen && !_padEditMode && !AndroidUi.IsUiOpen)
+            {
+                OpenDrawer();
+            }
+        };
+        _pad.MenuLongPressed += () =>
+        {
+            if (!_drawerOpen && !_padEditMode && !AndroidUi.IsUiOpen)
+            {
+                AndroidUi.ToggleMenu();
+            }
+        };
         ApplyPadPreferences();
         AndroidHost.VirtualPad = _pad;
         root.AddView(_pad, new FrameLayout.LayoutParams(
@@ -176,7 +190,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         root.AddView(_roguelikeButton, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent,
             GravityFlags.Top | GravityFlags.Right)
-        { TopMargin = Dp(8), RightMargin = Dp(10) });
+        { TopMargin = Dp(8), RightMargin = Dp(72) });
 
         _status = new TextView(this)
         {
@@ -274,7 +288,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     {
             bool uiOpen = AndroidUi.IsUiOpen;
             if (uiOpen) NTRModern.SystemClock.PrewarmHostThreads();
-            bool hidePad = uiOpen || _drawerOpen || (!_padEditMode && (AndroidGamepad.LastInputWasPhysical || _pad?.Anchor == PadAnchor.Hidden));
+            bool showMenuGear = !uiOpen && !_drawerOpen && AndroidHost.RendererReady;
+            bool hidePad = uiOpen || _drawerOpen || (!showMenuGear && !_padEditMode && (AndroidGamepad.LastInputWasPhysical || _pad?.Anchor == PadAnchor.Hidden));
             if (uiOpen != _overlaysHidden)
             {
                 _overlaysHidden = uiOpen;
@@ -291,6 +306,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             {
                 if (_pad is not null)
                 {
+                    _pad.SetShowMenuButton(showMenuGear);
                     var desired = hidePad ? ViewStates.Gone : ViewStates.Visible;
                     if (_pad.Visibility != desired)
                     {
@@ -771,7 +787,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             if (owner._roguelikeButton?.LayoutParameters is FrameLayout.LayoutParams rlParams)
             {
                 rlParams.TopMargin = owner.Dp(8) + top;
-                rlParams.RightMargin = owner.Dp(10) + right;
+                rlParams.RightMargin = owner.Dp(66) + right;
                 owner._roguelikeButton.LayoutParameters = rlParams;
             }
 
