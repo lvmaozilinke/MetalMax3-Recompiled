@@ -17,6 +17,10 @@
 #include <string>
 #include <vector>
 
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
+
 namespace fs = std::filesystem;
 
 namespace ui::host {
@@ -105,7 +109,13 @@ public:
     using SystemInterface_SDL::SystemInterface_SDL;
     bool LogMessage(Rml::Log::Type type, const Rml::String& message) override {
         if (type <= Rml::Log::LT_WARNING) {
+#ifdef __ANDROID__
+            __android_log_print(
+                type <= Rml::Log::LT_ERROR ? ANDROID_LOG_ERROR : ANDROID_LOG_WARN,
+                "mm3ui", "rml: %s", message.c_str());
+#else
             std::fprintf(stderr, "mm3_ui: %s\n", message.c_str());
+#endif
         }
         return true;
     }

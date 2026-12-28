@@ -453,8 +453,9 @@ void dump_element(Rml::Element* element, int depth) {
     const Rml::Vector2f size = element->GetBox().GetSize(Rml::BoxArea::Border);
     const Rml::String& tag = element->GetTagName();
     const Rml::String& id = element->GetId();
-    __android_log_print(ANDROID_LOG_INFO, "mm3ui", "%*s<%s%s%s> off=%.0f,%.0f size=%.0fx%.0f", depth * 2, "",
-        tag.c_str(), id.empty() ? "" : " #", id.c_str(), offset.x, offset.y, size.x, size.y);
+    const int disp = static_cast<int>(element->GetComputedValues().display());
+    __android_log_print(ANDROID_LOG_INFO, "mm3ui", "%*s<%s%s%s> off=%.0f,%.0f size=%.0fx%.0f disp=%d", depth * 2, "",
+        tag.c_str(), id.empty() ? "" : " #", id.c_str(), offset.x, offset.y, size.x, size.y, disp);
     // Text content lets the layout be verified from logcat alone (no screenshot/vision path on this host).
     if (tag == "#text") {
         if (auto* text = dynamic_cast<Rml::ElementText*>(element)) {

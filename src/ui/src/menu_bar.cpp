@@ -258,6 +258,14 @@ void request_reset_confirm() {
 MenuBar::MenuBar()
     : Document(kDocumentSource, false, DocumentScope::MenuBar),
       mRoot(mDocument->GetElementById("popup")) {
+    // 经典主题不显示荒原终端品牌块，避免在切换主题重建文档时与 tab-bar 在左上角重叠。
+    if (is_classic_style() && mRoot != nullptr) {
+        for (int i = mRoot->GetNumChildren() - 1; i >= 0; --i) {
+            if (auto* child = mRoot->GetChild(i); child != nullptr && child->GetTagName() == "popup-brand") {
+                mRoot->RemoveChild(child);
+            }
+        }
+    }
     mTabBar = std::make_unique<TabBar>(mRoot, TabBar::Props{
         .onClose = [this] {
             play_sound(kSoundMenuClose);
