@@ -1442,6 +1442,7 @@ internal static unsafe class Program
 				NativeGameUiData.Update(_emulationStarted);
 				GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default, _renderer?.SubScreenBounds ?? default);
 				MetalMax3.Experimental.SoldierTrial.PresentNotice();
+                MetalMax3.Experimental.ScrapTransfer.Draw();
                 BitmapOverlay.Flush();
                 if (s_developerTools && _emulationStarted)
                     DeveloperTools.Pump(!_paused);
@@ -5057,7 +5058,7 @@ internal static unsafe class Program
         float py = windowY * (_height / (float)logH);
         if (_renderer.TryFindPixel(px, py, _width, _height, out int x, out int y))
         {
-            if (initial && MetalMax3.Experimental.SoldierTrial.Click(x, y))
+            if (initial && (MetalMax3.Experimental.ScrapTransfer.Click(x, y) || MetalMax3.Experimental.SoldierTrial.Click(x, y)))
             {
                 _mouseDown = false;
                 TouchScreen.Release();

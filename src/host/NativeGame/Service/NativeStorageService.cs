@@ -146,7 +146,8 @@ internal static class NativeStorageService
             quantity,
             0, 0, 0,
             depositable,
-            depositable ? null : reason));
+            depositable ? null : reason,
+            NativeGameMemory.ReadU16(ram, addr + 0x12)));
     }
 
     /// <summary>寄存的物品是否为战车装备槽里的引擎(12)/C装置(13)：原版寄存前会额外确认（拆下后战车不能行驶）。</summary>

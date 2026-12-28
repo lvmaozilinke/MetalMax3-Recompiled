@@ -179,9 +179,10 @@ struct Mm3UiSettings {
     int32_t subjobs;
     int32_t subjob_dedup;
     int32_t battle_bike_skills;
+    int32_t scrap_transfer;
 	};
 
-static_assert(sizeof(Mm3UiSettings) == 684);
+static_assert(sizeof(Mm3UiSettings) == 688);
 
 struct Mm3DebugTelemetry {
     float fps;

@@ -67,6 +67,7 @@ private:
     int32_t mInitialHdBattleBg = 0;
     int32_t mInitialTankMenuY = 0;
     int32_t mInitialRmiWindowed = 0;
+    int32_t mInitialScrap = 0;
     int32_t mInitialSubjobs = 0;
     int32_t mInitialSubjobDedup = 0;
     int32_t mInitialHdDialogText = 0;

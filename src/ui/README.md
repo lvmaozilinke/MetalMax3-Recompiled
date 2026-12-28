@@ -2,7 +2,7 @@
 
 合并中文版单机调试见[开发者工具](../host/Experimental/DeveloperTools/README.md)。默认关闭，用 --window --autostart --dev-tools 启动，在地图自由行动时按 F8。仅另加 --inspect-npc 才写最近交谈NPC.txt。
 
-实际 NPC 高清正文框的位置、字体、颜色统一维护在 [hd-dialog](res/components/hd-dialog/README.md)。它由宿主和 Vulkan 使用，样式单独复制到 data/components/hd-dialog，不经过 CMake 嵌入。旧 game-dialog 和扩展情报是独立的 RmlUi 文档。
+实际 NPC 高清正文框的位置、字体、颜色统一维护在 [hd-dialog](res/components/hd-dialog/README.md)。它由宿主和 Vulkan 使用，样式不随发布复制到 data/components/hd-dialog（需自定义时手动放置 theme.rcss，缺失则回退到 F1 菜单设置），也不经过 CMake 嵌入。旧 game-dialog 和扩展情报是独立的 RmlUi 文档。
 
 [扩展情报窗口](res/components/hunter-intel/README.md)由游戏内 Ctrl+I 打开。高清文字设置页不再提供预览按钮。RML 与 RCSS 随 DLL 嵌入，支持在可执行文件旁 data/components/hunter-intel/ 中分别覆盖，重开窗口刷新。只展示自定义情报，未接管游戏选项。
 
@@ -18,13 +18,17 @@ CMakeLists.txt 构建 SDL3、FreeType、RmlUi 和 mm3_ui.dll。src/mm3_ui_api.cp
 
 ## 实验性功能中的战斗加速
 
-settings_window.cpp 的 build_experimental_tab 首行「战斗加速」右栏分别设置行动间隔、战斗动画和战报速度。battle_action_gap 的 1 至 4 表示原版、短、更短、最短，控制相邻队员普攻起手和命中特效收尾的交接。battle_animation_speed 只有原速和 2×，作用于战斗行动阶段。战报速度可选原速、2 至 4 倍、半速。commit 后即时保存，联机禁用。详见 [战斗节奏实验](../host/Experimental/BattleTempo/README.md)。
+settings_window.cpp 的 build_experimental_tab 中，「战斗加速」并入「战斗优化」详情页的首个分组，分别设置行动间隔、战斗动画和战报速度。battle_action_gap 的 1 至 4 表示原版、短、更短、最短，控制相邻队员普攻起手和命中特效收尾的交接。battle_animation_speed 只有原速和 2×，作用于战斗行动阶段。战报速度可选原速、2 至 4 倍、半速。commit 后即时保存，联机禁用。详见 [战斗节奏实验](../host/Experimental/BattleTempo/README.md)。
 
 mm3_ui_api.h 的 Mm3UiSettings 末尾三个 int32_t 与 UiBridge.cs 保持一致，偏移 656、660、664，总大小 668 字节。修改后重编所有 UI 对象，并成对部署 mm3_ui.dll 和 mm3.dll。用 tools/Experimental.Tests 核对布局和设置往返。
 
 ### 战斗结算开关
 
 settings_window.cpp 的实验性功能页使用 battle_settlement，与 mm3_ui_api.h、宿主 UiBridge.cs 末尾的 32 位字段成对更新。运行入口和测试见 [战斗结算优化](../host/Experimental/BattleSettlement/README.md)。
+
+### 生活质量更新与血条显示
+
+实验性功能页的「生活质量更新」详情页集中放置废铁分装（scrap_transfer）、遇敌率优化（encounter_rate_opt）、战车菜单 Y 切换（tank_menu_y_switch）、战斗结算优化（battle_settlement）、优化售出界面（stamp_shop_sell_ui）及售出 Debug 日志模式（stamp_shop_sell_ui_debug）等开关；开关本体放在右栏，用 SelectButton 按 A 切换，避免左栏误触，重启生效项仍由 snapshot_restart_settings / hide 的 needsRestart 判定。「血条显示」详情页集中放置敌人血量显示范围（enemy_hp_scope）与显示方式（enemy_hp_style）两组选项，设置键与宿主实现不变。
 
 ## 副职业与存档
 
@@ -36,3 +40,5 @@ settings_window.cpp 在实验性功能页通过副职业二级面板设置 subjo
 ### 摩托特技（实验性）
 
 settings_window.cpp 在战斗优化中提供开关。mm3_ui_api.h 的末尾字段 battle_bike_skills 对应 UiBridge.cs 的 BattleBikeSkills，结构大小 684 字节。更新时须同步构建宿主和 UI。在单机战斗优化中开启后，用摩托测试挑衅稻草人、速攻、大吼、双重攻击、疯狂投掷和全力打击，并对照步行、普通战车和次数耗尽的情况。完整回合效果仍待实机验证。
+
+[废铁分装面板](res/components/scrap_transfer/README.md) 由宿主传入四位选数和目标提示。Mm3UiSettings 末尾新增 scrap_transfer，大小为 688 字节，宿主和原生 UI 需配套更新。

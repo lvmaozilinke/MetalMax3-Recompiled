@@ -132,6 +132,7 @@ internal sealed unsafe class HostSettings
     public int BattleActionGap { get; set; } = 1;
     public int BattleAnimationSpeed { get; set; } = 1;
     public bool SubjobDedup { get; set; }
+    public bool ScrapTransfer { get; set; }
     public bool Subjobs { get; set; }
     internal bool SubjobsConfigured { get; private set; }
     public bool BattleSettlement { get; set; }
@@ -294,6 +295,7 @@ internal sealed unsafe class HostSettings
             BattleActionGap = BattleActionGap,
             BattleAnimationSpeed = BattleAnimationSpeed,
             SubjobDedup = SubjobDedup ? 1 : 0,
+            ScrapTransfer = ScrapTransfer ? 1 : 0,
             Subjobs = Subjobs ? 1 : 0,
             BattleSettlement = BattleSettlement ? 1 : 0,
             BattleMessageSpeed = BattleMessageSpeed,
@@ -402,6 +404,7 @@ internal sealed unsafe class HostSettings
         BattleActionGap = Math.Clamp(n.BattleActionGap, 1, 4);
         BattleAnimationSpeed = n.BattleAnimationSpeed == 2 ? 2 : 1;
         SubjobDedup = n.SubjobDedup != 0;
+        ScrapTransfer = n.ScrapTransfer != 0;
         Subjobs = n.Subjobs != 0;
         BattleSettlement = n.BattleSettlement != 0;
         BattleMessageSpeed = n.BattleMessageSpeed == -1 ? -1 : Math.Clamp(n.BattleMessageSpeed, 1, 4);
@@ -783,6 +786,9 @@ internal sealed unsafe class HostSettings
                 case "gameplay.subjob_dedup":
                     if (bool.TryParse(val, out bool dedup)) s.SubjobDedup = dedup;
                     break;
+                case "gameplay.scrap_transfer":
+                    if (bool.TryParse(val, out bool scrap)) s.ScrapTransfer = scrap;
+                    break;
                 case "gameplay.subjobs":
                     if (bool.TryParse(val, out bool subjobs))
                     {
@@ -1024,6 +1030,7 @@ internal sealed unsafe class HostSettings
             $"battle.action_gap = {BattleActionGap}",
             $"battle.animation_speed = {BattleAnimationSpeed}",
             $"gameplay.subjob_dedup = {(SubjobDedup ? "true" : "false")}",
+            $"gameplay.scrap_transfer = {(ScrapTransfer ? "true" : "false")}",
             $"gameplay.subjobs = {(Subjobs ? "true" : "false")}",
             $"battle.settlement = {(BattleSettlement ? "true" : "false")}",
             $"battle.message_speed = {BattleMessageSpeed}",

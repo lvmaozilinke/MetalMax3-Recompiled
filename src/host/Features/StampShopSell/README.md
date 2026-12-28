@@ -95,3 +95,5 @@
 - 行内物品名（战车/背包通用）：`RowNameX`、`RowNameYOffset`（相对 yTop）、`RowNameFontSize`（描边自动 +2）。
 - 战车顶部编号：`TankNoX`、`TankNoY`、`TankNoFontSize`。
 - 战车顶部车名：`TankNameX`、`TankNameY`、`TankNameFontSize`（描边 +2）。
+
+战车出售与寄存复用 FormatItemWeight，优先显示 SaleRow.WeightHundredths 的实例快照，缺失时才查物品目录。重量为零也按实际值显示。售价和印章计算不变。
