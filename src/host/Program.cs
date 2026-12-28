@@ -1075,6 +1075,12 @@ internal static unsafe class Program
             ApplyDebugPokes();
             // 狗座位每帧复核：车上没人（或只剩摩托）时狗自动回到步行。
             VehicleDogSeat.Update();
+            if (Experimental.SubscreenPromptDump.TryCapture(frame, engineBWordOffset, out string? dumpDir) && dumpDir is not null)
+            {
+                if (!headless && _sdlWindow != 0)
+                    MetalMax3.Ui.GameDialogs.ShowDebugToast($"已导出下屏图块至 {dumpDir}");
+            }
+            Experimental.SubscreenPromptPatcher.Apply(frame, _settings);
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
@@ -1938,6 +1944,16 @@ internal static unsafe class Program
                     foreach (uint addr in (uint[])[0x02280828u, 0x02280864u, 0x022808A0u, 0x022808DCu, 0x02280918u, 0x02280954u])
                     {
                         LibRecomp.ARM9.Recomp.RegisterOverlayFunc(addr, DsProtectPass);
+                    }
+                }
+                else if (ovId == 2)
+                {
+                    // OV2 以下 9 个地址实测均为 2 字节空桩 70 47（bx lr），被 xmap 并入相邻函数末尾导致虚表调用崩溃。
+                    foreach (uint addr in (uint[])[
+                        0x02283498u, 0x0228349Cu, 0x022834C8u, 0x022834CCu,
+                        0x022834F8u, 0x02283564u, 0x02283590u, 0x022835BCu, 0x022836F8u])
+                    {
+                        LibRecomp.ARM9.Recomp.RegisterOverlayFunc(addr, static _ => { });
                     }
                 }
             }
@@ -5440,6 +5456,12 @@ internal static unsafe class Program
             bool isRepeat = ev[SdlKeyboardRepeatOffset] != 0;
             if (!s_overlayEditorActive)
             {
+                bool ctrlEarly = (*(ushort*)(ev + SdlKeyboardModOffset) & Sdl3Native.SDL_KMOD_CTRL) != 0;
+                if (!isRepeat && ctrlEarly && scancode == SdlScancodeF9)
+                {
+                    Experimental.SubscreenPromptDump.Request();
+                    return true;
+                }
                 // F12 必须能在游戏内菜单打开时进入编辑器：这样保存的才是该菜单画面的指纹。
                 if (!isRepeat && scancode == SdlScancodeF12)
                 {

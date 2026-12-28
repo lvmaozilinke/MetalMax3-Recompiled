@@ -339,6 +339,8 @@ MM3_UI_API void mm3_ui_set_roguelike_markup(const char* markup);
 MM3_UI_API void mm3_ui_set_roguelike_visible(bool visible);
 // 当前是否有可见（或处于其他窗口下方、未被关闭）的肉鸽覆盖层；关闭按钮/ESC 本地关闭后立即为 false。
 MM3_UI_API bool mm3_ui_is_roguelike_open(void);
+// 查询当前活跃输入设备：0=Keyboard, 1=Xbox, 2=PlayStation, 3=Switch。
+MM3_UI_API int32_t mm3_ui_get_active_prompt_device(void);
 // 肉鸽界面焦点：command 为当前聚焦命令（与标记中 data-focus-cmd 属性值对应，空串清除焦点）。
 // 线程安全；窗口仅在下次 update()/show() 时对已有 DOM 增删 gm-focused 类，不重建 DOM。
 MM3_UI_API void mm3_ui_set_roguelike_focus(const char* command);
