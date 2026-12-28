@@ -41,4 +41,11 @@ settings_window.cpp 在实验性功能页通过副职业二级面板设置 subjo
 
 settings_window.cpp 在战斗优化中提供开关。mm3_ui_api.h 的末尾字段 battle_bike_skills 对应 UiBridge.cs 的 BattleBikeSkills，结构大小 684 字节。更新时须同步构建宿主和 UI。在单机战斗优化中开启后，用摩托测试挑衅稻草人、速攻、大吼、双重攻击、疯狂投掷和全力打击，并对照步行、普通战车和次数耗尽的情况。完整回合效果仍待实机验证。
 
-[废铁分装面板](res/components/scrap_transfer/README.md) 由宿主传入四位选数和目标提示。Mm3UiSettings 末尾新增 scrap_transfer，大小为 688 字节，宿主和原生 UI 需配套更新。
+[废铁分装面板](res/components/scrap_transfer/README.md) 由宿主传入四位选数和目标提示。scrap_transfer 后追加战斗调试字段，Mm3UiSettings 现为 716 字节，宿主和原生 UI 需配套更新。
+
+## 战斗调试
+
+settings_window.cpp 支持输入固定 HP 0～9999999，并提供四项入场百分比和实时属性开关。mm3_ui_api.h 与宿主 UiBridge.cs 同步追加设置和 10 行遥测，每行六个 uint32，依次为 ID 加一（零表示空行）、HP、最大 HP、攻、防、速。overlay.cpp 在画面左上复用 perf-hud 样式，仅内容变化时更新，与性能显示独立。调试步骤见 [BattleDebug](../host/Experimental/BattleDebug/README.md)。修改头文件后需重新编译所有 UI 对象。
+
+settings_window.cpp 的实验性工具新增「多周目难度设置」，重启生效。调试页的「调试倍率全部覆盖难度」及 HP 百分比输入用于新入场敌人。字段顺序须与 UiBridge.cs 一致。见[难度配置](../host/Experimental/NgDifficulty/README.md)。
+战斗调试中攻防速百分比范围为 1～6553500，修改 settings_window.cpp 的 stat_percent 时同步 HostSettings.MaxEnemyStatPct。

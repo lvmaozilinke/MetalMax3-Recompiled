@@ -18,6 +18,7 @@
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <RuntimeHostConfigurationOption Include="System.Runtime.TieredPGO" Value="false" />
     <InternalsVisibleTo Include="Experimental.Tests" />
+    <Content Include="Experimental/NgDifficulty/difficulty.json" Link="data/difficulty.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Experimental/DialogueEvents/dialogue.json" Link="data/dialogue-events/dialogue.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Experimental/DialogueEvents/extensions/**/*.json" Link="data/extensions/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Experimental/DialogueEvents/courier.json" Link="data/dialogue-events/courier.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
