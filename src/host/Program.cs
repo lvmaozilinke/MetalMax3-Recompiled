@@ -378,11 +378,13 @@ internal static unsafe class Program
     // 防止离开战斗/切地图后旧任务把过期的高清贴图绑定到新场景上。
     private static int s_hdLoadEpoch;
     // A2-FIELD:大世界(非战斗)高清绑定状态,见 FieldHdOnFrame。
-    private const int FieldHdPollIntervalFrames = 6;
+    private const int FieldHdPollIntervalFrames = 15;
     // A2-FIELD:远景贴图解码缓存(按原始 VRAM 快照指纹 + 贴图参数复用已解码 RGBA8,消除轮询重解与分配)。
     private static readonly VramTextureDumper.FieldDecodeCache s_fieldDecodeCache = new();
     private static int s_fieldHdPollCountdown;
     private static string? s_fieldHdBoundSig;
+    private static readonly Dictionary<(uint VramOfs, int Width, int Height), string> s_fieldHdBoundSlots = new();
+    private static int s_fieldHdEmptyPolls;
     private static long s_fieldHdLastErrorLogTs;
 
     // 临时性能诊断(MM3_FIELD_DIAG=1):逐帧记录 dt / 轮询 / 上传 / GC,输出到 baseDir/perf_diag.log。
@@ -3522,6 +3524,8 @@ internal static unsafe class Program
     {
         s_fieldHdPollCountdown = 0;
         s_fieldHdBoundSig = null;
+        s_fieldHdBoundSlots.Clear();
+        s_fieldHdEmptyPolls = 0;
     }
 
     private static string FormatHdSignature(StringBuilder sig, IEnumerable<(string Hash, VramTextureDumper.DumpedTexture Texture)> keys)
@@ -3558,6 +3562,12 @@ internal static unsafe class Program
         }
         s_fieldHdPollCountdown = FieldHdPollIntervalFrames;
 
+        if (s_fieldHdBoundSig is null)
+        {
+            s_fieldHdBoundSlots.Clear();
+            s_fieldHdEmptyPolls = 0;
+        }
+
         long diagT0 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
         VramTextureDumper.FieldDecodeCache decodeCache = s_fieldDecodeCache;
         List<VramTextureDumper.DumpedTexture> fieldTextures;
@@ -3580,9 +3590,15 @@ internal static unsafe class Program
         var manifest = FieldBackdropPack.LoadHashManifest();
         long diagT2 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
         var keys = new List<(string Hash, VramTextureDumper.DumpedTexture Texture)>();
+        bool hasCollision = false;
         foreach (var bg in fieldTextures)
         {
             string hash = ComputeBackgroundHash(bg.Rgba, bg.Format);
+            if (s_fieldHdBoundSlots.TryGetValue((bg.VramOfs, bg.Width, bg.Height), out var boundHash)
+                && !string.Equals(boundHash, hash, StringComparison.Ordinal))
+            {
+                hasCollision = true;
+            }
             if (manifest.ContainsKey(hash))
             {
                 keys.Add((hash, bg));
@@ -3617,13 +3633,21 @@ internal static unsafe class Program
         string sig = FormatHdSignature(new StringBuilder(160), keys);
 
         // 与当前绑定相同(匹配集合 + manifest 版本都没变):保持现有绑定,不做任何重活。
-        if (string.Equals(sig, s_fieldHdBoundSig, StringComparison.Ordinal))
+        if (!hasCollision && string.Equals(sig, s_fieldHdBoundSig, StringComparison.Ordinal))
         {
+            s_fieldHdEmptyPolls = 0;
             return;
         }
 
         if (keys.Count == 0)
         {
+            // 远景深度门槛边缘抖动时，允许短暂保留当前绑定，避免大世界移动中高清地面闪烁。
+            if (s_fieldHdBoundSlots.Count > 0 && !hasCollision && ++s_fieldHdEmptyPolls < 4)
+            {
+                return;
+            }
+            s_fieldHdEmptyPolls = 0;
+            s_fieldHdBoundSlots.Clear();
             // 新场景没有任何可匹配的 HD 贴图:立即撤掉上一张地图的绑定,全部回落原 VRAM。
             InvalidateHdLoads();
             if (s_fieldHdBoundSig is { Length: > 0 })
@@ -3635,14 +3659,30 @@ internal static unsafe class Program
             return;
         }
 
-        // 新匹配集合与当前绑定不同:立即作废旧任务(它完成后 epoch 不匹配会被丢弃),
-        // 并撤掉上一张地图的 HD 表,避免旧地图高清图在新地图前几帧被 (vramOfs,w,h) 撞上。
-        // 哈希由当前帧实际解码内容得出,不再需要"连续两次轮询一致"的防抖等待(那会额外拖慢约 0.12 秒);
-        // 若内容在后台加载完成前又变了,下一次轮询会再次作废并按新内容重来,过期结果被 epoch 丢弃。
+        s_fieldHdEmptyPolls = 0;
+        int overlapCount = 0;
+        foreach (var (hash, bg) in keys)
+        {
+            if (s_fieldHdBoundSlots.TryGetValue((bg.VramOfs, bg.Width, bg.Height), out var boundHash)
+                && string.Equals(boundHash, hash, StringComparison.Ordinal))
+            {
+                overlapCount++;
+            }
+        }
+        // 所有可见 HD 贴图都已以相同哈希绑定且没有 VRAM 槽位被覆写:零闪烁、零重载。
+        if (!hasCollision && overlapCount == keys.Count)
+        {
+            return;
+        }
+
+        // 新匹配集合与当前绑定不同:立即作废旧任务(它完成后 epoch 不匹配会被丢弃)。
+        // 仅在真正切图或 VRAM 槽位被覆写(overlapCount == 0 || hasCollision)时才立即清空旧 HD 表;
+        // 同一张地图内有新贴图滑入时保留现有绑定，待后台 Pack 完成后原子替换，消除移动中闪烁。
         InvalidateHdLoads();
-        if (s_fieldHdBoundSig is { Length: > 0 })
+        if (s_fieldHdBoundSig is { Length: > 0 } && (hasCollision || overlapCount == 0))
         {
             _renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+            s_fieldHdBoundSlots.Clear();
         }
 
         int epoch;
@@ -3660,6 +3700,11 @@ internal static unsafe class Program
         }
         // 先占位:后台加载期间重复轮询不会重复发起;若加载失败会在 Task 内把绑定清空重试。
         s_fieldHdBoundSig = sig;
+        s_fieldHdBoundSlots.Clear();
+        foreach (var (hash, bg) in keys)
+        {
+            s_fieldHdBoundSlots[(bg.VramOfs, bg.Width, bg.Height)] = hash;
+        }
 
         int totalFieldTextures = fieldTextures.Count;
         int matchCount = keys.Count;

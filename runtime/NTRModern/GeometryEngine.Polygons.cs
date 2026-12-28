@@ -405,6 +405,46 @@ internal static partial class GeometryEngine
     /// 几何引擎只在 ARM9 上串行推进,<see cref="Submit"/> 不会被重入。
     /// </summary>
     private static readonly List<Vertex> SubmitScratch = new(8);
+    private static readonly List<Vertex> OnScreenScratch = new(10);
+    private static readonly List<Vertex> MarginOnScreenScratch = new(10);
+    [ThreadStatic] private static List<Vertex>? s_clipResultScratch;
+
+    // 4 槽环形复用池：避免每帧为 ~2500 个多边形分配 ~7500 个 int[] 及 ~300KB LOH GxEntry[]。
+    // 渲染线程最多持有 1~2 帧快照（prev/curr），4 槽在 Swap 时轮换可保证零竞态。
+    private const int RingSlots = 4;
+    private static readonly List<int[]>[] IntArrayPools =
+    [
+        new((MaxPolygons + MaxMarginPolygons) * 3),
+        new((MaxPolygons + MaxMarginPolygons) * 3),
+        new((MaxPolygons + MaxMarginPolygons) * 3),
+        new((MaxPolygons + MaxMarginPolygons) * 3),
+    ];
+    private static readonly int[] IntArrayCursors = new int[RingSlots];
+    // 仅在模拟线程 CompleteSwap 写入，紧接着同一线程 OnGxSubmit -> GxInterpolator.OnSubmit 拷入双缓冲，零跨线程竞态。
+    private static GxEntry[]? _gxRecordSnapshot;
+    private static int _ringSlot;
+
+    private static int[] RentIntArray(int length)
+    {
+        var pool = IntArrayPools[_ringSlot];
+        int cursor = IntArrayCursors[_ringSlot]++;
+        if (cursor < pool.Count)
+        {
+            int[] existing = pool[cursor];
+            if (existing.Length == length)
+            {
+                return existing;
+            }
+
+            var replacement = new int[length];
+            pool[cursor] = replacement;
+            return replacement;
+        }
+
+        var created = new int[length];
+        pool.Add(created);
+        return created;
+    }
 
     private static readonly int[] ClipAxes = [2, 1, 0];
 
@@ -488,7 +528,8 @@ internal static partial class GeometryEngine
         }
 
         uint viewport = Viewport ?? throw Unknown("VIEWPORT");
-        var onScreen = new List<Vertex>(polygon.Count);
+        var onScreen = OnScreenScratch;
+        onScreen.Clear();
         for (int i = 0; i < polygon.Count; i++)
         {
             onScreen.Add(OnScreen(polygon[i], viewport));
@@ -530,7 +571,7 @@ internal static partial class GeometryEngine
 
         uint paletteBase = format is 0 or DirectTexture ? 0 : PaletteBase ?? throw Unknown("PLTT_BASE");
         bool usesWBuffer = ((SwapParameters ?? throw Unknown("the SWAP_BUFFERS parameters")) & WBuffering) != 0;
-        int[] indices = new int[polygon.Count];
+        int[] indices = RentIntArray(polygon.Count);
         for (int i = 0; i < polygon.Count; i++)
         {
             int pendingIndex = isClipped ? -1 : order[i];
@@ -639,7 +680,8 @@ internal static partial class GeometryEngine
             return;
         }
 
-        var onScreen = new List<Vertex>(clipped.Count);
+        var onScreen = MarginOnScreenScratch;
+        onScreen.Clear();
         for (int i = 0; i < clipped.Count; i++)
         {
             onScreen.Add(OnScreen(clipped[i], viewport));
@@ -651,7 +693,7 @@ internal static partial class GeometryEngine
             return;
         }
 
-        int[] indices = new int[clipped.Count];
+        int[] indices = RentIntArray(clipped.Count);
         for (int i = 0; i < clipped.Count; i++)
         {
             indices[i] = MarginVertices.Count;
@@ -711,7 +753,8 @@ internal static partial class GeometryEngine
             }
         }
 
-        var result = new List<Vertex>(vertices.Count);
+        var result = s_clipResultScratch ??= new List<Vertex>(10);
+        result.Clear();
         for (int i = 0; i < vertices.Count; i++)
         {
             result.Add(vertices[i].ToVertex());
@@ -804,8 +847,8 @@ internal static partial class GeometryEngine
             }
         }
 
-        int[] depths = new int[polygon.Count];
-        int[] normalizedWs = new int[polygon.Count];
+        int[] depths = RentIntArray(polygon.Count);
+        int[] normalizedWs = RentIntArray(polygon.Count);
         for (int i = 0; i < polygon.Count; i++)
         {
             var vertex = polygon[i];
@@ -870,7 +913,17 @@ internal static partial class GeometryEngine
         // 方案 A 第 1 部分:把本帧录制的 GX 命令流与帧首状态打包成快照,透传给 VideoFrame.RenderingInput。
         if (GxRecordingEnabled && _gxRecordStartState is { } startState && _gxRecordEntries.Count > 0)
         {
-            RenderingGxScene = new GxSceneSnapshot(startState, _gxRecordEntries.ToArray(), _gxRecordEntries.Count, _listSwapParameters, GeometryDebug.HideFarBackground);
+            int count = _gxRecordEntries.Count;
+            var snapshotBuffer = _gxRecordSnapshot;
+            if (snapshotBuffer is null || snapshotBuffer.Length < count)
+            {
+                int size = Math.Max(count, 4096);
+                snapshotBuffer = new GxEntry[size];
+                _gxRecordSnapshot = snapshotBuffer;
+            }
+
+            _gxRecordEntries.CopyTo(0, snapshotBuffer, 0, count);
+            RenderingGxScene = new GxSceneSnapshot(startState, snapshotBuffer, count, _listSwapParameters, GeometryDebug.HideFarBackground);
         }
         else
         {
@@ -883,6 +936,8 @@ internal static partial class GeometryEngine
         PolygonRAM.Clear();
         MarginVertices.Clear();
         MarginPolygons.Clear();
+        _ringSlot = (_ringSlot + 1) & (RingSlots - 1);
+        IntArrayCursors[_ringSlot] = 0;
         (_isRAMCountKnown, _ramCountResetAt) = (true, null);
     }
 
