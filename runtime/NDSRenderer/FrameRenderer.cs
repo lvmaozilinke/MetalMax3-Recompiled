@@ -93,6 +93,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         new() { Binding = 1, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
         new() { Binding = 2, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
         new() { Binding = 3, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        new() { Binding = 4, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
     ];
 
     private readonly VulkanDevice _vulkan;
@@ -103,6 +104,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly Pipeline _rasterize;
     private readonly Pipeline _finishRendering;
     private readonly Pipeline _drawFrame;
+    private readonly Pipeline _captureDisplay;
     private readonly DescriptorSetLayout _marginDescriptorSetLayout;
     private readonly PipelineLayout _marginPipelineLayout;
     private readonly Pipeline _fillMargins;
@@ -181,6 +183,17 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private uint _finalCaptureWidth;
     private uint _finalCaptureHeight;
     private bool _finalCapturePending;
+
+    // 硬件 DISPCAPCNT GPU 端捕获缓冲（512 KB，对应 Bank A..D 的原生 RGB555 像素，零 CPU 回读）
+    private const int VramCaptureSizeBytes = 4 * 0x20000;
+    private Buffer _vramCaptureBuffer;
+    private DeviceMemory _vramCaptureMemory;
+    private bool _vramCaptureInitialized;
+    private uint _captureMask;
+    private readonly ulong[] _captureSlotHashes = new ulong[16];
+    private int _framesSinceLastCapture;
+    private bool _dispCapArmed;
+    private uint _dispCapCnt;
 
     /// <summary>调试:在 UI 叠加层绘制后、提交呈现前把最终交换链画面复制到主机可见缓冲区,供 <see cref="TakeFinalScreenshot"/> 读取。</summary>
     public bool CaptureFinalFrame { get; set; }
@@ -274,6 +287,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _rasterize = CreatePipeline("Rasterize");
         _finishRendering = CreatePipeline("FinishRendering");
         _drawFrame = CreatePipeline("DrawFrame");
+        _captureDisplay = CreatePipeline("CaptureDisplay");
         _marginDescriptorSetLayout = CreateMarginDescriptorSetLayout();
         _marginPipelineLayout = CreateMarginPipelineLayout();
         _fillMargins = CreatePipeline("FillMargins", _marginPipelineLayout);
@@ -296,6 +310,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _fence = CreateFence();
         _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
         BindStorageBuffer(2, _renderingBuffer);
+        _vramCaptureBuffer = CreateBuffer(VramCaptureSizeBytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.DeviceLocalBit, out _vramCaptureMemory);
+        BindStorageBuffer(4, _vramCaptureBuffer);
         // 叠加层 staging 区一次性按 2 个槽分配(EnemyHp + HD 状态),约 4KB,开销可忽略。
         // 绝不在进出战斗时销毁重建 buffer——DestroyBuffers 不等待在飞行的 GPU 命令,
         // 反复重建会导致 vkQueueSubmit ErrorDeviceLost(第二次进战斗崩溃)。
@@ -487,6 +503,79 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _submittedOverlay2 = overlay2;
             _hasSubmittedFrame = true;
             _hasNewFrame = true;
+
+            var vram = frame.VRAM;
+            if (Engine2D.A.ConsumePendingDisplayCapture(out uint capCnt))
+            {
+                _framesSinceLastCapture = 0;
+                int bank = (int)((capCnt >> 16) & 3);
+                int midLine = (Video.VisibleLines / 2) * VideoFrame.WordsPerLine;
+                uint vcntWord = frame.Lines[midLine + 66 + (bank / 4)];
+                uint vcnt = (vcntWord >> ((bank & 3) * 8)) & 0xFF;
+                uint mstMask = bank >= 2 ? 7u : 3u;
+                if ((vcnt & 0x80) != 0 && (vcnt & mstMask) == 0)
+                {
+                    _dispCapCnt = capCnt;
+                    _dispCapArmed = true;
+                    // 记录捕获时刻目标槽位的完整 32KB CPU hash，只有 CPU 后续主动改写才让出控制权
+                    uint slotMask = DisplayCaptureSlotMask(capCnt);
+                    for (int slot = 0; slot < 16; slot++)
+                    {
+                        if ((slotMask & (1u << slot)) != 0)
+                        {
+                            _captureSlotHashes[slot] = SampleVramSlotHash(vram, slot);
+                        }
+                    }
+                }
+            }
+            else if (_captureMask != 0)
+            {
+                _framesSinceLastCapture++;
+            }
+
+            if (_captureMask != 0)
+            {
+                int midLine = (Video.VisibleLines / 2) * VideoFrame.WordsPerLine;
+                uint dispA = frame.Lines[midLine];
+                uint dispB = frame.Lines[midLine + Engine2D.WordsPerLine];
+                uint dispModeA = (dispA >> 16) & 3u;
+                uint dispBankA = (dispA >> 18) & 3u;
+                uint bgModeB = dispB & 7u;
+                bool engineBUsesDirectBitmap = bgModeB is 3 or 4 or 5;
+
+                for (int slot = 0; slot < 16; slot++)
+                {
+                    uint bit = 1u << slot;
+                    if ((_captureMask & bit) == 0)
+                    {
+                        continue;
+                    }
+
+                    // 1) 完整 32KB 字节哈希：一旦 CPU 改写了槽位内任意字节（如大世界加载精灵/地图），立即让出回 CPU VRAM
+                    ulong hash = SampleVramSlotHash(vram, slot);
+                    if (hash != _captureSlotHashes[slot])
+                    {
+                        _captureMask &= ~bit;
+                        continue;
+                    }
+
+                    // 2) 连续多帧无 DISPCAPCNT 触发且当前 Bank 不再作为 LCDC/direct-display/bitmap 读取时，自动释放防止残留旧截图
+                    if (_framesSinceLastCapture >= 6)
+                    {
+                        int bank = slot >> 2;
+                        uint vcntWord = frame.Lines[midLine + 66 + (bank / 4)];
+                        uint vcnt = (vcntWord >> ((bank & 3) * 8)) & 0xFF;
+                        uint mstMask = bank >= 2 ? 7u : 3u;
+                        bool isLcdc = (vcnt & 0x80) != 0 && (vcnt & mstMask) == 0;
+                        bool isDirectDisp = dispModeA == 2 && dispBankA == (uint)bank;
+                        bool isEngineBBitmap = engineBUsesDirectBitmap && bank == 2 && (vcnt & 0x87) == 0x84;
+                        if (!isLcdc && !isDirectDisp && !isEngineBBitmap)
+                        {
+                            _captureMask &= ~bit;
+                        }
+                    }
+                }
+            }
 
             // 路线 1 Phase 3:记下 3D 多边形区(主 + 边距,两者在 _frame 里连续)的位置,
             // 帧间插值只需要就地重写这一段并单独上传。关闭插值时只有几行赋值,不影响基线。
@@ -930,6 +1019,51 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _finalCapturePending = true;
     }
 
+    private static ulong SampleVramSlotHash(ReadOnlySpan<byte> vram, int slot)
+    {
+        int baseOffset = slot * 0x8000;
+        if (baseOffset + 0x8000 > vram.Length)
+        {
+            return 0;
+        }
+
+        // 完整 32KB 64-bit FNV-1a 哈希（仅在 _captureMask != 0 或捕获触发时运行，平时零开销）
+        ReadOnlySpan<ulong> words = MemoryMarshal.Cast<byte, ulong>(vram.Slice(baseOffset, 0x8000));
+        ulong hash = 14695981039346656037ul;
+        for (int i = 0; i < words.Length; i++)
+        {
+            hash ^= words[i];
+            hash *= 1099511628211ul;
+        }
+
+        return hash;
+    }
+
+    private static uint DisplayCaptureSlotMask(uint capCnt)
+    {
+        int bank = (int)((capCnt >> 16) & 3);
+        int writeOffset = (int)((capCnt >> 18) & 3) * 0x8000;
+        int sizeMode = (int)((capCnt >> 20) & 3);
+        int sizeBytes = sizeMode switch
+        {
+            0 => 128 * 128 * 2,
+            1 => 256 * 64 * 2,
+            2 => 256 * 128 * 2,
+            _ => 256 * 192 * 2,
+        };
+
+        uint mask = 0;
+        int slots = (sizeBytes + 0x7FFF) / 0x8000;
+        int firstSlot = writeOffset / 0x8000;
+        for (int i = 0; i < slots; i++)
+        {
+            int slotInBank = (firstSlot + i) & 3;
+            mask |= 1u << (bank * 4 + slotInBank);
+        }
+
+        return mask;
+    }
+
     /// <summary>
     /// 请求在正常呈现流程里顺带抓取一张供叠加布局指纹使用的截图。
     /// 不额外提交命令、不阻塞等待 GPU；下一次 Present 完成后用 <see cref="ConsumeOverlayScreenshot"/> 取走结果。
@@ -1144,6 +1278,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _finalCaptureBuffer = default;
             _finalCaptureMemory = default;
         }
+        if (_vramCaptureBuffer.Handle != 0)
+        {
+            _vulkan.Api.DestroyBuffer(_vulkan.Device, _vramCaptureBuffer, null);
+            _vulkan.Api.FreeMemory(_vulkan.Device, _vramCaptureMemory, null);
+            _vramCaptureBuffer = default;
+            _vramCaptureMemory = default;
+        }
         _vulkan.Api.DestroyFence(_vulkan.Device, _fence, null);
         _vulkan.Api.DestroyCommandPool(_vulkan.Device, _commandPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _marginDescriptorPool, null);
@@ -1158,6 +1299,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _rasterize, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _finishRendering, null);
         _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawFrame, null);
+        _vulkan.Api.DestroyPipeline(_vulkan.Device, _captureDisplay, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _marginPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _filterPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _transitionPipelineLayout, null);
@@ -1494,7 +1636,25 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         if (uploaded || outputChanged)
         {
             uint scale3D = (uint)Scale3D;
-            RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale), Scale3D = scale3D }, outputChanged);
+            uint capMask;
+            bool doCapture;
+            uint capCnt;
+            lock (_submittedLock)
+            {
+                capMask = _captureMask;
+                doCapture = _dispCapArmed;
+                capCnt = _dispCapCnt;
+                _dispCapArmed = false;
+            }
+
+            RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale), Scale3D = scale3D, CaptureMask = capMask, CaptureCnt = capCnt }, outputChanged, doCapture);
+            if (doCapture)
+            {
+                lock (_submittedLock)
+                {
+                    _captureMask |= DisplayCaptureSlotMask(capCnt);
+                }
+            }
         }
 
         return (destination, ApplyBattleTransition());
@@ -2406,8 +2566,25 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         return true;
     }
 
-    private void RunShader(DrawParameters parameters, bool isNewOutput)
+    private void RunShader(DrawParameters parameters, bool isNewOutput, bool doCapture)
     {
+        if (!_vramCaptureInitialized)
+        {
+            _vulkan.Api.CmdFillBuffer(_commandBuffer, _vramCaptureBuffer, 0, VramCaptureSizeBytes, 0);
+            var initBarrier = new BufferMemoryBarrier
+            {
+                SType = StructureType.BufferMemoryBarrier,
+                SrcAccessMask = AccessFlags.TransferWriteBit,
+                DstAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Buffer = _vramCaptureBuffer,
+                Size = Vk.WholeSize,
+            };
+            _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &initBarrier, 0, null);
+            _vramCaptureInitialized = true;
+        }
+
         ApplyPendingHdTextures();
         var oldLayout = isNewOutput ? ImageLayout.Undefined : ImageLayout.TransferSrcOptimal;
         Barrier(_output, oldLayout, ImageLayout.General, AccessFlags.TransferReadBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
@@ -2444,6 +2621,40 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             (_outputWidth + ThreadGroupSize - 1) / ThreadGroupSize,
             (_outputHeight + ThreadGroupSize - 1) / ThreadGroupSize,
             1);
+
+        if (doCapture)
+        {
+            var preCapBarrier = new BufferMemoryBarrier
+            {
+                SType = StructureType.BufferMemoryBarrier,
+                SrcAccessMask = AccessFlags.ShaderReadBit,
+                DstAccessMask = AccessFlags.ShaderWriteBit | AccessFlags.ShaderReadBit,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Buffer = _vramCaptureBuffer,
+                Size = Vk.WholeSize,
+            };
+            _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &preCapBarrier, 0, null);
+
+            uint sizeMode = (parameters.CaptureCnt >> 20) & 3u;
+            uint capW = sizeMode == 0u ? 128u : 256u;
+            uint capH = sizeMode == 0u ? 128u : sizeMode == 1u ? 64u : sizeMode == 2u ? 128u : 192u;
+            PushParameters(parameters);
+            _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _captureDisplay);
+            _vulkan.Api.CmdDispatch(_commandBuffer, (capW / 2 + 7) / 8, (capH + 7) / 8, 1);
+
+            var postCapBarrier = new BufferMemoryBarrier
+            {
+                SType = StructureType.BufferMemoryBarrier,
+                SrcAccessMask = AccessFlags.ShaderWriteBit,
+                DstAccessMask = AccessFlags.ShaderReadBit,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Buffer = _vramCaptureBuffer,
+                Size = Vk.WholeSize,
+            };
+            _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &postCapBarrier, 0, null);
+        }
 
         if (MarginBackdropEnabled && _options.InBattle && parameters.Margin > 0)
         {
@@ -3828,5 +4039,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         public uint Scroll;
         /// <summary>3D 内部渲染倍率,必须与 Common.slang 的 DrawParameters 布局一致。</summary>
         public uint Scale3D;
+        /// <summary>DISPCAPCNT GPU 捕获槽位掩码,bit (bank * 4 + (offset >> 15)) 为 1 时从 vramCapture 读取。</summary>
+        public uint CaptureMask;
+        /// <summary>当前帧触发的 DISPCAPCNT 寄存器值(仅 CaptureDisplay pass 使用)。</summary>
+        public uint CaptureCnt;
     }
 }

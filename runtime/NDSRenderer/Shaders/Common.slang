@@ -54,6 +54,10 @@ struct DrawParameters
     uint scroll;
     // 3D 内部渲染倍率:1 / 2 / 4。0 视作 1,避免未初始化的 push constant 造成除零。
     uint scale3D;
+    // DISPCAPCNT GPU 捕获槽位掩码:bit (bank * 4 + (offset >> 15)) 为 1 时从 vramCapture 读取。
+    uint captureMask;
+    // 当前帧触发的 DISPCAPCNT 寄存器值(仅 CaptureDisplay compute pass 使用)。
+    uint captureCnt;
 };
 
 [[vk::push_constant]]
@@ -86,6 +90,9 @@ RWTexture2D<float4> output;
 
 [[vk::binding(2, 0)]]
 RWStructuredBuffer<uint> rendering;
+
+[[vk::binding(4, 0)]]
+RWStructuredBuffer<uint> vramCapture;
 
 static const uint NotMapped = 0xFFFFFFFF;
 
@@ -146,6 +153,15 @@ uint VideoMemoryWord(uint line, uint kilobyte, uint word)
 
 uint BankWord(uint line, uint bank, uint offset)
 {
+    if (bank <= BankD)
+    {
+        uint slot = bank * 4u + (offset >> 15);
+        if ((parameters.captureMask & (1u << slot)) != 0u)
+        {
+            return vramCapture[bank * 0x8000u + (offset >> 2)];
+        }
+    }
+
     uint address = BankOffsets[bank] + offset;
     return VideoMemoryWord(line, address >> 10, (address & 0x3FF) >> 2);
 }

@@ -166,6 +166,47 @@ public:
             add_action(actions, i18n::pick("读取", "讀取", "Load", "読み込み"), MM3_ACT_LOAD_SLOT, slot, false);
             add_action(actions, i18n::pick("删除", "刪除", "Delete", "削除"), MM3_ACT_DELETE_SLOT, slot, true);
         }
+
+        // 支持手柄/键盘左右切换槽位内的「保存 / 读取 / 删除」按钮。
+        listen(mRoot, Rml::EventId::Keydown, [this](Rml::Event& event) {
+            const auto cmd = map_nav_event(event);
+            if (cmd != NavCommand::Left && cmd != NavCommand::Right) {
+                return;
+            }
+            if (mButtons.empty()) {
+                return;
+            }
+            auto* target = event.GetTargetElement();
+            int current = -1;
+            for (int i = 0; i < static_cast<int>(mButtons.size()); ++i) {
+                if (mButtons[i]->contains(target)) {
+                    current = i;
+                    break;
+                }
+            }
+            if (current < 0) {
+                return;
+            }
+            const int dir = cmd == NavCommand::Right ? 1 : -1;
+            const int next = current + dir;
+            if (next >= 0 && next < static_cast<int>(mButtons.size()) && mButtons[next]->focus()) {
+                play_sound(kSoundItemFocus);
+                event.StopPropagation();
+            }
+        });
+    }
+
+    bool focus() override {
+        for (auto* button : mButtons) {
+            if (button->focus()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool focus_from(NavCommand) override {
+        return focus();
     }
 
 private:
@@ -183,8 +224,11 @@ private:
                 app().emit(action, slot);
             }
         });
+        mButtons.push_back(button.get());
         mChildren.emplace_back(std::move(button));
     }
+
+    std::vector<Button*> mButtons;
 };
 
 }  // namespace

@@ -201,6 +201,39 @@ window.modal.game-dialog {
     animation: 0.85s ease-in-out infinite alternate dialogue-bounce;
 }
 
+.game-dialog .dialog-prompt-bar {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.36rem;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-top-width: 0;
+    z-index: 10;
+    pointer-events: none;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.32rem;
+    font-size: 0.42rem;
+    line-height: 1;
+    opacity: 0.9;
+}
+.game-dialog .dialog-prompt-bar .prompt-item {
+    gap: 0.14rem;
+}
+.game-dialog .dialog-prompt-bar .prompt-icon {
+    display: block;
+    width: 0.60rem;
+    height: 0.60rem;
+    margin: 0;
+}
+.game-dialog .dialog-prompt-bar .prompt-label {
+    display: block;
+    color: #ffffff;
+    font-family: "Concise Pixel";
+    font-effect: outline(0.035rem #000000), shadow(0.035rem 0.035rem #000000);
+}
+
 @keyframes dialogue-bounce {
     from { transform: translateY(0); }
     to   { transform: translateY(0.1875rem); }
