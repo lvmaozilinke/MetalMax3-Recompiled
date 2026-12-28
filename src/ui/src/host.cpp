@@ -123,7 +123,7 @@ struct State {
 };
 State s;
 
-void load_cjk_fallback_fonts() {
+void load_cjk_fallback_fonts(bool registerSimHeiAlias) {
     static const char* const kCandidates[] = {
 #if defined(_WIN32)
         "C:/Windows/Fonts/msyh.ttc",
@@ -154,6 +154,9 @@ void load_cjk_fallback_fonts() {
         const auto& stored = s.runtimeFonts.back();
         if (Rml::LoadFontFace({stored.data(), stored.size()}, "MM3CJK",
                               Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, true, 0)) {
+            if (registerSimHeiAlias)
+                Rml::LoadFontFace({stored.data(), stored.size()}, "SimHei",
+                                  Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, false, 0);
             break;
         }
         s.runtimeFonts.pop_back();
@@ -161,6 +164,11 @@ void load_cjk_fallback_fonts() {
 }
 
 void load_fonts() {
+    bool hasSimHei = false;
+#if defined(_WIN32)
+    // Let Windows supply SimHei without bundling the system font.
+    hasSimHei = Rml::LoadFontFace("C:/Windows/Fonts/simhei.ttf", false);
+#endif
     struct FontDesc {
         const char* file;
         const char* family;
@@ -174,6 +182,7 @@ void load_fonts() {
              FontDesc{"res/fonts/AlegreyaSans-Bold.ttf", "Alegreya Sans", Rml::Style::FontWeight::Bold, false},
              FontDesc{"res/fonts/Cinzel.ttf", "Cinzel", Rml::Style::FontWeight::Auto, false},
              FontDesc{"res/fonts/MaterialSymbolsRounded-Regular.ttf", "Material Symbols Rounded", Rml::Style::FontWeight::Auto, false},
+             FontDesc{"res/fonts/ConcisePixel-12-Regular.ttf", "Concise Pixel", Rml::Style::FontWeight::Auto, false},
          }) {
         const Asset* a = find_asset(f.file);
         if (!a || !Rml::LoadFontFace({reinterpret_cast<const Rml::byte*>(a->data), a->size},
@@ -181,7 +190,7 @@ void load_fonts() {
             std::fprintf(stderr, "mm3_ui: cannot load embedded font %s\n", f.file);
         }
     }
-    load_cjk_fallback_fonts();
+    load_cjk_fallback_fonts(!hasSimHei);
 }
 
 }  // namespace

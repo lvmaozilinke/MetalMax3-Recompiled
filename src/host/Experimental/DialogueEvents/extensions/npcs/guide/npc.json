@@ -1,0 +1,24 @@
+[
+  {
+    "id": "custom.courier.001",
+    "map": 164,
+    "local": 24,
+    "model": 10,
+    "x": 74,
+    "y": 0,
+    "z": 17627,
+    "direction": 1,
+    "autoSpawn": true
+  },
+  {
+    "id": "custom.guide.001",
+    "map": 164,
+    "local": 2,
+    "model": 19,
+    "x": 74,
+    "y": 0,
+    "z": 21290,
+    "direction": 1,
+    "autoSpawn": true
+  }
+]

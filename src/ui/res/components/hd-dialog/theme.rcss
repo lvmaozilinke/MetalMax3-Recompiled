@@ -1,0 +1,10 @@
+/* NPC 正文框。保存后重启游戏。auto 沿用 F1 设置。
+   单位是上屏的 256 × 192 原始像素。默认左上角 (4,137)。 */
+.hd-dialog {
+    left: 4px;               /* 0 到 8 */
+    top: 137px;              /* 0 到 137，例如顶部 4px，居中 69px */
+    background-color: auto;  /* 原框乘色，例如 #FF32FC 紫色、#5092FF 蓝色 */
+    font-family: auto;       /* "Microsoft YaHei"、"SimSun"、"KaiTi" 等系统字体 */
+    font-size: auto;         /* 9px 到 13px，支持小数 */
+    color: #FFFFFF;          /* 正文字色 */
+}

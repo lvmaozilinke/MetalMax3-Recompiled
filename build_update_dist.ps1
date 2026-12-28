@@ -50,86 +50,7 @@ function Find-Python {
     return $null
 }
 
-function Test-UiExport([string]$path) {
-    if (-not (Test-Path $path)) { return $false }
-    try {
-        $bytes = [System.IO.File]::ReadAllBytes($path)
-        $text = [System.Text.Encoding]::ASCII.GetString($bytes)
-        return $text.Contains('mm3_ui_set_custom_cheats_text')
-    } catch {
-        return $false
-    }
-}
-
-function Get-UiSourceNewest {
-    $uiDir = Join-Path $root 'src\ui'
-    $files = @()
-    foreach ($sub in @('src', 'cmake', 'res')) {
-        $p = Join-Path $uiDir $sub
-        if (Test-Path $p) {
-            $files += @(Get-ChildItem $p -Recurse -File -ErrorAction SilentlyContinue)
-        }
-    }
-    $cmakeLists = Join-Path $uiDir 'CMakeLists.txt'
-    if (Test-Path $cmakeLists) { $files += @(Get-Item $cmakeLists) }
-    if ($files.Count -eq 0) { return [datetime]::MinValue }
-    return ($files | Measure-Object -Property LastWriteTime -Maximum).Maximum
-}
-
-function Invoke-UiBuild {
-    $uiDir = Join-Path $root 'src\ui'
-    $uiBuild = Join-Path $uiDir 'build'
-    $uiOut = Join-Path $uiBuild 'out\mm3_ui.dll'
-
-    $cmake = $null
-    $vsCmake = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio' -Recurse -File -Filter 'cmake.exe' -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -match 'CMake\\bin\\cmake\.exe$' } | Select-Object -First 1
-    if ($vsCmake) { $cmake = $vsCmake.FullName }
-    if (-not $cmake) {
-        $cmd = Get-Command cmake -ErrorAction SilentlyContinue
-        if ($cmd) { $cmake = $cmd.Source }
-    }
-    if (-not $cmake) { throw "未找到 cmake；无法重编译原生 UI（mm3_ui.dll）。" }
-
-    $vcvars = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio' -Recurse -File -Filter 'vcvars64.bat' -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    Write-Host "  cmake: $cmake"
-    if ($vcvars) { Write-Host "  vcvars: $($vcvars.FullName)" }
-
-    $configure = "`"$cmake`" -S `"$uiDir`" -B `"$uiBuild`" -DCMAKE_BUILD_TYPE=Release"
-    $build = "`"$cmake`" --build `"$uiBuild`" --config Release -j 8"
-    if ($vcvars) {
-        $cmdLine = "call `"$($vcvars.FullName)`" >nul && $configure && $build"
-        & cmd.exe /c $cmdLine
-    } else {
-        # 便携 MinGW 环境没有 nmake。显式指定生成器及编译器，避免继承旧缓存。
-        $toolBin = 'D:/tools/mingw64/bin'
-        if (Test-Path (Join-Path $toolBin 'g++.exe')) { $env:Path = "$toolBin;$env:Path" }
-        $gcc = Get-Command gcc.exe -ErrorAction SilentlyContinue
-        $gxx = Get-Command g++.exe -ErrorAction SilentlyContinue
-        $ninja = Get-Command ninja.exe -ErrorAction SilentlyContinue
-        if (!$gcc -or !$gxx -or !$ninja) { throw '原生 UI 构建需要 Visual Studio C++ 工具链，或 PATH 中的 MinGW GCC 和 Ninja。' }
-        $uiBuild = Join-Path $uiDir 'build-mingw-ninja'
-        $uiOut = Join-Path $uiBuild 'out/mm3_ui.dll'
-        Write-Host "  Ninja + MinGW: $($gxx.Source)"
-        & $cmake -S $uiDir -B $uiBuild -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_COMPILER=$($gcc.Source)" "-DCMAKE_CXX_COMPILER=$($gxx.Source)" "-DCMAKE_MAKE_PROGRAM=$($ninja.Source)"
-        if ($LASTEXITCODE -ne 0) { throw 'UI CMake configure failed (MinGW + Ninja).' }
-        & $cmake --build $uiBuild --config Release -j 8
-        if ($LASTEXITCODE -ne 0) { throw '原生 UI 编译失败（MinGW + Ninja）。' }
-        # 发布流程仍使用 src/ui/build 下的标准产物位置。
-        $publishUi = Join-Path $uiDir 'build/out'
-        $publishSdl = Join-Path $uiDir 'build/_deps/sdl3-build'
-        New-Item -ItemType Directory -Force $publishUi,$publishSdl | Out-Null
-        Copy-Item -LiteralPath $uiOut -Destination $publishUi -Force
-        Copy-Item -LiteralPath (Join-Path $uiBuild '_deps/sdl3-build/SDL3.dll') -Destination $publishSdl -Force
-    }
-    if ($LASTEXITCODE -ne 0) { throw "原生 UI 编译失败（mm3_ui.dll）。" }
-    if (-not (Test-Path $uiOut)) { throw "UI 编译后没有找到 $uiOut" }
-    if (-not (Test-UiExport $uiOut)) {
-        throw "新编译的 mm3_ui.dll 仍缺少 mm3_ui_set_custom_cheats_text 导出，请检查 src\ui。"
-    }
-    Write-Host "  原生 UI 已更新: $uiOut ($((Get-Item $uiOut).Length) 字节)"
-}
+. (Join-Path $root 'tools\NativeUiBuild.ps1')
 
 function Test-NeedsRecomp {
     $arm9 = Join-Path $buildDir 'recompiled\ARM9\func_table.cs'
@@ -302,11 +223,11 @@ if ($SyncHd) {
     if ($LASTEXITCODE -ne 0) { throw "07_sync_scene_hd.py 执行失败。" }
 }
 
-# 3. 原生 UI：缺失、源文件更新、或 dist 旧 UI 缺导出时重编
+# 3. 检查标准产物，发布时由 build.ps1 覆盖 dist 中的旧 DLL。
 Write-Step "检查原生 UI (mm3_ui.dll)"
 $uiBuild = Join-Path $root 'src\ui\build'
 $uiOut = Join-Path $uiBuild 'out\mm3_ui.dll'
-$uiNewest = Get-UiSourceNewest
+$uiNewest = Get-UiSourceNewest $root
 $distUi = Join-Path $dist 'mm3_ui.dll'
 # 工作区首次打包可以复用 dist 中仍与当前 UI 源码匹配的完整原生产物。
 $distSdl = Join-Path $dist 'SDL3.dll'
@@ -319,12 +240,8 @@ if ((-not (Test-Path $uiOut)) -and (Test-UiExport $distUi) -and
     Copy-Item -LiteralPath $distSdl -Destination $publishSdl
     Write-Host '  已复用 dist 中的最新原生 UI 和 SDL3。'
 }
-$needUi = (-not (Test-Path $uiOut)) -or
-          ($uiNewest -gt (Get-Item $uiOut).LastWriteTime) -or
-          (-not (Test-UiExport $uiOut)) -or
-          (-not (Test-UiExport $distUi))
-if ($needUi) {
-    Invoke-UiBuild
+if (Test-UiBuildRequired $root) {
+    Invoke-UiBuild $root
 } else {
     Write-Host "  原生 UI 已是最新: $uiOut"
 }

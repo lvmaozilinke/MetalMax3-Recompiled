@@ -249,6 +249,7 @@ internal static class StampShopSellController
 
         if (end.Code != SellOverlayCode.ConfirmSale)
         {
+            overlay.Close();
             ctx.R0 = 0xFFFFFFFFu;
             if (s_trace) Log($"取消 mode={(vehicleMode ? "车辆" : "背包")} code={overlay.CurrentVehicle} rows={overlay.Rows.Count} " +
                 $"outcome={end.Code} dialog=[{GameDialogs.Diagnose()}]");
@@ -259,6 +260,7 @@ internal static class StampShopSellController
         var picked = overlay.BuildPicked();
         if (picked.Count == 0)
         {
+            overlay.Close();
             ctx.R0 = 0xFFFFFFFFu;
             if (s_trace) Log("Y键卖出：未标记任何可卖物品");
             return true;
@@ -343,7 +345,7 @@ internal static class StampShopSellController
     private static int CharUnits(char c) => c < 0x80 ? 1 : 2;
 
     /// <summary>把对话正文按显示宽度折行并分页，避免 nowrap 对话框里长文本冲出屏幕。</summary>
-    private static IReadOnlyList<string> PaginateDialogText(string text, int maxUnitsPerLine, int maxLinesPerPage)
+    internal static IReadOnlyList<string> PaginateDialogText(string text, int maxUnitsPerLine, int maxLinesPerPage)
     {
         var lines = new List<string>();
         foreach (string rawLine in text.Split('\n'))

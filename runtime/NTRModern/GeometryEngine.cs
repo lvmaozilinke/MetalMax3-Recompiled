@@ -467,10 +467,13 @@ internal static partial class GeometryEngine
                 ForEachCurrent(matrix => matrix.LoadIdentity(), includesVector: true);
                 break;
             case MTX_LOAD_4x4 or MTX_LOAD_4x3:
+            {
                 int[] loaded = Expand(command, parameters);
                 ForEachCurrent(matrix => matrix.Load(loaded), includesVector: true);
                 break;
+            }
             case MTX_MULT_4x4 or MTX_MULT_4x3 or MTX_MULT_3x3 or MTX_SCALE or MTX_TRANS:
+            {
                 int[] factor = Expand(command, parameters);
                 ForEachCurrent(matrix => matrix.MultiplyBy(factor), includesVector: command != MTX_SCALE);
                 if (_mode == PositionAndVectorMode && command != MTX_SCALE)
@@ -479,6 +482,7 @@ internal static partial class GeometryEngine
                 }
 
                 break;
+            }
             case POLYGON_ATTR:
                 PolygonAttributes = (uint)parameters[0];
                 break;

@@ -390,7 +390,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// smoothly in a big window. <paramref name="insets"/> are drawn on top of the picture.
     /// </para>
     /// </summary>
-    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null)
+    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null, ReadOnlySpan<byte> dialog = default, bool hideHunterPrompt = false)
     {
         lock (_submittedLock)
         {
@@ -398,10 +398,20 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             LastFrameHasFarBackground = ContainsFarBackground(rendering.Polygons);
             var polygons = SortPolygons(rendering.Polygons, rendering.Vertices, rendering.SwapParameters);
             List<SortedPolygon> marginPolygons = margins.Width == 0 ? [] : SortPolygons(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters);
+            if (hideHunterPrompt)
+            {
+                // 只过滤本帧排序副本，不能清除 ARM9 的正文、名牌或后续菜单需要的显存。
+                polygons.RemoveAll(IsHunterPrompt);
+                marginPolygons.RemoveAll(IsHunterPrompt);
+                dialog = default;
+            }
             int copiesOffset = LayoutsOffset + (frame.LayoutCount * LayoutSize);
             int polygonsOffset = copiesOffset + (frame.CopyCount * VideoFrame.KilobyteSize);
             int marginPolygonsOffset = polygonsOffset + (polygons.Count * PolygonWords * sizeof(uint));
-            int size = marginPolygonsOffset + (marginPolygons.Count * PolygonWords * sizeof(uint));
+            int dialogOffset = marginPolygonsOffset + (marginPolygons.Count * PolygonWords * sizeof(uint));
+            // DrawFrame 在多边形区之后读取同帧的正文。多布局帧不能套用帧末像素。
+            bool hasDialog = dialog.Length == 768 * 144 && frame.LayoutCount == 1;
+            int size = dialogOffset + sizeof(uint) + (hasDialog ? dialog.Length + sizeof(uint) : 0);
             if (_frame.Length < size)
             {
                 _frame = new byte[size];
@@ -451,9 +461,27 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             BinaryPrimitives.WriteUInt32LittleEndian(block[CopiesStartOffset..], (uint)(copiesOffset / sizeof(uint)));
             MemoryMarshal.AsBytes(frame.Layouts.AsSpan(0, frame.LayoutCount * VideoFrame.VideoMemoryKilobytes)).CopyTo(block[LayoutsOffset..]);
             frame.Copies.AsSpan(0, frame.CopyCount * VideoFrame.KilobyteSize).CopyTo(block[copiesOffset..]);
-            WritePolygons(polygons, rendering.Vertices, MemoryMarshal.Cast<byte, uint>(block[polygonsOffset..]));
+            var offset = hasDialog && DialogOffset != default && DialogStart(polygons, rendering.Vertices) >= 0
+                ? DialogOffset : default;
+            // 办事处的选择框占 y=57..136，保留它的光标和原版输入区域。
+            if (offset.Y is > -134 and < 0 && polygons.Exists(p =>
+                p.Polygon.Attributes == 0x201F00C0 && p.Polygon.TextureParameters == 0x06107F40 &&
+                p.Polygon.PaletteBase == 0xFFC && p.Polygon.Depths[0] == 2096640))
+                offset.Y = -135;
+            int plate = offset != default ? NameplateStart(polygons, rendering.Vertices) : -1;
+            WritePolygons(polygons, rendering.Vertices, MemoryMarshal.Cast<byte, uint>(block[polygonsOffset..]), offset, plate);
             WritePolygons(marginPolygons, rendering.MarginVertices, MemoryMarshal.Cast<byte, uint>(block[marginPolygonsOffset..]));
 
+            _hasDialogPlane = hasDialog;
+            _dialogMoved = offset != default || hideHunterPrompt;
+            uint placement = (uint)(1 | ((offset.X+4)<<8) | ((offset.Y+137)<<16));
+            if (plate >= 0) placement |= 2;
+            BinaryPrimitives.WriteUInt32LittleEndian(block[dialogOffset..], hideHunterPrompt ? 4u : hasDialog ? placement : 0u);
+            if (hasDialog)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(block[(dialogOffset+4)..],DialogInk);
+                dialog.CopyTo(block[(dialogOffset+8)..]);
+            }
             _frameSize = size;
             _submittedOverlay = overlay;
             _submittedOverlay2 = overlay2;
@@ -1237,13 +1265,104 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// <summary>16 位 Top / 16 位 Bottom 的排序键,高分辨率下不会互相污染。</summary>
     private static long HighResSortKey(SortedPolygon polygon) => ((long)polygon.Bottom << 16) | (uint)polygon.Top;
 
-    private static void WritePolygons(List<SortedPolygon> polygons, IReadOnlyList<GeometryEngine.Vertex> vertices, Span<uint> destination)
+    private static bool IsHunterPrompt(SortedPolygon item)
     {
+        var p = item.Polygon;
+        return p.Vertices.Length == 4 && (p.Attributes,p.TextureParameters,p.PaletteBase,p.Depths[0]) is
+            (0x301F00C0,0x061060C6,0xF0C,1048064) or // 正文框
+            (0x201F00C0,0x06106212,0xF15,2096640) or // 名牌
+            (0x311F00C0,0x2C907FF6,0xFFF,982528);   // 翻页箭头
+    }
+
+    public int DialogTint { get; set; }
+    public int? DialogColor { get; set; }
+    public int DialogInk { get; set; } = 0xFFFFFF;
+    public (int X,int Y) DialogOffset { get; set; }
+    private bool _hasDialogPlane;
+    private bool _dialogMoved;
+
+    // 仅验证过猎人办事处的三片名牌。不能把同层菜单或其他 BG1 内容一起移走。
+    private int NameplateStart(List<SortedPolygon> polygons, IReadOnlyList<GeometryEngine.Vertex> vertices)
+    {
+        ReadOnlySpan<int> xs = [4,20,76,92];
+        for (int i=polygons.Count-3; i>=0; i--)
+        {
+            int j=0;
+            for (;j<3;j++)
+            {
+                var p = polygons[i+j].Polygon;
+                if (p.TextureParameters != 0x06106212 || p.Attributes != 0x201F00C0 ||
+                    p.PaletteBase != 0xF15 || p.Vertices.Length != 4 || p.Depths[0] != 2096640) break;
+                var a = vertices[p.Vertices[0]];
+                var b = vertices[p.Vertices[2]];
+                if (a.ScreenX != xs[j]*Scale3D || b.ScreenX != xs[j+1]*Scale3D ||
+                    a.ScreenY/Scale3D is <114 or >115 || b.ScreenY/Scale3D != 139) break;
+            }
+            if (j==3) return i;
+        }
+        return -1;
+    }
+
+    // 只识别合并中文版底部正文框。完整九块通过后才改提交副本，不碰原顶点。
+    private int DialogStart(List<SortedPolygon> polygons, IReadOnlyList<GeometryEngine.Vertex> vertices)
+    {
+        ReadOnlySpan<int> xs = [4,20,236,252];
+        ReadOnlySpan<int> ys = [137,153,175,191];
+        for (int i=polygons.Count-9; i>=0; i--)
+        {
+            if (polygons[i].Polygon.TextureParameters != 0x061060C6) continue;
+            int occupied = 0;
+            for (int j=0; j<9; j++)
+            {
+                var p = polygons[i+j].Polygon;
+                if (p.Attributes != 0x301F00C0 || p.TextureParameters != 0x061060C6 ||
+                    p.PaletteBase != 0xF0C || p.Vertices.Length != 4 || p.Depths[0] != 1048064) break;
+                var first = vertices[p.Vertices[0]];
+                int col = xs.IndexOf((int)first.ScreenX / Scale3D);
+                int row = ys.IndexOf((int)first.ScreenY / Scale3D);
+                if (col is < 0 or > 2 || row is < 0 or > 2) break;
+                int k = 0;
+                for (; k<4; k++)
+                {
+                    var v = vertices[p.Vertices[k]];
+                    if (v.ScreenX != xs[col+(k>=2 ? 1 : 0)]*Scale3D ||
+                        v.ScreenY/Scale3D != ys[row+(k is 1 or 2 ? 1 : 0)]) break;
+                }
+                if (k != 4) break;
+                occupied |= 1 << (row*3+col);
+            }
+            if (occupied == 0x1FF) return i;
+        }
+        return -1;
+    }
+
+    private void WritePolygons(List<SortedPolygon> polygons, IReadOnlyList<GeometryEngine.Vertex> vertices, Span<uint> destination,
+        (int X,int Y) offset = default, int plate = -1)
+    {
+        static uint Color(byte r, byte g, byte b) => FinalColor(r) | (FinalColor(g)<<10) | (FinalColor(b)<<20);
+        uint tint = DialogTint switch
+        {
+            1 => Color(63,12,62), 2 => Color(18,36,63),
+            3 => Color(63,32,14), 4 => Color(16,42,32), _ => 0u
+        };
+        if (DialogColor is int rgb) tint = Color((byte)(rgb >> 18), (byte)((rgb >> 10)&63), (byte)((rgb >> 2)&63));
+        bool recolor = tint != 0 || DialogColor.HasValue;
+        int start = !recolor && offset == default ? -1 : DialogStart(polygons, vertices);
         for (int i = 0; i < polygons.Count; i++)
         {
             var ordered = polygons[i];
             var polygon = ordered.Polygon;
             var words = destination.Slice(i * PolygonWords, PolygonWords);
+            bool panel = start >= 0 && i >= start && i < start+9;
+            bool move = offset != default && (panel || (polygon.Attributes == 0x311F00C0 &&
+                polygon.TextureParameters == 0x2C907FF6 && polygon.PaletteBase == 0xFFF &&
+                polygon.Vertices.Length == 4 && polygon.Depths[0] == 982528 && ordered.Top >= 137*Scale3D));
+            int dx = move ? offset.X * Scale3D : 0, dy = move ? offset.Y * Scale3D : 0;
+            if (plate >= 0 && i >= plate && i < plate+3)
+            {
+                dx = offset.X * Scale3D;
+                dy = (offset.Y < -114 ? offset.Y+76 : offset.Y) * Scale3D;
+            }
             words.Clear();
 
             bool isShadowMask = (polygon.Attributes & (PolygonID | ShadowMode)) == ShadowMode;
@@ -1255,7 +1374,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             words[2] = polygon.PaletteBase;
             words[3] = (uint)polygon.Vertices.Length | (polygon.IsFrontFacing ? FacingFlag : 0) | (ordered.IsDot ? DotFlag : 0) | (isShadowMask ? ShadowMaskFlag : 0) | (isShadow ? ShadowFlag : 0)
                 | ((uint)ordered.TopVertex << 8) | ((uint)ordered.BottomVertex << 12);
-            words[4] = (uint)ordered.Top | ((uint)ordered.Bottom << 16);
+            words[4] = (uint)(ordered.Top+dy) | ((uint)(ordered.Bottom+dy) << 16);
 
             for (int v = 0; v < polygon.Vertices.Length; v++)
             {
@@ -1263,10 +1382,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 var vertexWords = words.Slice(PolygonHeaderWords + (v * VertexWords), VertexWords);
                 // 位宽:X 走有符号 16 位(着色器 SignExtend(...,16)),Y 走无符号 16 位。
                 // 8x 时边距窗口 X 范围约 -2048..4096、Y <= 192*8=1536,均在 16 位内,打包安全。
-                vertexWords[0] = (ushort)vertex.ScreenX | (((uint)vertex.ScreenY & 0xFFFF) << 16);
+                vertexWords[0] = (ushort)(vertex.ScreenX+dx) | (((uint)(vertex.ScreenY+dy) & 0xFFFF) << 16);
                 vertexWords[1] = (uint)polygon.Depths[v];
                 vertexWords[2] = (uint)polygon.NormalizedWs[v];
                 vertexWords[3] = FinalColor(vertex.Red) | (FinalColor(vertex.Green) << 10) | (FinalColor(vertex.Blue) << 20);
+                if (panel && recolor) vertexWords[3] = tint;
                 vertexWords[4] = (ushort)vertex.S | ((uint)(ushort)vertex.T << 16);
             }
         }
@@ -1332,7 +1452,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
         lock (_submittedLock)
         {
-            if (!_gxActive || !_hasSubmittedFrame)
+            if (!_gxActive || !_hasSubmittedFrame || _dialogMoved)
             {
                 _lastRenderedAlpha = -1f;
                 return false;

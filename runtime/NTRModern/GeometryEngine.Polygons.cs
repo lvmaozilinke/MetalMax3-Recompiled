@@ -680,9 +680,15 @@ internal static partial class GeometryEngine
         return clipVertex.IsOutside(0, 1, reachX) || clipVertex.IsOutside(0, -1, reachX) || Math.Abs((long)vertex.Y) > vertex.W || Math.Abs((long)vertex.Z) > vertex.W;
     }
 
+    // Scratch buffers never escape Clip. Each geometry thread owns its pair.
+    [ThreadStatic] private static List<ClipVertex>? s_clipInput;
+    [ThreadStatic] private static List<ClipVertex>? s_clipScratch;
+
     private static List<Vertex> Clip(List<Vertex> polygon, Reach reachX)
     {
-        var vertices = new List<ClipVertex>(polygon.Count + 2);
+        var vertices = s_clipInput ??= new List<ClipVertex>(10);
+        var scratch = s_clipScratch ??= new List<ClipVertex>(10);
+        vertices.Clear();
         for (int i = 0; i < polygon.Count; i++)
         {
             vertices.Add(ClipVertex.From(polygon[i]));
@@ -692,7 +698,8 @@ internal static partial class GeometryEngine
         {
             int axis = ClipAxes[a];
             var reach = axis == 0 ? reachX : Reach.Screen;
-            vertices = ClipAgainst(ClipAgainst(vertices, axis, 1, reach), axis, -1, reach);
+            ClipAgainst(vertices, scratch, axis, 1, reach);
+            ClipAgainst(scratch, vertices, axis, -1, reach);
             // 原实现在每轮后做一次 WithWholeColors();就地改写,省掉一次列表分配。
             for (int i = 0; i < vertices.Count; i++)
             {
@@ -709,9 +716,9 @@ internal static partial class GeometryEngine
         return result;
     }
 
-    private static List<ClipVertex> ClipAgainst(List<ClipVertex> vertices, int axis, int side, Reach reach)
+    private static void ClipAgainst(List<ClipVertex> vertices, List<ClipVertex> clipped, int axis, int side, Reach reach)
     {
-        var clipped = new List<ClipVertex>(vertices.Count + 2);
+        clipped.Clear();
         int count = vertices.Count;
         for (int i = 0; i < count; i++)
         {
@@ -735,8 +742,6 @@ internal static partial class GeometryEngine
                 clipped.Add(vertex.TowardsInside(next, axis, side, reach));
             }
         }
-
-        return clipped;
     }
 
     private static Vertex OnScreen(Vertex vertex, uint viewport)
@@ -776,7 +781,12 @@ internal static partial class GeometryEngine
         }
 
         long depth = (long)OneDotDepth << OneDotDepthToW;
-        return polygon.All(vertex => (vertex.ScreenX, vertex.ScreenY) == (polygon[0].ScreenX, polygon[0].ScreenY) && vertex.W > depth);
+        foreach (var vertex in polygon)
+        {
+            if (vertex.ScreenX != polygon[0].ScreenX || vertex.ScreenY != polygon[0].ScreenY || vertex.W <= depth)
+                return false;
+        }
+        return true;
     }
 
     private static (int[] Depths, int[] NormalizedWs) Depths(List<Vertex> polygon, bool usesWBuffer)

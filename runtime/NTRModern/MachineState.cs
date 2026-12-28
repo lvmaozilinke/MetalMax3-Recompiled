@@ -123,6 +123,8 @@ public static class MachineState
                 ? BitConverter.ToUInt32(bonus) : null);
         RestoreArray(chunks, "vram.data", "NTRModern.VRAM", "Data");
         RestoreArray(chunks, "vram.control", "NTRModern.VRAM", "Control");
+        // 快照只保存 VRAMCNT。首次 DMA 前就必须使用对应的 CPU 页表。
+        VRAM.MapPages();
         RestoreArray(chunks, "palettes", "NTRModern.ARM9.Memory", "Palettes");
         RestoreArray(chunks, "oam", "NTRModern.ARM9.Memory", "OAM");
         RestoreArray(chunks, "extendedRam", "NTRModern.ARM9.Memory", "ExtendedRAM");
