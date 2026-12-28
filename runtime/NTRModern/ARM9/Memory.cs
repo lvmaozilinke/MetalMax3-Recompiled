@@ -137,6 +137,7 @@ public static class Memory
 
     internal static void Reset()
     {
+        EnemyHealth.Clear();
         Array.Clear(Palettes);
         Array.Clear(OAM);
     }

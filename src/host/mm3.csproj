@@ -20,11 +20,12 @@
     <RuntimeHostConfigurationOption Include="System.Runtime.TieredPGO" Value="false" />
     <InternalsVisibleTo Include="Experimental.Tests" />
     <Content Include="..\..\config\overlay_layouts.txt" Link="data\overlay_layouts.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Experimental/NgDifficulty/difficulty.json" Link="data/difficulty.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Experimental/DialogueEvents/dialogue.json" Link="data/dialogue-events/dialogue.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Experimental/DialogueEvents/extensions/**/*.json" Link="data/extensions/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Experimental/DialogueEvents/courier.json" Link="data/dialogue-events/courier.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="../ui/res/components/hd-dialog/DialogSkin.cs" Link="Experimental/HdDialogText/DialogSkin.cs" />
-    <Content Include="../ui/res/components/hd-dialog/theme.rcss" Link="data/components/hd-dialog/theme.rcss" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- theme.rcss 不随发布复制到 dist/data/components/hd-dialog；需要自定义皮肤时手动放置该文件，缺失时 DialogSkin.Load 回退到 F1 菜单设置。 -->
     <EmbeddedResource Include="Experimental/TankMenu/Resources/*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="NativeGame/Resources/NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeSkillCatalog.json" LogicalName="NativeSkillCatalog.json" />

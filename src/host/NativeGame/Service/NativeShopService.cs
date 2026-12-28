@@ -45,7 +45,8 @@ internal static class NativeShopService
         int TotalPrice,
         int EarnedStamps,
         bool Sellable,
-        string? BlockReason);
+        string? BlockReason,
+        int? WeightHundredths = null);
 
     /// <summary>读取累计印章和每档奖品的已发放、达标未发放或未达标状态。</summary>
     internal static StampProgress GetStampProgress() => ReadStampProgress(NativeGameMemory.ReadLiveRam());
@@ -235,7 +236,8 @@ internal static class NativeShopService
             quote?.TotalPrice ?? 0,
             quote?.EarnedStamps ?? 0,
             quote is not null,
-            quote is null ? (EvaluateSellable(entry, out var r) ? null : r) : null));
+            quote is null ? (EvaluateSellable(entry, out var r) ? null : r) : null,
+            NativeGameMemory.ReadU16(ram, addr + 0x12)));
     }
 
     /// <summary>读取战车名（8 个 u16 字形）与编号，供下屏战车模式标题栏使用。</summary>

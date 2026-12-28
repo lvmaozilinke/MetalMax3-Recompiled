@@ -73,3 +73,7 @@ internal static class Reputation
 ## 验收
 
 运行 dotnet run --project tools/Experimental.Tests -c Release。TestSubjobs 在临时目录检查旧分槽、模块 v1 到 v2、关闭后保存、三槽隔离、原版导入和坏包拒绝。发布前用上一版真实包在新目录导入，三槽各读一次，关闭功能重存后再次开启。另测切换角色、缺模块、超限、异常中断、同槽覆盖与即时槽切换。若发现 .pending，先复制整个 saves 目录再排查。
+
+## 多周目难度模块
+
+[NgDifficulty](../../Experimental/NgDifficulty/README.md) 启用后通过 RecordExtensions 随记忆中心目标槽保存 mm3.difficulty v1 的 Id，通过 SaveExtensions 随即时档单独保存。星数仍使用原版记录。跨机器使用自定义难度时需同步 data/difficulty.json。

@@ -27,6 +27,7 @@ const Rml::String kDocumentSource = R"RML(
     <link type="text/rcss" href="res/rml/overlay.rcss" />
 </head>
 <body>
+    <perf-hud id="enemy-stats" style="left:16dp; right:auto; white-space:nowrap;"></perf-hud>
     <perf-hud id="perf-hud"></perf-hud>
     <menu-notif-wrap id="menu-notif-wrap"></menu-notif-wrap>
     <chat-stack id="chat-stack"></chat-stack>
@@ -180,6 +181,7 @@ Rml::String wan_quality_label(int32_t rttMs) {
 }  // namespace
 
 Overlay::Overlay() : Document(kDocumentSource, true, DocumentScope::Overlay) {
+    mEnemyStats = mDocument ? mDocument->GetElementById("enemy-stats") : nullptr;
     mPerfHudElement = mDocument ? mDocument->GetElementById("perf-hud") : nullptr;
     mChatStackElement = mDocument ? mDocument->GetElementById("chat-stack") : nullptr;
     listen(mDocument, Rml::EventId::Click, [](Rml::Event& event) {
@@ -223,6 +225,28 @@ void Overlay::update() {
     update_toasts();
     update_chats();
     update_perf_hud();
+    if (mEnemyStats) {
+        Rml::String rows;
+        if (app().settings.enemy_stats_hud && app().telemetry.game_running) {
+            int slot = 6;
+            for (const auto& e : app().telemetry.enemy_stats) {
+                ++slot;
+                if (!e[0]) continue;
+                if (rows.empty()) {
+                    rows = "<div class='stat-title'><span>#</span><span>ID</span><span>HP / MAX</span>"
+                           "<span>ATK</span><span>DEF</span><span>SPD</span></div>";
+                }
+                rows += std::format("<div><span>{}</span><span>{}</span><span>{}/{}</span>"
+                                    "<span>{}</span><span>{}</span><span>{}</span></div>",
+                                    slot, e[0] - 1, e[1], e[2], e[3], e[4], e[5]);
+            }
+        }
+        if (rows != mLastStats) {
+            mEnemyStats->SetClass("visible", !rows.empty());
+            mEnemyStats->SetInnerRML(rows);
+            mLastStats = std::move(rows);
+        }
+    }
     Document::update();
 }
 
