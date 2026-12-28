@@ -49,6 +49,9 @@ public sealed class GxReplayer
 
     private const int MaxPolygons = 2048;
     private const int MaxVertices = 6144;
+    // 与 GeometryEngine 保持一致：宽屏扩展区独立扩容，避免角色/NPC 精灵被顶点上限截断。
+    private const int MaxMarginPolygons = 4096;
+    private const int MaxMarginVertices = 16384;
 
     private const int Triangles = 0;
     private const int Quads = 1;
@@ -170,8 +173,8 @@ public sealed class GxReplayer
 
     private readonly List<GeometryEngine.Vertex> _vertices = new(MaxVertices);
     private readonly List<GeometryEngine.Polygon> _polygons = new(MaxPolygons);
-    private readonly List<GeometryEngine.Vertex> _marginVertices = new(MaxVertices);
-    private readonly List<GeometryEngine.Polygon> _marginPolygons = new(MaxPolygons);
+    private readonly List<GeometryEngine.Vertex> _marginVertices = new(MaxMarginVertices);
+    private readonly List<GeometryEngine.Polygon> _marginPolygons = new(MaxMarginPolygons);
 
     /// <summary>应用 <c>hideFarBackground</c> 过滤后的输出多边形(复用)。</summary>
     private readonly List<GeometryEngine.Polygon> _outputPolygons = new(MaxPolygons);
@@ -1289,7 +1292,7 @@ public sealed class GxReplayer
         }
 
         clipped = onScreen;
-        if (IsHiddenOneDot(clipped) || _marginPolygons.Count >= MaxPolygons || _marginVertices.Count + clipped.Count > MaxVertices)
+        if (IsHiddenOneDot(clipped) || _marginPolygons.Count >= MaxMarginPolygons || _marginVertices.Count + clipped.Count > MaxMarginVertices)
         {
             return;
         }
