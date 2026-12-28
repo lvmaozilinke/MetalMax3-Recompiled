@@ -26,3 +26,7 @@ SoldierTrialHooks.cs 为合并中文版战斗特技窗口提供可选切页、�
 ### 摩托特技（实验性）
 
 BattleBikeSkills.cs 仅对前四个我方槽位的摩托状态 1 和技能 13、14、15、17、18、20 返回步行比较值。实际战斗对象 +0x0C 不变。在单机战斗优化中开启后，用摩托测试挑衅稻草人、速攻、大吼、双重攻击、疯狂投掷和全力打击，并对照步行、普通战车和次数耗尽的情况。完整回合效果仍待实机验证。
+
+## MM3 敌人扩展 HP
+
+ARM9/EnemyHealth.cs 提供单机战斗对象的扩展值、原生比例映射与总线读写。ARM9/Memory.Reset 清空扩展槽。MachineState 在有扩展对象时附加 battle.enemyHp.v1（10 组 32 位当前及最大 HP，共 80 字节），恢复主存后检查范围和映射再应用，旧档缺块时清空。入口、地址及验证见 [BattleDebug](../../src/host/Experimental/BattleDebug/README.md)。

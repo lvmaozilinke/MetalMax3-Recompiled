@@ -53,6 +53,20 @@ internal static partial class SoldierTrial
         catch (Exception ex) { notices.Enqueue(("完整存档保存失败", ex.Message)); }
     }
 
+    // 标题摘要只读，不能调用 Restore 改变当前角色的扩展状态。
+    internal static SaveExtensions.Part? PreviewModule(uint slot, string key)
+    {
+        if (slot >= 3) return null;
+        NativeRecord? record;
+        lock (PackageLock) record = records[slot];
+        if (record?.Modules?.GetValueOrDefault(key) is not { } part) return null;
+        var save = Game.CurrentSave;
+        int offset = 0x800 + (int)slot * 0x2800;
+        if (save.Length < offset + 0x2800) return null;
+        var fingerprint = Convert.ToHexString(SHA256.HashData(save.Slice(offset, 0x2800)));
+        return record.Fingerprint == fingerprint ? part : null;
+    }
+
     private static void LoadRecord(uint state, uint slot)
     {
         if (slot >= 3 || M.Peek<uint>(state + 20) != 0) return;

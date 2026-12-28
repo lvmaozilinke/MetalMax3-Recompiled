@@ -1,0 +1,69 @@
+<Project>
+  <!-- 只编译重定向后的临时副本，保留原始生成文件供增量重编译和其他补丁使用。 -->
+  <UsingTask TaskName="ExpandBattleHp" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Collections.Generic" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        // ARM9 Thumb 指令地址，顺序为状态、扣血、治疗、变身、比例效果、分裂、AI 阈值。
+        var reads = new HashSet<string>((
+            "873D8 873E0 89EBA 8A48C 8A6EA 8B578 8B586 8B592 8B928 " +
+            "8CCAA 8CD48 8CD72 8CD94 8CDA2 8CE28 8CE70 8CEB0 8D120 8D2A8 8D2B6 " +
+            "8D874 8D878 8DA38 8DC66 8DF32 8DF40 8DF62 8DF70 8E3EC 8E3EE 8E40A 8E40C " +
+            "8E75E 8E76C 8E7F6 8E806 8E82C 8E83C 8F6E6 8F6E8 92CB4").Split(' '));
+        var writes = new HashSet<string>("89EBE 8A700 8A70A 8A840 8B02C 8B590 8B942 8CDAC 8CE78 8D2B4 8D2BA 8DCAA".Split(' '));
+        bool drain = false;
+        Directory.CreateDirectory(Destination);
+        foreach (var source in Sources) {
+            string path = source.GetMetadata("FullPath");
+            string[] lines = File.ReadAllLines(path);
+            for (int i = 0; i + 1 < lines.Length; ++i) {
+                const string marker = "// 020";
+                int pos = lines[i].IndexOf(marker, StringComparison.Ordinal);
+                if (pos < 0) continue;
+                string pc = lines[i].Substring(pos + marker.Length, 5);
+                string next = lines[i+1];
+                if (pc == "8B02C" && next.Contains("uint hpAddress")) {
+                    // 现有变身解除补丁会插入自定义恢复量。保留它的计算。
+                    int j = i+1;
+                    while (j < lines.Length && j < i+12 && !lines[j].Contains("Memory.Write16(hpAddress, releaseHp)")) j++;
+                    if (j >= i+12 || j >= lines.Length) throw new InvalidDataException(pc);
+                    lines[j] = lines[j].Replace("Memory.Write16(", "EnemyHealth.Write(");
+                    writes.Remove(pc);
+                } else if (reads.Remove(pc)) {
+                    if (!next.Contains("Loads.Halfword(")) throw new InvalidDataException(pc);
+                    lines[i+1] = next.Replace("Loads.Halfword(", "EnemyHealth.Read(");
+                } else if (writes.Remove(pc)) {
+                    if (!next.Contains("Memory.Write16(") || !next.Contains("(ushort)ctx.")) throw new InvalidDataException(pc);
+                    bool transfer = pc == "89EBE" || pc == "8B942" || pc == "8D2B4" || pc == "8D2BA";
+                    lines[i+1] = next.Replace("Memory.Write16(", transfer ? "EnemyHealth.Transfer(" : "EnemyHealth.Write(")
+                                     .Replace("(ushort)ctx.", "ctx.");
+                } else if (pc == "8CDA8") {
+                    // 比例吸血在减法前把伤害截为半字，扩展对象改用 R1 中未截断的值。
+                    if (!next.Contains("ctx.R2 = ctx.R2 - ctx.R0;")) throw new InvalidDataException(pc);
+                    lines[i+1] = "            if (EnemyHealth.Extended(ctx.R7 + Memory.Peek<uint>(ctx.R13 + 0xCu))) ctx.R0 = System.Math.Min(ctx.R1, ctx.R2);" + Environment.NewLine + next;
+                    drain = true;
+                }
+            }
+            string output = Path.Combine(Destination, Path.GetFileName(path));
+            string content = string.Join(Environment.NewLine, lines);
+            if (!File.Exists(output) || File.ReadAllText(output) != content) File.WriteAllText(output, content);
+        }
+        if (!drain || reads.Count + writes.Count != 0)
+            Log.LogError("ARM9 HP instructions missing: " + string.Join(",", reads) + " " + string.Join(",", writes));
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="PrepareBattleHp" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <BattleSource Include="../../build/recompiled/ARM9/funcs_77.cs;../../build/recompiled/ARM9/funcs_78.cs;../../build/recompiled/ARM9/funcs_79.cs;../../build/recompiled/ARM9/funcs_80.cs" />
+      <Compile Remove="@(BattleSource)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
+      <Compile Include="@(BattleSource->'$(IntermediateOutputPath)BattleHp/%(Filename).cs')" />
+    </ItemGroup>
+    <ExpandBattleHp Sources="@(BattleSource)" Destination="$(IntermediateOutputPath)BattleHp" />
+  </Target>
+</Project>

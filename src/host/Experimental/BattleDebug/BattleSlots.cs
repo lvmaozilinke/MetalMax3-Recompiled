@@ -12,6 +12,9 @@ namespace MetalMax3.Experimental.BattleDebug;
 /// </summary>
 internal static class BattleSlots
 {
+    // 同一地址在战车对象中是 SP，以下定义仅供敌方使用。
+    public const uint AttackOffset = 0x4C, DefenseOffset = 0x4E, SpeedOffset = 0x54;
+
     /// <summary>战斗对象表基址。</summary>
     public const uint TableBase = 0x021A5EE8u;
 
@@ -102,14 +105,18 @@ internal static class BattleSlots
         for (uint slot = 0; slot <= LastEnemySlot; slot++)
         {
             uint entry = Entry(slot);
+            var (hp, max) = IsEnemySlot(slot) ? NTRModern.ARM9.EnemyHealth.Get(slot) :
+                ((uint)Memory.Peek<ushort>(entry + CurrentHpOffset), (uint)Memory.Peek<ushort>(entry + MaxHpOffset));
             sb.Append(
                 $"[{slot}] mon={(short)Memory.Peek<ushort>(entry + MonsterIndexOffset)} " +
                 $"act={Memory.Peek<byte>(entry + ActiveFlagOffset)} " +
                 $"tD={Memory.Peek<byte>(entry + SlotTypeOffset)} " +
                 $"tE={Memory.Peek<byte>(entry + SideOffset)} " +
                 $"cls={Memory.Peek<byte>(entry + ClassIdOffset)} " +
-                $"hp={Memory.Peek<ushort>(entry + CurrentHpOffset)}/{Memory.Peek<ushort>(entry + MaxHpOffset)} " +
-                $"sp={Memory.Peek<ushort>(entry + CurrentSpOffset)}/{Memory.Peek<ushort>(entry + MaxSpOffset)} | ");
+                $"hp={hp}/{max} " +
+                (IsEnemySlot(slot)
+                    ? $"atk={Memory.Peek<ushort>(entry + AttackOffset)} def={Memory.Peek<ushort>(entry + DefenseOffset)} spd={Memory.Peek<ushort>(entry + SpeedOffset)} | "
+                    : $"sp={Memory.Peek<ushort>(entry + CurrentSpOffset)}/{Memory.Peek<ushort>(entry + MaxSpOffset)} | "));
         }
         return sb.ToString();
     }

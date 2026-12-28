@@ -4,7 +4,7 @@
 
 ## 外观设置
 
-**直接改正文框请看 [hd-dialog 皮肤组件](../../../ui/res/components/hd-dialog/README.md)**。运行目录 data/components/hd-dialog/theme.rcss 的明确值优先于下面的 F1 选项，auto 使用菜单值。DialogSkin.Install 统一读取样式，再交给 HdText 和 FrameRenderer。改后重启游戏。
+**直接改正文框请看 [hd-dialog 皮肤组件](../../../ui/res/components/hd-dialog/README.md)**。发布包默认不含 data/components/hd-dialog/theme.rcss，需要时手动放置该文件；其中明确值优先于下面的 F1 选项，auto 使用菜单值，文件缺失则完全使用 F1 设置。DialogSkin.Install 统一读取样式，再交给 HdText 和 FrameRenderer。改后重启游戏。
 
 F1 → 实验性功能 → 高清文字渲染。启用高清对话正文后在右栏选择样式，向下滚动查看全部，重启应用。Program.cs 在启动时锁定样式，旧接管开启时整组不生效。以下键写入 data/settings.ini，按显示顺序从 0 编号，缺省取第一项。
 
