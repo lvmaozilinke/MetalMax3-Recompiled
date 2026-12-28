@@ -27,6 +27,7 @@ internal sealed class ExperimentalFeatures
     }
 
     private readonly HostSettings _settings;
+    private readonly bool _subjobs, _subjobDedup, _trial;
     private readonly bool _tankMenuY;
     private readonly bool _rmiWindowed;
     private readonly bool _rmiWindowedDebug;
@@ -39,6 +40,9 @@ internal sealed class ExperimentalFeatures
     public ExperimentalFeatures(HostSettings settings)
     {
         _settings = settings;
+        _subjobs = settings.Subjobs;
+        _subjobDedup = settings.SubjobDedup;
+        _trial = !settings.SubjobsConfigured && Environment.GetEnvironmentVariable("MM3_SOLDIER_TRIAL") == "1";
         _tankMenuY = settings.TankMenuYSwitch;
         _rmiWindowed = settings.RmiWindowed;
         _rmiWindowedDebug = settings.RmiWindowedDebug;
@@ -93,6 +97,7 @@ internal sealed class ExperimentalFeatures
 
     public void Install(string? romHash, Func<bool>? inBattle = null)
     {
+        if (romHash == RomVersions.ChineseMerged) SoldierTrial.InstallLevelText();
         BattleIntroWait.Install(romHash);
         BattleTempo.Install(romHash, inBattle);
         NativeUiTest.Install();
@@ -176,6 +181,10 @@ internal sealed class ExperimentalFeatures
             BattleAttackMemory.Install();
         if (s_battleTransformControlSupported)
             BattleTransformControl.Install();
+        if (romHash == RomVersions.ChineseMerged &&
+            (_subjobs || _trial))
+            SoldierTrial.Install(_subjobs, _subjobDedup);
+        if (romHash == RomVersions.ChineseMerged) SoldierTrial.InstallNativeRecords();
         if (romHash == RomVersions.ChineseMerged) BattleSettlement.Install();
     }
 
@@ -183,6 +192,7 @@ internal sealed class ExperimentalFeatures
     /// <param name="multiplayerActive">联机中时，战斗调试两个开关都会被强制关闭。</param>
     public static void ApplyLiveSettings(HostSettings settings, bool multiplayerActive = false)
     {
+        SoldierTrial.Multiplayer = multiplayerActive;
         GuideEncounter.CatalogEnabled = settings.GuideEncounter;
         GuideEncounter.BountyEnabled = settings.BountyEncounter;
         TankReplaceConfirm.Enabled = settings.TankReplaceConfirm;
@@ -197,6 +207,7 @@ internal sealed class ExperimentalFeatures
         // 首次启用时才安装钩子；关闭时保留原来的执行路径。
         if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
             BattleAttackMemory.Install();
+        NTRModern.BattleBikeSkills.Enabled = !multiplayerActive && s_battleAttackMemorySupported && settings.BattleBikeSkills;
         // 变身优化：每帧维持变身角色的可控状态、武器清空和「解除变身」技能。
         BattleTransformControl.Enabled = !multiplayerActive && s_battleTransformControlSupported && settings.BattleTransformControl;
         BattleTransformControl.AutoRelease = settings.BattleTransformAutoRelease;

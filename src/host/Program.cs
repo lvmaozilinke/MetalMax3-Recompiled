@@ -1336,6 +1336,9 @@ internal static unsafe class Program
             Game.SavePathOverride = RoguelikeRuntime.DedicatedSavePathForStartup;
             byte[]? startState = s_pendingLoadState;
             SaveExtensions.Begin(Game.GetValidatedRomHash(GameId));
+            RecordExtensions.Begin();
+            if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged)
+                Experimental.SoldierTrial.RegisterSaveData();
             if(s_developerTools)
             {
                 DeveloperTools.RegisterSaveData();
@@ -1345,6 +1348,7 @@ internal static unsafe class Program
             if(SaveExtensions.Warning is string warning && !headless && _sdlWindow!=0)
                 UiBridge.mm3_ui_show_toast("warning","扩展存档",warning,6500);
             Experimental.DialogueEvents.CustomNpcRegistry.BeginRestore(startState!=null);
+            if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged) SoldierTrial.PreparePackage();
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
                 Console.Error.WriteLine("GAME ERROR: " + msg);
@@ -1547,6 +1551,7 @@ internal static unsafe class Program
                 SyncCustomCheatsUi(force: false);
                 NativeGameUiData.Update(_emulationStarted);
                 GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default, _renderer?.SubScreenBounds ?? default);
+                MetalMax3.Experimental.SoldierTrial.PresentNotice();
                 BitmapOverlay.Flush();
                 // 先消费本帧 UI 命令与肉鸽状态机（出击/结算/自动重开），再刷新 RmlUi 画面。
                 RoguelikeRuntime.Tick(IsInBattle(), _emulationStarted);
@@ -4487,7 +4492,7 @@ internal static unsafe class Program
                 case Mm3Action.ImportSave:
                     if (item.Arg == 1 && !string.IsNullOrWhiteSpace(item.Path))
                     {
-                        if (Game.ImportSave(item.Path, GameId, out string info))
+                        if (SoldierTrial.ImportSave(item.Path, out string info))
                         {
                             if (_emulationStarted)
                             {
@@ -4509,7 +4514,7 @@ internal static unsafe class Program
                     }
                     else
                     {
-                        nint ud = AllocFilter("NDS Save (.sav)"u8, "sav"u8, out var filter);
+                        nint ud = AllocFilter("MM3 (.mm3save, .sav)"u8, "mm3save;sav"u8, out var filter);
                         string savesDir = Path.Combine(_dataFolder, "saves");
                         Directory.CreateDirectory(savesDir);
                         Sdl3Native.SDL_ShowOpenFileDialog(&OnImportSaveDialogCallback, ud, _sdlWindow, filter, 1, savesDir, false);
@@ -4840,7 +4845,7 @@ internal static unsafe class Program
                 case Mm3Action.ExportSave:
                     if (item.Arg == 1 && !string.IsNullOrWhiteSpace(item.Path))
                     {
-                        if (Game.ExportSave(item.Path, GameId, out string info))
+                        if (SoldierTrial.ExportSave(item.Path, out string info))
                         {
                             string exportName = Path.GetFileName(info);
                             UiBridge.mm3_ui_show_toast("info", Tr("导出存档", "匯出存檔", "Export Save", "セーブデータ書出"),
@@ -4855,8 +4860,9 @@ internal static unsafe class Program
                     }
                     else
                     {
-                        nint ud = AllocFilter("NDS Save (.sav)"u8, "sav"u8, out var filter);
-                        string defPath = Path.Combine(_dataFolder, "saves", "mm3_backup.sav");
+                        nint ud = AllocFilter("MM3 (.mm3save, .sav)"u8, "mm3save;sav"u8, out var filter);
+                        string defPath = Path.Combine(_dataFolder, "saves", Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
+                            ? "mm3_backup.mm3save" : "mm3_backup.sav");
                         Sdl3Native.SDL_ShowSaveFileDialog(&OnExportSaveDialogCallback, ud, _sdlWindow, filter, 1, defPath);
                     }
                     break;
@@ -5014,6 +5020,9 @@ internal static unsafe class Program
                             psi.Environment.Remove("MM3_HD_BATTLE_BG");
                             psi.Environment.Remove("MM3_CPU_BUDGET_SCALE");
                             psi.Environment.Remove("MM3_UNLOCK_GE_CYCLES");
+                            psi.Environment.Remove("MM3_SOLDIER_TRIAL");
+                            psi.Environment.Remove("MM3_SOLDIER_GROWTH");
+                            psi.Environment.Remove("MM3_SOLDIER_SLOTS");
                             Process.Start(psi);
                             Console.Error.WriteLine($"[RESTART] 已启动新实例: {exePath}");
                         }
@@ -5731,7 +5740,7 @@ internal static unsafe class Program
                     if (button == 1)
                     {
                         _mouseDown = true;
-                        HandleTouchAtWindowPoint(mx, my);
+                        HandleTouchAtWindowPoint(mx, my, true);
                     }
                 }
                 else if (type == Sdl3Native.SDL_EVENT_MOUSE_MOTION && _mouseDown)
@@ -6036,7 +6045,7 @@ internal static unsafe class Program
         Keypad.Pressed = (s_autoNewGame ? s_autoPressed : state) | RoguelikeRuntime.GetSyntheticButtons();
     }
 
-    private static void HandleTouchAtWindowPoint(float windowX, float windowY)
+    private static void HandleTouchAtWindowPoint(float windowX, float windowY, bool initial = false)
     {
         if (_renderer is null || !_emulationStarted) return;
         if (!Sdl3Native.SDL_GetWindowSize(_sdlWindow, out int logW, out int logH) || logW <= 0 || logH <= 0)
@@ -6048,6 +6057,12 @@ internal static unsafe class Program
         float py = windowY * (_height / (float)logH);
         if (_renderer.TryFindPixel(px, py, _width, _height, out int x, out int y))
         {
+            if (initial && MetalMax3.Experimental.SoldierTrial.Click(x, y))
+            {
+                _mouseDown = false;
+                TouchScreen.Release();
+                return;
+            }
             if (y >= Video.VisibleLines && y < Video.VisibleLines * 2)
             {
                 TouchScreen.Touch(x, y - Video.VisibleLines);

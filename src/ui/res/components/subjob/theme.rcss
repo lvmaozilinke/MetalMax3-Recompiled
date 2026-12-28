@@ -1,0 +1,30 @@
+* { box-sizing: border-box; pointer-events: none; }
+body { position: absolute; width: 100%; height: 100%; margin: 0; font-family: "Concise Pixel"; color: #eff3ec; }
+#upper, #lower { position: absolute; overflow: hidden; line-height: 1.1; }
+.panel { position: absolute; top: 12.5%; height: 87.5%; left: 2.7%; width: 94.6%; background-color: #375f2d; border: 1px #132210; border-top-color: #638553; }
+.inset { position: absolute; left: 6.5%; width: 87%; background-color: #1a1b19; border: 2px #111510; border-bottom-color: #749162; border-right-color: #749162; }
+.info { top: 4%; height: 38%; }
+.line { display: flex; align-items: center; height: 27%; padding: 0 2%; border-bottom: 1px #30332f; }
+.title { height: 30%; }
+#job { width: 56%; color: #ffffff; }
+#stars { width: 44%; text-align: right; color: #615d37; font-family: SimHei; font-size: 0.78em; white-space: nowrap; }
+.lit { color: #f1d658; }
+#level { width: 42%; text-align: center; }
+.label { width: 18%; text-align: center; }
+#exp { width: 40%; text-align: right; }
+.next-label { width: 70%; text-align: right; font-size: 0.91em; }
+#next { width: 30%; text-align: right; }
+.track { position: absolute; left: 33%; top: 86%; width: 64%; height: 9%; background-color: #050709; border: 1px #020304; border-radius: 4px; }
+#fill { display: block; height: 100%; background-color: #124aff; border-top: 1px #428aff; border-radius: 3px; }
+#skills { top: 46%; height: 51%; }
+.pair { display: flex; height: 20%; border-bottom: 1px #363836; }
+.skill { display: flex; align-items: center; width: 50%; padding: 0 2%; color: #838680; white-space: nowrap; font-size: 0.89em; }
+.known { color: #a4ed57; }
+.name { flex: 1; overflow: hidden; }
+.uses { font-size: 0.82em; color: #e0edcb; }
+#choices { position: absolute; left: 18%; top: 13%; width: 34%; height: 72%; background-color: #365d2a; border: 2px #111f0d; border-radius: 5px; padding: 1% 0; }
+.option { height: 16.66%; width: 100%; display: flex; align-items: center; padding-left: 6%; }
+.selected { background-color: #1d3c19; color: #fff49c; }
+.option-name { width: 77%; white-space: nowrap; }
+.cursor { width: 21%; color: #ffe675; font-family: SimHei; }
+.backdrop { position: absolute; top: 12.5%; left: 0; width: 100%; height: 87.5%; background-color: #000000; }

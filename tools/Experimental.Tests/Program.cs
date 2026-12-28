@@ -904,6 +904,99 @@ TestVehicleGearChestAndSave();
 TestRomCache();
 TestDedicatedSavePath();
 TestRoguelikeRunEngineFlow();
+static void TestSubjobs()
+{
+    var dir = Directory.CreateTempSubdirectory();
+    try
+    {
+        Game.RegisterConfigPath(dir.FullName);
+        string raw = Game.GetSavePath("mm3"), export = Path.Combine(dir.FullName, "backup.mm3save");
+        Directory.CreateDirectory(Path.GetDirectoryName(raw)!);
+        var save = new byte[65536];
+        save[123] = 42;
+        File.WriteAllBytes(raw, save);
+        var config = new HostSettings { Subjobs = true, SubjobDedup = true };
+        string ini = Path.Combine(dir.FullName, "settings.ini");
+        config.Save(ini);
+        var loaded = new HostSettings();
+        loaded.FromNative(HostSettings.Load(ini).ToNative());
+        Check(loaded.Subjobs && loaded.SubjobDedup, "subjobs settings");
+        File.WriteAllText(ini, "gameplay.subjobs = true");
+        Check(!HostSettings.Load(ini).SubjobDedup, "legacy settings preserve independent pools");
+        for (int i = 0; i < 3; i++)
+        {
+            var data = Enumerable.Range(0, 9).Select(id => new { Job = i, Jobs = Enumerable.Range(0, 6)
+                .Select(j => new { Exp = 100*i + id + j, Uses = new byte[9] }) });
+            File.WriteAllText(raw + $".subjobs-{i+1}.json", System.Text.Json.JsonSerializer.Serialize(
+                new { Version = 1, Slot = i, Fingerprint = new string('A', 64), Data = data }));
+        }
+        SoldierTrial.PreparePackage();
+        int points = 0;
+        RecordExtensions.Begin();
+        RecordExtensions.Register("test.points", 2, () => System.Text.Json.JsonSerializer.SerializeToElement(points),
+            () => points = 0, (version, data) => points = data.GetInt32() + (version == 1 ? 10 : 0));
+        var legacy = new Dictionary<string, SaveExtensions.Part> { ["test.points"] = new(1, System.Text.Json.JsonSerializer.SerializeToElement(7)) };
+        RecordExtensions.Restore(legacy);
+        Check(points == 17, "module migration");
+        SoldierTrial.CommitRecord(1, new string('B', 64), () => true);
+        RecordExtensions.Begin();
+        SoldierTrial.PreparePackage();
+        SoldierTrial.CommitRecord(1, new string('B', 64), () => true);
+        Check(SoldierTrial.ExportSave(export, out var info), info);
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(export))
+        {
+            Check(zip.Entries.Count == 5, "package layout");
+            for (int i = 0; i < 3; i++)
+            {
+                using var input = zip.GetEntry($"subjobs-{i+1}.json")!.Open();
+                using var json = System.Text.Json.JsonDocument.Parse(input);
+                var root = json.RootElement;
+                Check(root.GetProperty("Fingerprint").GetString() == new string(i == 1 ? 'B' : 'A', 64), "disabled rebind");
+                if (i == 1) Check(root.GetProperty("Modules").GetProperty("test.points").GetProperty("Data").GetInt32() == 17, "unknown module preserved");
+                var member = root.GetProperty("Data")[8];
+                Check(member.GetProperty("Job").GetInt32() == i && member.GetProperty("Jobs")[5].GetProperty("Exp").GetInt32() == 100*i+13, "disabled progress");
+            }
+        }
+        File.WriteAllBytes(raw, new byte[65536]);
+        SoldierTrial.PreparePackage();
+        Check(File.ReadAllBytes(raw).SequenceEqual(save), "package priority");
+        Check(SoldierTrial.ImportSave(raw, out info), info);
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(Path.ChangeExtension(raw, ".mm3save")))
+            Check(zip.GetEntry("subjobs-2.json")!.Length == 4, "plain import clears progress");
+        Check(SoldierTrial.ImportSave(export, out info), info);
+        using (var zip = System.IO.Compression.ZipFile.Open(export, System.IO.Compression.ZipArchiveMode.Update))
+        using (var stream = zip.GetEntry("original.sav")!.Open()) stream.WriteByte(17);
+        Check(!SoldierTrial.ImportSave(export, out _) && File.ReadAllBytes(raw).SequenceEqual(save), "reject corrupt package");
+    }
+    finally { dir.Delete(true); }
+}
+TestSubjobs();
+static void TestLevelText()
+{
+    const uint buffer = 0x02100000;
+    var oldFormat = F.Patches.FUN_020258D4;
+    var oldMessage = F.Patches.FUN_02079510;
+    F.Patches.FUN_020258D4 = c => M.Poke<ushort>(c.R1) = 33;
+    SoldierTrial.InstallLevelText();
+    var context = new RecompContext(Processor.ARM9) { R0 = 7 };
+    int count = 0;
+    F.Patches.FUN_02079510 = c =>
+    {
+        Check(c.R0 == 0x80, "native level message");
+        c.R14 = 0x0205D1D3;
+        c.R1 = buffer;
+        F.FUN_020258D4(c);
+        Check(M.Peek<ushort>(buffer) != 33, "custom native text");
+        F.FUN_020258D4(c);
+        Check(M.Peek<ushort>(buffer) == 33, "ordinary text unaffected");
+        count++;
+    };
+    SoldierTrial.ShowLevel(context, ["主角的副职业士兵\n升到了10级！", "习得了速攻！"]);
+    Check(count == 2 && context.R0 == 7, "level and skill pages");
+    F.Patches.FUN_02079510 = oldMessage;
+    F.Patches.FUN_020258D4 = oldFormat;
+}
+TestLevelText();
 var ctx = new RecompContext(Processor.ARM9) { R14 = 0x0200AFE5 };
 var settings = new HostSettings();
 var startup = new ExperimentalFeatures(settings);
@@ -1223,15 +1316,16 @@ finally
 // ---------------------------------------------------------------------------
 {
     // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
-    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
-    // 合并 feat/item-getters、perf/savestate-load、feat/battle-settlement 后，
-    // 在 PipBorderWidthBias (offset 632) 后依次追加了 10 个 int32 字段，总大小 676 字节。
-    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 676 &&
-        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.PipBorderWidthBias)) == 632 &&
-        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleActionGap)) == 660 &&
-        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleMessageSpeed)) == 664 &&
-        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleAnimationSpeed)) == 668 &&
-        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleSettlement)) == 672,
+    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致（82 字段，696 字节）。
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 696 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.PipBorderWidthBias)) == 640 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleActionGap)) == 668 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleMessageSpeed)) == 672 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleAnimationSpeed)) == 676 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleSettlement)) == 680 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.Subjobs)) == 684 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.SubjobDedup)) == 688 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleBikeSkills)) == 692,
         $"UI settings struct size matches the native layout (actual {Unsafe.SizeOf<UiBridge.Mm3UiSettings>()})");
 
     // 默认值：HP 覆盖关闭、伤害倍率 ×1。
@@ -2556,4 +2650,94 @@ static void TestBattleTempo()
 }
 
 TestBattleTempo();
+static void TestSkillOwnership()
+{
+    for (byte j = 0; j < 6; j++)
+    {
+        Check(SoldierTrial.SameJob((byte)(j + 1), j) && SoldierTrial.SameJob((byte)(j + 9), j), "job variants");
+        Check(!SoldierTrial.SameJob((byte)(j + 1), (j + 1) % 6), "different jobs");
+    }
+    Check(SoldierTrial.SameJob(0, 0), "hero hunter");
+    // Synthetic default soldier row with a limited skill and a passive.
+    const uint player = 0x021A0BCC, actor = 0x021A5EE8, row = 0x020E67F0 + 38 * 3 + 28;
+    const uint skill = 0x020E6D48 + 5 * 14, passive = 0x020E6D48 + 9 * 14;
+    int nativeCalls = 0;
+    F.Patches.FUN_0208F028 = _ => nativeCalls++;
+    SoldierTrial.Multiplayer = false;
+    SoldierTrial.Install(true, true);
+    M.Poke<uint>(0x021A5CB0) = 0;
+    M.Poke<ushort>(actor + 2) = 0;
+    M.Poke<byte>(actor + 0xAE) = 0;
+    M.Poke<ushort>(actor + 0x2E) = 5;
+    M.Poke<byte>(player + 12) = 3;
+    M.Poke<byte>(player + 58) = M.Poke<byte>(row) = 5;
+    M.Poke<byte>(player + 59) = 7;
+    M.Poke<byte>(row + 1) = 9;
+    M.Poke<byte>(skill + 4) = M.Poke<byte>(passive + 4) = 0;
+    M.Poke<byte>(skill + 5) = M.Poke<byte>(skill + 6) = M.Poke<byte>(skill + 7) = M.Poke<byte>(skill + 8) = 1;
+    M.Poke<byte>(passive + 8) = 3;
+    M.Poke<byte>(0x02106059) = 2;
+    // One charge per slot so a missed debit is visible even if native spending succeeds.
+    byte[] extra = [6, 50, 24, 10, 20];
+    for (int i = 0; i < extra.Length; i++)
+    {
+        M.Poke<byte>(row + 2u + (uint)i) = extra[i];
+        uint record = 0x020E6D48u + 14u * extra[i];
+        M.Poke<byte>(record + 4) = 0;
+        for (uint offset = 5; offset <= 8; offset++) M.Poke<byte>(record + offset) = 1;
+    }
+    bool Open()
+    {
+        Keypad.Pressed = Buttons.None;
+        SoldierTrialHooks.SwitchPage!(0);
+        Keypad.Pressed = Buttons.Right;
+        return SoldierTrialHooks.SwitchPage(1);
+    }
+    Check(!Open() && !SoldierTrial.HasPassive(player, 9), "same job suppresses both kinds");
+    M.Poke<byte>(player + 12) = 1;
+    Check(SoldierTrial.HasPassive(player, 9), "different job grants passive");
+    Check(Open(), "open battle page");
+    M.Poke<byte>(passive + 4) = 1;
+    Check(!SoldierTrial.HasPassive(player, 9) && !SoldierTrial.HasPassive(player + 1, 9), "locked passive");
+    SoldierTrialHooks.BuildList!(0);
+    SoldierTrialHooks.Selected!(actor, 0);
+    M.Poke<byte>(actor + 0x32) = 6;
+    F.Patches.FUN_0208F028(new RecompContext(Processor.ARM9) { R0 = 5, R14 = 0x0209094D });
+    Check(nativeCalls == 1, "separate action must not claim pending skill");
+    nativeCalls = 0;
+    F.Patches.FUN_0208F028(new RecompContext(Processor.ARM9) { R0 = 5, R14 = 0x0208FBF7 });
+    Check(nativeCalls == 0 && M.Peek<byte>(player + 59) == 7, "shared ID spends only subjob use");
+    // The vehicle menu copies the skill to +32 and can replace +2E with a weapon.
+    void Execute(byte id, uint slot, byte action, byte primary, byte remaining, uint lr)
+    {
+        M.Poke<byte>(player + 58) = primary;
+        M.Poke<byte>(player + 59) = remaining;
+        M.Poke<ushort>(actor + 0x2E) = id;
+        SoldierTrialHooks.Selected!(actor, slot);
+        M.Poke<byte>(actor + 0x2B) = action;
+        M.Poke<byte>(actor + 0x32) = id;
+        if (action == 5) M.Poke<ushort>(actor + 0x2E) = 3;
+        var cost = new RecompContext(Processor.ARM9) { R0 = id, R14 = lr };
+        F.Patches.FUN_0208F028(cost);
+        Check(cost.R0 == 1 && nativeCalls == 0 && M.Peek<byte>(player + 59) == remaining, $"subjob action {id}");
+    }
+    Execute(6, 2, 5, 6, 7, 0x0209094D);
+    Execute(50, 3, 5, 50, 0, 0x0209094D);
+    Execute(24, 4, 10, 1, 0, 0x0209094D);
+    Execute(10, 5, 8, 1, 0, 0x0209094D);
+    Execute(20, 6, 2, 1, 0, 0x02090A85);
+    Check(!Open(), "all subjob charges spent");
+    M.Poke<byte>(player + 58) = 5;
+    M.Poke<ushort>(actor + 0x2E) = 5;
+    Keypad.Pressed = Buttons.None;
+    SoldierTrialHooks.Selected(actor, 0);
+    F.Patches.FUN_0208F028(new RecompContext(Processor.ARM9) { R0 = 5, R14 = 0x0208FBF7 });
+    Check(nativeCalls == 1, "main selection returns to native spending");
+    M.Poke<byte>(actor + 0x32) = 5;
+    SoldierTrialHooks.Selected(actor, 0);
+    F.Patches.FUN_0208F028(new RecompContext(Processor.ARM9) { R0 = 5, R14 = 0x0209094D });
+    Check(nativeCalls == 2, "main vehicle skill stays native");
+}
+
+TestSkillOwnership();
 Console.WriteLine("Experimental features: ALL PASS");

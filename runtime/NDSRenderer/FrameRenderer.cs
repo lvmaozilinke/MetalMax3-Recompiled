@@ -477,6 +477,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             BinaryPrimitives.WriteUInt32LittleEndian(block[CopiesStartOffset..], (uint)(copiesOffset / sizeof(uint)));
             MemoryMarshal.AsBytes(frame.Layouts.AsSpan(0, frame.LayoutCount * VideoFrame.VideoMemoryKilobytes)).CopyTo(block[LayoutsOffset..]);
             frame.Copies.AsSpan(0, frame.CopyCount * VideoFrame.KilobyteSize).CopyTo(block[copiesOffset..]);
+            _skillMenu = ReadSkillMenu?.Invoke() ?? default;
+            DrawSkillMenu(block[copiesOffset..polygonsOffset], polygons);
             var offset = hasDialog && DialogOffset != default && DialogStart(polygons, rendering.Vertices) >= 0
                 ? DialogOffset : default;
             // 办事处的选择框占 y=57..136，保留它的光标和原版输入区域。
@@ -1544,6 +1546,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             3 => Color(63,32,14), 4 => Color(16,42,32), _ => 0u
         };
         if (DialogColor is int rgb) tint = Color((byte)(rgb >> 18), (byte)((rgb >> 10)&63), (byte)((rgb >> 2)&63));
+        bool moveHand = _skillMenu.Strength && _skillMenu.Selected &&
+            polygons.Exists(p => p.Polygon.TextureParameters == 0x3220BEAC);
         bool recolor = tint != 0 || DialogColor.HasValue;
         int start = !recolor && offset == default ? -1 : DialogStart(polygons, vertices);
         for (int i = 0; i < polygons.Count; i++)
@@ -1556,6 +1560,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 polygon.TextureParameters == 0x2C907FF6 && polygon.PaletteBase == 0xFFF &&
                 polygon.Vertices.Length == 4 && polygon.Depths[0] == 982528 && ordered.Top >= 137*Scale3D));
             int dx = move ? offset.X * Scale3D : 0, dy = move ? offset.Y * Scale3D : 0;
+            if (moveHand && (polygon.TextureParameters & 0xFFFF0000u) == 0x2D900000u &&
+                polygon.Vertices.Length == 4 && vertices[polygon.Vertices[0]].ScreenX <= 4 * Scale3D &&
+                vertices[polygon.Vertices[2]].ScreenX - vertices[polygon.Vertices[0]].ScreenX == 16 * Scale3D &&
+                vertices[polygon.Vertices[1]].ScreenY - vertices[polygon.Vertices[0]].ScreenY == 16 * Scale3D &&
+                Math.Abs(ordered.Top - 44 * Scale3D) < Scale3D) dy += 20 * Scale3D;
             if (plate >= 0 && i >= plate && i < plate+3)
             {
                 dx = offset.X * Scale3D;
