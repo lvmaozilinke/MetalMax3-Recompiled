@@ -1,8 +1,8 @@
 # 原版存档兼容与扩展包方案（讨论稿）
 
-当前版本没有启用下述包格式，也没有改变原版存档入口。建议先确认跨版本和模组缺失时的产品行为，再接入记忆中心。
+合并中文版已经接入 [副职业完整包 v1](../../Experimental/SoldierTrial/README.md)。实际文件为 manifest.json、original.sav 和三份副职业 JSON。下文记录最初的现状与后续通用模组设计，尚未全部实施。
 
-## 现状核对
+## 接入前的现状核对
 
 - src/ui/src/menu_bar.cpp 提供导入、写入与即时槽入口。settings_window.cpp 的「存档操作」和 debug_window.cpp 有导出 / 备份 .sav。src/host/Program.cs 的 ImportSave、ExportSave 走 SDL 文件选择器，默认导出文件名为 mm3_backup.sav。
 - runtime/LibRecomp/Game.cs 的 Game.ImportSave 目前仅检查非空且不超过 128 KiB，写入本地并在已有保存内存时加载，运行中宿主随后重启。这个条件不能证明输入是有效的 MM3 档。Game.ExportSave 优先复制 SaveMemory.Data，空闲时读取磁盘或备份。导出不会替玩家执行一次游戏内记忆中心保存，也不含即时槽的宿主扩展。
@@ -26,3 +26,5 @@
 ## 上线前验收
 
 同 ROM 的老玩家纯 .sav、完整包往返、不同档案同名、替换外部 .sav、同一档案多条进度、跨版本迁移、缺模组、坏包、写满磁盘、打包中断、回档后覆盖、取消文件选择器。逐项检查原文件保留、NPC 可读、事件奖励不重复、扩展不串档。首版建议先做只读导入预览与导出校验，再开启 NPC 双写。
+
+已落地的可选 Modules、RecordExtensions 注册和实际格式请查阅[完整存档接入指南](../SaveExtensions/SavePackages.md)。

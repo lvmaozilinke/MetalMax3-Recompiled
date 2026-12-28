@@ -37,7 +37,7 @@ internal static class EnemyHp
         uint skills = 0x021A0BCC + character * 0x70 + 0x3A;
         for (uint i = 0; i < 9; i++)
             if (Memory.Peek<byte>(skills + i * 2) == 9) return true;
-        return false;
+        return SoldierTrial.HasPassive(skills - 0x3A, 9);
     }
 
     public static TopOverlay? TakeOverlay(bool inBattle, int scope, int style)

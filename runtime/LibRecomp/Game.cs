@@ -221,6 +221,18 @@ public static class Game
         return true;
     }
 
+    public static string ApplySave(byte[] data, string gameId)
+    {
+        string targetPath = GetSavePath(gameId);
+        BackedUpFile.Write(targetPath, data);
+        if (SaveMemory.Data.Length > 0)
+        {
+            SaveMemory.Load(data);
+            SaveMemory.IsModified = false;
+        }
+        return targetPath;
+    }
+
     /// <summary>Imports a <c>.sav</c> file into the stored save location (backing up any existing save to <c>.bak</c>).</summary>
     public static bool ImportSave(string sourcePath, string gameId, out string message)
     {
@@ -233,13 +245,7 @@ public static class Game
                 return false;
             }
 
-            string targetPath = GetSavePath(gameId);
-            BackedUpFile.Write(targetPath, data);
-            if (SaveMemory.Data.Length > 0)
-            {
-                SaveMemory.Load(data);
-                SaveMemory.IsModified = false;
-            }
+            string targetPath = ApplySave(data, gameId);
             message = targetPath;
             return true;
         }

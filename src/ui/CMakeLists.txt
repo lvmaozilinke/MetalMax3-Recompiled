@@ -72,6 +72,8 @@ file(GLOB MM3_UI_STYLES CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/rml/*.rcss)
 file(GLOB MM3_UI_IMAGES CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/images/*.png)
 file(GLOB MM3_UI_PROMPTS CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/prompts/*.png)
 set(MM3_UI_ASSET_FILES
+  ${MM3_UI_RES_DIR}/components/subjob/panel.rml
+  ${MM3_UI_RES_DIR}/components/subjob/theme.rcss
   ${MM3_UI_RES_DIR}/components/game-dialog/dialog.rml
   ${MM3_UI_RES_DIR}/components/game-dialog/theme.rcss
   ${MM3_UI_RES_DIR}/components/hunter-intel/intel.rml
@@ -109,6 +111,7 @@ file(GLOB MM3_UI_SOURCES CONFIGURE_DEPENDS
 )
 
 add_library(mm3_ui SHARED
+  res/components/subjob/subjob.cpp
   res/components/game-dialog/game_dialog.cpp
   res/components/hunter-intel/hunter_intel.cpp
   res/components/developer-tools/developer_tools.cpp
