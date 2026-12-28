@@ -1,4 +1,6 @@
 #include "ui.hpp"
+namespace ui::developer_tools { bool open(); }
+#include "../res/components/hunter-intel/hunter_intel.hpp"
 
 #include "app.hpp"
 #include "document.hpp"
@@ -7,6 +9,7 @@
 #include "menu_bar.hpp"
 #include "overlay.hpp"
 #include "prelaunch.hpp"
+#include "prompts.hpp"
 #include "settings_window.hpp"
 #include "ui_i18n.hpp"
 
@@ -26,8 +29,9 @@ bool sInitialized = false;
 bool sCheatsAxisHeld = false;
 int sUiStyleInUse = 1;
 
-bool cheats_pressed(const SDL_Event& event, const ::input::Bindings& bindings) noexcept {
-    constexpr int slot = int(::input::Action::OpenCheats);
+bool sDevAxisHeld = false;
+bool shortcut_pressed(const SDL_Event& event, const ::input::Bindings& bindings, ::input::Action action, bool& axisHeld) noexcept {
+    const int slot = int(action);
     const auto& pad = bindings.pad[slot];
     using Kind = ::input::PadInput::Kind;
     switch (event.type) {
@@ -39,15 +43,15 @@ bool cheats_pressed(const SDL_Event& event, const ::input::Bindings& bindings) n
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         if (pad.kind == Kind::Axis && event.gaxis.axis == pad.index) {
             const int value = pad.positive ? event.gaxis.value : -int(event.gaxis.value);
-            if (value < 12000) sCheatsAxisHeld = false;
-            if (value >= 16384 && !sCheatsAxisHeld) {
-                sCheatsAxisHeld = true;
+            if (value < 12000) axisHeld = false;
+            if (value >= 16384 && !axisHeld) {
+                axisHeld = true;
                 return true;
             }
         }
         break;
     case SDL_EVENT_GAMEPAD_REMOVED:
-        sCheatsAxisHeld = false;
+        axisHeld = false;
         break;
     }
     return false;
@@ -154,7 +158,7 @@ void shutdown() noexcept {
     sPassiveDocuments.clear();
     input::reset_input_state();
     input::release_input_block();
-    sCheatsAxisHeld = false;
+    sDevAxisHeld = sCheatsAxisHeld = false;
     sUiStyleInUse = 1;
     sInitialized = false;
 }
@@ -166,6 +170,8 @@ void set_event_capture(EventCapture capture) noexcept {
 bool handle_event(const SDL_Event& event) noexcept {
     if (!host::is_initialized()) return false;
 
+    prompts::note_event(event);
+
     if (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
         apply_scale();
     }
@@ -173,7 +179,7 @@ bool handle_event(const SDL_Event& event) noexcept {
         return true;
     }
 
-    if (app().bindings && cheats_pressed(event, *app().bindings) &&
+    if (app().bindings && shortcut_pressed(event, *app().bindings, ::input::Action::OpenCheats, sCheatsAxisHeld) &&
         app().telemetry.game_running && !is_prelaunch_open() &&
         (!any_document_visible() || dynamic_cast<MenuBar*>(top_document()))) {
         pop_to_or_push<SettingsWindow>([](auto& w) { w.open_cheats_tab(); });
@@ -195,26 +201,31 @@ bool handle_event(const SDL_Event& event) noexcept {
     }
 
     const bool uiWasVisible = any_document_visible();
+    if (app().bindings && shortcut_pressed(event, *app().bindings, ::input::Action::DeveloperTools, sDevAxisHeld) &&
+        !uiWasVisible && app().telemetry.game_running &&
+        !is_prelaunch_open() && developer_tools::open()) return true;
+    if (!uiWasVisible && ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat &&
+        ev.key.scancode == SDL_SCANCODE_I && (ev.key.mod & SDL_KMOD_CTRL) &&
+        app().telemetry.game_running && !is_prelaunch_open()) {
+        hunter_intel::open();
+        return true;
+    }
+    auto* top = top_document();
+    const bool canOpenMenu = !uiWasVisible || (top && top->allows_menu_above());
 
     // Hotkey for OpenMenu (F1 or F10) when no window captures
     if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat &&
         (ev.key.scancode == SDL_SCANCODE_F1 || ev.key.scancode == SDL_SCANCODE_F10) &&
-        !is_prelaunch_open()) {
-        if (auto* mb = dynamic_cast<MenuBar*>(find_document(DocumentScope::MenuBar))) {
-            if (top_document() == mb || !uiWasVisible) {
-                mb->toggle();
-                return true;
-            }
-        } else if (!uiWasVisible && app().telemetry.game_running) {
-            push_document(std::make_unique<MenuBar>(), true);
-            return true;
-        }
+        toggle_menu_bar()) {
+        return true;
     }
 
     // Hover top edge of window during gameplay to reveal MenuBar
-    if (ev.type == SDL_EVENT_MOUSE_MOTION && !uiWasVisible && app().telemetry.game_running) {
+    if (ev.type == SDL_EVENT_MOUSE_MOTION && canOpenMenu && app().telemetry.game_running) {
         if (ev.motion.y >= 0.0f && ev.motion.y <= 14.0f) {
             if (auto* mb = dynamic_cast<MenuBar*>(find_document(DocumentScope::MenuBar))) {
+                bring_document_to_front(*mb);
+                mb->raw()->PullToFront();
                 // 标记「由鼠标触发」:鼠标移开后菜单栏自动收起,而键盘 F1 打开时不受影响。
                 mb->show_from_hover();
             } else {
@@ -365,6 +376,27 @@ bool is_prelaunch_open() noexcept {
     });
 }
 
+bool toggle_menu_bar() noexcept {
+    if (is_prelaunch_open()) return false;
+    const bool uiWasVisible = any_document_visible();
+    auto* top = top_document();
+    const bool canOpenMenu = !uiWasVisible || (top && top->allows_menu_above());
+    if (auto* mb = dynamic_cast<MenuBar*>(find_document(DocumentScope::MenuBar))) {
+        if (top == mb || canOpenMenu) {
+            if (!mb->visible()) {
+                bring_document_to_front(*mb);
+                mb->raw()->PullToFront();
+            }
+            mb->toggle();
+            return true;
+        }
+    } else if (canOpenMenu && app().telemetry.game_running) {
+        push_document(std::make_unique<MenuBar>(), true);
+        return true;
+    }
+    return false;
+}
+
 bool game_obscured_below(const Document& doc) noexcept {
     for (const auto& entry : sDocumentStack) {
         if (entry.get() == &doc) break;
@@ -375,7 +407,7 @@ bool game_obscured_below(const Document& doc) noexcept {
 
 Document* top_document() noexcept {
     for (auto& doc : std::views::reverse(sDocumentStack)) {
-        if (doc->active()) {
+        if (doc->active() && (doc->scope() != DocumentScope::MenuBar || doc->visible())) {
             return doc.get();
         }
     }
@@ -415,7 +447,7 @@ void update() noexcept {
 
     if (host::context() != nullptr) {
         for (auto& doc : std::views::reverse(sDocumentStack)) {
-            if (doc->active() && (doc->has_focus() || doc->focus())) {
+            if (doc->active() && doc->visible() && (doc->has_focus() || doc->focus())) {
                 break;
             }
         }

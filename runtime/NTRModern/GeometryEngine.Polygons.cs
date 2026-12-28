@@ -4,6 +4,10 @@ internal static partial class GeometryEngine
 {
     private const int MaxPolygons = 2048;
     private const int MaxVertices = 6144;
+    // 宽屏扩展区裁剪范围比主屏更宽，沿用主屏 2048/6144 上限会导致地形/建筑先占满顶点数，
+    // 从而静默丢弃后续提交的角色与 NPC 精灵。这里独立扩容，原版主屏限制保持不变。
+    private const int MaxMarginPolygons = 4096;
+    private const int MaxMarginVertices = 16384;
     private const int Triangles = 0;
     private const int Quads = 1;
     private const int TriangleStrips = 2;
@@ -32,19 +36,17 @@ internal static partial class GeometryEngine
     private const int ColorFractionBits = 12;
     private const int ColorFraction = (1 << ColorFractionBits) - 1;
     private const long MarginReach = 256;
-    private const int MaxMarginPolygons = MaxPolygons * 2;
-    private const int MaxMarginVertices = MaxVertices * 2;
     private const long FarBackgroundDepth = 16_000_000;
 
     // 双缓冲 3D 顶点/多边形列表：CompleteSwap 时 O(1) 交换引用，消除每帧 ~112KB MarginVertices.ToArray() 进入 LOH 与 14MB/s GC/OOM 风暴。
     private static List<Vertex> VertexRAM = new(MaxVertices);
     private static List<Polygon> PolygonRAM = new(MaxPolygons);
-    private static List<Vertex> MarginVertices = new(MaxVertices);
-    private static List<Polygon> MarginPolygons = new(MaxPolygons);
+    private static List<Vertex> MarginVertices = new(MaxMarginVertices);
+    private static List<Polygon> MarginPolygons = new(MaxMarginPolygons);
     private static List<Vertex> _renderingVertexRAM = new(MaxVertices);
     private static List<Polygon> _renderingPolygonRAM = new(MaxPolygons);
-    private static List<Vertex> _renderingMarginVertices = new(MaxVertices);
-    private static List<Polygon> _renderingMarginPolygons = new(MaxPolygons);
+    private static List<Vertex> _renderingMarginVertices = new(MaxMarginVertices);
+    private static List<Polygon> _renderingMarginPolygons = new(MaxMarginPolygons);
     private static readonly List<Polygon> _filteredPolygonRAM = new(MaxPolygons);
     private static readonly (Vertex Vertex, int Index)[] Pending = new (Vertex, int)[4];
     // 复用临时裁剪与投影缓冲区，避免每个多边形（含被裁剪丢弃的）在热路径上分配 8+ 个 List，消除 40~795 次/秒 Gen0 GC 风暴。
@@ -419,6 +421,8 @@ internal static partial class GeometryEngine
     /// 几何引擎只在 ARM9 上串行推进,<see cref="Submit"/> 不会被重入。
     /// </summary>
     private static readonly List<Vertex> SubmitScratch = new(8);
+    // 仅在模拟线程 CompleteSwap 写入，紧接着同一线程 OnGxSubmit -> GxInterpolator.OnSubmit 拷入双缓冲，零跨线程竞态。
+    private static GxEntry[]? _gxRecordSnapshot;
 
     private static readonly int[] ClipAxes = [2, 1, 0];
     private static readonly int[] OrderTri = [0, 1, 2];
@@ -702,10 +706,14 @@ internal static partial class GeometryEngine
         return clipVertex.IsOutside(0, 1, reachX) || clipVertex.IsOutside(0, -1, reachX) || Math.Abs((long)vertex.Y) > vertex.W || Math.Abs((long)vertex.Z) > vertex.W;
     }
 
+    // Scratch buffers never escape Clip. Each geometry thread owns its pair.
+    [ThreadStatic] private static List<ClipVertex>? s_clipInput;
+    [ThreadStatic] private static List<ClipVertex>? s_clipScratch;
+
     private static List<Vertex> Clip(List<Vertex> polygon, Reach reachX)
     {
-        var vertices = ClipScratchA;
-        var scratch = ClipScratchB;
+        var vertices = s_clipInput ??= new List<ClipVertex>(10);
+        var scratch = s_clipScratch ??= new List<ClipVertex>(10);
         vertices.Clear();
         for (int i = 0; i < polygon.Count; i++)
         {
@@ -815,7 +823,6 @@ internal static partial class GeometryEngine
                 return false;
             }
         }
-
         return true;
     }
 
@@ -901,7 +908,17 @@ internal static partial class GeometryEngine
         // 方案 A 第 1 部分:把本帧录制的 GX 命令流与帧首状态打包成快照,透传给 VideoFrame.RenderingInput。
         if (GxRecordingEnabled && _gxRecordStartState is { } startState && _gxRecordEntries.Count > 0)
         {
-            RenderingGxScene = new GxSceneSnapshot(startState, _gxRecordEntries.ToArray(), _gxRecordEntries.Count, _listSwapParameters, GeometryDebug.HideFarBackground);
+            int count = _gxRecordEntries.Count;
+            var snapshotBuffer = _gxRecordSnapshot;
+            if (snapshotBuffer is null || snapshotBuffer.Length < count)
+            {
+                int size = Math.Max(count, 4096);
+                snapshotBuffer = new GxEntry[size];
+                _gxRecordSnapshot = snapshotBuffer;
+            }
+
+            _gxRecordEntries.CopyTo(0, snapshotBuffer, 0, count);
+            RenderingGxScene = new GxSceneSnapshot(startState, snapshotBuffer, count, _listSwapParameters, GeometryDebug.HideFarBackground);
         }
         else
         {

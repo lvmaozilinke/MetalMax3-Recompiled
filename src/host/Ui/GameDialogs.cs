@@ -23,13 +23,20 @@ internal static unsafe class GameDialogs
     internal const int SeDeny = 0x29;
 
     internal sealed class Session(ulong id, string title, string body, Option[] options,
-        bool bottomScreen = false)
+        bool bottomScreen = false, bool timed = false, bool allowCancel = true)
     {
         internal readonly ulong Id = id;
         internal readonly string Title = title;
-        internal readonly string Body = body;
+        internal string Body = body;
+        internal string? PaintedBody;
+        internal bool Centered;
+        internal bool CenteredLeftAligned;
         internal Option[] Options = options;
         internal readonly bool BottomScreen = bottomScreen;
+        internal readonly bool Timed = timed;
+        internal readonly bool AllowCancel = allowCancel;
+        internal bool Passive => Options.Length == 0;
+        internal bool RetainedBody;
         internal bool Presented;
         internal int Selected;
         internal int Painted;
@@ -66,14 +73,15 @@ internal static unsafe class GameDialogs
     }
 
     // 使用游戏绑定解析后的按键。只处理按下沿，避免按住 A 连续确认两页。
-    internal static bool RouteButtons(Buttons buttons)
+    internal static bool RouteButtons(Buttons buttons, bool suspended = false)
     {
         lock (Gate)
         {
             var pressed = buttons & ~s_previous;
             s_previous = buttons;
             if (s_current is not { Closed: false, Presented: true } session) return false;
-            if (session.Result is not null) return true;
+            if (session.Passive) return false;
+            if (suspended || session.Result is not null || session.Timed) return true;
             if (session.OverlayMode)
             {
                 // overlay 的按键语义全部由功能控制器负责（GameDialogs 不再认识具体功能）。
@@ -83,7 +91,7 @@ internal static unsafe class GameDialogs
             int count = session.Options.Length;
             if ((pressed & Buttons.Up) != 0) session.Selected = (session.Selected + count - 1) % count;
             else if ((pressed & Buttons.Down) != 0) session.Selected = (session.Selected + 1) % count;
-            if ((pressed & Buttons.B) != 0) session.Result = new Result(DialogCode.Cancelled);
+            if (session.AllowCancel && (pressed & Buttons.B) != 0) session.Result = new Result(DialogCode.Cancelled);
             else if ((pressed & Buttons.A) != 0) session.Result = new Result(DialogCode.Selected, session.Options[session.Selected].Id);
             return true;
         }
@@ -107,9 +115,14 @@ internal static unsafe class GameDialogs
         }
     }
 
+    internal static bool CanOpenOverlay
+    {
+        get { lock (Gate) return s_available && !s_headlessTest && OverlayViewport.MainScreen.IsValid && s_current is not { Closed: false }; }
+    }
+
     internal static bool CapturesInput
     {
-        get { lock (Gate) return s_current is { Closed: false, Presented: true }; }
+        get { lock (Gate) return s_current is { Closed: false, Presented: true, Passive: false }; }
     }
 
     internal static string Diagnose()
@@ -123,16 +136,48 @@ internal static unsafe class GameDialogs
     }
 
     // 每页复制自己的选项并分配新 ID。打开下一页时，旧页交由 SDL 线程清理。
-    internal static Session? Open(string title, string body, ReadOnlySpan<Option> options,
-        bool bottomScreen = false)
+    internal static bool CloseRetainedBody()
     {
         lock (Gate)
         {
-            if (!s_available || s_current is { Closed: false } || options.Length is < 1 or > 12) return null;
+            if (s_current is not { RetainedBody: true, Closed: false } session) return false;
+            Close(session);
+            return true;
+        }
+    }
+
+    internal static string? RetainedBodyText
+    {
+        get { lock (Gate) return s_current is { RetainedBody: true, Closed: false } session ? session.Body : null; }
+    }
+
+    internal static bool SetPassiveBody(Session session, string body)
+    {
+        lock (Gate)
+        {
+            if (session != s_current || session is not { Closed: false, Passive: true, Result: null }) return false;
+            session.Body = body;
+            return true;
+        }
+    }
+
+    internal static Session? Open(string title, string body, ReadOnlySpan<Option> options,
+        bool bottomScreen = false, bool timed = false, bool passive = false, int initialOption = 0,
+        bool allowCancel = true, bool retainedBody = false, bool centered = false, bool centeredLeftAligned = false)
+    {
+        lock (Gate)
+        {
+            CloseRetainedBody();
+            RetireClosedOverlayLocked();
+            if (!s_available || s_current is { Closed: false } || options.Length > 12 || (options.Length == 0) != passive) return null;
             if (s_current is { Presented: true } previous) s_closeOnUi = previous.Id;
-            return s_current = new Session(++s_nextId, title, body, options.ToArray(), bottomScreen)
+            return s_current = new Session(++s_nextId, title, body, options.ToArray(), bottomScreen, timed, allowCancel)
             {
-                Presented = s_headlessTest
+                Presented = s_headlessTest,
+                RetainedBody = retainedBody,
+                Centered = centered,
+                CenteredLeftAligned = centeredLeftAligned,
+                Selected = Math.Clamp(initialOption, 0, Math.Max(0, options.Length - 1))
             };
         }
     }
@@ -142,7 +187,10 @@ internal static unsafe class GameDialogs
     {
         lock (Gate)
         {
+            CloseRetainedBody();
+            RetireClosedOverlayLocked();
             if (!s_available || s_current is { Closed: false } || options.Length is < 1 or > 12) return null;
+            if (s_current is { Presented: true } previous) s_closeOnUi = previous.Id;
             return s_current = new Session(++s_nextId, title, "", options.ToArray(), true)
             {
                 Presented = true,
@@ -198,6 +246,14 @@ internal static unsafe class GameDialogs
             session.Closed = true;
             session.Result ??= new Result(DialogCode.Aborted);
         }
+    }
+
+    // 模拟线程关闭 overlay 后可能立刻打开下一个对话框，抢在 UI 线程处理 Closed 之前替换 s_current。
+    // 替换前先让旧 overlay 控制器收尾，避免位图槽残留。
+    private static void RetireClosedOverlayLocked()
+    {
+        if (s_current is { Closed: true, OverlayMode: true, OverlayController: { } retired })
+            retired.Close();
     }
 
     internal static void CancelActive()
@@ -273,6 +329,12 @@ internal static unsafe class GameDialogs
                 if (session.Presented) UiBridge.mm3_ui_close_dialog(session.Id);
                 s_current = null;
             }
+            else if (session.Presented && session.Passive && session.PaintedBody != session.Body)
+            {
+                try { UiBridge.mm3_ui_set_dialog_body(session.Id, session.Body); }
+                catch (EntryPointNotFoundException) { session.Result = new Result(DialogCode.Aborted); }
+                session.PaintedBody = session.Body;
+            }
             else if (session.Presented && session.Painted != session.Selected)
             {
                 UiBridge.mm3_ui_focus_dialog(session.Id, session.Selected);
@@ -282,6 +344,7 @@ internal static unsafe class GameDialogs
             {
                 try { session.Presented = Present(session); }
                 catch (EntryPointNotFoundException) { }
+                if (session.Presented) session.PaintedBody = session.Body;
                 if (!session.Presented)
                 {
                     Console.Error.WriteLine($"[GAMEDIALOGS] Present failed id={session.Id} options={session.Options.Length} " +
@@ -322,7 +385,10 @@ internal static unsafe class GameDialogs
                 options[allocated].Label = Marshal.StringToCoTaskMemUTF8(option.Label);
                 allocated++;
             }
-            return UiBridge.mm3_ui_open_dialog(session.Id, session.Title, session.Body, options, allocated, &OnResult);
+            return session.Centered
+                ? UiBridge.mm3_ui_open_centered_dialog_layout(session.Id, session.Title, session.Body, options, allocated,
+                    &OnResult, session.CenteredLeftAligned ? 1 : 0)
+                : UiBridge.mm3_ui_open_dialog(session.Id, session.Title, session.Body, options, allocated, &OnResult);
         }
         finally
         {
@@ -336,8 +402,9 @@ internal static unsafe class GameDialogs
     {
         lock (Gate)
         {
-            if (s_current is { Closed: false, Result: null } session && session.Id == id)
-                session.Result = new Result(outcome == 0 ? DialogCode.Selected : DialogCode.Cancelled, optionId);
+            if (s_current is { Closed: false, Result: null, Timed: false, Passive: false } session && session.Id == id)
+                session.Result = new Result(outcome == 0 ? DialogCode.Selected :
+                    session.AllowCancel ? DialogCode.Cancelled : DialogCode.Aborted, optionId);
         }
     }
 }

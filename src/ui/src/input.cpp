@@ -41,9 +41,12 @@ struct GamepadRepeatState {
     bool pending = false;
 };
 
-// The chord's two buttons (R is the right shoulder or the right trigger).
+// The chord buttons for toggling the top menu bar: R+Start or ZL+ZR (both triggers).
 constexpr unsigned kHeldR = 1;
 constexpr unsigned kHeldStart = 2;
+constexpr unsigned kHeldZL = 4;
+constexpr unsigned kHeldZR = 8;
+constexpr unsigned kHeldMenuChordMask = kHeldR | kHeldStart | kHeldZL | kHeldZR;
 
 bool sInputBlocked = false;
 std::array<GamepadRepeatState, SDL_GAMEPAD_BUTTON_COUNT> sGamepadButtonRepeats;
@@ -60,7 +63,8 @@ double now_seconds() noexcept {
 }
 
 bool is_menu_chord() noexcept {
-    return (sHoldMask & kHeldR) != 0 && (sHoldMask & kHeldStart) != 0;
+    return ((sHoldMask & kHeldR) != 0 && (sHoldMask & kHeldStart) != 0) ||
+           ((sHoldMask & kHeldZL) != 0 && (sHoldMask & kHeldZR) != 0);
 }
 
 // The gamepad input bound to "Open menu" (none by default).
@@ -108,10 +112,36 @@ void dispatch_controller_change_event(const SDL_Event& event) noexcept {
     root->DispatchEvent("controllerchange", parameters);
 }
 
+bool matches_pad_button(const ::input::PadInput& input, SDL_GamepadButton button) noexcept {
+    return input.kind == ::input::PadInput::Kind::Button && input.index == button;
+}
+
+bool matches_pad_axis(const ::input::PadInput& input, SDL_GamepadAxis axis, Sign sign) noexcept {
+    return input.kind == ::input::PadInput::Kind::Axis && input.index == axis &&
+           input.positive == (sign == Sign::Positive);
+}
+
 Rml::Input::KeyIdentifier map_gamepad_button(SDL_GamepadButton button) noexcept {
     const auto& openMenu = open_menu_pad();
-    if (openMenu.kind == ::input::PadInput::Kind::Button && openMenu.index == button) {
+    if (matches_pad_button(openMenu, button)) {
         return Rml::Input::KI_F1;
+    }
+    if (const auto* bindings = app().bindings) {
+        const auto& confirm = bindings->pad[int(::input::Action::A)];
+        const auto& cancel = bindings->pad[int(::input::Action::B)];
+        if (matches_pad_button(confirm, button)) {
+            return Rml::Input::KI_RETURN;
+        }
+        if (matches_pad_button(cancel, button)) {
+            return Rml::Input::KI_ESCAPE;
+        }
+        // 已绑定手柄 A/B 时，不再把默认的 South/East 反向硬编码为确认/取消，确保外部 UI 与游戏按键统一。
+        if (button == SDL_GAMEPAD_BUTTON_SOUTH && confirm.kind != ::input::PadInput::Kind::None) {
+            return Rml::Input::KI_UNKNOWN;
+        }
+        if (button == SDL_GAMEPAD_BUTTON_EAST && cancel.kind != ::input::PadInput::Kind::None) {
+            return Rml::Input::KI_UNKNOWN;
+        }
     }
     switch (button) {
     case SDL_GAMEPAD_BUTTON_DPAD_UP:
@@ -137,10 +167,16 @@ Rml::Input::KeyIdentifier map_gamepad_button(SDL_GamepadButton button) noexcept 
 
 Rml::Input::KeyIdentifier map_gamepad_axis(SDL_GamepadAxis axis, Sign sign) noexcept {
     const auto& openMenu = open_menu_pad();
-    if (openMenu.kind == ::input::PadInput::Kind::Axis && openMenu.index == axis &&
-        openMenu.positive == (sign == Sign::Positive))
-    {
+    if (matches_pad_axis(openMenu, axis, sign)) {
         return Rml::Input::KI_F1;
+    }
+    if (const auto* bindings = app().bindings) {
+        if (matches_pad_axis(bindings->pad[int(::input::Action::A)], axis, sign)) {
+            return Rml::Input::KI_RETURN;
+        }
+        if (matches_pad_axis(bindings->pad[int(::input::Action::B)], axis, sign)) {
+            return Rml::Input::KI_ESCAPE;
+        }
     }
     switch (axis) {
     case SDL_GAMEPAD_AXIS_LEFTX:
@@ -313,8 +349,8 @@ void begin_pending_gamepad_key(GamepadRepeatState& repeat, Rml::Input::KeyIdenti
 void consume_menu_chord(Rml::Context& context) noexcept {
     sMenuChordConsumed = true;
 
-    auto cancel_next = [&context](GamepadRepeatState& repeat, bool swallow) {
-        if (!repeat.held || repeat.key != Rml::Input::KI_NEXT) {
+    auto cancel_tab = [&context](GamepadRepeatState& repeat, bool swallow) {
+        if (!repeat.held || (repeat.key != Rml::Input::KI_NEXT && repeat.key != Rml::Input::KI_PRIOR)) {
             return;
         }
         if (!repeat.pending) {
@@ -323,21 +359,21 @@ void consume_menu_chord(Rml::Context& context) noexcept {
         repeat = {};
         if (swallow) {
             // A trigger keeps sending motion while it is held: without this the next event would count as a new press
-            // of Next and the menu would change tab as soon as it opens. Held, with no key, until it is let go.
+            // of Next/Prior and the menu would change tab as soon as it opens. Held, with no key, until it is let go.
             repeat.held = true;
         }
     };
 
     for (auto& repeat : sGamepadButtonRepeats) {
-        cancel_next(repeat, false);
+        cancel_tab(repeat, false);
     }
     for (auto& repeat : sGamepadAxisRepeats) {
-        cancel_next(repeat, true);
+        cancel_tab(repeat, true);
     }
 }
 
 void update_menu_chord_release() noexcept {
-    if (sHoldMask & (kHeldR | kHeldStart)) {
+    if (sHoldMask & kHeldMenuChordMask) {
         return;
     }
     sMenuChordConsumed = false;
@@ -363,7 +399,8 @@ void set_held(unsigned bit, bool held) noexcept {
 }
 
 bool should_defer_menu_chord_part(unsigned bit, Rml::Input::KeyIdentifier key) noexcept {
-    return bit == kHeldR && key == Rml::Input::KI_NEXT;
+    return ((bit & (kHeldR | kHeldZR)) != 0 && key == Rml::Input::KI_NEXT) ||
+           ((bit & kHeldZL) != 0 && key == Rml::Input::KI_PRIOR);
 }
 
 void process_axis_direction(Rml::Context& context, const SDL_GamepadAxisEvent& event, Sign sign) noexcept {
@@ -377,7 +414,14 @@ void process_axis_direction(Rml::Context& context, const SDL_GamepadAxisEvent& e
                                                  event.value <= -kGamepadAxisPressThreshold;
     const bool released = sign == Sign::Positive ? event.value <= kGamepadAxisReleaseThreshold :
                                                    event.value >= -kGamepadAxisReleaseThreshold;
-    const unsigned bit = axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER && sign == Sign::Positive ? kHeldR : 0;
+    unsigned bit = 0;
+    if (sign == Sign::Positive) {
+        if (axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
+            bit = kHeldR | kHeldZR;
+        } else if (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) {
+            bit = kHeldZL;
+        }
+    }
 
     if (repeat->held) {
         if (released) {
@@ -400,9 +444,13 @@ void process_axis_direction(Rml::Context& context, const SDL_GamepadAxisEvent& e
     }
 
     set_held(bit, true);
-    const bool chorded = bit == kHeldR && is_menu_chord() && !sMenuChordConsumed;
+    const bool chorded = bit != 0 && is_menu_chord() && !sMenuChordConsumed;
     if (chorded) {
         consume_menu_chord(context);
+        if (!open_menu_pad_bound()) {
+            ui::toggle_menu_bar();
+            return;
+        }
     }
     const auto key =
         chorded && !open_menu_pad_bound() ? Rml::Input::KI_F1 : map_gamepad_axis(axis, sign);
@@ -476,9 +524,14 @@ void handle_event(const SDL_Event& event) noexcept {
     const unsigned bit = hold_bit_for_button(nativeButton);
     if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         set_held(bit, true);
-        const bool chorded = bit != 0 && is_menu_chord();
+        const bool chorded = bit != 0 && is_menu_chord() && !sMenuChordConsumed;
         if (chorded) {
             consume_menu_chord(*context);
+            if (!open_menu_pad_bound()) {
+                ui::toggle_menu_bar();
+                sync_input_block();
+                return;
+            }
         }
         const auto key =
             chorded && !open_menu_pad_bound() ? Rml::Input::KI_F1 : map_gamepad_button(nativeButton);
@@ -543,7 +596,7 @@ void update_input() noexcept {
                 }
 
                 if (!repeat.repeatable || now < repeat.nextRepeatAt ||
-                    (repeat.key == Rml::Input::KI_NEXT && is_menu_chord()))
+                    ((repeat.key == Rml::Input::KI_NEXT || repeat.key == Rml::Input::KI_PRIOR) && is_menu_chord()))
                 {
                     continue;
                 }

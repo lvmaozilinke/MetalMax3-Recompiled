@@ -27,6 +27,7 @@ struct SDL_Window;
 struct SDL_Gamepad;
 struct SDL_IOStream;
 using SDL_JoystickID = uint32_t;
+using SDL_WindowID = uint32_t;
 using SDL_Scancode = uint32_t;
 using SDL_Keycode = uint32_t;
 using SDL_Keymod = uint32_t;
@@ -82,8 +83,12 @@ enum : uint32_t {
     SDL_SCANCODE_F6 = 63, SDL_SCANCODE_F7 = 64, SDL_SCANCODE_F8 = 65, SDL_SCANCODE_F9 = 66, SDL_SCANCODE_F10 = 67,
     SDL_SCANCODE_F11 = 68, SDL_SCANCODE_F12 = 69,
     SDL_SCANCODE_DELETE = 76,
+    SDL_SCANCODE_INSERT = 73,
     SDL_SCANCODE_RIGHT = 79, SDL_SCANCODE_LEFT = 80, SDL_SCANCODE_DOWN = 81, SDL_SCANCODE_UP = 82,
     SDL_SCANCODE_HOME = 74, SDL_SCANCODE_END = 77, SDL_SCANCODE_PAGEUP = 75, SDL_SCANCODE_PAGEDOWN = 78,
+    SDL_SCANCODE_KP_ENTER = 88,
+    SDL_SCANCODE_LCTRL = 224, SDL_SCANCODE_LSHIFT = 225, SDL_SCANCODE_LALT = 226,
+    SDL_SCANCODE_RCTRL = 228, SDL_SCANCODE_RSHIFT = 229, SDL_SCANCODE_RALT = 230,
 };
 
 enum : uint32_t {
@@ -95,6 +100,9 @@ enum : uint32_t {
 
 enum : uint32_t {
     SDL_KMOD_NONE = 0,
+    SDL_KMOD_LCTRL = 0x0040u,
+    SDL_KMOD_RCTRL = 0x0080u,
+    SDL_KMOD_CTRL = SDL_KMOD_LCTRL | SDL_KMOD_RCTRL,
 };
 
 // ---------------------------------------------------------------------------------------------- gamepad enums
@@ -107,6 +115,9 @@ enum SDL_GamepadType : int {
     SDL_GAMEPAD_TYPE_PS4 = 4,
     SDL_GAMEPAD_TYPE_PS5 = 5,
     SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO = 6,
+    SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT = 7,
+    SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT = 8,
+    SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR = 9,
 };
 
 enum SDL_GamepadButton : int {
@@ -159,6 +170,7 @@ struct SDL_KeyboardEvent {
     SDL_Keysym keysym;
     SDL_Keycode key;
     SDL_Scancode scancode;
+    SDL_Keymod mod;
 };
 
 struct SDL_MouseMotionEvent {
@@ -240,6 +252,19 @@ SDL_Gamepad* SDL_OpenGamepad(SDL_JoystickID instance_id);
 SDL_Gamepad* SDL_GetGamepadFromID(SDL_JoystickID instance_id);
 const char* SDL_GetGamepadName(SDL_Gamepad* gamepad);
 SDL_GamepadType SDL_GetGamepadType(SDL_Gamepad* gamepad);
+SDL_GamepadType SDL_GetGamepadTypeForID(SDL_JoystickID instance_id);
+Uint16 SDL_GetGamepadVendorForID(SDL_JoystickID instance_id);
+const char* SDL_GetGamepadNameForID(SDL_JoystickID instance_id);
+const char* SDL_GetError();
+const char* SDL_GetBasePath();
+const char* SDL_getenv(const char* name);
+SDL_Window* SDL_GetKeyboardFocus();
+SDL_Window* SDL_GetWindowFromID(SDL_WindowID id);
+SDL_WindowID SDL_GetWindowID(SDL_Window* window);
+bool SDL_TextInputActive(SDL_Window* window);
+bool SDL_StartTextInput(SDL_Window* window);
+bool SDL_StopTextInput(SDL_Window* window);
+void SDL_Log(const char* fmt, ...);
 const char* SDL_GetGamepadStringForButton(SDL_GamepadButton button);
 const char* SDL_GetGamepadStringForAxis(SDL_GamepadAxis axis);
 SDL_Keycode SDL_GetKeyFromScancode(SDL_Scancode scancode, SDL_Keymod modstate, bool key_event);

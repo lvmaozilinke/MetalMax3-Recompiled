@@ -91,3 +91,7 @@ tools/android-wan/backup/
 tools/android-wan/cliphelper/out/
 android/dswan/tests/out/
 .workbuddy/memory
+
+# === 安卓本地依赖与原生构建产物 ===
+.deps/
+android/native/build-*/

@@ -503,11 +503,14 @@ internal static partial class GeometryEngine
                 LoadIdentityCurrent();
                 break;
             case MTX_LOAD_4x4 or MTX_LOAD_4x3:
+            {
                 Span<int> loaded = stackalloc int[16];
                 Expand(command, parameters, loaded);
                 LoadCurrentMatrix(loaded);
                 break;
+            }
             case MTX_MULT_4x4 or MTX_MULT_4x3 or MTX_MULT_3x3 or MTX_SCALE or MTX_TRANS:
+            {
                 Span<int> factor = stackalloc int[16];
                 Expand(command, parameters, factor);
                 MultiplyCurrentMatrix(factor, includesVector: command != MTX_SCALE);
@@ -517,6 +520,7 @@ internal static partial class GeometryEngine
                 }
 
                 break;
+            }
             case POLYGON_ATTR:
                 PolygonAttributes = (uint)parameters[0];
                 break;

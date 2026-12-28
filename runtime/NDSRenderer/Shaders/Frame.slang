@@ -721,6 +721,22 @@ MM3_NOINL uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, 
     }
 
     uint window = WindowControl(line, engine, x, object.isInObjectWindow);
+    // 只移动经过宿主核对的正文。按源坐标保留 WIN0、滚动和未解码字格。
+    uint dialogStart = frame[MarginPolygonsStartWord] + frame[MarginPolygonCountWord] * 55;
+    uint placement = engine == EngineA ? frame[dialogStart] : 0;
+    if ((placement & 4) != 0)
+    {
+        if (line >= 144 && line < 191) window &= ~4u;
+        if (x >= 4 && x < 92 && line >= 115 && line < 139) window &= ~2u;
+    }
+    int sourceX = x - (int((placement >> 8) & 255) - 4);
+    int sourceY = int(line) - (int((placement >> 16) & 255) - 137);
+    if ((placement & 1) != 0 && (sourceX != x || sourceY != int(line)))
+    {
+        window &= ~4u;
+        if (sourceY >= 144 && sourceY < 191 && sourceX >= 0 && sourceX < 255 && x >= 0 && x < 256)
+            window |= 4u;
+    }
     if ((window & (1u << LayerOBJ)) == 0)
     {
         object.color = Transparent;
@@ -770,10 +786,36 @@ MM3_NOINL uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, 
             }
             else
             {
-                // 运行期诊断(debugFlags bit2 = 跳过 BG):整条 BG 取址链不执行，只剩 OBJ / 3D 层。
-                uint color = (parameters.debugFlags & 4u) != 0
-                                 ? Transparent
-                                 : BackgroundPixel(line, engine, bg, kind, x);
+                uint color;
+                if ((parameters.debugFlags & 4u) != 0)
+                {
+                    // 运行期诊断(debugFlags bit2 = 跳过 BG):整条 BG 取址链不执行，只剩 OBJ / 3D 层。
+                    color = Transparent;
+                }
+                else if (bg == 2 && (placement & 1) != 0 && sourceY >= 144 && sourceY < 191 && sourceX >= 0 && sourceX < 255)
+                {
+                    color = BackgroundPixel(uint(sourceY), engine, bg, kind, sourceX);
+                    uint2 sub = min(uint2(frac(position) * 3.0), uint2(2, 2));
+                    uint i = ((uint(sourceY) - 144) * 3 + sub.y) * 768 + uint(sourceX) * 3 + sub.x;
+                    uint ink = (frame[dialogStart + 2 + (i >> 2)] >> ((i & 3) * 8)) & 255;
+                    if (ink == 1) color = Transparent;
+                    else if (ink >= 2)
+                    {
+                        uint rgb = frame[dialogStart + 1];
+                        uint level = (ink-2)*31/253;
+                        color = (((rgb>>16)&255)*level/255) | ((((rgb>>8)&255)*level/255)<<5) | (((rgb&255)*level/255)<<10);
+                    }
+                }
+                else if (bg == 1 && (placement & 2) != 0)
+                {
+                    int labelY = sourceY - (((placement >> 16) & 255) < 23 ? 76 : 0);
+                    if (sourceX >= 4 && sourceX < 92 && labelY >= 115 && labelY < 139)
+                        color = BackgroundPixel(uint(labelY), engine, bg, kind, sourceX);
+                    else if (x >= 4 && x < 92 && line >= 115 && line < 139)
+                        color = Transparent;
+                    else color = BackgroundPixel(line, engine, bg, kind, x);
+                }
+                else color = BackgroundPixel(line, engine, bg, kind, x);
                 if (color == Transparent)
                 {
                     continue;
@@ -1028,4 +1070,95 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
         }
     }
     output[id.xy] = float4(float3(color) / 63.0, 1);
+}
+
+uint3 CaptureSourceColor(uint line, uint x, uint capCnt, uint capW)
+{
+    uint captureSource = (capCnt >> 29) & 3u;
+    uint eva = min(capCnt & 0x1Fu, 16u);
+    uint evb = min((capCnt >> 8) & 0x1Fu, 16u);
+    uint dispcnt = Register32(line, EngineA, DISPCNT);
+
+    uint3 colorA = uint3(0, 0, 0);
+    if (captureSource != 1u)
+    {
+        if (((capCnt >> 24) & 1u) != 0u)
+        {
+            uint scale3D = Scale3D();
+            uint rendered = rendering[Output3D() + (line * scale3D) * Width3D() + (x * scale3D)];
+            if ((rendered >> 24) != 0u)
+            {
+                colorA = uint3(rendered & 0x3Fu, (rendered >> 8) & 0x3Fu, (rendered >> 16) & 0x3Fu) >> 1;
+            }
+        }
+        else
+        {
+            uint powcnt1 = LineWord(line, POWCNT1Word);
+            uint3 raw;
+            if ((powcnt1 & BothLCDsEnable) == 0u || (powcnt1 & EnginePower[EngineA]) == 0u)
+            {
+                raw = Black;
+            }
+            else if (((dispcnt >> 16) & 3u) == 0u || (dispcnt & 0x80u) != 0u)
+            {
+                raw = White;
+            }
+            else
+            {
+                int scale3D = int(Scale3D());
+                raw = GraphicsColor(line, EngineA, int(x), 0u, false, float2(float(x), float(line)), int2(int(x) * scale3D, int(line) * scale3D));
+            }
+            colorA = ApplyMasterBrightness(raw, Register(line, EngineA, MASTER_BRIGHT)) >> 1;
+        }
+    }
+
+    if (captureSource == 0u)
+    {
+        return colorA;
+    }
+
+    uint3 colorB = uint3(0, 0, 0);
+    if (((capCnt >> 25) & 1u) == 0u)
+    {
+        uint readBank = (dispcnt >> 18) & 3u;
+        uint readOffset = (((capCnt >> 26) & 3u) * 0x8000u + (line * capW + x) * 2u) & 0x1FFFFu;
+        uint word = BankWord(line, readBank, readOffset & ~3u);
+        uint c = (word >> ((readOffset & 2u) * 8u)) & 0x7FFFu;
+        colorB = Channels(c);
+    }
+
+    if (captureSource == 1u)
+    {
+        return colorB;
+    }
+
+    return min((colorA * eva + colorB * evb) >> 4, uint3(31u, 31u, 31u));
+}
+
+uint PackRGB555(uint3 color)
+{
+    return 0x8000u | (color.x & 31u) | ((color.y & 31u) << 5) | ((color.z & 31u) << 10);
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void CaptureDisplay(uint3 id : SV_DispatchThreadID)
+{
+    uint capCnt = parameters.captureCnt;
+    uint sizeMode = (capCnt >> 20) & 3u;
+    uint capW = sizeMode == 0u ? 128u : 256u;
+    uint capH = sizeMode == 0u ? 128u : sizeMode == 1u ? 64u : sizeMode == 2u ? 128u : 192u;
+    uint x0 = id.x * 2u;
+    uint y = id.y;
+    if (x0 >= capW || y >= capH)
+    {
+        return;
+    }
+
+    uint bank = (capCnt >> 16) & 3u;
+    uint writeOffset = ((capCnt >> 18) & 3u) * 0x8000u;
+    uint c0 = PackRGB555(CaptureSourceColor(y, x0, capCnt, capW));
+    uint c1 = PackRGB555(CaptureSourceColor(y, x0 + 1u, capCnt, capW));
+    uint dstByte = (writeOffset + (y * capW + x0) * 2u) & 0x1FFFCu;
+    vramCapture[bank * 0x8000u + (dstByte >> 2)] = c0 | (c1 << 16);
 }

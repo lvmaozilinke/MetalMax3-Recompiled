@@ -797,7 +797,7 @@ internal sealed class FunctionAnalysis
 
     private void AddNonNegativeValues(List<SymbolicValue> values, List<(Instruction Instruction, bool IsTaken)> path, int user, Condition holds)
     {
-        if (holds is not (Condition.LS or Condition.GE or Condition.LE or Condition.PL))
+        if (holds is not (Condition.LS or Condition.GE or Condition.LE or Condition.PL or Condition.LT))
         {
             return;
         }
@@ -831,6 +831,10 @@ internal sealed class FunctionAnalysis
             case Condition.LS when right is { IsConstant: true, Constant: >= 0 }:
                 values.Add(left);
                 values.Add(right - left);
+                break;
+
+            case Condition.LT when right is { IsConstant: true, Constant: > 0 }:
+                values.Add(SymbolicValue.Known(right.Constant - 1, setter) - left);
                 break;
 
             case Condition.GE or Condition.PL:
@@ -1001,11 +1005,14 @@ internal sealed class FunctionAnalysis
         return null;
     }
 
-    private static bool MayChange(Instruction instruction, byte register)
+    private bool MayChange(Instruction instruction, byte register)
     {
         return instruction.Writes(register)
             || instruction.Opcode == Opcode.Swi
-            || (instruction.Opcode is Opcode.Bl or Opcode.Blx && (PreservedAcrossCalls & (1 << register)) == 0);
+            // A BL resolved as an intra-function far branch writes LR but does not call another function.
+            || (instruction.Opcode is Opcode.Bl or Opcode.Blx &&
+                (!_flows.TryGetValue(instruction.Address, out var flow) || flow.Kind != FlowKind.Branch) &&
+                (PreservedAcrossCalls & (1 << register)) == 0);
     }
 
     private IEnumerable<(Instruction Instruction, bool IsTaken)> PathBefore(Instruction start)

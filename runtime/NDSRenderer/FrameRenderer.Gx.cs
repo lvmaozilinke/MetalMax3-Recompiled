@@ -80,6 +80,7 @@ public sealed unsafe partial class FrameRenderer
 
     private readonly GxInterpolator _gxInterpolator = new();
     private readonly GxReplayer _gxReplayer = new();
+    private GxReplayer? _gxVerifyReplayer;
 
     /// <summary>是否已收到可插值的 GX 场景(有 prev/curr 且不是切镜)。</summary>
     private bool _gxActive;
@@ -202,7 +203,7 @@ public sealed unsafe partial class FrameRenderer
     /// </summary>
     private void SnapshotRealGxPolygons()
     {
-        int length = _polygonBytes;
+        int length = _polygonBytes + sizeof(uint); // 保留紧跟多边形的正文标记
         if (length <= 0 || _polygonsOffset + length > _frame.Length)
         {
             _gxRealPolygonLength = 0;
@@ -266,6 +267,7 @@ public sealed unsafe partial class FrameRenderer
                 return restored;
             }
 
+            bool marginOnly = _submittedMargins.Width > 0 && !_hasDialogPlane && float.IsNaN(GxDebugForcedAlpha);
             long interpStart = Stopwatch.GetTimestamp();
             _gxReplayer.Replay(
                 startState,
@@ -276,6 +278,7 @@ public sealed unsafe partial class FrameRenderer
                 out IReadOnlyList<GeometryEngine.Polygon> polygons,
                 out IReadOnlyList<GeometryEngine.Vertex> marginVertices,
                 out IReadOnlyList<GeometryEngine.Polygon> marginPolygons,
+                marginOnly: marginOnly,
                 skipMargin: _gxRealMarginPolygonCount <= 8);
             if (_gxRealMarginPolygonCount <= 8 && marginPolygons.Count > 8)
             {
@@ -296,11 +299,11 @@ public sealed unsafe partial class FrameRenderer
 
             GxDebugLastBlended = true;
             GxDebugLastAlpha = alpha;
-            GxDebugLastPolygonCount = polygons.Count;
+            GxDebugLastPolygonCount = marginOnly ? marginPolygons.Count : polygons.Count;
             GxDebugLastEntryCount = entries.Length;
-            GxDebugLastVertexHash = HashVertices(vertices);
+            GxDebugLastVertexHash = float.IsNaN(GxDebugForcedAlpha) ? 0ul : HashVertices(vertices);
             long writeStart = Stopwatch.GetTimestamp();
-            bool writeOk = WriteGxPolygons(polygons, vertices, marginPolygons, marginVertices, swapParameters);
+            bool writeOk = WriteGxPolygons(polygons, vertices, marginPolygons, marginVertices, swapParameters, marginOnly);
             DbgWriteOk = writeOk;
             GxDebugLastWriteMs = (float)((Stopwatch.GetTimestamp() - writeStart) * 1000.0 / Stopwatch.Frequency);
             if (!writeOk)
@@ -331,21 +334,43 @@ public sealed unsafe partial class FrameRenderer
         IReadOnlyList<GeometryEngine.Vertex> vertices,
         IReadOnlyList<GeometryEngine.Polygon> marginPolygons,
         IReadOnlyList<GeometryEngine.Vertex> marginVertices,
-        uint? swapParameters)
+        uint? swapParameters,
+        bool marginOnly = false)
     {
-        DbgWriteEnd = -1;
-        DbgWriteCap = -1;
-        var sortedMain = SortPolygons(polygons, vertices, swapParameters, _gxPolygons);
-        List<SortedPolygon> sortedMargin;
-        if (marginPolygons.Count == 0)
+        List<SortedPolygon> sortedMain;
+        if (marginOnly)
         {
-            _gxMarginPolygons.Clear();
-            sortedMargin = _gxMarginPolygons;
+            _sortMainResult.Clear();
+            sortedMain = _sortMainResult;
         }
         else
         {
-            sortedMargin = SortPolygons(marginPolygons, marginVertices, swapParameters, _gxMarginPolygons);
+            sortedMain = SortPolygons(polygons, vertices, swapParameters, _sortMainResult);
         }
+
+        List<SortedPolygon> sortedMargin;
+        if (marginPolygons.Count == 0)
+        {
+            _sortMarginResult.Clear();
+            sortedMargin = _sortMarginResult;
+        }
+        else
+        {
+            sortedMargin = SortPolygons(marginPolygons, marginVertices, swapParameters, _sortMarginResult);
+        }
+
+        return WriteSortedGxPolygons(sortedMain, vertices, sortedMargin, marginVertices, marginOnly);
+    }
+
+    private bool WriteSortedGxPolygons(
+        List<SortedPolygon> sortedMain,
+        IReadOnlyList<GeometryEngine.Vertex> vertices,
+        List<SortedPolygon> sortedMargin,
+        IReadOnlyList<GeometryEngine.Vertex> marginVertices,
+        bool marginOnly = false)
+    {
+        DbgWriteEnd = -1;
+        DbgWriteCap = -1;
 
         // 合理性保护:混合重放出的多边形数应与实帧残留数相当(裁剪/背面剔除会有少量差异)。
         // 若数量相差过大(例如场景切换时错误对齐导致 3D 层整形消失),直接放弃本帧混合,回退到真帧,
@@ -354,7 +379,7 @@ public sealed unsafe partial class FrameRenderer
         DbgMarginBlend = sortedMargin.Count;
         DbgRealMain = _gxRealMainPolygonCount;
         DbgRealMargin = _gxRealMarginPolygonCount;
-        if (!GxPolygonCountPlausible(sortedMain.Count, _gxRealMainPolygonCount)
+        if ((!marginOnly && !GxPolygonCountPlausible(sortedMain.Count, _gxRealMainPolygonCount))
             || !GxPolygonCountPlausible(sortedMargin.Count, _gxRealMarginPolygonCount))
         {
             return false;
@@ -365,16 +390,21 @@ public sealed unsafe partial class FrameRenderer
         long mainBytes = (long)mainWords * sizeof(uint);
         long marginBytes = (long)marginWords * sizeof(uint);
         long end = _polygonsOffset + mainBytes + marginBytes;
+        // 插帧不能把正文平面的头部移入多边形数据，或把多边形误读成皮肤参数。
+        if (_hasDialogPlane && end != _polygonsOffset + _polygonBytes) return false;
         int capacity = Math.Min(_frame.Length, _frameCapacity);
         DbgWriteEnd = (int)Math.Min(end, int.MaxValue);
         DbgWriteCap = capacity;
-        if (end > capacity)
+        if (end + sizeof(uint) > capacity)
         {
             return false;
         }
 
         var span = _frame.AsSpan();
-        WritePolygons(sortedMain, vertices, MemoryMarshal.Cast<byte, uint>(span.Slice(_polygonsOffset, (int)mainBytes)));
+        if (mainWords > 0)
+        {
+            WritePolygons(sortedMain, vertices, MemoryMarshal.Cast<byte, uint>(span.Slice(_polygonsOffset, (int)mainBytes)));
+        }
         int marginOffset = _polygonsOffset + (int)mainBytes;
         if (marginWords > 0 && marginVertices.Count > 0)
         {
@@ -387,7 +417,8 @@ public sealed unsafe partial class FrameRenderer
         header[3] = (uint)sortedMargin.Count;
         header[4] = (uint)(marginOffset / sizeof(uint));
 
-        UploadGxRegions((int)(mainBytes + marginBytes));
+        if (!_hasDialogPlane) span.Slice((int)end,sizeof(uint)).Clear();
+        UploadGxRegions((int)(mainBytes + marginBytes) + sizeof(uint));
         return true;
     }
 
@@ -534,7 +565,7 @@ public sealed unsafe partial class FrameRenderer
     {
         long verifyStart = Stopwatch.GetTimestamp();
         long start = verifyStart;
-        _gxReplayer.Replay(
+        (_gxVerifyReplayer ??= new GxReplayer()).Replay(
             scene,
             out IReadOnlyList<GeometryEngine.Vertex> vertices,
             out IReadOnlyList<GeometryEngine.Polygon> polygons,

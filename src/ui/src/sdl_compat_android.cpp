@@ -356,6 +356,38 @@ char* SDL_GetClipboardText() {
     return nullptr;
 }
 
+SDL_GamepadType SDL_GetGamepadTypeForID(SDL_JoystickID) {
+    return SDL_GAMEPAD_TYPE_UNKNOWN;
+}
+
+Uint16 SDL_GetGamepadVendorForID(SDL_JoystickID) {
+    return 0;
+}
+
+const char* SDL_GetGamepadNameForID(SDL_JoystickID) {
+    return "";
+}
+
+const char* SDL_GetError() {
+    return "";
+}
+
+const char* SDL_GetBasePath() {
+    return nullptr;
+}
+
+const char* SDL_getenv(const char* name) {
+    return name ? std::getenv(name) : nullptr;
+}
+
+SDL_Window* SDL_GetKeyboardFocus() { return nullptr; }
+SDL_Window* SDL_GetWindowFromID(SDL_WindowID) { return nullptr; }
+SDL_WindowID SDL_GetWindowID(SDL_Window*) { return 0; }
+bool SDL_TextInputActive(SDL_Window*) { return false; }
+bool SDL_StartTextInput(SDL_Window*) { return false; }
+bool SDL_StopTextInput(SDL_Window*) { return false; }
+void SDL_Log(const char*, ...) {}
+
 // ------------------------------------------------------------------------------------------------- system interface
 SystemInterface_SDL::SystemInterface_SDL(SDL_Window* window_) : window(window_) {}
 

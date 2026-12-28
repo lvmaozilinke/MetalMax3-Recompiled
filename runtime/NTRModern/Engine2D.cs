@@ -57,6 +57,8 @@ internal sealed class Engine2D
     private readonly ushort[] _written = new ushort[RegistersEnd / 2];
     private readonly int[] _referencePoints = new int[ReferencePointCount];
     private int _activeWindows;
+    private uint _lastCaptureCnt;
+    private bool _capturePending;
 
     private Engine2D(bool isEngineB) => IsEngineB = isEngineB;
 
@@ -117,6 +119,18 @@ internal sealed class Engine2D
         }
     }
 
+    internal bool ConsumePendingDisplayCapture(out uint captureCnt)
+    {
+        if (!_capturePending)
+        {
+            captureCnt = 0;
+            return false;
+        }
+        _capturePending = false;
+        captureCnt = _lastCaptureCnt;
+        return true;
+    }
+
     public void CaptureLine(Span<uint> words)
     {
         for (int i = 0; i < _registers.Length / 2; i++)
@@ -138,6 +152,8 @@ internal sealed class Engine2D
         Array.Clear(_written);
         Array.Clear(_referencePoints);
         _activeWindows = 0;
+        _lastCaptureCnt = 0;
+        _capturePending = false;
     }
 
     private void ReloadReferencePoint(uint register)
@@ -195,7 +211,10 @@ internal sealed class Engine2D
                 value = (ushort)((value & ~DISP3DCNTAcknowledged) | (_registers[offset / 2] & DISP3DCNTAcknowledged & ~value));
                 break;
             case DISPCAPCNT + 2 when (value & mask & CaptureEnable) != 0:
-                throw new NotSupportedException("The ARM9 started a display capture, which isn't supported.");
+                _lastCaptureCnt = ((uint)merged << 16) | _registers[DISPCAPCNT / 2];
+                _capturePending = true;
+                value &= 0x7fff;
+                break;
             case DISP_MMEM_FIFO or DISP_MMEM_FIFO + 2:
                 throw new NotSupportedException("The ARM9 wrote to the main memory display FIFO, which isn't supported.");
             case MASTER_BRIGHT when (value & mask & MasterBrightReserved) == MasterBrightReserved:

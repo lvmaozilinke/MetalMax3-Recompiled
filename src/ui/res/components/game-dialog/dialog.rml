@@ -1,0 +1,12 @@
+<!-- 游戏对话框模板 -->
+ <!-- npc名称背景 -->
+<modal-header>
+    <!-- npc 名称 -->
+    <modal-title></modal-title>
+</modal-header>
+<!-- 主对话框内容 -->
+<modal-body></modal-body>
+<!-- 对话框内容区域 -->
+<modal-content></modal-content>
+<!-- 对话框操作按钮区域 -->
+<modal-actions></modal-actions>

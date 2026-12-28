@@ -189,6 +189,15 @@ internal static class StampShopSellOverlayView
             () => PanelBytes(sig, () => StampShopSellRenderer.RenderConfirm(count, total)));
     }
 
+    /// <summary>显示上屏中央的仓库寄存二次确认面板（选中格数 / 仓库剩余格数）。</summary>
+    internal static void ShowConfirmDeposit(int count, int remainingSlots)
+    {
+        string sig = $"CD|{count}|{remainingSlots}";
+        BitmapOverlay.Show(1, sig, TopPanelRect(),
+            StampShopSellRenderer.QtyPickWidth, StampShopSellRenderer.QtyPickHeight,
+            () => PanelBytes(sig, () => StampShopSellRenderer.RenderConfirmDeposit(count, remainingSlots)));
+    }
+
     internal static void HideQtyPick() => BitmapOverlay.Hide(1);
 
     /// <summary>每帧（SDL 线程）调用：槽 2 手指光标位置与悬浮动画（只改偏移，不重传纹理）。</summary>

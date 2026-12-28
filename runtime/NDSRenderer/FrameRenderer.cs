@@ -170,6 +170,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         new() { Binding = 3, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
         new() { Binding = 4, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
         new() { Binding = 5, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        new() { Binding = 6, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
     ];
 
     private const int MaxFramesInFlight = 2;
@@ -185,6 +186,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly bool _hasFastPipeline;
     private readonly Pipeline _drawObj;
     private readonly bool _hasObjPipeline;
+    private readonly Pipeline _captureDisplay;
     public static bool Fast2DEnabled = true;
     private static long s_fast2dFrames;
     private static long s_drawFrameFrames;
@@ -328,6 +330,17 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private uint _finalCaptureHeight;
     private bool _finalCapturePending;
 
+    // 硬件 DISPCAPCNT GPU 端捕获缓冲（512 KB，对应 Bank A..D 的原生 RGB555 像素，零 CPU 回读）
+    private const int VramCaptureSizeBytes = 4 * 0x20000;
+    private Buffer _vramCaptureBuffer;
+    private DeviceMemory _vramCaptureMemory;
+    private bool _vramCaptureInitialized;
+    private uint _captureMask;
+    private readonly ulong[] _captureSlotHashes = new ulong[16];
+    private int _framesSinceLastCapture;
+    private bool _dispCapArmed;
+    private uint _dispCapCnt;
+
     /// <summary>调试:在 UI 叠加层绘制后、提交呈现前把最终交换链画面复制到主机可见缓冲区,供 <see cref="TakeFinalScreenshot"/> 读取。</summary>
     public bool CaptureFinalFrame { get; set; }
     // 叠加布局检测用的异步截图：复制命令搭在正常 Present 提交里，下一次等待 GPU 完成后再读取。
@@ -435,7 +448,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         ConfigureHdTextureBudget(vulkan);
         _descriptorSetLayout = CreateDescriptorSetLayout();
         _pipelineLayout = CreatePipelineLayout();
-
         // Build every pipeline independently and report each one. Some mobile drivers (Adreno in particular) can
         // reject a single compute pipeline with VK_ERROR_UNKNOWN while accepting the others, and without this the
         // first failure hides which shader is actually too demanding for the driver.
@@ -447,6 +459,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _rasterize = TryCreatePipeline(rasterizeEntry, _pipelineLayout, failures);
         _finishRendering = TryCreatePipeline("FinishRendering", _pipelineLayout, failures);
         _drawFrame = TryCreatePipeline(drawFrameEntry, _pipelineLayout, failures);
+        _captureDisplay = TryCreatePipeline("CaptureDisplay", _pipelineLayout, failures);
         var fastFailures = new List<string>();
         long fastStart = Stopwatch.GetTimestamp();
         _drawFrameFast = TryCreatePipeline("DrawFrameFast", _pipelineLayout, fastFailures);
@@ -500,6 +513,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _fence = _fences[0];
         _renderingBuffer = CreateBuffer(RenderingSizeBytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.DeviceLocalBit, out _renderingMemory);
         BindStorageBuffer(2, _renderingBuffer);
+        _vramCaptureBuffer = CreateBuffer(VramCaptureSizeBytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.DeviceLocalBit, out _vramCaptureMemory);
+        BindStorageBuffer(6, _vramCaptureBuffer);
         // 叠加层 staging 区一次性按 2 个槽分配(EnemyHp + HD 状态),约 4KB,开销可忽略。
         // 绝不在进出战斗时销毁重建 buffer——DestroyBuffers 不等待在飞行的 GPU 命令,
         // 反复重建会导致 vkQueueSubmit ErrorDeviceLost(第二次进战斗崩溃)。
@@ -621,17 +636,17 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// smoothly in a big window. <paramref name="insets"/> are drawn on top of the picture.
     /// </para>
     /// </summary>
-    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null)
+    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null, ReadOnlySpan<byte> dialog = default, bool hideHunterPrompt = false)
     {
         // ARM9/ARM7 的共享 VBlank 事件可能竞争；即使事件层已原子认领，这里再串行化整个提交，
         // 保护 _submitPolygons/_submitMarginPolygons/_frameBack，防止 header 与 size/counts 来自不同提交。
         lock (_submitGate)
         {
-            SubmitCore(frame, sizing, margins, scroll, insets, options, overlay, overlay2);
+            SubmitCore(frame, sizing, margins, scroll, insets, options, overlay, overlay2, dialog, hideHunterPrompt);
         }
     }
 
-    private void SubmitCore(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null)
+    private void SubmitCore(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null, ReadOnlySpan<byte> dialog = default, bool hideHunterPrompt = false)
     {
         {
             int submitTid = Environment.CurrentManagedThreadId;
@@ -655,6 +670,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             {
                 marginPolygons = SortPolygons(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters, _submitMarginPolygons);
             }
+            if (hideHunterPrompt)
+            {
+                // 只过滤本帧排序副本，不能清除 ARM9 的正文、名牌或后续菜单需要的显存。
+                polygons.RemoveAll(IsHunterPrompt);
+                marginPolygons.RemoveAll(IsHunterPrompt);
+                dialog = default;
+            }
             int sortedMain = polygons.Count;
             int sortedMargin = marginPolygons.Count;
             int copiesOffset = LayoutsOffset + (frame.LayoutCount * LayoutSize);
@@ -662,7 +684,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             SubmitPolygons = polygons.Count;
             int polygonsOffset = copiesOffset + (frame.CopyCount * VideoFrame.KilobyteSize);
             int marginPolygonsOffset = polygonsOffset + (polygons.Count * PolygonWords * sizeof(uint));
-            int size = marginPolygonsOffset + (marginPolygons.Count * PolygonWords * sizeof(uint));
+            int dialogOffset = marginPolygonsOffset + (marginPolygons.Count * PolygonWords * sizeof(uint));
+            // DrawFrame 在多边形区之后读取同帧的正文。多布局帧不能套用帧末像素。
+            bool hasDialog = dialog.Length == 768 * 144 && frame.LayoutCount == 1;
+            int size = dialogOffset + sizeof(uint) + (hasDialog ? dialog.Length + sizeof(uint) : 0);
             // 打包写后缓冲 _frameBack；写完后在锁内与 _frame 交换引用，模拟线程与 present 线程互不踩踏。
             byte[] back = _frameBack;
             if (back.Length < size)
@@ -733,7 +758,15 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             BinaryPrimitives.WriteUInt32LittleEndian(block[CopiesStartOffset..], (uint)(copiesOffset / sizeof(uint)));
             MemoryMarshal.AsBytes(frame.Layouts.AsSpan(0, frame.LayoutCount * VideoFrame.VideoMemoryKilobytes)).CopyTo(block[LayoutsOffset..]);
             frame.Copies.AsSpan(0, frame.CopyCount * VideoFrame.KilobyteSize).CopyTo(block[copiesOffset..]);
-            WritePolygons(polygons, rendering.Vertices, MemoryMarshal.Cast<byte, uint>(block[polygonsOffset..]));
+            var offset = hasDialog && DialogOffset != default && DialogStart(polygons, rendering.Vertices) >= 0
+                ? DialogOffset : default;
+            // 办事处的选择框占 y=57..136，保留它的光标和原版输入区域。
+            if (offset.Y is > -134 and < 0 && polygons.Exists(p =>
+                p.Polygon.Attributes == 0x201F00C0 && p.Polygon.TextureParameters == 0x06107F40 &&
+                p.Polygon.PaletteBase == 0xFFC && p.Polygon.Depths[0] == 2096640))
+                offset.Y = -135;
+            int plate = offset != default ? NameplateStart(polygons, rendering.Vertices) : -1;
+            WritePolygons(polygons, rendering.Vertices, MemoryMarshal.Cast<byte, uint>(block[polygonsOffset..]), offset, plate);
             WritePolygons(marginPolygons, rendering.MarginVertices, MemoryMarshal.Cast<byte, uint>(block[marginPolygonsOffset..]));
 
             SubmitTailTicks = Stopwatch.GetTimestamp() - t3;
@@ -755,6 +788,16 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 }
                 _frameBack = _frame;
                 _frame = back;
+                _hasDialogPlane = hasDialog;
+                _dialogMoved = offset != default || hideHunterPrompt;
+                uint placement = (uint)(1 | ((offset.X + 4) << 8) | ((offset.Y + 137) << 16));
+                if (plate >= 0) placement |= 2;
+                BinaryPrimitives.WriteUInt32LittleEndian(block[dialogOffset..], hideHunterPrompt ? 4u : hasDialog ? placement : 0u);
+                if (hasDialog)
+                {
+                    BinaryPrimitives.WriteInt32LittleEndian(block[(dialogOffset + 4)..], DialogInk);
+                    dialog.CopyTo(block[(dialogOffset + 8)..]);
+                }
                 _frameSize = size;
                 _submittedOverlay = overlay;
                 _submittedOverlay2 = overlay2;
@@ -762,6 +805,77 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 _hasNewFrame = true;
                 _submitRevision++;
                 _submittedFastEligible = fastEligible;
+
+                var vram = frame.VRAM;
+                if (Engine2D.A.ConsumePendingDisplayCapture(out uint capCnt))
+                {
+                    _framesSinceLastCapture = 0;
+                    int bank = (int)((capCnt >> 16) & 3);
+                    int midLine = (Video.VisibleLines / 2) * VideoFrame.WordsPerLine;
+                    uint vcntWord = frame.Lines[midLine + 66 + (bank / 4)];
+                    uint vcnt = (vcntWord >> ((bank & 3) * 8)) & 0xFF;
+                    uint mstMask = bank >= 2 ? 7u : 3u;
+                    if ((vcnt & 0x80) != 0 && (vcnt & mstMask) == 0)
+                    {
+                        _dispCapCnt = capCnt;
+                        _dispCapArmed = true;
+                        uint slotMask = DisplayCaptureSlotMask(capCnt);
+                        for (int slot = 0; slot < 16; slot++)
+                        {
+                            if ((slotMask & (1u << slot)) != 0)
+                            {
+                                _captureSlotHashes[slot] = SampleVramSlotHash(vram, slot);
+                            }
+                        }
+                    }
+                }
+                else if (_captureMask != 0)
+                {
+                    _framesSinceLastCapture++;
+                }
+
+                if (_captureMask != 0)
+                {
+                    int midLine = (Video.VisibleLines / 2) * VideoFrame.WordsPerLine;
+                    uint dispA = frame.Lines[midLine];
+                    uint dispB = frame.Lines[midLine + Engine2D.WordsPerLine];
+                    uint dispModeA = (dispA >> 16) & 3u;
+                    uint dispBankA = (dispA >> 18) & 3u;
+                    uint bgModeB = dispB & 7u;
+                    bool engineBUsesDirectBitmap = bgModeB is 3 or 4 or 5;
+
+                    for (int slot = 0; slot < 16; slot++)
+                    {
+                        uint bit = 1u << slot;
+                        if ((_captureMask & bit) == 0)
+                        {
+                            continue;
+                        }
+
+                        ulong hash = SampleVramSlotHash(vram, slot);
+                        if (hash != _captureSlotHashes[slot])
+                        {
+                            _captureMask &= ~bit;
+                            continue;
+                        }
+
+                        if (_framesSinceLastCapture >= 6)
+                        {
+                            int bank = slot >> 2;
+                            uint vcntWord = frame.Lines[midLine + 66 + (bank / 4)];
+                            uint vcnt = (vcntWord >> ((bank & 3) * 8)) & 0xFF;
+                            uint mstMask = bank >= 2 ? 7u : 3u;
+                            bool isLcdc = (vcnt & 0x80) != 0 && (vcnt & mstMask) == 0;
+                            bool isDirectDisp = dispModeA == 2 && dispBankA == (uint)bank;
+                            bool isEngineBBitmap = engineBUsesDirectBitmap && bank == 2 && (vcnt & 0x87) == 0x84;
+                            if (!isLcdc && !isDirectDisp && !isEngineBBitmap)
+                            {
+                                _captureMask &= ~bit;
+                            }
+                        }
+                    }
+                }
+
                 // 路线 1 Phase 3:记下 3D 多边形区(主 + 边距,两者连续)的位置。
                 _polygonsOffset = polygonsOffset;
                 _polygonBytes = (polygons.Count + marginPolygons.Count) * PolygonWords * sizeof(uint);
@@ -1338,6 +1452,51 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _finalCapturePending = true;
     }
 
+    private static ulong SampleVramSlotHash(ReadOnlySpan<byte> vram, int slot)
+    {
+        int baseOffset = slot * 0x8000;
+        if (baseOffset + 0x8000 > vram.Length)
+        {
+            return 0;
+        }
+
+        // 完整 32KB 64-bit FNV-1a 哈希（仅在 _captureMask != 0 或捕获触发时运行，平时零开销）
+        ReadOnlySpan<ulong> words = MemoryMarshal.Cast<byte, ulong>(vram.Slice(baseOffset, 0x8000));
+        ulong hash = 14695981039346656037ul;
+        for (int i = 0; i < words.Length; i++)
+        {
+            hash ^= words[i];
+            hash *= 1099511628211ul;
+        }
+
+        return hash;
+    }
+
+    private static uint DisplayCaptureSlotMask(uint capCnt)
+    {
+        int bank = (int)((capCnt >> 16) & 3);
+        int writeOffset = (int)((capCnt >> 18) & 3) * 0x8000;
+        int sizeMode = (int)((capCnt >> 20) & 3);
+        int sizeBytes = sizeMode switch
+        {
+            0 => 128 * 128 * 2,
+            1 => 256 * 64 * 2,
+            2 => 256 * 128 * 2,
+            _ => 256 * 192 * 2,
+        };
+
+        uint mask = 0;
+        int slots = (sizeBytes + 0x7FFF) / 0x8000;
+        int firstSlot = writeOffset / 0x8000;
+        for (int i = 0; i < slots; i++)
+        {
+            int slotInBank = (firstSlot + i) & 3;
+            mask |= 1u << (bank * 4 + slotInBank);
+        }
+
+        return mask;
+    }
+
     /// <summary>
     /// 请求在正常呈现流程里顺带抓取一张供叠加布局指纹使用的截图。
     /// 不额外提交命令、不阻塞等待 GPU；下一次 Present 完成后用 <see cref="ConsumeOverlayScreenshot"/> 取走结果。
@@ -1572,6 +1731,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 _vulkan.Api.DestroyFence(_vulkan.Device, _fences[i], null);
             }
         }
+        if (_vramCaptureBuffer.Handle != 0)
+        {
+            _vulkan.Api.DestroyBuffer(_vulkan.Device, _vramCaptureBuffer, null);
+            _vulkan.Api.FreeMemory(_vulkan.Device, _vramCaptureMemory, null);
+            _vramCaptureBuffer = default;
+            _vramCaptureMemory = default;
+        }
         _vulkan.Api.DestroyCommandPool(_vulkan.Device, _commandPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _marginDescriptorPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _filterDescriptorPool, null);
@@ -1593,6 +1759,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawObj, null);
         }
+        _vulkan.Api.DestroyPipeline(_vulkan.Device, _captureDisplay, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _marginPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _filterPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _transitionPipelineLayout, null);
@@ -1679,6 +1846,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// 错误钳制到 192。因此 scale3D &gt; 1 时在这里按顶点重算包围盒并用 16 位字段排序;
     /// scale3D == 1 时完全走 <see cref="YSorting.Sort"/>,与原版逐位一致。
     /// </summary>
+    private readonly List<SortedPolygon> _sortMainResult = new(2048);
+    private readonly List<SortedPolygon> _sortMarginResult = new(4096);
+
     /// <summary>帧级快速 2D 路由条件：mode 0/1、无马赛克、所有启用 BG 都是文字/3D（无 affine/bitmap 回落层）。</summary>
     private static bool ComputeFastEligibility(VideoFrame frame)
     {
@@ -1851,13 +2021,104 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// <summary>16 位 Top / 16 位 Bottom 的排序键,高分辨率下不会互相污染。</summary>
     private static long HighResSortKey(SortedPolygon polygon) => ((long)polygon.Bottom << 16) | (uint)polygon.Top;
 
-    private static void WritePolygons(List<SortedPolygon> polygons, IReadOnlyList<GeometryEngine.Vertex> vertices, Span<uint> destination)
+    private static bool IsHunterPrompt(SortedPolygon item)
     {
+        var p = item.Polygon;
+        return p.Vertices.Length == 4 && (p.Attributes,p.TextureParameters,p.PaletteBase,p.Depths[0]) is
+            (0x301F00C0,0x061060C6,0xF0C,1048064) or // 正文框
+            (0x201F00C0,0x06106212,0xF15,2096640) or // 名牌
+            (0x311F00C0,0x2C907FF6,0xFFF,982528);   // 翻页箭头
+    }
+
+    public int DialogTint { get; set; }
+    public int? DialogColor { get; set; }
+    public int DialogInk { get; set; } = 0xFFFFFF;
+    public (int X,int Y) DialogOffset { get; set; }
+    private bool _hasDialogPlane;
+    private bool _dialogMoved;
+
+    // 仅验证过猎人办事处的三片名牌。不能把同层菜单或其他 BG1 内容一起移走。
+    private int NameplateStart(List<SortedPolygon> polygons, IReadOnlyList<GeometryEngine.Vertex> vertices)
+    {
+        ReadOnlySpan<int> xs = [4,20,76,92];
+        for (int i=polygons.Count-3; i>=0; i--)
+        {
+            int j=0;
+            for (;j<3;j++)
+            {
+                var p = polygons[i+j].Polygon;
+                if (p.TextureParameters != 0x06106212 || p.Attributes != 0x201F00C0 ||
+                    p.PaletteBase != 0xF15 || p.Vertices.Length != 4 || p.Depths[0] != 2096640) break;
+                var a = vertices[p.Vertices[0]];
+                var b = vertices[p.Vertices[2]];
+                if (a.ScreenX != xs[j]*Scale3D || b.ScreenX != xs[j+1]*Scale3D ||
+                    a.ScreenY/Scale3D is <114 or >115 || b.ScreenY/Scale3D != 139) break;
+            }
+            if (j==3) return i;
+        }
+        return -1;
+    }
+
+    // 只识别合并中文版底部正文框。完整九块通过后才改提交副本，不碰原顶点。
+    private int DialogStart(List<SortedPolygon> polygons, IReadOnlyList<GeometryEngine.Vertex> vertices)
+    {
+        ReadOnlySpan<int> xs = [4,20,236,252];
+        ReadOnlySpan<int> ys = [137,153,175,191];
+        for (int i=polygons.Count-9; i>=0; i--)
+        {
+            if (polygons[i].Polygon.TextureParameters != 0x061060C6) continue;
+            int occupied = 0;
+            for (int j=0; j<9; j++)
+            {
+                var p = polygons[i+j].Polygon;
+                if (p.Attributes != 0x301F00C0 || p.TextureParameters != 0x061060C6 ||
+                    p.PaletteBase != 0xF0C || p.Vertices.Length != 4 || p.Depths[0] != 1048064) break;
+                var first = vertices[p.Vertices[0]];
+                int col = xs.IndexOf((int)first.ScreenX / Scale3D);
+                int row = ys.IndexOf((int)first.ScreenY / Scale3D);
+                if (col is < 0 or > 2 || row is < 0 or > 2) break;
+                int k = 0;
+                for (; k<4; k++)
+                {
+                    var v = vertices[p.Vertices[k]];
+                    if (v.ScreenX != xs[col+(k>=2 ? 1 : 0)]*Scale3D ||
+                        v.ScreenY/Scale3D != ys[row+(k is 1 or 2 ? 1 : 0)]) break;
+                }
+                if (k != 4) break;
+                occupied |= 1 << (row*3+col);
+            }
+            if (occupied == 0x1FF) return i;
+        }
+        return -1;
+    }
+
+    private void WritePolygons(List<SortedPolygon> polygons, IReadOnlyList<GeometryEngine.Vertex> vertices, Span<uint> destination,
+        (int X,int Y) offset = default, int plate = -1)
+    {
+        static uint Color(byte r, byte g, byte b) => FinalColor(r) | (FinalColor(g)<<10) | (FinalColor(b)<<20);
+        uint tint = DialogTint switch
+        {
+            1 => Color(63,12,62), 2 => Color(18,36,63),
+            3 => Color(63,32,14), 4 => Color(16,42,32), _ => 0u
+        };
+        if (DialogColor is int rgb) tint = Color((byte)(rgb >> 18), (byte)((rgb >> 10)&63), (byte)((rgb >> 2)&63));
+        bool recolor = tint != 0 || DialogColor.HasValue;
+        int start = !recolor && offset == default ? -1 : DialogStart(polygons, vertices);
         for (int i = 0; i < polygons.Count; i++)
         {
             var ordered = polygons[i];
             var polygon = ordered.Polygon;
             var words = destination.Slice(i * PolygonWords, PolygonWords);
+            bool panel = start >= 0 && i >= start && i < start+9;
+            bool move = offset != default && (panel || (polygon.Attributes == 0x311F00C0 &&
+                polygon.TextureParameters == 0x2C907FF6 && polygon.PaletteBase == 0xFFF &&
+                polygon.Vertices.Length == 4 && polygon.Depths[0] == 982528 && ordered.Top >= 137*Scale3D));
+            int dx = move ? offset.X * Scale3D : 0, dy = move ? offset.Y * Scale3D : 0;
+            if (plate >= 0 && i >= plate && i < plate+3)
+            {
+                dx = offset.X * Scale3D;
+                dy = (offset.Y < -114 ? offset.Y+76 : offset.Y) * Scale3D;
+            }
             words.Clear();
 
             bool isShadowMask = (polygon.Attributes & (PolygonID | ShadowMode)) == ShadowMode;
@@ -1869,20 +2130,31 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             words[2] = polygon.PaletteBase;
             words[3] = (uint)polygon.Vertices.Length | (polygon.IsFrontFacing ? FacingFlag : 0) | (ordered.IsDot ? DotFlag : 0) | (isShadowMask ? ShadowMaskFlag : 0) | (isShadow ? ShadowFlag : 0)
                 | ((uint)ordered.TopVertex << 8) | ((uint)ordered.BottomVertex << 12);
-            words[4] = (uint)ordered.Top | ((uint)ordered.Bottom << 16);
+            words[4] = (uint)(ordered.Top+dy) | ((uint)(ordered.Bottom+dy) << 16);
 
+            int minX = int.MaxValue;
+            int maxX = int.MinValue;
             for (int v = 0; v < polygon.Vertices.Length; v++)
             {
                 var vertex = vertices[polygon.Vertices[v]];
                 var vertexWords = words.Slice(PolygonHeaderWords + (v * VertexWords), VertexWords);
+                int sx = vertex.ScreenX + dx;
+                if (sx < minX) minX = sx;
+                if (sx > maxX) maxX = sx;
                 // 位宽:X 走有符号 16 位(着色器 SignExtend(...,16)),Y 走无符号 16 位。
                 // 8x 时边距窗口 X 范围约 -2048..4096、Y <= 192*8=1536,均在 16 位内,打包安全。
-                vertexWords[0] = (ushort)vertex.ScreenX | (((uint)vertex.ScreenY & 0xFFFF) << 16);
+                vertexWords[0] = (ushort)sx | (((uint)(vertex.ScreenY+dy) & 0xFFFF) << 16);
                 vertexWords[1] = (uint)polygon.Depths[v];
                 vertexWords[2] = (uint)polygon.NormalizedWs[v];
                 vertexWords[3] = FinalColor(vertex.Red) | (FinalColor(vertex.Green) << 10) | (FinalColor(vertex.Blue) << 20);
+                if (panel && recolor) vertexWords[3] = tint;
                 vertexWords[4] = (ushort)vertex.S | ((uint)(ushort)vertex.T << 16);
             }
+
+            // 将 X-AABB 按 32px 量化为有符号 8 位写入 flags(words[3]) 高 16 位，供 Rasterize.slang Stage A 预剔除。
+            int qMin = polygon.Vertices.Length == 0 ? -128 : Math.Clamp(minX >> 5, -128, 127);
+            int qMax = polygon.Vertices.Length == 0 ? 127 : Math.Clamp(maxX >> 5, -128, 127);
+            words[3] |= ((uint)(byte)(sbyte)qMin << 16) | ((uint)(byte)(sbyte)qMax << 24);
         }
     }
 
@@ -2019,8 +2291,25 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                     WaitForFence(otherFence);
                 }
                 uint scale3D = (uint)Scale3D;
+                uint capMask;
+                bool doCapture;
+                uint capCnt;
+                lock (_submittedLock)
+                {
+                    capMask = _captureMask;
+                    doCapture = _dispCapArmed;
+                    capCnt = _dispCapCnt;
+                    _dispCapArmed = false;
+                }
                 long shaderStart = Stopwatch.GetTimestamp();
-                RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale), Scale3D = scale3D }, outputChanged);
+                RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale), Scale3D = scale3D, CaptureMask = capMask, CaptureCnt = capCnt }, outputChanged, doCapture);
+                if (doCapture)
+                {
+                    lock (_submittedLock)
+                    {
+                        _captureMask |= DisplayCaptureSlotMask(capCnt);
+                    }
+                }
                 LastShaderMs = (float)((Stopwatch.GetTimestamp() - shaderStart) * 1000.0 / Stopwatch.Frequency);
             }
 
@@ -2045,9 +2334,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _lastRenderedAlpha = -1f;
             return false;
         }
+
         lock (_submittedLock)
         {
-            if (!_gxActive || !_hasSubmittedFrame)
+            if (!_gxActive || !_hasSubmittedFrame || _dialogMoved)
             {
                 _lastRenderedAlpha = -1f;
                 return false;
@@ -3121,8 +3411,25 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         return true;
     }
 
-    private void RunShader(DrawParameters parameters, bool isNewOutput)
+    private void RunShader(DrawParameters parameters, bool isNewOutput, bool doCapture)
     {
+        if (!_vramCaptureInitialized)
+        {
+            _vulkan.Api.CmdFillBuffer(_commandBuffer, _vramCaptureBuffer, 0, VramCaptureSizeBytes, 0);
+            var initBarrier = new BufferMemoryBarrier
+            {
+                SType = StructureType.BufferMemoryBarrier,
+                SrcAccessMask = AccessFlags.TransferWriteBit,
+                DstAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Buffer = _vramCaptureBuffer,
+                Size = Vk.WholeSize,
+            };
+            _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &initBarrier, 0, null);
+            _vramCaptureInitialized = true;
+        }
+
         ApplyPendingHdTextures();
         var oldLayout = isNewOutput ? ImageLayout.Undefined : ImageLayout.TransferSrcOptimal;
         Barrier(_output, oldLayout, ImageLayout.General, AccessFlags.TransferReadBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
@@ -3295,6 +3602,39 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                     1);
             }
 
+        }
+        if (doCapture)
+        {
+            var preCapBarrier = new BufferMemoryBarrier
+            {
+                SType = StructureType.BufferMemoryBarrier,
+                SrcAccessMask = AccessFlags.ShaderReadBit,
+                DstAccessMask = AccessFlags.ShaderWriteBit | AccessFlags.ShaderReadBit,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Buffer = _vramCaptureBuffer,
+                Size = Vk.WholeSize,
+            };
+            _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &preCapBarrier, 0, null);
+
+            uint sizeMode = (parameters.CaptureCnt >> 20) & 3u;
+            uint capW = sizeMode == 0u ? 128u : 256u;
+            uint capH = sizeMode == 0u ? 128u : sizeMode == 1u ? 64u : sizeMode == 2u ? 128u : 192u;
+            PushParameters(parameters);
+            _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _captureDisplay);
+            _vulkan.Api.CmdDispatch(_commandBuffer, (capW / 2 + 7) / 8, (capH + 7) / 8, 1);
+
+            var postCapBarrier = new BufferMemoryBarrier
+            {
+                SType = StructureType.BufferMemoryBarrier,
+                SrcAccessMask = AccessFlags.ShaderWriteBit,
+                DstAccessMask = AccessFlags.ShaderReadBit,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Buffer = _vramCaptureBuffer,
+                Size = Vk.WholeSize,
+            };
+            _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &postCapBarrier, 0, null);
         }
         _outputValid = true;
         if (MarginBackdropEnabled && _options.InBattle && parameters.Margin > 0)
@@ -5215,8 +5555,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         public uint Scroll;
         /// <summary>3D 内部渲染倍率,必须与 Common.slang 的 DrawParameters 布局一致。</summary>
         public uint Scale3D;
-
-        /// <summary>运行期诊断位(bit0 = 关掉 VRAM 读),必须与 Common.slang 的字段顺序一致。</summary>
         public uint DebugFlags;
+        /// <summary>DISPCAPCNT GPU 捕获槽位掩码,bit (bank * 4 + (offset >> 15)) 为 1 时从 vramCapture 读取。</summary>
+        public uint CaptureMask;
+        /// <summary>当前帧触发的 DISPCAPCNT 寄存器值(仅 CaptureDisplay pass 使用)。</summary>
+        public uint CaptureCnt;
     }
 }

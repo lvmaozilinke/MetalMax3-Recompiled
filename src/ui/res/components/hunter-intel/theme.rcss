@@ -1,0 +1,23 @@
+/* 只影响扩展情报窗口。dp 会跟随界面缩放。 */
+window.modal.hunter-intel {
+    background-color: #102526;
+    border: 2dp #86b5a1;
+    border-radius: 10dp;
+}
+.hunter-intel modal-dialog { padding: 24dp; gap: 14dp; }
+.hunter-intel modal-title { color: #a6cbb8; }
+.hunter-intel modal-body { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
+.hunter-intel .report, .hunter-intel .report div { display: block; }
+.hunter-intel .category { color: #ffcb71; font-size: 15dp; }
+.hunter-intel .headline { color: #fff6db; font-size: 26dp; margin: 6dp 0 10dp; }
+.hunter-intel .summary { color: #e2eee6; font-size: 18dp; line-height: 150%; }
+.hunter-intel .clue {
+    margin-top: 16dp;
+    border-left: 3dp #ffcb71;
+    padding: 10dp 12dp;
+    background-color: #1b3937;
+    color: #ffdf9d;
+    font-size: 16dp;
+    line-height: 145%;
+}
+.hunter-intel modal-actions { justify-content: flex-end; }

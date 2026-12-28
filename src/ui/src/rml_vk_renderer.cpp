@@ -227,6 +227,7 @@ bool RmlVkRenderer::Init(VkInstance instance, VkPhysicalDevice physicalDevice, V
     vkUpdateDescriptorSets(mDevice, 1, &write, 0, nullptr);
 
     mInitialized = true;
+    FlushPendingTextures();
     return true;
 }
 
@@ -294,6 +295,10 @@ void RmlVkRenderer::Shutdown() {
     }
     mDevice = VK_NULL_HANDLE;
     mInitialized = false;
+    for (Texture* t : mPendingTextures) {
+        delete t;
+    }
+    mPendingTextures.clear();
 }
 
 void RmlVkRenderer::DestroyRenderPassAndPipelines() {
@@ -496,6 +501,14 @@ void RmlVkRenderer::FlushGarbage() {
     mPrevGarbageGeometry.swap(mGarbageGeometry);
 
     for (Texture* t : mPrevGarbageTextures) {
+        if (t->pending) {
+            auto it = std::find(mPendingTextures.begin(), mPendingTextures.end(), t);
+            if (it != mPendingTextures.end()) {
+                mPendingTextures.erase(it);
+            }
+            delete t;
+            continue;
+        }
         if (t->set && mDescriptorPool) vkFreeDescriptorSets(mDevice, mDescriptorPool, 1, &t->set);
         if (t->view) vkDestroyImageView(mDevice, t->view, nullptr);
         if (t->image) vmaDestroyImage(mAllocator, t->image, t->alloc);
@@ -826,8 +839,9 @@ void RmlVkRenderer::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vect
     uint32_t dynOffset = static_cast<uint32_t>(mUboOffset);
     mUboOffset += mUboStride;
 
-    vkCmdBindPipeline(mCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, t ? mPipeTexture : mPipeColor);
-    if (t && t->set) {
+    const bool hasTex = (t && t->set);
+    vkCmdBindPipeline(mCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hasTex ? mPipeTexture : mPipeColor);
+    if (hasTex) {
         VkDescriptorSet sets[] = {mUboSet, t->set};
         vkCmdBindDescriptorSets(mCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mPipelineLayout, 0, 2, sets, 1, &dynOffset);
     } else {
@@ -847,12 +861,15 @@ void RmlVkRenderer::ReleaseGeometry(Rml::CompiledGeometryHandle handle) {
 }
 
 Rml::TextureHandle RmlVkRenderer::LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String& source) {
+    const bool isPrompt = source.find("prompts/") != Rml::String::npos;
     Rml::FileInterface* fi = Rml::GetFileInterface();
     if (!fi) {
+        if (isPrompt) std::fprintf(stderr, "[PROMPTS] LoadTexture FAIL no FileInterface: %s\n", source.c_str());
         return 0;
     }
     Rml::FileHandle fh = fi->Open(source);
     if (!fh) {
+        if (isPrompt) std::fprintf(stderr, "[PROMPTS] LoadTexture FAIL Open: %s\n", source.c_str());
         return 0;
     }
     fi->Seek(fh, 0, SEEK_END);
@@ -867,6 +884,7 @@ Rml::TextureHandle RmlVkRenderer::LoadTexture(Rml::Vector2i& texture_dimensions,
     SDL_IOStream* io = SDL_IOFromConstMem(data.data(), data.size());
     SDL_Surface* png = io ? SDL_LoadPNG_IO(io, true) : nullptr;
     if (!png) {
+        if (isPrompt) std::fprintf(stderr, "[PROMPTS] LoadTexture FAIL SDL_LoadPNG_IO(%zu bytes): %s (%s)\n", data.size(), source.c_str(), SDL_GetError());
         return 0;
     }
     SDL_Surface* rgba = SDL_ConvertSurface(png, SDL_PIXELFORMAT_RGBA32);
@@ -874,39 +892,61 @@ Rml::TextureHandle RmlVkRenderer::LoadTexture(Rml::Vector2i& texture_dimensions,
     if (!rgba) {
         return 0;
     }
+    const bool isDirectionalPrompt = isPrompt &&
+        (source.find("dpad_") != Rml::String::npos ||
+         source.find("kb_vertical") != Rml::String::npos ||
+         source.find("kb_horizontal") != Rml::String::npos);
     std::vector<Rml::byte> pixels(size_t(rgba->w) * size_t(rgba->h) * 4);
     for (int y = 0; y < rgba->h; ++y) {
         const auto* src = static_cast<const uint8_t*>(rgba->pixels) + size_t(y) * size_t(rgba->pitch);
         auto* dst = pixels.data() + size_t(y) * size_t(rgba->w) * 4;
         for (int x = 0; x < rgba->w; ++x) {
+            uint32_t r = src[x * 4 + 0];
+            uint32_t g = src[x * 4 + 1];
+            uint32_t b = src[x * 4 + 2];
             const uint32_t a = src[x * 4 + 3];
-            dst[x * 4 + 0] = static_cast<uint8_t>((src[x * 4 + 0] * a) / 255);
-            dst[x * 4 + 1] = static_cast<uint8_t>((src[x * 4 + 1] * a) / 255);
-            dst[x * 4 + 2] = static_cast<uint8_t>((src[x * 4 + 2] * a) / 255);
+            if (isPrompt && a > 0) {
+                const uint32_t maxC = std::max({r, g, b});
+                const uint32_t minC = std::min({r, g, b});
+                const bool isColored = (maxC - minC > 18);
+                if (isDirectionalPrompt) {
+                    // 方向键图标原本用彩色高亮当前方向（如上下）；去色时高亮方向保持纯白，非高亮方向压暗为深灰，避免看反。
+                    if (isColored) {
+                        r = g = b = 250;
+                    } else if (minC > 180) {
+                        r = g = b = 105;
+                    }
+                } else if (isColored) {
+                    // 将彩色手柄提示图标去色为柔和中性灰白，保留与纯白底之间的对比度。
+                    const float lum = 0.299f * float(r) + 0.587f * float(g) + 0.114f * float(b);
+                    const uint32_t gray = static_cast<uint32_t>(std::clamp(lum * 0.65f + 85.0f, 0.0f, 230.0f));
+                    r = g = b = gray;
+                }
+            }
+            dst[x * 4 + 0] = static_cast<uint8_t>((r * a) / 255);
+            dst[x * 4 + 1] = static_cast<uint8_t>((g * a) / 255);
+            dst[x * 4 + 2] = static_cast<uint8_t>((b * a) / 255);
             dst[x * 4 + 3] = static_cast<uint8_t>(a);
         }
     }
     texture_dimensions = {rgba->w, rgba->h};
     SDL_DestroySurface(rgba);
-    return GenerateTexture({pixels.data(), pixels.size()}, texture_dimensions);
+    Rml::TextureHandle tex = GenerateTexture({pixels.data(), pixels.size()}, texture_dimensions);
+    return tex;
 }
 
-Rml::TextureHandle RmlVkRenderer::GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i source_dimensions) {
-    if (!mInitialized || source.empty() || source_dimensions.x <= 0 || source_dimensions.y <= 0) {
-        return 0;
+bool RmlVkRenderer::UploadTexture(Texture* t, const Rml::byte* data, size_t size, uint32_t w, uint32_t h) {
+    if (!mInitialized || !t || !data || size == 0 || w == 0 || h == 0) {
+        return false;
     }
     WaitPendingUpload(); // 会复用同一个上传池/命令缓冲/fence
-
-    auto* t = new Texture{};
-    const uint32_t w = static_cast<uint32_t>(source_dimensions.x);
-    const uint32_t h = static_cast<uint32_t>(source_dimensions.y);
 
     VkBuffer staging = VK_NULL_HANDLE;
     VmaAllocation stagingAlloc = VK_NULL_HANDLE;
     {
         VkBufferCreateInfo bInfo{};
         bInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        bInfo.size = source.size();
+        bInfo.size = size;
         bInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         bInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
@@ -915,10 +955,9 @@ Rml::TextureHandle RmlVkRenderer::GenerateTexture(Rml::Span<const Rml::byte> sou
         aInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo mInfo{};
         if (vmaCreateBuffer(mAllocator, &bInfo, &aInfo, &staging, &stagingAlloc, &mInfo) != VK_SUCCESS) {
-            delete t;
-            return 0;
+            return false;
         }
-        std::memcpy(mInfo.pMappedData, source.data(), source.size());
+        std::memcpy(mInfo.pMappedData, data, size);
     }
 
     VkImageCreateInfo imgInfo{};
@@ -938,8 +977,7 @@ Rml::TextureHandle RmlVkRenderer::GenerateTexture(Rml::Span<const Rml::byte> sou
     imgAllocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
     if (vmaCreateImage(mAllocator, &imgInfo, &imgAllocInfo, &t->image, &t->alloc, nullptr) != VK_SUCCESS) {
         vmaDestroyBuffer(mAllocator, staging, stagingAlloc);
-        delete t;
-        return 0;
+        return false;
     }
 
     vkResetFences(mDevice, 1, &mUploadFence);
@@ -998,8 +1036,7 @@ Rml::TextureHandle RmlVkRenderer::GenerateTexture(Rml::Span<const Rml::byte> sou
     ivInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
     ivInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     if (vkCreateImageView(mDevice, &ivInfo, nullptr, &t->view) != VK_SUCCESS) {
-        mGarbageTextures.push_back(t);
-        return 0;
+        return false;
     }
 
     VkDescriptorSetAllocateInfo dsAlloc{};
@@ -1008,8 +1045,7 @@ Rml::TextureHandle RmlVkRenderer::GenerateTexture(Rml::Span<const Rml::byte> sou
     dsAlloc.descriptorSetCount = 1;
     dsAlloc.pSetLayouts = &mTexLayout;
     if (vkAllocateDescriptorSets(mDevice, &dsAlloc, &t->set) != VK_SUCCESS) {
-        mGarbageTextures.push_back(t);
-        return 0;
+        return false;
     }
 
     VkDescriptorImageInfo imgDesc{};
@@ -1025,7 +1061,48 @@ Rml::TextureHandle RmlVkRenderer::GenerateTexture(Rml::Span<const Rml::byte> sou
     write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     write.pImageInfo = &imgDesc;
     vkUpdateDescriptorSets(mDevice, 1, &write, 0, nullptr);
+    return true;
+}
 
+void RmlVkRenderer::FlushPendingTextures() {
+    if (!mInitialized || mPendingTextures.empty()) {
+        return;
+    }
+    auto pending = std::move(mPendingTextures);
+    mPendingTextures.clear();
+    for (Texture* t : pending) {
+        if (!t) continue;
+        UploadTexture(t, t->pendingPixels.data(), t->pendingPixels.size(), t->pendingWidth, t->pendingHeight);
+        t->pendingPixels.clear();
+        t->pendingPixels.shrink_to_fit();
+        t->pendingWidth = 0;
+        t->pendingHeight = 0;
+        t->pending = false;
+    }
+}
+
+Rml::TextureHandle RmlVkRenderer::GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i source_dimensions) {
+    if (source.empty() || source_dimensions.x <= 0 || source_dimensions.y <= 0) {
+        return 0;
+    }
+    auto* t = new Texture{};
+    const uint32_t w = static_cast<uint32_t>(source_dimensions.x);
+    const uint32_t h = static_cast<uint32_t>(source_dimensions.y);
+
+    if (!mInitialized) {
+        // Vulkan 尚未就绪时暂存像素并返回有效句柄，避免 RmlUi 将失败结果 handle=0 永久缓存为白框。
+        t->pendingPixels.assign(source.data(), source.data() + source.size());
+        t->pendingWidth = w;
+        t->pendingHeight = h;
+        t->pending = true;
+        mPendingTextures.push_back(t);
+        return reinterpret_cast<Rml::TextureHandle>(t);
+    }
+
+    if (!UploadTexture(t, source.data(), source.size(), w, h)) {
+        mGarbageTextures.push_back(t);
+        return 0;
+    }
     return reinterpret_cast<Rml::TextureHandle>(t);
 }
 

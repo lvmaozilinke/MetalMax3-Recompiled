@@ -17,11 +17,22 @@
   <ItemGroup>
     <!-- 印章店 1:1 出售窗口位图绘制器使用 System.Drawing.Common (GDI+)。 -->
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredPGO" Value="false" />
     <InternalsVisibleTo Include="Experimental.Tests" />
     <Content Include="..\..\config\overlay_layouts.txt" Link="data\overlay_layouts.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Experimental/DialogueEvents/dialogue.json" Link="data/dialogue-events/dialogue.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Experimental/DialogueEvents/extensions/**/*.json" Link="data/extensions/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Experimental/DialogueEvents/courier.json" Link="data/dialogue-events/courier.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Include="../ui/res/components/hd-dialog/DialogSkin.cs" Link="Experimental/HdDialogText/DialogSkin.cs" />
+    <Content Include="../ui/res/components/hd-dialog/theme.rcss" Link="data/components/hd-dialog/theme.rcss" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Experimental/TankMenu/Resources/*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="NativeGame/Resources/NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" />
+    <EmbeddedResource Include="NativeGame/Resources/NativeSkillCatalog.json" LogicalName="NativeSkillCatalog.json" />
+    <EmbeddedResource Include="NativeGame/Resources/NativeNpcRanges.json" LogicalName="NativeNpcRanges.json" />
+    <EmbeddedResource Include="NativeGame/Resources/NativeNpcCatalog.json" LogicalName="NativeNpcCatalog.json" />
+    <EmbeddedResource Include="NativeGame/Resources/NativeMapCatalog.json" LogicalName="NativeMapCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeGlyphMap.json" LogicalName="NativeGlyphMap.json" />
+    <EmbeddedResource Include="NativeGame/Resources/npc-dialogue-all.json" LogicalName="NpcDialogueCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeItemCatalog.json" LogicalName="NativeItemCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/sell_cursor.png" LogicalName="SellCursor.png" />
     <EmbeddedResource Include="NativeGame/Resources/vehicle-equipment-catalog.json" LogicalName="VehicleEquipmentCatalog.json" />
@@ -45,6 +56,7 @@
     </PropertyGroup>
     <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
     <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json" DestinationFolder="$(OutDir)data\roguelike\" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json')" />
   </Target>
@@ -55,6 +67,7 @@
     </PropertyGroup>
     <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
     <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json" DestinationFolder="$(PublishDir)data\roguelike\" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json')" />
   </Target>

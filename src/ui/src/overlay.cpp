@@ -2,6 +2,7 @@
 
 #include "app.hpp"
 #include "host.hpp"
+#include "prompts.hpp"
 #include "ui.hpp"
 #include "ui_i18n.hpp"
 
@@ -37,7 +38,7 @@ const Rml::String kDocumentSource = R"RML(
 </rml>
 )RML";
 
-constexpr auto kMenuNotificationDuration = std::chrono::milliseconds(3000);
+constexpr auto kMenuNotificationDuration = std::chrono::milliseconds(4500);
 
 // 聊天小浮窗最多保留最近 3 条,再多就把最旧的一条顶掉。
 constexpr std::size_t kMaxChatBubbles = 3;
@@ -81,17 +82,49 @@ Rml::Element* create_menu_notification(Rml::Element* parent) {
     elem->SetClass("menu-notification", true);
 
     std::string keyName = "F1";
+    std::string keyIcon;
     if (app().bindings != nullptr) {
         const auto sc = app().bindings->key[int(::input::Action::OpenMenu)];
         std::string lbl = ::input::key_label(sc);
         if (!lbl.empty()) keyName = lbl;
+        keyIcon = prompts::key_icon_path(sc);
     }
+    if (keyIcon.empty()) {
+        keyIcon = "res/prompts/kb_f1.png";
+    }
+
+    const prompts::DeviceKind padKind = prompts::connected_gamepad_kind();
+    const bool hasPad = padKind != prompts::DeviceKind::Keyboard;
 
     auto* message = append(elem, "message");
     auto* row = append(message, "row");
     auto* prefix = append(row, "notification-prefix");
     append_text(prefix, i18n::pick("按 ", "按 ", "Press ", "押す: "));
-    append_text(append(prefix, "b"), keyName);
+
+    if (hasPad) {
+        bool showedCustomPad = false;
+        if (app().bindings != nullptr) {
+            const auto& bound = app().bindings->pad[int(::input::Action::OpenMenu)];
+            if (bound.kind != ::input::PadInput::Kind::None) {
+                const auto icon = prompts::pad_input_icon_path(bound, padKind);
+                const std::string fallback = ::input::pad_label(bound, SDL_GAMEPAD_TYPE_STANDARD);
+                prompts::append_icon(prefix, icon, fallback.c_str());
+                showedCustomPad = true;
+            }
+        }
+        if (!showedCustomPad) {
+            const char* zlFallback = padKind == prompts::DeviceKind::Switch ? "ZL" :
+                                     padKind == prompts::DeviceKind::PlayStation ? "L2" : "LT";
+            const char* zrFallback = padKind == prompts::DeviceKind::Switch ? "ZR" :
+                                     padKind == prompts::DeviceKind::PlayStation ? "R2" : "RT";
+            prompts::append_icon(prefix, prompts::pad_axis_icon_path(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, true, padKind), zlFallback);
+            append_text(prefix, "+");
+            prompts::append_icon(prefix, prompts::pad_axis_icon_path(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, true, padKind), zrFallback);
+        }
+        append_text(prefix, " / ");
+    }
+
+    prompts::append_icon(prefix, keyIcon, keyName.c_str());
     append_text(prefix, i18n::pick(" 或鼠标移至顶部", " 或滑鼠移至頂部", " or move mouse to top", " / 上端カーソルで"));
     append_text(append(row, "notification-action"),
                 i18n::pick(" 打开菜单", " 開啟選單", " to open menu", " メニューを開く"));
@@ -303,7 +336,7 @@ void Overlay::check_toasts() {
         Rml::Element* elem = create_toast(stack, toast);
         if (toast.type == "rmi-debug") {
             auto* label = append(elem, "copy-label");
-            append_text(label, "复制 ID 和 LR");
+            append_text(label, "复制调试信息");
             elem->SetAttribute("debug-copy", toast.content);
         }
         Rml::Element* prog = elem->QuerySelector("progress");

@@ -80,7 +80,8 @@ enum Mm3ControlIndex : int32_t {
     MM3_CTRL_SLOT_PREV = 17,
     MM3_CTRL_SLOT_NEXT = 18,
     MM3_CTRL_OPEN_CHEATS = 19,
-    MM3_CTRL_COUNT = 20,
+    MM3_CTRL_DEV_TOOLS = 20,
+    MM3_CTRL_COUNT = 21,
 };
 
 struct Mm3UiSettings {
@@ -174,6 +175,13 @@ char wan_server_url[128];  // 可配置联机服务器 URL(默认 "https://mm3.f
     int32_t stamp_shop_sell_ui_debug;   // 0/1: 优化售出界面调试日志，重启后生效
     // 5: 下屏叠加黑边宽度，偏移编码：0=旧版 UI 未写，1..65 对应 -32..+32 像素，33=默认 0。
     int32_t pip_border_width_bias;
+    int32_t npc_dialogue_glyph_debug;
+    int32_t disabled_npc_dialogue_modes;
+    int32_t hd_dialog_text;
+    int32_t hd_dialog_font, hd_dialog_size, hd_dialog_tint;
+    int32_t battle_action_gap, battle_message_speed;
+    int32_t battle_animation_speed;
+    int32_t battle_settlement;
 };
 
 struct Mm3DebugTelemetry {
@@ -307,6 +315,7 @@ typedef void (*Mm3DialogCallback)(uint64_t session, int32_t outcome, int32_t opt
 MM3_UI_API bool mm3_ui_open_dialog(uint64_t session, const char* title, const char* body,
     const Mm3DialogOption* options, int32_t count, Mm3DialogCallback onResult);
 MM3_UI_API void mm3_ui_close_dialog(uint64_t session);
+MM3_UI_API void mm3_ui_set_dialog_body(uint64_t session, const char* body);
 // 通用 RGBA 位图 overlay：宿主把位图贴到指定屏幕矩形（交换链像素坐标）。
 // slot 0 = 主页面，slot 1 = 顶部面板，slot 2 = 光标等辅助层（约定由功能包自定义）。
 MM3_UI_API bool mm3_ui_overlay_set_bitmap(int32_t slot, const uint8_t* rgba, int32_t width, int32_t height,
@@ -314,6 +323,7 @@ MM3_UI_API bool mm3_ui_overlay_set_bitmap(int32_t slot, const uint8_t* rgba, int
 MM3_UI_API void mm3_ui_overlay_set_offset(int32_t slot, float offsetX, float offsetY);
 MM3_UI_API void mm3_ui_overlay_clear(int32_t slot);
 MM3_UI_API bool mm3_ui_is_menu_open();
+MM3_UI_API bool mm3_ui_is_system_menu_open();
 MM3_UI_API bool mm3_ui_is_game_paused();
 MM3_UI_API void mm3_ui_open_prelaunch();
 // 自动加载/自动验证的启动路径不经过启动器按钮；模拟已开始后收起原生覆盖层。
@@ -330,6 +340,8 @@ MM3_UI_API void mm3_ui_set_roguelike_markup(const char* markup);
 MM3_UI_API void mm3_ui_set_roguelike_visible(bool visible);
 // 当前是否有可见（或处于其他窗口下方、未被关闭）的肉鸽覆盖层；关闭按钮/ESC 本地关闭后立即为 false。
 MM3_UI_API bool mm3_ui_is_roguelike_open(void);
+// 查询当前活跃输入设备：0=Keyboard, 1=Xbox, 2=PlayStation, 3=Switch。
+MM3_UI_API int32_t mm3_ui_get_active_prompt_device(void);
 // 肉鸽界面焦点：command 为当前聚焦命令（与标记中 data-focus-cmd 属性值对应，空串清除焦点）。
 // 线程安全；窗口仅在下次 update()/show() 时对已有 DOM 增删 gm-focused 类，不重建 DOM。
 MM3_UI_API void mm3_ui_set_roguelike_focus(const char* command);

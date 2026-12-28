@@ -1,10 +1,6 @@
 namespace MetalMax3;
 
-/// <summary>
-/// 即时存档槽位的存储层。当前后端是「电池存档」(mm3.sav ↔ data/saves/slots/slotN.sav),
-/// 等真正的内存快照/恢复完成后,只需替换 <see cref="Save"/> / <see cref="Load"/> 的实现,
-/// 槽位编号、热键和菜单都不需要改。
-/// </summary>
+/// <summary>原版电池存档 .sav 与双 CPU 即时快照 .mm3state 使用独立文件。</summary>
 internal static class SaveSlots
 {
     public const int Count = 8;
@@ -74,6 +70,7 @@ internal static class SaveSlots
             }
 
             File.Delete(statePath);
+            File.Delete(statePath+".extensions.json");
             DeleteScreenshots(dataFolder, slot);
             message = $"已删除槽位 {slot} 的即时存档。";
             return true;
@@ -114,6 +111,10 @@ internal static class SaveSlots
     {
         try
         {
+#if !ANDROID
+            const string restricted = "请在地图上可以自由行动时存档。";
+            if (!NativeGame.Service.NativeFieldService.CanSave) { message = restricted; return false; }
+#endif
             if (!LibRecomp.Savestate.Capture(out byte[] snapshot, out string captureMessage))
             {
                 message = "即时存档捕获失败: " + captureMessage;
@@ -121,7 +122,15 @@ internal static class SaveSlots
             }
 
             Directory.CreateDirectory(DirectoryOf(dataFolder));
-            File.WriteAllBytes(StatePathOf(dataFolder, slot), snapshot);
+#if !ANDROID
+            if (!NativeGame.Service.NativeFieldService.CanSave) { message = restricted; return false; }
+#endif
+            string path = StatePathOf(dataFolder, slot);
+#if !ANDROID
+            SaveExtensions.Commit(path,snapshot);
+#else
+            File.WriteAllBytes(path, snapshot);
+#endif
             message = $"已保存到槽位 {slot}(内存即时存档,{snapshot.Length / 1024} KB)。";
             return true;
         }

@@ -1,0 +1,244 @@
+@spritesheet game-dialog-sprites {
+    src: /res/images/dlg_body.png;
+    dlg-body:        0px 0px 722px 155px;
+    dlg-body-inner:  30px 26px 662px 103px;
+}
+@spritesheet game-dialog-name {
+    src: /res/images/dlg_name.png;
+    dlg-name:        0px 0px 217px 59px;
+    dlg-name-inner:  26px 15px 165px 29px;
+}
+@spritesheet game-dialog-choice {
+    src: /res/images/dlg_choice.png;
+    dlg-choice:        0px 0px 148px 103px;
+    dlg-choice-inner:  18px 16px 112px 71px;
+}
+
+window.modal.game-dialog {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    max-width: none;
+    max-height: none;
+    border-width: 0;
+    border-radius: 0;
+    decorator: none;
+    transform: none;
+    transition: none;
+    pointer-events: none;
+}
+
+.game-dialog.centered-dialog modal-body {
+    bottom: 5.83333rem;
+    text-align: center;
+    image-color: rgba(255, 255, 255, 255);
+}
+
+.game-dialog.centered-dialog.centered-dialog-left modal-body {
+    text-align: left;
+}
+
+.game-dialog.passive-dialog modal-body {
+    background-color: #16171b;
+    image-color: rgba(255, 255, 255, 255);
+}
+
+.game-dialog.centered-dialog modal-header {
+    bottom: 10.16666rem;
+}
+
+.game-dialog modal-dialog {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    width: 100%;
+    padding: 0;
+}
+
+.game-dialog modal-content {
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    pointer-events: none;
+}
+
+.game-dialog modal-title,
+.game-dialog modal-body,
+.game-dialog button.modal-btn {
+    color: #ffffff;
+    font-family: "Concise Pixel";
+    font-effect: outline(0.08333rem #000000), shadow(0.08333rem 0.08333rem #000000);
+}
+
+/* ---------- 名牌（固定高度 1.75rem，底边 4.58333rem） ---------- */
+.game-dialog modal-header {
+    position: absolute;
+    left: 0.25rem;
+    bottom: 4.58333rem;
+    width: auto;
+    max-width: 78%;
+    box-sizing: border-box;
+    height: 1.75rem;
+    padding: 0.25rem 1.16667rem 0.25rem 0.66667rem;
+    border-width: 0;
+    decorator: ninepatch(dlg-name, dlg-name-inner, 0.41667rem 0.72222rem 0.41667rem 0.72222rem);
+    image-color: rgba(255, 255, 255, 215);
+    pointer-events: auto;
+}
+.game-dialog modal-title {
+    font-size: 0.95rem;              /* 放心改大小，名牌高度不会变 */
+    line-height: 1.25rem;           /* 用 rem 锁定垂直居中 */
+    white-space: nowrap;
+}
+
+/* ---------- 主对话框（固定高度 4.33333rem） ---------- */
+.game-dialog modal-body {
+    position: absolute;
+    left: 0.15rem;
+    right: 0.33333rem;
+    bottom: 0.08333rem;
+    width: auto;
+    max-width: none;
+    box-sizing: border-box;
+    height: 4.33333rem;
+    padding: 0.366667rem 0.7667rem;
+    border-width: 0;
+    decorator: ninepatch(dlg-body, dlg-body-inner, 0.72222rem 0.83333rem 0.72222rem 0.83333rem);
+    image-color: rgba(255, 255, 255, 215);
+
+    font-size: 0.95rem;             /* 放心改大小，主框高度/边距绝对不变 */
+    line-height: 1.18em;            /* 行距按自身字号比例走（想固定行距也可以改 rem） */
+    white-space: normal;
+    word-break: normal;
+    overflow: auto;
+    pointer-events: auto;
+}
+
+/* ---------- 选择框（底边 4.58333rem 与名牌对齐） ---------- */
+.game-dialog modal-actions.vertical {
+    position: absolute;
+    right: 0.41667rem;
+    bottom: 4.58333rem;
+    gap: 0;
+    box-sizing: border-box;
+    width: auto;
+    min-width: 4.08333rem;
+    max-width: 55%;
+    padding: 0.41667rem 0.66667rem 0.41667rem 0.5rem;
+    border-width: 0;
+    decorator: ninepatch(dlg-choice, dlg-choice-inner, 0.44444rem 0.5rem 0.44444rem 0.5rem);
+    image-color: rgba(255, 255, 255, 215);
+    overflow: visible;
+    pointer-events: auto;
+}
+
+.game-dialog modal-actions.vertical button.modal-btn {
+    position: relative;
+    width: auto;
+    padding: 0 0.16667rem;
+    min-height: 1.16667rem;
+    line-height: 1.16667rem;
+    white-space: nowrap;
+    overflow: visible;
+    border: 0;
+    decorator: none;
+    text-align: left;
+    font-size: 0.85rem;             /* 放心改大小，选项行高 1.16667rem 锁死不撑高 */
+    background: transparent;
+    color: #FFFFFF;
+}
+
+/* 手指光标 */
+.game-dialog choice-marker {
+    position: absolute;
+    left: -1.58333rem;
+    top: 0;
+    width: 1.33333rem;
+    height: 1.16667rem;
+    decorator: image("/res/images/dlg_cursor.png");
+    animation: 0.3s ease-in-out infinite alternate dialogue-wiggle;
+    visibility: hidden;
+}
+.game-dialog button:focus choice-marker {
+    visibility: visible;
+}
+
+/* ---------- 仅对白态：右下角倒三角 ---------- */
+.game-dialog.dialogue-only modal-actions.vertical {
+    left: 0.25rem;
+    right: 0.33333rem;
+    bottom: 0.08333rem;
+    width: auto;
+    height: 4.33333rem;
+    min-width: 0;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    decorator: none;
+    padding: 0;
+}
+.game-dialog.dialogue-only button.modal-btn {
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    color: transparent;
+    font-effect: none;
+    font-size: 1rem;
+    overflow: visible;
+}
+.game-dialog continue-marker {
+    position: absolute;
+    right: 0.9rem;
+    bottom: 0.9rem;
+    width: 1.175rem;
+    height: 0.925rem;
+    decorator: image("/res/images/dlg_arrow.png");
+    color: transparent;
+    font-effect: none;
+    animation: 0.85s ease-in-out infinite alternate dialogue-bounce;
+}
+
+.game-dialog .dialog-prompt-bar {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.36rem;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-top-width: 0;
+    z-index: 10;
+    pointer-events: none;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.32rem;
+    font-size: 0.42rem;
+    line-height: 1;
+    opacity: 0.9;
+}
+.game-dialog .dialog-prompt-bar .prompt-item {
+    gap: 0.14rem;
+}
+.game-dialog .dialog-prompt-bar .prompt-icon {
+    display: block;
+    width: 0.60rem;
+    height: 0.60rem;
+    margin: 0;
+}
+.game-dialog .dialog-prompt-bar .prompt-label {
+    display: block;
+    color: #ffffff;
+    font-family: "Concise Pixel";
+    font-effect: outline(0.035rem #000000), shadow(0.035rem 0.035rem #000000);
+}
+
+@keyframes dialogue-bounce {
+    from { transform: translateY(0); }
+    to   { transform: translateY(0.1875rem); }
+}
+@keyframes dialogue-wiggle {
+    from { transform: translateX(-0.1125rem); }
+    to   { transform: translateX(0.15rem); }
+}

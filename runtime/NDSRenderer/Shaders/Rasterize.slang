@@ -722,8 +722,8 @@ bool HdTextureLookup(uint vramOfsByte, uint origWidth, uint origHeight, int s, i
     color = 0;
     alpha = 31;
     uint count = hdTextures[0];
-    // P1:大世界/非战斗时没有绑定任何高清贴图,直接短路,零额外开销。
-    if (count == 0)
+    // 高清贴图只允许远景背景多边形采样：非远景或未绑定 HD 表时直接短路，避免遍历 HD 条目。
+    if (!isFarBackground || count == 0)
     {
         return false;
     }
@@ -744,12 +744,6 @@ bool HdTextureLookup(uint vramOfsByte, uint origWidth, uint origHeight, int s, i
         uint pixelOffset = hdTextures[entry + 3];
         uint hdW = hdTextures[entry + 4];
         uint hdH = hdTextures[entry + 5];
-        // 高清贴图只允许远景背景多边形采样：敌人/前景可能复用同一个
-        // (vramOfs, w, h)，如果只按地址+尺寸匹配，会把场景贴图错误套到敌人身上。
-        if (!isFarBackground)
-        {
-            continue;
-        }
         if (origW == 0 || origH == 0 || hdW == 0 || hdH == 0)
         {
             return false;
@@ -982,7 +976,7 @@ bool IsFarBackgroundPolygon(uint polygon)
     return true;
 }
 
-uint PolygonPixel(uint polygon, uint3 vertexColor, int s, int t, int sHd, int tHd)
+uint PolygonPixel(uint polygon, uint3 vertexColor, int s, int t, int sHd, int tHd, bool farBackground)
 {
     uint attributes = PolygonWord(polygon, 0);
     uint parameters = PolygonWord(polygon, 1);
@@ -1014,7 +1008,6 @@ uint PolygonPixel(uint polygon, uint3 vertexColor, int s, int t, int sHd, int tH
 
     uint textureColor;
     uint textureAlpha;
-    bool farBackground = hdTextures[0] != 0 && IsFarBackgroundPolygon(polygon);
     TextureLookup(parameters, PolygonWord(polygon, 2), s, t, sHd, tHd, farBackground, textureColor, textureAlpha);
     uint3 texture = Unpack(ExpandColor(textureColor));
     uint textureAlpha6 = Expand(textureAlpha);
@@ -1223,6 +1216,7 @@ void Rasterize(uint3 id : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, ui
     uint polygonCount = frame[useMarginList ? MarginPolygonCountWord : PolygonCountWord];
     // P1:多边形基址在当前窗口内是常量,先取一次,避免每个 (像素 x 多边形) 都重复读 frame。
     uint polygonsStart = frame[useMarginList ? MarginPolygonsStartWord : PolygonsStartWord];
+    uint hdTexCount = hdTextures[0];
 
     for (uint batchBase = 0; batchBase < polygonCount; batchBase += BatchSize)
     {
@@ -1244,40 +1238,47 @@ void Rasterize(uint3 id : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, ui
                 int ybottom = int(bounds >> 16);
                 if (y >= ytop && (y < ybottom || (y == ytop && ybottom == ytop)))
                 {
-                    uint attributes = frame[polygonsStart + polygon * PolygonWords + 0];
                     uint flags = frame[polygonsStart + polygon * PolygonWords + 3];
-                    uint polygonAlpha = (attributes >> 16) & 0x1F;
-                    Span s = SetupSpan(polygon, y, polygonAlpha);
-                    int rightEnd = min(s.xend + 1, windowEnd);
-                    if (s.xstart <= wgPxMax && rightEnd > wgPxMin)
+                    int qMin = SignExtend((flags >> 16) & 0xFFu, 8);
+                    int qMax = SignExtend((flags >> 24) & 0xFFu, 8);
+                    int polyMinX = qMin * 32 - 1;
+                    int polyMaxX = qMax * 32 + 32;
+                    if ((qMin <= -128 || polyMinX <= wgPxMax) && (qMax >= 127 || polyMaxX >= wgPxMin))
                     {
-                        CachedSpan cs;
-                        cs.polygon = polygon;
-                        cs.attributes = attributes;
-                        cs.flags = flags;
-                        cs.xstart = s.xstart;
-                        cs.xend = s.xend;
-                        cs.wl = s.wl;
-                        cs.wr = s.wr;
-                        cs.zl = s.zl;
-                        cs.zr = s.zr;
-                        cs.colorL0 = s.colorL[0];
-                        cs.colorL1 = s.colorL[1];
-                        cs.colorL2 = s.colorL[2];
-                        cs.colorR0 = s.colorR[0];
-                        cs.colorR1 = s.colorR[1];
-                        cs.colorR2 = s.colorR[2];
-                        cs.texCoordL0 = s.texCoordL[0];
-                        cs.texCoordL1 = s.texCoordL[1];
-                        cs.texCoordR0 = s.texCoordR[0];
-                        cs.texCoordR1 = s.texCoordR[1];
-                        cs.leftLength = s.leftLength;
-                        cs.rightLength = s.rightLength;
-                        cs.leftCoverage = s.leftCoverage;
-                        cs.rightCoverage = s.rightCoverage;
-                        cs.edgeFillFlags = (s.fillLeft ? 1u : 0u) | (s.fillRight ? 2u : 0u) | (s.yEdge << 2);
-                        batchSpans[tid] = cs;
-                        InterlockedOr(batchActiveMask[tid >> 5], 1u << (tid & 31u));
+                        uint attributes = frame[polygonsStart + polygon * PolygonWords + 0];
+                        uint polygonAlpha = (attributes >> 16) & 0x1F;
+                        Span s = SetupSpan(polygon, y, polygonAlpha);
+                        int rightEnd = min(s.xend + 1, windowEnd);
+                        if (s.xstart <= wgPxMax && rightEnd > wgPxMin)
+                        {
+                            CachedSpan cs;
+                            cs.polygon = polygon;
+                            cs.attributes = attributes;
+                            cs.flags = flags;
+                            cs.xstart = s.xstart;
+                            cs.xend = s.xend;
+                            cs.wl = s.wl;
+                            cs.wr = s.wr;
+                            cs.zl = s.zl;
+                            cs.zr = s.zr;
+                            cs.colorL0 = s.colorL[0];
+                            cs.colorL1 = s.colorL[1];
+                            cs.colorL2 = s.colorL[2];
+                            cs.colorR0 = s.colorR[0];
+                            cs.colorR1 = s.colorR[1];
+                            cs.colorR2 = s.colorR[2];
+                            cs.texCoordL0 = s.texCoordL[0];
+                            cs.texCoordL1 = s.texCoordL[1];
+                            cs.texCoordR0 = s.texCoordR[0];
+                            cs.texCoordR1 = s.texCoordR[1];
+                            cs.leftLength = s.leftLength;
+                            cs.rightLength = s.rightLength;
+                            cs.leftCoverage = s.leftCoverage;
+                            cs.rightCoverage = s.rightCoverage;
+                            cs.edgeFillFlags = (s.fillLeft ? 1u : 0u) | (s.fillRight ? 2u : 0u) | (s.yEdge << 2) | ((hdTexCount != 0u && IsFarBackgroundPolygon(polygon)) ? 64u : 0u);
+                            batchSpans[tid] = cs;
+                            InterlockedOr(batchActiveMask[tid >> 5], 1u << (tid & 31u));
+                        }
                     }
                 }
             }
@@ -1312,7 +1313,8 @@ void Rasterize(uint3 id : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, ui
                 int afterInner = max(afterLeft, innerEnd);
                 int rightEnd = min(cs.xend + 1, windowEnd);
 
-                uint yEdge = cs.edgeFillFlags >> 2;
+                uint yEdge = (cs.edgeFillFlags >> 2) & 0xFu;
+                bool farBackground = (cs.edgeFillFlags & 64u) != 0u;
                 uint edge = 0;
                 bool isInSpan = false;
                 if (activePixel)
@@ -1414,14 +1416,14 @@ void Rasterize(uint3 id : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, ui
                         // 16:9 margin 多边形上每 ~12px 才跳一级 UV,8x 高清下会变成条带/扭曲。
                         sHd = s;
                         tHd = t;
-                        if (hdTextures[0] != 0)
+                        if (farBackground)
                         {
                             sHd = SignExtend(uint(InterpolateHd(across, cs.texCoordL0, cs.texCoordR0)), 16);
                             tHd = SignExtend(uint(InterpolateHd(across, cs.texCoordL1, cs.texCoordR1)), 16);
                         }
                     }
 
-                    color = PolygonPixel(polygon, vertexColor, s, t, sHd, tHd);
+                    color = PolygonPixel(polygon, vertexColor, s, t, sHd, tHd, farBackground);
                     alpha = color >> 24;
                     draws = alpha > alphaReference;
                 }

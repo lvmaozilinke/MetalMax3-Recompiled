@@ -49,6 +49,9 @@ public sealed class GxReplayer
 
     private const int MaxPolygons = 2048;
     private const int MaxVertices = 6144;
+    // 与 GeometryEngine 保持一致：宽屏扩展区独立扩容，避免角色/NPC 精灵被顶点上限截断。
+    private const int MaxMarginPolygons = 4096;
+    private const int MaxMarginVertices = 16384;
 
     private const int Triangles = 0;
     private const int Quads = 1;
@@ -170,8 +173,8 @@ public sealed class GxReplayer
 
     private readonly List<GeometryEngine.Vertex> _vertices = new(MaxVertices);
     private readonly List<GeometryEngine.Polygon> _polygons = new(MaxPolygons);
-    private readonly List<GeometryEngine.Vertex> _marginVertices = new(MaxVertices);
-    private readonly List<GeometryEngine.Polygon> _marginPolygons = new(MaxPolygons);
+    private readonly List<GeometryEngine.Vertex> _marginVertices = new(MaxMarginVertices);
+    private readonly List<GeometryEngine.Polygon> _marginPolygons = new(MaxMarginPolygons);
 
     /// <summary>应用 <c>hideFarBackground</c> 过滤后的输出多边形(复用)。</summary>
     private readonly List<GeometryEngine.Polygon> _outputPolygons = new(MaxPolygons);
@@ -185,6 +188,33 @@ public sealed class GxReplayer
 
     /// <summary>多参数命令的参数收集缓冲(最大 32 个参数 = SHININESS)。</summary>
     private readonly int[] _parameters = new int[32];
+
+    /// <summary>多边形顶点索引/深度/归一化 W 的实例级复用池(下一次 Replay 前有效)。</summary>
+    private readonly List<int[]> _intArrayPool = new((MaxPolygons + MaxMarginPolygons) * 3);
+    private int _intArrayPoolCursor;
+    private bool _marginOnly;
+
+    /// <summary>从复用池获取指定长度的 int[]；若长度不匹配则仅替换当前槽位。</summary>
+    private int[] RentIntArray(int length)
+    {
+        int cursor = _intArrayPoolCursor++;
+        if (cursor < _intArrayPool.Count)
+        {
+            int[] existing = _intArrayPool[cursor];
+            if (existing.Length == length)
+            {
+                return existing;
+            }
+
+            var replacement = new int[length];
+            _intArrayPool[cursor] = replacement;
+            return replacement;
+        }
+
+        var created = new int[length];
+        _intArrayPool.Add(created);
+        return created;
+    }
 
     /// <summary>矩阵展开缓冲(4x4)。</summary>
     private readonly int[] _expanded = new int[16];
@@ -239,10 +269,12 @@ public sealed class GxReplayer
         out IReadOnlyList<GeometryEngine.Polygon> polygons,
         out IReadOnlyList<GeometryEngine.Vertex> marginVertices,
         out IReadOnlyList<GeometryEngine.Polygon> marginPolygons,
+        bool marginOnly = false,
         bool skipMargin = false)
     {
         ArgumentNullException.ThrowIfNull(startState);
 
+        _marginOnly = marginOnly;
         _skipMargin = skipMargin;
         ResetFrame(startState, swapParameters);
 
@@ -445,6 +477,7 @@ public sealed class GxReplayer
         _marginScratch.Clear();
         _clipA.Clear();
         _clipB.Clear();
+        _intArrayPoolCursor = 0;
         Array.Clear(_expanded);
         Array.Clear(_parameters);
 
@@ -1125,6 +1158,10 @@ public sealed class GxReplayer
         {
             AddMarginPolygon(polygon, facing >= 0);
         }
+        if (_marginOnly)
+        {
+            return;
+        }
 
         bool isClipped = AnyOutside(polygon, Reach.Screen);
         if (isClipped)
@@ -1182,7 +1219,7 @@ public sealed class GxReplayer
         uint paletteBase = format is 0 or DirectTexture ? 0 : _paletteBase ?? throw GxFault.Instance;
         bool usesWBuffer = ((_swapParameters ?? throw GxFault.Instance) & WBuffering) != 0;
 
-        int[] indices = new int[polygon.Count];
+        int[] indices = RentIntArray(polygon.Count);
         for (int i = 0; i < polygon.Count; i++)
         {
             int pendingIndex = isClipped ? -1 : order[i];
@@ -1295,12 +1332,12 @@ public sealed class GxReplayer
         }
 
         clipped = onScreen;
-        if (IsHiddenOneDot(clipped) || _marginPolygons.Count >= MaxPolygons || _marginVertices.Count + clipped.Count > MaxVertices)
+        if (IsHiddenOneDot(clipped) || _marginPolygons.Count >= MaxMarginPolygons || _marginVertices.Count + clipped.Count > MaxMarginVertices)
         {
             return;
         }
 
-        int[] indices = new int[clipped.Count];
+        int[] indices = RentIntArray(clipped.Count);
         for (int i = 0; i < clipped.Count; i++)
         {
             indices[i] = _marginVertices.Count;
@@ -1450,7 +1487,7 @@ public sealed class GxReplayer
         return true;
     }
 
-    private static (int[] Depths, int[] NormalizedWs) Depths(List<GeometryEngine.Vertex> polygon, bool usesWBuffer)
+    private (int[] Depths, int[] NormalizedWs) Depths(List<GeometryEngine.Vertex> polygon, bool usesWBuffer)
     {
         int size = 0;
         for (int i = 0; i < polygon.Count; i++)
@@ -1463,8 +1500,8 @@ public sealed class GxReplayer
             }
         }
 
-        int[] depths = new int[polygon.Count];
-        int[] normalizedWs = new int[polygon.Count];
+        int[] depths = RentIntArray(polygon.Count);
+        int[] normalizedWs = RentIntArray(polygon.Count);
         for (int i = 0; i < polygon.Count; i++)
         {
             GeometryEngine.Vertex vertex = polygon[i];

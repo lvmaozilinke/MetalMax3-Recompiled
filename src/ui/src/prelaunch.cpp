@@ -4,6 +4,7 @@
 #include "host.hpp"
 #include "menu_bar.hpp"
 #include "modal.hpp"
+#include "prompts.hpp"
 #include "settings_window.hpp"
 #include "ui.hpp"
 #include "ui_i18n.hpp"
@@ -59,6 +60,7 @@ const Rml::String kDocumentSource = R"RML(
             <version-label>Build <version-number id="version-text">SDL3 + RmlUi Vulkan</version-number></version-label>
         </version-info>
     </content>
+    <div id="prompt-bar" class="prompt-bar prelaunch-prompt-bar"></div>
 </body>
 </rml>
 )RML";
@@ -157,6 +159,7 @@ void show_credits_modal() {
 Prelaunch::Prelaunch() : Document(kDocumentSource, false, DocumentScope::Prelaunch) {
     mRoot = mDocument->GetElementById("root");
     mMenuList = mDocument->GetElementById("menu-list");
+    mPromptBar = mDocument->GetElementById("prompt-bar");
     mRomStatus = mDocument->GetElementById("rom-status");
     mRomStatusLabel = mDocument->GetElementById("rom-status-label");
     mRomDetail = mDocument->GetElementById("rom-version");
@@ -177,6 +180,7 @@ Prelaunch::Prelaunch() : Document(kDocumentSource, false, DocumentScope::Prelaun
     build_menu_buttons();
     rebuild_text();
     update_status();
+    update_prompt_bar();
 }
 
 void Prelaunch::build_menu_buttons() {
@@ -350,7 +354,41 @@ void Prelaunch::update() {
         rebuild_text();
     }
     update_status();
+    update_prompt_bar();
     Document::update();
+}
+
+void Prelaunch::update_prompt_bar() {
+    if (!mPromptBar) return;
+    const uint64_t rev = prompts::device_revision();
+    const int running = app().telemetry.game_running != 0 ? 1 : 0;
+    const int lang = app().settings.language;
+    if (mLastPromptRev == rev && mLastPromptRunning == running && mLastPromptLang == lang) {
+        return;
+    }
+    mLastPromptRev = rev;
+    mLastPromptRunning = running;
+    mLastPromptLang = lang;
+    clear_children(mPromptBar);
+
+    const auto device = prompts::active_device();
+    const char* confirmFallback = device == prompts::DeviceKind::Keyboard ? "Enter" : "A";
+    const char* cancelFallback = device == prompts::DeviceKind::Keyboard ? "Esc" : "B";
+    std::string confirmIcon = device == prompts::DeviceKind::Keyboard
+        ? std::string("res/prompts/kb_enter.png")
+        : prompts::action_icon_path(::input::Action::A, device);
+    std::string cancelIcon = device == prompts::DeviceKind::Keyboard
+        ? std::string("res/prompts/kb_escape.png")
+        : prompts::action_icon_path(::input::Action::B, device);
+
+    prompts::append_prompt_item(mPromptBar, prompts::vertical_move_icon_path(device), "↑↓",
+                                i18n::pick("选择", "選擇", "Move", "選択"));
+    prompts::append_prompt_item(mPromptBar, confirmIcon, confirmFallback,
+                                i18n::pick("确认", "確認", "Confirm", "決定"));
+    if (running) {
+        prompts::append_prompt_item(mPromptBar, cancelIcon, cancelFallback,
+                                    i18n::pick("返回", "返回", "Back", "戻る"));
+    }
 }
 
 bool Prelaunch::focus() {
@@ -366,6 +404,44 @@ bool Prelaunch::handle_nav_command(Rml::Event& event, NavCommand cmd) {
         play_sound(kSoundWindowClose);
         hide(true);
         return true;
+    }
+    if (cmd == NavCommand::Up || cmd == NavCommand::Down) {
+        Button* buttons[] = {
+            mPlayButton.get(),
+            mRoguelikeButton.get(),
+            mSettingsButton.get(),
+            mStyleButton.get(),
+            mSelectRomButton.get(),
+            mCreditsButton.get(),
+            mQuitButton.get(),
+        };
+        constexpr int kCount = static_cast<int>(sizeof(buttons) / sizeof(buttons[0]));
+        const int direction = cmd == NavCommand::Down ? 1 : -1;
+        auto* target = event.GetTargetElement();
+        int current = -1;
+        for (int i = 0; i < kCount; ++i) {
+            if (buttons[i] != nullptr && buttons[i]->contains(target)) {
+                current = i;
+                break;
+            }
+        }
+        if (current < 0) {
+            for (int i = 0; i < kCount; ++i) {
+                if (buttons[i] != nullptr && buttons[i]->focus()) {
+                    play_sound(kSoundItemFocus);
+                    return true;
+                }
+            }
+            return false;
+        }
+        for (int step = 1; step <= kCount; ++step) {
+            const int next = (current + direction * step + kCount) % kCount;
+            if (buttons[next] != nullptr && buttons[next]->focus()) {
+                play_sound(kSoundItemFocus);
+                return true;
+            }
+        }
+        return false;
     }
     return Document::handle_nav_command(event, cmd);
 }

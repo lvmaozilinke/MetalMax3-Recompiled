@@ -368,6 +368,7 @@ void MenuBar::show() {
         mTabBar->set_active_tab(-1);
     }
     Document::show();
+    focus();
     if (mRoot) {
         if (host::animations_enabled()) {
             mRoot->SetAttribute("open", true);

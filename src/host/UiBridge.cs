@@ -76,7 +76,7 @@ internal enum Mm3Action : int
 
 internal static unsafe class UiBridge
 {
-    public const int ControlCount = 20;
+    public const int ControlCount = 21;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Mm3UiSettings
@@ -183,6 +183,16 @@ internal static unsafe class UiBridge
         public int StampShopSellUiDebug;
         // 下屏叠加黑边宽度，偏移编码：0=旧版 UI 未写，1..65 对应 -32..+32 像素，33 为默认 0。
         public int PipBorderWidthBias;
+        public int NpcDialogueGlyphDebug;
+        public int DisabledNpcDialogueModes;
+        public int HdDialogText;
+        public int HdDialogFont;
+        public int HdDialogSize;
+        public int HdDialogTint;
+        public int BattleActionGap;
+        public int BattleMessageSpeed;
+        public int BattleAnimationSpeed;
+        public int BattleSettlement;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -338,6 +348,17 @@ internal static unsafe class UiBridge
     internal static extern void mm3_ui_close_dialog(ulong session);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static extern bool mm3_ui_open_centered_dialog_layout(ulong session,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string title,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string body,
+        DialogOption* options, int count, delegate* unmanaged[Cdecl]<ulong, int, int, void> onResult, int leftAligned);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_set_dialog_body(ulong session,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string body);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void mm3_ui_set_dialog_screen(uint x0, uint y0, uint x1, uint y1);
 
     // 通用位图 overlay 槽（交换链像素坐标）：slot 0/1/2 由功能自定义用途（如列表/顶部面板/光标）。
@@ -388,6 +409,10 @@ internal static unsafe class UiBridge
     public static extern bool mm3_ui_is_menu_open();
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool mm3_ui_is_system_menu_open();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool mm3_ui_is_game_paused();
 
@@ -423,6 +448,9 @@ internal static unsafe class UiBridge
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool mm3_ui_is_roguelike_open();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern int mm3_ui_get_active_prompt_device();
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_set_roguelike_focus(

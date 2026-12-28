@@ -134,6 +134,8 @@
    .\dist\mm3.exe --seconds 30
    ```
 
+> 一键打包和直接运行 `build.ps1` 共用 [原生 UI 构建脚本](tools/NativeUiBuild.ps1)。可用 Visual Studio C++ x64（含 Insiders），也可用 MinGW-w64 的 GCC、G++ 和 Ninja。后者从 PATH 或 `D:\tools\mingw64\bin` 读取，使用独立的 `src\ui\build-mingw-ninja`，不会读取之前失败的 NMake 缓存。首次获取缺少的第三方源码需要 Git 和网络。只修改 Markdown 不触发 UI 重建。
+
 > 构建说明：`build.ps1` 在 `src\ui` 源文件比 `mm3_ui.dll` 新时会自动重新编译原生 UI，避免新宿主调用旧 `mm3_ui.dll` 缺少导出函数（如自定义金手指接口 `mm3_ui_set_custom_cheats_text`）导致启动崩溃。
 
 ### 一键编译更新到 dist（保留配置/高清包/ROM/固件/存档）

@@ -261,6 +261,7 @@ internal static unsafe partial class Program
     private static int _height = 768;
     private static volatile bool _running = true;
     private static volatile bool _emulationStarted;
+    private static bool s_developerTools;
     private static volatile bool _paused;
     private static int _stepRequests;
     private static bool _mouseDown;
@@ -287,6 +288,7 @@ internal static unsafe partial class Program
     private static bool s_stateSaveDone;
     private static bool s_savestateCaptured;
     /// <summary>进程内读档/启动时需要传给 Game.Start 的即时存档数据。成功启动后清空。</summary>
+    private static string? s_pendingStatePath;
     private static byte[]? s_pendingLoadState;
     /// <summary>即时存档槽位元数据的递增版本号；每次保存/删除/切换槽位后通知 UI 重建卡片。</summary>
     private static int s_saveSlotsRevision;
@@ -306,9 +308,13 @@ internal static unsafe partial class Program
     private static readonly ulong s_forcedCheats =
         ulong.TryParse(Environment.GetEnvironmentVariable("MM3_CHEATS"), out ulong forcedCheats) ? forcedCheats : 0UL;
 
+    private static bool s_autoReleaseDialog;
     private static void SetAutoPressed(Buttons buttons)
     {
-        Keypad.Pressed = GameDialogs.RouteButtons(buttons) ? Buttons.None : buttons;
+        // 自动按键和实体按键一样，在菜单关闭后等确认/取消键松开再交给地图。
+        bool consumed=GameDialogs.RouteButtons(buttons);
+        s_autoReleaseDialog=(consumed || s_autoReleaseDialog) && (buttons & (Buttons.A | Buttons.B))!=0;
+        Keypad.Pressed = consumed || s_autoReleaseDialog ? Buttons.None : buttons;
         s_autoPressed = buttons;
     }
 
@@ -374,11 +380,13 @@ internal static unsafe partial class Program
     // 防止离开战斗/切地图后旧任务把过期的高清贴图绑定到新场景上。
     private static int s_hdLoadEpoch;
     // A2-FIELD:大世界(非战斗)高清绑定状态,见 FieldHdOnFrame。
-    private const int FieldHdPollIntervalFrames = 6;
+    private const int FieldHdPollIntervalFrames = 15;
     // A2-FIELD:远景贴图解码缓存(按原始 VRAM 快照指纹 + 贴图参数复用已解码 RGBA8,消除轮询重解与分配)。
     private static readonly VramTextureDumper.FieldDecodeCache s_fieldDecodeCache = new();
     private static int s_fieldHdPollCountdown;
     private static string? s_fieldHdBoundSig;
+    private static readonly Dictionary<(uint VramOfs, int Width, int Height), string> s_fieldHdBoundSlots = new();
+    private static int s_fieldHdEmptyPolls;
     private static long s_fieldHdLastErrorLogTs;
 
     // 临时性能诊断(MM3_FIELD_DIAG=1):逐帧记录 dt / 轮询 / 上传 / GC,输出到 baseDir/perf_diag.log。
@@ -749,9 +757,10 @@ internal static unsafe partial class Program
                 try
                 {
                     byte[] candidate = File.ReadAllBytes(args[++i]);
-                    if (LibRecomp.Savestate.TryRead(candidate, out _, out _, out _, out _, out _, out string stateError))
+                    if (LibRecomp.Savestate.TryValidate(candidate, out string stateError))
                     {
                         loadState = candidate;
+                        s_pendingStatePath = Path.GetFullPath(args[i]);
                     }
                     else
                     {
@@ -832,9 +841,10 @@ internal static unsafe partial class Program
             try
             {
                 byte[] candidate = File.ReadAllBytes(statePath);
-                if (LibRecomp.Savestate.TryRead(candidate, out _, out _, out _, out _, out _, out string stateError))
+                if (LibRecomp.Savestate.TryValidate(candidate, out string stateError))
                 {
                     loadState = candidate;
+                    s_pendingStatePath = statePath;
                     Console.Error.WriteLine($"[STATE] load slot {s_stateLoadSlot}: {loadState.Length} bytes <- {statePath}");
                 }
                 else
@@ -859,6 +869,8 @@ internal static unsafe partial class Program
         }
         // 在启动器显示前锁定本次设置，选择“稍后重启”不会中途切换补丁。
         bool tankMenuY = _settings.TankMenuYSwitch;
+        bool hdDialog = _settings.HdDialogText && !_settings.RmiWindowed;
+        int dialogFont = _settings.HdDialogFont, dialogSize = _settings.HdDialogSize, dialogTint = _settings.HdDialogTint;
         // 自定义金手指：文件位于 data/cheats/custom.txt，不存在时自动生成模板。
         // 必须在 UI 初始化前加载，这样「设置 → 金手指」页打开即可看到状态与分组列表。
         CustomCheats.Initialize(_dataFolder);
@@ -998,7 +1010,7 @@ internal static unsafe partial class Program
             else
             {
                 _uiReady = true;
-                var synced = new UiBridge.Mm3UiSettings();
+                var synced = _settings.ToNative();
                 UiBridge.mm3_ui_get_settings(&synced);
                 _settings.FromNative(in synced);
                 if (autoStart)
@@ -1065,6 +1077,12 @@ internal static unsafe partial class Program
             ApplyDebugPokes();
             // 狗座位每帧复核：车上没人（或只剩摩托）时狗自动回到步行。
             VehicleDogSeat.Update();
+            if (Experimental.SubscreenPromptDump.TryCapture(frame, engineBWordOffset, out string? dumpDir) && dumpDir is not null)
+            {
+                if (!headless && _sdlWindow != 0)
+                    MetalMax3.Ui.GameDialogs.ShowDebugToast($"已导出下屏图块至 {dumpDir}");
+            }
+            Experimental.SubscreenPromptPatcher.Apply(frame, _settings);
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
@@ -1073,7 +1091,7 @@ internal static unsafe partial class Program
             double diagApplyMs = 0.0;
             bool diagApplyResized = false;
             int diagApplyBytes = 0;
-            if (_renderer is not null)
+            if (_renderer is not null && !Experimental.DialogueEvents.CustomNpcRegistry.HoldRestoredFrame())
             {
                 long subStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 margins.Clear();
@@ -1157,7 +1175,9 @@ internal static unsafe partial class Program
                 UpdateBattleHudReveal();
                 UpdateBattleTransition(frame, engineBWordOffset);
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
-                    EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle));
+                    EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle),
+                    dialog: Experimental.HdDialogText.HdText.Prepare(frame),
+                    hideHunterPrompt: Experimental.DialogueEvents.CommonEvents.ReplacesPrompt);
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 diagApplyMs = FrameRenderer.LastHdApplyMs;
                 diagApplyResized = FrameRenderer.LastHdApplyResized;
@@ -1294,16 +1314,39 @@ internal static unsafe partial class Program
             }
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
             Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
+            // Start 后 ROM 缓存会被释放，启动前固定本次会话的工具开关。
+            s_developerTools = DeveloperTools.Enabled && Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged;
+            if (s_developerTools) GameLogger.Info("DEV", "开发者工具已启用，快捷键见按键设置");
             experiments.Install(Game.GetValidatedRomHash(GameId), IsInBattle);
             // 战斗桥仅在肉鸽专属会话下安装，绝不干扰普通单机游戏。
             if (RoguelikeRuntime.IsDedicatedSaveSession)
                 RoguelikeBattleBridge.Install();
             else
                 RoguelikeBattleBridge.ResetActive();
+            if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged)
+                NativeFieldService.Install(() => Interlocked.Read(ref s_frames), () => IsInBattle() || GameDialogs.CapturesInput);
+            if (hdDialog && Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged)
+            {
+                Experimental.HdDialogText.DialogSkin.Install(_dataFolder, _renderer, dialogFont, dialogSize, dialogTint);
+            }
+#if DEBUG
+            if (headless && !_settings.RmiWindowed && Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged)
+                Experimental.DialogRenderProbe.Probe.Install(() => Interlocked.Read(ref s_frames));
+#endif
             BattleAttackMemory.ResetBattle();
             // 只有启动器的肉鸽入口可以切换电池存档；普通入口始终使用原版 mm3.sav。
             Game.SavePathOverride = RoguelikeRuntime.DedicatedSavePathForStartup;
             byte[]? startState = s_pendingLoadState;
+            SaveExtensions.Begin(Game.GetValidatedRomHash(GameId));
+            if(s_developerTools)
+            {
+                DeveloperTools.RegisterSaveData();
+                Experimental.DialogueEvents.CustomNpcRegistry.RegisterSaveData();
+            }
+            SaveExtensions.Restore(s_pendingStatePath,startState);
+            if(SaveExtensions.Warning is string warning && !headless && _sdlWindow!=0)
+                UiBridge.mm3_ui_show_toast("warning","扩展存档",warning,6500);
+            Experimental.DialogueEvents.CustomNpcRegistry.BeginRestore(startState!=null);
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
                 Console.Error.WriteLine("GAME ERROR: " + msg);
@@ -1544,6 +1587,8 @@ internal static unsafe partial class Program
                         catch { }
                     }
                 }
+                if (s_developerTools && _emulationStarted)
+                    DeveloperTools.Pump(!_paused);
                 UiBridge.mm3_ui_update(&telemetry);
                 // 菜单栏可直接创建/关闭肉鸽覆盖层而不发 MM3_ACT_ROGUELIKE，这里轮询可见性同步宿主状态。
                 if (RoguelikeRuntime.IsInitialized)
@@ -1923,6 +1968,16 @@ internal static unsafe partial class Program
                     foreach (uint addr in (uint[])[0x02280828u, 0x02280864u, 0x022808A0u, 0x022808DCu, 0x02280918u, 0x02280954u])
                     {
                         LibRecomp.ARM9.Recomp.RegisterOverlayFunc(addr, DsProtectPass);
+                    }
+                }
+                else if (ovId == 2)
+                {
+                    // OV2 以下 9 个地址实测均为 2 字节空桩 70 47（bx lr），被 xmap 并入相邻函数末尾导致虚表调用崩溃。
+                    foreach (uint addr in (uint[])[
+                        0x02283498u, 0x0228349Cu, 0x022834C8u, 0x022834CCu,
+                        0x022834F8u, 0x02283564u, 0x02283590u, 0x022835BCu, 0x022836F8u])
+                    {
+                        LibRecomp.ARM9.Recomp.RegisterOverlayFunc(addr, static _ => { });
                     }
                 }
             }
@@ -3086,7 +3141,9 @@ internal static unsafe partial class Program
     private static void CaptureAndSaveFrame(string captureDir, long frameNumber, bool isFinal = false)
     {
         if (_renderer is null) return;
-        _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+        int captureScale = int.TryParse(Environment.GetEnvironmentVariable("MM3_CAPTURE_SCALE"), out int requested)
+            ? Math.Clamp(requested, 1, 4) : 1;
+        _renderer.Render(FrameRenderer.Width * captureScale, FrameRenderer.Height * captureScale);
         var shot = _renderer.TakeScreenshot();
         if (shot is null)
         {
@@ -3507,6 +3564,8 @@ internal static unsafe partial class Program
     {
         s_fieldHdPollCountdown = 0;
         s_fieldHdBoundSig = null;
+        s_fieldHdBoundSlots.Clear();
+        s_fieldHdEmptyPolls = 0;
     }
 
     private static string FormatHdSignature(StringBuilder sig, IEnumerable<(string Hash, VramTextureDumper.DumpedTexture Texture)> keys)
@@ -3543,6 +3602,12 @@ internal static unsafe partial class Program
         }
         s_fieldHdPollCountdown = FieldHdPollIntervalFrames;
 
+        if (s_fieldHdBoundSig is null)
+        {
+            s_fieldHdBoundSlots.Clear();
+            s_fieldHdEmptyPolls = 0;
+        }
+
         long diagT0 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
         VramTextureDumper.FieldDecodeCache decodeCache = s_fieldDecodeCache;
         List<VramTextureDumper.DumpedTexture> fieldTextures;
@@ -3565,9 +3630,15 @@ internal static unsafe partial class Program
         var manifest = FieldBackdropPack.LoadHashManifest();
         long diagT2 = s_diagOn ? Stopwatch.GetTimestamp() : 0;
         var keys = new List<(string Hash, VramTextureDumper.DumpedTexture Texture)>();
+        bool hasCollision = false;
         foreach (var bg in fieldTextures)
         {
             string hash = ComputeBackgroundHash(bg.Rgba, bg.Format);
+            if (s_fieldHdBoundSlots.TryGetValue((bg.VramOfs, bg.Width, bg.Height), out var boundHash)
+                && !string.Equals(boundHash, hash, StringComparison.Ordinal))
+            {
+                hasCollision = true;
+            }
             if (manifest.ContainsKey(hash))
             {
                 keys.Add((hash, bg));
@@ -3602,13 +3673,21 @@ internal static unsafe partial class Program
         string sig = FormatHdSignature(new StringBuilder(160), keys);
 
         // 与当前绑定相同(匹配集合 + manifest 版本都没变):保持现有绑定,不做任何重活。
-        if (string.Equals(sig, s_fieldHdBoundSig, StringComparison.Ordinal))
+        if (!hasCollision && string.Equals(sig, s_fieldHdBoundSig, StringComparison.Ordinal))
         {
+            s_fieldHdEmptyPolls = 0;
             return;
         }
 
         if (keys.Count == 0)
         {
+            // 远景深度门槛边缘抖动时，允许短暂保留当前绑定，避免大世界移动中高清地面闪烁。
+            if (s_fieldHdBoundSlots.Count > 0 && !hasCollision && ++s_fieldHdEmptyPolls < 4)
+            {
+                return;
+            }
+            s_fieldHdEmptyPolls = 0;
+            s_fieldHdBoundSlots.Clear();
             // 新场景没有任何可匹配的 HD 贴图:立即撤掉上一张地图的绑定,全部回落原 VRAM。
             InvalidateHdLoads();
             if (s_fieldHdBoundSig is { Length: > 0 })
@@ -3620,14 +3699,30 @@ internal static unsafe partial class Program
             return;
         }
 
-        // 新匹配集合与当前绑定不同:立即作废旧任务(它完成后 epoch 不匹配会被丢弃),
-        // 并撤掉上一张地图的 HD 表,避免旧地图高清图在新地图前几帧被 (vramOfs,w,h) 撞上。
-        // 哈希由当前帧实际解码内容得出,不再需要"连续两次轮询一致"的防抖等待(那会额外拖慢约 0.12 秒);
-        // 若内容在后台加载完成前又变了,下一次轮询会再次作废并按新内容重来,过期结果被 epoch 丢弃。
+        s_fieldHdEmptyPolls = 0;
+        int overlapCount = 0;
+        foreach (var (hash, bg) in keys)
+        {
+            if (s_fieldHdBoundSlots.TryGetValue((bg.VramOfs, bg.Width, bg.Height), out var boundHash)
+                && string.Equals(boundHash, hash, StringComparison.Ordinal))
+            {
+                overlapCount++;
+            }
+        }
+        // 所有可见 HD 贴图都已以相同哈希绑定且没有 VRAM 槽位被覆写:零闪烁、零重载。
+        if (!hasCollision && overlapCount == keys.Count)
+        {
+            return;
+        }
+
+        // 新匹配集合与当前绑定不同:立即作废旧任务(它完成后 epoch 不匹配会被丢弃)。
+        // 仅在真正切图或 VRAM 槽位被覆写(overlapCount == 0 || hasCollision)时才立即清空旧 HD 表;
+        // 同一张地图内有新贴图滑入时保留现有绑定，待后台 Pack 完成后原子替换，消除移动中闪烁。
         InvalidateHdLoads();
-        if (s_fieldHdBoundSig is { Length: > 0 })
+        if (s_fieldHdBoundSig is { Length: > 0 } && (hasCollision || overlapCount == 0))
         {
             _renderer.SetHdTextures(Array.Empty<FrameRenderer.HdTexture>());
+            s_fieldHdBoundSlots.Clear();
         }
 
         int epoch;
@@ -3645,6 +3740,11 @@ internal static unsafe partial class Program
         }
         // 先占位:后台加载期间重复轮询不会重复发起;若加载失败会在 Task 内把绑定清空重试。
         s_fieldHdBoundSig = sig;
+        s_fieldHdBoundSlots.Clear();
+        foreach (var (hash, bg) in keys)
+        {
+            s_fieldHdBoundSlots[(bg.VramOfs, bg.Width, bg.Height)] = hash;
+        }
 
         int totalFieldTextures = fieldTextures.Count;
         int matchCount = keys.Count;
@@ -4232,6 +4332,7 @@ internal static unsafe partial class Program
             {
                 psi.ArgumentList.Add("--load-state");
                 psi.ArgumentList.Add(loadStatePath);
+                if(s_developerTools) psi.ArgumentList.Add("--dev-tools");
             }
 
             if (autoStart) psi.ArgumentList.Add("--autostart");
@@ -4451,6 +4552,12 @@ internal static unsafe partial class Program
                         break;
                     }
 
+                    if (!NativeFieldService.CanSave)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", Tr("即时存档", "即時存檔", "Save State", "ステート保存"),
+                            Tr("请在地图上可以自由行动时存档。", "請在地圖上可以自由行動時存檔。", "Save while moving freely on the map.", "マップ上で自由に行動できる時に保存してください。"), 3200);
+                        break;
+                    }
                     if (SaveSlots.SaveState(_dataFolder, slot, out string slotInfo))
                     {
                         if (RoguelikeRuntime.IsDedicatedSaveSession && !IsInBattle() &&
@@ -4476,6 +4583,7 @@ internal static unsafe partial class Program
                 {
                     int slot = item.Arg is >= 1 and <= SaveSlots.Count ? item.Arg : _saveSlot;
                     string statePath = SaveSlots.StatePathOf(_dataFolder, slot);
+                    var loadClock = Stopwatch.StartNew();
                     Console.Error.WriteLine($"[STATE] load slot {slot}: {statePath}");
                     if (!File.Exists(statePath))
                     {
@@ -4489,7 +4597,7 @@ internal static unsafe partial class Program
                     try
                     {
                         candidate = File.ReadAllBytes(statePath);
-                        if (!LibRecomp.Savestate.TryRead(candidate, out _, out _, out _, out _, out _, out string stateError))
+                        if (!LibRecomp.Savestate.TryValidate(candidate, out string stateError))
                         {
                             Console.Error.WriteLine($"[STATE] invalid slot {slot}: {stateError}");
                             UiBridge.mm3_ui_show_toast("warning", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
@@ -4509,18 +4617,23 @@ internal static unsafe partial class Program
 
                     // 优先走进程内恢复：只停止并重建游戏线程，UI/窗口/渲染器不重启。
                     // 旧线程无法在超时内停下时才回退到原来的「重启进程 + --load-state」。
+                    s_pendingStatePath = statePath;
+                    double readMs = loadClock.Elapsed.TotalMilliseconds;
                     bool loadedInProcess = false;
                     if (_emulationStarted)
                     {
                         _paused = false;
+                        NativeFieldService.Reset();
                         GameDialogs.CancelActive();
                         if (Game.StopForReload())
                         {
                             _emulationStarted = false;
+                            double stopMs = loadClock.Elapsed.TotalMilliseconds;
                             ResetRecompiledFunctionTables();
+                            double tablesMs = loadClock.Elapsed.TotalMilliseconds;
                             s_pendingLoadState = candidate;
                             loadedInProcess = startEmulation();
-                            Console.Error.WriteLine($"[STATE] in-process load slot {slot}: start={loadedInProcess}");
+                            Console.Error.WriteLine($"[STATE] in-process load slot {slot}: start={loadedInProcess} readMs={readMs:F1} stopMs={stopMs-readMs:F1} tablesMs={tablesMs-stopMs:F1} startMs={loadClock.Elapsed.TotalMilliseconds-tablesMs:F1}");
                             if (!loadedInProcess)
                             {
                                 s_pendingLoadState = null;
@@ -4784,7 +4897,7 @@ internal static unsafe partial class Program
                     var oldLayout = _settings.Layout;
                     int oldMargin = _settings.MarginWidth;
                     bool oldPipPreferOutside = _settings.PipPreferOutside;
-                    var native = new UiBridge.Mm3UiSettings();
+                    var native = _settings.ToNative();
                     UiBridge.mm3_ui_get_settings(&native);
                     _settings.FromNative(in native);
                     _settings.Save(_settingsPath);
@@ -4898,7 +5011,7 @@ internal static unsafe partial class Program
                 case Mm3Action.RestartApp:
                 {
                     // 设置窗口关闭时用户点了「立即重启」:先落盘设置与电池存档,再拉起新实例并退出主循环。
-                    var native = new UiBridge.Mm3UiSettings();
+                    var native = _settings.ToNative();
                     UiBridge.mm3_ui_get_settings(&native);
                     _settings.FromNative(in native);
                     _settings.Save(_settingsPath);
@@ -5367,6 +5480,12 @@ internal static unsafe partial class Program
             bool isRepeat = ev[SdlKeyboardRepeatOffset] != 0;
             if (!s_overlayEditorActive)
             {
+                bool ctrlEarly = (*(ushort*)(ev + SdlKeyboardModOffset) & Sdl3Native.SDL_KMOD_CTRL) != 0;
+                if (!isRepeat && ctrlEarly && scancode == SdlScancodeF9)
+                {
+                    Experimental.SubscreenPromptDump.Request();
+                    return true;
+                }
                 // F12 必须能在游戏内菜单打开时进入编辑器：这样保存的才是该菜单画面的指纹。
                 if (!isRepeat && scancode == SdlScancodeF12)
                 {
@@ -5686,8 +5805,11 @@ internal static unsafe partial class Program
         byte* keys, int numKeys, bool enabled)
     {
         int sc = _settings.KeyScancodes[(int)slot];
-        bool down = (sc > 0 && sc < numKeys && keys[sc] != 0)
-            || PadDown(_settings.PadBindings[(int)slot], held);
+        int pad = _settings.PadBindings[(int)slot];
+        // 开发模式默认与读档共用 F8。键盘和手柄分开判断，避免一次输入同时读档。
+        int dev = (int)ControlSlot.DeveloperTools;
+        bool down = (sc > 0 && sc < numKeys && keys[sc] != 0 && (!s_developerTools || sc != _settings.KeyScancodes[dev]))
+            || ((!s_developerTools || pad != _settings.PadBindings[dev]) && PadDown(pad, held));
         if (enabled && down && !held)
             s_actionQueue.Enqueue((action, 0, null));
         held = down;
@@ -5867,7 +5989,7 @@ internal static unsafe partial class Program
         PollSlot(ControlSlot.SlotNext, Mm3Action.NextSlot, ref _nextSlotHeld, keys, numKeys, allowSlots);
         PollSlot(ControlSlot.SlotLoad, Mm3Action.LoadSlot, ref _loadHeld, keys, numKeys, allowSlots || (_emulationStarted && gameDialogOpen));
 
-        if (!_emulationStarted || (menuOpen && !gameDialogOpen))
+        if (!_emulationStarted || (menuOpen && !gameDialogOpen && UiBridge.mm3_ui_is_system_menu_open()))
         {
             _fastForwarding = false;
             _prevFfKey = false;
@@ -5911,7 +6033,8 @@ internal static unsafe partial class Program
             ffActive |= PadDown(_settings.PadBindings[(int)ControlSlot.FastForward]);
         }
 
-        if (s_autopressSequence is null && GameDialogs.RouteButtons(state))
+        if (s_autopressSequence is null && GameDialogs.RouteButtons(state,
+                suspended: gameDialogOpen && UiBridge.mm3_ui_is_system_menu_open()))
         {
             Keypad.Pressed = Buttons.None;
             return;

@@ -1,11 +1,31 @@
 using MetalMax3.Experimental.EncounterLure;
 using MetalMax3.Ui;
+using MetalMax3.Features.NpcDialog;
 
 namespace MetalMax3.Experimental;
 
 /// <summary>启动前固定需要重启的设置。即时设置在启动器和游戏中都可以更新。</summary>
 internal sealed class ExperimentalFeatures
 {
+    [Flags]
+    private enum DialogueMode
+    {
+        Ordinary = 1,
+        ConfirmAndClearOrRetain = 2,
+        Choices = 4,
+        Story = 8,
+        ConfirmAndClose = 16,
+        NoFinalWait = 32,
+        TimedBody = 64,
+        AppendedBody = 128,
+        StoryTypewriter = 256,
+        AlternateStory = 512,
+        InteractiveStory = 1024,
+        MultilineBody = 2048,
+        CenteredBody = 4096,
+        IndexedChoices = 8192,
+    }
+
     private readonly HostSettings _settings;
     private readonly bool _tankMenuY;
     private readonly bool _rmiWindowed;
@@ -73,15 +93,52 @@ internal sealed class ExperimentalFeatures
 
     public void Install(string? romHash, Func<bool>? inBattle = null)
     {
+        BattleIntroWait.Install(romHash);
+        BattleTempo.Install(romHash, inBattle);
         NativeUiTest.Install();
         NativeTextProbe.Install(romHash);
-        if (_rmiWindowedDebug) NativeDialogTrace.Install(romHash);
+        bool glyphDebug = _settings.NpcDialogueGlyphDebug &&
+            romHash is (RomVersions.ChineseMerged or RomVersions.ChineseBase);
+        var disabledModes = (DialogueMode)_settings.DisabledNpcDialogueModes;
+        if (_rmiWindowed) NativeNpcDialogue.Install(romHash, _rmiWindowedDebug, glyphDebug,
+            ordinary: !disabledModes.HasFlag(DialogueMode.Ordinary),
+            scriptBody: !disabledModes.HasFlag(DialogueMode.ConfirmAndClearOrRetain),
+            confirmAndClose: !disabledModes.HasFlag(DialogueMode.ConfirmAndClose),
+            noFinalWait: !disabledModes.HasFlag(DialogueMode.NoFinalWait),
+            timedBody: !disabledModes.HasFlag(DialogueMode.TimedBody),
+            appendedBody: !disabledModes.HasFlag(DialogueMode.AppendedBody));
+        bool story = !disabledModes.HasFlag(DialogueMode.Story);
+        if (_rmiWindowed && story) NativeScriptDialogue.Install(romHash, _rmiWindowedDebug,
+            interactive: !disabledModes.HasFlag(DialogueMode.InteractiveStory),
+            typewriter: !disabledModes.HasFlag(DialogueMode.StoryTypewriter),
+            alternate: !disabledModes.HasFlag(DialogueMode.AlternateStory));
+        if (_rmiWindowed && !disabledModes.HasFlag(DialogueMode.Choices)) NativeNpcChoices.Install(romHash, _rmiWindowedDebug);
         if (_rmiWindowed) ConfiguredNpcDialogs.Install(romHash, _rmiWindowedDebug);
         StampShopDialog.Install(romHash, _rmiWindowed, _rmiWindowedDebug);
         // 自动扫描并安装所有标了 [UiModule] 的功能包（出售窗口等），新增功能不再改这里。
         UiModuleRegistry.InstallAll(new UiModuleContext(romHash, _rmiWindowedDebug, _settings));
-        MetalMax3.NativeGame.NativeEncounterLauncher.Reset();
+        NativeNpcChoices.InstallTracking(_rmiWindowedDebug);
+        if (romHash == RomVersions.ChineseMerged && (DeveloperTools.Enabled || Environment.GetCommandLineArgs().Contains("--inspect-npc")))
+            DialogueEvents.NpcInspector.Install();
+        if (romHash == RomVersions.ChineseMerged && DeveloperTools.Enabled) DeveloperTools.InstallLimits();
+        // 在通用 RmlUi 选择器外层匹配猎人扩展。仅命中完整指纹时消费菜单，否则转交原选择器。
+        if (romHash == RomVersions.ChineseMerged)
+            DialogueEvents.HunterOffice.Install();
+        if (romHash == RomVersions.ChineseMerged && DeveloperTools.Enabled) DialogueEvents.CustomNpcRegistry.Install();
         bool supportedRom = romHash is RomVersions.ChineseMerged or RomVersions.ChineseBase;
+        if (supportedRom && (_rmiWindowed || _rmiWindowedDebug))
+        {
+            NativeSpecialDialogue.Install(_rmiWindowedDebug,
+                _rmiWindowed && !disabledModes.HasFlag(DialogueMode.MultilineBody),
+                _rmiWindowed && !disabledModes.HasFlag(DialogueMode.CenteredBody));
+            NativeIndexedChoices.Install(_rmiWindowed && !disabledModes.HasFlag(DialogueMode.IndexedChoices), _rmiWindowedDebug);
+        }
+        if (glyphDebug) NativeDialogTrace.InstallGlyphs();
+        // 调试钩子最后安装，原版与已接管的对话、选择结果都能记录。
+        if (_rmiWindowedDebug) NativeDialogTrace.Install(romHash, _rmiWindowed,
+            choicesEnabled: !disabledModes.HasFlag(DialogueMode.Choices),
+            storyEnabled: story);
+        MetalMax3.NativeGame.NativeEncounterLauncher.Reset();
         if (supportedRom) MetalMax3.NativeGame.NativeEncounterLauncher.Install();
         bool guideEncounter = supportedRom &&
             Environment.GetEnvironmentVariable("MM3_GUIDE_ENCOUNTER") != "0";
@@ -119,6 +176,7 @@ internal sealed class ExperimentalFeatures
             BattleAttackMemory.Install();
         if (s_battleTransformControlSupported)
             BattleTransformControl.Install();
+        if (romHash == RomVersions.ChineseMerged) BattleSettlement.Install();
     }
 
     /// <param name="settings">当前宿主设置。</param>
@@ -132,6 +190,10 @@ internal sealed class ExperimentalFeatures
         GuideEncounter.MaxCatalogEnemies = Math.Clamp(settings.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
         EncounterRate.Enabled = settings.EncounterRateOpt;
         BattleAttackMemory.Mode = multiplayerActive ? 0 : settings.BattleAttackMemoryMode;
+        BattleSettlement.Enabled = !multiplayerActive && settings.BattleSettlement;
+        BattleTempo.ActionGap = multiplayerActive ? 1 : settings.BattleActionGap;
+        BattleTempo.AnimationSpeed = multiplayerActive ? 1 : settings.BattleAnimationSpeed;
+        BattleTempo.MessageSpeed = multiplayerActive ? 1 : settings.BattleMessageSpeed;
         // 首次启用时才安装钩子；关闭时保留原来的执行路径。
         if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
             BattleAttackMemory.Install();
