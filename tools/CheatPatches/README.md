@@ -52,3 +52,8 @@ git -c core.autocrlf=false apply -p1 --directory=build/recompiled --whitespace=n
 合并版 funcs_76.cs 的 02084D42 至 02084EC6 四个回调配合 NTRModern.SoldierTrialHooks 和[士兵测试模块](../../src/host/Experimental/SoldierTrial/README.md)使用。默认走原版九格，调试时设置 MM3_SOLDIER_TRIAL=1。
 
 合并中文版单机副职业由宿主 SoldierTrial.Install 注册 SoldierTrialHooks.HasPassive。arm9_cheats.patch 在 funcs_74 的 02079E80 和 funcs_76 的 0207E6C8 将角色地址及技能 ID 9 或 29 交给回调，复用原成功分支。未启用时委托为空。已有旧补丁的生成目录需重新生成 ARM9 后应用完整补丁，检查上述两处 HasPassive，再编译并运行 tools/Experimental.Tests。模拟检查不覆盖实际药品效果。
+
+
+### 摩托特技（实验性）
+
+arm9_cheats.patch 在中文版 FUN_02080DE0 的 02084F76（13、15）、02085018（14、17）、020851D2（18）、02084F94（20） 读出乘车状态后调用 BattleBikeSkills.CheckRide。重新生成后检查 funcs_76.cs 是否包含四个调用。在单机战斗优化中开启后，用摩托测试挑衅稻草人、速攻、大吼、双重攻击、疯狂投掷和全力打击，并对照步行、普通战车和次数耗尽的情况。完整回合效果仍待实机验证。

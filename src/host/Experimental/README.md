@@ -153,3 +153,8 @@ dotnet run --project tools/LibRecomp.Tests -c Release
 六职业动作见 [MotionMapping.cs](SoldierTrial/MotionMapping.cs)。成长模式自动启用记忆中心三档完整包和即时槽的独立配对。
 
 副职业二级设置的职业排重由 ExperimentalFeatures 构造时读取，重启后生效。EnemyHp.cs 在主职未找到猎人之眼时查询同一角色的副职。合并版地址、验证入口与限制见 [SoldierTrial](SoldierTrial/README.md#六职业核对与职业排重)。
+
+
+### 摩托特技（实验性）
+
+ExperimentalFeatures 根据 battle.bike_skills 同步开关，默认关闭，联机禁用。按技能编号判断，副职业习得也适用。在单机战斗优化中开启后，用摩托测试挑衅稻草人、速攻、大吼、双重攻击、疯狂投掷和全力打击，并对照步行、普通战车和次数耗尽的情况。完整回合效果仍待实机验证。

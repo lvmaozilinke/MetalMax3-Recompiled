@@ -1661,6 +1661,20 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                                      "Includes rapid-fire commands in battle turn memory.",
                                      "戦闘中の連射装置の使用もターン記憶に含めます。"));
 
+            pane.add_section(i18n::pick("摩托特技", "摩托特技", "Motorcycle Skills", "バイク特技"));
+            auto& bike = pane.add_select_button({
+                .key = i18n::pick("士兵的六项特技", "士兵的六項特技", "Six Soldier Skills", "ソルジャーの特技6種"),
+                .getValue = [] { return Rml::String(cfg().battle_bike_skills
+                    ? i18n::pick("开启", "開啟", "On", "オン")
+                    : i18n::pick("关闭", "關閉", "Off", "オフ")); },
+            });
+            bike.on_pressed([] {
+                cfg().battle_bike_skills = !cfg().battle_bike_skills;
+                commit();
+            });
+            pane.add_text(i18n::pick("单机骑摩托时可用挑衅稻草人、速攻、大吼、双重攻击、疯狂投掷、全力打击。", "單機騎摩托時可用挑釁稻草人、速攻、大吼、雙重攻擊、瘋狂投擲、全力打擊。",
+                                     "On motorcycles in single player: Taunting Scarecrow, Quick Attack, Roar, Double Attack, Frenzied Throw and Full Power Strike. ", "シングルプレイのバイク限定。挑発カカシ、速攻、大声、ダブルアタック、乱れ投げ、全力攻撃。"));
+
             pane.add_section(i18n::pick("剑齿虎变身", "劍齒虎變身", "Sabertooth Transformation", "サーベルタイガー変身"));
             auto transform_label = [] {
                 return Rml::String(cfg().battle_transform_control

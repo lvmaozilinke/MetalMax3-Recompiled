@@ -31,3 +31,8 @@ settings_window.cpp 的实验性功能页使用 battle_settlement，与 mm3_ui_a
 settings_window.cpp 在实验性功能页通过副职业二级面板设置 subjobs 和 subjob_dedup（职业排重，默认关闭），变更后关闭设置时提示重启。mm3_ui_api.h 与 UiBridge.cs 末尾两个 int32 偏移 672、676，总长 680 字节。宿主与 UI 必须配套编译。menu_bar.cpp 的导入和导出由 Program.cs 处理 .mm3save 和 .sav。操作及测试见[副职业说明](../host/Experimental/SoldierTrial/README.md)。
 
 [副职管理组件](res/components/subjob/README.md) 的 panel.rml 和 theme.rcss 由 CMake 嵌入，subjob.cpp 导出 mm3_ui_subjob。它使用原版角色栏，独立于模态窗口栈。
+
+
+### 摩托特技（实验性）
+
+settings_window.cpp 在战斗优化中提供开关。mm3_ui_api.h 的末尾字段 battle_bike_skills 对应 UiBridge.cs 的 BattleBikeSkills，结构大小 684 字节。更新时须同步构建宿主和 UI。在单机战斗优化中开启后，用摩托测试挑衅稻草人、速攻、大吼、双重攻击、疯狂投掷和全力打击，并对照步行、普通战车和次数耗尽的情况。完整回合效果仍待实机验证。

@@ -205,6 +205,7 @@ internal sealed class ExperimentalFeatures
         // 首次启用时才安装钩子；关闭时保留原来的执行路径。
         if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
             BattleAttackMemory.Install();
+        NTRModern.BattleBikeSkills.Enabled = !multiplayerActive && s_battleAttackMemorySupported && settings.BattleBikeSkills;
         // 变身优化：每帧维持变身角色的可控状态、武器清空和「解除变身」技能。
         BattleTransformControl.Enabled = !multiplayerActive && s_battleTransformControlSupported && settings.BattleTransformControl;
         BattleTransformControl.AutoRelease = settings.BattleTransformAutoRelease;

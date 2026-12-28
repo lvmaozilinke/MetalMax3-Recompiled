@@ -1759,3 +1759,41 @@ diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
              // 0207E6CA: cmp r0, #0x1d
              {
                  uint rn = ctx.R0;
+diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
+--- a/ARM9/funcs_76.cs
++++ b/ARM9/funcs_76.cs
+@@ -62690,6 +62690,7 @@
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02084F60u, 4, true);
+             // 02084F76: ldrb r1, [r0, #0xc]
+             ctx.R1 = Memory.Read8(ctx.R0 + 0xCu);
++            ctx.R1 = NTRModern.BattleBikeSkills.CheckRide(ctx.R1, ctx.R3, ctx.R7);
+             // 02084F78: ldr r5, [pc, #0x1ec]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x02085168u);
+@@ -63117,6 +63118,7 @@
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02085000u, 4, true);
+             // 02085018: ldrb r2, [r0, #0xc]
+             ctx.R2 = Memory.Read8(ctx.R0 + 0xCu);
++            ctx.R2 = NTRModern.BattleBikeSkills.CheckRide(ctx.R2, ctx.R3, ctx.R7);
+             // 0208501A: ldr r5, [pc, #0x14c]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x02085168u);
+diff --git a/ARM9/funcs_76.cs b/ARM9/funcs_76.cs
+--- a/ARM9/funcs_76.cs
++++ b/ARM9/funcs_76.cs
+@@ -62772,6 +62772,7 @@
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x02084F80u, 5, true);
+             // 02084F94: ldrb r1, [r0, #0xc]
+             ctx.R1 = Memory.Read8(ctx.R0 + 0xCu);
++            ctx.R1 = NTRModern.BattleBikeSkills.CheckRide(ctx.R1, ctx.R3, ctx.R7);
+             // 02084F96: ldr r6, [pc, #0x1e0]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x02085178u);
+@@ -64099,6 +64100,7 @@
+             Scheduler.Cycles += CPUTiming.FetchCycles(0x020851C0u, 4, true);
+             // 020851D2: ldrb r2, [r0, #0xc]
+             ctx.R2 = Memory.Read8(ctx.R0 + 0xCu);
++            ctx.R2 = NTRModern.BattleBikeSkills.CheckRide(ctx.R2, ctx.R3, ctx.R7);
+             // 020851D4: ldr r5, [pc, #0x2fc]
+             {
+                 Scheduler.Cycles += CPUTiming.ReadWordCycles(0x020854D4u);
