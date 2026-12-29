@@ -1545,6 +1545,53 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                                  "開啟後，可像《重裝機兵2R》一樣，按 Y 在戰車裝備清單和道具清單之間快速切換。整理道具的按鍵由 Y 改為 SELECT。重新啟動遊戲後生效，僅支援中文版 ROM。",
                                  "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
                                  "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
+            addToggle(i18n::pick("战斗当前角色高亮", "戰鬥目前角色高亮", "Highlight active combatant", "戦闘中の入力キャラを強調"),
+                      &Mm3UiSettings::battle_actor_highlight,
+                      i18n::pick("选择战斗指令时，当前角色的状态框会闪烁金光。仅支持中文版。",
+                                 "選擇戰鬥指令時，目前角色的狀態框會閃爍金光。僅支援中文版。",
+                                 "A gold border pulses around the character receiving commands. Chinese ROMs only.",
+                                 "コマンド入力中のキャラの枠が金色に点滅します。中国語版のみ。"));
+            auto& color = pane.add_select_button({
+                .key = i18n::pick("高亮颜色", "高亮顏色", "Highlight color", "強調色"),
+                .getValue = [] {
+                    const char* colors[] = {
+                        i18n::pick("金色", "金色", "Gold", "金"),
+                        i18n::pick("红色", "紅色", "Red", "赤"),
+                        i18n::pick("绿色", "綠色", "Green", "緑"),
+                        i18n::pick("蓝色", "藍色", "Blue", "青"),
+                        i18n::pick("紫色", "紫色", "Purple", "紫"),
+                        i18n::pick("白色", "白色", "White", "白"),
+                        i18n::pick("青色", "青色", "Cyan", "シアン"),
+                        i18n::pick("自定义 RGB", "自訂 RGB", "Custom RGB", "カスタム RGB"),
+                    };
+                    return Rml::String(colors[std::clamp(cfg().actor_color, 0, 7)]);
+                },
+            });
+            color.on_pressed([] {
+                cfg().actor_color = (cfg().actor_color + 1) % 8;
+                commit();
+            });
+            auto actorSlider = [&pane](const char* label, int32_t Mm3UiSettings::*field, bool rgb = false) {
+                pane.add_text(label);
+                pane.add_child<Slider>(Slider::Props{
+                    .min = field == &Mm3UiSettings::actor_width ? 50 : 0,
+                    .max = rgb ? 255 : 200,
+                    .step = rgb ? 1 : 25,
+                    .suffix = rgb ? "" : "%",
+                    .getValue = [field] { return cfg().*field; },
+                    .setValue = [field, rgb](int v) {
+                        cfg().*field = v;
+                        if (rgb) cfg().actor_color = 7;
+                    },
+                    .commit = [] { commit(); },
+                });
+            };
+            actorSlider(i18n::pick("闪烁速度（0% 常亮）", "閃爍速度（0% 常亮）", "Pulse speed (0% steady)", "点滅速度（0%で常灯）"), &Mm3UiSettings::actor_speed);
+            actorSlider(i18n::pick("边框粗细", "邊框粗細", "Border thickness", "枠の太さ"), &Mm3UiSettings::actor_width);
+            pane.add_text(i18n::pick("调整下方任一色值会切换到自定义 RGB。", "調整下方任一色值會切換到自訂 RGB。", "Adjusting any channel selects Custom RGB.", "下の色を調整するとカスタム RGB に切り替わります。"));
+            actorSlider(i18n::pick("红 R", "紅 R", "Red", "赤 R"), &Mm3UiSettings::actor_red, true);
+            actorSlider(i18n::pick("绿 G", "綠 G", "Green", "緑 G"), &Mm3UiSettings::actor_green, true);
+            actorSlider(i18n::pick("蓝 B", "藍 B", "Blue", "青 B"), &Mm3UiSettings::actor_blue, true);
             addToggle(i18n::pick("战斗结算优化", "戰鬥結算優化", "Battle results", "戦闘結果のまとめ"),
                       &Mm3UiSettings::battle_settlement,
                       i18n::pick("单机战斗结束后，一次显示全队升级、属性变化和战利品。技能和背包选择仍按原版处理。",
@@ -1572,6 +1619,18 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
             .getValue = [] { return Rml::String(cfg().subjobs ? i18n::pick("开启", "開啟", "On", "オン") : i18n::pick("关闭", "關閉", "Off", "オフ")); },
         });
         left.register_control(jobs, right, [](Pane& pane) {
+            pane.add_text(i18n::pick("可以像重装机兵2R一样使用第二个职业的技能。现在你可以配合变身可控，更舒服地独行游玩。",
+                                    "可像重裝機兵2R一樣使用第二個職業的技能。現在你可以配合變身可控，更舒適地獨行遊玩。",
+                                    "You can use skills from the second job just like Metal Max 2R. Combine this with controllable transformation for smoother solo play.",
+                                    "メタルマックス2Rのようにサブジョブのスキルを使えるようになります。変身制御と組み合わせるとソロプレイが快適になります。"));
+
+            pane.add_text(i18n::pick(
+                "该功能已脱离原版sav记忆体，后续转为mm3save文件。若在已开启副职业的存档中，关闭副职业再进行保存，会使之前副职业的进度清零，请注意。",
+                "此功能已脫離原版sav記憶體，改為使用mm3save檔案。若於已開啟副職業的存檔中關閉副職業後儲存，先前副職業進度將會清空，請留意。",
+                "This feature no longer uses the original sav memory and now uses mm3save files. If you disable subjob and save in a subjob-enabled save, your subjob progress will be cleared.",
+                "この機能は元のsavメモリを使用せず、mm3saveファイルで管理します。サブジョブを有効にしたセーブデータでサブジョブを無効にして保存すると、サブジョブの進捗が消去されますのでご注意ください。"
+            ));
+
             pane.add_child<BoolButton>(BoolButton::Props{
                 .key = i18n::pick("副职业", "副職業", "Subjobs", "サブ職業"),
                 .getValue = [] { return cfg().subjobs != 0; },
@@ -1586,12 +1645,7 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                 .isModified = [] { return false; },
             });
             pane.add_text(i18n::pick("同职业使用副职业为主职业时，不增加新技能。", "同職業使用副職業為主職業時，不增加新技能。", "Matching main and secondary jobs grant no extra skills.", "主職と副職が同じ場合、特技は追加されません。"));
-            pane.add_text(i18n::pick(
-                "该功能已脱离原版sav记忆体，后续转为mm3save文件。若在已开启副职业的存档中，关闭副职业再进行保存，会使之前副职业的进度清零，请注意。",
-                "此功能已脫離原版sav記憶體，改為使用mm3save檔案。若於已開啟副職業的存檔中關閉副職業後儲存，先前副職業進度將會清空，請留意。",
-                "This feature no longer uses the original sav memory and now uses mm3save files. If you disable subjob and save in a subjob-enabled save, your subjob progress will be cleared.",
-                "この機能は元のsavメモリを使用せず、mm3saveファイルで管理します。サブジョブを有効にしたセーブデータでサブジョブを無効にして保存すると、サブジョブの進捗が消去されますのでご注意ください。"
-            ));
+
         });
     }
     bool_row(left, right,

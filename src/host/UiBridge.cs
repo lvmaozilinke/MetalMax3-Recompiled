@@ -203,6 +203,13 @@ internal static unsafe class UiBridge
         public int ScrapTransfer;
         public int EnemyHpPct, EnemyAttackPct, EnemyDefensePct, EnemySpeedPct, EnemyStatsHud;
         public int NgDifficulty, EnemyForceDefaults;
+        public int BattleActorHighlight;
+        public int ActorColor;
+        public int ActorSpeed;
+        public int ActorWidth;
+        public int ActorRed;
+        public int ActorGreen;
+        public int ActorBlue;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -579,7 +586,10 @@ internal static unsafe class UiBridge
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     private static extern void mm3_ui_vk_deinit();
 
-    public sealed class VulkanRenderHooks : IRenderHooks
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void mm3_ui_actor_rect(int x, int y, int width, int height);
+
+    public sealed class VulkanRenderHooks(Func<(int X, int Y, int W, int H)> actorBounds) : IRenderHooks
     {
         public bool Supports(Vk api, PhysicalDevice physicalDevice) => true;
 
@@ -599,6 +609,8 @@ internal static unsafe class UiBridge
 
         public void Draw(CommandBuffer commandBuffer, RenderTarget target)
         {
+            var rect = actorBounds();
+            mm3_ui_actor_rect(rect.X, rect.Y, rect.W, rect.H);
             mm3_ui_vk_draw(
                 commandBuffer.Handle,
                 (nint)target.Image.Handle,

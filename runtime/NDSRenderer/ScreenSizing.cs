@@ -115,7 +115,8 @@ public readonly record struct ViewOptions(
     int BattleTransitionMode = 0,
     int BattleTransitionStrength = 75,
     OverlayLayout? OverlayLayout = null,
-    int PipBorderWidth = ViewOptions.DefaultPipBorderWidth)
+    int PipBorderWidth = ViewOptions.DefaultPipBorderWidth,
+    int CommandSlot = -1)
 {
     /// <summary>画中画副屏黑边的可调范围（物理像素；负值向内收，0 无黑边，正值向外扩）。</summary>
     public const int MinPipBorderWidth = -32;

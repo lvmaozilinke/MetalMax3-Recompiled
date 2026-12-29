@@ -30,3 +30,7 @@ FrameRenderer.BattleSprites.cs 仅在战斗且已加载自定义精灵时，从�
 FrameRenderer.CharacterArt.cs 在 Submit 时按 8 字节对齐查找索引纹理和 110 个连续头像图块，整段比对后写入帧尾映射表。位 6 表示有映射，排列顺序为正文、映射、战斗特效。Vulkan binding 5 存放当前外观的 RGBA 和尺寸表，换包时更新。Shaders/CharacterArt.slang 通过原 VRAM 银行映射获取高清纹素。Rasterize 使用原多边形和纹理坐标，DrawFrame 处理文本背景模式的 8 位 8×8 图块。变更后重新编译两个 spv。合成颜色沿用 DS 混色精度，2D 透明度按 128 切分。
 
 诊断请运行 tools/CharacterPacks/RenderTest。实机遇到不同 VRAM 排列、跨非连续银行或内存内容被改写时可能仅显示原尺寸回退图。3D 内部倍率和窗口输出倍率决定可见细节。尚未逐一验证所有角色和场景。
+
+## 战斗指令框坐标
+
+启用生活质量更新中的战斗当前角色高亮后，宿主随 Submit 传入 ViewOptions.CommandSlot（0 至 3，-1 隐藏）。FrameRenderer.ActorBounds 按下屏 256×192 映射到交换链像素，左右人物共用中央数值区，因此框的横向范围有重叠。拆分 HUD 时 Blit 记录对应卡片的实际滑入位置。通过 VulkanRenderHooks 交给原生 UI 绘制。调试时切换人物并检查下屏边界，拆分卡片动画仍待验证。
