@@ -150,7 +150,7 @@ internal sealed class FramePacer
             return;
         }
 
-        long spinMarginTicks = Math.Max(1L, Stopwatch.Frequency * 3L / 2000L);
+        long spinMarginTicks = Math.Max(1L, Stopwatch.Frequency * 3L / 5000L);
         if (_waitTimer != 0)
         {
             while (true)
@@ -198,9 +198,23 @@ internal sealed class FramePacer
             }
         }
 
-        while (Stopwatch.GetTimestamp() < _nextFrame)
+        long yieldThresholdTicks = Math.Max(1L, Stopwatch.Frequency / 4000L);
+        while (true)
         {
-            Thread.SpinWait(50);
+            long remaining = _nextFrame - Stopwatch.GetTimestamp();
+            if (remaining <= 0)
+            {
+                break;
+            }
+
+            if (remaining > yieldThresholdTicks)
+            {
+                Thread.Yield();
+            }
+            else
+            {
+                Thread.SpinWait(50);
+            }
         }
 
         GeometryDebug.LastPacerWaitMs = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;

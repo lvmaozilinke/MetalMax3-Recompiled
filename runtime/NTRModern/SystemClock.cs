@@ -608,9 +608,19 @@ internal static class SystemClock
                 return;
             }
 
-            for (int i = 0; i < 800; i++)
+            for (int i = 0; i < 400; i++)
             {
                 Thread.SpinWait(20);
+                if (Volatile.Read(ref _permits) > 0 && TryConsume())
+                {
+                    RecordWakeLatency();
+                    return;
+                }
+            }
+
+            for (int i = 0; i < 4; i++)
+            {
+                Thread.Yield();
                 if (Volatile.Read(ref _permits) > 0 && TryConsume())
                 {
                     RecordWakeLatency();
