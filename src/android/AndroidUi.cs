@@ -15,6 +15,8 @@ namespace MetalMax3.Android;
 /// </summary>
 internal static unsafe class AndroidUi
 {
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<(string Title, string Message, string Type, int DurationMs)> s_pendingToasts = new();
+
     public static bool Ready { get; private set; }
 
     public static bool Initialize()
@@ -254,6 +256,11 @@ internal static unsafe class AndroidUi
                         AndroidLog.Info($"wan: event guest-joined peer={peerId}");
                         ShowToast("WAN 联机", "客机已加入房间", "info", 4000);
                         break;
+                    case WanMultiplayer.EvConnectedToHost:
+                        AndroidLog.Info($"wan: event connected-to-host peer={peerId}");
+                        WanMultiplayer.SetLocalNickname(AndroidHost.WanNickname);
+                        WanMultiplayer.SendControl(AndroidHost.WanNickname, $"JOIN|{AndroidHost.WanNickname}");
+                        break;
                     default:
                         AndroidLog.Info($"wan: event type={eventType} peer={peerId}");
                         break;
@@ -351,6 +358,7 @@ internal static unsafe class AndroidUi
         }
 
         DrainWanMessages();
+        DrainPendingToasts();
         // 文件热重载 / 保存 / 开关分组后版本号自增，把最新正文与状态同步给原生 UI（与桌面端每帧调用一致）。
         SyncCustomCheatsUi(force: false);
 
@@ -367,6 +375,7 @@ internal static unsafe class AndroidUi
         WanMultiplayer.GetServerHealth(out int srvOnline, out int srvPingMs);
         WanMultiplayer.FetchLobbyRooms(AndroidHost.WanServerUrl, force: false);
         DrainWanLobbyRooms();
+        AndroidHost.DrainWanControlMessages();
         AndroidHost.TickWanLobby();
 
         int scale3d = Math.Clamp(AndroidHost.Settings.RenderScale3D, 1, 4);
@@ -497,7 +506,16 @@ internal static unsafe class AndroidUi
             return;
         }
 
-        UiBridge.mm3_ui_show_toast(type, title, message, durationMs);
+        // ShowToast 可能从 Android 主线程(OnAction)或后台线程调用；统一入队到 presenter 线程执行，避免并发碰 RmlUi 崩溃。
+        s_pendingToasts.Enqueue((title, message, type, durationMs));
+    }
+
+    private static void DrainPendingToasts()
+    {
+        while (s_pendingToasts.TryDequeue(out var t))
+        {
+            UiBridge.mm3_ui_show_toast(t.Type, t.Title, t.Message, t.DurationMs);
+        }
     }
 
     private static UiBridge.Mm3UiSettings BuildSettings()

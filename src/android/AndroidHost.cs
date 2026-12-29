@@ -3189,13 +3189,15 @@ internal static unsafe class AndroidHost
 
         s_wanMyReady = wantReady;
         string saveSummary = GetSelectedWanSaveSummary();
-        WanMultiplayer.SetLocalNickname(WanNickname);
+        string nick = WanNickname;
+        WanMultiplayer.SetLocalNickname(nick);
+        WanMultiplayer.SendControl(nick, $"{(wantReady ? "READY" : "UNREADY")}|{nick}|{(wantReady ? 1 : 0)}");
         if (WanMultiplayer.IsHost)
         {
             s_wanHostReady = wantReady;
             s_wanHostSave = saveSummary;
             WanMultiplayer.PostRoomSignalAsync(WanServerUrl, WanMultiplayer.RoomCode,
-                wantReady ? "host_ready" : "host_unready", WanNickname, saveSummary);
+                wantReady ? "host_ready" : "host_unready", nick, saveSummary);
             s_wanRoomStateDirty = true;
             return (true, wantReady ? $"房主已准备（{saveSummary}）。" : "房主已取消准备。");
         }
@@ -3204,9 +3206,85 @@ internal static unsafe class AndroidHost
             s_wanGuestReady = wantReady;
             s_wanGuestSave = saveSummary;
             WanMultiplayer.PostRoomSignalAsync(WanServerUrl, WanMultiplayer.RoomCode,
-                wantReady ? "guest_ready" : "guest_unready", WanNickname, saveSummary);
+                wantReady ? "guest_ready" : "guest_unready", nick, saveSummary);
             s_wanRoomStateDirty = true;
             return (true, wantReady ? $"已准备就绪（{saveSummary}），等待房主开战。" : "已取消准备。");
+        }
+    }
+
+    public static void DrainWanControlMessages()
+    {
+        try
+        {
+            string myNick = WanNickname;
+            while (WanMultiplayer.TryDequeueControlMessage(out string sender, out string payload))
+            {
+                string[] parts = payload.Split('|', 3);
+                string cmd = parts[0];
+                if (cmd == "JOIN")
+                {
+                    string peerNick = parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]) ? parts[1].Trim() : sender;
+                    s_wanGuestPresent = true;
+                    s_wanGuestName = peerNick;
+                    s_wanRoomStateDirty = true;
+                    AndroidUi.ShowToast("系统", $"{peerNick} 进入了房间！", "wan_sys", 4500);
+                    WanMultiplayer.SendControl(myNick, $"WELCOME|{myNick}|{WanModeValidator.ModeFree}");
+                    WanMultiplayer.FetchLobbyRooms(WanServerUrl, force: true);
+                }
+                else if (cmd == "WELCOME")
+                {
+                    string hostNick = parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]) ? parts[1].Trim() : sender;
+                    s_wanHostName = hostNick;
+                    s_wanRoomStateDirty = true;
+                    AndroidUi.ShowToast("系统", $"已连接房主 {hostNick}", "wan_sys", 4000);
+                }
+                else if (cmd == "LEAVE")
+                {
+                    string peerNick = parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]) ? parts[1].Trim() : sender;
+                    s_wanGuestReady = false;
+                    s_wanGuestPresent = false;
+                    s_wanGuestName = "";
+                    s_wanGuestSave = "";
+                    s_wanHostReady = false;
+                    s_wanMyReady = false;
+                    s_wanRoomStateDirty = true;
+                    AndroidUi.ShowToast("系统", $"{peerNick} 离开了房间。", "wan_sys", 4000);
+                    WanMultiplayer.FetchLobbyRooms(WanServerUrl, force: true);
+                }
+                else if (cmd == "READY")
+                {
+                    string peerNick = parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]) ? parts[1].Trim() : sender;
+                    if (WanMultiplayer.IsHost)
+                    {
+                        s_wanGuestPresent = true;
+                        s_wanGuestName = peerNick;
+                        s_wanGuestReady = true;
+                    }
+                    else
+                    {
+                        s_wanHostReady = true;
+                    }
+                    s_wanRoomStateDirty = true;
+                    AndroidUi.ShowToast("系统", $"{peerNick} 已准备就绪！", "wan_sys", 4000);
+                }
+                else if (cmd == "UNREADY")
+                {
+                    string peerNick = parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]) ? parts[1].Trim() : sender;
+                    if (WanMultiplayer.IsHost) s_wanGuestReady = false;
+                    else s_wanHostReady = false;
+                    s_wanRoomStateDirty = true;
+                    AndroidUi.ShowToast("系统", $"{peerNick} 取消了准备。", "wan_sys", 3500);
+                }
+                else if (cmd == "DS_OPEN")
+                {
+                    AndroidLog.Info($"wan: received DS_OPEN payload={payload}");
+                    AndroidUi.ShowToast("联机对战", "房主已开战，请在游戏内通信联机菜单进入「接受挑战」配对！", "wan_sys", 5500);
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("wan: drain control messages failed", e);
         }
     }
 
@@ -3358,6 +3436,21 @@ internal static unsafe class AndroidHost
         s_wanGuestReady = false;
         s_wanGuestPresent = true;
         s_wanGuestName = WanNickname;
+        if (s_wanBatterySaves.Length == 0)
+        {
+            s_wanSavesDirty = true;
+            try
+            {
+                var (slots, defaultSlot) = WanBatterySaveReader.Read(AndroidPaths.DataDir);
+                s_wanBatterySaves = slots;
+                s_wanDefaultSaveSlot = defaultSlot;
+                if (s_wanSelectedSaveSlot < 0 || s_wanSelectedSaveSlot >= slots.Length || !slots[s_wanSelectedSaveSlot].Valid)
+                {
+                    s_wanSelectedSaveSlot = defaultSlot;
+                }
+            }
+            catch { }
+        }
         s_wanGuestSave = GetSelectedWanSaveSummary();
 
         bool ok = WanMultiplayer.Start(WanServerUrl, (ushort)WanUdpPort, isHost: false, joinCode: code,
@@ -3369,6 +3462,7 @@ internal static unsafe class AndroidHost
             return (false, message);
         }
 
+        WanMultiplayer.SetLocalNickname(WanNickname);
         WanMultiplayer.PostRoomSignalAsync(WanServerUrl, code, "guest_join", WanNickname);
         WanMultiplayer.PostRoomSignalAsync(WanServerUrl, code, "guest_save", WanNickname, s_wanGuestSave);
         WanMultiplayer.FetchLobbyRooms(WanServerUrl, force: true);

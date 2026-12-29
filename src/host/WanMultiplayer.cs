@@ -489,7 +489,7 @@ internal static unsafe class WanMultiplayer
             try
             {
                 using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, url);
-                using var resp = s_healthHttp.Send(req);
+                using var resp = s_healthHttp.SendAsync(req).GetAwaiter().GetResult();
                 WriteLog($"room meta update ({code}, mode={mode}): HTTP {(int)resp.StatusCode}");
             }
             catch (Exception ex)
@@ -524,7 +524,7 @@ internal static unsafe class WanMultiplayer
             try
             {
                 using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, url);
-                using var resp = s_healthHttp.Send(req);
+                using var resp = s_healthHttp.SendAsync(req).GetAwaiter().GetResult();
                 WriteLog($"room signal ({code}, {action}): HTTP {(int)resp.StatusCode}");
             }
             catch (Exception ex)
@@ -912,14 +912,14 @@ internal static unsafe class WanMultiplayer
             int timeout = timeoutMs > 0 ? timeoutMs : 10000;
             using var cts = new CancellationTokenSource(timeout + 2000);
             using var request = new HttpRequestMessage(new HttpMethod(method), url);
-            using var response = s_http.Send(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            using var response = s_http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).GetAwaiter().GetResult();
             int status = (int)response.StatusCode;
 
             // 信令响应都是很小的 JSON; 最多写入 respCap-1 字节, 超出部分丢弃并截断。
             if (respBuf != null && respCap > 0)
             {
                 int stored = 0;
-                using (Stream stream = response.Content.ReadAsStream(cts.Token))
+                using (Stream stream = response.Content.ReadAsStreamAsync(cts.Token).GetAwaiter().GetResult())
                 {
                     byte[] buffer = new byte[4096];
                     while (stored < respCap - 1)
