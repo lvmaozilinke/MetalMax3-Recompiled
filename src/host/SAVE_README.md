@@ -24,3 +24,9 @@ mm3.csproj 通过 System.Runtime.TieredPGO=false 关闭宿主进程的动态 PGO
 Windows x64 发行测试使用项目已有的 ReadyToRun 发布设置。用 dotnet publish src/host/mm3.csproj -c Release -r win-x64 --no-self-contained -p:PublishReadyToRun=true -o build/perf-publish 生成托管文件，在独立测试目录配齐原生库、配置和本地游戏数据。不要用普通 build 输出覆盖已预编译的 NTRModern.dll、LibRecomp.dll 或 mm3.dll。发布脚本回退到 PublishReadyToRun=false 时需单独记录，避免混比。
 
 从新进程读取相同槽位，分别记录 [STATE] 到 restore ok、首次恢复后的帧间隔，以及移动时 [GXSTATS] 的 changedParams、blended 和 replayMs。仅有方向键事件不能证明插帧路径已运行，需确认 blended 计数增长。
+
+## 内部调试即时存档
+
+关闭游戏后，在运行目录 data/settings.ini 手动添加 `debug.allow_unsafe_savestate = 1`，重启生效。改为 0 或删除该行恢复限制。Settings.cs 只在手动配置过时保留该项，默认配置和设置界面不显示。
+
+Program.cs 的槽位保存和 --state-save 将此选项传给 SaveSlots.SaveState，开启后跳过捕获前后的地图自由行动检查。联机菜单限制、双核快照安全检查和扩展校验保持不变。开发工具仍使用 NativeFieldService.CanSave。战斗、对话和转场中的宿主状态可能无法完整恢复，调试请用独立槽位。
