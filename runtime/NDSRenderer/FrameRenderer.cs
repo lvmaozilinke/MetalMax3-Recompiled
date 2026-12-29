@@ -2930,11 +2930,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 words[entry + 5] = (uint)texture.HdHeight;
                 var rgba = texture.Rgba;
                 int pixels = texture.HdWidth * texture.HdHeight;
-                for (int p = 0; p < pixels; p++)
-                {
-                    int offset = p * 4;
-                    words[pixelCursor + p] = (uint)(rgba[offset] | (rgba[offset + 1] << 8) | (rgba[offset + 2] << 16) | (rgba[offset + 3] << 24));
-                }
+                MemoryMarshal.Cast<byte, uint>(rgba.AsSpan(0, pixels * 4)).CopyTo(words.AsSpan(pixelCursor, pixels));
 
                 pixelCursor += pixels;
             }
@@ -2977,6 +2973,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
 
             words = _pendingHdWords;
+            _pendingHdWords = null;
             _hdTexturesDirty = false;
         }
 
@@ -2988,7 +2985,17 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         long applyT0 = System.Diagnostics.Stopwatch.GetTimestamp();
         int bytes = words.Length * sizeof(uint);
         LastHdApplyBytes = bytes;
-        if (_hdTexturesBuffer.Handle == 0 || bytes > _hdTexturesBytes)
+        if (bytes <= HdTextureHeaderWords * sizeof(uint) && _hdTexturesBytes > 32 * 1024 * 1024)
+        {
+            // 离开高清重场景（表清空）时回收大块 HostVisible 显存/内存，避免常驻膨胀。
+            VulkanDevice.Check(_vulkan.Api.DeviceWaitIdle(_vulkan.Device), "vkDeviceWaitIdle(hdTextures shrink)");
+            DestroyHdTextureBuffer();
+            int shrinkTo = Math.Min(HdTexturesMaxBytes, InitialHdTextureBytes);
+            CreateHdTextureBuffer(shrinkTo);
+            BindStorageBuffer(3, _hdTexturesBuffer);
+            LastHdApplyResized = true;
+        }
+        else if (_hdTexturesBuffer.Handle == 0 || bytes > _hdTexturesBytes)
         {
             // 首次收到真实贴图（或超出当前容量）时重建 buffer。销毁 + 更新描述符会改变 GPU 正在
             // 引用的资源，120FPS 下上一帧命令可能仍在执行，直接销毁会导致 vkQueueSubmit
@@ -2996,10 +3003,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             // SubmitCommands 才 signal，会死锁），只能用 DeviceWaitIdle 等待所有在飞行的命令完成。
             VulkanDevice.Check(_vulkan.Api.DeviceWaitIdle(_vulkan.Device), "vkDeviceWaitIdle(hdTextures resize)");
             DestroyHdTextureBuffer();
-            // 按需分配：按当前实际需要 + 增长余量，而不是一次性吃满 512 MiB 预算。
-            // 单场战斗通常只有 3~16 张 HD（约 46~250 MiB），固定吃满 512 MiB 会白白占用显存/内存。
-            // 上限仍夹在 HdTexturesMaxBytes（ApplyPendingHdTextures 的 bytes 已被裁剪到该预算内）。
-            int alloc = (int)Math.Min(HdTexturesMaxBytes, (long)bytes + (bytes / 2));
+            // 按需分配：按当前实际需要 + 有限增长余量（最多 16 MiB），避免一次性吃满 512 MiB 预算。
+            long headroom = Math.Min(bytes / 4L, 16L * 1024 * 1024);
+            int alloc = (int)Math.Min(HdTexturesMaxBytes, (long)bytes + headroom);
             CreateHdTextureBuffer(alloc);
             BindStorageBuffer(3, _hdTexturesBuffer);
             LastHdApplyResized = true;

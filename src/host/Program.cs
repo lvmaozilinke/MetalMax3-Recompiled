@@ -421,6 +421,7 @@ internal static unsafe class Program
     private static readonly Dictionary<string, HdDecodedPng> s_hdDecodeCache = new();
     private static long s_hdDecodeCacheBytes;
     private static long s_hdDecodeCacheSeq;
+    private static long s_hdEvictedBytes;
 
     private sealed class HdDecodedPng
     {
@@ -433,7 +434,7 @@ internal static unsafe class Program
 
     private static long ReadHdDecodeCacheLimit()
     {
-        const int defaultMb = 320; // 约 20 张 2048x2048 RGBA
+        const int defaultMb = 128; // 默认 128 MiB（约 8 张 2048x2048 RGBA），可通过 MM3_HD_CACHE_MB 调整
         int mb = defaultMb;
         if (int.TryParse(Environment.GetEnvironmentVariable("MM3_HD_CACHE_MB"), out int envMb) && envMb > 0)
         {
@@ -3577,6 +3578,8 @@ internal static unsafe class Program
 
         Task.Run(() =>
         {
+            var prevPriority = Thread.CurrentThread.Priority;
+            Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
             try
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -3625,6 +3628,7 @@ internal static unsafe class Program
             }
             finally
             {
+                Thread.CurrentThread.Priority = prevPriority;
                 lock (s_hdTextureLoadLock)
                 {
                     s_hdTextureLoadRunning = false;
@@ -3663,6 +3667,7 @@ internal static unsafe class Program
         s_fieldHdBoundSig = null;
         s_fieldHdBoundSlots.Clear();
         s_fieldHdEmptyPolls = 0;
+        s_fieldDecodeCache.Clear();
     }
 
     private static string FormatHdSignature(StringBuilder sig, IEnumerable<(string Hash, VramTextureDumper.DumpedTexture Texture)> keys)
@@ -3847,6 +3852,8 @@ internal static unsafe class Program
         int matchCount = keys.Count;
         Task.Run(() =>
         {
+            var prevPriority = Thread.CurrentThread.Priority;
+            Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
             bool ok = false;
             try
             {
@@ -3897,6 +3904,7 @@ internal static unsafe class Program
             }
             finally
             {
+                Thread.CurrentThread.Priority = prevPriority;
                 lock (s_hdTextureLoadLock)
                 {
                     s_hdTextureLoadRunning = false;
@@ -4157,8 +4165,16 @@ internal static unsafe class Program
                         break;
                     }
                     var old = s_hdDecodeCache[oldestKey];
-                    s_hdDecodeCacheBytes -= (long)old.Width * old.Height * 4;
+                    long evicted = (long)old.Width * old.Height * 4;
+                    s_hdDecodeCacheBytes -= evicted;
+                    s_hdEvictedBytes += evicted;
                     s_hdDecodeCache.Remove(oldestKey);
+                }
+
+                if (s_hdEvictedBytes >= 128L * 1024 * 1024)
+                {
+                    s_hdEvictedBytes = 0;
+                    System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
                 }
 
                 s_hdDecodeCache[key] = new HdDecodedPng
@@ -4179,30 +4195,38 @@ internal static unsafe class Program
     private static bool TryDecodePngRgba(string path, out int width, out int height, out byte[] rgba)
     {
         width = 0; height = 0; rgba = [];
+        byte[]? rentedFile = null;
+        byte[]? rentedPrev = null;
+        byte[]? rentedCurr = null;
         try
         {
-            byte[] file = File.ReadAllBytes(path);
-            if (file.Length < 33 || file[0] != 0x89 || file[1] != 0x50 || file[2] != 0x4E || file[3] != 0x47) return false;
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (fs.Length < 33 || fs.Length > int.MaxValue) return false;
+            int fileLen = (int)fs.Length;
+            rentedFile = System.Buffers.ArrayPool<byte>.Shared.Rent(fileLen);
+            fs.ReadExactly(rentedFile, 0, fileLen);
+            var file = rentedFile.AsSpan(0, fileLen);
+            if (file[0] != 0x89 || file[1] != 0x50 || file[2] != 0x4E || file[3] != 0x47) return false;
             int pos = 8;
             byte bitDepth = 0, colorType = 0, interlace = 0;
-            using var idat = new MemoryStream();
-            while (pos + 12 <= file.Length)
+            using var idat = new MemoryStream(fileLen);
+            while (pos + 12 <= fileLen)
             {
-                int len = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(pos, 4));
-                var type = file.AsSpan(pos + 4, 4);
+                int len = BinaryPrimitives.ReadInt32BigEndian(file.Slice(pos, 4));
+                var type = file.Slice(pos + 4, 4);
                 int dataPos = pos + 8;
-                if (len < 0 || dataPos + len + 4 > file.Length) break;
+                if (len < 0 || dataPos + len + 4 > fileLen) break;
                 if (type.SequenceEqual("IHDR"u8) && len >= 13)
                 {
-                    width = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(dataPos, 4));
-                    height = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(dataPos + 4, 4));
+                    width = BinaryPrimitives.ReadInt32BigEndian(file.Slice(dataPos, 4));
+                    height = BinaryPrimitives.ReadInt32BigEndian(file.Slice(dataPos + 4, 4));
                     bitDepth = file[dataPos + 8];
                     colorType = file[dataPos + 9];
                     interlace = file[dataPos + 12];
                 }
                 else if (type.SequenceEqual("IDAT"u8))
                 {
-                    idat.Write(file, dataPos, len);
+                    idat.Write(rentedFile, dataPos, len);
                 }
                 else if (type.SequenceEqual("IEND"u8))
                 {
@@ -4217,14 +4241,17 @@ internal static unsafe class Program
             idat.Position = 0;
             using var z = new ZLibStream(idat, CompressionMode.Decompress);
             int stride = width * bpp;
-            byte[] prev = new byte[stride];
-            byte[] curr = new byte[stride];
+            rentedPrev = System.Buffers.ArrayPool<byte>.Shared.Rent(stride);
+            rentedCurr = System.Buffers.ArrayPool<byte>.Shared.Rent(stride);
+            Array.Clear(rentedPrev, 0, stride);
+            byte[] prev = rentedPrev;
+            byte[] curr = rentedCurr;
             rgba = new byte[width * height * 4];
             for (int y = 0; y < height; y++)
             {
                 int filter = z.ReadByte();
                 if (filter < 0) return false;
-                z.ReadExactly(curr);
+                z.ReadExactly(curr, 0, stride);
                 for (int i = 0; i < stride; i++)
                 {
                     byte a = i >= bpp ? curr[i - bpp] : (byte)0;
@@ -4254,6 +4281,12 @@ internal static unsafe class Program
             return true;
         }
         catch { return false; }
+        finally
+        {
+            if (rentedCurr is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rentedCurr);
+            if (rentedPrev is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rentedPrev);
+            if (rentedFile is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rentedFile);
+        }
 
         static byte Paeth(byte a, byte b, byte c)
         {
