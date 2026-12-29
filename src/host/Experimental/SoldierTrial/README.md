@@ -89,7 +89,7 @@ MotionMapping.cs 在 020C499C 的人类技能分支查询当前精灵 +A8 的动
 - 记忆中心正常保存后生成 data/saves/mm3.sav 和 mm3.mm3save。前者是原版 64 KiB EEPROM，可单独带回同版本原平台，外部设备实测待做。后者是 ZIP，含 manifest.json、original.sav 和 subjobs-1.json 至 subjobs-3.json。空槽写 null。Package.cs 校验版本、ROM 和四项 SHA-256，保留上一代 .bak。启动优先完整包，无包才用 .sav，并尝试迁移旧 mm3.sav.subjobs-N.json。包损坏或发现写入中断标志 .pending 时回退 .sav，建议先备份再重新保存。
 - 菜单「导出存档」默认备份 .mm3save，改用 .sav 后缀只导出原版。导出前先在记忆中心保存。菜单「导入存档」接受两种后缀，运行中导入会重启。导入纯 .sav 会建立空扩展档案，先导出完整包留底。手工覆盖 .sav 会被有效完整包还原。命令行 --slot-load 也按纯 .sav 导入。
 - NativeRecords.cs 在合并版 020D8C5C 成功返回后按槽号和 0x2800 字节记录摘要配对。020D8B2C 的游戏读取调用点 02053240 和 020D9774 恢复匹配记录。关闭后保存同槽只更新配对，保留副职数据。按槽保留也适用于覆盖旧进度，游戏内复制、删除还未同步。Snapshot.cs 按角色编号 0–8 保存当前职业索引和六组 Level、Exp、Uses。等级由累计经验核验，旧版可省略 Level。每组九个技能的剩余次数以 byte[] 的 Base64 表示，未初始化为 null。技能按职业等级解锁，原机制没有逐技能独立经验。狗不参与成长。潜能耳机尚未接入。
-- 即时槽在地图自由行动时 F7/F8 换槽，F5 保存，F6 读取。Snapshot.cs 使用 SaveExtensions 的 mm3.subjobs 版本 1，保存角色选择、各职业经验和剩余次数。等级从经验推导。MachineState 恢复后应用暂存的进度。复制时一同携带 slotN.mm3state 和 slotN.mm3state.extensions.json。即时槽与记忆中心按各自保存时点独立恢复，互不自动覆盖。
+- 即时槽在地图自由行动时 F7/F8 换槽，F5 保存，F6 读取。Snapshot.cs 使用 SaveExtensions 的 mm3.subjobs 版本 1，保存角色选择、各职业经验和剩余次数。等级从经验推导。MachineState 恢复后应用暂存的进度。新版只复制 slotN.mm3state，旧版还需 slotN.mm3state.extensions.json。即时槽与记忆中心按各自保存时点独立恢复，互不自动覆盖。
 
 测试使用临时副本，三个记忆中心档位写入不同进度后逐档还原，失配归零。原生第 3 档从 12347 EXP 经战斗外奖励到 14747，调用游戏保存并在新进程从标题继续后读回 14747。即时槽 12 组职业数据往返、旧档和错配保护测试通过。
 

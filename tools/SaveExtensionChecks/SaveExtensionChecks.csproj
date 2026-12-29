@@ -6,6 +6,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../runtime/LibRecomp/LibRecomp.csproj" />
     <Compile Include="../../src/host/NativeGame/SaveExtensions/SaveExtensions.cs" />
     <Compile Include="../../src/host/RomVersions.cs" />
   </ItemGroup>
