@@ -1619,6 +1619,18 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
             .getValue = [] { return Rml::String(cfg().subjobs ? i18n::pick("开启", "開啟", "On", "オン") : i18n::pick("关闭", "關閉", "Off", "オフ")); },
         });
         left.register_control(jobs, right, [](Pane& pane) {
+            pane.add_text(i18n::pick("可以像重装机兵2R一样使用第二个职业的技能。现在你可以配合变身可控，更舒服地独行游玩。",
+                                    "可像重裝機兵2R一樣使用第二個職業的技能。現在你可以配合變身可控，更舒適地獨行遊玩。",
+                                    "You can use skills from the second job just like Metal Max 2R. Combine this with controllable transformation for smoother solo play.",
+                                    "メタルマックス2Rのようにサブジョブのスキルを使えるようになります。変身制御と組み合わせるとソロプレイが快適になります。"));
+
+            pane.add_text(i18n::pick(
+                "该功能已脱离原版sav记忆体，后续转为mm3save文件。若在已开启副职业的存档中，关闭副职业再进行保存，会使之前副职业的进度清零，请注意。",
+                "此功能已脫離原版sav記憶體，改為使用mm3save檔案。若於已開啟副職業的存檔中關閉副職業後儲存，先前副職業進度將會清空，請留意。",
+                "This feature no longer uses the original sav memory and now uses mm3save files. If you disable subjob and save in a subjob-enabled save, your subjob progress will be cleared.",
+                "この機能は元のsavメモリを使用せず、mm3saveファイルで管理します。サブジョブを有効にしたセーブデータでサブジョブを無効にして保存すると、サブジョブの進捗が消去されますのでご注意ください。"
+            ));
+
             pane.add_child<BoolButton>(BoolButton::Props{
                 .key = i18n::pick("副职业", "副職業", "Subjobs", "サブ職業"),
                 .getValue = [] { return cfg().subjobs != 0; },
@@ -1633,12 +1645,7 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                 .isModified = [] { return false; },
             });
             pane.add_text(i18n::pick("同职业使用副职业为主职业时，不增加新技能。", "同職業使用副職業為主職業時，不增加新技能。", "Matching main and secondary jobs grant no extra skills.", "主職と副職が同じ場合、特技は追加されません。"));
-            pane.add_text(i18n::pick(
-                "该功能已脱离原版sav记忆体，后续转为mm3save文件。若在已开启副职业的存档中，关闭副职业再进行保存，会使之前副职业的进度清零，请注意。",
-                "此功能已脫離原版sav記憶體，改為使用mm3save檔案。若於已開啟副職業的存檔中關閉副職業後儲存，先前副職業進度將會清空，請留意。",
-                "This feature no longer uses the original sav memory and now uses mm3save files. If you disable subjob and save in a subjob-enabled save, your subjob progress will be cleared.",
-                "この機能は元のsavメモリを使用せず、mm3saveファイルで管理します。サブジョブを有効にしたセーブデータでサブジョブを無効にして保存すると、サブジョブの進捗が消去されますのでご注意ください。"
-            ));
+
         });
     }
     bool_row(left, right,
