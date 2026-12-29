@@ -73,6 +73,40 @@ internal static class SystemClock
     private static bool _isFinished;
     private static CountdownEvent? _runningCPUs;
     private static int _untimedDepth;
+    private static long s_traceRunStartTs;
+    private static Processor s_traceActiveCpu;
+
+    internal static void TracePauseActive()
+    {
+        if (!GeometryDebug.TraceEnabled)
+        {
+            return;
+        }
+
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long prev = s_traceRunStartTs;
+        if (prev > 0 && now > prev)
+        {
+            if (s_traceActiveCpu == Processor.ARM9)
+            {
+                Interlocked.Add(ref GeometryDebug.TraceArm9ActiveTicks, now - prev);
+            }
+            else
+            {
+                Interlocked.Add(ref GeometryDebug.TraceArm7ActiveTicks, now - prev);
+            }
+        }
+
+        s_traceRunStartTs = 0;
+    }
+
+    internal static void TraceResumeActive()
+    {
+        if (GeometryDebug.TraceEnabled)
+        {
+            s_traceRunStartTs = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+    }
 
     public static ref long CyclesOf(Processor processor)
     {
@@ -148,9 +182,20 @@ internal static class SystemClock
 
     public static HostThread CreateThread(Processor processor, Action code)
     {
+        if (!GeometryDebug.TraceEnabled)
+        {
+            var fastThread = new HostThread(processor, self => Run(processor, code, self));
+            Threads.Add(fastThread);
+            fastThread.Thread.Start();
+            return fastThread;
+        }
+
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var thread = new HostThread(processor, self => Run(processor, code, self));
         Threads.Add(thread);
         thread.Thread.Start();
+        Interlocked.Increment(ref GeometryDebug.TraceThreadCreateCount);
+        Interlocked.Add(ref GeometryDebug.TraceThreadCreateTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
         return thread;
     }
 
@@ -158,13 +203,32 @@ internal static class SystemClock
     {
         var current = Current[(int)processor]!;
         Current[(int)processor] = thread;
+        if (!GeometryDebug.TraceEnabled)
+        {
+            thread.Running.Release();
+            current.Running.Wait();
+            ThrowIfStopping(current);
+            return;
+        }
+
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        TracePauseActive();
         thread.Running.Release();
         current.Running.Wait();
+        s_traceActiveCpu = processor;
+        s_traceRunStartTs = System.Diagnostics.Stopwatch.GetTimestamp();
+        Interlocked.Increment(ref GeometryDebug.TraceThreadSwitchCount);
+        Interlocked.Add(ref GeometryDebug.TraceThreadSwitchTicks, s_traceRunStartTs - t0);
         ThrowIfStopping(current);
     }
 
     public static void ResumeThreadAndExit(Processor processor, HostThread thread)
     {
+        if (GeometryDebug.TraceEnabled)
+        {
+            Interlocked.Increment(ref GeometryDebug.TraceThreadSwitchCount);
+        }
+
         Current[(int)processor] = thread;
         throw new ThreadTerminated(thread);
     }
@@ -247,6 +311,7 @@ internal static class SystemClock
             return;
         }
 
+        long t0 = GeometryDebug.TraceEnabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var other = Other(self);
         while (!IsStopped[(int)other] && CyclesOf(other) < CyclesOf(self))
         {
@@ -267,6 +332,12 @@ internal static class SystemClock
             }
 
             HandOff(self);
+        }
+
+        if (GeometryDebug.TraceEnabled)
+        {
+            Interlocked.Increment(ref GeometryDebug.TraceCatchUpCount);
+            Interlocked.Add(ref GeometryDebug.TraceCatchUpTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
         }
     }
 
@@ -397,8 +468,22 @@ internal static class SystemClock
     private static void HandOff(Processor self)
     {
         var current = Current[(int)self]!;
+        if (!GeometryDebug.TraceEnabled)
+        {
+            Current[(int)Other(self)]!.Running.Release();
+            current.Running.Wait();
+            ThrowIfStopping(current);
+            return;
+        }
+
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        TracePauseActive();
         Current[(int)Other(self)]!.Running.Release();
         current.Running.Wait();
+        s_traceActiveCpu = self;
+        s_traceRunStartTs = System.Diagnostics.Stopwatch.GetTimestamp();
+        Interlocked.Increment(ref GeometryDebug.TraceHandOffCount);
+        Interlocked.Add(ref GeometryDebug.TraceHandOffTicks, s_traceRunStartTs - t0);
         ThrowIfStopping(current);
     }
 
@@ -479,10 +564,125 @@ internal static class SystemClock
         public void Cancel() => When = long.MaxValue;
     }
 
+    internal sealed class FastBaton
+    {
+        private static readonly bool Enabled = Environment.GetEnvironmentVariable("MM3_FAST_BATON") != "0";
+
+        private readonly SemaphoreSlim _sem = new(0);
+        private int _permits;
+        private int _sleeping;
+        private long _releaseTs;
+
+        public void Release()
+        {
+            if (GeometryDebug.TraceEnabled)
+            {
+                Volatile.Write(ref _releaseTs, System.Diagnostics.Stopwatch.GetTimestamp());
+            }
+
+            if (!Enabled)
+            {
+                _sem.Release();
+                return;
+            }
+
+            Interlocked.Increment(ref _permits);
+            if (Volatile.Read(ref _sleeping) != 0 && Interlocked.Exchange(ref _sleeping, 0) != 0)
+            {
+                _sem.Release();
+            }
+        }
+
+        public void Wait()
+        {
+            if (!Enabled)
+            {
+                _sem.Wait();
+                RecordWakeLatency();
+                return;
+            }
+
+            if (TryConsume())
+            {
+                RecordWakeLatency();
+                return;
+            }
+
+            for (int i = 0; i < 800; i++)
+            {
+                Thread.SpinWait(20);
+                if (Volatile.Read(ref _permits) > 0 && TryConsume())
+                {
+                    RecordWakeLatency();
+                    return;
+                }
+            }
+
+            while (true)
+            {
+                Volatile.Write(ref _sleeping, 1);
+                Thread.MemoryBarrier();
+                if (TryConsume())
+                {
+                    if (Interlocked.Exchange(ref _sleeping, 0) == 0)
+                    {
+                        _sem.Wait();
+                    }
+                    RecordWakeLatency();
+                    return;
+                }
+
+                if (GeometryDebug.TraceEnabled)
+                {
+                    Interlocked.Increment(ref GeometryDebug.TraceBatonFallbackCount);
+                }
+
+                _sem.Wait();
+                if (TryConsume())
+                {
+                    RecordWakeLatency();
+                    return;
+                }
+            }
+        }
+
+        private void RecordWakeLatency()
+        {
+            if (!GeometryDebug.TraceEnabled)
+            {
+                return;
+            }
+
+            long rel = Volatile.Read(ref _releaseTs);
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (rel > 0 && now >= rel)
+            {
+                Interlocked.Add(ref GeometryDebug.TraceBatonWakeTicks, now - rel);
+            }
+        }
+
+        private bool TryConsume()
+        {
+            while (true)
+            {
+                int cur = Volatile.Read(ref _permits);
+                if (cur <= 0)
+                {
+                    return false;
+                }
+
+                if (Interlocked.CompareExchange(ref _permits, cur - 1, cur) == cur)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+
     public sealed class HostThread
     {
         internal readonly Thread Thread;
-        internal readonly SemaphoreSlim Running = new(0);
+        internal readonly FastBaton Running = new();
         internal bool IsDestroyed;
 
         internal HostThread(Processor processor, Action<HostThread> run)

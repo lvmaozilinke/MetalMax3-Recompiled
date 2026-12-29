@@ -48,6 +48,7 @@ internal static partial class BIOS
             return;
         }
 
+        long traceT0 = NTRModern.GeometryDebug.TraceEnabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         while (remaining > 0)
         {
             byte flags = source.Read8();
@@ -72,6 +73,11 @@ internal static partial class BIOS
         }
 
         source.Close();
+        if (NTRModern.GeometryDebug.TraceEnabled)
+        {
+            Interlocked.Increment(ref NTRModern.GeometryDebug.TraceBiosDecompCount);
+            Interlocked.Add(ref NTRModern.GeometryDebug.TraceBiosDecompTicks, System.Diagnostics.Stopwatch.GetTimestamp() - traceT0);
+        }
     }
 
     private static void HuffUnComp(CPU cpu, RecompContext ctx, Source source, uint destination)
@@ -81,6 +87,7 @@ internal static partial class BIOS
             return;
         }
 
+        long traceT0 = NTRModern.GeometryDebug.TraceEnabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         int dataBits = (int)(source.Header & 0xF);
         byte[] tree = new byte[(source.Read8() + 1) * 2];
         for (int i = 1; i < tree.Length; i++)
@@ -124,6 +131,11 @@ internal static partial class BIOS
         }
 
         source.Close();
+        if (NTRModern.GeometryDebug.TraceEnabled)
+        {
+            Interlocked.Increment(ref NTRModern.GeometryDebug.TraceBiosDecompCount);
+            Interlocked.Add(ref NTRModern.GeometryDebug.TraceBiosDecompTicks, System.Diagnostics.Stopwatch.GetTimestamp() - traceT0);
+        }
     }
 
     private static void RLUnComp(Source source, Output output)
@@ -133,6 +145,7 @@ internal static partial class BIOS
             return;
         }
 
+        long traceT0 = NTRModern.GeometryDebug.TraceEnabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         while (remaining > 0)
         {
             byte flag = source.Read8();
@@ -154,6 +167,11 @@ internal static partial class BIOS
         }
 
         source.Close();
+        if (NTRModern.GeometryDebug.TraceEnabled)
+        {
+            Interlocked.Increment(ref NTRModern.GeometryDebug.TraceBiosDecompCount);
+            Interlocked.Add(ref NTRModern.GeometryDebug.TraceBiosDecompTicks, System.Diagnostics.Stopwatch.GetTimestamp() - traceT0);
+        }
     }
 
     private sealed class Source(CPU cpu, RecompContext ctx, uint address, uint? callbacks = null, uint parameter = 0)
