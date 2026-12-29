@@ -49,3 +49,7 @@ settings_window.cpp 支持输入固定 HP 0～9999999，并提供四项入场百
 
 settings_window.cpp 的实验性工具新增「多周目难度设置」，重启生效。调试页的「调试倍率全部覆盖难度」及 HP 百分比输入用于新入场敌人。字段顺序须与 UiBridge.cs 一致。见[难度配置](../host/Experimental/NgDifficulty/README.md)。
 战斗调试中攻防速百分比范围为 1～6553500，修改 settings_window.cpp 的 stat_percent 时同步 HostSettings.MaxEnemyStatPct。
+
+## 战斗指令高亮
+
+实验性插件 → 生活质量更新的开关由 settings_window.cpp 绑定 battle_actor_highlight。Mm3UiSettings 与宿主 UiBridge 末尾字段需同步，当前大小 756 字节。每次 vk_draw 前由 mm3_ui_actor_rect 传入交换链像素矩形，host.cpp 在 BeginFrame 后、普通 overlay 和 RmlUi 前绘制四边，宽高为零则跳过。draw_actor_border 读取 app().settings 中的颜色、速度和粗细。settings_window.cpp 的 actorSlider 在拖动时预览，松开时提交；调整 RGB 自动选择第 7 号自定义色。预设顺序必须与 host.cpp 的色表一致。用指令菜单读档并打开设置检查遮挡关系。需配套更新宿主和 UI DLL。
