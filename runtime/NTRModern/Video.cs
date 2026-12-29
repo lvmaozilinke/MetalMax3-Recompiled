@@ -207,9 +207,11 @@ public static class Video
         if (_line == VisibleLines)
         {
             Frame.CaptureMemory();
+            SystemClock.TracePauseActive();
             FrameFinished?.Invoke(Frame);
             VBlank?.Invoke();
             _pacer?.WaitForNextFrame();
+            SystemClock.TraceResumeActive();
             ARM9.IO.DMA.OnVBlank();
             ARM7.IO.DMA.OnVBlank();
         }

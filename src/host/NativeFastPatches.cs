@@ -11,6 +11,7 @@ namespace MetalMax3;
 internal static class NativeFastPatches
 {
     private static RecompFunc? s_memcpyOriginal;
+    private static RecompFunc? s_send32Original;
     private static bool s_installed;
 
     public static void Install()
@@ -27,7 +28,23 @@ internal static class NativeFastPatches
 
         s_memcpyOriginal = RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF9A60;
         RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF9A60 = MemcpyVramSafe;
-        Console.Error.WriteLine("[FASTPATCH] installed: FUN_01FF9A60 (VRAM-safe memcpy)");
+        s_send32Original = RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF97FC;
+        RecompiledFuncs.ARM9.Funcs.Patches.FUN_01FF97FC = CpuSend32;
+        Console.Error.WriteLine("[FASTPATCH] installed: FUN_01FF9A60 (VRAM-safe memcpy), FUN_01FF97FC (GXFIFO send32)");
+    }
+
+    // ITCM FUN_01FF97FC (r0 = src, r1 = dst, r2 = len): fast path for GXFIFO (0x04000400).
+    private static void CpuSend32(RecompContext ctx)
+    {
+        if (ARM9Recomp.IsUnwinding || ctx.R1 != 0x04000400u || !ARM9Memory.TryFastSendGxFifo(ctx.R0, ctx.R2))
+        {
+            s_send32Original?.Invoke(ctx);
+            return;
+        }
+
+        uint end = ctx.R0 + ctx.R2;
+        ctx.R12 = end;
+        ctx.R0 = end;
     }
 
     // ITCM FUN_01FF9A60 (r0 = src, r1 = dst, r2 = len, NitroSDK 参数顺序).
@@ -47,6 +64,14 @@ internal static class NativeFastPatches
         uint dstEnd = dst + len;
 
         if (len == 0u)
+        {
+            ctx.R0 = srcEnd;
+            ctx.R1 = dstEnd;
+            ctx.R2 = 0;
+            return;
+        }
+
+        if (ARM9Memory.TryFastCopyMainRam(src, dst, len))
         {
             ctx.R0 = srcEnd;
             ctx.R1 = dstEnd;

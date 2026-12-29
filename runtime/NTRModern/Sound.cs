@@ -188,6 +188,7 @@ public static class Sound
 
     private static void Update(long now)
     {
+        long t0 = GeometryDebug.TraceEnabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         for (long sampleAt = NextSampleAt; sampleAt <= now; sampleAt = NextSampleAt)
         {
             foreach (var channel in Channels)
@@ -199,6 +200,11 @@ public static class Sound
             Buffer[_buffered++] = Mix(isLeft: false);
             if (_buffered == Buffer.Length)
             {
+                if (GeometryDebug.TraceEnabled)
+                {
+                    GeometryDebug.TraceSoundSamplesReadyCount++;
+                }
+
                 SamplesReady?.Invoke(Buffer, SampleRate);
                 _buffered = 0;
             }
@@ -212,6 +218,11 @@ public static class Sound
         foreach (var channel in Channels)
         {
             channel.AdvanceTo(now);
+        }
+
+        if (GeometryDebug.TraceEnabled)
+        {
+            Interlocked.Add(ref GeometryDebug.TraceSoundUpdateTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
         }
     }
 

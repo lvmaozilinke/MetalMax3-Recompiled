@@ -42,6 +42,10 @@ internal static partial class GeometryEngine
     private static readonly List<Polygon> PolygonRAM = new(MaxPolygons);
     private static readonly List<Vertex> MarginVertices = new(MaxMarginVertices);
     private static readonly List<Polygon> MarginPolygons = new(MaxMarginPolygons);
+    private static readonly List<Vertex>[] RenderingVertexSlots = [new(2048), new(2048), new(2048), new(2048)];
+    private static readonly List<Polygon>[] RenderingPolygonSlots = [new(1024), new(1024), new(1024), new(1024)];
+    private static readonly List<Vertex>[] RenderingMarginVertexSlots = [new(4096), new(4096), new(4096), new(4096)];
+    private static readonly List<Polygon>[] RenderingMarginPolygonSlots = [new(2048), new(2048), new(2048), new(2048)];
     private static readonly (Vertex Vertex, int Index)[] Pending = new (Vertex, int)[4];
 
     private static int? _primitive;
@@ -137,20 +141,36 @@ internal static partial class GeometryEngine
         {
             (state.HasColor, state.ColorR, state.ColorG, state.ColorB) = (true, color.Red, color.Green, color.Blue);
         }
+        else
+        {
+            (state.HasColor, state.ColorR, state.ColorG, state.ColorB) = (false, 0, 0, 0);
+        }
 
         if (_rawTexCoord is { } rawTexCoord)
         {
             (state.HasRawTexCoord, state.RawTexS, state.RawTexT) = (true, rawTexCoord.S, rawTexCoord.T);
+        }
+        else
+        {
+            (state.HasRawTexCoord, state.RawTexS, state.RawTexT) = (false, 0, 0);
         }
 
         if (_texCoord is { } texCoord)
         {
             (state.HasTexCoord, state.TexS, state.TexT) = (true, texCoord.S, texCoord.T);
         }
+        else
+        {
+            (state.HasTexCoord, state.TexS, state.TexT) = (false, 0, 0);
+        }
 
         if (_position is { } position)
         {
             (state.HasPosition, state.PosX, state.PosY, state.PosZ) = (true, position.X, position.Y, position.Z);
+        }
+        else
+        {
+            (state.HasPosition, state.PosX, state.PosY, state.PosZ) = (false, 0, 0, 0);
         }
     }
 
@@ -887,27 +907,38 @@ internal static partial class GeometryEngine
         }
 
         GeometryDebug.Snapshot(VertexRAM, PolygonRAM);
-        IReadOnlyList<Polygon> polys;
+        var renderVerts = RenderingVertexSlots[_ringSlot];
+        renderVerts.Clear();
+        renderVerts.AddRange(VertexRAM);
+
+        var renderPolys = RenderingPolygonSlots[_ringSlot];
+        renderPolys.Clear();
         if (GeometryDebug.HideFarBackground)
         {
-            var filtered = new List<Polygon>(PolygonRAM.Count);
             for (int i = 0; i < PolygonRAM.Count; i++)
             {
                 var candidate = PolygonRAM[i];
                 if (candidate.Depths.Length == 0 || candidate.Depths[0] < 16_000_000)
                 {
-                    filtered.Add(candidate);
+                    renderPolys.Add(candidate);
                 }
             }
-            polys = filtered;
         }
         else
         {
-            polys = PolygonRAM.ToArray();
+            renderPolys.AddRange(PolygonRAM);
         }
 
-        (RenderingVertices, RenderingPolygons, RenderingSwapParameters) = (VertexRAM.ToArray(), polys, _listSwapParameters);
-        (RenderingMarginVertices, RenderingMarginPolygons) = (MarginVertices.ToArray(), MarginPolygons.ToArray());
+        var renderMarginVerts = RenderingMarginVertexSlots[_ringSlot];
+        renderMarginVerts.Clear();
+        renderMarginVerts.AddRange(MarginVertices);
+
+        var renderMarginPolys = RenderingMarginPolygonSlots[_ringSlot];
+        renderMarginPolys.Clear();
+        renderMarginPolys.AddRange(MarginPolygons);
+
+        (RenderingVertices, RenderingPolygons, RenderingSwapParameters) = (renderVerts, renderPolys, _listSwapParameters);
+        (RenderingMarginVertices, RenderingMarginPolygons) = (renderMarginVerts, renderMarginPolys);
         // F9 性能录制:记录本次 Swap 的几何量(仅字段写入,零分配)。
         GeometryDebug.RecordSwap(RenderingPolygons.Count, RenderingVertices.Count, RenderingMarginPolygons.Count);
         // 方案 A 第 1 部分:把本帧录制的 GX 命令流与帧首状态打包成快照,透传给 VideoFrame.RenderingInput。
@@ -924,6 +955,7 @@ internal static partial class GeometryEngine
 
             _gxRecordEntries.CopyTo(0, snapshotBuffer, 0, count);
             RenderingGxScene = new GxSceneSnapshot(startState, snapshotBuffer, count, _listSwapParameters, GeometryDebug.HideFarBackground);
+            _gxStartStateSlot = (_gxStartStateSlot + 1) & (GxStartStatePool.Length - 1);
         }
         else
         {
@@ -942,8 +974,8 @@ internal static partial class GeometryEngine
     }
 
     internal readonly record struct Vertex(int X, int Y, int Z, int W, byte Red, byte Green, byte Blue, short S, short T, bool HasTexCoord, int ScreenX = 0, int ScreenY = 0);
-
-    internal sealed record Polygon(uint Attributes, uint TextureParameters, uint PaletteBase, int[] Vertices, bool IsFrontFacing, int[] Depths, int[] NormalizedWs, BattleSprite? Sprite = null);
+	
+	internal sealed record Polygon(uint Attributes, uint TextureParameters, uint PaletteBase, int[] Vertices, bool IsFrontFacing, int[] Depths, int[] NormalizedWs, BattleSprite? Sprite = null);
 
     private readonly record struct Reach(long Numerator, long Denominator)
     {

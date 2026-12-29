@@ -197,23 +197,21 @@ Overlay::Overlay() : Document(kDocumentSource, true, DocumentScope::Overlay) {
         auto* target = event.GetTargetElement();
         if (!target || target->HasAttribute("open")) return;
         if (target == mMenuNotificationElement) {
-            remove_element(mMenuNotificationElement);
-            mMenuNotificationShownAt.reset();
+            mMenuNotificationPendingRemoval = true;
             return;
         }
         const auto chatIt = std::find_if(
             mDisplayedChats.begin(), mDisplayedChats.end(),
             [target](const auto& d) { return d.element == target; });
         if (chatIt != mDisplayedChats.end()) {
-            remove_element(chatIt->element);
-            mDisplayedChats.erase(chatIt);
+            chatIt->pendingRemoval = true;
             return;
         }
         const auto it = std::find_if(mDisplayedToasts.begin(), mDisplayedToasts.end(),
                                      [target](const auto& d) { return d.element == target; });
         if (it != mDisplayedToasts.end()) {
-            remove_element(it->element);
-            mDisplayedToasts.erase(it);
+            it->pendingRemoval = true;
+            return;
         }
     });
 }
@@ -326,6 +324,7 @@ void Overlay::check_toasts() {
             remove_element(mMenuNotificationElement);
             mMenuNotificationShownAt.reset();
             mMenuNotificationHideAt.reset();
+            mMenuNotificationPendingRemoval = false;
         }
         // Replace existing non-menu toasts cleanly so multiple toasts never overlap on top of each other
         for (auto& existing : mDisplayedToasts) {
@@ -374,7 +373,7 @@ void Overlay::update_chats() {
                 it = mDisplayedChats.erase(it);
                 continue;
             }
-        } else if (chat.hiding && now - chat.hideStartedAt >= kChatFadeMs) {
+        } else if (chat.pendingRemoval || (chat.hiding && now - chat.hideStartedAt >= kChatFadeMs)) {
             remove_element(chat.element);
             it = mDisplayedChats.erase(it);
             continue;
@@ -394,10 +393,18 @@ void Overlay::check_menu_notification() {
     mMenuNotificationElement->SetAttribute("open", true);
     mMenuNotificationShownAt = clock::now();
     mMenuNotificationHideAt.reset();
+    mMenuNotificationPendingRemoval = false;
 }
 
 void Overlay::update_menu_notification() {
     if (!mMenuNotificationElement || !mMenuNotificationShownAt) return;
+    if (mMenuNotificationPendingRemoval) {
+        remove_element(mMenuNotificationElement);
+        mMenuNotificationShownAt.reset();
+        mMenuNotificationHideAt.reset();
+        mMenuNotificationPendingRemoval = false;
+        return;
+    }
     const auto now = clock::now();
     if (!mMenuNotificationHideAt && now - *mMenuNotificationShownAt >= kMenuNotificationDuration) {
         mMenuNotificationElement->RemoveAttribute("open");
@@ -406,11 +413,13 @@ void Overlay::update_menu_notification() {
             remove_element(mMenuNotificationElement);
             mMenuNotificationShownAt.reset();
             mMenuNotificationHideAt.reset();
+            mMenuNotificationPendingRemoval = false;
         }
     } else if (mMenuNotificationHideAt && now - *mMenuNotificationHideAt >= std::chrono::milliseconds(260)) {
         remove_element(mMenuNotificationElement);
         mMenuNotificationShownAt.reset();
         mMenuNotificationHideAt.reset();
+        mMenuNotificationPendingRemoval = false;
     }
 }
 
@@ -432,7 +441,7 @@ void Overlay::update_toasts() {
                 it = mDisplayedToasts.erase(it);
                 continue;
             }
-        } else if (t.hiding && now - t.hideStartedAt >= std::chrono::milliseconds(260)) {
+        } else if (t.pendingRemoval || (t.hiding && now - t.hideStartedAt >= std::chrono::milliseconds(260))) {
             remove_element(t.element);
             it = mDisplayedToasts.erase(it);
             continue;

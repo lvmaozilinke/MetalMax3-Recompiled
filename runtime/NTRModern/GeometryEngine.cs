@@ -127,6 +127,10 @@ internal static partial class GeometryEngine
     /// <summary>当前帧第一条 GX 命令执行前的状态快照；未开始录制时为 null。</summary>
     private static GxStartState? _gxRecordStartState;
 
+    /// <summary>帧首快照对象池（GxInterpolator 最多同时保留 prev/curr/lastIncoming 3 帧）。</summary>
+    private static readonly GxStartState[] GxStartStatePool = [new(), new(), new(), new(), new(), new(), new(), new()];
+    private static int _gxStartStateSlot;
+
     public static uint? PolygonAttributes { get; private set; }
 
     public static uint? TextureParameters { get; private set; }
@@ -571,7 +575,7 @@ internal static partial class GeometryEngine
     /// <summary>把当前全部几何引擎状态拷贝成一份帧首快照。</summary>
     private static GxStartState CaptureGxStartState()
     {
-        var state = new GxStartState();
+        var state = GxStartStatePool[_gxStartStateSlot];
         Projection.CopyTo(state.Projection);
         Position.CopyTo(state.Position);
         Vector.CopyTo(state.Vector);
@@ -720,14 +724,43 @@ internal static partial class GeometryEngine
         return new NotSupportedException("The geometry engine used the texture matrix stack, which isn't supported.");
     }
 
-    private static int[] Expand(byte command, ReadOnlySpan<int> m) => command switch
+    private static readonly int[] _expandScratch = new int[16];
+
+    private static int[] Expand(byte command, ReadOnlySpan<int> m)
     {
-        MTX_LOAD_4x4 or MTX_MULT_4x4 => m.ToArray(),
-        MTX_LOAD_4x3 or MTX_MULT_4x3 => [m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, m[9], m[10], m[11], One],
-        MTX_MULT_3x3 => [m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, One],
-        MTX_SCALE => [m[0], 0, 0, 0, 0, m[1], 0, 0, 0, 0, m[2], 0, 0, 0, 0, One],
-        _ => [One, 0, 0, 0, 0, One, 0, 0, 0, 0, One, 0, m[0], m[1], m[2], One],
-    };
+        int[] dst = _expandScratch;
+        switch (command)
+        {
+            case MTX_LOAD_4x4 or MTX_MULT_4x4:
+                m[..16].CopyTo(dst);
+                break;
+            case MTX_LOAD_4x3 or MTX_MULT_4x3:
+                dst[0] = m[0]; dst[1] = m[1]; dst[2] = m[2]; dst[3] = 0;
+                dst[4] = m[3]; dst[5] = m[4]; dst[6] = m[5]; dst[7] = 0;
+                dst[8] = m[6]; dst[9] = m[7]; dst[10] = m[8]; dst[11] = 0;
+                dst[12] = m[9]; dst[13] = m[10]; dst[14] = m[11]; dst[15] = One;
+                break;
+            case MTX_MULT_3x3:
+                dst[0] = m[0]; dst[1] = m[1]; dst[2] = m[2]; dst[3] = 0;
+                dst[4] = m[3]; dst[5] = m[4]; dst[6] = m[5]; dst[7] = 0;
+                dst[8] = m[6]; dst[9] = m[7]; dst[10] = m[8]; dst[11] = 0;
+                dst[12] = 0; dst[13] = 0; dst[14] = 0; dst[15] = One;
+                break;
+            case MTX_SCALE:
+                dst[0] = m[0]; dst[1] = 0; dst[2] = 0; dst[3] = 0;
+                dst[4] = 0; dst[5] = m[1]; dst[6] = 0; dst[7] = 0;
+                dst[8] = 0; dst[9] = 0; dst[10] = m[2]; dst[11] = 0;
+                dst[12] = 0; dst[13] = 0; dst[14] = 0; dst[15] = One;
+                break;
+            default:
+                dst[0] = One; dst[1] = 0; dst[2] = 0; dst[3] = 0;
+                dst[4] = 0; dst[5] = One; dst[6] = 0; dst[7] = 0;
+                dst[8] = 0; dst[9] = 0; dst[10] = One; dst[11] = 0;
+                dst[12] = m[0]; dst[13] = m[1]; dst[14] = m[2]; dst[15] = One;
+                break;
+        }
+        return dst;
+    }
 
     private static void CheckInterrupt()
     {
