@@ -404,6 +404,8 @@ internal static unsafe class AndroidHost
 
         Program.RegisterRecompiledSections();
         Program.InstallCleanPatches();
+        WanNativeBattleDriver.SetDataFolder(AndroidPaths.DataDir);
+        WanNativeBattleDriver.InstallHooks();
 
         // Shared battle HD backdrop pack & experimental features (same code as desktop host).
         BattleBackdropPack.RootOverride = Path.Combine(AndroidPaths.DataDir, "texturepack");
@@ -2456,6 +2458,12 @@ internal static unsafe class AndroidHost
 
         // Visibility of the on-screen pad is owned by MainActivity's UI-thread poller (a View must not be touched
         // from this thread, and it also has to hide while the RmlUi UI is open).
+        if (WanNativeBattleDriver.ShouldBlockUserInput)
+        {
+            Keypad.Pressed = 0;
+            return;
+        }
+
         Keypad.Pressed = buttons | MetalMax3.Roguelike.RoguelikeRuntime.GetSyntheticButtons();
         if (buttons != 0)
         {
@@ -3127,8 +3135,78 @@ internal static unsafe class AndroidHost
     private static bool s_wanMyReady = false;
     private static bool s_wanHostReady = false;
     private static bool s_wanGuestReady = false;
+    private static bool s_wanDsLaunchTriggered = false;
+    private static int s_wanRandomMapIndex = 0;
+    private static int s_lastPublishedLoadingRev = -1;
+    private static int s_wanLastPushedBgState = -1;
     private static volatile bool s_wanRoomStateDirty = false;
     private static volatile bool s_wanSavesDirty = false;
+
+    private static unsafe void PublishWanMatchLoadingIfChanged()
+    {
+        int rev = WanNativeBattleDriver.LoadingRevision;
+        if (rev == s_lastPublishedLoadingRev) return;
+        s_lastPublishedLoadingRev = rev;
+
+        var (phase, progress, stepIndex, stepText) = WanNativeBattleDriver.GetLoadingSnapshot();
+        UiBridge.Mm3WanMatchLoadingState st = default;
+        st.Phase = phase;
+        st.Progress = progress;
+        st.StepIndex = stepIndex;
+        st.StepTotal = 6;
+        AndroidUi.WriteFixedUtf8Public(st.Title, 64, phase == 2 ? "战场就绪，即将开战！" : "正在连接联机战场...");
+        AndroidUi.WriteFixedUtf8Public(st.StepText, 128, stepText);
+        AndroidUi.WriteFixedUtf8Public(st.RuleSummary, 128, s_wanRules.Describe());
+        string h = string.IsNullOrWhiteSpace(s_wanHostName) ? "房主" : s_wanHostName;
+        string g = string.IsNullOrWhiteSpace(s_wanGuestName) ? "对手" : s_wanGuestName;
+        AndroidUi.WriteFixedUtf8Public(st.VersusText, 128, $"{h}  VS  {g}");
+        AndroidUi.PublishWanMatchLoading(st);
+    }
+
+    private static void LaunchWanDirectEmulation()
+    {
+        _paused = false;
+        if (_gameStarted)
+        {
+            try { Game.FlushSave(); } catch { }
+            if (Game.StopForReload())
+            {
+                _gameStarted = false;
+                Program.ResetBattleVisualState();
+                Program.RegisterRecompiledSections();
+            }
+            else
+            {
+                AndroidLog.Warn("wan: StopForReload returned false, cannot restart emulation for direct battle");
+                return;
+            }
+        }
+
+        StartGameFromUi();
+        WanMultiplayer.ResyncMacIfActive();
+        s_wanRoomStateDirty = true;
+    }
+
+    private static void TryTriggerBothReadyLaunch()
+    {
+        if (!WanMultiplayer.IsActive || !WanMultiplayer.IsHost || s_wanDsLaunchTriggered)
+        {
+            return;
+        }
+        if (!s_wanHostReady || !s_wanGuestReady)
+        {
+            return;
+        }
+
+        s_wanDsLaunchTriggered = true;
+        s_wanRandomMapIndex = Random.Shared.Next(0, 1024);
+        AndroidUi.CloseWanWindowAndPrelaunch();
+        WanNativeBattleDriver.SetDataFolder(AndroidPaths.DataDir);
+        WanNativeBattleDriver.SetRandomMapIndex(s_wanRandomMapIndex);
+        WanNativeBattleDriver.ArmDirectHost(s_wanSelectedSaveSlot, s_wanRules, s_wanSelectedCharSlot);
+        PublishWanMatchLoadingIfChanged();
+        LaunchWanDirectEmulation();
+    }
 
     private static string GetSelectedWanSaveSummary()
     {
@@ -3266,6 +3344,7 @@ internal static unsafe class AndroidHost
                     }
                     s_wanRoomStateDirty = true;
                     AndroidUi.ShowToast("系统", $"{peerNick} 已准备就绪！", "wan_sys", 4000);
+                    TryTriggerBothReadyLaunch();
                 }
                 else if (cmd == "UNREADY")
                 {
@@ -3277,8 +3356,26 @@ internal static unsafe class AndroidHost
                 }
                 else if (cmd == "DS_OPEN")
                 {
-                    AndroidLog.Info($"wan: received DS_OPEN payload={payload}");
-                    AndroidUi.ShowToast("联机对战", "房主已开战，请在游戏内通信联机菜单进入「接受挑战」配对！", "wan_sys", 5500);
+                    if (WanMultiplayer.IsHost || s_wanDsLaunchTriggered)
+                    {
+                        continue;
+                    }
+                    s_wanDsLaunchTriggered = true;
+                    if (parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]))
+                    {
+                        s_wanRules = WanBattleRules.Parse(parts[1]);
+                    }
+                    if (parts.Length >= 3 && int.TryParse(parts[2].Trim(), out int mapIdx))
+                    {
+                        s_wanRandomMapIndex = mapIdx;
+                        WanNativeBattleDriver.SetRandomMapIndex(mapIdx);
+                    }
+                    AndroidLog.Info($"wan: received DS_OPEN payload={payload}, arming direct guest battle");
+                    AndroidUi.CloseWanWindowAndPrelaunch();
+                    WanNativeBattleDriver.SetDataFolder(AndroidPaths.DataDir);
+                    WanNativeBattleDriver.ArmDirectGuest(s_wanSelectedSaveSlot, s_wanSelectedCharSlot);
+                    PublishWanMatchLoadingIfChanged();
+                    LaunchWanDirectEmulation();
                 }
             }
         }
@@ -3290,11 +3387,32 @@ internal static unsafe class AndroidHost
 
     public static void WanStartBattle()
     {
-        AndroidUi.ShowToast("联机对战", "请通过游戏内通信联机菜单配对开始对战。", "info", 3500);
+        if (!WanMultiplayer.IsActive)
+        {
+            AndroidUi.ShowToast("联机对战", "请先创建或加入房间。", "warning", 3500);
+            return;
+        }
+        TryTriggerBothReadyLaunch();
     }
 
     public static unsafe void TickWanLobby()
     {
+        WanNativeBattleDriver.DrainNotices();
+        WanNativeBattleDriver.DrainEvents(out _, out bool hostChallengeOpened);
+        if (hostChallengeOpened && WanMultiplayer.IsActive && WanMultiplayer.IsHost)
+        {
+            string myNick = WanNickname;
+            WanMultiplayer.SendControl(myNick, $"DS_OPEN|{s_wanRules.Encode()}|{s_wanRandomMapIndex}");
+            WanMultiplayer.PostRoomSignalAsync(WanServerUrl, WanMultiplayer.RoomCode, "host_ds_state", myNick, "ds_open", s_wanRules.Encode(), s_wanRules.Describe());
+            AndroidUi.ShowToast("系统", "DS 房间已开启，已通知客机进入「接受挑战」！", "wan_sys", 5000);
+        }
+        PublishWanMatchLoadingIfChanged();
+        int curBgState = WanNativeBattleDriver.DriverStateCode;
+        if (curBgState != s_wanLastPushedBgState)
+        {
+            s_wanLastPushedBgState = curBgState;
+            s_wanRoomStateDirty = true;
+        }
         if (s_wanSavesDirty)
         {
             s_wanSavesDirty = false;
@@ -3338,7 +3456,11 @@ internal static unsafe class AndroidHost
                 if (!string.IsNullOrEmpty(room.GuestName) && s_wanGuestName != room.GuestName) { s_wanGuestName = room.GuestName; changed = true; }
                 if (!string.IsNullOrEmpty(room.GuestSave) && s_wanGuestSave != room.GuestSave) { s_wanGuestSave = room.GuestSave; changed = true; }
             }
-            if (changed) s_wanRoomStateDirty = true;
+            if (changed)
+            {
+                s_wanRoomStateDirty = true;
+                TryTriggerBothReadyLaunch();
+            }
         }
 
         if (s_wanRoomStateDirty)
@@ -3387,6 +3509,7 @@ internal static unsafe class AndroidHost
         s_wanHostReady = false;
         s_wanGuestReady = false;
         s_wanGuestPresent = false;
+        s_wanDsLaunchTriggered = false;
         s_wanHostName = WanNickname;
         s_wanHostSave = GetSelectedWanSaveSummary();
         s_wanGuestName = "";
@@ -3435,6 +3558,7 @@ internal static unsafe class AndroidHost
         s_wanMyReady = false;
         s_wanGuestReady = false;
         s_wanGuestPresent = true;
+        s_wanDsLaunchTriggered = false;
         s_wanGuestName = WanNickname;
         if (s_wanBatterySaves.Length == 0)
         {
@@ -3480,6 +3604,9 @@ internal static unsafe class AndroidHost
         s_wanGuestPresent = false;
         s_wanGuestName = "";
         s_wanGuestSave = "";
+        s_wanDsLaunchTriggered = false;
+        WanNativeBattleDriver.Cancel();
+        PublishWanMatchLoadingIfChanged();
         StopWanQuietly("ui leave");
         WanMultiplayer.FetchLobbyRooms(WanServerUrl, force: true);
         s_wanRoomStateDirty = true;

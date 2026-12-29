@@ -499,6 +499,27 @@ internal static unsafe class AndroidUi
         UiBridge.mm3_ui_set_wan_room_state(&state);
     }
 
+    public static void PublishWanMatchLoading(UiBridge.Mm3WanMatchLoadingState state)
+    {
+        if (!Ready)
+        {
+            return;
+        }
+
+        UiBridge.mm3_ui_set_wan_match_loading(&state);
+    }
+
+    public static void CloseWanWindowAndPrelaunch()
+    {
+        if (!Ready)
+        {
+            return;
+        }
+
+        UiBridge.mm3_ui_close_wan_window();
+        UiBridge.mm3_ui_hide_prelaunch();
+    }
+
     public static void ShowToast(string title, string message, string type = "info", int durationMs = 2500)
     {
         if (!Ready)
