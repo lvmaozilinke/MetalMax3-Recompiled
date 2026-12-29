@@ -242,7 +242,7 @@ internal static unsafe class Program
     private static int s_lastGc1 = GC.CollectionCount(1);
     private static int s_lastGc2 = GC.CollectionCount(2);
     private static int s_lastOvLoadInFrame = -1;
-    private static readonly string PerfLogPath = Path.Combine(AppContext.BaseDirectory, "perf_spikes.log");
+    private static readonly string PerfLogPath = Path.Combine(AppContext.BaseDirectory, "log", "perf_spikes.log");
     private static uint s_lastDispA;
     private static uint s_lastDispB;
     private static uint s_lastBrightA;
@@ -402,7 +402,9 @@ internal static unsafe class Program
             {
                 try
                 {
-                    s_diagWriter = new StreamWriter(Path.Combine(AppContext.BaseDirectory, "perf_diag.log"), false, Encoding.UTF8) { AutoFlush = false };
+                    string logDir = Path.Combine(AppContext.BaseDirectory, "log");
+                    Directory.CreateDirectory(logDir);
+                    s_diagWriter = new StreamWriter(Path.Combine(logDir, "perf_diag.log"), false, Encoding.UTF8) { AutoFlush = false };
                 }
                 catch
                 {
@@ -1321,7 +1323,12 @@ internal static unsafe class Program
                 {
                     lock (s_perfLogLock)
                     {
-                        try { File.AppendAllText(PerfLogPath, line); } catch { }
+                        try
+                        {
+                            if (Path.GetDirectoryName(PerfLogPath) is string d) Directory.CreateDirectory(d);
+                            File.AppendAllText(PerfLogPath, line);
+                        }
+                        catch { }
                     }
                 }, logLine, preferLocal: false);
             }

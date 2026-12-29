@@ -27,8 +27,8 @@ if not "%RC%"=="0" (
     echo [ERROR] Build failed, exit code %RC%. See messages above.
 ) else (
     echo [OK] dist updated. Run dist\mm3.exe to test.
-    if exist "%~dp0dist\MMFX.html" echo [OK] Battle effects editor: dist\MMFX.html
-    if exist "%~dp0dist\MMCHAR.html" echo [OK] Character appearance editor: dist\MMCHAR.html
+    if exist "%~dp0dist\tools\MMFX.html" echo [OK] Battle effects editor: dist\tools\MMFX.html
+    if exist "%~dp0dist\tools\MMCHAR.html" echo [OK] Character appearance editor: dist\tools\MMCHAR.html
 )
 echo.
 if /I not "%~1"=="-NoPause" pause

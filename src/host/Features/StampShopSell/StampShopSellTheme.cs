@@ -49,7 +49,9 @@ internal static class StampShopSellTheme
     {
         string[] candidates =
         [
+            Path.Combine(AppContext.BaseDirectory, "data", "theme.css"),
             Path.Combine(AppContext.BaseDirectory, "theme.css"),
+            Path.Combine(Environment.CurrentDirectory, "data", "theme.css"),
             Path.Combine(Environment.CurrentDirectory, "theme.css"),
         ];
         foreach (var c in candidates)

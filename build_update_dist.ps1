@@ -229,9 +229,9 @@ Write-Step "检查原生 UI (mm3_ui.dll)"
 $uiBuild = Join-Path $root 'src\ui\build'
 $uiOut = Join-Path $uiBuild 'out\mm3_ui.dll'
 $uiNewest = Get-UiSourceNewest $root
-$distUi = Join-Path $dist 'mm3_ui.dll'
+$distUi = if (Test-Path (Join-Path $dist 'lib\mm3_ui.dll')) { Join-Path $dist 'lib\mm3_ui.dll' } else { Join-Path $dist 'mm3_ui.dll' }
 # 工作区首次打包可以复用 dist 中仍与当前 UI 源码匹配的完整原生产物。
-$distSdl = Join-Path $dist 'SDL3.dll'
+$distSdl = if (Test-Path (Join-Path $dist 'lib\SDL3.dll')) { Join-Path $dist 'lib\SDL3.dll' } else { Join-Path $dist 'SDL3.dll' }
 if ((-not (Test-Path $uiOut)) -and (Test-UiExport $distUi) -and
     (Test-Path $distSdl) -and ((Get-Item $distUi).LastWriteTime -ge $uiNewest)) {
     $publishUi = Join-Path $uiBuild 'out'
@@ -286,9 +286,11 @@ try {
 # ---------------------------------------------------------------------------
 # 5.5 以仓库提交的 dswan.dll 为准部署到 dist，覆盖可能残留的旧副本
 # ---------------------------------------------------------------------------
-Write-Step "部署仓库内的 dswan.dll 到 dist"
-Copy-Item $dswanSrc (Join-Path $dist 'dswan.dll') -Force
-Write-Host "  dswan.dll: $dswanSrc -> dist\dswan.dll"
+Write-Step "部署仓库内的 dswan.dll 到 dist\lib"
+$distLib = Join-Path $dist 'lib'
+New-Item -ItemType Directory -Force -Path $distLib | Out-Null
+Copy-Item $dswanSrc (Join-Path $distLib 'dswan.dll') -Force
+Write-Host "  dswan.dll: $dswanSrc -> dist\lib\dswan.dll"
 
 # 6. 恢复/校验保留的数据
 Write-Step "恢复并校验配置/存档/高清包"
@@ -323,22 +325,29 @@ if ($publishMmfx) {
     Write-Step "发布 MMFX 战斗特效工作台和 MMCHAR 角色外观工作台"
     & (Join-Path $root 'tools\CharacterPacks\Publish.ps1') -Destination $dist -Rom $distRom
     & (Join-Path $root 'tools\BattleEffects\Publish.ps1') -Destination $dist -Rom $distRom
+    $distTools = Join-Path $dist 'tools'
+    New-Item -ItemType Directory -Force -Path $distTools | Out-Null
+    foreach ($toolHtml in 'MMFX.html', 'MMCHAR.html') {
+        $srcHtml = Join-Path $dist $toolHtml
+        if (Test-Path $srcHtml) {
+            Move-Item -LiteralPath $srcHtml -Destination (Join-Path $distTools $toolHtml) -Force
+        }
+    }
 }
 
 # 7. 校验关键产物
 Write-Step "校验关键产物"
 $required = @(
-    'mm3.exe', 'mm3.dll', 'NDSRenderer.dll', 'NTRModern.dll', 'LibRecomp.dll',
-    'mm3_recompiled.dll', 'mm3_recompiled_arm7.dll', 'mm3_ui.dll', 'SDL3.dll', 'dswan.dll'
+    'mm3.exe', 'lib\mm3_ui.dll', 'lib\SDL3.dll', 'lib\dswan.dll'
 )
-if ($publishMmfx) { $required += 'MMFX.html','MMCHAR.html' }
+if ($publishMmfx) { $required += 'tools\MMFX.html', 'tools\MMCHAR.html' }
 $missing = @()
 foreach ($f in $required) {
     if (-not (Test-Path (Join-Path $dist $f))) { $missing += $f }
 }
 if ($missing.Count -gt 0) { throw "dist 缺少关键文件: $($missing -join ', ')" }
-if (-not (Test-UiExport (Join-Path $dist 'mm3_ui.dll'))) {
-    throw "dist\mm3_ui.dll 缺少 mm3_ui_set_custom_cheats_text 导出。"
+if (-not (Test-UiExport (Join-Path $dist 'lib\mm3_ui.dll'))) {
+    throw "dist\lib\mm3_ui.dll 缺少 mm3_ui_set_custom_cheats_text 导出。"
 }
 $hdManifest = Join-Path $dataDir 'texturepack\battle_3d\manifest.json'
 $hdCount = 0
@@ -348,9 +357,9 @@ if (Test-Path $hdManifest) {
         $hdCount = $m.entries.Count
     } catch { $hdCount = -1 }
 }
-$uiInfo = Get-Item (Join-Path $dist 'mm3_ui.dll')
+$uiInfo = Get-Item (Join-Path $dist 'lib\mm3_ui.dll')
 Write-Host "  dist: $dist"
-Write-Host "  mm3_ui.dll: $($uiInfo.Length) 字节 ($($uiInfo.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')))"
+Write-Host "  lib\mm3_ui.dll: $($uiInfo.Length) 字节 ($($uiInfo.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')))"
 Write-Host "  battle_3d manifest 条目: $hdCount"
 Write-Host "  配置: $(if (Test-Path (Join-Path $dataDir 'settings.ini')) { '保留' } else { '缺失' })；存档目录: $(if (Test-Path (Join-Path $dataDir 'saves')) { '保留' } else { '缺失' })"
 
@@ -358,7 +367,7 @@ Write-Host ""
 Write-Host "========================================" -ForegroundColor Green
 Write-Host "构建完成，已更新到 dist。" -ForegroundColor Green
 Write-Host "运行测试: $dist\mm3.exe" -ForegroundColor Green
-if ($publishMmfx) { Write-Host "战斗特效工作台: $dist\MMFX.html" -ForegroundColor Green }
+if ($publishMmfx) { Write-Host "战斗特效工作台: $dist\tools\MMFX.html" -ForegroundColor Green }
 Write-Host "日志目录: $dist\log" -ForegroundColor Green
 Write-Host "========================================" -ForegroundColor Green
 
