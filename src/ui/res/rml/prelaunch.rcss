@@ -77,7 +77,19 @@ terminal-serial {
 
 terminal-serial .online-dot {
     margin-left: 12dp;
+    color: var(--color-prelaunch-accent);
+}
+
+terminal-serial .online-dot.online {
     color: var(--color-ready);
+}
+
+terminal-serial .online-dot.checking {
+    color: var(--color-prelaunch-accent);
+}
+
+terminal-serial .online-dot.offline {
+    color: var(--color-rom-error);
 }
 
 terminal-side {

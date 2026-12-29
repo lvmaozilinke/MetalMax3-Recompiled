@@ -227,11 +227,14 @@ window content pane > * {
 }
 
 window content pane > div,
-window content pane:last-of-type > div {
+window content pane:last-of-type > div,
+window content pane > pane-description {
+    display: block;
     line-height: 1.625;
     width: 100%;
+    max-width: 100%;
     white-space: normal;
-    word-break: break-word;
+    word-break: break-all;
 }
 
 /* 设置页右栏的分段提示:项目符号 + 悬挂缩进,折行后与正文左对齐。 */

@@ -10,6 +10,7 @@
 #include "prelaunch.hpp"
 #include "roguelike_window.hpp"
 #include "ui.hpp"
+#include "wan_window.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -141,6 +142,42 @@ MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t coun
     a.save_current_slot = currentSlot;
 }
 
+MM3_UI_API void mm3_ui_set_wan_rooms(const Mm3WanRoomInfo* rooms, int32_t count, int32_t revision) {
+    if (!sUiReady) return;
+    auto& a = ui::app();
+    int n = count < 0 ? 0 : (count > ui::kWanMaxRooms ? ui::kWanMaxRooms : count);
+    for (int i = 0; i < ui::kWanMaxRooms; ++i) {
+        a.wan_rooms[i] = (rooms != nullptr && i < n) ? rooms[i] : Mm3WanRoomInfo{};
+    }
+    a.wan_rooms_count = n;
+    a.wan_rooms_revision = revision;
+}
+
+MM3_UI_API void mm3_ui_set_wan_save_slots(const Mm3WanSaveSlotInfo* slots, int32_t count, int32_t defaultSlot) {
+    if (!sUiReady) return;
+    auto& a = ui::app();
+    int n = count < 0 ? 0 : (count > ui::kWanBatterySlots ? ui::kWanBatterySlots : count);
+    for (int i = 0; i < ui::kWanBatterySlots; ++i) {
+        a.wan_save_slots[i] = (slots != nullptr && i < n) ? slots[i] : Mm3WanSaveSlotInfo{};
+    }
+    a.wan_default_save_slot = defaultSlot < 0 ? 0 : (defaultSlot >= ui::kWanBatterySlots ? ui::kWanBatterySlots - 1 : defaultSlot);
+    ++a.wan_save_slots_revision;
+}
+
+MM3_UI_API void mm3_ui_set_wan_room_state(const Mm3WanRoomState* state) {
+    if (!sUiReady || state == nullptr) return;
+    auto& a = ui::app();
+    a.wan_room_state = *state;
+    ++a.wan_room_state_revision;
+}
+
+MM3_UI_API void mm3_ui_set_wan_match_loading(const Mm3WanMatchLoadingState* state) {
+    if (!sUiReady || state == nullptr) return;
+    auto& a = ui::app();
+    a.wan_match_loading = *state;
+    ++a.wan_match_loading_revision;
+}
+
 MM3_UI_API void mm3_ui_get_settings(Mm3UiSettings* outSettings) {
     if (!outSettings) return;
     ui::app().sync_settings_from_bindings();
@@ -158,8 +195,38 @@ MM3_UI_API void mm3_ui_set_settings(const Mm3UiSettings* settings) {
 
 MM3_UI_API void mm3_ui_show_toast(const char* type, const char* title, const char* message, int32_t durationMs) {
     if (!sUiReady) return;
+    const char* toastType = type ? type : "info";
+    if (type != nullptr && std::strcmp(type, "chat") == 0) {
+        auto& a = ui::app();
+        const char* sender = title ? title : "";
+        const char* text = message ? message : "";
+        const bool isSelf = std::strncmp(sender, "我 (", 4) == 0;
+        a.wan_chat_history.push_back(ui::WanChatMessage{sender, text, isSelf, false});
+        if (static_cast<int>(a.wan_chat_history.size()) > ui::kWanMaxChatHistory) {
+            a.wan_chat_history.erase(a.wan_chat_history.begin());
+        }
+        ++a.wan_chat_revision;
+        if (!isSelf) {
+            ui::play_sound(ui::kSoundItemFocus);
+        }
+    } else if (type != nullptr && std::strcmp(type, "wan_sys") == 0) {
+        auto& a = ui::app();
+        const char* sender = title ? title : "系统";
+        const char* text = message ? message : "";
+        a.wan_chat_history.push_back(ui::WanChatMessage{sender, text, false, true});
+        if (static_cast<int>(a.wan_chat_history.size()) > ui::kWanMaxChatHistory) {
+            a.wan_chat_history.erase(a.wan_chat_history.begin());
+        }
+        ++a.wan_chat_revision;
+        toastType = "info";
+        if (std::strstr(text, "离开") != nullptr || std::strstr(text, "关闭") != nullptr || std::strstr(text, "断开") != nullptr) {
+            ui::play_sound(ui::kSoundWarning);
+        } else {
+            ui::play_sound(ui::kSoundItemEnable);
+        }
+    }
     ui::push_toast({
-        type ? type : "info",
+        toastType,
         title ? title : "",
         message ? message : "",
         // durationMs < 0：常驻提示（由下一条普通提示或新的常驻提示替换）；
@@ -224,6 +291,18 @@ MM3_UI_API void mm3_ui_hide_prelaunch() {
     if (auto* doc = ui::find_document(ui::DocumentScope::Prelaunch)) {
         static_cast<ui::Prelaunch*>(doc)->hide(true);
     }
+}
+
+MM3_UI_API void mm3_ui_close_wan_window() {
+    if (!sUiReady) return;
+    ui::close_document_if([](ui::Document& doc) {
+        return dynamic_cast<ui::WanWindow*>(&doc) != nullptr;
+    });
+}
+
+MM3_UI_API void mm3_ui_open_wan_window() {
+    if (!sUiReady) return;
+    ui::pop_to_or_push<ui::WanWindow>([](auto&) {});
 }
 
 MM3_UI_API void mm3_ui_open_menu_bar() {

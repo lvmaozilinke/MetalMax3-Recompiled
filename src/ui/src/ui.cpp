@@ -364,6 +364,21 @@ void close_all_documents() noexcept {
     input::sync_input_block();
 }
 
+void close_document_if(bool (*matches)(Document&)) noexcept {
+    if (!matches) return;
+    bool closedAny = false;
+    for (auto& doc : sDocumentStack) {
+        if (doc && !doc->closed() && matches(*doc)) {
+            doc->force_hide(!doc->permanent());
+            closedAny = true;
+        }
+    }
+    if (closedAny) {
+        uncover_top_document();
+        input::sync_input_block();
+    }
+}
+
 bool any_document_visible() noexcept {
     return std::any_of(sDocumentStack.begin(), sDocumentStack.end(),
         [](const auto& doc) { return doc && doc->visible() && !doc->pending_close(); });

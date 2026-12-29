@@ -3196,10 +3196,10 @@ void SettingsWindow::build_general_tab(Rml::Element* content) {
     bool_row(left, right,
         i18n::pick("窗口失焦时暂停", "視窗失焦時暫停", "Pause When Unfocused", "非アクティブ時に一時停止"),
         [](auto& s) -> int32_t& { return s.pause_unfocused; },
-        i18n::pick("切换到其他窗口时自动暂停游戏，切回窗口后自动恢复。",
-                   "切換到其他視窗時自動暫停遊戲，切回視窗後自動恢復。",
-                   "Automatically pause emulation while the window loses focus.",
-                   "ウィンドウが非アクティブになった時に一時停止します。"));
+        i18n::pick("切换到其他窗口时自动暂停游戏，切回窗口后自动恢复。默认关闭，且联机时强制禁用。",
+                   "切換到其他視窗時自動暫停遊戲，切回視窗後自動恢復。預設關閉，且連線時強制停用。",
+                   "Automatically pause emulation while the window loses focus. Off by default and forced off during multiplayer.",
+                   "ウィンドウが非アクティブになった時に一時停止します。既定オフ、マルチプレイ中は強制無効です。"));
 
     bool_row(left, right,
         i18n::pick("跳过启动画面直进游戏", "跳過啟動畫面直進遊戲", "Skip Launcher", "ランチャーをスキップ"),

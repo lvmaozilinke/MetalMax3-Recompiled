@@ -47,8 +47,16 @@ internal static class VehicleDogSeat
         UpdateCore();
     }
 
+    private static bool IsVersusOrPvp() =>
+        WanMultiplayer.IsActive ||
+        WanNativeBattleDriver.IsInNativeVersusMode ||
+        Memory.Peek<sbyte>(0x021A5C9A) == 1;
+
     private static void UpdateCore()
     {
+        // 联机对战期间 0x0219F808..0x0219F80B 是对手队伍的车辆座位表，严禁读写或清零！
+        if (IsVersusOrPvp()) return;
+        if (s_isInBattle?.Invoke() == true) return;
         VehicleDogRowHooks.TraceTransition();
         VehicleDogRowHooks.ResetDirectReseatQuery();
         TraceBattleActor();
@@ -58,7 +66,6 @@ internal static class VehicleDogSeat
             if (Vehicle != OnFoot) Reset();
             return;
         }
-        if (s_isInBattle?.Invoke() == true) return;
         // 乘降菜单里人类改选的车还在待定座位表，关闭菜单才提交；
         // 这期间狗的座位先保留，选车列表与菜单确认会分别复核待定/已提交座位。
         if (VehicleDogRowHooks.BoardingMenuOpen) return;

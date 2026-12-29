@@ -8,6 +8,7 @@
 #include "settings_window.hpp"
 #include "ui.hpp"
 #include "ui_i18n.hpp"
+#include "wan_window.hpp"
 
 #include <SDL3/SDL_timer.h>
 
@@ -26,7 +27,7 @@ const Rml::String kDocumentSource = R"RML(
     <prelaunch-gradient />
     <terminal-top>
         <terminal-chip><badge>MM3</badge><span>RECOMP</span></terminal-chip>
-        <terminal-serial>NDS-03 // CARAVAN NET <span class="online-dot">ONLINE</span></terminal-serial>
+        <terminal-serial>NDS-03 // CARAVAN NET <span id="server-status-dot" class="online-dot checking">CHECKING...</span></terminal-serial>
     </terminal-top>
     <terminal-side>
         <wanted-stamp>
@@ -163,6 +164,7 @@ Prelaunch::Prelaunch() : Document(kDocumentSource, false, DocumentScope::Prelaun
     mRomStatus = mDocument->GetElementById("rom-status");
     mRomStatusLabel = mDocument->GetElementById("rom-status-label");
     mRomDetail = mDocument->GetElementById("rom-version");
+    mServerStatus = mDocument->GetElementById("server-status-dot");
     mEyebrow = mDocument->GetElementById("eyebrow");
     mTitleText = mDocument->GetElementById("title-text");
     mVersion = mDocument->GetElementById("version-text");
@@ -227,6 +229,14 @@ void Prelaunch::build_menu_buttons() {
         hide(true);
     });
 
+    // 标题界面直达联机面板（复用 F1 顶栏的 WanWindow）。
+    mOnlineButton = std::make_unique<Button>(mMenuList, "");
+    apply_delay(mOnlineButton->root(), "delay-2");
+    mOnlineButton->on_pressed([] {
+        play_sound(kSoundWindowOpen);
+        pop_to_or_push<WanWindow>([](auto&) {});
+    });
+
     mSettingsButton = std::make_unique<Button>(mMenuList, "");
     apply_delay(mSettingsButton->root(), "delay-3");
     mSettingsButton->on_pressed([] {
@@ -283,13 +293,37 @@ void Prelaunch::rebuild_text() {
             : i18n::pick("界面风格：荒原终端", "介面風格：荒原終端", "Interface style: Terminal", "UIスタイル：ターミナル"));
     }
     if (mRoguelikeButton) mRoguelikeButton->set_text(i18n::pick("肉鸽远征", "肉鴿遠征", "Roguelike Expedition", "ローグライク遠征"));
+    if (mOnlineButton) mOnlineButton->set_text(i18n::pick("联机对战", "連線對戰", "Online", "オンライン"));
     if (mSelectRomButton) mSelectRomButton->set_text(i18n::pick("选择 ROM...", "選擇 ROM...", "Select ROM...", "ROMを選択..."));
     if (mCreditsButton) mCreditsButton->set_text(i18n::pick("关于", "關於", "About", "概要"));
     if (mQuitButton) mQuitButton->set_text(i18n::pick("退出", "結束", "Quit", "終了"));
     mLastLang = app().settings.language;
+    mLastServerOnline = -99;
 }
 
 void Prelaunch::update_status() {
+    const int srvOnline = app().telemetry.wan_server_online;
+    const int srvPing = app().telemetry.wan_server_ping_ms;
+    if (mServerStatus && (mLastServerOnline != srvOnline || mLastServerPingMs != srvPing)) {
+        mLastServerOnline = srvOnline;
+        mLastServerPingMs = srvPing;
+        mServerStatus->SetClass("online", srvOnline == 1);
+        mServerStatus->SetClass("checking", srvOnline == 0);
+        mServerStatus->SetClass("offline", srvOnline < 0);
+        Rml::String txt;
+        if (srvOnline == 1) {
+            txt = i18n::pick("联机在线", "連線在線", "ONLINE", "オンライン");
+            if (srvPing >= 0) {
+                txt += " (" + std::to_string(srvPing) + "ms)";
+            }
+        } else if (srvOnline < 0) {
+            txt = i18n::pick("服务器离线", "伺服器離線", "OFFLINE", "オフライン");
+        } else {
+            txt = i18n::pick("检测服务器...", "檢測伺服器...", "CHECKING...", "接続確認中...");
+        }
+        set_text_content(mServerStatus, txt);
+    }
+
     const bool ready = app().telemetry.rom_ready != 0;
     const bool running = app().telemetry.game_running != 0;
     const std::string lbl = app().telemetry.rom_label;
@@ -409,6 +443,7 @@ bool Prelaunch::handle_nav_command(Rml::Event& event, NavCommand cmd) {
         Button* buttons[] = {
             mPlayButton.get(),
             mRoguelikeButton.get(),
+            mOnlineButton.get(),
             mSettingsButton.get(),
             mStyleButton.get(),
             mSelectRomButton.get(),

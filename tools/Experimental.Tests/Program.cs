@@ -1533,7 +1533,7 @@ finally
         iniDir.Delete(true);
     }
 
-    Check(System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.EnemyHpPct)) == 688, "enemy settings offset");
+    Check(System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.EnemyHpPct)) == 700, "enemy settings offset");
     var originalEntry = F.Patches.FUN_02087920;
     uint enemy = BattleSlots.Entry(16);
     F.Patches.FUN_02087920 = c =>
@@ -2940,4 +2940,118 @@ static void TestSkillOwnership()
 }
 
 TestSkillOwnership();
+
+static void TestPvpMultiRideAndDogSeatSafety()
+{
+    bool prevEnabled = VehiclePassengerHooks.Enabled;
+    bool prevAllowDog = VehicleDogRowHooks.AllowDogVehicle;
+    bool prevPvpShared = VehiclePassengerHooks.PvpSharedActive;
+    var prevResolver = VehiclePassengerHooks.ResolveArmorAddress;
+    sbyte prevPvpFlag = M.Peek<sbyte>(0x021A5C9A);
+    sbyte prevSeat0 = M.Peek<sbyte>(0x0219F808);
+    try
+    {
+        // 1. PvP 期间 VehicleDogSeat.Update() 绝不能覆盖 0x0219F808（对手 0 号车位）
+        VehiclePassengerHooks.Enabled = false;
+        VehicleDogRowHooks.AllowDogVehicle = false;
+        M.Poke<sbyte>(0x021A5C9A) = 1;
+        M.Poke<sbyte>(0x0219F808) = 15;
+        VehicleDogSeat.Update();
+        Check(M.Peek<sbyte>(0x0219F808) == 15, "PvP flag protects opponent seat byte 0x0219F808");
+
+        // 2. DeduplicatePvpOpponentSeats：合并可共乘车、保留单座摩托独立
+        Span<sbyte> assigned1 = [15, 16, 17];
+        VehiclePassengerCombat.DeduplicatePvpOpponentSeats([5, 5, 5], assigned1);
+        Check(assigned1[0] == 15 && assigned1[1] == 15 && assigned1[2] == 15, "shared opponent tank seats deduplicated");
+
+        Span<sbyte> assigned2 = [15, 16, 17];
+        VehiclePassengerCombat.DeduplicatePvpOpponentSeats([5, 0, 5], assigned2);
+        Check(assigned2[0] == 15 && assigned2[1] == 16 && assigned2[2] == 15, "motorcycle slot 0 not merged with tank");
+
+        Span<sbyte> assigned3 = [15, 16, -1];
+        VehiclePassengerCombat.DeduplicatePvpOpponentSeats([0, 0, -1], assigned3);
+        Check(assigned3[0] == 15 && assigned3[1] == 16 && assigned3[2] == -1, "two motorcycles remain separate");
+
+        // 3. PvpSharedActive=true 时即使本地 Enabled=false，也重定向对手 11..13 装甲槽
+        const uint oppArmor11 = 0x021A5F30 + 11 * 0xB0;
+        const uint oppArmor12 = oppArmor11 + 0xB0;
+        const uint oppArmor13 = oppArmor11 + 0x160;
+        VehiclePassengerHooks.Enabled = false;
+        VehiclePassengerHooks.PvpSharedActive = true;
+        VehiclePassengerHooks.ResolveArmorAddress = addr => addr is oppArmor12 or oppArmor13 ? oppArmor11 : addr;
+        Check(M.Read16(oppArmor12) == M.Read16(oppArmor11), "opponent armor slot 12 redirects to slot 11 when PvpSharedActive");
+        M.Poke<ushort>(oppArmor11) = 4321;
+        Check(M.Read16(oppArmor13) == 4321, "opponent armor slot 13 reads slot 11 backing armor");
+
+        // 4. 对手槽位 11..13 的 BattleObject tag != slot + 1 时（例如 tag = 8, 9, 10），仍能正确去重隐藏第 2/3 辆同乘坦克
+        const uint poolAddr = 0x021A7540;
+        const uint poolBase = 0x021B0000;
+        const uint combatants = 0x021A5EE8;
+        const uint stride = 0xB0;
+        const uint model0 = 0x02201000;
+        const uint model1 = 0x02202000;
+        const uint model2 = 0x02203000;
+        uint prevPool = M.Peek<uint>(poolAddr);
+        try
+        {
+            M.Poke<uint>(poolAddr) = poolBase;
+            // 对手人类 7..9：存活且在车上 (+6=1, +0xC=1)
+            for (int i = 0; i < 3; i++)
+            {
+                uint h = combatants + (uint)(7 + i) * stride;
+                M.Poke<byte>(h + 6) = 1;
+                M.Poke<byte>(h + 0xC) = 1;
+            }
+            // 对手战车 11..13：共享车辆 15，tag 分别为 8, 9, 10
+            uint[] oppModels = [model0, model1, model2];
+            byte[] oppTags = [8, 9, 10];
+            for (int i = 0; i < 3; i++)
+            {
+                uint v = combatants + (uint)(11 + i) * stride;
+                M.Poke<byte>(v) = oppTags[i];
+                M.Poke<short>(v + 2) = 15;
+                M.Poke<byte>(v + 6) = 1;
+                uint bo = poolBase + (uint)oppTags[i] * 0x120u;
+                M.Poke<uint>(bo + 0x68) = 1;
+                M.Poke<byte>(bo + 0x6D) = (byte)(11 + i);
+                M.Poke<uint>(bo + 0x38) = oppModels[i];
+            }
+            // 传入原座位 [4,4,4] 让 IsShareableBattleVehicle(15) 识别为可共乘战车
+            M.Poke<sbyte>(0x021A5C9A) = 1;
+            var origRecv = F.Patches.FUN_02052ABC;
+            try
+            {
+                uint fakeR5 = 0x021C0000;
+                M.Poke<sbyte>(fakeR5 + 0x10E) = 4;
+                M.Poke<sbyte>(fakeR5 + 0x10F) = 4;
+                M.Poke<sbyte>(fakeR5 + 0x110) = 4;
+                VehiclePassengerCombat.Install(() => true);
+                F.Patches.FUN_02052ABC(new RecompContext(Processor.ARM9) { R0 = fakeR5, R14 = 0x020542AFu });
+            }
+            finally
+            {
+                F.Patches.FUN_02052ABC = origRecv;
+            }
+            Check(!VehiclePassengerCombat.ShouldSuppressTankDraw(model0, 7, 11), "opponent representative tank (slot 11) is drawn");
+            Check(VehiclePassengerCombat.ShouldSuppressTankDraw(model1, 7, 11), "opponent duplicate tank (slot 12) is suppressed");
+            Check(VehiclePassengerCombat.ShouldSuppressTankDraw(model2, 7, 11), "opponent duplicate tank (slot 13) is suppressed");
+        }
+        finally
+        {
+            M.Poke<uint>(poolAddr) = prevPool;
+            VehiclePassengerCombat.ResetPvpOpponentSeats();
+        }
+    }
+    finally
+    {
+        VehiclePassengerHooks.Enabled = prevEnabled;
+        VehicleDogRowHooks.AllowDogVehicle = prevAllowDog;
+        VehiclePassengerHooks.PvpSharedActive = prevPvpShared;
+        VehiclePassengerHooks.ResolveArmorAddress = prevResolver;
+        M.Poke<sbyte>(0x021A5C9A) = prevPvpFlag;
+        M.Poke<sbyte>(0x0219F808) = prevSeat0;
+    }
+}
+
+TestPvpMultiRideAndDogSeatSafety();
 Console.WriteLine("Experimental features: ALL PASS");

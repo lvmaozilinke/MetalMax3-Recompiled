@@ -55,6 +55,13 @@ enum Mm3Action : int32_t {
     MM3_ACT_NATIVE_SET_VEHICLE_RAW = 39,    // 改装备槽u16字段: arg=车辆ID, path="槽:字偏移:值"
     MM3_ACT_NATIVE_SET_VEHICLE_BYTE = 40,   // 改装备槽字节: arg=车辆ID, path="槽:字节偏移:值"
     MM3_ACT_ROGUELIKE = 41,                 // arg=0, path=肉鸽命令（open/new/continue/route:... 等）
+    MM3_ACT_WAN_REFRESH_ROOMS = 42,         // 刷新在线联机房间列表
+    MM3_ACT_WAN_START_BATTLE = 43,          // 从联机大厅发起/进入原生对战模式
+    MM3_ACT_WAN_GUEST_READY = 44,           // 客机发送准备就绪消息
+    MM3_ACT_WAN_SELECT_SAVE = 45,           // 联机房间外部选择 1..3 号电池存档 (arg=0..2)
+    MM3_ACT_WAN_SET_READY = 46,             // 切换联机房间准备状态 (arg=1 准备, 0 取消)
+    MM3_ACT_WAN_OPEN_LOBBY = 47,            // 打开联机大厅时通知宿主预热后台 DS 并读取 3 槽存档
+    MM3_ACT_WAN_SELECT_CHAR = 48,           // 单人战模式外部选择出战角色 (arg=0..2)
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -238,6 +245,9 @@ struct Mm3DebugTelemetry {
     int32_t hd_ms;            // 本次解码+打包耗时(ms)
     int32_t hd_cache_mb;      // 解码缓存占用(MB)
     uint32_t enemy_stats[10][6]; // ID + 1, HP, max HP, ATK, DEF, SPD
+    // 追加字段:联机默认/当前服务器健康检测状态。
+    int32_t wan_server_online;   // 0=检测中, 1=在线, -1=离线
+    int32_t wan_server_ping_ms;  // -1=未知, >=0 为毫秒
 };
 
 // 背包 / 战车实时快照（宿主每 200ms 仅在数据变化时推送一次）。
@@ -301,6 +311,71 @@ struct Mm3SaveSlotInfo {
     char    screenshot_path[320]; // UTF-8 绝对路径（正斜杠），空串表示没有缩略图
 };
 
+// 联机大厅房间元数据：宿主从 GET /api/lobby 拉取后推送给 UI。
+#define MM3_WAN_MAX_ROOMS 32
+struct Mm3WanRoomInfo {
+    char code[16];
+    char name[64];
+    char mode[24];
+    char mode_label[48];
+    char mode_rule[128];
+    char host_name[48];
+    int32_t players;
+    int32_t max_players;
+    int32_t is_public;
+    int32_t status_full;
+    int32_t age_seconds;
+};
+
+// 联机模式 3 个原版电池存档（mm3.sav）摘要与备战房间状态。
+#define MM3_WAN_BATTERY_SLOTS 3
+struct Mm3WanSaveSlotInfo {
+    int32_t valid;
+    int32_t slot;          // 0..2
+    int32_t level;
+    int32_t tanks;
+    int32_t wanted;
+    char name[32];
+    char playtime[16];
+    char summary[96];
+    int32_t char_count;
+    char char_label_0[48];
+    char char_label_1[48];
+    char char_label_2[48];
+};
+
+struct Mm3WanRoomState {
+    int32_t in_room;         // 0=大厅视图, 1=备战房间视图
+    int32_t is_host;         // 0=客机, 1=房主
+    int32_t selected_slot;   // 0..2
+    int32_t my_ready;        // 0/1
+    int32_t host_ready;      // 0/1
+    int32_t guest_ready;     // 0/1
+    int32_t bg_driver_state; // 0=idle, 1=booting, 2=parked, 3=committing
+    int32_t guest_present;   // 0/1
+    char code[16];
+    char room_name[64];
+    char rule_summary[128];
+    char host_name[48];
+    char host_save[96];
+    char guest_name[48];
+    char guest_save[96];
+    char status_hint[128];
+    int32_t is_single_battle; // 0=团队战, 1=单人战
+    int32_t selected_char;    // 0..2
+};
+
+struct Mm3WanMatchLoadingState {
+    int32_t phase;            // 0=hidden, 1=loading, 2=revealing
+    int32_t progress;         // 0..100
+    int32_t step_index;       // 0..6
+    int32_t step_total;       // 6
+    char title[64];
+    char step_text[128];
+    char rule_summary[128];
+    char versus_text[128];
+};
+
 typedef void (*Mm3ActionCallback)(int32_t action, int32_t arg, const char* path);
 
 MM3_UI_API bool mm3_ui_init(void* sdlWindow, const Mm3UiSettings* initialSettings, Mm3ActionCallback onAction);
@@ -309,6 +384,10 @@ MM3_UI_API bool mm3_ui_handle_event(const void* sdlEvent);
 MM3_UI_API void mm3_ui_update(const Mm3DebugTelemetry* telemetry);
 MM3_UI_API void mm3_ui_set_native_game_data(const Mm3NativeGameData* data);
 MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t count, int32_t revision, int32_t currentSlot);
+MM3_UI_API void mm3_ui_set_wan_rooms(const Mm3WanRoomInfo* rooms, int32_t count, int32_t revision);
+MM3_UI_API void mm3_ui_set_wan_save_slots(const Mm3WanSaveSlotInfo* slots, int32_t count, int32_t defaultSlot);
+MM3_UI_API void mm3_ui_set_wan_room_state(const Mm3WanRoomState* state);
+MM3_UI_API void mm3_ui_set_wan_match_loading(const Mm3WanMatchLoadingState* state);
 MM3_UI_API void mm3_ui_get_settings(Mm3UiSettings* outSettings);
 MM3_UI_API void mm3_ui_set_settings(const Mm3UiSettings* settings);
 // durationMs < 0 表示常驻提示，直到下一条普通提示替换或调用方再次推送新提示。
@@ -336,6 +415,8 @@ MM3_UI_API bool mm3_ui_is_game_paused();
 MM3_UI_API void mm3_ui_open_prelaunch();
 // 自动加载/自动验证的启动路径不经过启动器按钮；模拟已开始后收起原生覆盖层。
 MM3_UI_API void mm3_ui_hide_prelaunch();
+MM3_UI_API void mm3_ui_close_wan_window();
+MM3_UI_API void mm3_ui_open_wan_window();
 MM3_UI_API void mm3_ui_open_menu_bar();
 // 宿主把自定义金手指正文/加载状态同步给 UI（设置 → 金手指 页的编辑器、状态行与分组开关使用）。
 MM3_UI_API void mm3_ui_set_custom_cheats_text(const char* text);

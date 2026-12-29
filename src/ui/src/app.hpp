@@ -4,10 +4,21 @@
 #include "mm3_ui_api.h"
 
 #include <string>
+#include <vector>
 
 namespace ui {
 
 constexpr int kSaveSlotCount = 8;
+constexpr int kWanMaxRooms = MM3_WAN_MAX_ROOMS;
+constexpr int kWanBatterySlots = MM3_WAN_BATTERY_SLOTS;
+constexpr int kWanMaxChatHistory = 80;
+
+struct WanChatMessage {
+    std::string sender;
+    std::string text;
+    bool is_self = false;
+    bool is_system = false;
+};
 
 struct App {
     Mm3UiSettings settings{};
@@ -17,6 +28,18 @@ struct App {
     int save_slots_count = 0;
     int save_slots_revision = 0;
     int save_current_slot = 1;
+    Mm3WanRoomInfo wan_rooms[kWanMaxRooms]{};
+    int wan_rooms_count = 0;
+    int wan_rooms_revision = 0;
+    Mm3WanSaveSlotInfo wan_save_slots[kWanBatterySlots]{};
+    int wan_save_slots_revision = 0;
+    int wan_default_save_slot = 0;
+    Mm3WanRoomState wan_room_state{};
+    int wan_room_state_revision = 0;
+    Mm3WanMatchLoadingState wan_match_loading{};
+    int wan_match_loading_revision = 0;
+    std::vector<WanChatMessage> wan_chat_history;
+    int wan_chat_revision = 0;
     // 宿主推送的自定义金手指文件正文、加载状态与正文版本（设置 → 金手指 页使用）。
     std::string custom_cheats_text;
     std::string custom_cheats_status;
