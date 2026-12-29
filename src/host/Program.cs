@@ -1005,7 +1005,7 @@ internal static unsafe class Program
             try
             {
                 string[] vkExts = GetSdlVulkanExtensions();
-                _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks());
+                _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks(() => _renderer?.ActorBounds ?? default));
             }
             catch (Exception ex)
             {
@@ -1233,7 +1233,10 @@ internal static unsafe class Program
                 ScreenSizing sizing = GetEffectiveSizing();
                 UpdateBattleHudReveal();
                 UpdateBattleTransition(frame, engineBWordOffset);
-                _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
+                _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions() with
+                    {
+                        CommandSlot = _settings.BattleActorHighlight ? BattleActorHighlight.CurrentSlot() : -1
+                    },
                     EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle),
                     dialog: Experimental.HdDialogText.HdText.Prepare(frame),
                     hideHunterPrompt: Experimental.DialogueEvents.CommonEvents.ReplacesPrompt,
