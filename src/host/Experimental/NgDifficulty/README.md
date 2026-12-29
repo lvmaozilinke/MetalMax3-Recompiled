@@ -38,7 +38,7 @@ BattleDebug/EnemyEntryStats.cs 在 FUN_02087920 创建敌人后只缩放一次�
 - 本版 FUN_020D961C 标题流程经 FUN_020D9298 遍历三槽，FUN_020D8F94 填充摘要，FUN_020D91C8 在返回地址 0x020D9303 处用 R0 指示槽序号 0～2，R2 指向摘要，+0x18 为等级，+0x1A 为星数。选定后 0x0227E184 存星数，下一字节为槽号。
 - FUN_020C9E64 查询 0x32F 标志判断本轮通关。星档临时进入确认分支，保留原标志。FUN_0205CEA8 在返回地址 0x020D97A1 的提示由 NativeDialogPresentation 接管，返回 0 继续或改模式，1 继承。原版 0x020D97A4 起负责加星，最多 99。
 - Program 注册 mm3.difficulty v1，仅存 Id。选择后立即用于后续入场，请到记忆中心保存。SoldierTrial/NativeRecords.cs 和 RecordExtensions 将选择随目标槽写入 mm3.mm3save 的 subjobs-N.json 模块。标题读取按记录指纹配对，缺失、不匹配、已删除或星数不足时用普通。新游戏也用普通。
-- SaveExtensions 另外随即时档保存 .extensions.json。加载旧即时档会恢复当时的存档内存，验证新记录请正常重启走标题。实测范围及后续任务见 [交接计划](../BattleDebug/PLAN.md)。
+- SaveExtensions 将扩展嵌入即时档，兼容旧版 .extensions.json。加载旧即时档会恢复当时的存档内存，验证新记录请正常重启走标题。实测范围及后续任务见 [交接计划](../BattleDebug/PLAN.md)。
 
 ## 自定义简称
 

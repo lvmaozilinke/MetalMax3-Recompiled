@@ -50,7 +50,7 @@ F8 → 战车工坊 → 车辆行点进入。先检查 SP 与货舱余量，必�
 
 背包每行可单独保存数量 0–255，0 清空，建议保持原版 1–99。保存前核对格号、ID 和旧数量。一次只编辑一行，保存会刷新整个列表。上方的发放与扣除仍仅支持恢复类。
 
-EditorRows.cs 构造行并在启用开发工具时包装合并中文版 FUN_02076AA4。上限按角色、槽位、技能 ID 匹配，影响原版查询及旅店补充，联机禁用。SkillReserve.cs 通过 dev.skills 注册到[通用即时槽扩展存档](../../NativeGame/SaveExtensions/README.md)。复制 slotN.mm3state 时带上同名 .extensions.json。旧 dev-skills-摘要.json 可兼容读取。普通运行透传未启用模块，原版电池档不加载扩展。出战栏和剩余次数仍属于原版角色数据。详见[特技和旅店](../../NativeGame/Service/README.Skills.md)。
+EditorRows.cs 构造行并在启用开发工具时包装合并中文版 FUN_02076AA4。上限按角色、槽位、技能 ID 匹配，影响原版查询及旅店补充，联机禁用。SkillReserve.cs 通过 dev.skills 注册到[通用即时槽扩展存档](../../NativeGame/SaveExtensions/README.md)。新版只复制 slotN.mm3state，旧版还需同名 .extensions.json。旧 dev-skills-摘要.json 可兼容读取。普通运行透传未启用模块，原版电池档不加载扩展。出战栏和剩余次数仍属于原版角色数据。详见[特技和旅店](../../NativeGame/Service/README.Skills.md)。
 
 ## 实现和扩展
 

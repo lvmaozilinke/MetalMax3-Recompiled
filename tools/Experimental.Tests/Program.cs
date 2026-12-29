@@ -1101,7 +1101,7 @@ static void TestSubjobs()
         RecordExtensions.Restore(null);
         int CurrentMode() => RecordExtensions.Capture(null)![module].Data.GetProperty("Id").GetInt32();
         Check(CurrentMode() == 1, "legacy record defaults to normal");
-        SaveExtensions.Restore(snapshot, [1, 2, 3]);
+        SaveExtensions.Restore(snapshot, File.ReadAllBytes(snapshot));
         Check(CurrentMode() == 10, "difficulty snapshot restore");
         RecordExtensions.Begin();
         SaveExtensions.Begin(null);
