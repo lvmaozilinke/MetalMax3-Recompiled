@@ -138,7 +138,7 @@ internal static unsafe class UiBridge
         // 载具乘坐调整子项:顺序/类型必须与 src/ui/src/mm3_ui_api.h 末尾字段完全一致。
         public int AllowDogVehicle;             // 0/1: 允许狗上车,默认 0(关)
         public fixed int VehicleSeatLimits[15]; // 各车座位上限 1..4,默认 4(按内部车辆槽位)
-        // 战斗调试:敌人入场 HP 覆盖(0=关闭,1..65535)与敌方伤害倍率(1=原版,2..5)。
+        // 战斗调试:敌人入场 HP 覆盖(0=关闭,1..9999999)与敌方伤害倍率(1=原版,2..5)。
         // 顺序/类型必须与 src/ui/src/mm3_ui_api.h 末尾字段完全一致。
         public int BattleEnemyHpOverride;
         public int BattleEnemyDamageMult;
@@ -193,6 +193,12 @@ internal static unsafe class UiBridge
         public int BattleMessageSpeed;
         public int BattleAnimationSpeed;
         public int BattleSettlement;
+        public int Subjobs;
+        public int SubjobDedup;
+        public int BattleBikeSkills;
+        public int ScrapTransfer;
+        public int EnemyHpPct, EnemyAttackPct, EnemyDefensePct, EnemySpeedPct, EnemyStatsHud;
+        public int NgDifficulty, EnemyForceDefaults;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -247,6 +253,7 @@ internal static unsafe class UiBridge
         public int HdCacheHits;   // 缓存命中张数
         public int HdMs;          // 本次解码+打包耗时(ms)
         public int HdCacheMb;     // 解码缓存占用(MB)
+        public fixed uint EnemyStats[10 * 6];
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -353,6 +360,12 @@ internal static unsafe class UiBridge
         [MarshalAs(UnmanagedType.LPUTF8Str)] string title,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string body,
         DialogOption* options, int count, delegate* unmanaged[Cdecl]<ulong, int, int, void> onResult, int leftAligned);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_scrap(int* rect, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_subjob(int* rects, nint* text, int percent);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void mm3_ui_set_dialog_body(ulong session,

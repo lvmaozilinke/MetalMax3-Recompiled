@@ -342,9 +342,15 @@ void MenuBar::rebuild_tabs() {
         hide(false);
     });
 
-    mTabBar->add_tab(i18n::pick("导入存档", "匯入存檔", "Load .sav", "読込 .sav"), [this] {
+    mTabBar->add_tab(i18n::pick("导入存档", "匯入存檔", "Import Save", "セーブ読込"), [this] {
         play_sound(kSoundClick);
         app().emit(MM3_ACT_IMPORT_SAVE);
+        hide(false);
+    });
+
+    mTabBar->add_tab(i18n::pick("导出存档", "匯出存檔", "Export Save", "セーブ書出"), [this] {
+        play_sound(kSoundClick);
+        app().emit(MM3_ACT_EXPORT_SAVE);
         hide(false);
     });
 

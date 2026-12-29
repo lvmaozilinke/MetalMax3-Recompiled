@@ -153,20 +153,36 @@ internal static partial class GeometryEngine
         {
             (state.HasColor, state.ColorR, state.ColorG, state.ColorB) = (true, color.Red, color.Green, color.Blue);
         }
+        else
+        {
+            (state.HasColor, state.ColorR, state.ColorG, state.ColorB) = (false, 0, 0, 0);
+        }
 
         if (_rawTexCoord is { } rawTexCoord)
         {
             (state.HasRawTexCoord, state.RawTexS, state.RawTexT) = (true, rawTexCoord.S, rawTexCoord.T);
+        }
+        else
+        {
+            (state.HasRawTexCoord, state.RawTexS, state.RawTexT) = (false, 0, 0);
         }
 
         if (_texCoord is { } texCoord)
         {
             (state.HasTexCoord, state.TexS, state.TexT) = (true, texCoord.S, texCoord.T);
         }
+        else
+        {
+            (state.HasTexCoord, state.TexS, state.TexT) = (false, 0, 0);
+        }
 
         if (_position is { } position)
         {
             (state.HasPosition, state.PosX, state.PosY, state.PosZ) = (true, position.X, position.Y, position.Z);
+        }
+        else
+        {
+            (state.HasPosition, state.PosX, state.PosY, state.PosZ) = (false, 0, 0, 0);
         }
     }
 
@@ -919,6 +935,7 @@ internal static partial class GeometryEngine
 
             _gxRecordEntries.CopyTo(0, snapshotBuffer, 0, count);
             RenderingGxScene = new GxSceneSnapshot(startState, snapshotBuffer, count, _listSwapParameters, GeometryDebug.HideFarBackground);
+            _gxStartStateSlot = (_gxStartStateSlot + 1) & (GxStartStatePool.Length - 1);
         }
         else
         {

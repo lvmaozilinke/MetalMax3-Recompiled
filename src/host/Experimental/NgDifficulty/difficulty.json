@@ -1,0 +1,6 @@
+[
+  { "Id": 1, "Name": "普通难度", "ShortName": "普通", "Stars": 0, "Rates": { "Hp": 100, "Attack": 100, "Defense": 100, "Speed": 100 } },
+  { "Id": 2, "Name": "困难难度", "ShortName": "困难", "Stars": 1, "Rates": { "Hp": 200, "Attack": 150, "Defense": 150, "Speed": 120 } },
+  { "Id": 3, "Name": "超级难度", "ShortName": "超难", "Stars": 3, "Rates": { "Hp": 500, "Attack": 300, "Defense": 200, "Speed": 135 } },
+  { "Id": 10, "Name": "上帝难度", "ShortName": "上帝", "Stars": 10, "Rates": { "Hp": 1000, "Attack": 500, "Defense": 300, "Speed": 150 }, "Classes": {}, "Monsters": {} }
+]

@@ -37,7 +37,11 @@ internal static class EnemyHp
         uint skills = 0x021A0BCC + character * 0x70 + 0x3A;
         for (uint i = 0; i < 9; i++)
             if (Memory.Peek<byte>(skills + i * 2) == 9) return true;
+#if !MM3_ANDROID
+        return SoldierTrial.HasPassive(skills - 0x3A, 9);
+#else
         return false;
+#endif
     }
 
     public static TopOverlay? TakeOverlay(bool inBattle, int scope, int style)
@@ -58,8 +62,8 @@ internal static class EnemyHp
         bool boss = (Memory.Peek<byte>(entry + 0x44) & 1) != 0;
         if ((scope == 2 && !boss) || (scope == 3 && boss)) return null;
 
-        int current = Memory.Peek<ushort>(entry + 0x48);
-        int maximum = Memory.Peek<ushort>(entry + 0x4A);
+        var hp = EnemyHealth.Get(slot);
+        int current = (int)hp.Current, maximum = (int)hp.Maximum;
         if (maximum == 0 || current == 0) return null;
         if (s_last != (current, maximum, style))
         {
@@ -81,7 +85,7 @@ internal static class EnemyHp
     private static TopOverlay Draw(int current, int maximum, int style)
     {
         // The Hunter’s Eye nameplate leaves room for rewards and resistances.
-        int width = style == 2 ? 84 : 134;
+        int width = style == 2 ? Math.Max(84, 6 * $"{current}/{maximum}".Length + 2) : 134;
         const int height = 9;
         const uint black = 0xFF13100F;
         var pixels = new uint[width * height];

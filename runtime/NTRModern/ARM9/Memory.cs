@@ -95,6 +95,14 @@ public static class Memory
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static byte Read8(uint address)
     {
+        if ((address >> 24) == 0x02 && ReadWatchCallback is null && !IsInITCM(address, isWrite: false) && !IsInDTCM(address, isWrite: false))
+        {
+            Scheduler.Cycles += CP15.IsDataCachable(address)
+                ? (CP15.DataCache.Load(address, CP15.IsRoundRobin) ? CacheHitCycles : MainMemoryLineFillCycles)
+                : 18;
+            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(MainMemory.Data), (nint)(address & MainMemory.Mask));
+        }
+
         CheckReadWatch('b', address, 1);
         if (FastTiming)
         {
@@ -191,6 +199,15 @@ public static class Memory
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Write8(uint address, byte value)
     {
+        if ((address >> 24) == 0x02 && WatchCallback is null && !IsInITCM(address, isWrite: true) && !IsInDTCM(address, isWrite: true))
+        {
+            Scheduler.Cycles += CP15.IsWriteBack(address) && CP15.DataCache.Contains(address)
+                ? CacheHitCycles
+                : 18;
+            Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(MainMemory.Data), (nint)(address & MainMemory.Mask)) = value;
+            return;
+        }
+
         CheckWatch('B', address, value, 1);
         if (FastTiming)
         {
@@ -226,6 +243,141 @@ public static class Memory
         {
             memory = value;
         }
+    }
+
+    /// <summary>
+    /// Fast bulk MainRAM copy for ITCM memcpy patches. Returns false if any safety condition
+    /// (alignment/region/watchpoint/TCM overlap/forward overlap) is not satisfied.
+    /// </summary>
+    public static bool TryFastCopyMainRam(uint src, uint dst, uint len)
+    {
+        if (len < 16u || WatchCallback is not null || ReadWatchCallback is not null)
+        {
+            return false;
+        }
+
+        if ((src >> 24) != 0x02 || (dst >> 24) != 0x02)
+        {
+            return false;
+        }
+
+        uint srcEnd = src + len;
+        uint dstEnd = dst + len;
+        if (srcEnd < src || dstEnd < dst || ((srcEnd - 1u) >> 24) != 0x02 || ((dstEnd - 1u) >> 24) != 0x02)
+        {
+            return false;
+        }
+
+        uint srcOff = src & MainMemory.Mask;
+        uint dstOff = dst & MainMemory.Mask;
+        if (srcOff + len > (uint)MainMemory.Data.Length || dstOff + len > (uint)MainMemory.Data.Length)
+        {
+            return false;
+        }
+
+        if (src < CP15.ITCMReadEnd || dst < CP15.ITCMWriteEnd)
+        {
+            return false;
+        }
+
+        ulong dtcmEnd = (ulong)CP15.DTCMBase + CP15.DTCMSize;
+        if ((src < dtcmEnd && srcEnd > CP15.DTCMBase) || (dst < dtcmEnd && dstEnd > CP15.DTCMBase))
+        {
+            return false;
+        }
+
+        if (dstOff > srcOff && dstOff < srcOff + len)
+        {
+            return false;
+        }
+
+        MainMemory.Data.AsSpan((int)srcOff, (int)len).CopyTo(MainMemory.Data.AsSpan((int)dstOff, (int)len));
+        Scheduler.Cycles += (long)(len >> 1);
+        return true;
+    }
+
+    /// <summary>Fast bulk MainRAM fill for ITCM memset patches.</summary>
+    public static bool TryFastFillMainRam(uint dst, byte value, uint len)
+    {
+        if (len < 16u || WatchCallback is not null || (dst >> 24) != 0x02)
+        {
+            return false;
+        }
+
+        uint dstEnd = dst + len;
+        if (dstEnd < dst || ((dstEnd - 1u) >> 24) != 0x02)
+        {
+            return false;
+        }
+
+        uint dstOff = dst & MainMemory.Mask;
+        if (dstOff + len > (uint)MainMemory.Data.Length)
+        {
+            return false;
+        }
+
+        if (dst < CP15.ITCMWriteEnd)
+        {
+            return false;
+        }
+
+        ulong dtcmEnd = (ulong)CP15.DTCMBase + CP15.DTCMSize;
+        if (dst < dtcmEnd && dstEnd > CP15.DTCMBase)
+        {
+            return false;
+        }
+
+        MainMemory.Data.AsSpan((int)dstOff, (int)len).Fill(value);
+        Scheduler.Cycles += (long)(len >> 2);
+        return true;
+    }
+
+    /// <summary>Fast bulk send from MainRAM to GXFIFO (0x04000400) for ITCM FUN_01FF97FC (MI_CpuSend32).</summary>
+    public static bool TryFastSendGxFifo(uint src, uint len)
+    {
+        if (len < 4u || (len & 3u) != 0u || ReadWatchCallback is not null || WatchCallback is not null)
+        {
+            return false;
+        }
+
+        if ((src >> 24) != 0x02 || (src & 3u) != 0u)
+        {
+            return false;
+        }
+
+        uint srcEnd = src + len;
+        if (srcEnd < src || ((srcEnd - 1u) >> 24) != 0x02)
+        {
+            return false;
+        }
+
+        if (src < CP15.ITCMReadEnd)
+        {
+            return false;
+        }
+
+        ulong dtcmEnd = (ulong)CP15.DTCMBase + CP15.DTCMSize;
+        if (src < dtcmEnd && srcEnd > CP15.DTCMBase)
+        {
+            return false;
+        }
+
+        uint srcOff = src & MainMemory.Mask;
+        if (srcOff + len > (uint)MainMemory.Data.Length)
+        {
+            return false;
+        }
+
+        uint count = len >> 2;
+        ref byte srcBase = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(MainMemory.Data), (nint)srcOff);
+        for (uint i = 0; i < count; i++)
+        {
+            uint w = Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref srcBase, (nint)(i * 4u)));
+            GeometryEngine.Write(0x400u, w, uint.MaxValue);
+        }
+
+        Scheduler.Cycles += (long)count * 4L;
+        return true;
     }
 
     /// <summary>
@@ -322,6 +474,7 @@ public static class Memory
 
     internal static void Reset()
     {
+        EnemyHealth.Clear();
         Array.Clear(Palettes);
         Array.Clear(OAM);
     }
@@ -333,14 +486,6 @@ public static class Memory
 
     /// <summary>
     /// 快速时间模型：跳过指令缓存/CP15 的精确模拟，只按区域查表计费。
-    /// <para>
-    /// 这是为"高帧率"准备的可选模式：精确的缓存模拟对 RPG 玩法没有影响，却占掉每指令的显著开销。
-    /// 关掉它（=false）可以回到逐指令精确计时，用于对照。
-    /// <para>
-    /// PC 默认关闭:快速模型不模拟指令缓存,主存里的游戏代码每条指令都按总线周期计费,
-    /// 每帧消耗的模拟周期暴涨,进出场景加载新 overlay 后逻辑帧会掉到 30 帧以下(角色移动变慢)。
-    /// 安卓为省 CPU 默认开启(并靠更大的 MM3_CPU_BUDGET_SCALE 补偿)。环境变量 MM3_FAST_TIMING=1/0 可强制覆盖。
-    /// </para>
     /// </summary>
     public static bool FastTiming = ReadFastTimingDefault();
 
@@ -380,6 +525,8 @@ public static class Memory
     /// <summary>快速读访问计费：只查区域表。</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal static long ReadWordCyclesFast(uint address) => WordCycles[(address & ~3u) >> 24];
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static long FetchCycles(uint address, int opcodes, bool isThumb)
     {
         if (address >= CP15.ITCMWriteEnd && CP15.IsCodeCachable(address))
@@ -405,9 +552,18 @@ public static class Memory
 
     internal static long SequentialBusSaving(uint address) => SequentialSavings[address >> 24];
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint Read32(uint address, bool isCPU)
     {
         address &= ~3u;
+        if ((address >> 24) == 0x02 && ReadWatchCallback is null && (!isCPU || (!IsInITCM(address, isWrite: false) && !IsInDTCM(address, isWrite: false))))
+        {
+            Scheduler.Cycles += (!isCPU || !CP15.IsDataCachable(address))
+                ? 20
+                : (CP15.DataCache.Load(address, CP15.IsRoundRobin) ? CacheHitCycles : MainMemoryLineFillCycles);
+            return Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(MainMemory.Data), (nint)(address & MainMemory.Mask)));
+        }
+
         CheckReadWatch('w', address, 4);
         ref byte memory = ref Locate(address, isWrite: false, isCPU, size: 4, out long cycles);
         Scheduler.Cycles += ReadCycles(address, isCPU, cycles);
@@ -419,9 +575,18 @@ public static class Memory
         return Unsafe.ReadUnaligned<uint>(ref memory);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ushort Read16(uint address, bool isCPU)
     {
         address &= ~1u;
+        if ((address >> 24) == 0x02 && ReadWatchCallback is null && (!isCPU || (!IsInITCM(address, isWrite: false) && !IsInDTCM(address, isWrite: false))))
+        {
+            Scheduler.Cycles += (!isCPU || !CP15.IsDataCachable(address))
+                ? 18
+                : (CP15.DataCache.Load(address, CP15.IsRoundRobin) ? CacheHitCycles : MainMemoryLineFillCycles);
+            return Unsafe.ReadUnaligned<ushort>(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(MainMemory.Data), (nint)(address & MainMemory.Mask)));
+        }
+
         CheckReadWatch('h', address, 2);
         ref byte memory = ref Locate(address, isWrite: false, isCPU, size: 2, out long cycles);
         Scheduler.Cycles += ReadCycles(address, isCPU, cycles);
@@ -457,9 +622,19 @@ public static class Memory
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Write32(uint address, uint value, bool isCPU)
     {
         address &= ~3u;
+        if ((address >> 24) == 0x02 && WatchCallback is null && (!isCPU || (!IsInITCM(address, isWrite: true) && !IsInDTCM(address, isWrite: true))))
+        {
+            Scheduler.Cycles += (!isCPU || !CP15.IsWriteBack(address))
+                ? 20
+                : (CP15.DataCache.Contains(address) ? CacheHitCycles : 20);
+            Unsafe.WriteUnaligned(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(MainMemory.Data), (nint)(address & MainMemory.Mask)), value);
+            return;
+        }
+
         CheckWatch('W', address, value, 4);
         ref byte memory = ref Locate(address, isWrite: true, isCPU, size: 4, out long cycles);
         Scheduler.Cycles += WriteCycles(address, isCPU, cycles);
@@ -473,9 +648,19 @@ public static class Memory
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Write16(uint address, ushort value, bool isCPU)
     {
         address &= ~1u;
+        if ((address >> 24) == 0x02 && WatchCallback is null && (!isCPU || (!IsInITCM(address, isWrite: true) && !IsInDTCM(address, isWrite: true))))
+        {
+            Scheduler.Cycles += (!isCPU || !CP15.IsWriteBack(address))
+                ? 18
+                : (CP15.DataCache.Contains(address) ? CacheHitCycles : 18);
+            Unsafe.WriteUnaligned(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(MainMemory.Data), (nint)(address & MainMemory.Mask)), value);
+            return;
+        }
+
         CheckWatch('H', address, value, 2);
         ref byte memory = ref Locate(address, isWrite: true, isCPU, size: 2, out long cycles);
         Scheduler.Cycles += WriteCycles(address, isCPU, cycles);
@@ -500,6 +685,7 @@ public static class Memory
         return cycles != 0 ? cycles : throw new NotSupportedException($"The ARM9 jumped to 0x{address:X8}, which has no code.");
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long ReadCycles(uint address, bool isCPU, long busCycles)
     {
         if (FastTiming || !isCPU || IsInITCM(address, isWrite: false) || IsInDTCM(address, isWrite: false) || !CP15.IsDataCachable(address))
@@ -510,6 +696,7 @@ public static class Memory
         return CP15.DataCache.Load(address, CP15.IsRoundRobin) ? CacheHitCycles : LineFillCycles(address);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long WriteCycles(uint address, bool isCPU, long busCycles)
     {
         if (FastTiming || !isCPU || IsInITCM(address, isWrite: true) || IsInDTCM(address, isWrite: true) || !CP15.IsWriteBack(address))
@@ -541,8 +728,10 @@ public static class Memory
         return span.Length >= size ? span[..size] : throw new ArgumentOutOfRangeException(nameof(address), $"0x{address:X8} is not in RAM.");
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsInITCM(uint address, bool isWrite) => address < (isWrite ? CP15.ITCMWriteEnd : CP15.ITCMReadEnd);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsInDTCM(uint address, bool isWrite) => address - CP15.DTCMBase < (isWrite ? CP15.DTCMWriteSize : CP15.DTCMReadSize);
 
     private static ref byte Locate(uint address, bool isWrite, bool isCPU, int size, out long cycles)

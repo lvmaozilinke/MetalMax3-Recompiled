@@ -21,6 +21,8 @@ internal static class PcTrace
     private static FileStream? s_stream;
     private static bool s_initialized;
 
+    internal static bool IsEnabled => s_path is not null;
+
     public static void Note(Processor processor, RecompContext ctx, uint pc) => Write(processor, pc, ctx);
 
     public static void Mark(Processor processor, uint code) => Write(processor, code, null);

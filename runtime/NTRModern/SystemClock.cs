@@ -142,6 +142,40 @@ internal static class SystemClock
     private static bool _isFinished;
     private static CountdownEvent? _runningCPUs;
     private static int _untimedDepth;
+    private static long s_traceRunStartTs;
+    private static Processor s_traceActiveCpu;
+
+    internal static void TracePauseActive()
+    {
+        if (!GeometryDebug.TraceEnabled)
+        {
+            return;
+        }
+
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long prev = s_traceRunStartTs;
+        if (prev > 0 && now > prev)
+        {
+            if (s_traceActiveCpu == Processor.ARM9)
+            {
+                Interlocked.Add(ref GeometryDebug.TraceArm9ActiveTicks, now - prev);
+            }
+            else
+            {
+                Interlocked.Add(ref GeometryDebug.TraceArm7ActiveTicks, now - prev);
+            }
+        }
+
+        s_traceRunStartTs = 0;
+    }
+
+    internal static void TraceResumeActive()
+    {
+        if (GeometryDebug.TraceEnabled)
+        {
+            s_traceRunStartTs = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+    }
 
     public static ref long CyclesOf(Processor processor)
     {
@@ -401,6 +435,11 @@ internal static class SystemClock
 
     public static void ResumeThreadAndExit(Processor processor, HostThread thread)
     {
+        if (GeometryDebug.TraceEnabled)
+        {
+            Interlocked.Increment(ref GeometryDebug.TraceThreadSwitchCount);
+        }
+
         Current[(int)processor] = thread;
         throw new ThreadTerminated(thread);
     }
@@ -493,6 +532,7 @@ internal static class SystemClock
             return;
         }
 
+        long t0 = GeometryDebug.TraceEnabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var other = Other(self);
         while (!IsStopped[(int)other] && CyclesOf(other) < CyclesOf(self))
         {
@@ -527,6 +567,12 @@ internal static class SystemClock
             }
 
             HandOff(self, HandoffCatchUp);
+        }
+
+        if (GeometryDebug.TraceEnabled)
+        {
+            Interlocked.Increment(ref GeometryDebug.TraceCatchUpCount);
+            Interlocked.Add(ref GeometryDebug.TraceCatchUpTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
         }
     }
 

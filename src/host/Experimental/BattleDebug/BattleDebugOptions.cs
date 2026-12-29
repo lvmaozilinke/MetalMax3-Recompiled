@@ -1,15 +1,19 @@
 ﻿namespace MetalMax3.Experimental.BattleDebug;
 
 /// <summary>
-/// 战斗调试两个开关的统一入口：把宿主设置同步给 ARM9 钩子，并处理联机禁用。
+/// 战斗调试选项的统一入口：把宿主设置同步给 ARM9 钩子，并处理联机禁用。
 /// </summary>
 internal static class BattleDebugOptions
 {
     /// <summary>
     /// 敌人入场 HP 的上限。游戏里敌人 HP 用 u16 存（战斗对象 +0x48/+0x4A），
-    /// 原生上限就是 65535，这里直接用满，不再额外收窄。
+    /// 超过原生上限的敌人使用独立的扩展血量。
     /// </summary>
+#if !MM3_ANDROID
+    public const int MaxHpOverride = HostSettings.MaxEnemyHpOverride;
+#else
     public const int MaxHpOverride = 65535;
+#endif
 
     /// <summary>敌方伤害倍率的取值范围（1 = 原版）。</summary>
     public const int MinDamageMultiplier = 1;
@@ -25,13 +29,14 @@ internal static class BattleDebugOptions
         Environment.GetEnvironmentVariable("MM3_BATTLE_DEBUG_TRACE") is "1" or "true" or "TRUE";
 
     /// <summary>
-    /// 把设置同步到 ARM9 钩子。<paramref name="multiplayerActive"/> 为真时两项都强制关闭：
+    /// 把设置同步到 ARM9 钩子。<paramref name="multiplayerActive"/> 为真时全部强制关闭：
     /// 联机时任何一端改数值都会造成状态不一致，因此与金手指一样整体跳过。
     /// </summary>
 #if !MM3_ANDROID
     public static void ApplyLiveSettings(HostSettings settings, bool multiplayerActive)
     {
         ApplyLiveSettings(settings.EnemyHpOverride, settings.EnemyDamageMultiplier, multiplayerActive);
+        EnemyEntryStats.Configure(settings, multiplayerActive);
     }
 #endif
 

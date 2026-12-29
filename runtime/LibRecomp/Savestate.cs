@@ -155,6 +155,8 @@ public static class Savestate
         }
     }
 
+    internal static bool IsFreezeRequested => Volatile.Read(ref s_freeze) != 0;
+
     /// <summary>生成代码在每个基本块入口调用;满足条件时停车等待宿主快照。</summary>
     internal static void OnBlock(Processor processor, RecompContext ctx, uint address)
     {

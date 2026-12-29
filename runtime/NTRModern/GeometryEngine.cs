@@ -117,6 +117,10 @@ internal static partial class GeometryEngine
     /// <summary>当前帧第一条 GX 命令执行前的状态快照；未开始录制时为 null。</summary>
     private static GxStartState? _gxRecordStartState;
 
+    /// <summary>帧首快照对象池（GxInterpolator 最多同时保留 prev/curr/lastIncoming 3 帧）。</summary>
+    private static readonly GxStartState[] GxStartStatePool = [new(), new(), new(), new(), new(), new(), new(), new()];
+    private static int _gxStartStateSlot;
+
     public static uint? PolygonAttributes { get; private set; }
 
     public static uint? TextureParameters { get; private set; }
@@ -597,7 +601,7 @@ internal static partial class GeometryEngine
     /// <summary>把当前全部几何引擎状态拷贝成一份帧首快照。</summary>
     private static GxStartState CaptureGxStartState()
     {
-        var state = new GxStartState();
+        var state = GxStartStatePool[_gxStartStateSlot];
         Projection.CopyTo(state.Projection);
         Position.CopyTo(state.Position);
         Vector.CopyTo(state.Vector);

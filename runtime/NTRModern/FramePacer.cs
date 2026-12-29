@@ -32,6 +32,10 @@ internal sealed class FramePacer
     private static bool _timerRaised;
     [ThreadStatic]
     private static bool t_timerSlackSet;
+    private readonly nint _waitTimer;
+
+    private const uint CreateWaitableTimerHighResolution = 0x00000002;
+    private const uint TimerAllAccess = 0x001F0003;
 
     [DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
     private static extern uint TimeBeginPeriod(uint period);
@@ -58,6 +62,41 @@ internal sealed class FramePacer
         }
         catch
         {
+        }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint CreateWaitableTimerExW(nint lpTimerAttributes, nint lpTimerName, uint dwFlags, uint dwDesiredAccess);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetWaitableTimer(nint hTimer, ref long lpDueTime, int lPeriod, nint pfnCompletionRoutine, nint lpArgToCompletionRoutine, bool fResume);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(nint hObject);
+
+    public FramePacer()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                _waitTimer = CreateWaitableTimerExW(0, 0, CreateWaitableTimerHighResolution, TimerAllAccess);
+            }
+            catch
+            {
+                _waitTimer = 0;
+            }
+        }
+    }
+
+    ~FramePacer()
+    {
+        if (_waitTimer != 0)
+        {
+            CloseHandle(_waitTimer);
         }
     }
 
@@ -136,23 +175,52 @@ internal sealed class FramePacer
             return;
         }
 
-        while (_nextFrame - now > _longestSleep)
+        long spinMarginTicks = Math.Max(1L, Stopwatch.Frequency * 3L / 2000L);
+        if (_waitTimer != 0)
         {
-            Thread.Sleep(1);
-            long woke = Stopwatch.GetTimestamp();
-            long slept = woke - now;
-            if (slept > _longestSleep)
+            while (true)
             {
-                _longestSleep = Math.Min(slept, MaxLongestSleepTicks);
+                long remaining = _nextFrame - now;
+                if (remaining <= spinMarginTicks)
+                {
+                    break;
+                }
+
+                long wait100ns = ((remaining - spinMarginTicks) * 10_000_000L) / Stopwatch.Frequency;
+                wait100ns = Math.Clamp(wait100ns, 10_000L, 100_000L);
+                long dueTime = -wait100ns;
+                if (SetWaitableTimer(_waitTimer, ref dueTime, 0, 0, 0, false))
+                {
+                    WaitForSingleObject(_waitTimer, 16);
+                }
+                else
+                {
+                    Thread.Sleep(1);
+                }
+
+                now = Stopwatch.GetTimestamp();
+            }
+        }
+        else
+        {
+            while (_nextFrame - now > _longestSleep)
+            {
+                Thread.Sleep(1);
+                long woke = Stopwatch.GetTimestamp();
+                long slept = woke - now;
+                if (slept > _longestSleep)
+                {
+                    _longestSleep = Math.Min(slept, MaxLongestSleepTicks);
+                }
+
+                now = woke;
             }
 
-            now = woke;
-        }
-
-        // 缓慢衰减,让 Sleep 重新参与等待,而不是被一次性观测永久锁死。
-        if (_longestSleep > 0)
-        {
-            _longestSleep -= Math.Max(1L, _longestSleep / 64L);
+            // 缓慢衰减,让 Sleep 重新参与等待,而不是被一次性观测永久锁死。
+            if (_longestSleep > 0)
+            {
+                _longestSleep -= Math.Max(1L, _longestSleep / 64L);
+            }
         }
 
         while (Stopwatch.GetTimestamp() < _nextFrame)

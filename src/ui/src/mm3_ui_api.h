@@ -144,7 +144,7 @@ char wan_server_url[128];  // 可配置联机服务器 URL(默认 "https://mm3.f
     // 载具乘坐调整子项:顺序/类型必须与 C# 端 Mm3UiSettings 末尾字段完全一致。
     int32_t allow_dog_vehicle;        // 0/1: 允许狗上车,默认 0(关)
     int32_t vehicle_seat_limits[15];  // 各车座位上限 1..4,默认 4(按内部车辆槽位)
-    // 战斗调试:敌人入场 HP 覆盖(0=关闭,1..65535)与敌方伤害倍率(1=原版,2..5)。
+    // 战斗调试:敌人入场 HP 覆盖(0=关闭,1..9999999)与敌方伤害倍率(1=原版,2..5)。
     // 顺序/类型必须与 C# 端 Mm3UiSettings 末尾字段完全一致。
     int32_t battle_enemy_hp_override;
     int32_t battle_enemy_damage_mult;
@@ -182,7 +182,15 @@ char wan_server_url[128];  // 可配置联机服务器 URL(默认 "https://mm3.f
     int32_t battle_action_gap, battle_message_speed;
     int32_t battle_animation_speed;
     int32_t battle_settlement;
+    int32_t subjobs;
+    int32_t subjob_dedup;
+    int32_t battle_bike_skills;
+    int32_t scrap_transfer;
+    int32_t enemy_hp_pct, enemy_attack_pct, enemy_defense_pct, enemy_speed_pct, enemy_stats_hud;
+    int32_t ng_difficulty, enemy_force_defaults;
 };
+
+static_assert(sizeof(Mm3UiSettings) == 728);
 
 struct Mm3DebugTelemetry {
     float fps;
@@ -230,6 +238,7 @@ struct Mm3DebugTelemetry {
     int32_t hd_cache_hits;    // 缓存命中张数
     int32_t hd_ms;            // 本次解码+打包耗时(ms)
     int32_t hd_cache_mb;      // 解码缓存占用(MB)
+    uint32_t enemy_stats[10][6]; // ID + 1, HP, max HP, ATK, DEF, SPD
 };
 
 // 背包 / 战车实时快照（宿主每 200ms 仅在数据变化时推送一次）。

@@ -42,6 +42,67 @@ public static class GeometryDebug
 
     public static double LastPacerWaitMs;
 
+    // ---- MM3_PERF_TRACE=1 逐帧耗时分解(默认关闭:只多一次 static readonly bool 检查,零分配) ----
+    public static readonly bool TraceEnabled = Environment.GetEnvironmentVariable("MM3_PERF_TRACE") == "1";
+    public static int TraceHandOffCount;
+    public static long TraceHandOffTicks;
+    public static int TraceCatchUpCount;
+    public static long TraceCatchUpTicks;
+    public static int TraceThreadCreateCount;
+    public static long TraceThreadCreateTicks;
+    public static int TraceThreadSwitchCount;
+    public static long TraceThreadSwitchTicks;
+    public static long TraceCaptureMemTicks;
+    public static int TraceCopyBeforeWriteCount;
+    public static long TraceSoundUpdateTicks;
+    public static int TraceSoundSamplesReadyCount;
+    public static int TraceAudioMinQueuedBytes = int.MaxValue;
+    public static int TraceAudioUnderrunCount;
+    public static long TraceHostPreDtTicks;
+    public static long TraceHostPostDtTicks;
+    public static long TracePrevArm9Cycles;
+    public static long TracePrevArm7Cycles;
+    public static int TraceDmaCount;
+    public static long TraceDmaTicks;
+    public static int TraceCardWordCount;
+    public static int TraceBiosDecompCount;
+    public static long TraceBiosDecompTicks;
+    public static long TraceArm9ActiveTicks;
+    public static long TraceArm7ActiveTicks;
+    public static long TraceBatonWakeTicks;
+    public static int TraceBatonFallbackCount;
+
+    public static void ResetFrameTrace()
+    {
+        TraceHandOffCount = 0;
+        TraceHandOffTicks = 0;
+        TraceCatchUpCount = 0;
+        TraceCatchUpTicks = 0;
+        TraceThreadCreateCount = 0;
+        TraceThreadCreateTicks = 0;
+        TraceThreadSwitchCount = 0;
+        TraceThreadSwitchTicks = 0;
+        TraceCaptureMemTicks = 0;
+        TraceCopyBeforeWriteCount = 0;
+        TraceSoundUpdateTicks = 0;
+        TraceSoundSamplesReadyCount = 0;
+        TraceAudioMinQueuedBytes = int.MaxValue;
+        TraceAudioUnderrunCount = 0;
+        TraceHostPreDtTicks = 0;
+        TraceHostPostDtTicks = 0;
+        TraceDmaCount = 0;
+        TraceDmaTicks = 0;
+        TraceCardWordCount = 0;
+        TraceBiosDecompCount = 0;
+        TraceBiosDecompTicks = 0;
+        TraceArm9ActiveTicks = 0;
+        TraceArm7ActiveTicks = 0;
+        TraceBatonWakeTicks = 0;
+        TraceBatonFallbackCount = 0;
+        TracePrevArm9Cycles = ARM9.Scheduler.Cycles;
+        TracePrevArm7Cycles = ARM7.Scheduler.Cycles;
+    }
+
     // ---- F9 性能录制用的轻量计数器(全部是裸字段写入,零分配、无锁) ----
 
     /// <summary>

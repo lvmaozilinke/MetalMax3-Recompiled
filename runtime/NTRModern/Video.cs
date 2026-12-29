@@ -297,9 +297,11 @@ public static class Video
             long captureStart = System.Diagnostics.Stopwatch.GetTimestamp();
             Frame.CaptureMemory();
             System.Threading.Interlocked.Add(ref s_captureTicks, System.Diagnostics.Stopwatch.GetTimestamp() - captureStart);
+            SystemClock.TracePauseActive();
             FrameFinished?.Invoke(Frame);
             VBlank?.Invoke();
             _pacer?.WaitForNextFrame();
+            SystemClock.TraceResumeActive();
             ARM9.IO.DMA.OnVBlank();
             ARM7.IO.DMA.OnVBlank();
         }

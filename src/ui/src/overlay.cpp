@@ -30,6 +30,7 @@ const Rml::String kDocumentSource = R"RML(
     <link type="text/rcss" href="res/rml/overlay.rcss" />
 </head>
 <body>
+    <perf-hud id="enemy-stats" style="left:16dp; right:auto; white-space:nowrap;"></perf-hud>
     <perf-hud id="perf-hud"></perf-hud>
     <menu-notif-wrap id="menu-notif-wrap"></menu-notif-wrap>
     <chat-stack id="chat-stack"></chat-stack>
@@ -183,6 +184,7 @@ Rml::String wan_quality_label(int32_t rttMs) {
 }  // namespace
 
 Overlay::Overlay() : Document(kDocumentSource, true, DocumentScope::Overlay) {
+    mEnemyStats = mDocument ? mDocument->GetElementById("enemy-stats") : nullptr;
     mPerfHudElement = mDocument ? mDocument->GetElementById("perf-hud") : nullptr;
     mChatStackElement = mDocument ? mDocument->GetElementById("chat-stack") : nullptr;
     listen(mDocument, Rml::EventId::Click, [](Rml::Event& event) {
@@ -200,23 +202,21 @@ Overlay::Overlay() : Document(kDocumentSource, true, DocumentScope::Overlay) {
         auto* target = event.GetTargetElement();
         if (!target || target->HasAttribute("open")) return;
         if (target == mMenuNotificationElement) {
-            remove_element(mMenuNotificationElement);
-            mMenuNotificationShownAt.reset();
+            mMenuNotificationPendingRemoval = true;
             return;
         }
         const auto chatIt = std::find_if(
             mDisplayedChats.begin(), mDisplayedChats.end(),
             [target](const auto& d) { return d.element == target; });
         if (chatIt != mDisplayedChats.end()) {
-            remove_element(chatIt->element);
-            mDisplayedChats.erase(chatIt);
+            chatIt->pendingRemoval = true;
             return;
         }
         const auto it = std::find_if(mDisplayedToasts.begin(), mDisplayedToasts.end(),
                                      [target](const auto& d) { return d.element == target; });
         if (it != mDisplayedToasts.end()) {
-            remove_element(it->element);
-            mDisplayedToasts.erase(it);
+            it->pendingRemoval = true;
+            return;
         }
     });
 }
@@ -228,6 +228,28 @@ void Overlay::update() {
     update_toasts();
     update_chats();
     update_perf_hud();
+    if (mEnemyStats) {
+        Rml::String rows;
+        if (app().settings.enemy_stats_hud && app().telemetry.game_running) {
+            int slot = 6;
+            for (const auto& e : app().telemetry.enemy_stats) {
+                ++slot;
+                if (!e[0]) continue;
+                if (rows.empty()) {
+                    rows = "<div class='stat-title'><span>#</span><span>ID</span><span>HP / MAX</span>"
+                           "<span>ATK</span><span>DEF</span><span>SPD</span></div>";
+                }
+                rows += std::format("<div><span>{}</span><span>{}</span><span>{}/{}</span>"
+                                    "<span>{}</span><span>{}</span><span>{}</span></div>",
+                                    slot, e[0] - 1, e[1], e[2], e[3], e[4], e[5]);
+            }
+        }
+        if (rows != mLastStats) {
+            mEnemyStats->SetClass("visible", !rows.empty());
+            mEnemyStats->SetInnerRML(rows);
+            mLastStats = std::move(rows);
+        }
+    }
     Document::update();
 }
 
@@ -327,6 +349,7 @@ void Overlay::check_toasts() {
             remove_element(mMenuNotificationElement);
             mMenuNotificationShownAt.reset();
             mMenuNotificationHideAt.reset();
+            mMenuNotificationPendingRemoval = false;
         }
         // Replace existing non-menu toasts cleanly so multiple toasts never overlap on top of each other
         for (auto& existing : mDisplayedToasts) {
@@ -375,7 +398,7 @@ void Overlay::update_chats() {
                 it = mDisplayedChats.erase(it);
                 continue;
             }
-        } else if (chat.hiding && now - chat.hideStartedAt >= kChatFadeMs) {
+        } else if (chat.pendingRemoval || (chat.hiding && now - chat.hideStartedAt >= kChatFadeMs)) {
             remove_element(chat.element);
             it = mDisplayedChats.erase(it);
             continue;
@@ -395,10 +418,18 @@ void Overlay::check_menu_notification() {
     mMenuNotificationElement->SetAttribute("open", true);
     mMenuNotificationShownAt = clock::now();
     mMenuNotificationHideAt.reset();
+    mMenuNotificationPendingRemoval = false;
 }
 
 void Overlay::update_menu_notification() {
     if (!mMenuNotificationElement || !mMenuNotificationShownAt) return;
+    if (mMenuNotificationPendingRemoval) {
+        remove_element(mMenuNotificationElement);
+        mMenuNotificationShownAt.reset();
+        mMenuNotificationHideAt.reset();
+        mMenuNotificationPendingRemoval = false;
+        return;
+    }
     const auto now = clock::now();
     if (!mMenuNotificationHideAt && now - *mMenuNotificationShownAt >= kMenuNotificationDuration) {
         mMenuNotificationElement->RemoveAttribute("open");
@@ -407,11 +438,13 @@ void Overlay::update_menu_notification() {
             remove_element(mMenuNotificationElement);
             mMenuNotificationShownAt.reset();
             mMenuNotificationHideAt.reset();
+            mMenuNotificationPendingRemoval = false;
         }
     } else if (mMenuNotificationHideAt && now - *mMenuNotificationHideAt >= std::chrono::milliseconds(260)) {
         remove_element(mMenuNotificationElement);
         mMenuNotificationShownAt.reset();
         mMenuNotificationHideAt.reset();
+        mMenuNotificationPendingRemoval = false;
     }
 }
 
@@ -433,7 +466,7 @@ void Overlay::update_toasts() {
                 it = mDisplayedToasts.erase(it);
                 continue;
             }
-        } else if (t.hiding && now - t.hideStartedAt >= std::chrono::milliseconds(260)) {
+        } else if (t.pendingRemoval || (t.hiding && now - t.hideStartedAt >= std::chrono::milliseconds(260))) {
             remove_element(t.element);
             it = mDisplayedToasts.erase(it);
             continue;

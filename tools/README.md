@@ -180,3 +180,7 @@ Invoke-UiBuild (Get-Location).Path
 ## 地图和 NPC 目录
 
 map_rom.py 共享解析合并中文版 ROM 的 NitroFS、PAK 名称树和 COP 对象。export_map_catalog.py 导出地图。index_npc_dialogue.mjs 建立脚本索引，export_npc_catalog.py 将地图配置、NPCT 和 NUT 关联。check_npc_catalog.py 校验目录，支持附加本地即时槽文件核对。运行顺序见[浏览器文档](../src/host/NativeGame/Service/README.Npc.md)。
+## 六职业动作表
+在仓库根目录执行 python tools/export_subjob_motions.py dist/data/mm3.nds。依赖 ndspy 与 export_pak_members.py，仅适用合并中文版。输出 MotionData.cs、Skills.csv、Motions.csv、Missing.csv 到 src/host/Experimental/SoldierTrial。候选画面修改位置与验证方法见[功能说明](../src/host/Experimental/SoldierTrial/README.md)。
+
+执行 dotnet run --project tools/Experimental.Tests -c Release，在临时目录验证副职业三档迁移、关闭后重存、格式导入、完整包校验和原版升级消息替换。无需玩家存档。

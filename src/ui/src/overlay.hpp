@@ -22,6 +22,7 @@ private:
         clock::time_point shownAt{};
         clock::duration duration{};
         bool hiding = false;
+        bool pendingRemoval = false;
         clock::time_point hideStartedAt{};
     };
 
@@ -31,6 +32,7 @@ private:
         clock::time_point shownAt{};
         clock::duration duration{};
         bool hiding = false;
+        bool pendingRemoval = false;
         clock::time_point hideStartedAt{};
     };
 
@@ -45,10 +47,13 @@ private:
     std::vector<DisplayedToast> mDisplayedToasts;
     std::vector<DisplayedChat> mDisplayedChats;
     Rml::Element* mMenuNotificationElement = nullptr;
+    Rml::Element* mEnemyStats = nullptr;
+    Rml::String mLastStats;
     Rml::Element* mPerfHudElement = nullptr;
     Rml::Element* mChatStackElement = nullptr;
     std::optional<clock::time_point> mMenuNotificationShownAt;
     std::optional<clock::time_point> mMenuNotificationHideAt;
+    bool mMenuNotificationPendingRemoval = false;
 };
 
 }  // namespace ui

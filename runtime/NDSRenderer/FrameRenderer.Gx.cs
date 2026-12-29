@@ -106,8 +106,11 @@ public sealed unsafe partial class FrameRenderer
     /// <summary>实帧边距多边形数(混合帧合理性检查用)。</summary>
     private int _gxRealMarginPolygonCount;
 
-    /// <summary>本次 <see cref="PrepareInterpolatedFrame"/> 是否已经自行上传了“渲染头 + 多边形区”。</summary>
-    private bool _gxUploadedRegions;
+    /// <summary>本次 <see cref="PrepareInterpolatedFrame"/> 待补传的“渲染头 + 多边形区”字节数（与 GPU 重叠时延后到 <c>BeginRecording</c> 后上传）。</summary>
+    private int _gxPendingUploadLength;
+
+    /// <summary>是否在 WaitForGPU() 之前并行执行 CPU 侧 GX 插值重放。MM3_OVERLAP_GX=0 可回退串行路径。</summary>
+    private static readonly bool OverlapGxWithGpu = Environment.GetEnvironmentVariable("MM3_OVERLAP_GX") != "0";
 
     /// <summary>插值路径性能计数的同步根(调试与性能面板)。</summary>
     private static readonly object _gxInterpPerfLock = new();
@@ -236,6 +239,7 @@ public sealed unsafe partial class FrameRenderer
         DbgWriteOk = false;
         DbgWriteEnd = -1;
         DbgWriteCap = -1;
+        _gxPendingUploadLength = 0;
         lock (_gxInterpolator.SyncRoot)
         {
             long buildStart = Stopwatch.GetTimestamp();
@@ -418,7 +422,7 @@ public sealed unsafe partial class FrameRenderer
         header[4] = (uint)(marginOffset / sizeof(uint));
 
         if (!_hasDialogPlane) span.Slice((int)end,sizeof(uint)).Clear();
-        UploadGxRegions((int)(mainBytes + marginBytes) + sizeof(uint));
+        _gxPendingUploadLength = (int)(mainBytes + marginBytes) + sizeof(uint);
         return true;
     }
 
@@ -458,7 +462,7 @@ public sealed unsafe partial class FrameRenderer
             header[i] = _gxRealHeader[i];
         }
 
-        UploadGxRegions(length);
+        _gxPendingUploadLength = length;
         return true;
     }
 
@@ -481,7 +485,6 @@ public sealed unsafe partial class FrameRenderer
         _vulkan.Api.CmdCopyBuffer(_commandBuffer, _stagingBuffer, _frameBuffer, 1, &headerCopy);
         var polygonCopy = new BufferCopy((ulong)_polygonsOffset, (ulong)_polygonsOffset, (ulong)polygonLength);
         _vulkan.Api.CmdCopyBuffer(_commandBuffer, _stagingBuffer, _frameBuffer, 1, &polygonCopy);
-        _gxUploadedRegions = true;
 
         var barrier = new BufferMemoryBarrier
         {

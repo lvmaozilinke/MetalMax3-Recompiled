@@ -72,7 +72,6 @@ public static class Recomp
         {
             Savestate.OnBlock(NTRModern.Processor.ARM7, ctx, address);
         }
-
         if (DriverMode && ctx.R13 is >= 0x03000000 and < 0x03800000 && s_spWarnings < 40)
         {
             s_spWarnings++;

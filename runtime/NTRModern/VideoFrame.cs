@@ -93,6 +93,11 @@ public sealed class VideoFrame
             return;
         }
 
+        if (GeometryDebug.TraceEnabled)
+        {
+            GeometryDebug.TraceCopyBeforeWriteCount++;
+        }
+
         _copiedAt[kilobyte] = _linesCaptured;
         if ((CopyCount + 1) * KilobyteSize > Copies.Length)
         {
@@ -106,6 +111,7 @@ public sealed class VideoFrame
 
     internal void CaptureMemory()
     {
+        long t0 = GeometryDebug.TraceEnabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         for (int kilobyte = 0; kilobyte < VideoMemoryKilobytes; kilobyte++)
         {
             VideoMemory(kilobyte).CopyTo(Copies.AsSpan(kilobyte * KilobyteSize));
@@ -143,6 +149,10 @@ public sealed class VideoFrame
         }
 
         _linesCaptured = 0;
+        if (GeometryDebug.TraceEnabled)
+        {
+            GeometryDebug.TraceCaptureMemTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+        }
     }
 
     /// <summary>

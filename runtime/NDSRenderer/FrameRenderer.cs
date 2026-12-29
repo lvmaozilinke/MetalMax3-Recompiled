@@ -370,6 +370,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private volatile bool _hasSubmittedFrame;
     private bool _hasNewFrame;
+    private long _submittedFrameVersion;
 
     // ---- 路线 1 Phase 3:3D 帧间插值状态 ----
     /// <summary>alpha 步进门限:60/120Hz 显示器需要在这两个游戏帧之间呈现新的插值帧。</summary>
@@ -758,6 +759,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             BinaryPrimitives.WriteUInt32LittleEndian(block[CopiesStartOffset..], (uint)(copiesOffset / sizeof(uint)));
             MemoryMarshal.AsBytes(frame.Layouts.AsSpan(0, frame.LayoutCount * VideoFrame.VideoMemoryKilobytes)).CopyTo(block[LayoutsOffset..]);
             frame.Copies.AsSpan(0, frame.CopyCount * VideoFrame.KilobyteSize).CopyTo(block[copiesOffset..]);
+            _skillMenu = ReadSkillMenu?.Invoke() ?? default;
+            DrawSkillMenu(block[copiesOffset..polygonsOffset], polygons);
             var offset = hasDialog && DialogOffset != default && DialogStart(polygons, rendering.Vertices) >= 0
                 ? DialogOffset : default;
             // 办事处的选择框占 y=57..136，保留它的光标和原版输入区域。
@@ -2102,6 +2105,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             3 => Color(63,32,14), 4 => Color(16,42,32), _ => 0u
         };
         if (DialogColor is int rgb) tint = Color((byte)(rgb >> 18), (byte)((rgb >> 10)&63), (byte)((rgb >> 2)&63));
+        bool moveHand = _skillMenu.Strength && _skillMenu.Selected &&
+            polygons.Exists(p => p.Polygon.TextureParameters == 0x3220BEAC);
         bool recolor = tint != 0 || DialogColor.HasValue;
         int start = !recolor && offset == default ? -1 : DialogStart(polygons, vertices);
         for (int i = 0; i < polygons.Count; i++)
@@ -2114,6 +2119,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 polygon.TextureParameters == 0x2C907FF6 && polygon.PaletteBase == 0xFFF &&
                 polygon.Vertices.Length == 4 && polygon.Depths[0] == 982528 && ordered.Top >= 137*Scale3D));
             int dx = move ? offset.X * Scale3D : 0, dy = move ? offset.Y * Scale3D : 0;
+            if (moveHand && (polygon.TextureParameters & 0xFFFF0000u) == 0x2D900000u &&
+                polygon.Vertices.Length == 4 && vertices[polygon.Vertices[0]].ScreenX <= 4 * Scale3D &&
+                vertices[polygon.Vertices[2]].ScreenX - vertices[polygon.Vertices[0]].ScreenX == 16 * Scale3D &&
+                vertices[polygon.Vertices[1]].ScreenY - vertices[polygon.Vertices[0]].ScreenY == 16 * Scale3D &&
+                Math.Abs(ordered.Top - 44 * Scale3D) < Scale3D) dy += 20 * Scale3D;
             if (plate >= 0 && i >= plate && i < plate+3)
             {
                 dx = offset.X * Scale3D;
@@ -2186,7 +2196,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             lock (_submittedLock)
             {
-                earlyPrepared = PrepareInterpolatedFrame();
+                earlyPrepared = PrepareInterpolatedFrame(out _);
                 earlyRevision = _submitRevision;
             }
         }
@@ -2223,18 +2233,23 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
             else
             {
-                interpolated = PrepareInterpolatedFrame();
+                interpolated = PrepareInterpolatedFrame(out _);
             }
             LastPrepareMs = (float)((Stopwatch.GetTimestamp() - prepareStart) * 1000.0 / Stopwatch.Frequency);
-            bool gxUploaded = _gxUploadedRegions;
-            _gxUploadedRegions = false;
+            int gxPendingLen = _gxPendingUploadLength;
+            bool gxUploaded = gxPendingLen > 0;
+            _gxPendingUploadLength = 0;
             long uploadStart = Stopwatch.GetTimestamp();
             bool uploaded = (DebugSkipMask & 16) == 0 && TryUpload(interpolated);
             bool dbgTryUpload = uploaded;
             LastUploadMs = (float)((Stopwatch.GetTimestamp() - uploadStart) * 1000.0 / Stopwatch.Frequency);
             if (interpolated && !uploaded)
             {
-                if (!gxUploaded)
+                if (gxUploaded)
+                {
+                    UploadGxRegions(gxPendingLen);
+                }
+                else
                 {
                     UploadPolygonRegions();
                 }
@@ -2327,7 +2342,23 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// <see cref="HighResSortKey"/> 都会按混合后的顶点同步刷新每个多边形的 Top / Bottom。
     /// </para>
     /// </summary>
-    private bool PrepareInterpolatedFrame()
+    private bool PrepareInterpolatedFrame(out long frameVersion)
+    {
+        if (!InterpolationEnabled)
+        {
+            _lastRenderedAlpha = -1f;
+            frameVersion = 0;
+            return false;
+        }
+
+        lock (_submittedLock)
+        {
+            frameVersion = _submittedFrameVersion;
+            return PrepareInterpolatedFrameLocked();
+        }
+    }
+
+    private bool PrepareInterpolatedFrameLocked()
     {
         if (!InterpolationEnabled)
         {
@@ -2335,38 +2366,35 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             return false;
         }
 
-        lock (_submittedLock)
+        if (!_gxActive || !_hasSubmittedFrame || _dialogMoved)
         {
-            if (!_gxActive || !_hasSubmittedFrame || _dialogMoved)
-            {
-                _lastRenderedAlpha = -1f;
-                return false;
-            }
-
-            double duration = _gxInterpolator.SceneDurationTicks;
-            if (duration < 1.0)
-            {
-                return false;
-            }
-
-            // α = 距当前场景提交时刻过去的时间 / 场景间隔:0 表示上一帧,1 表示当前帧。
-            // 调试钩子:探针模式下直接用强制值,便于在同一时刻采集一组 α 的画面。
-            float alpha = float.IsNaN(GxDebugForcedAlpha)
-                ? (float)Math.Clamp((Stopwatch.GetTimestamp() - _gxInterpolator.CurrTimestamp) / duration, 0.0, 1.0)
-                : Math.Clamp(GxDebugForcedAlpha, 0.0f, 1.0f);
-            if (!_hasNewFrame && _gxDirty && Math.Abs(alpha - _gxLastWrittenAlpha) < AlphaStep)
-            {
-                return false;
-            }
-
-            if (!PrepareGxInterpolatedFrame(alpha))
-            {
-                return false;
-            }
-
-            _lastRenderedAlpha = alpha;
-            return true;
+            _lastRenderedAlpha = -1f;
+            return false;
         }
+
+        double duration = _gxInterpolator.SceneDurationTicks;
+        if (duration < 1.0)
+        {
+            return false;
+        }
+
+        // α = 距当前场景提交时刻过去的时间 / 场景间隔:0 表示上一帧,1 表示当前帧。
+        // 调试钩子:探针模式下直接用强制值,便于在同一时刻采集一组 α 的画面。
+        float alpha = float.IsNaN(GxDebugForcedAlpha)
+            ? (float)Math.Clamp((Stopwatch.GetTimestamp() - _gxInterpolator.CurrTimestamp) / duration, 0.0, 1.0)
+            : Math.Clamp(GxDebugForcedAlpha, 0.0f, 1.0f);
+        if (!_hasNewFrame && _gxDirty && Math.Abs(alpha - _gxLastWrittenAlpha) < AlphaStep)
+        {
+            return false;
+        }
+
+        if (!PrepareGxInterpolatedFrame(alpha))
+        {
+            return false;
+        }
+
+        _lastRenderedAlpha = alpha;
+        return true;
     }
 
     /// <summary>把 <see cref="_frame"/> 里已就地更新的 3D 多边形段补传到帧缓冲(没有新帧时使用)。</summary>

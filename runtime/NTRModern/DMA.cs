@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
 namespace NTRModern;
 
 internal sealed class DMA
@@ -221,6 +224,7 @@ internal sealed class DMA
 
         public void Transfer()
         {
+            long traceT0 = GeometryDebug.TraceEnabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             uint unit = (Control & Is32Bit) != 0 ? 4u : 2u;
             uint sourceStep = Step((int)(Control >> 23) & 3, unit);
             uint destinationStep = Step((int)(Control >> 21) & 3, unit);
@@ -228,6 +232,36 @@ internal sealed class DMA
             bool isGxFifo = IsWaitingFor(Timing.GeometryFIFO);
 
             ref long cycles = ref SystemClock.CyclesOf(dma._processor);
+            if (!isGxFifo && IsARM9 && sourceStep == unit && destinationStep == unit
+                && (_source >> 24) == 0x02 && (_destination >> 24) == 0x02
+                && ARM9.Memory.ReadWatchCallback is null && ARM9.Memory.WatchCallback is null)
+            {
+                uint totalBytes = _count * unit;
+                uint srcOff = _source & MainMemory.Mask;
+                uint dstOff = _destination & MainMemory.Mask;
+                if (srcOff + totalBytes <= (uint)MainMemory.Data.Length
+                    && dstOff + totalBytes <= (uint)MainMemory.Data.Length
+                    && (dstOff <= srcOff || dstOff >= srcOff + totalBytes))
+                {
+                    MainMemory.Data.AsSpan((int)srcOff, (int)totalBytes)
+                        .CopyTo(MainMemory.Data.AsSpan((int)dstOff, (int)totalBytes));
+                    cycles += (long)_count * (unit == 4 ? 40L : 36L);
+                    _source += totalBytes;
+                    _destination += totalBytes;
+                    _count = 0;
+                    Finish();
+                    if (GeometryDebug.TraceEnabled)
+                    {
+                        Interlocked.Increment(ref GeometryDebug.TraceDmaCount);
+                        Interlocked.Add(ref GeometryDebug.TraceDmaTicks, System.Diagnostics.Stopwatch.GetTimestamp() - traceT0);
+                    }
+                    return;
+                }
+            }
+
+            bool fastGxFifo = isGxFifo && IsARM9 && unit == 4 && _destination == 0x04000400
+                && destinationStep == 0 && sourceStep == 4 && (_source >> 24) == 0x02
+                && ARM9.Memory.ReadWatchCallback is null && ARM9.Memory.WatchCallback is null;
             while (_count > 0)
             {
                 if (isGxFifo && !GeometryEngine.IsFIFOLessThanHalfFull)
@@ -236,6 +270,21 @@ internal sealed class DMA
                 }
 
                 uint burst = isGxFifo ? Math.Min(_count, 112u) : _count;
+                if (fastGxFifo && (_source & MainMemory.Mask) + (burst * 4u) <= (uint)MainMemory.Data.Length)
+                {
+                    ref byte srcBase = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(MainMemory.Data), (nint)(_source & MainMemory.Mask));
+                    for (uint i = 0; i < burst; i++)
+                    {
+                        uint w = Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref srcBase, (nint)(i * 4)));
+                        GeometryEngine.Write(0x400u, w, uint.MaxValue);
+                    }
+
+                    cycles += (long)burst * 28L - (burst > 1 ? (long)(burst - 1) * 22L : 0L);
+                    _source += burst * 4u;
+                    _count -= burst;
+                    continue;
+                }
+
                 for (uint i = 0; i < burst; i++)
                 {
                     if (!IsUndefined(_source) || !IsUndefined(_destination))
@@ -256,6 +305,11 @@ internal sealed class DMA
             }
 
             Finish();
+            if (GeometryDebug.TraceEnabled)
+            {
+                Interlocked.Increment(ref GeometryDebug.TraceDmaCount);
+                Interlocked.Add(ref GeometryDebug.TraceDmaTicks, System.Diagnostics.Stopwatch.GetTimestamp() - traceT0);
+            }
         }
 
         public void Reset()

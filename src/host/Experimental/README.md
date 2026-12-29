@@ -14,7 +14,8 @@
 | 遇敌率优化 | `gameplay.encounter_rate_opt` | 即时 | [EncounterRate.cs](EncounterRate.cs) |
 | 图鉴诱敌（调查图鉴、赏金首） | `gameplay.guide_encounter`、`gameplay.bounty_encounter`、`gameplay.guide_encounter_mix_neighbors`、`gameplay.guide_encounter_max_enemies` | 即时 | [EncounterLure/GuideEncounter.cs](EncounterLure/GuideEncounter.cs) |
 | 战车菜单：Y 切换，SELECT 整理 | `gameplay.tank_menu_y_switch` | 重启游戏后 | [TankMenuSwitch.cs](TankMenu/TankMenuSwitch.cs) |
-| 战斗调试：敌人入场 HP 覆盖 | `battle.enemy_hp_override` | 即时（只对之后入场的敌人生效） | [BattleDebug/EnemyHpOverride.cs](BattleDebug/EnemyHpOverride.cs) |
+| 战斗调试：敌人入场 HP 覆盖 | `battle.enemy_hp_override` | 即时（只对之后入场的敌人生效） | [BattleDebug/EnemyEntryStats.cs](BattleDebug/EnemyEntryStats.cs) |
+| 战斗调试：四项入场倍率、实时属性表 | battle.enemy_{hp,attack,defense,speed}_pct、battle.enemy_stats_hud | 倍率仅新入场，表即时 | [说明](BattleDebug/README.md) · [计划](BattleDebug/PLAN.md) |
 | 战斗调试：敌方伤害倍率 | `battle.enemy_damage_multiplier` | 即时 | [BattleDebug/EnemyDamageMultiplier.cs](BattleDebug/EnemyDamageMultiplier.cs) |
 | 变身优化（变身可控） | `battle.transform_control` | 即时 | [BattleTransformControl.cs](BattleTransformControl.cs) |
 
@@ -50,7 +51,7 @@ UI 线程更新 `EncounterRate.Enabled`，ARM9 线程在下一次判定时读取
 
 ## 战斗调试（Battle Debug）
 
-「系统设置 → 调试」页里的「战斗调试」分组，两项都是即时生效，联机时强制停用。
+「系统设置 → 调试」页里的「战斗调试」分组，入场属性只影响之后生成的敌人，实时表与伤害倍率即时生效，联机时强制停用。
 
 ### 战斗对象表
 
@@ -76,9 +77,9 @@ UI 线程更新 `EncounterRate.Enabled`，ARM9 线程在下一次判定时读取
 
 ### 敌人入场 HP 覆盖
 
-敌人战斗对象由 `FUN_02095720`（战斗开场）创建、`FUN_020882B4`（战斗槽组初始化）补充。在这两个函数的返回点把敌方槽位的 `+0x48` / `+0x4A` 一起改成设定值。一次只改在场的敌人，之后入场的敌人同样生效；读入战斗中的即时存档不会重跑初始化，快照血量原样保留。
+FUN_02087920 正常返回后仅对该敌人缩放属性。固定 HP 同时覆盖当前与最大值，优先于 HP 百分比。读入战斗中的即时存档不会重跑初始化，快照血量原样保留。
 
-HP 字段是 u16，上限就是原生上限 **65535**（`BattleDebugOptions.MaxHpOverride`）。要再往上（10 万/20 万）就得另做「影子 HP」：真实血量存在宿主侧，游戏字段只放压缩值，由宿主接管扣血与死亡判定，同时要照顾游戏自己读 HP 的地方（AI 选目标、装甲/部件损坏、强制退车、即时存档快照）。
+敌人 HP 原生字段仍为 u16。超过 65535 时由 EnemyHealth 维护真实血量，入场固定值上限为 9,999,999。详见 [扩展血量说明](BattleDebug/README.md)。
 
 ## 变身优化（变身可控）
 
@@ -148,3 +149,17 @@ dotnet run --project tools/LibRecomp.Tests -c Release
 ### 战斗结算优化
 
 [BattleSettlement](BattleSettlement/README.md) 由 ExperimentalFeatures 安装。合并中文版单机可选启用，保留原版升级与物品发放，集中显示累计成长和战利品。
+
+[全队人类六职业测试](SoldierTrial/README.md)仅合并中文版单机可用，在实验性功能开启副职业并重启后所有人类独立成长，狗除外。战斗特技用左右或 L/R，强度和地图特技用左右切页，强度的特技下方可选副职业。旅店同时补充当前副职次数。
+六职业动作见 [MotionMapping.cs](SoldierTrial/MotionMapping.cs)。成长模式自动启用记忆中心三档完整包和即时槽的独立配对。
+
+副职业二级设置的职业排重由 ExperimentalFeatures 构造时读取，重启后生效。EnemyHp.cs 在主职未找到猎人之眼时查询同一角色的副职。合并版地址、验证入口与限制见 [SoldierTrial](SoldierTrial/README.md#六职业核对与职业排重)。
+
+
+### 摩托特技（实验性）
+
+ExperimentalFeatures 根据 battle.bike_skills 同步开关，默认关闭，联机禁用。按技能编号判断，副职业习得也适用。在单机战斗优化中开启后，用摩托测试挑衅稻草人、速攻、大吼、双重攻击、疯狂投掷和全力打击，并对照步行、普通战车和次数耗尽的情况。完整回合效果仍待实机验证。
+
+[废铁分装](ScrapTransfer/README.md) 在合并中文版单机的战车道具交换中按重量拆分、跨车移动或合并普通废铁，默认关闭。
+
+[多周目难度设置](NgDifficulty/README.md) 在合并中文版单机启动时读取 experimental.ng_difficulty 和 data/difficulty.json。标题按原版星数解锁，记忆中心分槽保存，BattleDebug 可覆盖敌人入场倍率。

@@ -68,6 +68,14 @@ internal static class NativeFastPatches
             return;
         }
 
+        if (ARM9Memory.TryFastCopyMainRam(src, dst, len))
+        {
+            ctx.R0 = srcEnd;
+            ctx.R1 = dstEnd;
+            ctx.R2 = 0;
+            return;
+        }
+
         // 1. 奇目标首字节: 用 16-bit RMW 合并 dst-1
         if ((dst & 1u) != 0u)
         {

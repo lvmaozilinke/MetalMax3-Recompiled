@@ -17,3 +17,16 @@ GeometryEngine.cs 的 Execute 按 GX 命令分发。矩阵加载和乘法的局�
 GeometryEngine.Polygons.cs 的 Clip 为每个线程保留两份临时顶点列表。每个轴先裁正面、再裁负面，然后按原顺序处理颜色。临时列表只用于同步、非重入的裁剪，输出顶点列表仍独立分配。IsHiddenOneDot 逐顶点检查屏幕位置和深度，避免捕获谓词。
 
 随 NTRModern 自动启用，依赖宿主的几何命令流。调试时比较同一槽位、同一视角的分配量和帧率，检查屏幕边缘和单点多边形。当前只在静止地图做了性能采样，复杂战斗与其他地图仍需回归。
+
+SoldierTrialHooks.cs 为合并中文版战斗特技窗口提供可选切页、构表、次数上限和确认回调。默认未注册，入口、调试与适用范围见[士兵测试模块](../../src/host/Experimental/SoldierTrial/README.md)。
+
+合并中文版单机副职业由宿主 SoldierTrial.Install 注册 SoldierTrialHooks.HasPassive。arm9_cheats.patch 在 funcs_74 的 02079E80 和 funcs_76 的 0207E6C8 将角色地址及技能 ID 9 或 29 交给回调，复用原成功分支。未启用时委托为空。已有旧补丁的生成目录需重新生成 ARM9 后应用完整补丁，检查上述两处 HasPassive，再编译并运行 tools/Experimental.Tests。模拟检查不覆盖实际药品效果。
+
+
+### 摩托特技（实验性）
+
+BattleBikeSkills.cs 仅对前四个我方槽位的摩托状态 1 和技能 13、14、15、17、18、20 返回步行比较值。实际战斗对象 +0x0C 不变。在单机战斗优化中开启后，用摩托测试挑衅稻草人、速攻、大吼、双重攻击、疯狂投掷和全力打击，并对照步行、普通战车和次数耗尽的情况。完整回合效果仍待实机验证。
+
+## MM3 敌人扩展 HP
+
+ARM9/EnemyHealth.cs 提供单机战斗对象的扩展值、原生比例映射与总线读写。ARM9/Memory.Reset 清空扩展槽。MachineState 在有扩展对象时附加 battle.enemyHp.v1（10 组 32 位当前及最大 HP，共 80 字节），恢复主存后检查范围和映射再应用，旧档缺块时清空。入口、地址及验证见 [BattleDebug](../../src/host/Experimental/BattleDebug/README.md)。

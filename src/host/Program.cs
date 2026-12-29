@@ -1062,13 +1062,46 @@ internal static unsafe partial class Program
         int engineBWordOffset = (VideoFrame.WordsPerLine - 4) / 2;
         uint prevDispA = uint.MaxValue, prevDispB = uint.MaxValue, prevBrightA = uint.MaxValue, prevBrightB = uint.MaxValue;
         int prevVramNz = -10000, prevPalNz = -10000;
+        long prevPostDtTicks = 0;
+        bool pcSampleEnabled = Environment.GetEnvironmentVariable("MM3_PC_SAMPLE") == "1";
+        var loadPc9 = pcSampleEnabled ? new Dictionary<uint, int>(4096) : null;
+        var loadPc7 = pcSampleEnabled ? new Dictionary<uint, int>(1024) : null;
+        var worldPc9 = pcSampleEnabled ? new Dictionary<uint, int>(4096) : null;
+        int loadSampleTotal = 0, worldSampleTotal = 0;
+        Thread? pcSampleThread = null;
+        if (pcSampleEnabled)
+        {
+            pcSampleThread = new Thread(() =>
+            {
+                while (_running)
+                {
+                    long f = Interlocked.Read(ref s_frames);
+                    uint pc9 = LibRecomp.ARM9.Recomp.LastPC;
+                    uint pc7 = LibRecomp.ARM7.Recomp.LastPC;
+                    if (f >= 340 && f <= 690)
+                    {
+                        loadSampleTotal++;
+                        loadPc9![pc9] = loadPc9.GetValueOrDefault(pc9) + 1;
+                        loadPc7![pc7] = loadPc7.GetValueOrDefault(pc7) + 1;
+                    }
+                    else if (f > 700)
+                    {
+                        worldSampleTotal++;
+                        worldPc9![pc9] = worldPc9.GetValueOrDefault(pc9) + 1;
+                    }
+                    Thread.Sleep(1);
+                }
+            }) { IsBackground = true, Name = "PcSampler" };
+            pcSampleThread.Start();
+        }
         Video.FrameFinished += frame =>
         {
+            long frameEntryTs = GeometryDebug.TraceEnabled ? Stopwatch.GetTimestamp() : 0;
             // 在模拟线程 VBlank 边界驱动 WAN 联机收发与 FIFO 注入，避免从 SDL 主线程跨线程改写 Interrupts.IF / MainRam 导致竞态丢中断或卡死。
             WanMultiplayer.Poll();
             // 金手指每帧即时生效:联机激活时 IsActive=true,Cheats.ApplyFrame 内部直接 return(联机零执行)。
             Cheats.ApplyFrame((CheatFlags)(_settings.CheatFlags | s_forcedCheats), WanMultiplayer.IsActive);
-            // 战斗调试(敌人入场 HP 覆盖 / 敌方伤害倍率)每帧复核:联机中强制关闭,
+            // 入场属性与结算倍率每帧同步，联机时关闭，
             // 避免两端数值不一致导致状态不同步。
             ExperimentalFeatures.ApplyLiveSettings(_settings, WanMultiplayer.IsActive);
             // 自定义金手指（文件驱动 / AR 码）同样每帧执行；内部会按半秒节流检查文件热重载，
@@ -1084,6 +1117,10 @@ internal static unsafe partial class Program
             }
             Experimental.SubscreenPromptPatcher.Apply(frame, _settings);
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (GeometryDebug.TraceEnabled)
+            {
+                GeometryDebug.TraceHostPreDtTicks = nowTs - frameEntryTs;
+            }
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
             double submitMs = 0.0;
@@ -1255,6 +1292,47 @@ internal static unsafe partial class Program
                 Console.Error.WriteLine($"[PERF_SPIKE] {msg}");
                 try { File.AppendAllText(PerfLogPath, msg + Environment.NewLine); } catch { }
             }
+            long postDtStart = GeometryDebug.TraceEnabled ? Stopwatch.GetTimestamp() : 0;
+            if (GeometryDebug.TraceEnabled && n > 60 && dtMs >= 25.0)
+            {
+                double invFreqMs = 1000.0 / Stopwatch.Frequency;
+                double pacerMs = GeometryDebug.LastPacerWaitMs;
+                double emulMs = Math.Max(0.0, dtMs - pacerMs);
+                double preMs = GeometryDebug.TraceHostPreDtTicks * invFreqMs;
+                double prevPostMs = prevPostDtTicks * invFreqMs;
+                double hoMs = Volatile.Read(ref GeometryDebug.TraceHandOffTicks) * invFreqMs;
+                int hoCnt = Volatile.Read(ref GeometryDebug.TraceHandOffCount);
+                double cuMs = Volatile.Read(ref GeometryDebug.TraceCatchUpTicks) * invFreqMs;
+                int cuCnt = Volatile.Read(ref GeometryDebug.TraceCatchUpCount);
+                double tcMs = Volatile.Read(ref GeometryDebug.TraceThreadCreateTicks) * invFreqMs;
+                int tcCnt = Volatile.Read(ref GeometryDebug.TraceThreadCreateCount);
+                double tsMs = Volatile.Read(ref GeometryDebug.TraceThreadSwitchTicks) * invFreqMs;
+                int tsCnt = Volatile.Read(ref GeometryDebug.TraceThreadSwitchCount);
+                double capMs = GeometryDebug.TraceCaptureMemTicks * invFreqMs;
+                int cbwCnt = GeometryDebug.TraceCopyBeforeWriteCount;
+                double sndMs = Volatile.Read(ref GeometryDebug.TraceSoundUpdateTicks) * invFreqMs;
+                int sndCb = Volatile.Read(ref GeometryDebug.TraceSoundSamplesReadyCount);
+                int audMinQ = Volatile.Read(ref GeometryDebug.TraceAudioMinQueuedBytes);
+                int audUnd = Volatile.Read(ref GeometryDebug.TraceAudioUnderrunCount);
+                int dmaCnt = Volatile.Read(ref GeometryDebug.TraceDmaCount);
+                double dmaMs = Volatile.Read(ref GeometryDebug.TraceDmaTicks) * invFreqMs;
+                int cardCnt = Volatile.Read(ref GeometryDebug.TraceCardWordCount);
+                int biosCnt = Volatile.Read(ref GeometryDebug.TraceBiosDecompCount);
+                double biosMs = Volatile.Read(ref GeometryDebug.TraceBiosDecompTicks) * invFreqMs;
+                double a9Ms = Volatile.Read(ref GeometryDebug.TraceArm9ActiveTicks) * invFreqMs;
+                double a7Ms = Volatile.Read(ref GeometryDebug.TraceArm7ActiveTicks) * invFreqMs;
+                double wakeMs = Volatile.Read(ref GeometryDebug.TraceBatonWakeTicks) * invFreqMs;
+                int fbCnt = Volatile.Read(ref GeometryDebug.TraceBatonFallbackCount);
+                long dA9 = NTRModern.ARM9.Scheduler.Cycles - GeometryDebug.TracePrevArm9Cycles;
+                long dA7 = NTRModern.ARM7.Scheduler.Cycles - GeometryDebug.TracePrevArm7Cycles;
+                string audStr = audMinQ == int.MaxValue ? "n/a" : audMinQ.ToString();
+                Console.Error.WriteLine(
+                    $"[PERF_TRACE] f={n} dt={dtMs:F1} pacer={pacerMs:F1} emul={emulMs:F1} sub={submitMs:F1} a9={a9Ms:F1} a7={a7Ms:F1} wake={wakeMs:F1} fb={fbCnt} " +
+                    $"pre={preMs:F1} post={prevPostMs:F1} ho={hoCnt}/{hoMs:F1} cu={cuCnt}/{cuMs:F1} tc={tcCnt}/{tcMs:F1} ts={tsCnt}/{tsMs:F1} " +
+                    $"dma={dmaCnt}/{dmaMs:F1} card={cardCnt} bios={biosCnt}/{biosMs:F1} " +
+                    $"cap={capMs:F1} cbw={cbwCnt} snd={sndMs:F1}({sndCb}) audQ={audStr}/u={audUnd} " +
+                    $"gc=({dGc0},{dGc1},{dGc2}) ov={ovLoaded} dA9={dA9} dA7={dA7} polys={GeometryDebug.LastPolyCount} pc=0x{LibRecomp.ARM9.Recomp.LastPC:X8}");
+            }
             if (autoNewGame)
             {
                 ApplyAutoPressScript(n);
@@ -1266,17 +1344,15 @@ internal static unsafe partial class Program
             s_lastDisp3d = frame.Lines[24];
             s_lastBrightA = frame.Lines[27] & 0xFFFFu;
             s_lastBrightB = frame.Lines[engineBWordOffset + 27] & 0xFFFFu;
-            s_lastVramNz = CountNonZero(frame.VRAM);
-            s_lastPalNz = CountNonZero(frame.Palettes);
-            s_lastOamNz = CountNonZero(frame.OAM);
-            bool significant =
+            bool regSignificant =
                 s_lastDispA != prevDispA || s_lastDispB != prevDispB ||
                 ((s_lastBrightA == 0) != (prevBrightA == 0)) ||
-                ((s_lastBrightB == 0) != (prevBrightB == 0)) ||
-                Math.Abs(s_lastVramNz - prevVramNz) >= 4096 ||
-                Math.Abs(s_lastPalNz - prevPalNz) >= 32;
-            if (n == 1 || (n % 30) == 0 || significant)
+                ((s_lastBrightB == 0) != (prevBrightB == 0));
+            if (n == 1 || (n % 30) == 0 || regSignificant)
             {
+                s_lastVramNz = CountNonZero(frame.VRAM);
+                s_lastPalNz = CountNonZero(frame.Palettes);
+                s_lastOamNz = CountNonZero(frame.OAM);
                 prevDispA = s_lastDispA;
                 prevDispB = s_lastDispB;
                 prevBrightA = s_lastBrightA;
@@ -1289,6 +1365,11 @@ internal static unsafe partial class Program
                     $"vramNZ={s_lastVramNz} palNZ={s_lastPalNz} oamNZ={s_lastOamNz}");
             }
 
+            if (GeometryDebug.TraceEnabled)
+            {
+                prevPostDtTicks = Stopwatch.GetTimestamp() - postDtStart;
+                GeometryDebug.ResetFrameTrace();
+            }
             while ((_paused || (_settings.PauseUnfocused && !_windowFocused)) && _running)
             {
                 if (Interlocked.Exchange(ref _stepRequests, 0) > 0)
@@ -1338,6 +1419,10 @@ internal static unsafe partial class Program
             Game.SavePathOverride = RoguelikeRuntime.DedicatedSavePathForStartup;
             byte[]? startState = s_pendingLoadState;
             SaveExtensions.Begin(Game.GetValidatedRomHash(GameId));
+            RecordExtensions.Begin();
+            if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged)
+                Experimental.SoldierTrial.RegisterSaveData();
+            NgDifficulty.RegisterSaveData();
             if(s_developerTools)
             {
                 DeveloperTools.RegisterSaveData();
@@ -1347,6 +1432,7 @@ internal static unsafe partial class Program
             if(SaveExtensions.Warning is string warning && !headless && _sdlWindow!=0)
                 UiBridge.mm3_ui_show_toast("warning","扩展存档",warning,6500);
             Experimental.DialogueEvents.CustomNpcRegistry.BeginRestore(startState!=null);
+            if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged) SoldierTrial.PreparePackage();
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
                 Console.Error.WriteLine("GAME ERROR: " + msg);
@@ -1549,6 +1635,8 @@ internal static unsafe partial class Program
                 SyncCustomCheatsUi(force: false);
                 NativeGameUiData.Update(_emulationStarted);
                 GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default, _renderer?.SubScreenBounds ?? default);
+                MetalMax3.Experimental.SoldierTrial.PresentNotice();
+                MetalMax3.Experimental.ScrapTransfer.Draw();
                 BitmapOverlay.Flush();
                 // 先消费本帧 UI 命令与肉鸽状态机（出击/结算/自动重开），再刷新 RmlUi 画面。
                 RoguelikeRuntime.Tick(IsInBattle(), _emulationStarted);
@@ -1655,6 +1743,22 @@ internal static unsafe partial class Program
             $"vramNZ={s_lastVramNz} palNZ={s_lastPalNz} oamNZ={s_lastOamNz} " +
             $"audioSamples={Interlocked.Read(ref s_audioSamples)} audioEnergy={Interlocked.Read(ref s_audioEnergy)} " +
             $"arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7PC=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
+
+        if (pcSampleThread is not null)
+        {
+            _running = false;
+            pcSampleThread.Join(500);
+            static void DumpTop(string label, Dictionary<uint, int> map, int total, int count)
+            {
+                if (total <= 0) { Console.Error.WriteLine($"[PC_SAMPLE] {label} total=0"); return; }
+                var top = map.OrderByDescending(static kv => kv.Value).Take(count).ToList();
+                var parts = top.Select(kv => $"0x{kv.Key:X8}={kv.Value}({kv.Value * 100.0 / total:F1}%)");
+                Console.Error.WriteLine($"[PC_SAMPLE] {label} total={total} unique={map.Count}: {string.Join(" ", parts)}");
+            }
+            DumpTop("LOAD(f=340..690) ARM9", loadPc9!, loadSampleTotal, 20);
+            DumpTop("LOAD(f=340..690) ARM7", loadPc7!, loadSampleTotal, 10);
+            DumpTop("WORLD(f>700) ARM9", worldPc9!, worldSampleTotal, 15);
+        }
 
         if (FrameRenderer.GxReplayVerifyEnabled)
         {
@@ -1881,6 +1985,12 @@ internal static unsafe partial class Program
             byte val = (byte)(ctx.R1 & 0xFFu);
             uint len = ctx.R2;
             uint end = dst + len;
+            if (NTRModern.ARM9.Memory.TryFastFillMainRam(dst, val, len))
+            {
+                ctx.R0 = end;
+                ctx.R2 = 0;
+                return;
+            }
             while (len > 0 && (dst & 3u) != 0)
             {
                 NTRModern.ARM9.Memory.Write8(dst++, val);
@@ -1913,6 +2023,13 @@ internal static unsafe partial class Program
             uint len = ctx.R2;
             uint srcEnd = src + len;
             uint dstEnd = dst + len;
+            if (NTRModern.ARM9.Memory.TryFastCopyMainRam(src, dst, len))
+            {
+                ctx.R0 = srcEnd;
+                ctx.R1 = dstEnd;
+                ctx.R2 = 0;
+                return;
+            }
             if (((src | dst) & 3u) == 0)
             {
                 while (len >= 4)
@@ -2255,6 +2372,7 @@ internal static unsafe partial class Program
                 {
                     if (Volatile.Read(ref s_inBattle))
                     {
+                        NTRModern.ARM9.EnemyHealth.Clear();
                         Volatile.Write(ref s_inBattle, false);
                         Volatile.Write(ref s_suppressBattleHudSplit, false);
                         Console.Error.WriteLine($"[BATTLE] exit via FUN_02027280 R14=0x{ctx.R14:X8}");
@@ -2325,6 +2443,7 @@ internal static unsafe partial class Program
             origBattleCleanup(ctx);
             if (!LibRecomp.ARM9.Recomp.IsUnwinding && Volatile.Read(ref s_inBattle))
             {
+                NTRModern.ARM9.EnemyHealth.Clear();
                 Volatile.Write(ref s_inBattle, false);
                 Volatile.Write(ref s_suppressBattleHudSplit, false);
                 VehiclePassengerCombat.ResetTransfers();
@@ -3299,6 +3418,8 @@ internal static unsafe partial class Program
         telemetry.HdMs = hdMs;
         telemetry.HdCacheMb = hdCacheMb;
 
+        if (_emulationStarted && _settings.EnemyStatsHud && !WanMultiplayer.IsActive && IsInBattle())
+            EnemyEntryStats.ReadHud(telemetry.EnemyStats);
         return telemetry;
     }
 
@@ -4511,7 +4632,7 @@ internal static unsafe partial class Program
                 case Mm3Action.ImportSave:
                     if (item.Arg == 1 && !string.IsNullOrWhiteSpace(item.Path))
                     {
-                        if (Game.ImportSave(item.Path, GameId, out string info))
+                        if (SoldierTrial.ImportSave(item.Path, out string info))
                         {
                             if (_emulationStarted)
                             {
@@ -4533,7 +4654,7 @@ internal static unsafe partial class Program
                     }
                     else
                     {
-                        nint ud = AllocFilter("NDS Save (.sav)"u8, "sav"u8, out var filter);
+                        nint ud = AllocFilter("MM3 (.mm3save, .sav)"u8, "mm3save;sav"u8, out var filter);
                         string savesDir = Path.Combine(_dataFolder, "saves");
                         Directory.CreateDirectory(savesDir);
                         Sdl3Native.SDL_ShowOpenFileDialog(&OnImportSaveDialogCallback, ud, _sdlWindow, filter, 1, savesDir, false);
@@ -4864,7 +4985,7 @@ internal static unsafe partial class Program
                 case Mm3Action.ExportSave:
                     if (item.Arg == 1 && !string.IsNullOrWhiteSpace(item.Path))
                     {
-                        if (Game.ExportSave(item.Path, GameId, out string info))
+                        if (SoldierTrial.ExportSave(item.Path, out string info))
                         {
                             string exportName = Path.GetFileName(info);
                             UiBridge.mm3_ui_show_toast("info", Tr("导出存档", "匯出存檔", "Export Save", "セーブデータ書出"),
@@ -4879,8 +5000,9 @@ internal static unsafe partial class Program
                     }
                     else
                     {
-                        nint ud = AllocFilter("NDS Save (.sav)"u8, "sav"u8, out var filter);
-                        string defPath = Path.Combine(_dataFolder, "saves", "mm3_backup.sav");
+                        nint ud = AllocFilter("MM3 (.mm3save, .sav)"u8, "mm3save;sav"u8, out var filter);
+                        string defPath = Path.Combine(_dataFolder, "saves", Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
+                            ? "mm3_backup.mm3save" : "mm3_backup.sav");
                         Sdl3Native.SDL_ShowSaveFileDialog(&OnExportSaveDialogCallback, ud, _sdlWindow, filter, 1, defPath);
                     }
                     break;
@@ -5038,6 +5160,9 @@ internal static unsafe partial class Program
                             psi.Environment.Remove("MM3_HD_BATTLE_BG");
                             psi.Environment.Remove("MM3_CPU_BUDGET_SCALE");
                             psi.Environment.Remove("MM3_UNLOCK_GE_CYCLES");
+                            psi.Environment.Remove("MM3_SOLDIER_TRIAL");
+                            psi.Environment.Remove("MM3_SOLDIER_GROWTH");
+                            psi.Environment.Remove("MM3_SOLDIER_SLOTS");
                             Process.Start(psi);
                             Console.Error.WriteLine($"[RESTART] 已启动新实例: {exePath}");
                         }
@@ -5755,7 +5880,7 @@ internal static unsafe partial class Program
                     if (button == 1)
                     {
                         _mouseDown = true;
-                        HandleTouchAtWindowPoint(mx, my);
+                        HandleTouchAtWindowPoint(mx, my, true);
                     }
                 }
                 else if (type == Sdl3Native.SDL_EVENT_MOUSE_MOTION && _mouseDown)
@@ -6060,7 +6185,7 @@ internal static unsafe partial class Program
         Keypad.Pressed = (s_autoNewGame ? s_autoPressed : state) | RoguelikeRuntime.GetSyntheticButtons();
     }
 
-    private static void HandleTouchAtWindowPoint(float windowX, float windowY)
+    private static void HandleTouchAtWindowPoint(float windowX, float windowY, bool initial = false)
     {
         if (_renderer is null || !_emulationStarted) return;
         if (!Sdl3Native.SDL_GetWindowSize(_sdlWindow, out int logW, out int logH) || logW <= 0 || logH <= 0)
@@ -6072,6 +6197,12 @@ internal static unsafe partial class Program
         float py = windowY * (_height / (float)logH);
         if (_renderer.TryFindPixel(px, py, _width, _height, out int x, out int y))
         {
+            if (initial && (MetalMax3.Experimental.ScrapTransfer.Click(x, y) || MetalMax3.Experimental.SoldierTrial.Click(x, y)))
+            {
+                _mouseDown = false;
+                TouchScreen.Release();
+                return;
+            }
             if (y >= Video.VisibleLines && y < Video.VisibleLines * 2)
             {
                 TouchScreen.Touch(x, y - Video.VisibleLines);
@@ -6099,6 +6230,11 @@ internal static unsafe partial class Program
 
     private sealed class SdlAudioOut : IDisposable
     {
+        private static readonly bool PrebufferEnabled = Environment.GetEnvironmentVariable("MM3_AUDIO_PREBUFFER") != "0";
+        private const int PrebufferBytes = 8192;
+        private const int RecoverySilenceBytes = 6144;
+        private const int MaxQueuedBytes = 32768;
+
         private nint _stream;
         private short[] _tempBuf = new short[4096];
 
@@ -6115,6 +6251,12 @@ internal static unsafe partial class Program
             if (_stream != 0)
             {
                 Sdl3Native.SDL_ResumeAudioStreamDevice(_stream);
+                if (PrebufferEnabled)
+                {
+                    byte* silence = stackalloc byte[PrebufferBytes];
+                    new Span<byte>(silence, PrebufferBytes).Clear();
+                    Sdl3Native.SDL_PutAudioStreamData(_stream, silence, PrebufferBytes);
+                }
             }
             else
             {
@@ -6125,7 +6267,26 @@ internal static unsafe partial class Program
         public void Write(ReadOnlySpan<short> samples)
         {
             if (_stream == 0 || samples.IsEmpty) return;
-            if (Sdl3Native.SDL_GetAudioStreamQueued(_stream) > 16384) return;
+            int queued = Sdl3Native.SDL_GetAudioStreamQueued(_stream);
+            if (GeometryDebug.TraceEnabled)
+            {
+                int prevMin = Volatile.Read(ref GeometryDebug.TraceAudioMinQueuedBytes);
+                if (queued < prevMin)
+                {
+                    Volatile.Write(ref GeometryDebug.TraceAudioMinQueuedBytes, queued);
+                }
+                if (queued == 0)
+                {
+                    Interlocked.Increment(ref GeometryDebug.TraceAudioUnderrunCount);
+                }
+            }
+            if (queued > MaxQueuedBytes) return;
+            if (PrebufferEnabled && queued < 512)
+            {
+                byte* silence = stackalloc byte[RecoverySilenceBytes];
+                new Span<byte>(silence, RecoverySilenceBytes).Clear();
+                Sdl3Native.SDL_PutAudioStreamData(_stream, silence, RecoverySilenceBytes);
+            }
 
             if (_tempBuf.Length < samples.Length)
             {

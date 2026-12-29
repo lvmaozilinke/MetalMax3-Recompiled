@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
 namespace NTRModern.ARM9;
 
 internal sealed class Cache
@@ -21,6 +24,7 @@ internal sealed class Cache
         Reset();
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Load(uint address, bool isRoundRobin)
     {
         if (Contains(address))
@@ -36,23 +40,20 @@ internal sealed class Cache
         int set = SetOf(address);
         int replaced = _nextWays[set];
         _nextWays[set] = (byte)((replaced + 1) % Ways);
-        _lines[(set * Ways) + replaced] = address & ~LineMask;
+        _lines[(set << 2) + replaced] = address & ~LineMask;
         return false;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Contains(uint address)
     {
         uint line = address & ~LineMask;
-        int first = SetOf(address) * Ways;
-        for (int way = 0; way < Ways; way++)
-        {
-            if (_lines[first + way] == line)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        int first = SetOf(address) << 2;
+        ref uint slot = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_lines), first);
+        return slot == line
+            || Unsafe.Add(ref slot, 1) == line
+            || Unsafe.Add(ref slot, 2) == line
+            || Unsafe.Add(ref slot, 3) == line;
     }
 
     public void Invalidate(uint address)
@@ -90,5 +91,6 @@ internal sealed class Cache
         Array.Clear(_nextWays);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int SetOf(uint address) => (int)((address >> LineShift) & _setMask);
 }

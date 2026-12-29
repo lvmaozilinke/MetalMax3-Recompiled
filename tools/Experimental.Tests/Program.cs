@@ -9,6 +9,7 @@ using MetalMax3.Experimental.BattleDebug;
 using MetalMax3.NativeGame;
 using NTRModern;
 using F = RecompiledFuncs.ARM9.Funcs;
+using HP = NTRModern.ARM9.EnemyHealth;
 using M = NTRModern.ARM9.Memory;
 using Scheduler = NTRModern.ARM9.Scheduler;
 using MetalMax3.Roguelike;
@@ -904,6 +905,141 @@ TestVehicleGearChestAndSave();
 TestRomCache();
 TestDedicatedSavePath();
 TestRoguelikeRunEngineFlow();
+static void TestSubjobs()
+{
+    var dir = Directory.CreateTempSubdirectory();
+    try
+    {
+        Game.RegisterConfigPath(dir.FullName);
+        string raw = Game.GetSavePath("mm3"), export = Path.Combine(dir.FullName, "backup.mm3save");
+        Directory.CreateDirectory(Path.GetDirectoryName(raw)!);
+        var save = new byte[65536];
+        save[123] = 42;
+        File.WriteAllBytes(raw, save);
+        var config = new HostSettings { Subjobs = true, SubjobDedup = true, NgDifficulty = true, EnemyForceDefaults = true, EnemyHpPct = 50000 };
+        string ini = Path.Combine(dir.FullName, "settings.ini");
+        config.Save(ini);
+        var loaded = new HostSettings();
+        loaded.FromNative(HostSettings.Load(ini).ToNative());
+        Check(loaded.Subjobs && loaded.SubjobDedup, "subjobs settings");
+        Check(loaded.NgDifficulty && loaded.EnemyForceDefaults && loaded.EnemyHpPct == 50000, "difficulty INI and native ABI");
+        config.EnemyAttackPct = 5000;
+        config.EnemyDefensePct = 50000;
+        config.EnemySpeedPct = 6553500;
+        config.Save(ini);
+        loaded.FromNative(HostSettings.Load(ini).ToNative());
+        Check(loaded.EnemyAttackPct == 5000 && loaded.EnemyDefensePct == 50000 && loaded.EnemySpeedPct == 6553500,
+            "high stat rates survive INI and native ABI");
+        File.WriteAllText(ini, "gameplay.subjobs = true");
+        Check(!HostSettings.Load(ini).SubjobDedup, "legacy settings preserve independent pools");
+        for (int i = 0; i < 3; i++)
+        {
+            var data = Enumerable.Range(0, 9).Select(id => new { Job = i, Jobs = Enumerable.Range(0, 6)
+                .Select(j => new { Exp = 100*i + id + j, Uses = new byte[9] }) });
+            File.WriteAllText(raw + $".subjobs-{i+1}.json", System.Text.Json.JsonSerializer.Serialize(
+                new { Version = 1, Slot = i, Fingerprint = new string('A', 64), Data = data }));
+        }
+        SoldierTrial.PreparePackage();
+        int points = 0;
+        RecordExtensions.Begin();
+        RecordExtensions.Register("test.points", 2, () => System.Text.Json.JsonSerializer.SerializeToElement(points),
+            () => points = 0, (version, data) => points = data.GetInt32() + (version == 1 ? 10 : 0));
+        var legacy = new Dictionary<string, SaveExtensions.Part> { ["test.points"] = new(1, System.Text.Json.JsonSerializer.SerializeToElement(7)) };
+        RecordExtensions.Restore(legacy);
+        Check(points == 17, "module migration");
+        SoldierTrial.CommitRecord(1, new string('B', 64), () => true);
+        RecordExtensions.Begin();
+        SoldierTrial.PreparePackage();
+        SoldierTrial.CommitRecord(1, new string('B', 64), () => true);
+        Check(SoldierTrial.ExportSave(export, out var info), info);
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(export))
+        {
+            Check(zip.Entries.Count == 5, "package layout");
+            for (int i = 0; i < 3; i++)
+            {
+                using var input = zip.GetEntry($"subjobs-{i+1}.json")!.Open();
+                using var json = System.Text.Json.JsonDocument.Parse(input);
+                var root = json.RootElement;
+                Check(root.GetProperty("Fingerprint").GetString() == new string(i == 1 ? 'B' : 'A', 64), "disabled rebind");
+                if (i == 1) Check(root.GetProperty("Modules").GetProperty("test.points").GetProperty("Data").GetInt32() == 17, "unknown module preserved");
+                var member = root.GetProperty("Data")[8];
+                Check(member.GetProperty("Job").GetInt32() == i && member.GetProperty("Jobs")[5].GetProperty("Exp").GetInt32() == 100*i+13, "disabled progress");
+            }
+        }
+        // 在相同完整包内验证三槽独立难度，不覆盖已有副职业或未注册模块。
+        SaveExtensions.Begin(RomVersions.ChineseMerged);
+        RecordExtensions.Begin();
+        NgDifficulty.RegisterModules();
+        const string module = "mm3.difficulty";
+        int[] modes = [2, 1, 10];
+        for (uint i = 0; i < 3; i++)
+        {
+            RecordExtensions.Restore(new() { [module] = new(1, System.Text.Json.JsonSerializer.SerializeToElement(new { Id = modes[i] })) });
+            SoldierTrial.CommitRecord(i, new string((char)('A' + i), 64), () => true);
+        }
+        SoldierTrial.PreparePackage();
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(Path.ChangeExtension(raw, ".mm3save")))
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                using var stream = zip.GetEntry($"subjobs-{i+1}.json")!.Open();
+                using var doc = System.Text.Json.JsonDocument.Parse(stream);
+                var modules = doc.RootElement.GetProperty("Modules");
+                Check(modules.GetProperty(module).GetProperty("Data").GetProperty("Id").GetInt32() == modes[i], "difficulty slot isolation");
+                Check(doc.RootElement.GetProperty("Data")[8].GetProperty("Job").GetInt32() == i, "subjobs preserved");
+                if (i == 1) Check(modules.GetProperty("test.points").GetProperty("Data").GetInt32() == 17, "unknown module retained");
+            }
+        }
+        string snapshot = Path.Combine(dir.FullName, "ng.mm3state");
+        SaveExtensions.Commit(snapshot, [1, 2, 3]);
+        RecordExtensions.Restore(null);
+        int CurrentMode() => RecordExtensions.Capture(null)![module].Data.GetProperty("Id").GetInt32();
+        Check(CurrentMode() == 1, "legacy record defaults to normal");
+        SaveExtensions.Restore(snapshot, [1, 2, 3]);
+        Check(CurrentMode() == 10, "difficulty snapshot restore");
+        RecordExtensions.Begin();
+        SaveExtensions.Begin(null);
+        NgDifficulty.RegisterSaveData();
+        File.WriteAllBytes(raw, new byte[65536]);
+        SoldierTrial.PreparePackage();
+        Check(File.ReadAllBytes(raw).SequenceEqual(save), "package priority");
+        Check(SoldierTrial.ImportSave(raw, out info), info);
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(Path.ChangeExtension(raw, ".mm3save")))
+            Check(zip.GetEntry("subjobs-2.json")!.Length == 4, "plain import clears progress");
+        Check(SoldierTrial.ImportSave(export, out info), info);
+        using (var zip = System.IO.Compression.ZipFile.Open(export, System.IO.Compression.ZipArchiveMode.Update))
+        using (var stream = zip.GetEntry("original.sav")!.Open()) stream.WriteByte(17);
+        Check(!SoldierTrial.ImportSave(export, out _) && File.ReadAllBytes(raw).SequenceEqual(save), "reject corrupt package");
+    }
+    finally { dir.Delete(true); }
+}
+TestSubjobs();
+static void TestLevelText()
+{
+    const uint buffer = 0x02100000;
+    var oldFormat = F.Patches.FUN_020258D4;
+    var oldMessage = F.Patches.FUN_02079510;
+    F.Patches.FUN_020258D4 = c => M.Poke<ushort>(c.R1) = 33;
+    SoldierTrial.InstallLevelText();
+    var context = new RecompContext(Processor.ARM9) { R0 = 7 };
+    int count = 0;
+    F.Patches.FUN_02079510 = c =>
+    {
+        Check(c.R0 == 0x80, "native level message");
+        c.R14 = 0x0205D1D3;
+        c.R1 = buffer;
+        F.FUN_020258D4(c);
+        Check(M.Peek<ushort>(buffer) != 33, "custom native text");
+        F.FUN_020258D4(c);
+        Check(M.Peek<ushort>(buffer) == 33, "ordinary text unaffected");
+        count++;
+    };
+    SoldierTrial.ShowLevel(context, ["主角的副职业士兵\n升到了10级！", "习得了速攻！"]);
+    Check(count == 2 && context.R0 == 7, "level and skill pages");
+    F.Patches.FUN_02079510 = oldMessage;
+    F.Patches.FUN_020258D4 = oldFormat;
+}
+TestLevelText();
 var ctx = new RecompContext(Processor.ARM9) { R14 = 0x0200AFE5 };
 var settings = new HostSettings();
 var startup = new ExperimentalFeatures(settings);
@@ -1222,16 +1358,21 @@ finally
 // 战斗调试：敌人入场 HP 覆盖 + 敌方伤害倍率
 // ---------------------------------------------------------------------------
 {
-    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
-    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致。
-    // 合并 feat/item-getters、perf/savestate-load、feat/battle-settlement 后，
-    // 在 PipBorderWidthBias (offset 632) 后依次追加了 10 个 int32 字段，总大小 676 字节。
-    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 676 &&
-        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.PipBorderWidthBias)) == 632 &&
-        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleActionGap)) == 660 &&
-        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleMessageSpeed)) == 664 &&
-        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleAnimationSpeed)) == 668 &&
-        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleSettlement)) == 672,
+    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致（90 字段，728 字节）。
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 728 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.PipBorderWidthBias)) == 640 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleActionGap)) == 668 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleMessageSpeed)) == 672 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleAnimationSpeed)) == 676 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleSettlement)) == 680 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.Subjobs)) == 684 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.SubjobDedup)) == 688 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleBikeSkills)) == 692 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.ScrapTransfer)) == 696 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.EnemyHpPct)) == 700 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.EnemyStatsHud)) == 716 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.NgDifficulty)) == 720 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.EnemyForceDefaults)) == 724,
         $"UI settings struct size matches the native layout (actual {Unsafe.SizeOf<UiBridge.Mm3UiSettings>()})");
 
     // 默认值：HP 覆盖关闭、伤害倍率 ×1。
@@ -1321,14 +1462,14 @@ finally
         Check(restoredTransform.BattleTransformAutoRelease == !enabled, "automatic reversion has a separate UI setting");
     }
 
-    // 越界值在 ToNative / FromNative 两端都会被裁剪到界面范围(敌人 HP 是 u16,上限 65535)。
-    var wild = new HostSettings { EnemyHpOverride = 999999, EnemyDamageMultiplier = 99 };
+    // 越界值在 ToNative / FromNative 两端都会被裁剪到界面范围(扩展 HP 上限 9999999)。
+    var wild = new HostSettings { EnemyHpOverride = 10000000, EnemyDamageMultiplier = 99 };
     var restoredWild = new HostSettings();
     restoredWild.FromNative(wild.ToNative());
-    Check(restoredWild.EnemyHpOverride == 65535, "enemy HP override is clamped to the UI range");
+    Check(restoredWild.EnemyHpOverride == HP.Limit, "enemy HP override is clamped to the UI range");
     Check(restoredWild.EnemyDamageMultiplier == 5, "enemy damage multiplier is clamped to the UI range");
 
-    // 上限本身要能原样传过去(65535 = 0xFFFF)。
+    // 原版上限仍能原样传过去。
     var ceiling = new HostSettings { EnemyHpOverride = 65535 };
     var restoredCeiling = new HostSettings();
     restoredCeiling.FromNative(ceiling.ToNative());
@@ -1355,15 +1496,18 @@ finally
         Check(loaded.EnemyDamageMultiplier == 4, "INI battle.enemy_damage_multiplier is parsed");
         // 越界的 INI 值同样被裁剪。
         File.WriteAllText(iniPath,
-            "battle.enemy_hp_override = 99999\nbattle.enemy_damage_multiplier = 0\n");
+            "battle.enemy_hp_override = 10000000\nbattle.enemy_damage_multiplier = 0\n");
         var clamped = HostSettings.Load(iniPath);
-        Check(clamped.EnemyHpOverride == 65535, "INI enemy HP override is clamped");
+        Check(clamped.EnemyHpOverride == HP.Limit, "INI enemy HP override is clamped");
         Check(clamped.EnemyDamageMultiplier == 1, "INI enemy damage multiplier falls back to x1");
 
         // 保存后重新加载必须还在：Save() 写的是固定键表，漏写就会把配置丢掉。
-        var saved = new HostSettings { EnemyHpOverride = 640, EnemyDamageMultiplier = 2 };
+        var saved = new HostSettings { EnemyHpOverride = 640, EnemyDamageMultiplier = 2,
+            EnemyHpPct = 150, EnemyAttackPct = 250, EnemyDefensePct = 110, EnemySpeedPct = 5, EnemyStatsHud = true };
         saved.Save(iniPath);
         var reloaded = HostSettings.Load(iniPath);
+        Check(reloaded.EnemyHpPct == 150 && reloaded.EnemyAttackPct == 250 && reloaded.EnemyDefensePct == 110 &&
+            reloaded.EnemySpeedPct == 5 && reloaded.EnemyStatsHud, "enemy stats INI round trip");
         Check(reloaded.EnemyHpOverride == 640, "saved enemy HP override survives a reload");
         Check(reloaded.EnemyDamageMultiplier == 2, "saved enemy damage multiplier survives a reload");
 
@@ -1389,13 +1533,157 @@ finally
         iniDir.Delete(true);
     }
 
-    // 联机时两个开关强制关闭（避免两端数值不一致导致状态不同步）。
+    Check(System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.EnemyHpPct)) == 688, "enemy settings offset");
+    var originalEntry = F.Patches.FUN_02087920;
+    uint enemy = BattleSlots.Entry(16);
+    F.Patches.FUN_02087920 = c =>
+    {
+        uint e = BattleSlots.Entry(c.R0);
+        M.Poke<byte>(e + 6) = 1;
+        M.Poke<ushort>(e + 2) = 0;
+        M.Poke<ushort>(e + 0x48) = 25;
+        M.Poke<ushort>(e + 0x4A) = 100;
+        M.Poke<ushort>(e + 0x4C) = 10;
+        M.Poke<ushort>(e + 0x4E) = 20;
+        M.Poke<ushort>(e + 0x54) = 30;
+        c.R0 = 0;
+    };
+    EnemyEntryStats.Install();
+    void Spawn() => F.FUN_02087920(new RecompContext(Processor.ARM9) { R0 = 16 });
+    debug.EnemyAttackPct = 200;
     BattleDebugOptions.ApplyLiveSettings(debug, multiplayerActive: true);
-    Check(EnemyHpOverride.OverrideHp == 0, "multiplayer disables the enemy HP override");
+    Spawn();
+    Check(M.Peek<ushort>(enemy + 0x48) == 25 && M.Peek<ushort>(enemy + 0x4C) == 10, "online original stats");
     Check(EnemyDamageMultiplier.Multiplier == 1,
         "multiplayer resets the enemy damage multiplier");
     BattleDebugOptions.ApplyLiveSettings(debug, multiplayerActive: false);
-    Check(EnemyHpOverride.OverrideHp == 500, "single player applies the enemy HP override");
+    Spawn();
+    Check(M.Peek<ushort>(enemy + 0x48) == 500 && M.Peek<ushort>(enemy + 0x4C) == 20, "fixed HP and ATK");
+    debug.EnemyHpOverride = 0;
+    debug.EnemyHpPct = 150;
+    debug.EnemyDefensePct = 300;
+    debug.EnemySpeedPct = 50;
+    debug.EnemyStatsHud = true;
+    var roundTrip = new HostSettings();
+    roundTrip.FromNative(debug.ToNative());
+    Check(roundTrip.EnemyStatsHud, "HUD switch");
+    BattleDebugOptions.ApplyLiveSettings(roundTrip, false);
+    Spawn();
+    unsafe
+    {
+        UiBridge.Mm3DebugTelemetry t = default;
+        EnemyEntryStats.ReadHud(t.EnemyStats);
+        var last = new ReadOnlySpan<uint>(t.EnemyStats + 54, 6);
+        Check(last.SequenceEqual(new uint[] { 1, 38, 150, 20, 60, 15 }), "enemy stats and partial HP");
+        M.Poke<ushort>(enemy + 0x48) = 3;
+        EnemyEntryStats.ReadHud(t.EnemyStats);
+        Check(last[1] == 3 && M.Peek<ushort>(enemy + 0x48) == 3, "HUD reads live HP without healing");
+    }
+    Check(EnemyEntryStats.Scale(65535, 1000) == 65535 && EnemyEntryStats.Scale(0, 500) == 0 &&
+          EnemyEntryStats.Scale(1, 1) == 1, "field boundaries");
+    uint address = enemy + 0x48;
+    var levels = NgDifficulty.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "data", "difficulty.json")));
+    foreach (var (stars, restart, highest) in new[] { (0,false,1), (0,true,2), (1,false,2), (2,true,3),
+             (3,false,3), (9,false,3), (9,true,10), (10,false,10) })
+        Check(NgDifficulty.Unlocked(levels, stars, restart).Last().Id == highest, "star thresholds");
+    SaveExtensions.Part PreviewPart(int id) => new(1, System.Text.Json.JsonSerializer.SerializeToElement(new { Id = id }));
+    Check(DifficultyPreview.CardArea(new(0, 0, 1152, 576)) == new MetalMax3.Ui.OverlayRect(192, 0, 960, 576), "wide top screen uses centered save card area");
+    Check(DifficultyPreview.CardArea(new(30, 80, 670, 560)) == new MetalMax3.Ui.OverlayRect(30, 80, 670, 560), "native top screen keeps its origin");
+    Check(DifficultyPreview.CardArea(new(70, 10, 390, 202)) == new MetalMax3.Ui.OverlayRect(102, 10, 358, 202), "partial side margins");
+    Check(NgDifficulty.PreviewName(levels, 0, null) == "", "no label without stars");
+    Check(NgDifficulty.PreviewName(levels, 1, null) == "普通", "legacy star slot");
+    Check(NgDifficulty.PreviewName(levels, 1, PreviewPart(3)) == "普通", "locked preview fallback");
+    Check(NgDifficulty.PreviewName(levels, 10, PreviewPart(2)) == "困难", "preview saved level rather than highest");
+    Check(NgDifficulty.PreviewName(levels, 10, PreviewPart(10)) == "上帝", "short label");
+    var labels = NgDifficulty.Parse("""
+        [{"Id":1,"Name":"普通难度","Stars":0,"Rates":{}},
+         {"Id":2,"Name":"末日生存难度","ShortName":" 末日 ","Stars":1,"Rates":{}},
+         {"Id":3,"Name":"修罗难度","ShortName":"  ","Stars":3,"Rates":{}}]
+        """);
+    Check(NgDifficulty.PreviewName(labels, 1, PreviewPart(2)) == "末日" && labels[1].Name == "末日生存难度", "explicit short name keeps menu name");
+    Check(NgDifficulty.PreviewName(labels, 3, PreviewPart(3)) == "修罗", "blank short name fallback");
+    Check(NgDifficulty.PreviewName(labels, 0, PreviewPart(2)) == "", "hide custom label without stars");
+    Check(NgDifficulty.AvailableStars(99, true) == 99, "star ceiling");
+    var hard = levels.Single(x => x.Id == 2) with { Rates = new EnemyRates(150,125,110,110) };
+    Check(hard.Rates.Override(false, 5000, 100, 100, 100) == new EnemyRates(5000,125,110,110), "per-stat override");
+    Check(hard.Rates.Override(true, 100,100,100,100) == new EnemyRates(), "force original");
+    var custom = hard with { Classes = new() { [3] = new(200) }, Monsters = new() { [4] = new(300) } };
+    Check(custom.ForEnemy(4,3).Hp == 300 && custom.ForEnemy(5,3).Hp == 200 && custom.ForEnemy(5,2).Hp == 150, "monster/class priority");
+    Check(EnemyEntryStats.ScaleHp(8000, 50000) == 4000000 && EnemyEntryStats.ScaleHp(65535, 50000) == HP.Limit &&
+        EnemyEntryStats.ScaleHp(1, HostSettings.MaxEnemyHpPct) == HP.Limit, "large HP multipliers");
+    Check(EnemyEntryStats.ScaleHp(65535, 1000) == 655350, "HP scales past a halfword");
+    var high = NgDifficulty.Parse("""
+        [{"Id":1,"Name":"普通","Stars":0,"Rates":{}},
+         {"Id":2,"Name":"挑战","Stars":1,"Rates":{"Attack":5000,"Defense":50000,"Speed":6553500}}]
+        """)[1].Rates;
+    Check(EnemyEntryStats.Scale(1000, high.Attack) == 50000 && EnemyEntryStats.Scale(100, high.Defense) == 50000 &&
+        EnemyEntryStats.Scale(1, high.Speed) == 65535 && EnemyEntryStats.Scale(65535, high.Speed) == 65535 &&
+        EnemyEntryStats.Scale(0, high.Speed) == 0 && !(high with { Attack = 6553501 }).Valid, "high stat rates saturate without overflow");
+    HP.Write(address, 65537);
+    Check(HP.Read(address) == 1 && !HP.Extended(address), "ordinary halfword writes keep original semantics");
+    HP.Transfer(address, 100000);
+    HP.Transfer(address + 2, 500000);
+    Check(HP.Get(16) == (100000u, 500000u), "copy extended HP into split slot");
+    Spawn();
+    byte[] legacyState = MachineState.Capture();
+    foreach (int amount in new[] { 65535, 65536, 1000000, HP.Limit })
+    {
+        debug.EnemyHpOverride = amount;
+        BattleDebugOptions.ApplyLiveSettings(debug, false);
+        Spawn();
+        Check(HP.Read(address) == amount && HP.Read(address + 2) == amount, "full entry HP");
+        Check(M.Peek<ushort>(enemy + 0x4C) == 20, "HP leaves ATK intact");
+        HP.Write(address, HP.Read(address) - 1);
+        Check(HP.Get(16).Current == amount - 1, "one point precision");
+        HP.Write(address, Math.Min(HP.Read(address) + 100000, HP.Read(address + 2)));
+        Check(HP.Get(16).Current == amount, "healing to maximum");
+    }
+    // 运行真实 ARM9 治疗分支，仅替换外围动画和状态刷新调用。
+    var beforeHeal = (F.Patches.FUN_02087824, F.Patches.FUN_02087854, F.Patches.FUN_020874EC);
+    try
+    {
+        F.Patches.FUN_02087824 = F.Patches.FUN_02087854 = F.Patches.FUN_020874EC = _ => { };
+        M.Poke<uint>(BattleSlots.BattleState + 0x64) = 16;
+        M.Poke<byte>(enemy + 0x44) = 0;
+        M.Poke<ushort>(0x02107580) = 1;
+        M.Poke<uint>(enemy + 8) = 0;
+        M.Poke<byte>(enemy + 0x9C) = 0;
+        void Heal(uint amount) => F.FUN_0208B540(new RecompContext(Processor.ARM9) {
+            R0 = 0x02230000, R1 = amount, R2 = 1, R3 = 2, R13 = 0x02240000, R14 = 0x0200AFE5 });
+        HP.Set(16, 65530, 1000000);
+        Heal(100000);
+        Check(HP.Get(16).Current == 165530, "native heal across 65535");
+        Heal(999999);
+        Check(HP.Get(16).Current == 1000000, "native heal cap");
+    }
+    finally
+    {
+        (F.Patches.FUN_02087824, F.Patches.FUN_02087854, F.Patches.FUN_020874EC) = beforeHeal;
+    }
+    HP.Set(16, 1000000, HP.Limit);
+    HP.Set(7, 65536, 1000000);
+    byte[] extendedState = MachineState.Capture();
+    HP.Clear();
+    MachineState.Restore(extendedState, false);
+    Check(HP.Get(7) == (65536u, 1000000u) && HP.Get(16) == (1000000u, (uint)HP.Limit), "HP snapshot");
+    unsafe
+    {
+        UiBridge.Mm3DebugTelemetry t = default;
+        EnemyEntryStats.ReadHud(t.EnemyStats);
+        Check(t.EnemyStats[55] == 1000000 && t.EnemyStats[56] == HP.Limit, "32 bit HUD");
+    }
+    HP.Write(address, 1);
+    Check(M.Peek<ushort>(address) == 1 && HP.Get(7).Current == 65536, "alive mirror and slot isolation");
+    HP.Write(address, 0);
+    Check(HP.Get(16).Current == 0 && M.Peek<ushort>(address) == 0, "lethal hit");
+    debug.EnemyHpOverride = 0;
+    BattleDebugOptions.ApplyLiveSettings(debug, false);
+    Spawn();
+    Check(HP.Get(16) == (38u, 150u), "reused slot drops old HP");
+    MachineState.Restore(legacyState, false);
+    Check(!HP.Extended(BattleSlots.Entry(7) + 0x48), "old snapshot clears HP");
+    F.Patches.FUN_02087920 = originalEntry;
+    M.Poke<byte>(enemy + 6) = 0;
     Check(EnemyDamageMultiplier.Multiplier == 3,
         "single player applies the enemy damage multiplier");
 }
@@ -2556,4 +2844,100 @@ static void TestBattleTempo()
 }
 
 TestBattleTempo();
+static void TestSkillOwnership()
+{
+    for (byte j = 0; j < 6; j++)
+    {
+        Check(SoldierTrial.SameJob((byte)(j + 1), j) && SoldierTrial.SameJob((byte)(j + 9), j), "job variants");
+        Check(!SoldierTrial.SameJob((byte)(j + 1), (j + 1) % 6), "different jobs");
+    }
+    Check(SoldierTrial.SameJob(0, 0), "hero hunter");
+    // Synthetic default soldier row with a limited skill and a passive.
+    const uint player = 0x021A0BCC, actor = 0x021A5EE8, row = 0x020E67F0 + 38 * 3 + 28;
+    const uint skill = 0x020E6D48 + 5 * 14, passive = 0x020E6D48 + 9 * 14;
+    int nativeCalls = 0;
+    F.Patches.FUN_0208F028 = _ => nativeCalls++;
+    SoldierTrial.Multiplayer = false;
+    SoldierTrial.Install(true, true);
+    M.Poke<uint>(0x021A5CB0) = 0;
+    M.Poke<ushort>(actor + 2) = 0;
+    M.Poke<byte>(actor + 0xAE) = 0;
+    M.Poke<ushort>(actor + 0x2E) = 5;
+    M.Poke<byte>(player + 12) = 3;
+    M.Poke<byte>(player + 58) = M.Poke<byte>(row) = 5;
+    M.Poke<byte>(player + 59) = 7;
+    M.Poke<byte>(row + 1) = 9;
+    M.Poke<byte>(skill + 4) = M.Poke<byte>(passive + 4) = 0;
+    M.Poke<byte>(skill + 5) = M.Poke<byte>(skill + 6) = M.Poke<byte>(skill + 7) = M.Poke<byte>(skill + 8) = 1;
+    M.Poke<byte>(passive + 8) = 3;
+    M.Poke<byte>(0x02106059) = 2;
+    // One charge per slot so a missed debit is visible even if native spending succeeds.
+    byte[] extra = [6, 50, 24, 10, 20];
+    for (int i = 0; i < extra.Length; i++)
+    {
+        M.Poke<byte>(row + 2u + (uint)i) = extra[i];
+        uint record = 0x020E6D48u + 14u * extra[i];
+        M.Poke<byte>(record + 4) = 0;
+        for (uint offset = 5; offset <= 8; offset++) M.Poke<byte>(record + offset) = 1;
+    }
+    bool Open()
+    {
+        Keypad.Pressed = Buttons.None;
+        SoldierTrialHooks.SwitchPage!(0);
+        Keypad.Pressed = Buttons.Right;
+        return SoldierTrialHooks.SwitchPage(1);
+    }
+    Check(!Open() && !SoldierTrial.HasPassive(player, 9), "same job suppresses both kinds");
+    M.Poke<byte>(player + 12) = 1;
+    Check(SoldierTrial.HasPassive(player, 9), "different job grants passive");
+    Check(Open(), "open battle page");
+    Check(!SoldierTrialHooks.SwitchPage!(1), "holding right does not flip twice");
+    Keypad.Pressed = Buttons.None;
+    Check(!SoldierTrialHooks.SwitchPage(1), "release does not flip");
+    Keypad.Pressed = Buttons.Left;
+    Check(SoldierTrialHooks.SwitchPage(1) && SoldierTrialHooks.BuildList!(0) == 0, "left returns to main job");
+    Check(Open(), "reopen battle page");
+    M.Poke<byte>(passive + 4) = 1;
+    Check(!SoldierTrial.HasPassive(player, 9) && !SoldierTrial.HasPassive(player + 1, 9), "locked passive");
+    SoldierTrialHooks.BuildList!(0);
+    SoldierTrialHooks.Selected!(actor, 0);
+    M.Poke<byte>(actor + 0x32) = 6;
+    F.Patches.FUN_0208F028(new RecompContext(Processor.ARM9) { R0 = 5, R14 = 0x0209094D });
+    Check(nativeCalls == 1, "separate action must not claim pending skill");
+    nativeCalls = 0;
+    F.Patches.FUN_0208F028(new RecompContext(Processor.ARM9) { R0 = 5, R14 = 0x0208FBF7 });
+    Check(nativeCalls == 0 && M.Peek<byte>(player + 59) == 7, "shared ID spends only subjob use");
+    // The vehicle menu copies the skill to +32 and can replace +2E with a weapon.
+    void Execute(byte id, uint slot, byte action, byte primary, byte remaining, uint lr)
+    {
+        M.Poke<byte>(player + 58) = primary;
+        M.Poke<byte>(player + 59) = remaining;
+        M.Poke<ushort>(actor + 0x2E) = id;
+        SoldierTrialHooks.Selected!(actor, slot);
+        M.Poke<byte>(actor + 0x2B) = action;
+        M.Poke<byte>(actor + 0x32) = id;
+        if (action == 5) M.Poke<ushort>(actor + 0x2E) = 3;
+        var cost = new RecompContext(Processor.ARM9) { R0 = id, R14 = lr };
+        F.Patches.FUN_0208F028(cost);
+        Check(cost.R0 == 1 && nativeCalls == 0 && M.Peek<byte>(player + 59) == remaining, $"subjob action {id}");
+    }
+    Execute(6, 2, 5, 6, 7, 0x0209094D);
+    Execute(50, 3, 5, 50, 0, 0x0209094D);
+    Execute(24, 4, 10, 1, 0, 0x0209094D);
+    Execute(10, 5, 8, 1, 0, 0x0209094D);
+    Execute(20, 6, 2, 1, 0, 0x02090A85);
+    Check(!Open(), "all subjob charges spent");
+    M.Poke<byte>(player + 58) = 5;
+    M.Poke<ushort>(actor + 0x2E) = 5;
+    Keypad.Pressed = Buttons.None;
+    SoldierTrialHooks.Selected(actor, 0);
+    F.Patches.FUN_0208F028(new RecompContext(Processor.ARM9) { R0 = 5, R14 = 0x0208FBF7 });
+    Check(nativeCalls == 1, "main selection returns to native spending");
+    M.Poke<byte>(actor + 0x32) = 5;
+    SoldierTrialHooks.Selected(actor, 0);
+    F.Patches.FUN_0208F028(new RecompContext(Processor.ARM9) { R0 = 5, R14 = 0x0209094D });
+    Check(nativeCalls == 2, "main vehicle skill stays native");
+}
+
+TestSkillOwnership();
 Console.WriteLine("Experimental features: ALL PASS");
