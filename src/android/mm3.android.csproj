@@ -64,6 +64,9 @@
     <!-- WAN 联机: 与 PC 端共用同一份 WanMultiplayer (P/Invoke "dswan" → libdswan.so, 与 dswan.dll 同源同 ABI)。
          Android 侧由 AndroidHost 负责 Poll / 聊天 / 事件 / 遥测, 见 src/android/AndroidHost.cs。 -->
     <Compile Include="..\host\WanMultiplayer.cs" Link="WanMultiplayer.cs" />
+    <Compile Include="..\host\WanBatterySaveReader.cs" Link="WanBatterySaveReader.cs" />
+    <Compile Include="..\host\WanModeValidator.cs" Link="WanModeValidator.cs" />
+    <Compile Include="..\host\WanNativeBattleDriver.cs" Link="WanNativeBattleDriver.cs" />
     <!-- F9 一键性能录制器：桌面和 Android 共用同一套逐帧采样和报告生成。 -->
     <Compile Include="..\host\PerfRecorder.cs" Link="PerfRecorder.cs" />
     <!-- 战斗高清材质包与实验性功能（敌人血量、遇敌率、战车菜单 Y 快捷切换）共用桌面端实现。 -->
@@ -86,7 +89,15 @@
     <Compile Include="..\host\NativeGame\NativeDialogTools.cs" Link="NativeGame\NativeDialogTools.cs" />
     <Compile Include="..\host\NativeGame\NativeEncounterCatalog.cs" Link="NativeGame\NativeEncounterCatalog.cs" />
     <Compile Include="..\host\NativeGame\NativeEncounterLauncher.cs" Link="NativeGame\NativeEncounterLauncher.cs" />
+    <Compile Include="..\host\NativeGame\Entity\Item\*.cs" Link="NativeGame\Entity\Item\%(Filename)%(Extension)" />
+    <Compile Include="..\host\NativeGame\Entity\Vehicle\*.cs" Link="NativeGame\Entity\Vehicle\%(Filename)%(Extension)" />
+    <Compile Include="..\host\NativeGame\Service\*.cs" Link="NativeGame\Service\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\host\NativeGame\Resources\NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\NativeGame\Resources\NativeGlyphMap.json" LogicalName="NativeGlyphMap.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\NativeGame\Resources\NativeItemCatalog.json" LogicalName="NativeItemCatalog.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\NativeGame\Resources\vehicle-cargo-catalog.json" LogicalName="vehicle-cargo-catalog.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\NativeGame\Resources\vehicle-equipment-catalog.json" LogicalName="vehicle-equipment-catalog.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\NativeGame\Resources\VehicleLabels.json" LogicalName="VehicleLabels.json" WithCulture="false" />
     <!-- 战斗调试（敌人入场 HP 覆盖 / 敌方伤害倍率）与桌面端共用同一份宿主实现；联机中由 BattleDebugOptions 强制关闭。 -->
     <Compile Include="..\host\Experimental\BattleDebug\BattleDebugOptions.cs" Link="Experimental\BattleDebug\BattleDebugOptions.cs" />
     <Compile Include="..\host\Experimental\BattleDebug\EnemyHpOverride.cs" Link="Experimental\BattleDebug\EnemyHpOverride.cs" />

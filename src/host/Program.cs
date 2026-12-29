@@ -423,6 +423,7 @@ internal static unsafe partial class Program
     private static readonly Dictionary<string, HdDecodedPng> s_hdDecodeCache = new();
     private static long s_hdDecodeCacheBytes;
     private static long s_hdDecodeCacheSeq;
+    private static long s_hdEvictedBytes;
 
     private sealed class HdDecodedPng
     {
@@ -433,9 +434,11 @@ internal static unsafe partial class Program
         public required long LastUsedSeq; // LRU 淘汰序
     }
 
+    private static readonly object s_perfLogLock = new();
+
     private static long ReadHdDecodeCacheLimit()
     {
-        const int defaultMb = 320; // 约 20 张 2048x2048 RGBA
+        const int defaultMb = 256; // 默认 256 MiB（可容纳完整城镇远景，避免进出战斗反复重解 PNG），MM3_HD_CACHE_MB 可调
         int mb = defaultMb;
         if (int.TryParse(Environment.GetEnvironmentVariable("MM3_HD_CACHE_MB"), out int envMb) && envMb > 0)
         {
@@ -485,6 +488,27 @@ internal static unsafe partial class Program
     // 广域网联机(dswan)参数与一次性启动标记。
     private static string s_wanServerUrl = WanMultiplayer.DefaultServerUrl;
     private static ushort s_wanUdpPort = WanMultiplayer.DefaultUdpPort;
+    private static string s_wanCurrentMode = WanModeValidator.ModeFree;
+    private static WanBattleRules s_wanRules = WanBattleRules.Default;
+    private static WanBatterySaveSlot[] s_wanBatterySaves = [];
+    private static int s_wanDefaultSaveSlot;
+    private static int s_wanSelectedSaveSlot;
+    private static bool s_wanMyReady;
+    private static bool s_wanHostReady;
+    private static bool s_wanGuestReady;
+    private static bool s_wanGuestPresent;
+    private static string s_wanRoomName = "";
+    private static string s_wanHostName = "";
+    private static string s_wanGuestName = "";
+    private static string s_wanHostSave = "";
+    private static string s_wanGuestSave = "";
+    private static bool s_wanDsLaunchTriggered;
+    private static long s_wanGuestLeftSuppressUntilMs;
+    private static int s_wanSelectedCharSlot;
+    private static int s_wanRandomMapIndex = -1;
+    private static int s_lastPublishedLoadingRev = -1;
+    private static int s_wanLastPushedBgState = -1;
+    private static bool s_wanRoomStateDirty;
     private static bool s_wanForceRelay;
     private static bool s_wanStartAttempted;
 
@@ -1214,7 +1238,8 @@ internal static unsafe partial class Program
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
                     EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle),
                     dialog: Experimental.HdDialogText.HdText.Prepare(frame),
-                    hideHunterPrompt: Experimental.DialogueEvents.CommonEvents.ReplacesPrompt);
+                    hideHunterPrompt: Experimental.DialogueEvents.CommonEvents.ReplacesPrompt,
+                    battleEffect: Experimental.BattleEffects.NextFrame(IsInBattle()));
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 diagApplyMs = FrameRenderer.LastHdApplyMs;
                 diagApplyResized = FrameRenderer.LastHdApplyResized;
@@ -1290,7 +1315,14 @@ internal static unsafe partial class Program
             {
                 string msg = $"[{DateTime.Now:HH:mm:ss.fff}] frame={n} dt={dtMs:F1}ms submit={submitMs:F1}ms gc=({dGc0},{dGc1},{dGc2}) ov={ovLoaded} battle={(IsInBattle() ? 1 : 0)} arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8}";
                 Console.Error.WriteLine($"[PERF_SPIKE] {msg}");
-                try { File.AppendAllText(PerfLogPath, msg + Environment.NewLine); } catch { }
+                string logLine = msg + Environment.NewLine;
+                ThreadPool.UnsafeQueueUserWorkItem(static line =>
+                {
+                    lock (s_perfLogLock)
+                    {
+                        try { File.AppendAllText(PerfLogPath, line); } catch { }
+                    }
+                }, logLine, preferLocal: false);
             }
             long postDtStart = GeometryDebug.TraceEnabled ? Stopwatch.GetTimestamp() : 0;
             if (GeometryDebug.TraceEnabled && n > 60 && dtMs >= 25.0)
@@ -1370,7 +1402,7 @@ internal static unsafe partial class Program
                 prevPostDtTicks = Stopwatch.GetTimestamp() - postDtStart;
                 GeometryDebug.ResetFrameTrace();
             }
-            while ((_paused || (_settings.PauseUnfocused && !_windowFocused)) && _running)
+            while ((_paused || (_settings.PauseUnfocused && !_windowFocused && !WanMultiplayer.IsActive)) && _running)
             {
                 if (Interlocked.Exchange(ref _stepRequests, 0) > 0)
                 {
@@ -1406,6 +1438,9 @@ internal static unsafe partial class Program
                 RoguelikeBattleBridge.ResetActive();
             if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged)
                 NativeFieldService.Install(() => Interlocked.Read(ref s_frames), () => IsInBattle() || GameDialogs.CapturesInput);
+            if (!RoguelikeRuntime.IsDedicatedSaveSession)
+                WanNativeBattleDriver.SetDataFolder(_dataFolder);
+            WanNativeBattleDriver.InstallHooks();
             if (hdDialog && Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged)
             {
                 Experimental.HdDialogText.DialogSkin.Install(_dataFolder, _renderer, dialogFont, dialogSize, dialogTint);
@@ -1433,11 +1468,13 @@ internal static unsafe partial class Program
                 UiBridge.mm3_ui_show_toast("warning","扩展存档",warning,6500);
             Experimental.DialogueEvents.CustomNpcRegistry.BeginRestore(startState!=null);
             if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged) SoldierTrial.PreparePackage();
+            FrameRenderer.Characters = null;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
                 Console.Error.WriteLine("GAME ERROR: " + msg);
                 errorSignal.Set();
-            }, startState);
+            }, startState, Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
+                ? rom => Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder) : null);
             GameLogger.Info("EMU", $"StartEmulation: result={(ok ? "ok" : "failed")} model={model} " +
                                    $"rom={_activeRomPath ?? "(stored)"} headless={(headless ? 1 : 0)} args-driven");
             if (ok)
@@ -1455,6 +1492,23 @@ internal static unsafe partial class Program
 
         if (headless || hasSeconds || autoNewGame || autoStart || loadState is not null || (_settings.SkipLauncher && romReady))
         {
+            string? wanDirectTest = Environment.GetEnvironmentVariable("MM3_WAN_DIRECT_TEST");
+            if (!string.IsNullOrWhiteSpace(wanDirectTest))
+            {
+                string[] parts = wanDirectTest.Trim().Split(':', 3);
+                string role = parts[0].ToLowerInvariant();
+                int slot = parts.Length >= 2 && int.TryParse(parts[1], out int parsedSlot) ? Math.Clamp(parsedSlot, 0, 2) : 0;
+                WanNativeBattleDriver.SetDataFolder(_dataFolder);
+                if (role == "host")
+                {
+                    WanBattleRules rules = parts.Length >= 3 ? WanBattleRules.Parse(parts[2]) : WanBattleRules.Default;
+                    WanNativeBattleDriver.ArmDirectHost(slot, rules);
+                }
+                else if (role == "guest")
+                {
+                    WanNativeBattleDriver.ArmDirectGuest(slot);
+                }
+            }
             if (!StartEmulation())
             {
                 Console.Error.WriteLine("CLEAN HOST: Game.Start returned false");
@@ -1584,8 +1638,33 @@ internal static unsafe partial class Program
                 ProcessActionQueue(StartEmulation);
                 // 聊天消息只能由 UI 线程派发到 RmlUi:dswan 回调线程只入队,这里每帧安全取出。
                 DrainWanChat();
+                DrainWanLobbyRooms();
+                // 联机期间后台每 1.2s 拉取一次房间信令事件（即使大厅窗口关闭，也能收到 READY/DS_OPEN）。
+                if (WanMultiplayer.IsActive)
+                {
+                    WanMultiplayer.FetchLobbyRooms(s_wanServerUrl, force: false);
+                }
                 // 双端断开事件同样只在这里(UI 线程)消费:房主离开 -> 自动断线 + Toast,客机离开/加入 -> Toast。
                 DrainWanEvents();
+                DrainWanControlMessages(StartEmulation);
+                SyncWanActiveRoomStateFromServer(StartEmulation);
+                WanNativeBattleDriver.DrainNotices();
+                PublishWanMatchLoadingIfChanged();
+                WanNativeBattleDriver.DrainEvents(out _, out bool hostChallengeOpened);
+                if (hostChallengeOpened && WanMultiplayer.IsActive && WanMultiplayer.IsHost)
+                {
+                    string myNick = string.IsNullOrWhiteSpace(_settings.WanNickname) ? WanMultiplayer.DefaultNickname : _settings.WanNickname.Trim();
+                    WanMultiplayer.SendControl(myNick, $"DS_OPEN|{s_wanRules.Encode()}|{s_wanRandomMapIndex}");
+                    WanMultiplayer.PostRoomSignalAsync(s_wanServerUrl, WanMultiplayer.RoomCode, "host_ds_state", myNick, "ds_open", s_wanRules.Encode(), s_wanRules.Describe());
+                    UiBridge.mm3_ui_show_toast("wan_sys", "系统", "DS 房间已开启，已通知客机进入「接受挑战」！", 5000);
+                }
+                int curBgState = WanNativeBattleDriver.DriverStateCode;
+                if (s_wanRoomStateDirty || curBgState != s_wanLastPushedBgState)
+                {
+                    s_wanRoomStateDirty = false;
+                    s_wanLastPushedBgState = curBgState;
+                    PublishWanRoomState();
+                }
                 PollSdlInputs();
                 // 模拟器运行期间由模拟线程(Video.FrameFinished)单线程驱动 Poll；仅在未启动或暂停时由 UI 线程维持大厅心跳与打洞。
                 if (!_emulationStarted || _paused)
@@ -3406,6 +3485,10 @@ internal static unsafe partial class Program
         WriteFixedUtf8(telemetry.WanCode, 16, wanCode);
         WriteFixedUtf8(telemetry.WanLink, 24, wanLink);
         WriteFixedUtf8(telemetry.WanServer, 128, s_wanServerUrl);
+        WanMultiplayer.ProbeServerHealth(s_wanServerUrl);
+        WanMultiplayer.GetServerHealth(out int srvOnline, out int srvPingMs);
+        telemetry.WanServerOnline = srvOnline;
+        telemetry.WanServerPingMs = srvPingMs;
 
         // A2:战斗高清资产加载状态 -> 原生 UI 性能叠加小窗统一显示。
         HdStatusOverlay.Snapshot(_settings.HdStatusOverlay,
@@ -3601,6 +3684,8 @@ internal static unsafe partial class Program
 
         Task.Run(() =>
         {
+            var prevPriority = Thread.CurrentThread.Priority;
+            Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
             try
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -3649,6 +3734,7 @@ internal static unsafe partial class Program
             }
             finally
             {
+                Thread.CurrentThread.Priority = prevPriority;
                 lock (s_hdTextureLoadLock)
                 {
                     s_hdTextureLoadRunning = false;
@@ -3687,6 +3773,7 @@ internal static unsafe partial class Program
         s_fieldHdBoundSig = null;
         s_fieldHdBoundSlots.Clear();
         s_fieldHdEmptyPolls = 0;
+        s_fieldDecodeCache.Clear();
     }
 
     private static string FormatHdSignature(StringBuilder sig, IEnumerable<(string Hash, VramTextureDumper.DumpedTexture Texture)> keys)
@@ -3871,6 +3958,8 @@ internal static unsafe partial class Program
         int matchCount = keys.Count;
         Task.Run(() =>
         {
+            var prevPriority = Thread.CurrentThread.Priority;
+            Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
             bool ok = false;
             try
             {
@@ -3921,6 +4010,7 @@ internal static unsafe partial class Program
             }
             finally
             {
+                Thread.CurrentThread.Priority = prevPriority;
                 lock (s_hdTextureLoadLock)
                 {
                     s_hdTextureLoadRunning = false;
@@ -4181,8 +4271,16 @@ internal static unsafe partial class Program
                         break;
                     }
                     var old = s_hdDecodeCache[oldestKey];
-                    s_hdDecodeCacheBytes -= (long)old.Width * old.Height * 4;
+                    long evicted = (long)old.Width * old.Height * 4;
+                    s_hdDecodeCacheBytes -= evicted;
+                    s_hdEvictedBytes += evicted;
                     s_hdDecodeCache.Remove(oldestKey);
+                }
+
+                if (s_hdEvictedBytes >= 128L * 1024 * 1024)
+                {
+                    s_hdEvictedBytes = 0;
+                    System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
                 }
 
                 s_hdDecodeCache[key] = new HdDecodedPng
@@ -4203,30 +4301,38 @@ internal static unsafe partial class Program
     private static bool TryDecodePngRgba(string path, out int width, out int height, out byte[] rgba)
     {
         width = 0; height = 0; rgba = [];
+        byte[]? rentedFile = null;
+        byte[]? rentedPrev = null;
+        byte[]? rentedCurr = null;
         try
         {
-            byte[] file = File.ReadAllBytes(path);
-            if (file.Length < 33 || file[0] != 0x89 || file[1] != 0x50 || file[2] != 0x4E || file[3] != 0x47) return false;
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (fs.Length < 33 || fs.Length > int.MaxValue) return false;
+            int fileLen = (int)fs.Length;
+            rentedFile = System.Buffers.ArrayPool<byte>.Shared.Rent(fileLen);
+            fs.ReadExactly(rentedFile, 0, fileLen);
+            var file = rentedFile.AsSpan(0, fileLen);
+            if (file[0] != 0x89 || file[1] != 0x50 || file[2] != 0x4E || file[3] != 0x47) return false;
             int pos = 8;
             byte bitDepth = 0, colorType = 0, interlace = 0;
-            using var idat = new MemoryStream();
-            while (pos + 12 <= file.Length)
+            using var idat = new MemoryStream(fileLen);
+            while (pos + 12 <= fileLen)
             {
-                int len = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(pos, 4));
-                var type = file.AsSpan(pos + 4, 4);
+                int len = BinaryPrimitives.ReadInt32BigEndian(file.Slice(pos, 4));
+                var type = file.Slice(pos + 4, 4);
                 int dataPos = pos + 8;
-                if (len < 0 || dataPos + len + 4 > file.Length) break;
+                if (len < 0 || dataPos + len + 4 > fileLen) break;
                 if (type.SequenceEqual("IHDR"u8) && len >= 13)
                 {
-                    width = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(dataPos, 4));
-                    height = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(dataPos + 4, 4));
+                    width = BinaryPrimitives.ReadInt32BigEndian(file.Slice(dataPos, 4));
+                    height = BinaryPrimitives.ReadInt32BigEndian(file.Slice(dataPos + 4, 4));
                     bitDepth = file[dataPos + 8];
                     colorType = file[dataPos + 9];
                     interlace = file[dataPos + 12];
                 }
                 else if (type.SequenceEqual("IDAT"u8))
                 {
-                    idat.Write(file, dataPos, len);
+                    idat.Write(rentedFile, dataPos, len);
                 }
                 else if (type.SequenceEqual("IEND"u8))
                 {
@@ -4241,14 +4347,17 @@ internal static unsafe partial class Program
             idat.Position = 0;
             using var z = new ZLibStream(idat, CompressionMode.Decompress);
             int stride = width * bpp;
-            byte[] prev = new byte[stride];
-            byte[] curr = new byte[stride];
+            rentedPrev = System.Buffers.ArrayPool<byte>.Shared.Rent(stride);
+            rentedCurr = System.Buffers.ArrayPool<byte>.Shared.Rent(stride);
+            Array.Clear(rentedPrev, 0, stride);
+            byte[] prev = rentedPrev;
+            byte[] curr = rentedCurr;
             rgba = new byte[width * height * 4];
             for (int y = 0; y < height; y++)
             {
                 int filter = z.ReadByte();
                 if (filter < 0) return false;
-                z.ReadExactly(curr);
+                z.ReadExactly(curr, 0, stride);
                 for (int i = 0; i < stride; i++)
                 {
                     byte a = i >= bpp ? curr[i - bpp] : (byte)0;
@@ -4278,6 +4387,12 @@ internal static unsafe partial class Program
             return true;
         }
         catch { return false; }
+        finally
+        {
+            if (rentedCurr is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rentedCurr);
+            if (rentedPrev is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rentedPrev);
+            if (rentedFile is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rentedFile);
+        }
 
         static byte Paeth(byte a, byte b, byte c)
         {
@@ -4471,12 +4586,24 @@ internal static unsafe partial class Program
         _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
     }
 
+    internal static void ResetBattleVisualState()
+    {
+        Volatile.Write(ref s_inBattle, false);
+        Volatile.Write(ref s_suppressBattleHudSplit, false);
+        Interlocked.Exchange(ref s_battleHudRevealFrames, -1);
+        NTRModern.ARM9.EnemyHealth.Clear();
+        VehiclePassengerCombat.ResetTransfers();
+        VehiclePassengerCombat.ResetPvpOpponentSeats();
+        BattleAttackMemory.ResetBattle();
+    }
+
     /// <summary>
     /// 进程内重载前把重编译函数表恢复成初始状态（清掉上一局动态加载/卸载过的 overlay 函数），
     /// 再登记续点表；否则旧 session 的 overlay 映射会残留在静态 Functions 里。
     /// </summary>
     private static void ResetRecompiledFunctionTables()
     {
+        ResetBattleVisualState();
         LibRecomp.ARM9.Recomp.RegisterSections(
             RecompiledFuncs.ARM9.Funcs.Sections, RecompiledFuncs.ARM9.Funcs.OverlaySections);
         LibRecomp.ARM7.Recomp.RegisterSections(
@@ -4662,6 +4789,11 @@ internal static unsafe partial class Program
                     break;
                 case Mm3Action.SaveSlot:
                 {
+                    if (WanMultiplayer.IsActive)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "联机对战", "联机对战期间已禁用即时存档/读档，防止双方掉线或不同步。", 3500);
+                        break;
+                    }
                     int slot = item.Arg is >= 1 and <= SaveSlots.Count ? item.Arg : _saveSlot;
                     if (!_emulationStarted)
                     {
@@ -4702,6 +4834,11 @@ internal static unsafe partial class Program
                 }
                 case Mm3Action.LoadSlot:
                 {
+                    if (WanMultiplayer.IsActive)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "联机对战", "联机对战期间已禁用即时存档/读档，防止双方掉线或不同步。", 3500);
+                        break;
+                    }
                     int slot = item.Arg is >= 1 and <= SaveSlots.Count ? item.Arg : _saveSlot;
                     string statePath = SaveSlots.StatePathOf(_dataFolder, slot);
                     var loadClock = Stopwatch.StartNew();
@@ -5036,9 +5173,14 @@ internal static unsafe partial class Program
                     }
                     // 新增配置项同步:UI 可能改了服务器地址 / UDP 端口 / 昵称 / 叠加层 / 金手指位掩码,
                     // 这里把联机参数同步成设置值,下次建房 / 加入即生效。
+                    string prevWanUrl = s_wanServerUrl;
                     s_wanServerUrl = string.IsNullOrWhiteSpace(_settings.WanServerUrl)
                         ? WanMultiplayer.DefaultServerUrl
                         : _settings.WanServerUrl.Trim();
+                    if (!string.Equals(prevWanUrl, s_wanServerUrl, StringComparison.OrdinalIgnoreCase))
+                    {
+                        WanMultiplayer.ProbeServerHealth(s_wanServerUrl, force: true);
+                    }
                     _settings.WanUdpPort = Math.Clamp(_settings.WanUdpPort, 1, 65535);
                     s_wanUdpPort = (ushort)_settings.WanUdpPort;
                     ExperimentalFeatures.ApplyLiveSettings(_settings, WanMultiplayer.IsActive);
@@ -5182,18 +5324,128 @@ internal static unsafe partial class Program
                 case Mm3Action.Quit:
                     _running = false;
                     break;
+                case Mm3Action.WanOpenLobby:
+                {
+                    WanNativeBattleDriver.SetDataFolder(_dataFolder);
+                    RefreshAndPublishWanSaves();
+                    PublishWanRoomState();
+                    break;
+                }
+                case Mm3Action.WanSelectChar:
+                {
+                    if (s_wanMyReady) break;
+                    s_wanSelectedCharSlot = Math.Clamp(item.Arg, 0, 2);
+                    s_wanRoomStateDirty = true;
+                    break;
+                }
+                case Mm3Action.WanSelectSave:
+                {
+                    if (s_wanMyReady) break;
+                    int slot = Math.Clamp(item.Arg, 0, WanBatterySaveReader.SlotCount - 1);
+                    if (s_wanBatterySaves.Length > slot && !s_wanBatterySaves[slot].Valid) break;
+                    s_wanSelectedSaveSlot = slot;
+                    string saveSummary = GetSelectedWanSaveSummary();
+                    string nick = string.IsNullOrWhiteSpace(_settings.WanNickname) ? WanMultiplayer.DefaultNickname : _settings.WanNickname.Trim();
+                    if (WanMultiplayer.IsActive)
+                    {
+                        if (WanMultiplayer.IsHost) s_wanHostSave = saveSummary;
+                        else s_wanGuestSave = saveSummary;
+                        WanMultiplayer.PostRoomSignalAsync(s_wanServerUrl, WanMultiplayer.RoomCode,
+                            WanMultiplayer.IsHost ? "host_save" : "guest_save", nick, saveSummary);
+                    }
+                    s_wanRoomStateDirty = true;
+                    break;
+                }
+                case Mm3Action.WanSetReady:
+                {
+                    if (!WanMultiplayer.IsActive)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "联机对战", "请先创建或加入房间。", 3000);
+                        break;
+                    }
+                    bool wantReady = item.Arg != 0;
+                    s_wanMyReady = wantReady;
+                    string saveSummary = GetSelectedWanSaveSummary();
+                    string nick = string.IsNullOrWhiteSpace(_settings.WanNickname) ? WanMultiplayer.DefaultNickname : _settings.WanNickname.Trim();
+                    WanMultiplayer.SetLocalNickname(nick);
+                    if (WanMultiplayer.IsHost)
+                    {
+                        s_wanHostReady = wantReady;
+                        s_wanHostSave = saveSummary;
+                        WanMultiplayer.PostRoomSignalAsync(s_wanServerUrl, WanMultiplayer.RoomCode,
+                            wantReady ? "host_ready" : "host_unready", nick, saveSummary);
+                        UiBridge.mm3_ui_show_toast("wan_sys", "系统",
+                            wantReady ? $"房主已准备（{saveSummary}）。" : "房主已取消准备。", 3500);
+                    }
+                    else
+                    {
+                        s_wanGuestReady = wantReady;
+                        s_wanGuestSave = saveSummary;
+                        WanMultiplayer.PostRoomSignalAsync(s_wanServerUrl, WanMultiplayer.RoomCode,
+                            wantReady ? "guest_ready" : "guest_unready", nick, saveSummary);
+                        UiBridge.mm3_ui_show_toast("wan_sys", "系统",
+                            wantReady ? $"已准备就绪（{saveSummary}），等待房主准备后自动开房！" : "已取消准备。", 3500);
+                    }
+                    s_wanRoomStateDirty = true;
+                    TryTriggerBothReadyLaunch(startEmulation);
+                    break;
+                }
+                case Mm3Action.WanRefreshRooms:
+                    WanMultiplayer.FetchLobbyRooms(s_wanServerUrl, force: true);
+                    break;
                 case Mm3Action.WanHost:
                 {
+                    string mode = WanModeValidator.ModeFree;
+                    bool isPublic = true;
+                    string roomName = $"{(string.IsNullOrWhiteSpace(_settings.WanNickname) ? WanMultiplayer.DefaultNickname : _settings.WanNickname.Trim())}的房间";
+                    if (!string.IsNullOrWhiteSpace(item.Path))
+                    {
+                        string[] parts = item.Path.Split('|', 4);
+                        if (parts.Length >= 1 && !string.IsNullOrWhiteSpace(parts[0])) mode = WanModeValidator.NormalizeMode(parts[0]);
+                        if (parts.Length >= 2 && (parts[1] == "0" || parts[1] == "false")) isPublic = false;
+                        if (parts.Length >= 3 && !string.IsNullOrWhiteSpace(parts[2])) roomName = parts[2].Trim();
+                        if (parts.Length >= 4 && !string.IsNullOrWhiteSpace(parts[3])) s_wanRules = WanBattleRules.Parse(parts[3]);
+                        else s_wanRules = WanBattleRules.Default;
+                    }
+                    s_wanGuestReady = false;
+
+                    if (!WanModeValidator.ValidateLiveParty(mode, _emulationStarted, out string ruleMsg))
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "不符合模式规则", ruleMsg, 5500);
+                        break;
+                    }
+
+                    string activeUrl = string.IsNullOrWhiteSpace(_settings.WanServerUrl) ? WanMultiplayer.DefaultServerUrl : _settings.WanServerUrl.Trim();
                     bool ok = WanMultiplayer.Start(
-                        string.IsNullOrWhiteSpace(_settings.WanServerUrl) ? WanMultiplayer.DefaultServerUrl : _settings.WanServerUrl.Trim(),
+                        activeUrl,
                         (ushort)Math.Clamp(_settings.WanUdpPort, 1, 65535),
                         true, null, s_wanForceRelay,
                         out string? code, out string? err);
                     if (ok)
                     {
+                        s_wanCurrentMode = mode;
+                        s_wanRoomName = roomName;
                         string roomCode = string.IsNullOrEmpty(code) ? WanMultiplayer.RoomCode : code!;
+                        string nick = string.IsNullOrWhiteSpace(_settings.WanNickname) ? WanMultiplayer.DefaultNickname : _settings.WanNickname.Trim();
+                        s_wanHostName = nick;
+                        s_wanGuestName = "";
+                        s_wanGuestPresent = false;
+                        s_wanMyReady = false;
+                        s_wanHostReady = false;
+                        s_wanGuestReady = false;
+                        s_wanDsLaunchTriggered = false;
+                        RefreshAndPublishWanSaves();
+                        s_wanHostSave = GetSelectedWanSaveSummary();
+                        s_wanGuestSave = "";
+                        WanMultiplayer.SetLocalNickname(nick);
+                        WanMultiplayer.UpdateRoomMetaAsync(activeUrl, roomCode, mode, nick, roomName, isPublic, s_wanRules.Describe(), s_wanRules.Encode());
+                        WanMultiplayer.PostRoomSignalAsync(activeUrl, roomCode, "host_save", nick, s_wanHostSave);
+                        WanMultiplayer.FetchLobbyRooms(activeUrl, force: true);
                         CopyToClipboard(roomCode);
-                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", $"房间已开启，房间码 {roomCode}（已复制）", 5000);
+                        s_wanRoomStateDirty = true;
+                        string extra = string.IsNullOrEmpty(ruleMsg) ? "" : $"（{ruleMsg}）";
+                        UiBridge.mm3_ui_show_toast("wan_sys", "系统",
+                            $"已创建房间 [{roomCode}]（{s_wanRules.Describe()}）。请选择存档并点击「准备就绪」，双方均准备后自动开启 DS 房间！{extra}", 5500);
                         NotifyWanCheatAutoDisabled();
                     }
                     else
@@ -5204,21 +5456,60 @@ internal static unsafe partial class Program
                 }
                 case Mm3Action.WanJoin:
                 {
-                    string joinCode = ExtractRoomCode(item.Path);
+                    string rawPath = item.Path ?? "";
+                    string joinCodePart = rawPath;
+                    string? modeHint = null;
+                    int pipeIdx = rawPath.IndexOf('|');
+                    if (pipeIdx >= 0)
+                    {
+                        joinCodePart = rawPath[..pipeIdx];
+                        modeHint = rawPath[(pipeIdx + 1)..];
+                    }
+
+                    string joinCode = ExtractRoomCode(joinCodePart);
                     if (joinCode.Length != 6)
                     {
                         UiBridge.mm3_ui_show_toast("warning", "WAN 联机", "房间码无效（需要 6 位字母/数字）。", 4000);
                         break;
                     }
 
+                    if (WanMultiplayer.IsActive && string.Equals(WanMultiplayer.RoomCode, joinCode, StringComparison.OrdinalIgnoreCase))
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "WAN 联机", "你已在当前房间中，不能重复加入。", 3500);
+                        break;
+                    }
+
+                    string ruleMsg = "";
+                    if (!string.IsNullOrWhiteSpace(modeHint) && !WanModeValidator.ValidateLiveParty(modeHint, _emulationStarted, out ruleMsg))
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "不符合房间模式", ruleMsg, 5500);
+                        break;
+                    }
+
+                    string activeUrl = string.IsNullOrWhiteSpace(_settings.WanServerUrl) ? WanMultiplayer.DefaultServerUrl : _settings.WanServerUrl.Trim();
                     bool ok = WanMultiplayer.Start(
-                        string.IsNullOrWhiteSpace(_settings.WanServerUrl) ? WanMultiplayer.DefaultServerUrl : _settings.WanServerUrl.Trim(),
+                        activeUrl,
                         (ushort)Math.Clamp(_settings.WanUdpPort, 1, 65535),
                         false, joinCode, s_wanForceRelay,
                         out _, out string? err);
                     if (ok)
                     {
-                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", $"已加入房间 {joinCode}", 5000);
+                        s_wanCurrentMode = string.IsNullOrWhiteSpace(modeHint) ? WanModeValidator.ModeFree : WanModeValidator.NormalizeMode(modeHint);
+                        string nick = string.IsNullOrWhiteSpace(_settings.WanNickname) ? WanMultiplayer.DefaultNickname : _settings.WanNickname.Trim();
+                        s_wanGuestName = nick;
+                        s_wanGuestPresent = true;
+                        s_wanMyReady = false;
+                        s_wanGuestReady = false;
+                        s_wanDsLaunchTriggered = false;
+                        RefreshAndPublishWanSaves();
+                        s_wanGuestSave = GetSelectedWanSaveSummary();
+                        WanMultiplayer.SetLocalNickname(nick);
+                        WanMultiplayer.PostRoomSignalAsync(activeUrl, joinCode, "guest_join", nick);
+                        WanMultiplayer.PostRoomSignalAsync(activeUrl, joinCode, "guest_save", nick, s_wanGuestSave);
+                        WanMultiplayer.FetchLobbyRooms(activeUrl, force: true);
+                        s_wanRoomStateDirty = true;
+                        string extra = string.IsNullOrEmpty(ruleMsg) ? "" : $"（{ruleMsg}）";
+                        UiBridge.mm3_ui_show_toast("wan_sys", "系统", $"已加入房间 [{joinCode}]，请选择参战存档并点击「准备就绪」。{extra}", 5000);
                         NotifyWanCheatAutoDisabled();
                     }
                     else
@@ -5228,9 +5519,50 @@ internal static unsafe partial class Program
                     break;
                 }
                 case Mm3Action.WanLeave:
+                {
+                    string nick = string.IsNullOrWhiteSpace(_settings.WanNickname) ? WanMultiplayer.DefaultNickname : _settings.WanNickname.Trim();
+                    if (WanMultiplayer.IsActive)
+                    {
+                        WanMultiplayer.SendControl(nick, $"LEAVE|{nick}");
+                        WanMultiplayer.PostRoomSignalAsync(s_wanServerUrl, WanMultiplayer.RoomCode,
+                            WanMultiplayer.IsHost ? "host_leave" : "guest_leave", nick);
+                    }
+                    s_wanMyReady = false;
+                    s_wanHostReady = false;
+                    s_wanGuestReady = false;
+                    s_wanGuestPresent = false;
+                    s_wanDsLaunchTriggered = false;
+                    WanNativeBattleDriver.Cancel();
                     WanMultiplayer.Shutdown();
-                    UiBridge.mm3_ui_show_toast("info", "WAN 联机", "已断开联机", 3000);
+                    WanMultiplayer.FetchLobbyRooms(s_wanServerUrl, force: true);
+                    s_wanRoomStateDirty = true;
+                    UiBridge.mm3_ui_show_toast("wan_sys", "系统", "已离开房间。", 3000);
                     break;
+                }
+                case Mm3Action.WanGuestReady:
+                {
+                    if (!WanMultiplayer.IsActive)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "联机对战", "请先加入房间。", 3000);
+                        break;
+                    }
+                    string nick = string.IsNullOrWhiteSpace(_settings.WanNickname) ? WanMultiplayer.DefaultNickname : _settings.WanNickname.Trim();
+                    WanMultiplayer.SetLocalNickname(nick);
+                    WanMultiplayer.SendControl(nick, $"READY|{nick}|1");
+                    WanMultiplayer.PostRoomSignalAsync(s_wanServerUrl, WanMultiplayer.RoomCode, "guest_ready", nick);
+                    UiBridge.mm3_ui_show_toast("wan_sys", "系统", "已发送准备就绪消息，等待房主开启 DS 房间...", 4500);
+                    break;
+                }
+                case Mm3Action.WanStartBattle:
+                {
+                    if (!WanMultiplayer.IsActive)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "联机对战", "请先创建或加入房间。", 3500);
+                        break;
+                    }
+                    TryTriggerBothReadyLaunch(startEmulation);
+                    break;
+                }
                 case Mm3Action.WanCopyCode:
                 {
                     string roomCode = WanMultiplayer.RoomCode;
@@ -5255,6 +5587,7 @@ internal static unsafe partial class Program
                     // 旧快捷切换动作兼容:同步进设置并落盘,UI 设置面板下次打开显示的就是新地址。
                     _settings.WanServerUrl = s_wanServerUrl;
                     _settings.Save(_settingsPath);
+                    WanMultiplayer.ProbeServerHealth(s_wanServerUrl, force: true);
                     UiBridge.mm3_ui_show_toast("info", "WAN 服务器", s_wanServerUrl, 3000);
                     break;
                 case Mm3Action.WanToggleRelay:
@@ -5273,9 +5606,16 @@ internal static unsafe partial class Program
                     string nickname = string.IsNullOrWhiteSpace(_settings.WanNickname)
                         ? WanMultiplayer.DefaultNickname
                         : _settings.WanNickname.Trim();
+                    WanMultiplayer.SetLocalNickname(nickname);
                     if (WanMultiplayer.SendChat(nickname, chatText, out string? chatError))
                     {
                         // 本地也回显一条,方便确认消息已经发出。
+                        UiBridge.mm3_ui_show_toast("chat", $"我 ({nickname})", chatText, 5500);
+                    }
+                    else if (WanMultiplayer.IsActive && !string.IsNullOrEmpty(WanMultiplayer.RoomCode))
+                    {
+                        // 大厅阶段 DS WM 尚未握手成功时，通过 HTTP 房间信令兜底转发聊天消息。
+                        WanMultiplayer.PostRoomSignalAsync(s_wanServerUrl, WanMultiplayer.RoomCode, "chat", nickname, chatText);
                         UiBridge.mm3_ui_show_toast("chat", $"我 ({nickname})", chatText, 5500);
                     }
                     else
@@ -5307,6 +5647,37 @@ internal static unsafe partial class Program
         }
     }
 
+    private static unsafe void DrainWanLobbyRooms()
+    {
+        if (_sdlWindow == 0 || !WanMultiplayer.TryConsumeLobbyRooms(out var rooms, out int revision))
+        {
+            return;
+        }
+
+        int n = Math.Min(rooms.Length, 32);
+        var buf = new UiBridge.Mm3WanRoomInfo[Math.Max(1, n)];
+        fixed (UiBridge.Mm3WanRoomInfo* ptr = buf)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var r = rooms[i];
+                WriteFixedUtf8(ptr[i].Code, 16, r.Code);
+                WriteFixedUtf8(ptr[i].Name, 64, r.Name);
+                WriteFixedUtf8(ptr[i].Mode, 24, r.Mode);
+                WriteFixedUtf8(ptr[i].ModeLabel, 48, r.ModeLabel);
+                WriteFixedUtf8(ptr[i].ModeRule, 128, r.ModeRule);
+                WriteFixedUtf8(ptr[i].HostName, 48, r.HostName);
+                ptr[i].Players = r.Players;
+                ptr[i].MaxPlayers = r.MaxPlayers;
+                ptr[i].IsPublic = r.IsPublic ? 1 : 0;
+                ptr[i].StatusFull = r.IsFull ? 1 : 0;
+                ptr[i].AgeSeconds = r.AgeSeconds;
+            }
+
+            UiBridge.mm3_ui_set_wan_rooms(ptr, n, revision);
+        }
+    }
+
     /// <summary>
     /// UI 线程每帧消费 dswan 的双端断开事件(事件回调 / 心跳兜底入队,这里才碰 RmlUi)。
     /// <list type="bullet">
@@ -5317,6 +5688,49 @@ internal static unsafe partial class Program
     /// <item><see cref="WanMultiplayer.EvGuestJoined"/>:客机已加入 —— 弹 info Toast「客机已加入房间」。</item>
     /// </list>
     /// </summary>
+    private static bool IsInActiveWanMatch() =>
+        s_wanDsLaunchTriggered ||
+        WanNativeBattleDriver.IsActive ||
+        WanNativeBattleDriver.IsInNativeVersusMode;
+
+    private static void ExitWanMatchToTitle(string toastMessage)
+    {
+        s_wanMyReady = false;
+        s_wanHostReady = false;
+        s_wanGuestReady = false;
+        s_wanGuestPresent = false;
+        s_wanGuestName = "";
+        s_wanGuestSave = "";
+        s_wanDsLaunchTriggered = false;
+        s_wanGuestLeftSuppressUntilMs = Environment.TickCount64 + 4000;
+        WanNativeBattleDriver.Cancel();
+        PublishWanMatchLoadingIfChanged();
+        WanMultiplayer.Shutdown();
+        WanMultiplayer.FetchLobbyRooms(s_wanServerUrl, force: true);
+        s_wanRoomStateDirty = true;
+        ResetBattleVisualState();
+
+        if (_emulationStarted)
+        {
+            _paused = false;
+            try { Game.FlushSave(); } catch { }
+            if (Game.StopForReload())
+            {
+                _emulationStarted = false;
+                ResetRecompiledFunctionTables();
+            }
+        }
+
+        Console.Error.WriteLine($"[WAN] {toastMessage}");
+        GameLogger.Info("WAN", toastMessage);
+        if (_sdlWindow != 0)
+        {
+            UiBridge.mm3_ui_close_wan_window();
+            UiBridge.mm3_ui_open_prelaunch();
+            UiBridge.mm3_ui_show_toast("warning", "联机断开", toastMessage, 6500);
+        }
+    }
+
     private static void DrainWanEvents()
     {
         while (WanMultiplayer.TryDequeueEvent(out int eventType, out _))
@@ -5324,32 +5738,376 @@ internal static unsafe partial class Program
             switch (eventType)
             {
                 case WanMultiplayer.EvHostLeft:
-                    // 客机侧:房主已销毁房间,客机必须立刻退出联机会话,否则 FIFO 会一直往已死的链路里灌。
+                    // 客机侧:房主已销毁房间或掉线,若正在对战则直接退回标题界面并弹窗提示。
+                    if (IsInActiveWanMatch())
+                    {
+                        ExitWanMatchToTitle("房主已退出游戏或掉线，已自动返回标题界面。");
+                        break;
+                    }
+                    s_wanMyReady = false;
+                    s_wanHostReady = false;
+                    s_wanGuestReady = false;
+                    s_wanGuestPresent = false;
+                    s_wanDsLaunchTriggered = false;
+                    WanNativeBattleDriver.Cancel();
                     WanMultiplayer.Shutdown();
+                    WanMultiplayer.FetchLobbyRooms(s_wanServerUrl, force: true);
+                    s_wanRoomStateDirty = true;
                     Console.Error.WriteLine("[WAN] 房主已关闭房间,客机自动断开联机。");
                     if (_sdlWindow != 0)
                     {
-                        UiBridge.mm3_ui_show_toast("warning", "WAN 联机", "房主已关闭房间，联机已断开", 6000);
+                        UiBridge.mm3_ui_show_toast("wan_sys", "系统", "房主已关闭房间，联机已断开。", 6000);
                     }
                     break;
 
                 case WanMultiplayer.EvGuestLeft:
+                    if (!WanMultiplayer.IsActive && !IsInActiveWanMatch())
+                    {
+                        break;
+                    }
+                    if (IsInActiveWanMatch())
+                    {
+                        ExitWanMatchToTitle("对手已退出游戏或掉线，已自动返回标题界面。");
+                        break;
+                    }
+                    s_wanGuestReady = false;
+                    s_wanGuestPresent = false;
+                    s_wanGuestName = "";
+                    s_wanGuestSave = "";
+                    s_wanDsLaunchTriggered = false;
+                    s_wanHostReady = false;
+                    s_wanMyReady = false;
+                    s_wanGuestLeftSuppressUntilMs = Environment.TickCount64 + 4000;
+                    WanMultiplayer.FetchLobbyRooms(s_wanServerUrl, force: true);
+                    s_wanRoomStateDirty = true;
                     Console.Error.WriteLine("[WAN] 客机已离开房间。");
                     if (_sdlWindow != 0)
                     {
-                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", "客机已离开房间", 4000);
+                        UiBridge.mm3_ui_show_toast("wan_sys", "系统", "有玩家离开了房间。", 4000);
                     }
                     break;
 
                 case WanMultiplayer.EvGuestJoined:
+                    s_wanGuestLeftSuppressUntilMs = 0;
+                    WanMultiplayer.FetchLobbyRooms(s_wanServerUrl, force: true);
                     Console.Error.WriteLine("[WAN] 客机已加入房间。");
                     if (_sdlWindow != 0)
                     {
-                        UiBridge.mm3_ui_show_toast("info", "WAN 联机", "客机已加入房间", 4000);
+                        UiBridge.mm3_ui_show_toast("wan_sys", "系统", "有玩家进入了房间！", 4000);
                     }
                     break;
+
+                case WanMultiplayer.EvConnectedToHost:
+                {
+                    string nick = string.IsNullOrWhiteSpace(_settings.WanNickname) ? WanMultiplayer.DefaultNickname : _settings.WanNickname.Trim();
+                    WanMultiplayer.SendControl(nick, $"JOIN|{nick}");
+                    Console.Error.WriteLine("[WAN] 客机已连通房主，已发送 JOIN 控制帧。");
+                    break;
+                }
             }
         }
+    }
+
+    private static void DrainWanControlMessages(Func<bool> startEmulation)
+    {
+        if (_sdlWindow == 0)
+        {
+            return;
+        }
+
+        string myNick = string.IsNullOrWhiteSpace(_settings.WanNickname) ? WanMultiplayer.DefaultNickname : _settings.WanNickname.Trim();
+        while (WanMultiplayer.TryDequeueControlMessage(out string sender, out string payload))
+        {
+            string[] parts = payload.Split('|', 3);
+            string cmd = parts[0];
+            if (cmd == "JOIN")
+            {
+                string peerNick = parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]) ? parts[1].Trim() : sender;
+                s_wanGuestLeftSuppressUntilMs = 0;
+                s_wanGuestPresent = true;
+                s_wanGuestName = peerNick;
+                s_wanRoomStateDirty = true;
+                UiBridge.mm3_ui_show_toast("wan_sys", "系统", $"{peerNick} 进入了房间！", 4500);
+                WanMultiplayer.SendControl(myNick, $"WELCOME|{myNick}|{s_wanCurrentMode}");
+                WanMultiplayer.FetchLobbyRooms(s_wanServerUrl, force: true);
+            }
+            else if (cmd == "WELCOME")
+            {
+                string hostNick = parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]) ? parts[1].Trim() : sender;
+                s_wanHostName = hostNick;
+                if (parts.Length >= 3 && !string.IsNullOrWhiteSpace(parts[2]))
+                {
+                    s_wanCurrentMode = WanModeValidator.NormalizeMode(parts[2]);
+                }
+                s_wanRoomStateDirty = true;
+                UiBridge.mm3_ui_show_toast("wan_sys", "系统",
+                    $"已连接房主 {hostNick}（模式：{WanModeValidator.GetModeLabel(s_wanCurrentMode)}）", 4500);
+            }
+            else if (cmd == "LEAVE")
+            {
+                string peerNick = parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]) ? parts[1].Trim() : sender;
+                if (IsInActiveWanMatch())
+                {
+                    ExitWanMatchToTitle($"{peerNick} 已退出游戏或掉线，已自动返回标题界面。");
+                    break;
+                }
+                s_wanGuestReady = false;
+                s_wanGuestPresent = false;
+                s_wanGuestName = "";
+                s_wanGuestSave = "";
+                s_wanDsLaunchTriggered = false;
+                s_wanHostReady = false;
+                s_wanMyReady = false;
+                s_wanGuestLeftSuppressUntilMs = Environment.TickCount64 + 4000;
+                s_wanRoomStateDirty = true;
+                UiBridge.mm3_ui_show_toast("wan_sys", "系统", $"{peerNick} 离开了房间。", 4500);
+                WanMultiplayer.FetchLobbyRooms(s_wanServerUrl, force: true);
+            }
+            else if (cmd == "READY")
+            {
+                string peerNick = parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]) ? parts[1].Trim() : sender;
+                if (WanMultiplayer.IsHost)
+                {
+                    s_wanGuestPresent = true;
+                    s_wanGuestName = peerNick;
+                    s_wanGuestReady = true;
+                }
+                else
+                {
+                    s_wanHostReady = true;
+                }
+                s_wanRoomStateDirty = true;
+                UiBridge.mm3_ui_show_toast("wan_sys", "系统", $"{peerNick} 已准备就绪！", 4500);
+                TryTriggerBothReadyLaunch(startEmulation);
+            }
+            else if (cmd == "UNREADY")
+            {
+                string peerNick = parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]) ? parts[1].Trim() : sender;
+                if (WanMultiplayer.IsHost) s_wanGuestReady = false;
+                else s_wanHostReady = false;
+                s_wanRoomStateDirty = true;
+                UiBridge.mm3_ui_show_toast("wan_sys", "系统", $"{peerNick} 取消了准备。", 3500);
+            }
+            else if (cmd == "DS_OPEN")
+            {
+                if (WanMultiplayer.IsHost || s_wanDsLaunchTriggered)
+                {
+                    continue;
+                }
+                s_wanDsLaunchTriggered = true;
+                if (parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]))
+                {
+                    s_wanRules = WanBattleRules.Parse(parts[1]);
+                }
+                if (parts.Length >= 3 && int.TryParse(parts[2].Trim(), out int mapIdx))
+                {
+                    s_wanRandomMapIndex = mapIdx;
+                    WanNativeBattleDriver.SetRandomMapIndex(mapIdx);
+                }
+                if (_sdlWindow != 0)
+                {
+                    UiBridge.mm3_ui_close_wan_window();
+                    UiBridge.mm3_ui_hide_prelaunch();
+                }
+                WanNativeBattleDriver.SetDataFolder(_dataFolder);
+                WanNativeBattleDriver.ArmDirectGuest(s_wanSelectedSaveSlot, s_wanSelectedCharSlot);
+                PublishWanMatchLoadingIfChanged();
+                LaunchWanDirectEmulation(startEmulation);
+            }
+        }
+    }
+
+    private static string GetSelectedWanSaveSummary()
+    {
+        if (s_wanBatterySaves.Length > s_wanSelectedSaveSlot && s_wanBatterySaves[s_wanSelectedSaveSlot].Valid)
+        {
+            var s = s_wanBatterySaves[s_wanSelectedSaveSlot];
+            if (s_wanRules.Format == 1 && s.CharLabels is { Length: 3 })
+            {
+                string c = s.CharLabels[Math.Clamp(s_wanSelectedCharSlot, 0, 2)];
+                return $"{s.Summary} · 出战:{c}";
+            }
+            return s.Summary;
+        }
+        return $"存档{s_wanSelectedSaveSlot + 1}";
+    }
+
+    private static unsafe void RefreshAndPublishWanSaves()
+    {
+        var (slots, defaultSlot) = WanBatterySaveReader.Read(_dataFolder);
+        s_wanBatterySaves = slots;
+        s_wanDefaultSaveSlot = defaultSlot;
+        if (s_wanSelectedSaveSlot < 0 || s_wanSelectedSaveSlot >= slots.Length || !slots[s_wanSelectedSaveSlot].Valid)
+        {
+            s_wanSelectedSaveSlot = defaultSlot;
+        }
+
+        if (_sdlWindow == 0) return;
+        var native = new UiBridge.Mm3WanSaveSlotInfo[WanBatterySaveReader.SlotCount];
+        fixed (UiBridge.Mm3WanSaveSlotInfo* ptr = native)
+        {
+            for (int i = 0; i < WanBatterySaveReader.SlotCount; i++)
+            {
+                var s = slots[i];
+                ptr[i].Valid = s.Valid ? 1 : 0;
+                ptr[i].Slot = s.Slot;
+                ptr[i].Level = s.Level;
+                ptr[i].Tanks = s.Tanks;
+                ptr[i].Wanted = s.Wanted;
+                WriteFixedUtf8(ptr[i].Name, 32, s.Name);
+                WriteFixedUtf8(ptr[i].Playtime, 16, s.Playtime);
+                WriteFixedUtf8(ptr[i].Summary, 96, s.Summary);
+                ptr[i].CharCount = 3;
+                string[] cl = s.CharLabels ?? ["1号位", "2号位", "3号位"];
+                WriteFixedUtf8(ptr[i].CharLabel0, 48, cl.Length > 0 ? cl[0] : "1号位");
+                WriteFixedUtf8(ptr[i].CharLabel1, 48, cl.Length > 1 ? cl[1] : "2号位");
+                WriteFixedUtf8(ptr[i].CharLabel2, 48, cl.Length > 2 ? cl[2] : "3号位");
+            }
+            UiBridge.mm3_ui_set_wan_save_slots(ptr, WanBatterySaveReader.SlotCount, defaultSlot);
+        }
+    }
+
+    private static void LaunchWanDirectEmulation(Func<bool> startEmulation)
+    {
+        _paused = false;
+        if (_emulationStarted)
+        {
+            try { Game.FlushSave(); } catch { }
+            if (Game.StopForReload())
+            {
+                _emulationStarted = false;
+                ResetRecompiledFunctionTables();
+            }
+            else
+            {
+                return;
+            }
+        }
+
+        s_pendingLoadState = null;
+        Interlocked.Exchange(ref s_frames, 0);
+        if (startEmulation())
+        {
+            WanMultiplayer.ResyncMacIfActive();
+            s_wanRoomStateDirty = true;
+        }
+    }
+
+    private static void SyncWanActiveRoomStateFromServer(Func<bool> startEmulation)
+    {
+        if (!WanMultiplayer.TryGetActiveRoomSnapshot(out var room) || room is null)
+        {
+            return;
+        }
+
+        bool changed = false;
+        if (!string.IsNullOrEmpty(room.Name) && s_wanRoomName != room.Name) { s_wanRoomName = room.Name; changed = true; }
+        if (!string.IsNullOrEmpty(room.Rules))
+        {
+            var parsed = WanBattleRules.Parse(room.Rules);
+            if (parsed != s_wanRules) { s_wanRules = parsed; changed = true; }
+        }
+        if (!string.IsNullOrEmpty(room.HostName) && s_wanHostName != room.HostName) { s_wanHostName = room.HostName; changed = true; }
+        if (!WanMultiplayer.IsHost)
+        {
+            if (s_wanHostReady != room.HostReady) { s_wanHostReady = room.HostReady; changed = true; }
+            if (!string.IsNullOrEmpty(room.HostSave) && s_wanHostSave != room.HostSave) { s_wanHostSave = room.HostSave; changed = true; }
+        }
+        else
+        {
+            if (Environment.TickCount64 < s_wanGuestLeftSuppressUntilMs)
+            {
+                return;
+            }
+            bool present = room.Players >= 2 || !string.IsNullOrEmpty(room.GuestName);
+            if (s_wanGuestPresent != present) { s_wanGuestPresent = present; changed = true; }
+            if (s_wanGuestReady != room.GuestReady) { s_wanGuestReady = room.GuestReady; changed = true; }
+            if (!string.IsNullOrEmpty(room.GuestName) && s_wanGuestName != room.GuestName) { s_wanGuestName = room.GuestName; changed = true; }
+            if (!string.IsNullOrEmpty(room.GuestSave) && s_wanGuestSave != room.GuestSave) { s_wanGuestSave = room.GuestSave; changed = true; }
+        }
+
+        if (changed)
+        {
+            s_wanRoomStateDirty = true;
+            TryTriggerBothReadyLaunch(startEmulation);
+        }
+    }
+
+    private static void TryTriggerBothReadyLaunch(Func<bool> startEmulation)
+    {
+        if (!WanMultiplayer.IsActive || !WanMultiplayer.IsHost || s_wanDsLaunchTriggered)
+        {
+            return;
+        }
+        if (!s_wanHostReady || !s_wanGuestReady)
+        {
+            return;
+        }
+
+        s_wanDsLaunchTriggered = true;
+        s_wanRandomMapIndex = Random.Shared.Next(0, 1024);
+        if (_sdlWindow != 0)
+        {
+            UiBridge.mm3_ui_close_wan_window();
+            UiBridge.mm3_ui_hide_prelaunch();
+        }
+        WanNativeBattleDriver.SetDataFolder(_dataFolder);
+        WanNativeBattleDriver.SetRandomMapIndex(s_wanRandomMapIndex);
+        WanNativeBattleDriver.ArmDirectHost(s_wanSelectedSaveSlot, s_wanRules, s_wanSelectedCharSlot);
+        PublishWanMatchLoadingIfChanged();
+        LaunchWanDirectEmulation(startEmulation);
+    }
+
+    private static unsafe void PublishWanMatchLoadingIfChanged()
+    {
+        if (_sdlWindow == 0) return;
+        int rev = WanNativeBattleDriver.LoadingRevision;
+        if (rev == s_lastPublishedLoadingRev) return;
+        s_lastPublishedLoadingRev = rev;
+
+        var (phase, progress, stepIndex, stepText) = WanNativeBattleDriver.GetLoadingSnapshot();
+        UiBridge.Mm3WanMatchLoadingState st = default;
+        st.Phase = phase;
+        st.Progress = progress;
+        st.StepIndex = stepIndex;
+        st.StepTotal = 6;
+        WriteFixedUtf8(st.Title, 64, phase == 2 ? "战场就绪，即将开战！" : "正在连接联机战场...");
+        WriteFixedUtf8(st.StepText, 128, stepText);
+        WriteFixedUtf8(st.RuleSummary, 128, s_wanRules.Describe());
+        string h = string.IsNullOrWhiteSpace(s_wanHostName) ? "房主" : s_wanHostName;
+        string g = string.IsNullOrWhiteSpace(s_wanGuestName) ? "对手" : s_wanGuestName;
+        WriteFixedUtf8(st.VersusText, 128, $"{h}  VS  {g}");
+        UiBridge.mm3_ui_set_wan_match_loading(&st);
+    }
+
+    private static unsafe void PublishWanRoomState()
+    {
+        if (_sdlWindow == 0) return;
+        UiBridge.Mm3WanRoomState st = default;
+        st.InRoom = WanMultiplayer.IsActive ? 1 : 0;
+        st.IsHost = WanMultiplayer.IsHost ? 1 : 0;
+        st.SelectedSlot = s_wanSelectedSaveSlot;
+        st.MyReady = s_wanMyReady ? 1 : 0;
+        st.HostReady = s_wanHostReady ? 1 : 0;
+        st.GuestReady = s_wanGuestReady ? 1 : 0;
+        st.BgDriverState = WanNativeBattleDriver.DriverStateCode;
+        st.GuestPresent = s_wanGuestPresent ? 1 : 0;
+        st.IsSingleBattle = s_wanRules.Format == 1 ? 1 : 0;
+        st.SelectedChar = s_wanSelectedCharSlot;
+        WriteFixedUtf8(st.Code, 16, WanMultiplayer.RoomCode);
+        WriteFixedUtf8(st.RoomName, 64, s_wanRoomName);
+        WriteFixedUtf8(st.RuleSummary, 128, s_wanRules.Describe());
+        WriteFixedUtf8(st.HostName, 48, s_wanHostName);
+        WriteFixedUtf8(st.HostSave, 96, s_wanHostSave);
+        WriteFixedUtf8(st.GuestName, 48, s_wanGuestName);
+        WriteFixedUtf8(st.GuestSave, 96, s_wanGuestSave);
+
+        string hint = !WanMultiplayer.IsActive ? ""
+            : (!s_wanGuestPresent ? "等待对手加入房间..."
+            : (s_wanHostReady && s_wanGuestReady ? "双方均已准备，正在自动进入对战！"
+            : (s_wanMyReady ? "已准备就绪，等待对方准备..." : "请点选 1~3 号存档，然后点击「准备就绪」")));
+        WriteFixedUtf8(st.StatusHint, 128, hint);
+        UiBridge.mm3_ui_set_wan_room_state(&st);
     }
 
     private static void ShowOverlayToast(string type, string message, int durationMs = 3600)
@@ -6107,12 +6865,26 @@ internal static unsafe partial class Program
             _prevRogueRHeld = false;
             _prevRogueYHeld = false;
         }
-        // 菜单内仍跟踪按住状态，避免关菜单时误存档或读档。
-        bool allowSlots = _emulationStarted && !menuOpen;
+        // 菜单内仍跟踪按住状态，避免关菜单时误存档或读档；联机期间全面禁用即时存档热键。
+        bool allowSlots = _emulationStarted && !menuOpen && !WanMultiplayer.IsActive;
         PollSlot(ControlSlot.SlotSave, Mm3Action.SaveSlot, ref _saveHeld, keys, numKeys, allowSlots);
         PollSlot(ControlSlot.SlotPrev, Mm3Action.PrevSlot, ref _prevSlotHeld, keys, numKeys, allowSlots);
         PollSlot(ControlSlot.SlotNext, Mm3Action.NextSlot, ref _nextSlotHeld, keys, numKeys, allowSlots);
-        PollSlot(ControlSlot.SlotLoad, Mm3Action.LoadSlot, ref _loadHeld, keys, numKeys, allowSlots || (_emulationStarted && gameDialogOpen));
+        PollSlot(ControlSlot.SlotLoad, Mm3Action.LoadSlot, ref _loadHeld, keys, numKeys, allowSlots || (_emulationStarted && gameDialogOpen && !WanMultiplayer.IsActive));
+
+        if (WanNativeBattleDriver.ConsumeJustDisarmed())
+        {
+            s_releaseDialogButtons = true;
+        }
+        if (WanNativeBattleDriver.ShouldBlockUserInput)
+        {
+            _fastForwarding = false;
+            _prevFfKey = false;
+            Video.SetSpeedMultiplier(1.0f);
+            Keypad.Pressed = Buttons.None;
+            TouchScreen.Release();
+            return;
+        }
 
         if (!_emulationStarted || (menuOpen && !gameDialogOpen && UiBridge.mm3_ui_is_system_menu_open()))
         {
@@ -6164,12 +6936,21 @@ internal static unsafe partial class Program
             Keypad.Pressed = Buttons.None;
             return;
         }
-        if (ffActive && !_prevFfKey)
+        if (WanMultiplayer.IsActive)
         {
-            _fastForwarding = !_fastForwarding;
+            _fastForwarding = false;
+            _prevFfKey = false;
+            Video.SetSpeedMultiplier(1.0f);
         }
-        _prevFfKey = ffActive;
-        Video.SetSpeedMultiplier(_fastForwarding ? _settings.GetFastForwardMultiplier() : 1.0f);
+        else
+        {
+            if (ffActive && !_prevFfKey)
+            {
+                _fastForwarding = !_fastForwarding;
+            }
+            _prevFfKey = ffActive;
+            Video.SetSpeedMultiplier(_fastForwarding ? _settings.GetFastForwardMultiplier() : 1.0f);
+        }
         if (s_autopressSequence is not null)
         {
             // 无人守测试:MM3_AUTOPRESS 脚本接管按键,不要被真实键盘的“全松开”覆盖。
@@ -6182,12 +6963,19 @@ internal static unsafe partial class Program
             s_releaseDialogButtons = (state & dialogButtons) != 0;
             state &= ~dialogButtons;
         }
-        Keypad.Pressed = (s_autoNewGame ? s_autoPressed : state) | RoguelikeRuntime.GetSyntheticButtons();
+        Keypad.Pressed = (s_autoNewGame ? s_autoPressed : state)
+            | RoguelikeRuntime.GetSyntheticButtons();
     }
 
     private static void HandleTouchAtWindowPoint(float windowX, float windowY, bool initial = false)
     {
         if (_renderer is null || !_emulationStarted) return;
+        if (WanNativeBattleDriver.ShouldBlockUserInput)
+        {
+            _mouseDown = false;
+            TouchScreen.Release();
+            return;
+        }
         if (!Sdl3Native.SDL_GetWindowSize(_sdlWindow, out int logW, out int logH) || logW <= 0 || logH <= 0)
         {
             logW = _width;

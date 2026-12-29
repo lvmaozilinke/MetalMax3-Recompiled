@@ -30,3 +30,4 @@ BattleBikeSkills.cs 仅对前四个我方槽位的摩托状态 1 和技能 13、
 ## MM3 敌人扩展 HP
 
 ARM9/EnemyHealth.cs 提供单机战斗对象的扩展值、原生比例映射与总线读写。ARM9/Memory.Reset 清空扩展槽。MachineState 在有扩展对象时附加 battle.enemyHp.v1（10 组 32 位当前及最大 HP，共 80 字节），恢复主存后检查范围和映射再应用，旧档缺块时清空。入口、地址及验证见 [BattleDebug](../../src/host/Experimental/BattleDebug/README.md)。
+GeometryEngine.cs 中 BattleSprite.Drawing 由合并中文版 MMFX 人物绘制钩子临时设置。GX FIFO 和 PIPE 的 Entry 按入队时的标记传给 GeometryEngine.Polygons.cs 的 Polygon，保证延迟执行仍对应当前姿势。未导入时为空。调试及适用范围见 [MMFX](../../src/host/Experimental/BattleEffects/README.md)。

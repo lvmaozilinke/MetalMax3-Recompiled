@@ -592,7 +592,7 @@ internal static partial class GeometryEngine
         }
 
         var (depths, ws) = Depths(polygon, usesWBuffer);
-        PolygonRAM.Add(new Polygon(_attributesInUse, textureParameters, paletteBase, indices, facing >= 0, depths, ws));
+        PolygonRAM.Add(new Polygon(_attributesInUse, textureParameters, paletteBase, indices, facing >= 0, depths, ws, BattleSprite.Executing));
     }
 
     /// <summary>
@@ -697,7 +697,7 @@ internal static partial class GeometryEngine
         }
 
         var (depths, ws) = Depths(clipped, (swapParameters & WBuffering) != 0);
-        MarginPolygons.Add(new Polygon(_attributesInUse, textureParameters, paletteBase.Value, indices, isFrontFacing, depths, ws));
+        MarginPolygons.Add(new Polygon(_attributesInUse, textureParameters, paletteBase.Value, indices, isFrontFacing, depths, ws, BattleSprite.Executing));
     }
 
     private static void Forget()
@@ -996,8 +996,8 @@ internal static partial class GeometryEngine
     }
 
     internal readonly record struct Vertex(int X, int Y, int Z, int W, byte Red, byte Green, byte Blue, short S, short T, bool HasTexCoord, int ScreenX = 0, int ScreenY = 0);
-
-    internal readonly record struct Polygon(uint Attributes, uint TextureParameters, uint PaletteBase, int[] Vertices, bool IsFrontFacing, int[] Depths, int[] NormalizedWs);
+	
+	internal sealed record Polygon(uint Attributes, uint TextureParameters, uint PaletteBase, int[] Vertices, bool IsFrontFacing, int[] Depths, int[] NormalizedWs, BattleSprite? Sprite = null);
 
     private readonly record struct Reach(long Numerator, long Denominator)
     {

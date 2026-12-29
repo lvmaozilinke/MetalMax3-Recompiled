@@ -1,0 +1,1004 @@
+/* 《重装机兵3》广域网联机 · 双视图大厅 / 备战房间（RmlUi 6.3）
+ * 严格遵守：全部边框使用 border-width / border-color 拆分写法（禁用 border 简写），
+ * 所有中文文本块使用 display: block; white-space: normal; word-break: break-all; 确保换行。 */
+
+.wan-shell {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    box-sizing: border-box;
+    padding: 10dp 14dp 12dp 14dp;
+    gap: 10dp;
+    overflow: hidden;
+    decorator: vertical-gradient(#14231BF6 #09110CF8);
+}
+
+.hidden {
+    display: none;
+}
+
+/* ---------------- 顶部通用栏 ---------------- */
+.wan-header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex: 0 0 auto;
+    gap: 10dp;
+    padding: 4dp 48dp 10dp 2dp;
+    border-bottom-width: 2dp;
+    border-bottom-color: #7D6A38;
+}
+
+.wan-header-left {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 8dp;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.wan-badge-online {
+    flex: 0 0 auto;
+    padding: 2dp 8dp;
+    background-color: #F2BC4E;
+    color: #161C12;
+    font-family: var(--font-family-heading);
+    font-size: 13dp;
+    font-weight: bold;
+    letter-spacing: 1.2dp;
+}
+
+.wan-title {
+    flex: 0 0 auto;
+    font-family: var(--font-family-heading);
+    font-size: 22dp;
+    font-weight: bold;
+    color: #FFF4D4;
+    letter-spacing: 1dp;
+    white-space: nowrap;
+}
+
+.wan-pill {
+    flex: 0 0 auto;
+    padding: 2dp 9dp;
+    font-size: 13dp;
+    border-width: 1dp;
+    border-color: #455B48;
+    border-radius: 3dp;
+    background-color: #0D1A13;
+    color: #C9D3BD;
+    white-space: nowrap;
+}
+
+.wan-pill.connected {
+    border-color: #4ECDC4;
+    background-color: #0E2927;
+    color: #A5F3EE;
+}
+
+.wan-pill.srv-online {
+    border-color: #3E8E5A;
+    background-color: #0E2417;
+    color: #86EFAC;
+}
+
+.wan-pill.srv-offline {
+    border-color: #9A3B36;
+    background-color: #2A1212;
+    color: #FCA5A5;
+}
+
+.wan-pill.srv-checking {
+    border-color: #8C6D2F;
+    background-color: #241D0F;
+    color: #FDE68A;
+}
+
+.wan-pill.bg-ready {
+    border-color: #5CD070;
+    background-color: #102B19;
+    color: #9AF5AC;
+}
+
+.wan-pill.bg-boot {
+    border-color: #E0A83A;
+    background-color: #2B210E;
+    color: #FDE68A;
+}
+
+.wan-header-actions {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 6dp;
+}
+
+/* ---------------- 视图容器 ---------------- */
+.wan-view {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    gap: 10dp;
+    overflow: hidden;
+}
+
+.wan-view.hidden {
+    display: none;
+}
+
+/* ---------------- 可折叠设置抽屉 ---------------- */
+.wan-settings-drawer {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto;
+    padding: 9dp 12dp;
+    gap: 7dp;
+    border-width: 1dp;
+    border-color: #4C6348;
+    background-color: #0B1610F0;
+}
+
+.wan-settings-drawer.hidden {
+    display: none;
+}
+
+.wan-settings-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 8dp;
+}
+
+.wan-set-label {
+    flex: 0 0 44dp;
+    font-size: 13dp;
+    color: #B9C4AA;
+    white-space: nowrap;
+}
+
+.wan-set-label-sm {
+    flex: 0 0 auto;
+    font-size: 13dp;
+    color: #B9C4AA;
+    white-space: nowrap;
+}
+
+.wan-nick-input { flex: 0 0 150dp; }
+.wan-port-input { flex: 0 0 68dp; }
+.wan-url-input  { flex: 1 1 0; }
+.wan-transport-btn { flex: 1 1 0; text-align: left; }
+
+/* ---------------- 大厅双栏布局 ---------------- */
+.wan-lobby-body {
+    display: flex;
+    flex-direction: row;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    gap: 12dp;
+    overflow: hidden;
+}
+
+.wan-lobby-left {
+    display: flex;
+    flex-direction: column;
+    flex: 10 1 0;
+    min-width: 0;
+    min-height: 0;
+    gap: 10dp;
+    overflow: hidden;
+}
+
+.wan-lobby-right {
+    display: flex;
+    flex-direction: column;
+    flex: 12 1 0;
+    min-width: 0;
+    min-height: 0;
+    gap: 10dp;
+    overflow: hidden;
+}
+
+/* ---------------- 备战房间视图 ---------------- */
+.wan-room-banner {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex: 0 0 auto;
+    gap: 10dp;
+    padding: 8dp 12dp;
+    border-width: 1dp;
+    border-color: #5C6F47;
+    border-left-width: 4dp;
+    border-left-color: #F2BC4E;
+    background-color: #122119EE;
+}
+
+.wan-room-banner-left {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 8dp;
+}
+
+.wan-room-banner-title {
+    font-family: var(--font-family-heading);
+    font-size: 19dp;
+    font-weight: bold;
+    color: #FFF4D4;
+    white-space: nowrap;
+}
+
+.wan-room-banner-rule {
+    display: block;
+    font-size: 13dp;
+    color: #D7D1B2;
+    white-space: normal;
+    word-break: break-all;
+}
+
+.wan-vs-arena {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    flex: 0 0 auto;
+    gap: 12dp;
+}
+
+.wan-player-card {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 12dp 14dp;
+    gap: 7dp;
+    border-width: 1dp;
+    border-color: #465B45;
+    border-top-width: 3dp;
+    border-top-color: #4ECDC4;
+    background-color: #0F1E16F0;
+}
+
+.wan-player-card.host {
+    border-top-color: #F2BC4E;
+}
+
+.wan-player-card.ready {
+    border-color: #5CD070;
+    background-color: #102A18F2;
+}
+
+.wan-player-top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8dp;
+}
+
+.wan-role-tag {
+    padding: 1dp 7dp;
+    font-size: 12dp;
+    font-weight: bold;
+    border-radius: 2dp;
+    background-color: #3A3117;
+    color: #FFE49A;
+    white-space: nowrap;
+}
+
+.wan-role-tag.guest {
+    background-color: #123638;
+    color: #9FF2EE;
+}
+
+.wan-player-name {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 17dp;
+    font-weight: bold;
+    color: #FFF8E6;
+    white-space: normal;
+    word-break: break-all;
+}
+
+.wan-ready-badge {
+    flex: 0 0 auto;
+    padding: 2dp 9dp;
+    font-size: 12dp;
+    font-weight: bold;
+    border-width: 1dp;
+    border-color: #4E5E4E;
+    border-radius: 3dp;
+    background-color: #18231A;
+    color: #AAB6A4;
+    white-space: nowrap;
+}
+
+.wan-ready-badge.on {
+    border-color: #5CD070;
+    background-color: #1B4D2B;
+    color: #B4FFC2;
+}
+
+.wan-player-save {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6dp 9dp;
+    border-width: 1dp;
+    border-color: #2E4231;
+    background-color: #09130E;
+    color: #D9DFC8;
+    font-size: 13dp;
+    line-height: 1.4;
+    white-space: normal;
+    word-break: break-all;
+}
+
+.wan-vs-center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 46dp;
+    font-family: var(--font-family-heading);
+    font-size: 24dp;
+    font-weight: bold;
+    color: #F2BC4E;
+    letter-spacing: 2dp;
+}
+
+.wan-room-lower {
+    display: flex;
+    flex-direction: row;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    gap: 12dp;
+    overflow: hidden;
+}
+
+.wan-saves-col {
+    display: flex;
+    flex-direction: column;
+    flex: 11 1 0;
+    min-width: 0;
+    min-height: 0;
+    gap: 8dp;
+    overflow: hidden;
+}
+
+.wan-chat-col {
+    display: flex;
+    flex-direction: column;
+    flex: 11 1 0;
+    min-width: 0;
+    min-height: 0;
+    gap: 8dp;
+    overflow: hidden;
+}
+
+.wan-save-cards {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    gap: 7dp;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.wan-save-card {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 9dp 12dp;
+    gap: 4dp;
+    border-width: 1dp;
+    border-color: #3E543D;
+    border-left-width: 4dp;
+    border-left-color: #546B4F;
+    background-color: #112018EE;
+    cursor: pointer;
+}
+
+.wan-save-card:hover {
+    border-color: #C9A959;
+    background-color: #182C21F2;
+}
+
+.wan-save-card.selected {
+    border-color: #F2BC4E;
+    border-left-color: #F2BC4E;
+    background-color: #2A2512F4;
+}
+
+.wan-save-card.disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.wan-save-card-top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8dp;
+}
+
+.wan-save-title {
+    font-size: 15dp;
+    font-weight: bold;
+    color: #FFF4D4;
+    white-space: nowrap;
+}
+
+.wan-save-tag {
+    font-size: 12dp;
+    font-weight: bold;
+    color: #F2BC4E;
+    white-space: nowrap;
+}
+
+.wan-save-meta {
+    display: block;
+    font-size: 13dp;
+    line-height: 1.4;
+    color: #BFCDB4;
+    white-space: normal;
+    word-break: break-all;
+}
+
+.wan-ready-footer {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex: 0 0 auto;
+    gap: 10dp;
+    padding-top: 4dp;
+}
+
+.wan-ready-hint {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 12dp;
+    line-height: 1.4;
+    color: #AFC0A3;
+    white-space: normal;
+    word-break: break-all;
+}
+
+/* ---------------- 通用卡片 ---------------- */
+.wan-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 11dp 13dp;
+    gap: 8dp;
+    border-width: 1dp;
+    border-color: #42563F;
+    border-top-width: 2dp;
+    border-top-color: #7D9161;
+    background-color: #0E1B14E8;
+    overflow: hidden;
+}
+
+.wan-grow {
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+.wan-card-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex: 0 0 auto;
+    gap: 8dp;
+    padding-bottom: 5dp;
+    border-bottom-width: 1dp;
+    border-bottom-color: #2E4130;
+}
+
+.wan-card-title {
+    flex: 0 0 auto;
+    font-family: var(--font-family-heading);
+    font-size: 16dp;
+    font-weight: bold;
+    color: #F2BC4E;
+    letter-spacing: 0.8dp;
+    white-space: nowrap;
+}
+
+.wan-card-sub {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: right;
+    font-size: 12dp;
+    color: #9FB093;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.wan-card-head-actions {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 6dp;
+}
+
+/* ---------------- 按钮与输入框 ---------------- */
+.wan-btn {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 0;
+    padding: 5dp 11dp;
+    font-size: 14dp;
+    line-height: 1.25;
+    border-width: 1dp;
+    border-color: #546B4F;
+    border-radius: 3dp;
+    background-color: #1A2D22;
+    color: #E8E6D0;
+    white-space: nowrap;
+    text-align: center;
+    cursor: pointer;
+}
+
+.wan-btn:hover,
+.wan-btn:focus-visible {
+    border-color: #F2BC4E;
+    background-color: #283F30;
+    color: #FFF4D4;
+}
+
+.wan-btn:disabled {
+    opacity: 0.45;
+    border-color: #364538;
+    background-color: #121D17;
+    color: #8E9B88;
+    cursor: default;
+}
+
+.wan-btn-primary {
+    border-color: #E8AE3E;
+    background-color: #B68425;
+    color: #12160E;
+    font-weight: bold;
+}
+
+.wan-btn-primary:hover,
+.wan-btn-primary:focus-visible {
+    border-color: #FFE49A;
+    background-color: #E0A83A;
+    color: #0E120A;
+}
+
+.wan-btn-go {
+    border-color: #5CD070;
+    background-color: #1F5B33;
+    color: #E6FFEC;
+    font-weight: bold;
+}
+
+.wan-btn-go:hover,
+.wan-btn-go:focus-visible {
+    border-color: #96F2A6;
+    background-color: #2C7A46;
+    color: #FFFFFF;
+}
+
+.wan-btn-lg {
+    padding: 9dp 24dp;
+    font-size: 16dp;
+}
+
+.wan-btn-danger {
+    border-color: #8F3E38;
+    background-color: #3A1917;
+    color: #FFD0CA;
+}
+
+.wan-btn-danger:hover,
+.wan-btn-danger:focus-visible {
+    border-color: #E04F47;
+    background-color: #5A221E;
+    color: #FFEAE7;
+}
+
+.wan-btn-sm {
+    padding: 3dp 9dp;
+    font-size: 13dp;
+}
+
+.wan-input {
+    display: block;
+    box-sizing: border-box;
+    min-width: 0;
+    height: 30dp;
+    padding: 3dp 8dp;
+    border-width: 1dp;
+    border-color: #50664D;
+    border-radius: 3dp;
+    background-color: #08120D;
+    color: #FFFDF4;
+    font-family: var(--font-family-body);
+    font-size: 14dp;
+}
+
+.wan-input:focus {
+    border-color: #F2BC4E;
+    background-color: #0D1B14;
+}
+
+/* ---------------- 创建房间区 ---------------- */
+.wan-field-group {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto;
+    gap: 5dp;
+}
+
+.wan-field-caption {
+    font-size: 12dp;
+    color: #9FB093;
+    letter-spacing: 0.5dp;
+}
+
+.wan-mode-chips {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    flex: 0 0 auto;
+    gap: 6dp;
+}
+
+.wan-format-chip {
+    flex: 0 0 auto;
+    padding: 4dp 11dp;
+    font-size: 13dp;
+    line-height: 1.2;
+    border-width: 1dp;
+    border-color: #3E6663;
+    border-radius: 3dp;
+    background-color: #102423;
+    color: #B4DAD8;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.wan-format-chip.active {
+    border-color: #4ECDC4;
+    background-color: #173F3D;
+    color: #D2FFFC;
+    font-weight: bold;
+}
+
+.wan-mode-chip {
+    flex: 0 0 auto;
+    padding: 4dp 10dp;
+    font-size: 13dp;
+    line-height: 1.2;
+    border-width: 1dp;
+    border-color: #465B45;
+    border-radius: 3dp;
+    background-color: #14241B;
+    color: #C7D1BA;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.wan-mode-chip.active {
+    border-color: #F2BC4E;
+    background-color: #3D3319;
+    color: #FFE59B;
+    font-weight: bold;
+}
+
+.wan-custom-row {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 6dp;
+}
+
+.wan-custom-row.hidden {
+    display: none;
+}
+
+.wan-mode-rule {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 7dp 10dp;
+    border-left-width: 3dp;
+    border-left-color: #F2BC4E;
+    background-color: #141E16;
+    color: #DDD5B5;
+    font-size: 13dp;
+    line-height: 1.45;
+    white-space: normal;
+    word-break: break-all;
+}
+
+.wan-create-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 8dp;
+}
+
+.wan-room-name-input {
+    flex: 1 1 0;
+}
+
+/* ---------------- 在线房间列表 ---------------- */
+.wan-rooms-list {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    gap: 8dp;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 4dp;
+}
+
+.wan-empty {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 18dp 14dp;
+    border-width: 1dp;
+    border-color: #2E4130;
+    background-color: #0B1510;
+    color: #96A68D;
+    font-size: 14dp;
+    line-height: 1.5;
+    text-align: center;
+    white-space: normal;
+    word-break: break-all;
+}
+
+.wan-room-card {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 9dp 12dp;
+    gap: 6dp;
+    border-width: 1dp;
+    border-color: #3E543D;
+    border-left-width: 3dp;
+    border-left-color: #5CD070;
+    background-color: #13231AE8;
+}
+
+.wan-room-card.mode-tank_100t { border-left-color: #F59E0B; }
+.wan-room-card.mode-bike_only { border-left-color: #4ECDC4; }
+.wan-room-card.mode-on_foot   { border-left-color: #E04F47; }
+.wan-room-card.mode-trade     { border-left-color: #C084FC; }
+
+.wan-room-top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 7dp;
+    min-width: 0;
+}
+
+.wan-mode-badge {
+    flex: 0 0 auto;
+    padding: 1dp 6dp;
+    font-size: 12dp;
+    font-weight: bold;
+    border-radius: 2dp;
+    background-color: #1A3B27;
+    color: #86EFAC;
+    white-space: nowrap;
+}
+
+.wan-mode-badge.mode-tank_100t { background-color: #3D280C; color: #FCD34D; }
+.wan-mode-badge.mode-bike_only { background-color: #113436; color: #7DD3D8; }
+.wan-mode-badge.mode-on_foot   { background-color: #3E1818; color: #FCA5A5; }
+.wan-mode-badge.mode-trade     { background-color: #2E1D3F; color: #D8B4FE; }
+
+.wan-room-title {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 15dp;
+    font-weight: bold;
+    color: #F8F0D8;
+    line-height: 1.3;
+    white-space: normal;
+    word-break: break-all;
+}
+
+.wan-room-code {
+    flex: 0 0 auto;
+    padding: 1dp 5dp;
+    background-color: #0B1510;
+    border-width: 1dp;
+    border-color: #394D3B;
+    font-size: 12dp;
+    color: #E8C77B;
+    white-space: nowrap;
+}
+
+.wan-room-count {
+    flex: 0 0 auto;
+    font-size: 13dp;
+    color: #A8B89E;
+    white-space: nowrap;
+}
+
+.wan-room-bottom {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10dp;
+    min-width: 0;
+}
+
+.wan-room-meta {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 12dp;
+    line-height: 1.45;
+    color: #B4C3A8;
+    white-space: normal;
+    word-break: break-all;
+}
+
+/* ---------------- 房间聊天区 ---------------- */
+.wan-chat-log {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    gap: 5dp;
+    padding: 7dp 8dp;
+    border-width: 1dp;
+    border-color: #2C3F2F;
+    background-color: #08120D;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.wan-chat-msg {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto;
+    gap: 1dp;
+    padding: 4dp 7dp;
+    border-left-width: 2dp;
+    border-left-color: #4ECDC4;
+    background-color: #10201A;
+}
+
+.wan-chat-msg.self {
+    border-left-color: #F2BC4E;
+    background-color: #1E1C11;
+}
+
+.wan-chat-msg.sys {
+    border-left-color: #8FA16B;
+    background-color: #152218;
+}
+
+.wan-chat-sender {
+    display: block;
+    font-size: 12dp;
+    font-weight: bold;
+    color: #7DD3D8;
+    white-space: normal;
+    word-break: break-all;
+}
+
+.wan-chat-msg.self .wan-chat-sender { color: #F2BC4E; }
+.wan-chat-msg.sys  .wan-chat-sender { color: #B9CE93; }
+
+.wan-chat-text {
+    display: block;
+    width: 100%;
+    font-size: 13dp;
+    line-height: 1.4;
+    color: #F4EBCF;
+    white-space: normal;
+    word-break: break-all;
+}
+
+.wan-chat-msg.sys .wan-chat-text { color: #DCE2C8; }
+
+.wan-chat-input-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 6dp;
+}
+
+.wan-chat-input {
+    flex: 1 1 0;
+}
+
+/* ---------------- 单人战角色选择 ---------------- */
+.wan-single-char-box {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto;
+    gap: 5dp;
+    padding: 7dp 8dp;
+    border-width: 1dp;
+    border-color: #365038;
+    background-color: #0B1710;
+}
+
+.wan-single-char-box.hidden {
+    display: none;
+}
+
+.wan-char-chips {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6dp;
+}
+
+.wan-char-chip {
+    flex: 1 1 0;
+    min-width: 84dp;
+    padding: 5dp 8dp;
+    font-size: 12dp;
+    font-weight: bold;
+    border-width: 1dp;
+    border-color: #465B45;
+    background-color: #132219;
+    color: #DCE2C8;
+    text-align: center;
+    cursor: pointer;
+}
+
+.wan-char-chip.active {
+    border-color: #F2BC4E;
+    background-color: #2E2914;
+    color: #FFE49A;
+}
+
+.wan-char-chip[disabled] {
+    opacity: 0.65;
+    cursor: default;
+}

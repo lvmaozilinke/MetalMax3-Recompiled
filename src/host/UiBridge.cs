@@ -56,22 +56,29 @@ internal enum Mm3Action : int
     CustomCheatsToggle = 34,
     /// <summary>一键关闭所有自定义金手指分组：把每个分组标题写成 off 标记并重载。</summary>
     CustomCheatsDisableAll = 35,
-    /// <summary>安卓专属:打开宿主原生输入框编辑联机服务器地址 (AndroidHost.ShowWanServerDialog)。</summary>
-    WanEditServer = 36,
-    /// <summary>安卓专属:打开宿主原生输入框输入 6 位房间码加入 (AndroidHost.ShowWanJoinDialog)。</summary>
-    WanJoinPrompt = 37,
     /// <summary>立即强制重读背包/战车快照并推送给「游戏数据」页。</summary>
-    NativeGameRefresh = 38,
+    NativeGameRefresh = 36,
     /// <summary>修改战车装备/容量道具 ID：arg=车辆 ID，path="E:槽:新ID" 或 "C:槽:新ID"。</summary>
-    NativeGameSetVehicleItem = 39,
+    NativeGameSetVehicleItem = 37,
     /// <summary>修改背包道具数量：arg=分类(0..3)，path=槽位下标，另需 arg2——用 path="槽:数量"。</summary>
-    NativeGameSetItemQuantity = 40,
+    NativeGameSetItemQuantity = 38,
     /// <summary>修改战车装备槽任意 u16 字段：arg=车辆ID，path="槽:字偏移:值"，字偏移=字节偏移/2。</summary>
-    NativeGameSetVehicleRaw = 41,
+    NativeGameSetVehicleRaw = 39,
     /// <summary>修改战车装备槽任意字节：arg=车辆ID，path="槽:字节偏移:值"。</summary>
-    NativeGameSetVehicleByte = 42,
+    NativeGameSetVehicleByte = 40,
     /// <summary>肉鸽远征：arg 为宿主定义的内部命令串（见 RoguelikeRuntime.HandleCommand）。</summary>
-    Roguelike = 43,
+    Roguelike = 41,
+    WanRefreshRooms = 42,
+    WanStartBattle = 43,
+    WanGuestReady = 44,
+    WanSelectSave = 45,
+    WanSetReady = 46,
+    WanOpenLobby = 47,
+    WanSelectChar = 48,
+    /// <summary>安卓专属：宿主弹出原生输入框编辑联机服务器地址。</summary>
+    WanEditServer = 49,
+    /// <summary>安卓专属：宿主弹出原生输入框输入 6 位房间码加入。</summary>
+    WanJoinPrompt = 50,
 }
 
 internal static unsafe class UiBridge
@@ -254,6 +261,8 @@ internal static unsafe class UiBridge
         public int HdMs;          // 本次解码+打包耗时(ms)
         public int HdCacheMb;     // 解码缓存占用(MB)
         public fixed uint EnemyStats[10 * 6];
+        public int WanServerOnline; // 0=检测中, 1=在线, -1=离线
+        public int WanServerPingMs; // -1=未知, >=0 为毫秒
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -263,6 +272,75 @@ internal static unsafe class UiBridge
         public int Reserved;
         public long SavedAtUnix;
         public fixed byte ScreenshotPath[320];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Mm3WanRoomInfo
+    {
+        public fixed byte Code[16];
+        public fixed byte Name[64];
+        public fixed byte Mode[24];
+        public fixed byte ModeLabel[48];
+        public fixed byte ModeRule[128];
+        public fixed byte HostName[48];
+        public int Players;
+        public int MaxPlayers;
+        public int IsPublic;
+        public int StatusFull;
+        public int AgeSeconds;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Mm3WanSaveSlotInfo
+    {
+        public int Valid;
+        public int Slot;
+        public int Level;
+        public int Tanks;
+        public int Wanted;
+        public fixed byte Name[32];
+        public fixed byte Playtime[16];
+        public fixed byte Summary[96];
+        public int CharCount;
+        public fixed byte CharLabel0[48];
+        public fixed byte CharLabel1[48];
+        public fixed byte CharLabel2[48];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Mm3WanRoomState
+    {
+        public int InRoom;
+        public int IsHost;
+        public int SelectedSlot;
+        public int MyReady;
+        public int HostReady;
+        public int GuestReady;
+        public int BgDriverState;
+        public int GuestPresent;
+        public fixed byte Code[16];
+        public fixed byte RoomName[64];
+        public fixed byte RuleSummary[128];
+        public fixed byte HostName[48];
+        public fixed byte HostSave[96];
+        public fixed byte GuestName[48];
+        public fixed byte GuestSave[96];
+        public fixed byte StatusHint[128];
+        public int IsSingleBattle;
+        public int SelectedChar;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Mm3WanMatchLoadingState
+    {
+        public int Phase;
+        public int Progress;
+        public int StepIndex;
+        public int StepTotal;
+        public fixed byte Title[64];
+        public fixed byte StepText[128];
+        public fixed byte RuleSummary[128];
+        public fixed byte VersusText[128];
     }
 
     /// <summary>
@@ -404,6 +482,20 @@ internal static unsafe class UiBridge
         Mm3SaveSlotInfo* slots, int count, int revision, int currentSlot);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_wan_rooms(
+        Mm3WanRoomInfo* rooms, int count, int revision);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_wan_save_slots(
+        Mm3WanSaveSlotInfo* slots, int count, int defaultSlot);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_wan_room_state(Mm3WanRoomState* state);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_wan_match_loading(Mm3WanMatchLoadingState* state);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_get_settings(Mm3UiSettings* outSettings);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
@@ -434,6 +526,12 @@ internal static unsafe class UiBridge
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_hide_prelaunch();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_close_wan_window();
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_open_wan_window();
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_open_menu_bar();

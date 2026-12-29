@@ -24,20 +24,31 @@ public static class VehiclePassengerHooks
     /// </summary>
     public static bool Enabled { get; set; }
 
+    /// <summary>
+    /// 联机对战中检测到任一方存在共乘车辆时置为 true，
+    /// 确保双方客户端即使本地设置不同，也以完全对称的规则处理装甲共享与共乘战斗逻辑。
+    /// </summary>
+    public static bool PvpSharedActive { get; set; }
+
     // 战斗装甲数据有 3 份固定槽位（每份 0xB0 字节），战斗钩子在共乘时把它们重定向到
-    // 选定的同车代表。仅这 3 个地址需要重定向，其余内存访问不受影响。
+    // 选定的同车代表。仅这 3 个（联机 PvP 另含对手 11..13 槽）地址需要重定向，其余内存访问不受影响。
     internal const uint FirstArmor = 0x021A5F30 + 4 * 0xB0;
+    internal const uint OpponentFirstArmor = 0x021A5F30 + 11 * 0xB0;
 
     /// <summary>由战斗模块提供：返回某个装甲槽地址在当前共乘状态下的实际数据地址。</summary>
     public static Func<uint, uint>? ResolveArmorAddress { get; set; }
 
     /// <summary>
-    /// 装甲槽读取/写入前的地址重定向（只处理 3 个已知装甲槽地址，其他地址原样返回）。
+    /// 装甲槽读取/写入前的地址重定向（只处理己方 4..6 与 PvP 对手 11..13 已知装甲槽地址，其他地址原样返回）。
     /// 这样原版战斗代码读写“自己”的装甲槽时，会落到同车代表那一份数据上。
     /// </summary>
     internal static uint TranslateArmorAddress(uint address)
     {
-        if (!Enabled || address is not (FirstArmor or FirstArmor + 0xB0 or FirstArmor + 0x160))
+        if (!Enabled && !PvpSharedActive)
+            return address;
+        if (address is not (
+            FirstArmor or FirstArmor + 0xB0 or FirstArmor + 0x160 or
+            OpponentFirstArmor or OpponentFirstArmor + 0xB0 or OpponentFirstArmor + 0x160))
             return address;
         return ResolveArmorAddress?.Invoke(address) ?? address;
     }
@@ -83,7 +94,11 @@ public static class VehiclePassengerHooks
     /// 其余槽位（含 12~14 的出租车）在开关打开时允许保留重复的乘员座位记录。
     /// </summary>
     public static bool CanShareNumberedVehicle(int slot) =>
-        Enabled && slot is >= 0 and < MaxVehicleSlots && slot is not (0 or 2 or 8);
+        Enabled && IsShareableVehicleSlot(slot);
+
+    /// <summary>不依赖本地共乘开关，判断某车辆编号本身是否为可共乘非摩托载具（供联机 PvP 对称适配）。</summary>
+    public static bool IsShareableVehicleSlot(int slot) =>
+        slot is >= 0 and < MaxVehicleSlots && !IsMotorcycle(slot);
 
     /// <summary>原版固定单座的摩托槽位（01 / 03 / 09 号车）。</summary>
     private static bool IsMotorcycle(int slot) => slot is 0 or 2 or 8;

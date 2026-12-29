@@ -162,6 +162,16 @@
 
 ---
 
+## 角色外观工作台（MMCHAR）
+
+想换角色的行走图、骑乘图、状态头像、菜单眼部小图或立绘，可以双击根目录的 [打开角色外观工作台.bat](打开角色外观工作台.bat)。发布版直接打开游戏目录里的 `MMCHAR.html`。工作台支持 PNG 导入和导出、动作预览以及最高 8 倍高清外观。
+
+1. 合并中文版首次使用先运行 [一键编译到dist.bat](一键编译到dist.bat)，生成 `dist/MMCHAR.html`。
+2. 选角色和素材，按网页的分辨率表准备 PNG。保存前核对包内编号，例如主角行走图为 `PC00`，立绘为 `PIC00`。改文件名不会改变替换目标。
+3. 将 `.mmchar` 放到 `dist/data/character_packs/`，重启游戏并正常读档。
+
+[工作台源码和使用说明](tools/CharacterPacks/README.md) · [游戏加载代码和包格式](src/host/Experimental/CharacterPacks/README.md) · [战斗动作与特效工作台](tools/BattleEffects/README.md)
+
 ## 默认按键映射
 
 | NDS 按键 | 键盘映射 |

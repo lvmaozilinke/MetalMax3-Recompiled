@@ -55,6 +55,7 @@ menu-notif-wrap {
     justify-content: center;
     align-items: flex-start;
     pointer-events: none;
+    z-index: 4;
 }
 
 toast-stack {
@@ -69,6 +70,7 @@ toast-stack {
     align-items: stretch;
     gap: var(--space-sm);
     pointer-events: none;
+    z-index: 4;
 }
 
 /* 联机聊天小浮窗:独立栈,固定在左下角,最多 3 条,不与右上角系统 Toast 互相顶替。 */
@@ -298,4 +300,153 @@ toast.rmi-debug[open] {
 toast.rmi-debug copy-label {
     display: block;
     color: var(--color-accent);
+}
+
+/* ---------------- 联机对战全屏加载遮罩与入战过渡 ---------------- */
+.wan-match-overlay {
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1;
+    background-color: #08100C;
+    opacity: 1;
+    pointer-events: auto;
+    align-items: center;
+    justify-content: center;
+    transition: opacity 0.55s cubic-in-out;
+}
+
+.wan-match-overlay.visible {
+    display: flex;
+}
+
+.wan-match-overlay.revealing {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.wan-curtain-top,
+.wan-curtain-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 16%;
+    background-color: #050B08;
+    border-color: #3A5438;
+    transform: translateY(0%);
+    transition: transform 0.5s cubic-in-out;
+}
+
+.wan-curtain-top {
+    top: 0;
+    border-bottom-width: 2dp;
+}
+
+.wan-curtain-bottom {
+    bottom: 0;
+    border-top-width: 2dp;
+}
+
+.wan-match-overlay.revealing .wan-curtain-top {
+    transform: translateY(-100%);
+}
+
+.wan-match-overlay.revealing .wan-curtain-bottom {
+    transform: translateY(100%);
+}
+
+.wan-load-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 560dp;
+    max-width: 86%;
+    padding: 28dp 32dp;
+    gap: 12dp;
+    border-width: 2dp;
+    border-color: #4D6A49;
+    border-top-width: 4dp;
+    border-top-color: #F2BC4E;
+    background-color: #0D1A13F5;
+    transform: scale(1);
+    transition: transform 0.45s cubic-in-out, opacity 0.45s cubic-in-out;
+}
+
+.wan-match-overlay.revealing .wan-load-card {
+    transform: scale(1.06);
+    opacity: 0;
+}
+
+.wan-load-kicker {
+    font-size: 12dp;
+    font-weight: bold;
+    letter-spacing: 2dp;
+    color: #9FB98E;
+}
+
+.wan-load-title {
+    font-size: 26dp;
+    font-weight: bold;
+    color: #FFF4D4;
+    text-align: center;
+}
+
+.wan-load-vs {
+    font-size: 16dp;
+    font-weight: bold;
+    color: #F2BC4E;
+    text-align: center;
+}
+
+.wan-load-rule {
+    font-size: 13dp;
+    color: #B9CEAC;
+    text-align: center;
+}
+
+.wan-load-step-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    margin-top: 8dp;
+}
+
+.wan-load-step {
+    font-size: 14dp;
+    color: #E8EED8;
+}
+
+.wan-load-pct {
+    font-family: var(--font-family-monospace);
+    font-size: 15dp;
+    font-weight: bold;
+    color: #5CD070;
+}
+
+.wan-load-bar-track {
+    width: 100%;
+    height: 12dp;
+    border-width: 1dp;
+    border-color: #3D5B3A;
+    background-color: #060D09;
+    overflow: hidden;
+}
+
+.wan-load-bar-fill {
+    width: 0%;
+    height: 100%;
+    background-color: #5CD070;
+    transition: width 0.28s cubic-in-out;
+}
+
+.wan-load-note {
+    margin-top: 4dp;
+    font-size: 12dp;
+    color: #7E9676;
+    text-align: center;
 }

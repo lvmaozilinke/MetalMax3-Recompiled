@@ -79,6 +79,7 @@ void bring_document_to_front(Document& doc) noexcept;
 void uncover_top_document() noexcept;
 Document* find_document(DocumentScope scope) noexcept;
 void close_all_documents() noexcept;
+void close_document_if(bool (*matches)(Document&)) noexcept;
 bool any_document_visible() noexcept;
 bool is_prelaunch_open() noexcept;
 bool toggle_menu_bar() noexcept;

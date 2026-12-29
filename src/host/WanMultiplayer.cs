@@ -82,6 +82,12 @@ internal static unsafe class WanMultiplayer
     /// <summary>双端断开事件类型:<c>WM_EV_GUEST_JOINED</c> —— 客机加入房间。</summary>
     public const int EvGuestJoined = 3;
 
+    /// <summary>客机侧链路首次连上房主。</summary>
+    public const int EvConnectedToHost = 4;
+
+    /// <summary>房间控制消息前缀（复用 WM_CHAN_CHAT 通道，不进入可见聊天列表）。</summary>
+    private const string ControlPrefix = "__MM3_SYS__:";
+
     private static readonly object s_lock = new();
 
     private static IntPtr s_handle;
@@ -101,11 +107,20 @@ internal static unsafe class WanMultiplayer
     /// </summary>
     private static readonly ConcurrentQueue<(string Sender, string Text)> s_chatQueue = new();
 
+    /// <summary>内部控制消息队列（JOIN/WELCOME/LEAVE/START），仅在 UI 线程消费。</summary>
+    private static readonly ConcurrentQueue<(string Sender, string Payload)> s_controlQueue = new();
+
     /// <summary>
     /// 双端断开事件队列:<c>dswan</c> 网络线程的事件回调只入队,UI 线程(主循环)通过
     /// <see cref="TryDequeueEvent"/> 出队后再调用 Toast,保证任何 RmlUi 调用都只发生在 UI 线程上。
     /// </summary>
     private static readonly ConcurrentQueue<(int EventType, byte PeerId)> s_eventQueue = new();
+
+    /// <summary>心跳兜底:客机侧是否已报告过连上房主。</summary>
+    private static bool s_guestConnectedToHost;
+
+    /// <summary>最近一次分配的 6 字节 MAC（重开模拟器进对战模式时重新写入主存）。</summary>
+    private static byte[]? s_lastMac;
 
     /// <summary>心跳兜底:本次会话是否已经报告过「房主已离开」(去重,只触发一次)。</summary>
     private static bool s_hostLeftReported;
@@ -124,6 +139,454 @@ internal static unsafe class WanMultiplayer
     public static string RoomCode => s_roomCode;
 
     public static bool IsHost => s_isHost;
+
+    // ------------------------------------------------------------------ Server health probe
+
+    private static readonly System.Net.Http.HttpClient s_healthHttp = new() { Timeout = TimeSpan.FromSeconds(3) };
+    private static volatile int s_serverOnline; // 0=checking, 1=online, -1=offline
+    private static volatile int s_serverPingMs = -1;
+    private static int s_healthProbeInFlight;
+    private static long s_lastHealthProbeTicks;
+    private static string s_lastHealthProbeUrl = "";
+
+    public static void ProbeServerHealth(string? serverUrl, bool force = false)
+    {
+        string url = MigrateLegacyServerUrl(serverUrl);
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            url = "http://" + url;
+        }
+
+        long now = Stopwatch.GetTimestamp();
+        if (!force
+            && string.Equals(url, s_lastHealthProbeUrl, StringComparison.OrdinalIgnoreCase)
+            && (now - Volatile.Read(ref s_lastHealthProbeTicks)) < Stopwatch.Frequency * 15L)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref s_healthProbeInFlight, 1, 0) != 0)
+        {
+            return;
+        }
+
+        bool urlChanged = !string.Equals(url, s_lastHealthProbeUrl, StringComparison.OrdinalIgnoreCase);
+        if (urlChanged || force)
+        {
+            s_serverOnline = 0;
+            s_serverPingMs = -1;
+        }
+
+        s_lastHealthProbeUrl = url;
+        Volatile.Write(ref s_lastHealthProbeTicks, now);
+        string healthUrl = url.TrimEnd('/') + "/health";
+
+        Task.Run(() =>
+        {
+            int prev = s_serverOnline;
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                using var resp = s_healthHttp.GetAsync(healthUrl).GetAwaiter().GetResult();
+                sw.Stop();
+                if (resp.IsSuccessStatusCode)
+                {
+                    int ping = (int)Math.Clamp(sw.ElapsedMilliseconds, 0, 99999);
+                    s_serverOnline = 1;
+                    s_serverPingMs = ping;
+                    if (prev != 1)
+                    {
+                        WriteLog($"server health: ONLINE ({ping}ms) {healthUrl}");
+                    }
+                }
+                else
+                {
+                    s_serverOnline = -1;
+                    s_serverPingMs = -1;
+                    if (prev != -1)
+                    {
+                        WriteLog($"server health: OFFLINE (HTTP {(int)resp.StatusCode}) {healthUrl}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                s_serverOnline = -1;
+                s_serverPingMs = -1;
+                if (prev != -1)
+                {
+                    WriteLog($"server health: OFFLINE ({ex.Message}) {healthUrl}");
+                }
+            }
+            finally
+            {
+                Volatile.Write(ref s_lastHealthProbeTicks, Stopwatch.GetTimestamp());
+                Volatile.Write(ref s_healthProbeInFlight, 0);
+            }
+        });
+    }
+
+    public static void GetServerHealth(out int onlineState, out int pingMs)
+    {
+        onlineState = s_serverOnline;
+        pingMs = s_serverPingMs;
+    }
+
+    // ------------------------------------------------------------------ Lobby rooms & room meta API
+
+    internal sealed record WanLobbyRoom(
+        string Code,
+        string Name,
+        string Mode,
+        string ModeLabel,
+        string ModeRule,
+        string Rules,
+        string HostName,
+        bool HostReady,
+        string HostSave,
+        string GuestName,
+        bool GuestReady,
+        string GuestSave,
+        string DsState,
+        int Players,
+        int MaxPlayers,
+        bool IsPublic,
+        bool IsFull,
+        int AgeSeconds);
+
+    private static readonly object s_lobbyLock = new();
+    private static WanLobbyRoom[] s_lobbyRooms = [];
+    private static int s_lobbyRevision;
+    private static int s_lobbyDirty;
+    private static int s_lobbyFetchInFlight;
+    private static long s_lastLobbyFetchTicks;
+    private static int s_lastRoomEventSeq;
+    private static string s_localNickname = "";
+
+    public static void SetLocalNickname(string? nickname)
+    {
+        s_localNickname = string.IsNullOrWhiteSpace(nickname) ? DefaultNickname : nickname.Trim();
+    }
+
+    private static string NormalizeHttpBase(string? serverUrl)
+    {
+        string url = MigrateLegacyServerUrl(serverUrl);
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            url = "http://" + url;
+        }
+        return url.TrimEnd('/');
+    }
+
+    public static void FetchLobbyRooms(string? serverUrl, bool force = false)
+    {
+        string baseUrl = NormalizeHttpBase(serverUrl);
+        long now = Stopwatch.GetTimestamp();
+        if (!force && (now - Volatile.Read(ref s_lastLobbyFetchTicks)) < (Stopwatch.Frequency * 6L) / 5L)
+        {
+            return;
+        }
+        if (Interlocked.CompareExchange(ref s_lobbyFetchInFlight, 1, 0) != 0)
+        {
+            return;
+        }
+        Volatile.Write(ref s_lastLobbyFetchTicks, now);
+        string lobbyUrl = baseUrl + "/api/lobby";
+
+        Task.Run(() =>
+        {
+            try
+            {
+                using var resp = s_healthHttp.GetAsync(lobbyUrl).GetAwaiter().GetResult();
+                if (!resp.IsSuccessStatusCode)
+                {
+                    WriteLog($"lobby fetch failed: HTTP {(int)resp.StatusCode} {lobbyUrl}");
+                    return;
+                }
+                string json = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                if (!doc.RootElement.TryGetProperty("rooms", out var roomsEl)
+                    || roomsEl.ValueKind != System.Text.Json.JsonValueKind.Array)
+                {
+                    return;
+                }
+
+                var list = new List<WanLobbyRoom>();
+                foreach (var r in roomsEl.EnumerateArray())
+                {
+                    string code = r.TryGetProperty("code", out var pCode) ? (pCode.GetString() ?? "") : "";
+                    if (code.Length == 0) continue;
+                    string name = r.TryGetProperty("name", out var pName) ? (pName.GetString() ?? "Room") : "Room";
+                    string mode = r.TryGetProperty("mode", out var pMode) ? (pMode.GetString() ?? "free") : "free";
+                    string modeLabel = r.TryGetProperty("modeShortLabel", out var pMs) ? (pMs.GetString() ?? "") : "";
+                    if (modeLabel.Length == 0)
+                    {
+                        modeLabel = r.TryGetProperty("modeLabel", out var pMl) ? (pMl.GetString() ?? WanModeValidator.GetModeLabel(mode)) : WanModeValidator.GetModeLabel(mode);
+                    }
+                    string modeRule = r.TryGetProperty("ruleSummary", out var pRs) ? (pRs.GetString() ?? "") : "";
+                    if (modeRule.Length == 0)
+                    {
+                        modeRule = r.TryGetProperty("modeRule", out var pMr) ? (pMr.GetString() ?? "") : "";
+                    }
+                    string rules = r.TryGetProperty("rules", out var pRules) ? (pRules.GetString() ?? "") : "";
+                    string hostName = r.TryGetProperty("hostName", out var pHn) ? (pHn.GetString() ?? "") : "";
+                    bool hostReady = r.TryGetProperty("hostReady", out var pHr) && pHr.ValueKind == System.Text.Json.JsonValueKind.True;
+                    string hostSave = r.TryGetProperty("hostSave", out var pHs) ? (pHs.GetString() ?? "") : "";
+                    string guestName = r.TryGetProperty("guestName", out var pGn) ? (pGn.GetString() ?? "") : "";
+                    bool guestReady = r.TryGetProperty("guestReady", out var pGr) && pGr.ValueKind == System.Text.Json.JsonValueKind.True;
+                    string guestSave = r.TryGetProperty("guestSave", out var pGs) ? (pGs.GetString() ?? "") : "";
+                    string dsState = r.TryGetProperty("dsState", out var pDs) ? (pDs.GetString() ?? "lobby") : "lobby";
+                    int players = r.TryGetProperty("players", out var pPl) && pPl.TryGetInt32(out int pv) ? pv : 1;
+                    int maxPlayers = r.TryGetProperty("maxPlayers", out var pMp) && pMp.TryGetInt32(out int mv) ? mv : 8;
+                    bool isPublic = r.TryGetProperty("isPublic", out var pPub) && pPub.ValueKind == System.Text.Json.JsonValueKind.True;
+                    bool isFull = r.TryGetProperty("status", out var pSt) && string.Equals(pSt.GetString(), "full", StringComparison.OrdinalIgnoreCase);
+                    int age = r.TryGetProperty("ageSeconds", out var pAge) && pAge.TryGetInt32(out int av) ? av : 0;
+                    list.Add(new WanLobbyRoom(
+                        code, name, mode, modeLabel, modeRule, rules,
+                        hostName, hostReady, hostSave,
+                        guestName, guestReady, guestSave,
+                        dsState, players, maxPlayers, isPublic, isFull, age));
+
+                    // 处理当前所在房间的实时大厅信令事件（解决 DS WM 连接前 dswan_mm3_send_chat 不可用）
+                    if (s_active && !string.IsNullOrEmpty(s_roomCode)
+                        && string.Equals(code, s_roomCode, StringComparison.OrdinalIgnoreCase)
+                        && r.TryGetProperty("events", out var eventsEl)
+                        && eventsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    {
+                        ProcessRoomEvents(eventsEl);
+                    }
+                }
+
+                bool changed;
+                lock (s_lobbyLock)
+                {
+                    changed = s_lobbyRevision == 0 || !AreLobbyRoomsEquivalent(s_lobbyRooms, list);
+                    if (changed)
+                    {
+                        s_lobbyRooms = [.. list];
+                        s_lobbyRevision++;
+                        Volatile.Write(ref s_lobbyDirty, 1);
+                    }
+                }
+                if (changed)
+                {
+                    WriteLog($"lobby updated: {list.Count} room(s) from {lobbyUrl}");
+                }
+            }
+            catch (Exception ex)
+            {
+                WriteLog($"lobby fetch error: {ex.Message}");
+            }
+            finally
+            {
+                Volatile.Write(ref s_lastLobbyFetchTicks, Stopwatch.GetTimestamp());
+                Volatile.Write(ref s_lobbyFetchInFlight, 0);
+            }
+        });
+    }
+
+    private static bool AreLobbyRoomsEquivalent(WanLobbyRoom[] prev, List<WanLobbyRoom> next)
+    {
+        if (prev.Length != next.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < prev.Length; i++)
+        {
+            var a = prev[i];
+            var b = next[i];
+            if (a.Code != b.Code
+                || a.Name != b.Name
+                || a.Mode != b.Mode
+                || a.ModeLabel != b.ModeLabel
+                || a.ModeRule != b.ModeRule
+                || a.HostName != b.HostName
+                || a.HostReady != b.HostReady
+                || a.HostSave != b.HostSave
+                || a.GuestName != b.GuestName
+                || a.GuestReady != b.GuestReady
+                || a.GuestSave != b.GuestSave
+                || a.DsState != b.DsState
+                || a.Players != b.Players
+                || a.MaxPlayers != b.MaxPlayers
+                || a.IsPublic != b.IsPublic
+                || a.IsFull != b.IsFull)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static bool TryGetActiveRoomSnapshot(out WanLobbyRoom? room)
+    {
+        room = null;
+        string code = s_roomCode;
+        if (!s_active || string.IsNullOrEmpty(code)) return false;
+        lock (s_lobbyLock)
+        {
+            for (int i = 0; i < s_lobbyRooms.Length; i++)
+            {
+                if (string.Equals(s_lobbyRooms[i].Code, code, StringComparison.OrdinalIgnoreCase))
+                {
+                    room = s_lobbyRooms[i];
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static bool TryConsumeLobbyRooms(out WanLobbyRoom[] rooms, out int revision)
+    {
+        if (Interlocked.Exchange(ref s_lobbyDirty, 0) == 0)
+        {
+            rooms = [];
+            revision = 0;
+            return false;
+        }
+        lock (s_lobbyLock)
+        {
+            rooms = s_lobbyRooms;
+            revision = s_lobbyRevision;
+            return true;
+        }
+    }
+
+    public static void UpdateRoomMetaAsync(
+        string? serverUrl,
+        string code,
+        string mode,
+        string hostName,
+        string roomName,
+        bool isPublic,
+        string? ruleSummary = null,
+        string? rules = null)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return;
+        string baseUrl = NormalizeHttpBase(serverUrl);
+        string q =
+            $"code={Uri.EscapeDataString(code.Trim())}" +
+            $"&mode={Uri.EscapeDataString(WanModeValidator.NormalizeMode(mode))}" +
+            $"&host={Uri.EscapeDataString((hostName ?? "").Trim())}" +
+            $"&name={Uri.EscapeDataString((roomName ?? "").Trim())}" +
+            $"&public={(isPublic ? "1" : "0")}";
+        if (!string.IsNullOrWhiteSpace(ruleSummary))
+        {
+            q += $"&ruleSummary={Uri.EscapeDataString(ruleSummary.Trim())}";
+        }
+        if (!string.IsNullOrWhiteSpace(rules))
+        {
+            q += $"&rules={Uri.EscapeDataString(rules.Trim())}";
+        }
+        string url = $"{baseUrl}/api/room/meta?{q}";
+        Task.Run(() =>
+        {
+            try
+            {
+                using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, url);
+                using var resp = s_healthHttp.Send(req);
+                WriteLog($"room meta update ({code}, mode={mode}): HTTP {(int)resp.StatusCode}");
+            }
+            catch (Exception ex)
+            {
+                WriteLog($"room meta update error ({code}): {ex.Message}");
+            }
+        });
+    }
+
+    public static void PostRoomSignalAsync(
+        string? serverUrl,
+        string code,
+        string action,
+        string sender,
+        string? text = null,
+        string? rules = null,
+        string? ruleSummary = null)
+    {
+        if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(action)) return;
+        if (!string.IsNullOrWhiteSpace(sender)) s_localNickname = sender.Trim();
+        string baseUrl = NormalizeHttpBase(serverUrl);
+        string q =
+            $"code={Uri.EscapeDataString(code.Trim())}" +
+            $"&action={Uri.EscapeDataString(action.Trim())}" +
+            $"&sender={Uri.EscapeDataString((sender ?? DefaultNickname).Trim())}";
+        if (!string.IsNullOrWhiteSpace(text)) q += $"&text={Uri.EscapeDataString(text.Trim())}";
+        if (!string.IsNullOrWhiteSpace(rules)) q += $"&rules={Uri.EscapeDataString(rules.Trim())}";
+        if (!string.IsNullOrWhiteSpace(ruleSummary)) q += $"&ruleSummary={Uri.EscapeDataString(ruleSummary.Trim())}";
+        string url = $"{baseUrl}/api/room/signal?{q}";
+        Task.Run(() =>
+        {
+            try
+            {
+                using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, url);
+                using var resp = s_healthHttp.Send(req);
+                WriteLog($"room signal ({code}, {action}): HTTP {(int)resp.StatusCode}");
+            }
+            catch (Exception ex)
+            {
+                WriteLog($"room signal error ({code}, {action}): {ex.Message}");
+            }
+        });
+    }
+
+    private static void ProcessRoomEvents(System.Text.Json.JsonElement eventsEl)
+    {
+        int maxSeq = Volatile.Read(ref s_lastRoomEventSeq);
+        foreach (var ev in eventsEl.EnumerateArray())
+        {
+            int seq = ev.TryGetProperty("seq", out var pSeq) && pSeq.TryGetInt32(out int sv) ? sv : 0;
+            if (seq <= Volatile.Read(ref s_lastRoomEventSeq)) continue;
+            if (seq > maxSeq) maxSeq = seq;
+
+            string type = ev.TryGetProperty("type", out var pType) ? (pType.GetString() ?? "") : "";
+            string sender = ev.TryGetProperty("sender", out var pSender) ? (pSender.GetString() ?? "") : "";
+            string text = ev.TryGetProperty("text", out var pText) ? (pText.GetString() ?? "") : "";
+
+            // 忽略本机自己发出的信令事件
+            if (!string.IsNullOrEmpty(s_localNickname)
+                && string.Equals(sender, s_localNickname, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (type == "join")
+            {
+                s_controlQueue.Enqueue((sender, $"JOIN|{sender}"));
+            }
+            else if (type == "ready")
+            {
+                s_controlQueue.Enqueue((sender, $"READY|{sender}|1"));
+            }
+            else if (type == "unready")
+            {
+                s_controlQueue.Enqueue((sender, $"UNREADY|{sender}|0"));
+            }
+            else if (type == "leave")
+            {
+                s_controlQueue.Enqueue((sender, $"LEAVE|{sender}"));
+            }
+            else if (type == "ds_open")
+            {
+                s_controlQueue.Enqueue((sender, $"DS_OPEN|{text}"));
+            }
+            else if (type == "chat" && text.Length > 0)
+            {
+                while (s_chatQueue.Count >= ChatQueueLimit && s_chatQueue.TryDequeue(out _))
+                {
+                }
+                s_chatQueue.Enqueue((sender, text));
+            }
+        }
+        if (maxSeq > Volatile.Read(ref s_lastRoomEventSeq))
+        {
+            Volatile.Write(ref s_lastRoomEventSeq, maxSeq);
+        }
+    }
 
     // ------------------------------------------------------------------ P/Invoke (Cdecl)
 
@@ -279,6 +742,16 @@ internal static unsafe class WanMultiplayer
             if (sender.Length == 0)
             {
                 sender = $"玩家{peerId + 1}";
+            }
+
+            if (body.StartsWith(ControlPrefix, StringComparison.Ordinal))
+            {
+                string payload = body[ControlPrefix.Length..];
+                while (s_controlQueue.Count >= ChatQueueLimit && s_controlQueue.TryDequeue(out _))
+                {
+                }
+                s_controlQueue.Enqueue((sender, payload));
+                return;
             }
 
             // 有界队列:爆量时丢弃最旧的,保证内存与显示延迟可控。
@@ -580,6 +1053,7 @@ internal static unsafe class WanMultiplayer
                     dswan_mm3_get_mac(handle, pMac);
                 }
 
+                s_lastMac = (byte[])mac.Clone();
                 WanHooks.SetFirmwareMacAddress(mac);
                 WanHooks.Arm9FifoSendInterceptor = OnArm9FifoSend;
 
@@ -609,7 +1083,9 @@ internal static unsafe class WanMultiplayer
                 // 新会话:复位双端断开的事件去重标记与对端数基线,避免上一局的「已离开」状态串局。
                 s_hostLeftReported = false;
                 s_guestLeftReported = false;
+                s_guestConnectedToHost = false;
                 s_lastPeerCount = 0;
+                Volatile.Write(ref s_lastRoomEventSeq, 0);
                 s_active = true;
 
                 roomCode = s_roomCode;
@@ -699,6 +1175,15 @@ internal static unsafe class WanMultiplayer
     {
         if (!s_isHost)
         {
+            // 客机:首次检测到房主链路连通时触发通知（用于互报昵称）。
+            bool linked = dswan_mm3_get_peer_link(handle, 0) > DswanLinkNone;
+            if (linked && !s_guestConnectedToHost)
+            {
+                s_guestConnectedToHost = true;
+                EnqueueEvent(EvConnectedToHost, 0);
+                WriteLog("心跳检测:客机已连通房主。");
+            }
+
             // 客机:心跳断线检测(DSWAN_STATE_ERROR 表示房主侧房间已销毁 / 链路已断)。
             if (!s_hostLeftReported && dswan_mm3_get_state(handle) == DswanStateError)
             {
@@ -710,9 +1195,15 @@ internal static unsafe class WanMultiplayer
             return;
         }
 
-        // 房主:在线客机数从 >0 跌回 0 视为客机离开;重新有客机时复位去重标记,允许再次提示。
+        // 房主:在线客机数变化时补发加入/离开通知。
         int peerCount = CountActiveGuests(handle);
-        if (peerCount > 0)
+        if (peerCount > s_lastPeerCount)
+        {
+            s_guestLeftReported = false;
+            EnqueueEvent(EvGuestJoined, 1);
+            WriteLog($"心跳检测:在线客机数上升 ({s_lastPeerCount}->{peerCount})。");
+        }
+        else if (peerCount > 0)
         {
             s_guestLeftReported = false;
         }
@@ -779,9 +1270,15 @@ internal static unsafe class WanMultiplayer
             {
             }
 
+            while (s_controlQueue.TryDequeue(out _))
+            {
+            }
+
+            s_guestConnectedToHost = false;
             s_hostLeftReported = false;
             s_guestLeftReported = false;
             s_lastPeerCount = 0;
+            Volatile.Write(ref s_lastRoomEventSeq, 0);
 
             ReleasePinnedRam();
         }
@@ -1049,6 +1546,45 @@ internal static unsafe class WanMultiplayer
                 Marshal.FreeCoTaskMem(textPtr);
             }
         }
+    }
+
+    public static bool SendControl(string nickname, string payload)
+    {
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            return false;
+        }
+
+        return SendChat(nickname, ControlPrefix + payload, out _);
+    }
+
+    public static bool TryDequeueControlMessage(out string sender, out string payload)
+    {
+        if (s_controlQueue.TryDequeue(out var item))
+        {
+            sender = item.Sender;
+            payload = item.Payload;
+            return true;
+        }
+
+        sender = "";
+        payload = "";
+        return false;
+    }
+
+    public static void ResyncMacIfActive()
+    {
+        byte[]? mac;
+        lock (s_lock)
+        {
+            if (!s_active || s_lastMac is null || s_lastMac.Length != 6)
+            {
+                return;
+            }
+            mac = (byte[])s_lastMac.Clone();
+        }
+
+        WanHooks.SetFirmwareMacAddress(mac);
     }
 
     /// <summary>

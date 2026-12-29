@@ -37,7 +37,10 @@ public static class VramTextureDumper
     /// </summary>
     public sealed class FieldDecodeCache
     {
+        internal const int MaxEntries = 256;
         internal readonly Dictionary<(uint Parameters, uint PaletteBase), CacheEntry> Items = new();
+
+        public void Clear() => Items.Clear();
 
         /// <summary>上次 <see cref="DecodeFieldTextures"/> 调用中实际重新解码 / 直接复用 / 失效重解的贴图张数。</summary>
         public int LastDecoded;
@@ -193,6 +196,10 @@ public static class VramTextureDumper
                         {
                             lo = 0;
                             hi = 0;
+                        }
+                        if (cache.Items.Count >= FieldDecodeCache.MaxEntries && !cache.Items.ContainsKey(key))
+                        {
+                            cache.Items.Clear();
                         }
                         cache.Items[key] = new FieldDecodeCache.CacheEntry
                         {

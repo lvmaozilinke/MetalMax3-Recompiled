@@ -1,5 +1,7 @@
 # NDSRenderer 渲染器
 
+FrameRenderer.Submit 的 battleEffect 接受 256 × 192 RGBA8。Frame.slang 用正文标记的位 3 判断是否在正文区后读取特效，按上屏 DS 坐标做透明混合。带特效的帧跳过会重写数据尾部的 GX 重放。需同步构建 DrawFrame.spv。启用、格式及限制见 [MMFX](../../src/host/Experimental/BattleEffects/README.md)。
+
 Submit 的 hideHunterPrompt 仅用于猎人办事处扩展正文。启用时从排序副本剔除匹配的正文框、名牌、箭头，跳过 GX 重放并将正文标记置为 4。Frame.slang 在引擎 A 屏蔽 BG2 正文行和 BG1 名牌矩形。DrawFrame.spv 和宿主需同步构建。普通选项页不启用此标记。
 
 当前 [hd-dialog 皮肤](../../src/ui/res/components/hd-dialog/README.md)通过 DialogOffset、DialogColor、DialogInk 指定位置、乘色与文字颜色。Submit 核对九宫格后移动打包的顶点和包围盒，配合 Frame.slang 对 BG2 与已识别的 BG1 名牌反向采样，保留原版滚动和点阵。移动时跳过 GX 插帧，普通正文插帧要求多边形总长度保持一致。无正文插帧重写尾部零标记，快照恢复也包含该标记。
@@ -21,3 +23,10 @@ Submit 最后一个可选参数 dialog 是 768×144 字节的引擎 A 正文图�
 SkillMenu.Total 由副职模块与切页条件共用。战斗和地图无可用技能时绘制 1/1，隐藏箭头。强度在未触发职业排重时保留双页，技能内容由宿主构表。
 
 职业排重生效时强度也只显示一页。合并版即时档可能重分配手形纹理和调色板，WritePolygons 在选中副职且存在 3220BEAC 图标栏时，按 2D90 高位、左侧 16×16 四边形和原始 y=44 定位手形，下移 20 逻辑像素。用即时槽 1 的副本进入强度后依次按下两次和确认，在 1×、3× 核对星标和标题。
+FrameRenderer.BattleSprites.cs 仅在战斗且已加载自定义精灵时，从带标记的主屏多边形确定身体下沿，移除同一标记的本帧副本，在特效层下方混合逻辑 64×64 的精灵。按本帧最高精度生成 1、2 或 4 倍平面，低精度层按整数倍重复像素。DrawFrame 从 flags 第 4–5 位读取倍率减一，按输出坐标采样，显示细节仍受输出分辨率限制。找不到锚点时保留原画面。当前是屏幕空间合成，深度遮挡与宽屏边缘待实战验证。
+
+## 角色高清外观
+
+FrameRenderer.CharacterArt.cs 在 Submit 时按 8 字节对齐查找索引纹理和 110 个连续头像图块，整段比对后写入帧尾映射表。位 6 表示有映射，排列顺序为正文、映射、战斗特效。Vulkan binding 5 存放当前外观的 RGBA 和尺寸表，换包时更新。Shaders/CharacterArt.slang 通过原 VRAM 银行映射获取高清纹素。Rasterize 使用原多边形和纹理坐标，DrawFrame 处理文本背景模式的 8 位 8×8 图块。变更后重新编译两个 spv。合成颜色沿用 DS 混色精度，2D 透明度按 128 切分。
+
+诊断请运行 tools/CharacterPacks/RenderTest。实机遇到不同 VRAM 排列、跨非连续银行或内存内容被改写时可能仅显示原尺寸回退图。3D 内部倍率和窗口输出倍率决定可见细节。尚未逐一验证所有角色和场景。

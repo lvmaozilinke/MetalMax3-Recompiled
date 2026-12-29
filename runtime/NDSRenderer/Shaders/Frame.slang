@@ -1,4 +1,5 @@
 #include "Common.slang"
+#include "CharacterArt.slang"
 
 static const uint DISPCNT = 0x00;
 static const uint BG0CNT = 0x08;
@@ -221,7 +222,7 @@ uint BackgroundKind(uint line, uint engine, uint bg)
     }
 }
 
-MM3_NOINL uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x)
+MM3_NOINL uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x, float2 subpixel = float2(0.5, 0.5))
 {
     // 混合 2D 方案(debugFlags bit3):BG 层已由宿主 CPU 合成好，这里只取一次平面样本。
     // 只接管"文字 BG + 屏幕内 + 未开马赛克"的情形；仿射 / 位图 / 边距列 / 马赛克都走原路径。
@@ -285,6 +286,15 @@ MM3_NOINL uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x
         uint tileY = (entry & 0x800) != 0 ? 7 - (ty & 7) : ty & 7;
         if ((textControl & 0x80) != 0)
         {
+            uint refId = CharacterEntry(line, textArea, characterBase + tile * 64);
+            if (refId != 0 && (characterAtlas[(refId >> 8) + 3] & 256) != 0)
+            {
+                uint part = refId & 255;
+                if ((entry & 0x400) != 0) subpixel.x = 1 - subpixel.x;
+                if ((entry & 0x800) != 0) subpixel.y = 1 - subpixel.y;
+                uint rgba = characterAtlas[CharacterSample(refId >> 8, part % 11 * 8 + tileX, part / 11 * 8 + tileY, subpixel)];
+                return (rgba >> 24) < 128 ? Transparent : CharacterColor(rgba);
+            }
             return TileColor256(line, engine, bg, VRAM8(line, textArea, characterBase + tile * 64 + tileY * 8 + tileX), entry >> 12);
         }
 
@@ -813,9 +823,9 @@ MM3_NOINL uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, 
                         color = BackgroundPixel(uint(labelY), engine, bg, kind, sourceX);
                     else if (x >= 4 && x < 92 && line >= 115 && line < 139)
                         color = Transparent;
-                    else color = BackgroundPixel(line, engine, bg, kind, x);
+                    else color = BackgroundPixel(line, engine, bg, kind, x,frac(position));
                 }
-                else color = BackgroundPixel(line, engine, bg, kind, x);
+                else color = BackgroundPixel(line, engine, bg, kind, x,frac(position));
                 if (color == Transparent)
                 {
                     continue;
@@ -1069,7 +1079,22 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
             }
         }
     }
-    output[id.xy] = float4(float3(color) / 63.0, 1);
+    float3 rgb = float3(color) / 63.0;
+    if (isTop && x >= 0 && x < 256)
+    {
+        uint tail = frame[MarginPolygonsStartWord] + frame[MarginPolygonCountWord] * 55;
+        uint flags = frame[tail];
+        if ((flags & 8) != 0)
+        {
+            uint start = tail + ((flags & 1) != 0 ? 2 + 768 * 144 / 4 : 1);
+            uint density = 1 + ((flags >> 4) & 3);
+            uint2 samplePos = min(uint2(position * float(density)), uint2(256, 192) * density - 1);
+            if ((flags & 64) != 0) start += ArtMapWords;
+            uint rgba = frame[start + samplePos.y * 256 * density + samplePos.x];
+            rgb = lerp(rgb, float3(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255) / 255.0, float(rgba >> 24) / 255.0);
+        }
+    }
+    output[id.xy] = float4(rgb, 1);
 }
 
 uint3 CaptureSourceColor(uint line, uint x, uint capCnt, uint capW)

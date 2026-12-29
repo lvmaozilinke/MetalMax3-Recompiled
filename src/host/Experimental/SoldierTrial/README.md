@@ -74,6 +74,8 @@ FieldSkills.cs 通过 Funcs.Patches 包装合并中文版 ARM9 函数。02079164
 
 ## 六职业动作
 
+安装 [MMFX 特效包](../BattleEffects/README.md) 时，MotionMapping.cs 会在副职替代前匹配原动作。包可指定本人的其他姿势图片，使用原始时长及事件。仅装特效包不会打开副职业或启用缺失动作补全。无姿势配置时，已存在的原生动作仍按原方式播放。
+
 只适用 MM3 合并中文版。查看 [Skills.csv](Skills.csv) 的 108 个槽位、[Missing.csv](Missing.csv) 的 13 套人类精灵资源和 [Motions.csv](Motions.csv) 的 38 个动作。原表示精灵已有该动作，数字为缺失动作的候选画面。统计对象是外观资源，同一外观的角色共用动作表。空脚本表示没有独立的动作表入口，武器、被动、地图效果等仍由原版执行。部分动作仅在脚本特定分支中使用。
 
 在仓库根目录执行 python tools/export_subjob_motions.py dist/data/mm3.nds，依赖 ndspy 和同目录 export_pak_members.py。读取职业表、技能表、动作脚本及 Battle/PC/pack_data.pak 的 ADB 动作记录。修改候选画面时编辑脚本中的 fallback 并重生成 MotionData.cs 和三个 CSV。男女动作时间不同的条目分别保留。
@@ -100,3 +102,6 @@ MotionMapping.cs 在 020C499C 的人类技能分支查询当前精灵 +A8 的动
 - 用即时槽 1 的隔离副本和合并版内存表，对照 Skills.csv 逐项核对 6 职业 × 2 套 × 9 槽的 ID、等级。模拟满级、主职同槽同 ID，检查战斗 86 槽、地图 28 槽的扣次入口及自动 4 槽的判定，10 槽地图战斗通用。测试拦截原始扣次入口，不代表逐招完成实战。运行 tools/Experimental.Tests 可复查合成同 ID 指令、排重、自动门槛及设置兼容。
 
 NativeRecords.PreviewModule 供合并中文版选档列表只读查询。用 Game.CurrentSave 中 0x800 + 槽号 × 0x2800 起的主记录核对指纹，匹配才返回指定模块，不调用 Restore，不切换副职业。
+自编动作在 MotionMapping.cs 按本人的动作号和帧号读取姿势，保留技能事件。导出脚本与编辑器共用 tools/BattleEffects/lz11.py。详见 [人物动作编辑](../../../../tools/BattleEffects/README.md)。
+导入姿势由 Playback.Imports 保存。0206E914 仍使用原版图片和时序，0206E464 绘制当前姿势时给人物分部添加临时标记，切换到原生帧时取消。详见 [游戏端特效](../BattleEffects/README.md)。
+主角自身没有 54 或 97 时，MMFX 携带的姿势序列可借动作 11（次选 95）驱动原时间轴，显示打包图片。仅此显式绑定的序列或有效姿势可在副职关闭时借用缺失动作的时间轴。切回待机时清除播放绑定。

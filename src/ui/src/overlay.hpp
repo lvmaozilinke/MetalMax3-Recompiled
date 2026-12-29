@@ -43,6 +43,7 @@ private:
     void handle_chat_toast(const Toast& toast);
     void update_chats();
     void update_perf_hud();
+    void update_wan_match_loading();
 
     std::vector<DisplayedToast> mDisplayedToasts;
     std::vector<DisplayedChat> mDisplayedChats;
@@ -51,6 +52,16 @@ private:
     Rml::String mLastStats;
     Rml::Element* mPerfHudElement = nullptr;
     Rml::Element* mChatStackElement = nullptr;
+    Rml::Element* mWanLoadOverlay = nullptr;
+    Rml::Element* mWanLoadTitle = nullptr;
+    Rml::Element* mWanLoadVs = nullptr;
+    Rml::Element* mWanLoadRule = nullptr;
+    Rml::Element* mWanLoadStep = nullptr;
+    Rml::Element* mWanLoadPct = nullptr;
+    Rml::Element* mWanLoadBarFill = nullptr;
+    int mLastWanLoadRevision = -1;
+    int mLastWanLoadPhase = 0;
+    std::optional<clock::time_point> mWanRevealStart;
     std::optional<clock::time_point> mMenuNotificationShownAt;
     std::optional<clock::time_point> mMenuNotificationHideAt;
     bool mMenuNotificationPendingRemoval = false;

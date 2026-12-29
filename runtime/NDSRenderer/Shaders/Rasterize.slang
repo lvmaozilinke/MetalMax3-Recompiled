@@ -1,4 +1,5 @@
 #include "Common.slang"
+#include "CharacterArt.slang"
 
 // A2:外部 3D 高清贴图表(binding 3)。
 // 布局(uint 字数):[0] = 条目数 n;
@@ -823,6 +824,28 @@ void TextureLookup(uint parameters, uint paletteBase, int s, int t, int sHd, int
             tH = clamp(tH, 0, height - 1);
         }
 
+        uint format = (parameters >> 26) & 7;
+        if ((frame[CharacterTail()] & 64) != 0 && (format == 3 || format == 4))
+        {
+            uint stride = format == 3 ? uint(width)/2 : uint(width);
+            uint refId = CharacterEntry(0,Texture,address + uint(tH)*stride);
+            if (refId != 0)
+            {
+                uint h = refId >> 8;
+                uint meta = characterAtlas[h+3];
+                uint row = refId & 255;
+                if ((meta & 256)==0 && (meta>>16)==stride &&
+                    row<characterAtlas[h+2])
+                {
+                    if (uint(sH)>=characterAtlas[h+1]) { color=0; alpha=0; return; }
+                    float2 f = float2(sHd & 15,tHd & 15)/16.0;
+                    uint rgba = characterAtlas[CharacterSample(h,uint(sH),row,f)];
+                    color = CharacterColor(rgba);
+                    alpha = rgba >> 27;
+                    return;
+                }
+            }
+        }
         if (HdTextureLookup((parameters & 0xFFFF) << 3, uint(width), uint(height), sH, tH, sHd & 0xF, tHd & 0xF, isFarBackground, color, alpha))
         {
             return;
@@ -1416,7 +1439,7 @@ void Rasterize(uint3 id : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, ui
                         // 16:9 margin 多边形上每 ~12px 才跳一级 UV,8x 高清下会变成条带/扭曲。
                         sHd = s;
                         tHd = t;
-                        if (farBackground)
+                        if (farBackground || (frame[CharacterTail()] & 64) != 0)
                         {
                             sHd = SignExtend(uint(InterpolateHd(across, cs.texCoordL0, cs.texCoordR0)), 16);
                             tHd = SignExtend(uint(InterpolateHd(across, cs.texCoordL1, cs.texCoordR1)), 16);
