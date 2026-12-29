@@ -267,6 +267,8 @@ internal static unsafe class AndroidUi
     }
 
     /// <summary>Writes a NUL-terminated UTF-8 string into a fixed telemetry/settings buffer (truncating to fit).</summary>
+    internal static void WriteFixedUtf8Public(byte* dest, int capacity, string? value) => WriteFixedUtf8(dest, capacity, value);
+
     private static void WriteFixedUtf8(byte* dest, int capacity, string? value)
     {
         if (capacity <= 0)
@@ -361,6 +363,11 @@ internal static unsafe class AndroidUi
         // 遥测读的是 WanMultiplayer (dswan) 的真实状态: WanActive 0=未联机 1=房主 2=客机,
         // WanPeerCount=在线客机数, WanRttMs=第一条已连接链路的 RTT, WanLink=LAN直连/P2P直连/中继/探测中。
         WanMultiplayer.GetTelemetry(out int wanActive, out int wanPeers, out int wanRttMs, out string wanCode, out string wanLink);
+        WanMultiplayer.ProbeServerHealth(AndroidHost.WanServerUrl);
+        WanMultiplayer.GetServerHealth(out int srvOnline, out int srvPingMs);
+        WanMultiplayer.FetchLobbyRooms(AndroidHost.WanServerUrl, force: false);
+        DrainWanLobbyRooms();
+        AndroidHost.TickWanLobby();
 
         int scale3d = Math.Clamp(AndroidHost.Settings.RenderScale3D, 1, 4);
         int memMb = (int)(Environment.WorkingSet / (1024 * 1024));
@@ -383,8 +390,10 @@ internal static unsafe class AndroidUi
             MemMb = memMb,
             WanActive = wanActive,
             WanForceRelay = AndroidHost.Settings.WanForceRelay ? 1 : 0,
-        WanPeerCount = wanPeers,
-        WanRttMs = wanRttMs,
+            WanPeerCount = wanPeers,
+            WanRttMs = wanRttMs,
+            WanServerOnline = srvOnline,
+            WanServerPingMs = srvPingMs,
         };
 
         // 战斗高清资产加载状态 -> 原生 UI 性能叠加小窗统一显示（与桌面 Program.cs BuildTelemetry 一致）。
@@ -407,6 +416,80 @@ internal static unsafe class AndroidUi
     }
 
     /// <summary>Shows a RmlUi toast on the presenter thread. type: info / warning / chat (same kinds the PC host uses).</summary>
+    private static void DrainWanLobbyRooms()
+    {
+        if (!Ready || !WanMultiplayer.TryConsumeLobbyRooms(out var rooms, out int revision))
+        {
+            return;
+        }
+
+        int n = Math.Min(rooms.Length, 32);
+        var buf = new UiBridge.Mm3WanRoomInfo[Math.Max(1, n)];
+        fixed (UiBridge.Mm3WanRoomInfo* ptr = buf)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var r = rooms[i];
+                WriteFixedUtf8(ptr[i].Code, 16, r.Code);
+                WriteFixedUtf8(ptr[i].Name, 64, r.Name);
+                WriteFixedUtf8(ptr[i].Mode, 24, r.Mode);
+                WriteFixedUtf8(ptr[i].ModeLabel, 48, r.ModeLabel);
+                WriteFixedUtf8(ptr[i].ModeRule, 128, r.ModeRule);
+                WriteFixedUtf8(ptr[i].HostName, 48, r.HostName);
+                ptr[i].Players = r.Players;
+                ptr[i].MaxPlayers = r.MaxPlayers;
+                ptr[i].IsPublic = r.IsPublic ? 1 : 0;
+                ptr[i].StatusFull = r.IsFull ? 1 : 0;
+                ptr[i].AgeSeconds = r.AgeSeconds;
+            }
+
+            UiBridge.mm3_ui_set_wan_rooms(ptr, n, revision);
+        }
+    }
+
+    public static void PublishWanSaveSlots(WanBatterySaveSlot[] slots, int defaultSlot)
+    {
+        if (!Ready)
+        {
+            return;
+        }
+
+        var native = new UiBridge.Mm3WanSaveSlotInfo[WanBatterySaveReader.SlotCount];
+        fixed (UiBridge.Mm3WanSaveSlotInfo* ptr = native)
+        {
+            int count = Math.Min(slots.Length, WanBatterySaveReader.SlotCount);
+            for (int i = 0; i < count; i++)
+            {
+                var s = slots[i];
+                ptr[i].Valid = s.Valid ? 1 : 0;
+                ptr[i].Slot = s.Slot;
+                ptr[i].Level = s.Level;
+                ptr[i].Tanks = s.Tanks;
+                ptr[i].Wanted = s.Wanted;
+                WriteFixedUtf8(ptr[i].Name, 32, s.Name);
+                WriteFixedUtf8(ptr[i].Playtime, 16, s.Playtime);
+                WriteFixedUtf8(ptr[i].Summary, 96, s.Summary);
+                ptr[i].CharCount = 3;
+                string[] cl = s.CharLabels ?? ["1号位", "2号位", "3号位"];
+                WriteFixedUtf8(ptr[i].CharLabel0, 48, cl.Length > 0 ? cl[0] : "1号位");
+                WriteFixedUtf8(ptr[i].CharLabel1, 48, cl.Length > 1 ? cl[1] : "2号位");
+                WriteFixedUtf8(ptr[i].CharLabel2, 48, cl.Length > 2 ? cl[2] : "3号位");
+            }
+
+            UiBridge.mm3_ui_set_wan_save_slots(ptr, WanBatterySaveReader.SlotCount, defaultSlot);
+        }
+    }
+
+    public static void PublishWanRoomState(UiBridge.Mm3WanRoomState state)
+    {
+        if (!Ready)
+        {
+            return;
+        }
+
+        UiBridge.mm3_ui_set_wan_room_state(&state);
+    }
+
     public static void ShowToast(string title, string message, string type = "info", int durationMs = 2500)
     {
         if (!Ready)
@@ -666,9 +749,49 @@ internal static unsafe class AndroidUi
                     break;
                 // 联机动作: RmlUi 面板的「创建房间 / 加入 / 离开 / 复制房号 / 切服务器 / 强制中继 / 聊天」。
                 // 全部走 WanMultiplayer (P/Invoke "dswan" → libdswan.so), 与 PC 端同一套实现、同一套 UI 动作。
+                case Mm3Action.WanOpenLobby:
+                    AndroidHost.WanOpenLobby();
+                    break;
+
+                case Mm3Action.WanRefreshRooms:
+                    AndroidHost.WanRefreshRooms();
+                    break;
+
+                case Mm3Action.WanSelectSave:
+                    AndroidHost.WanSelectSave(arg);
+                    break;
+
+                case Mm3Action.WanSelectChar:
+                    AndroidHost.WanSelectChar(arg);
+                    break;
+
+                case Mm3Action.WanSetReady:
+                {
+                    var (ok, message) = AndroidHost.WanSetReady(arg != 0);
+                    if (!string.IsNullOrEmpty(message))
+                    {
+                        ShowToast("联机对战", message, ok ? "wan_sys" : "warning", 3500);
+                    }
+                    break;
+                }
+
+                case Mm3Action.WanGuestReady:
+                {
+                    var (ok, message) = AndroidHost.WanSetReady(true);
+                    if (!string.IsNullOrEmpty(message))
+                    {
+                        ShowToast("联机对战", message, ok ? "wan_sys" : "warning", 3500);
+                    }
+                    break;
+                }
+
+                case Mm3Action.WanStartBattle:
+                    AndroidHost.WanStartBattle();
+                    break;
+
                 case Mm3Action.WanHost:
                 {
-                    var (ok, message) = AndroidHost.WanHost();
+                    var (ok, message) = AndroidHost.WanHost(ReadUtf8Arg(path));
                     ShowToast("WAN 联机", message, ok ? "info" : "warning", 5000);
                     break;
                 }

@@ -3113,9 +3113,207 @@ internal static unsafe class AndroidHost
         return sb.ToString();
     }
 
-    /// <summary>RmlUi 面板「创建房间」: 连信令服务器开房, 成功时把 6 位房间码复制到剪贴板 (同 PC 的 WanHost 分支)。</summary>
-    public static (bool Ok, string Message) WanHost()
+    private static WanBatterySaveSlot[] s_wanBatterySaves = [];
+    private static int s_wanDefaultSaveSlot = 0;
+    private static int s_wanSelectedSaveSlot = 0;
+    private static int s_wanSelectedCharSlot = 0;
+    private static string s_wanRoomName = "";
+    private static WanBattleRules s_wanRules = WanBattleRules.Default;
+    private static string s_wanHostName = "";
+    private static string s_wanHostSave = "";
+    private static string s_wanGuestName = "";
+    private static string s_wanGuestSave = "";
+    private static bool s_wanGuestPresent = false;
+    private static bool s_wanMyReady = false;
+    private static bool s_wanHostReady = false;
+    private static bool s_wanGuestReady = false;
+    private static volatile bool s_wanRoomStateDirty = false;
+    private static volatile bool s_wanSavesDirty = false;
+
+    private static string GetSelectedWanSaveSummary()
     {
+        if (s_wanSelectedSaveSlot >= 0 && s_wanSelectedSaveSlot < s_wanBatterySaves.Length &&
+            s_wanBatterySaves[s_wanSelectedSaveSlot].Valid)
+        {
+            var s = s_wanBatterySaves[s_wanSelectedSaveSlot];
+            return string.IsNullOrWhiteSpace(s.Summary) ? $"存档 {s_wanSelectedSaveSlot + 1}" : s.Summary;
+        }
+        return $"存档 {s_wanSelectedSaveSlot + 1}";
+    }
+
+    public static void WanOpenLobby()
+    {
+        WanNativeBattleDriver.SetDataFolder(AndroidPaths.DataDir);
+        s_wanSavesDirty = true;
+        s_wanRoomStateDirty = true;
+        WanMultiplayer.ProbeServerHealth(WanServerUrl, force: true);
+        WanMultiplayer.FetchLobbyRooms(WanServerUrl, force: true);
+    }
+
+    public static void WanRefreshRooms()
+    {
+        WanMultiplayer.ProbeServerHealth(WanServerUrl, force: true);
+        WanMultiplayer.FetchLobbyRooms(WanServerUrl, force: true);
+    }
+
+    public static void WanSelectSave(int slot)
+    {
+        if (s_wanMyReady) return;
+        int clamped = Math.Clamp(slot, 0, WanBatterySaveReader.SlotCount - 1);
+        if (s_wanBatterySaves.Length > clamped && !s_wanBatterySaves[clamped].Valid) return;
+        s_wanSelectedSaveSlot = clamped;
+        string summary = GetSelectedWanSaveSummary();
+        if (WanMultiplayer.IsActive)
+        {
+            if (WanMultiplayer.IsHost) s_wanHostSave = summary;
+            else s_wanGuestSave = summary;
+            WanMultiplayer.PostRoomSignalAsync(WanServerUrl, WanMultiplayer.RoomCode,
+                WanMultiplayer.IsHost ? "host_save" : "guest_save", WanNickname, summary);
+        }
+        s_wanRoomStateDirty = true;
+    }
+
+    public static void WanSelectChar(int charIdx)
+    {
+        if (s_wanMyReady) return;
+        s_wanSelectedCharSlot = Math.Clamp(charIdx, 0, 2);
+        s_wanRoomStateDirty = true;
+    }
+
+    public static (bool Ok, string Message) WanSetReady(bool wantReady)
+    {
+        if (!WanMultiplayer.IsActive)
+        {
+            return (false, "请先创建或加入房间。");
+        }
+
+        s_wanMyReady = wantReady;
+        string saveSummary = GetSelectedWanSaveSummary();
+        WanMultiplayer.SetLocalNickname(WanNickname);
+        if (WanMultiplayer.IsHost)
+        {
+            s_wanHostReady = wantReady;
+            s_wanHostSave = saveSummary;
+            WanMultiplayer.PostRoomSignalAsync(WanServerUrl, WanMultiplayer.RoomCode,
+                wantReady ? "host_ready" : "host_unready", WanNickname, saveSummary);
+            s_wanRoomStateDirty = true;
+            return (true, wantReady ? $"房主已准备（{saveSummary}）。" : "房主已取消准备。");
+        }
+        else
+        {
+            s_wanGuestReady = wantReady;
+            s_wanGuestSave = saveSummary;
+            WanMultiplayer.PostRoomSignalAsync(WanServerUrl, WanMultiplayer.RoomCode,
+                wantReady ? "guest_ready" : "guest_unready", WanNickname, saveSummary);
+            s_wanRoomStateDirty = true;
+            return (true, wantReady ? $"已准备就绪（{saveSummary}），等待房主开战。" : "已取消准备。");
+        }
+    }
+
+    public static void WanStartBattle()
+    {
+        AndroidUi.ShowToast("联机对战", "请通过游戏内通信联机菜单配对开始对战。", "info", 3500);
+    }
+
+    public static unsafe void TickWanLobby()
+    {
+        if (s_wanSavesDirty)
+        {
+            s_wanSavesDirty = false;
+            try
+            {
+                var (slots, defaultSlot) = WanBatterySaveReader.Read(AndroidPaths.DataDir);
+                s_wanBatterySaves = slots;
+                s_wanDefaultSaveSlot = defaultSlot;
+                if (s_wanSelectedSaveSlot < 0 || s_wanSelectedSaveSlot >= slots.Length || !slots[s_wanSelectedSaveSlot].Valid)
+                {
+                    s_wanSelectedSaveSlot = defaultSlot;
+                }
+                AndroidUi.PublishWanSaveSlots(slots, defaultSlot);
+            }
+            catch (Exception e)
+            {
+                AndroidLog.Warn($"wan: read battery saves failed: {e.Message}");
+            }
+        }
+
+        if (WanMultiplayer.IsActive && WanMultiplayer.TryGetActiveRoomSnapshot(out var room) && room is not null)
+        {
+            bool changed = false;
+            if (!string.IsNullOrEmpty(room.Name) && s_wanRoomName != room.Name) { s_wanRoomName = room.Name; changed = true; }
+            if (!string.IsNullOrEmpty(room.Rules))
+            {
+                var parsed = WanBattleRules.Parse(room.Rules);
+                if (parsed != s_wanRules) { s_wanRules = parsed; changed = true; }
+            }
+            if (!string.IsNullOrEmpty(room.HostName) && s_wanHostName != room.HostName) { s_wanHostName = room.HostName; changed = true; }
+            if (!WanMultiplayer.IsHost)
+            {
+                if (s_wanHostReady != room.HostReady) { s_wanHostReady = room.HostReady; changed = true; }
+                if (!string.IsNullOrEmpty(room.HostSave) && s_wanHostSave != room.HostSave) { s_wanHostSave = room.HostSave; changed = true; }
+            }
+            else
+            {
+                bool present = room.Players >= 2 || !string.IsNullOrEmpty(room.GuestName);
+                if (s_wanGuestPresent != present) { s_wanGuestPresent = present; changed = true; }
+                if (s_wanGuestReady != room.GuestReady) { s_wanGuestReady = room.GuestReady; changed = true; }
+                if (!string.IsNullOrEmpty(room.GuestName) && s_wanGuestName != room.GuestName) { s_wanGuestName = room.GuestName; changed = true; }
+                if (!string.IsNullOrEmpty(room.GuestSave) && s_wanGuestSave != room.GuestSave) { s_wanGuestSave = room.GuestSave; changed = true; }
+            }
+            if (changed) s_wanRoomStateDirty = true;
+        }
+
+        if (s_wanRoomStateDirty)
+        {
+            s_wanRoomStateDirty = false;
+            UiBridge.Mm3WanRoomState st = default;
+            st.InRoom = WanMultiplayer.IsActive ? 1 : 0;
+            st.IsHost = WanMultiplayer.IsHost ? 1 : 0;
+            st.SelectedSlot = s_wanSelectedSaveSlot;
+            st.MyReady = s_wanMyReady ? 1 : 0;
+            st.HostReady = s_wanHostReady ? 1 : 0;
+            st.GuestReady = s_wanGuestReady ? 1 : 0;
+            st.BgDriverState = WanNativeBattleDriver.DriverStateCode;
+            st.GuestPresent = s_wanGuestPresent ? 1 : 0;
+            st.IsSingleBattle = s_wanRules.Format == 1 ? 1 : 0;
+            st.SelectedChar = s_wanSelectedCharSlot;
+            AndroidUi.WriteFixedUtf8Public(st.Code, 16, WanMultiplayer.RoomCode);
+            AndroidUi.WriteFixedUtf8Public(st.RoomName, 64, s_wanRoomName);
+            AndroidUi.WriteFixedUtf8Public(st.RuleSummary, 128, s_wanRules.Describe());
+            AndroidUi.WriteFixedUtf8Public(st.HostName, 48, s_wanHostName);
+            AndroidUi.WriteFixedUtf8Public(st.HostSave, 96, s_wanHostSave);
+            AndroidUi.WriteFixedUtf8Public(st.GuestName, 48, s_wanGuestName);
+            AndroidUi.WriteFixedUtf8Public(st.GuestSave, 96, s_wanGuestSave);
+            string hint = !WanMultiplayer.IsActive ? ""
+                : (!s_wanGuestPresent ? "等待对手加入房间..."
+                : (s_wanHostReady && s_wanGuestReady ? "双方均已准备，请在游戏内通信联机配对开战！"
+                : (s_wanMyReady ? "已准备就绪，等待对方准备..." : "请点选 1~3 号存档，然后点击「准备就绪」")));
+            AndroidUi.WriteFixedUtf8Public(st.StatusHint, 128, hint);
+            AndroidUi.PublishWanRoomState(st);
+        }
+    }
+
+    /// <summary>RmlUi 面板「创建房间」: 连信令服务器开房, 成功时把 6 位房间码复制到剪贴板 (同 PC 的 WanHost 分支)。</summary>
+    public static (bool Ok, string Message) WanHost(string? spec = null)
+    {
+        s_wanRoomName = $"{WanNickname}的房间";
+        s_wanRules = WanBattleRules.Default;
+        if (!string.IsNullOrWhiteSpace(spec))
+        {
+            string[] parts = spec.Split('|', 4);
+            if (parts.Length >= 3 && !string.IsNullOrWhiteSpace(parts[2])) s_wanRoomName = parts[2].Trim();
+            if (parts.Length >= 4 && !string.IsNullOrWhiteSpace(parts[3])) s_wanRules = WanBattleRules.Parse(parts[3]);
+        }
+
+        s_wanMyReady = false;
+        s_wanHostReady = false;
+        s_wanGuestReady = false;
+        s_wanGuestPresent = false;
+        s_wanHostName = WanNickname;
+        s_wanHostSave = GetSelectedWanSaveSummary();
+        s_wanGuestName = "";
+        s_wanGuestSave = "";
+
         bool ok = WanMultiplayer.Start(WanServerUrl, (ushort)WanUdpPort, isHost: true, joinCode: null,
             forceRelay: Settings.WanForceRelay, out string? roomCode, out string? error);
         if (!ok)
@@ -3126,6 +3324,9 @@ internal static unsafe class AndroidHost
         }
 
         string code = string.IsNullOrEmpty(roomCode) ? WanMultiplayer.RoomCode : roomCode!;
+        WanMultiplayer.PostRoomSignalAsync(WanServerUrl, code, "host_save", WanNickname, s_wanHostSave);
+        WanMultiplayer.FetchLobbyRooms(WanServerUrl, force: true);
+        s_wanRoomStateDirty = true;
         bool copied = CopyToClipboard(code);
         AndroidLog.Info($"wan: room created code={code} server={WanServerUrl} udp={WanUdpPort} relay={Settings.WanForceRelay} copied={copied}");
         // Android 面板没有金手指开关, 但若面板仍送来 CheatFlags 也按 PC 规则提示 "联机时金手指已停用"。
@@ -3139,6 +3340,8 @@ internal static unsafe class AndroidHost
     public static (bool Ok, string Message) WanJoin(string input)
     {
         string raw = (input ?? "").Trim();
+        int sep = raw.IndexOf('|');
+        if (sep >= 0) raw = raw[..sep].Trim();
         if (raw.Length == 0)
         {
             raw = ReadClipboard().Trim();
@@ -3151,6 +3354,12 @@ internal static unsafe class AndroidHost
             return (false, "房间码无效（需要 6 位字母/数字）。");
         }
 
+        s_wanMyReady = false;
+        s_wanGuestReady = false;
+        s_wanGuestPresent = true;
+        s_wanGuestName = WanNickname;
+        s_wanGuestSave = GetSelectedWanSaveSummary();
+
         bool ok = WanMultiplayer.Start(WanServerUrl, (ushort)WanUdpPort, isHost: false, joinCode: code,
             forceRelay: Settings.WanForceRelay, out _, out string? error);
         if (!ok)
@@ -3160,6 +3369,10 @@ internal static unsafe class AndroidHost
             return (false, message);
         }
 
+        WanMultiplayer.PostRoomSignalAsync(WanServerUrl, code, "guest_join", WanNickname);
+        WanMultiplayer.PostRoomSignalAsync(WanServerUrl, code, "guest_save", WanNickname, s_wanGuestSave);
+        WanMultiplayer.FetchLobbyRooms(WanServerUrl, force: true);
+        s_wanRoomStateDirty = true;
         AndroidLog.Info($"wan: joining code={code} server={WanServerUrl} udp={WanUdpPort} relay={Settings.WanForceRelay}");
         return (true, $"已加入房间 {code}");
     }
@@ -3167,7 +3380,15 @@ internal static unsafe class AndroidHost
     /// <summary>RmlUi 面板「离开房间」: 销毁 dswan 句柄, 摘掉 FIFO 拦截器并恢复固件 MAC。</summary>
     public static void WanLeave()
     {
+        s_wanMyReady = false;
+        s_wanHostReady = false;
+        s_wanGuestReady = false;
+        s_wanGuestPresent = false;
+        s_wanGuestName = "";
+        s_wanGuestSave = "";
         StopWanQuietly("ui leave");
+        WanMultiplayer.FetchLobbyRooms(WanServerUrl, force: true);
+        s_wanRoomStateDirty = true;
         AndroidLog.Info("wan: left room (ui)");
     }
 
@@ -3196,6 +3417,8 @@ internal static unsafe class AndroidHost
         };
         Settings.WanServerUrl = url;
         SaveAndApplySettings();
+        WanMultiplayer.ProbeServerHealth(url, force: true);
+        WanMultiplayer.FetchLobbyRooms(url, force: true);
         AndroidLog.Info($"wan: server set to {url} (arg={arg})");
         return url;
     }
@@ -3414,6 +3637,8 @@ internal static unsafe class AndroidHost
                 }
 
                 Settings.WanServerUrl = url;
+                WanMultiplayer.ProbeServerHealth(url, force: true);
+                WanMultiplayer.FetchLobbyRooms(url, force: true);
                 try
                 {
                     // 只改 WAN 地址: 直接落盘 android.ini, 不调用 ApplyDisplayOptions (避免在 UI 线程碰渲染器)。
