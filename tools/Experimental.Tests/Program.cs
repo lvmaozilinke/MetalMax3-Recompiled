@@ -2697,6 +2697,12 @@ static void TestSkillOwnership()
     M.Poke<byte>(player + 12) = 1;
     Check(SoldierTrial.HasPassive(player, 9), "different job grants passive");
     Check(Open(), "open battle page");
+    Check(!SoldierTrialHooks.SwitchPage!(1), "holding right does not flip twice");
+    Keypad.Pressed = Buttons.None;
+    Check(!SoldierTrialHooks.SwitchPage(1), "release does not flip");
+    Keypad.Pressed = Buttons.Left;
+    Check(SoldierTrialHooks.SwitchPage(1) && SoldierTrialHooks.BuildList!(0) == 0, "left returns to main job");
+    Check(Open(), "reopen battle page");
     M.Poke<byte>(passive + 4) = 1;
     Check(!SoldierTrial.HasPassive(player, 9) && !SoldierTrial.HasPassive(player + 1, 9), "locked passive");
     SoldierTrialHooks.BuildList!(0);

@@ -1,5 +1,11 @@
 # 全队人类六职业测试
 
+## 打包后战斗特技无法切页
+
+合并中文版单机开启副职业并重启后，用未变身的人类角色测试。副职需已学会可在战斗中使用的技能，且至少一招不限次数或仍有余量。开启职业排重时，主副职相同也会隐藏副页。显示 1/2 时，按左右或 L/R 切换，长按不会连续翻页。
+
+合并版构建需备好配套的 `build/mm3_merged.xmap`。一键编译调用的 `build.ps1` 会检查 `build/recompiled/ARM9/funcs_76.cs` 中的 SwitchPage、BuildList、Maximum、Selected。旧缓存即使已有 ActiveCheatFlags，缺少任一调用也会触发重新生成。发布前仍缺失时构建中止，请检查 `tools/CheatPatches/arm9_cheats.patch` 并用一键编译脚本重新构建。
+
 ## 启用和恢复
 
 F1 → 实验性功能 → 副职业，默认关闭，保存设置后重启生效。合并版单机可用。settings.ini 的 gameplay.subjobs 优先于旧测试脚本。关闭时玩法挂钩停用，记忆中心仍维护原有记录。重新开启后从标题继续对应档位。旧脚本仅在没有该设置时作为调试入口。
