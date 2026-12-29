@@ -48,13 +48,15 @@ internal sealed class Threads(CPU cpu)
 
     public void ContinueAt(RecompContext ctx, uint pc, (uint PC, uint SP)? stoppedAt)
     {
-        Savestate.OnThreadSwitch(cpu.Processor, ctx, pc);
         var key = (pc & ~1u, ctx.R13);
         if (stoppedAt == key)
         {
             return;
         }
 
+        // SWI Halt 等待期间的 IRQ 可能没有显式返回地址，IRQ LR 仍是上次的值。
+        // 未切换线程时宿主会自然返回，不能把这个旧地址与当前寄存器配对存档。
+        Savestate.OnThreadSwitch(cpu.Processor, ctx, pc);
         var processor = cpu.Processor;
         PcTrace.Mark(processor, 0xFFFFFFFD);
         bool reused = _stopped.Remove(key, out var target);

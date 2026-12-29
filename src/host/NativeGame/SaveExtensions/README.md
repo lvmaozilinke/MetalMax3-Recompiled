@@ -4,17 +4,16 @@
 
 合并中文版 --dev-tools 下由 Program 在 SaveExtensions.Begin 后注册 [CustomNpcSnapshot.cs](../../Experimental/DialogueEvents/CustomNpcSnapshot.cs)。保存时只采集本场景已认领的自定义 NPC，字段为字符串 Id、Map、Local、Node 和当前外观 Model。只有配对快照通过 ROM 和快照摘要检查后才暂存，第一次安全地图回调再校验配置、场景节点、分配头及地图定义。记录中的地址只用于比较，不直接解引用。
 
-迁移即时槽时请一起复制同名 .mm3state.extensions.json。旧档缺少模块或配置变动时，不按编号猜测身份，已有对象需切图重建。已回收的 autoSpawn 角色可能按进图规则重新创建。此模块不保存永久任务进度，不修改 .sav。
+旧版即时槽迁移时仍需同名 .mm3state.extensions.json。旧档缺少模块或配置变动时，不按编号猜测身份，已有对象需切图重建。已回收的 autoSpawn 角色可能按进图规则重新创建。此模块不保存永久任务进度，不修改 .sav。
 
-宿主为 C# 功能包保存可序列化的数据。原版 EEPROM 和双 CPU 快照布局保持原样。只覆盖 SaveSlots.SaveState 生成的即时槽，未接入记忆中心、联机、调试原始内存导出。无需单独命令行开关。普通启动仍可透传未启用模块，开发工具模块只在 --dev-tools 和合并中文版下注册。
+宿主为 C# 功能包保存可序列化的数据。原版 EEPROM 和双 CPU 快照布局保持原样。覆盖 SaveSlots.SaveState 即时槽和 SaveStateToPath 战前快照，未接入记忆中心、联机、调试原始内存导出。无需单独命令行开关。普通启动仍可透传未启用模块，开发工具模块只在 --dev-tools 和合并中文版下注册。
 
 ## 文件与恢复
 
-- 当前快照 slot3.mm3state，对应 slot3.mm3state.extensions.json。复制或重命名时同步处理两者。普通空槽首次保存可以没有 JSON。
-- 覆盖前保留 slot3.mm3state.bak 和对应的 slot3.mm3state.bak.extensions.json。未使用扩展时备份可能只有快照。删除槽位时删除当前配对，保留上次备份。用 mm3.exe --window --autostart --load-state data/saves/slots/slot3.mm3state.bak 启动上一代，需要开发功能再加 --dev-tools。建议先保存到空槽验证。
-- 配对 JSON 的 Schema 当前为 1，Rom 为运行时识别的 ROM 版本，Snapshot 为快照 SHA-256，Modules 按稳定模块名存 Version 和 Data。摘要用于配对，不能鉴别外部文件来源。
-- 覆盖时先备份旧代次，再写新扩展，最后切换快照。每个文件经同目录临时文件、Flush(true)、替换。若扩展已更新而快照仍旧，仅当备份扩展与当前快照匹配时才回退。版本过高、内容损坏等错误会清空模块运行态并阻止本次即时保存，查看日志 SAVE-EXT 并加载可用的完整配对。首次写入若中断可能遗留孤立 JSON，备份后移出槽位目录再试。未做物理掉电测试。
-- 缺少新 JSON 时兼容同目录 dev-skills-摘要.json，下一次保存转成模块，旧文件不删除。新旧文件都不存在时按无扩展旧档初始化，无法判断是否人为漏复制。未知模块随下一次保存转存，不执行内容。
+- 新版只需复制 slot3.mm3state。槽位截图 PNG 仍独立保存。旧版程序无法打开 v6 包。旧 v5 快照仍可配合原 .extensions.json 读取，无配对文件时兼容 dev-skills-摘要.json 或按空扩展处理。
+- SaveExtensions.CapturePackage 将 Schema 1 的 JSON 与原 v5 快照交给 LibRecomp.Savestate.Pack。Rom 标识 ROM，Snapshot 是裸快照 SHA-256，Modules 保存每个模块的 Version 和 Data。整包摘要用于检查损坏，不能鉴别来源。未识别 ROM 且无模块时保留裸格式。
+- Commit 覆盖已有槽位前先写独立 .mm3state.bak，再写主文件，两次均用同目录临时文件刷盘替换。旧配对在备份时合并，两代提交成功后清理旧配对文件。旧版提交中断时仍按摘要尝试备份 JSON。不会批量迁移。战前快照不走槽位备份流程。
+- 用 mm3.exe --window --autostart --load-state data/saves/slots/slot3.mm3state.bak 回读上一代。内嵌数据优先，未知模块透传。包损坏时拒绝加载，扩展版本过高或解析失败时重置模块并阻止覆盖，查看 SAVE-EXT 日志。未做物理掉电测试。
 
 ## 开发接入
 

@@ -14,7 +14,7 @@ internal static class SaveExtensions
     private static string? rom;
     private static string? failure;
     private const string LegacyKey="dev.skills";
-    private static string Hash(byte[] data)=>Convert.ToHexString(SHA256.HashData(data));
+    private static string Hash(ReadOnlySpan<byte> data)=>Convert.ToHexString(SHA256.HashData(data));
     private static string Meta(string path)=>path+".extensions.json";
 
     internal static void Begin(string? romHash)
@@ -35,9 +35,9 @@ internal static class SaveExtensions
 
     private sealed class SnapshotMismatch() : IOException("扩展与快照摘要不匹配");
 
-    private static Document Read(string file,string hash)
+    private static Document Read(ReadOnlySpan<byte> bytes,string hash)
     {
-        var doc=JsonSerializer.Deserialize<Document>(File.ReadAllBytes(file));
+        var doc=JsonSerializer.Deserialize<Document>(bytes);
         if(doc==null || doc.Schema!=1 || doc.Rom!=rom || string.IsNullOrEmpty(doc.Snapshot) || doc.Modules==null ||
            doc.Modules.Any(p=>string.IsNullOrWhiteSpace(p.Key) || p.Value==null || p.Value.Version<1 || p.Value.Data.ValueKind==JsonValueKind.Undefined))
             throw new InvalidDataException("扩展版本、ROM 或快照不匹配");
@@ -48,24 +48,13 @@ internal static class SaveExtensions
     internal static void Restore(string? path,byte[]? state)
     {
         foreach(var h in handlers.Values) h.Reset();
-        if(path==null || state==null) return;
+        if(state==null) return;
         try
         {
-            var hash=Hash(state);
-            string file=Meta(path);
-            if(File.Exists(file))
-            {
-                try { retained=Read(file,hash).Modules; }
-                catch(SnapshotMismatch)
-                {
-                    // 新配对文件已提交、主快照尚未切换时，旧配对仍能按摘要恢复。
-                    string backup=Meta(path+".bak");
-                    if(!File.Exists(backup)) throw;
-                    retained=Read(backup,hash).Modules;
-                    GameLogger.Info("SAVE-EXT","使用匹配当前快照的备份扩展 "+backup);
-                }
-            }
-            else retained=Legacy(path,hash);
+            var raw=LibRecomp.Savestate.Unpack(state,out var embedded);
+            var hash=Hash(raw);
+            retained=!embedded.IsEmpty ? Read(embedded,hash).Modules :
+                path!=null ? ReadLegacy(path,hash) : new();
             foreach(var (key,part) in retained)
             {
                 if(!handlers.TryGetValue(key,out var h)) { GameLogger.Info("SAVE-EXT","保留未启用模块 "+key); continue; }
@@ -76,7 +65,7 @@ internal static class SaveExtensions
         catch(Exception ex)
         {
             foreach(var h in handlers.Values) h.Reset();
-            failure="扩展读取失败，已阻止覆盖。请检查 "+Meta(path)+" 或加载备份。";
+            failure="扩展读取失败，已阻止覆盖。请检查 "+path+" 或加载备份。";
             GameLogger.Info("SAVE-EXT",failure+ex.Message);
         }
     }
@@ -109,40 +98,60 @@ internal static class SaveExtensions
         finally { File.Delete(tmp); }
     }
 
-    /// <summary>先保留旧代次，再提交扩展，最后替换主快照。旧快照仍可独立读取。</summary>
-    internal static void Commit(string path,byte[] state)
+    private static Dictionary<string,Part> ReadLegacy(string path,string hash)
+    {
+        if(!File.Exists(Meta(path))) return Legacy(path,hash);
+        try { return Read(File.ReadAllBytes(Meta(path)),hash).Modules; }
+        catch(SnapshotMismatch) when(File.Exists(Meta(path+".bak")))
+        {
+            // 兼容旧版双文件提交中断。
+            return Read(File.ReadAllBytes(Meta(path+".bak")),hash).Modules;
+        }
+    }
+
+    private static byte[] Package(byte[] raw,Dictionary<string,Part> parts)
+    {
+        if(string.IsNullOrEmpty(rom))
+        {
+            if(parts.Count!=0) throw new InvalidOperationException("未确认 ROM 版本");
+            return raw;
+        }
+        var json=JsonSerializer.SerializeToUtf8Bytes(new Document(1,rom,Hash(raw),parts));
+        return LibRecomp.Savestate.Pack(raw,json);
+    }
+
+    internal static byte[] CapturePackage(byte[] state)
     {
         if(failure!=null) throw new InvalidOperationException(failure);
         var parts=new Dictionary<string,Part>(retained);
         foreach(var (key,h) in handlers) parts[key]=new(h.Version,h.Capture());
-        bool paired=parts.Count!=0 || File.Exists(Meta(path));
-        if(paired && string.IsNullOrEmpty(rom)) throw new InvalidOperationException("未确认 ROM 版本");
-        byte[]? next=paired?JsonSerializer.SerializeToUtf8Bytes(new Document(1,rom!,Hash(state),parts)):null;
-        if(File.Exists(path))
+        return Package(state,parts);
+    }
+
+    internal static void Commit(string path,byte[] state)
+    {
+        var next=CapturePackage(state);
+        string backup=path+".bak";
+        bool exists=File.Exists(path);
+        if(exists)
         {
             var old=File.ReadAllBytes(path);
-            string backup=path+".bak";
-            if(File.Exists(Meta(path)))
-            {
-                var hash=Hash(old);
-                try { Read(Meta(path),hash); Write(Meta(backup),File.ReadAllBytes(Meta(path))); }
-                catch(SnapshotMismatch)
-                {
-                    // 仅允许上次提交中断且已有正确备份的情况。
-                    Read(Meta(backup),hash);
-                }
-            }
-            else if(paired)
-            {
-                // 首次从无配对文件的旧槽升级时也要能回退到空扩展或旧格式数据。
-                var hash=Hash(old);
-                Write(Meta(backup),JsonSerializer.SerializeToUtf8Bytes(new Document(1,rom!,hash,Legacy(path,hash))));
-            }
-            else File.Delete(Meta(backup));
+            var raw=LibRecomp.Savestate.Unpack(old,out var embedded);
+            if(embedded.IsEmpty) old=Package(old,ReadLegacy(path,Hash(old)));
+            else Read(embedded,Hash(raw));
             Write(backup,old);
         }
         else if(File.Exists(Meta(path))) throw new InvalidDataException("孤立扩展文件，请先备份并移出槽位目录。");
-        if(next!=null) Write(Meta(path),next);
-        Write(path,state);
+        Write(path,next);
+        // 两代均已独立可读。清理失败时内嵌数据仍优先。
+        if(exists)
+        {
+            foreach(string file in new[]{Meta(path),Meta(backup)})
+            {
+                try { File.Delete(file); }
+                catch(Exception e) when(e is IOException or UnauthorizedAccessException)
+                { GameLogger.Info("SAVE-EXT","旧扩展清理失败 "+file+" "+e.Message); }
+            }
+        }
     }
 }
