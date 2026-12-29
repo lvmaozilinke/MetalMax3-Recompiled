@@ -17,7 +17,7 @@ if exist "D:\dotnet\sdk\10.*" if exist "D:\dotnet\dotnet.exe" (
 )
 echo ============================================================
 echo  Metal Max 3 - Build and update dist (one click)
-echo  Preserve: data\settings.ini, saves, cheats, texturepack, ROM
+echo  Preserve: data\settings.ini, saves, cheats, texturepack, battle_effects, ROM
 echo ============================================================
 echo.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0build_update_dist.ps1" %*
@@ -27,6 +27,8 @@ if not "%RC%"=="0" (
     echo [ERROR] Build failed, exit code %RC%. See messages above.
 ) else (
     echo [OK] dist updated. Run dist\mm3.exe to test.
+    if exist "%~dp0dist\MMFX.html" echo [OK] Battle effects editor: dist\MMFX.html
+    if exist "%~dp0dist\MMCHAR.html" echo [OK] Character appearance editor: dist\MMCHAR.html
 )
 echo.
 if /I not "%~1"=="-NoPause" pause

@@ -184,7 +184,11 @@ internal sealed class ExperimentalFeatures
         if (romHash == RomVersions.ChineseMerged &&
             (_subjobs || _trial))
             SoldierTrial.Install(_subjobs, _subjobDedup);
-        if (romHash == RomVersions.ChineseMerged) SoldierTrial.InstallNativeRecords();
+        if (romHash == RomVersions.ChineseMerged)
+        {
+            SoldierTrial.InstallNativeRecords();
+            SoldierTrial.InstallEffectPacks();
+        }
         if (romHash == RomVersions.ChineseMerged) BattleSettlement.Install();
         if (romHash == RomVersions.ChineseMerged && _settings.NgDifficulty) NgDifficulty.Install();
         if (romHash == RomVersions.ChineseMerged && _settings.ScrapTransfer) ScrapTransfer.Install();

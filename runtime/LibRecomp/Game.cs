@@ -114,7 +114,8 @@ public static class Game
     /// <param name="settings">The settings the player entered in the DS's own menu.</param>
     /// <param name="showError">Tells the player that something went wrong.</param>
     /// <returns><c>false</c> if the game couldn't be started. The player has already been told why by then.</returns>
-    public static bool Start(string gameId, Model model, UserSettings settings, Action<string> showError, byte[]? state = null)
+    public static bool Start(string gameId, Model model, UserSettings settings, Action<string> showError, byte[]? state = null,
+        Func<byte[],byte[]>? prepareRom = null)
     {
         var game = Games[gameId];
         if (LoadStoredROM(gameId) is not { } rom)
@@ -141,7 +142,7 @@ public static class Game
         {
             try
             {
-                Boot.Run(rom, model, game.SaveType, settings, saveFile.Firmware, saveFile.Save, paced: true, state: state);
+                Boot.Run(prepareRom?.Invoke(rom) ?? rom, model, game.SaveType, settings, saveFile.Firmware, saveFile.Save, paced: true, state: state);
                 saveFile.Flush();
             }
             catch (GameQuit)
