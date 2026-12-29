@@ -179,6 +179,7 @@ internal sealed class ExperimentalFeatures
         if (supportedRom) TankReplaceConfirm.Install();
         s_battleAttackMemorySupported = romHash is RomVersions.ChineseMerged or RomVersions.ChineseBase;
         s_battleTransformControlSupported = s_battleAttackMemorySupported;
+        BattleActorHighlight.Supported = s_battleAttackMemorySupported;
         if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
             BattleAttackMemory.Install();
         if (s_battleTransformControlSupported)
