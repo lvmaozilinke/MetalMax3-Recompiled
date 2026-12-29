@@ -1,5 +1,7 @@
 # 实验性功能回归
 
+运行 dotnet run --project tools/Experimental.Tests -c Release -- --mmfx 可单独检查战斗特效。TestBattleEffects 覆盖角色、特技和动作筛选、延迟、持续帧数与出战清理。专项入口还检查姿势替换的事件保留和临时字段恢复。可设置 MMFX_SAMPLE 为编辑器默认示例包路径，验证其 24 帧动画在 48 个游戏帧内播完。完整套件中 EnemyHpPct 的偏移与设置布局检查统一为 700，688 为 SubjobDedup。
+
 测试项目使用 net10.0-windows 以匹配宿主的 Windows 桌面框架依赖。Program.cs 的 TestSkillOwnership 直接调用战斗回调，检查右键切入、长按和松开不翻页、左键返回主职及再次进入。生成的 ARM9 是否实际调用这些回调由根目录 build.ps1 单独检查。
 
 使用 .NET 10 和已生成的 ARM9、ARM7 项目，在仓库根运行 dotnet run --project tools/Experimental.Tests -c Release。Program.cs 在独立进程用合成内存与临时文件测试宿主，不需要玩家存档。失败时按 Check 的消息定位断言。
@@ -23,3 +25,7 @@ Program.cs 用合成单敌初始化函数验证设置往返、联机保护、固
 选档标签位置测试覆盖原版 4:3 上屏、左右各扩展 32 和 64 像素及非零窗口坐标。开窗淡入需通过游戏画面验证。
 选档简称测试覆盖 ShortName 解析、空白回退、保留菜单全名及零星隐藏。
 攻防速倍率用例覆盖 50 倍、500 倍和 65535 倍的 INI、原生设置往返、难度 JSON、越界校验与入场封顶。
+MMFX 专项同时验证跨动作选帧的次序、原事件保留和纯人物动作包不显示叠加层。
+专项入口 --mmfx 检查 PNG 姿势的分部标记、保留影子、事件时长、混排和恢复。MMFX_SPRITE_SAMPLE 可指向主角 0 技能 7 原动作 33 首帧为非空自定义 PNG 的包。
+设置 MMFX_TYPHOON_SAMPLE 为主角使用男摔跤手台风猛烈削的跨职业包时，--mmfx 逐帧验证 54 与 97 借用 11 的画面覆盖、三段和四段命中事件及待机恢复。
+专项测试可用 MMFX_GROUP_SAMPLES 指向含 roles.mmfx（角色 2、3、5 使用男艺术家技能 46 原动作）和 all.mmfx（全员使用男艺术家技能 49 原动作）的目录，检查多选角色过滤、附加动作和个人覆盖。

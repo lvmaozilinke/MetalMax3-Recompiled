@@ -1,0 +1,288 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<title>MM3 · 角色外观工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#11171d;color:#edf0ef;font:15px/1.7 "Microsoft YaHei",sans-serif}
+main{max-width:1080px;margin:auto;padding:28px}header,nav,.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+h1{font-size:24px;margin:0 auto 0 0}b,a{color:#ffbc61}a{text-decoration:none}nav{margin:24px 0 16px}
+button,select{font:inherit;background:#2b3742;color:inherit;border:1px solid #465562;padding:7px 15px;border-radius:7px;cursor:pointer}
+button:hover,select:hover{border-color:#ffbc61}button.on,.accent{background:#ffc274;color:#1c1d20;font-weight:bold}
+section,footer{background:#1b242c;border:1px solid #34404a;border-radius:12px;padding:20px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}small,p{color:#b7c5cf;font-size:14px}p{margin:10px 0}
+.stage{display:grid;place-items:center;height:350px;background:repeating-conic-gradient(#283339 0 25%,#232c32 0 50%) 0/24px 24px;margin:14px 0;border-radius:8px;overflow:hidden}
+canvas{image-rendering:pixelated;height:auto;max-width:100%}#sheet{cursor:crosshair}
+footer{margin-top:16px}#note{color:#89e0c0}#list{margin-right:auto}#actor{min-width:175px} [hidden]{display:none}
+@media(max-width:780px){.grid{grid-template-columns:1fr}main{padding:12px}}
+.sizes{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;margin-top:12px}
+.sizes td,.sizes th{padding:4px 8px;text-align:right;border-bottom:1px solid #34404a}
+.sizes :is(td,th):first-child{text-align:left}
+.sizes th{font-weight:400;color:#b7c5cf}
+.sizes .selected{background:#393329;color:#ffc274}
+#list{flex:1 1 260px;overflow-wrap:anywhere}#target{color:#ffc274}code{color:#89e0c0;overflow-wrap:anywhere}
+@media(max-width:520px){main{padding:6px}section{padding:12px}.grid{grid-template-columns:minmax(0,1fr)}.sizes{font-size:12px}}
+</style>
+<main><header><h1><b>MM3</b>　角色外观工作台</h1><a href="MMFX.html">战斗动作 ↗</a><button id="open">打开外观包</button></header>
+<nav><select id="actor"></select><button data-type="PC">行走图</button><button data-type="RPC">骑乘 A</button><button data-type="RPCF">骑乘 B</button><button data-type="STATUS_">状态头像</button><button data-type="EYE">菜单小图</button><button data-type="DIM">菜单暗图</button><button data-type="PIC">立绘</button></nav>
+<div class="grid"><section><div class="bar"><strong id="title"></strong><b id="target"></b></div>
+<div class="stage" id="drop"><canvas id="sheet"></canvas></div>
+<div class="bar"><label>导入精度 <select id="density"><option value="0">自动适配</option><option value="1">原尺寸</option><option value="2">2 倍</option><option value="4">4 倍</option><option value="8">8 倍</option></select></label></div>
+<div class="bar" style="margin-top:10px"><button id="export">导出 PNG</button><button id="import" class="accent">导入 PNG</button><button id="reset">恢复原图</button></div>
+<p id="hint"></p><small id="source"></small></section>
+<section><div class="bar"><strong>外观预览</strong><label><input type="checkbox" id="original"> 对照原图</label></div>
+<div class="stage"><canvas id="preview"></canvas></div>
+<div id="controls" class="bar"><button id="play">暂停</button><span id="frame"></span><button id="one">替换这一帧</button><button id="single">导出单帧</button></div>
+<p id="detail"></p>
+<table class="sizes" aria-label="支持的分辨率"><thead><tr><th>支持的分辨率</th><th>单张（像素）</th><th id="whole">整表（像素）</th></tr></thead><tbody id="sizes"></tbody></table>
+<small id="fit"></small></section></div>
+<footer><div class="bar"><span id="list"></span><button id="save" class="accent">保存外观包</button></div>
+<p id="note">高清图直接拖入左侧。导入精度只改变清晰度，游戏里的画面尺寸和脚底位置保持原样。</p>
+<b>安装前核对包内编号</b>　游戏按包内编号替换素材。选错了请切换角色和类别重新导入，只改文件名不会换角色。
+<p>把 .mmchar 放进 <code>游戏目录/data/character_packs/</code>，重启游戏并正常读档。同一编号有多个包时，按文件名排序靠后的生效。同性别同职业共用外观。</p></footer></main>
+<script>
+'use strict'
+const catalog=/*CATALOG*/
+const $=id=>document.getElementById(id), types={EYE:'菜单小图',DIM:'菜单暗图',RPC:'骑乘 A',RPCF:'骑乘 B',PC:'行走图',STATUS_:'头像',PIC:'立绘'}
+const names=['主角','男猎人','男机械师','男士兵','男护士','男摔跤手','男艺术家','','','女猎人','女机械师','女士兵','女护士','女摔跤手','女艺术家','狗']
+names.forEach((name,i)=>{if(name)$('actor').add(new Option(name,String(i).padStart(2,'0')))})
+let edits={},type='PC',frame=0,playing=true,bitmap,base,filename='我的角色.mmchar'
+const key=()=>type+$('actor').value, walk=()=>type==='PC', asset=()=>catalog[key()]
+const note=s=>$('note').textContent=s
+function bytes(s){
+ const raw=atob(s),a=new Uint8Array(raw.length)
+ for(let i=0;i<a.length;i++)a[i]=raw.charCodeAt(i)
+ return a
+}
+function encode(a){
+ let s=''
+ for(let i=0;i<a.length;i+=16384)s+=String.fromCharCode(...a.slice(i,i+16384))
+ return btoa(s)
+}
+const eyes=()=>type==='EYE'||type==='DIM'
+const riding=()=>type.startsWith('RPC'),sprite=()=>walk()||riding()
+const slot=i=>riding()?i:i<4?i*5:Math.floor((i-4)/4)*5+1+i%4
+function canvas(w,h){
+ const c=document.createElement('canvas');c.width=w;c.height=h;return c
+}
+const columns=()=>walk()?5:riding()?4:1,rows=()=>walk()?4:1
+function render(a){
+ if(a.hd){
+  const w=asset().w*a.scale,h=asset().h*a.scale,c=canvas(w*columns(),h*rows())
+  const data=new Uint8ClampedArray(bytes(a.hd).buffer),ctx=c.getContext('2d')
+  for(let i=0;i<columns()*rows();i++){
+   const n=w*h*4
+   ctx.putImageData(new ImageData(data.subarray(i*n,(i+1)*n),w,h),slot(i)%5*w,Math.floor(slot(i)/5)*h)
+  }
+  return c
+ }
+ const {w,h}=asset(),c=canvas(w*(walk()?5:riding()?4:1),h*(walk()?4:1)),ctx=c.getContext('2d')
+ const p=bytes(a.p),d=bytes(a.d),im=ctx.createImageData(w,h)
+ for(let i=0;i<d.length/(w*h);i++){
+  for(let j=0;j<w*h;j++){
+   const v=d[i*w*h+j],rgb=p[2*v]+256*p[2*v+1]
+   for(let k=0;k<3;k++)im.data[j*4+k]=Math.floor(((rgb>>(k*5))&31)*255/31)
+   im.data[j*4+3]=v?255:0
+  }
+  ctx.putImageData(im,slot(i)%5*w,Math.floor(slot(i)/5)*h)
+ }
+ return c
+}
+function show(target,c,scale){
+ target.width=c.width;target.height=c.height;target.style.width=Math.min(c.width*scale,340*c.width/c.height)+'px'
+ target.getContext('2d').drawImage(c,0,0)
+}
+function part(c,i){
+ const w=c.width/columns(),h=c.height/rows(),r=canvas(w,h)
+ r.getContext('2d').drawImage(c,-slot(i)%5*w,-Math.floor(slot(i)/5)*h)
+ return r
+}
+function preview(){
+ const p=part($('original').checked?base:bitmap,frame)
+ show($('preview'),p,(eyes()?14:sprite()?10:3)*asset().w/p.width)
+ $('frame').textContent=['下','左','上','右'][riding()?frame:Math.floor(slot(frame)/5)]+(riding()?'':' · '+(slot(frame)%5||'站立'))
+ $('play').textContent=playing?'暂停':'播放'
+}
+function refresh(){
+ const {w,h}=asset()
+ base=render(asset());bitmap=edits[key()]?render(edits[key()]):base
+ show($('sheet'),bitmap,(eyes()?12:sprite()?3:2)*base.width/bitmap.width)
+ $('controls').hidden=!sprite()
+ $('play').hidden=riding()
+ $('title').textContent=names[+$('actor').value]+' · '+types[type]+'　'+bitmap.width+' × '+bitmap.height
+ $('target').textContent=key()
+ $('whole').hidden=!sprite()
+ $('sizes').replaceChildren()
+ for(const n of [1,2,4,8]){
+  const row=$('sizes').insertRow()
+  row.classList.toggle('selected',n===+$('density').value)
+  row.insertCell().textContent=n===1?'原尺寸':n+' 倍'
+  row.insertCell().textContent=w*n+' × '+h*n
+  if(sprite())row.insertCell().textContent=w*n*columns()+' × '+h*n*rows()
+ }
+ $('fit').textContent=(sprite()?'整表按 '+columns()+' 列 × '+rows()+' 行切分。':'')+'其他尺寸自动等比适配，底部居中，最高 8 倍。游戏内大小不变。'
+ $('source').textContent=(riding()?'仅骑手，车身另绘。具体调用场景待确认。':walk()?'行序为下、左、上、右。':'透明像素请保留透明背景。')
+ $('hint').textContent=eyes()?'菜单选人时的眼部特写。彩色和暗色分别保存。':riding()?'从左到右依次为下、左、上、右。点击一个朝向可单独替换。':walk()?'每行一个朝向，第一列站立，后四列行走。点击任意一格可单独换图。':'导入透明 PNG。尺寸不同会按比例缩放，底部居中。'
+ $('detail').textContent='单张 '+w+' × '+h+' 像素 · '+(eyes()?bytes(asset().p).length/2-1:sprite()?'整套共用 15':'255')+' 色 + 透明'+(edits[key()]?'　已修改':'')
+ if(edits[key()]?.hd)$('detail').textContent='每格 '+bitmap.width/columns()+' × '+bitmap.height/rows()+'（'+edits[key()].scale+' 倍） · 游戏尺寸 '+w+' × '+h
+ $('list').textContent='包内 '+Object.keys(edits).length+' 项　'+Object.keys(edits).map(k=>k+' '+names[+k.slice(-2)]+types[k.slice(0,-2)]).join('、')
+ document.querySelectorAll('[data-type]').forEach(b=>{b.disabled=!catalog[b.dataset.type+$('actor').value];b.classList.toggle('on',b.dataset.type===type)})
+ preview()
+}
+function change(){if(!asset())type='PC';frame=0;playing=walk();$('original').checked=false;refresh()}
+$('actor').onchange=change
+$('density').onchange=refresh
+document.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{type=b.dataset.type;change()})
+$('original').onchange=preview
+$('play').onclick=()=>{playing=!playing;preview()}
+setInterval(()=>{if(playing&&walk()){frame=4+Math.floor(slot(frame)/5)*4+slot(frame)%5%4;preview()}},180)
+$('sheet').onclick=e=>{
+ if(!sprite())return
+ const r=e.target.getBoundingClientRect(),x=Math.floor(e.offsetX*(riding()?4:5)/r.width),y=Math.floor(e.offsetY*4/r.height)
+ frame=riding()?x:x?4+4*y+x-1:y;playing=false;preview()
+}
+function download(blob,name){
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+$('export').onclick=()=>bitmap.toBlob(b=>download(b,key()+'.png'))
+$('single').onclick=()=>part(bitmap,frame).toBlob(b=>download(b,key()+'-'+frame+'.png'))
+$('reset').onclick=()=>{delete edits[key()];refresh();note('已恢复当前素材。保存时请覆盖原来的包。')}
+// Weighted median cut in DS RGB555. Preserve the other cells' palette on single-frame edits.
+function quantize(c,single){
+ const {w,h}=asset(),limit=bytes(asset().p).length/2-1,colors=[],hist=new Map()
+ for(let i=0;i<(walk()?20:riding()?4:1);i++){
+  const rgba=part(c,i).getContext('2d').getImageData(0,0,w,h).data
+  for(let j=0;j<rgba.length;j+=4){
+   let v=0
+   for(let k=0;k<3;k++)v|=Math.round(rgba[j+k]*31/255)<<(5*k)
+   if(rgba[j+3]<128)v=-1
+   colors.push(v)
+   if(v>=0)hist.set(v,(hist.get(v)||0)+1)
+  }
+ }
+ const channel=(v,k)=>(v>>(k*5))&31
+ function box(items){
+  let span=-1,axis=0
+  for(let k=0;k<3;k++){
+   let lo=31,hi=0
+   for(const v of items){lo=Math.min(lo,channel(v,k));hi=Math.max(hi,channel(v,k))}
+   if(hi-lo>span){axis=k;span=hi-lo}
+  }
+  const weight=items.reduce((s,v)=>s+hist.get(v),0)
+  return {items,axis,weight,score:span*Math.sqrt(weight)}
+ }
+ const groups=hist.size?[box([...hist.keys()])]:[]
+ while(groups.length<limit){
+  groups.sort((a,b)=>b.score-a.score)
+  if(!groups[0]?.score)break
+  const {items,axis,weight}=groups.shift()
+  items.sort((a,b)=>channel(a,axis)-channel(b,axis))
+  let i=0,sum=0
+  do{sum+=hist.get(items[i++])}while(sum<weight/2&&i<items.length-1)
+  groups.push(box(items.slice(0,i)),box(items.slice(i)))
+ }
+ const p=new Uint8Array(2*(limit+1)),map=new Map([[-1,0]])
+ groups.forEach(({items,weight},i)=>{
+  let rgb=0
+  for(let k=0;k<3;k++)rgb|=Math.round(items.reduce((s,v)=>s+channel(v,k)*hist.get(v),0)/weight)<<(5*k)
+  p[i*2+2]=rgb&255;p[i*2+3]=rgb>>8
+  for(const v of items)map.set(v,i+1)
+ })
+ if(eyes()||(single&&hist.size>limit)){
+  p.set(bytes((eyes()?asset():edits[key()]||asset()).p))
+  for(const v of hist.keys()){
+   let best=Infinity
+   for(let i=1;i<=limit;i++){
+    const rgb=p[i*2]+256*p[i*2+1]
+    const dist=[0,1,2].reduce((s,k)=>s+(channel(v,k)-channel(rgb,k))**2,0)
+    if(dist<best){best=dist;map.set(v,i)}
+   }
+  }
+ }
+ return {p:encode(p),d:encode(colors.map(v=>map.get(v)))}
+}
+async function importPNG(file,single=false){
+ const id=key(),i=frame
+ try{
+  if(file.type!=='image/png')throw Error('请选择 PNG 文件')
+  const tag=file.name.match(/^(STATUS_\d{2}|(?:RPCF?|PC|PIC|EYE|DIM)\d{2})(?=[ ._-])/i)?.[1].toUpperCase()
+  if(tag&&tag!==id&&!confirm('文件名编号为 '+tag+'，当前目标为 '+id+'（'+names[+$('actor').value]+types[type]+'）。仍要导入到 '+id+' 吗？'))return
+  const img=await createImageBitmap(file)
+  if(key()!==id)return
+  const {w,h}=asset(),nx=single?1:columns(),ny=single?1:rows()
+  if(img.width*img.height>33554432)throw Error('图片超过 3200 万像素')
+  if(sprite()&&!single){
+   if(riding()&&img.width%4)throw Error('骑乘图需要 4 列 × 1 行。单张请点「替换这一帧」。')
+   if(walk()&&(img.width%5||img.height%4))throw Error('行走图需要 5 列 × 4 行。单张请点「替换这一帧」。')
+  }
+  const sw=img.width/nx,sh=img.height/ny
+  const needed=Math.min(sw/w,sh/h)
+  const scale=Math.max(single?(edits[id]?.scale||1):1,+$('density').value||[1,2,4,8].find(n=>n>=needed)||8)
+  const W=w*scale,H=h*scale,c=canvas(base.width*scale,base.height*scale),ctx=c.getContext('2d')
+  ctx.imageSmoothingEnabled=false
+  if(single)ctx.drawImage(bitmap,0,0,c.width,c.height)
+  const ratio=Math.min(W/sw,H/sh),dw=Math.max(1,Math.round(sw*ratio)),dh=Math.max(1,Math.round(sh*ratio))
+  const src=canvas(sw,sh),g=src.getContext('2d')
+  ctx.imageSmoothingEnabled=ratio<1;ctx.imageSmoothingQuality='high'
+  for(let j=0;j<nx*ny;j++){
+   const dest=single?slot(i):j,x=dest%columns()*W,y=Math.floor(dest/columns())*H
+   g.clearRect(0,0,sw,sh);g.drawImage(img,j%nx*sw,Math.floor(j/nx)*sh,sw,sh,0,0,sw,sh)
+   ctx.clearRect(x,y,W,H)
+   ctx.drawImage(src,x+Math.floor((W-dw)/2),y+H-dh,dw,dh)
+  }
+  img.close()
+  const low=canvas(base.width,base.height),lg=low.getContext('2d')
+  lg.imageSmoothingQuality='high';lg.drawImage(c,0,0,low.width,low.height)
+  const edit=quantize(low,single)
+  if(scale>1){
+   const raw=new Uint8Array(c.width*c.height*4)
+   for(let j=0;j<columns()*rows();j++)
+    raw.set(ctx.getImageData(slot(j)%5*W,Math.floor(slot(j)/5)*H,W,H).data,j*W*H*4)
+   edit.scale=scale;edit.hd=encode(raw)
+  }
+  edits[id]=edit;frame=i;$('original').checked=false;refresh();note('已导入。确认右侧颜色和位置后，点「保存外观包」。')
+ }catch(e){note(e.message)}
+}
+function choose(accept,fn){
+ const input=document.createElement('input');input.type='file';input.accept=accept
+ input.onchange=()=>{if(input.files.length)fn(input.files[0])};input.click()
+}
+$('import').onclick=()=>choose('.png',importPNG)
+$('one').onclick=()=>{playing=false;preview();choose('.png',f=>importPNG(f,true))}
+$('drop').ondragover=e=>e.preventDefault()
+$('drop').ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length)importPNG(e.dataTransfer.files[0])}
+$('open').onclick=()=>choose('.mmchar',async f=>{
+ try{
+  if(f.size>128*1024*1024)throw Error()
+  const {version,assets}=JSON.parse(await f.text()),keys=Object.keys(assets)
+  if(version!==1||!keys.length)throw Error()
+  for(const k of keys){
+   const a=assets[k],b=catalog[k]
+   if(a.hd!=null||a.scale!=null){
+    if(![2,4,8].includes(a.scale)||typeof a.hd!=='string'||bytes(a.hd).length!==bytes(b.d).length*4*a.scale*a.scale)throw Error()
+   }
+   const count=b?.p?bytes(b.p).length/2:0
+   if(!Object.hasOwn(catalog,k)||(['EYE','DIM'].includes(k.slice(0,-2))&&a.p!==b.p)||bytes(a.p).length!==bytes(b.p).length||bytes(a.d).length!==bytes(b.d).length||bytes(a.d).some(v=>v>=count))throw Error()
+  }
+  if(Object.keys(edits).length&&!confirm('用这个包替换当前工作台的全部修改？'))return
+  edits=assets;filename=f.name;type=keys[0].slice(0,-2);$('actor').value=keys[0].slice(-2);change();note('已打开 '+filename)
+ }catch{note('外观包格式或尺寸有误')}
+})
+$('save').onclick=async()=>{
+ if(!Object.keys(edits).length)return note('没有修改项。要完全恢复默认，请移走游戏目录中的旧包。')
+ const ids=Object.keys(edits)
+ if(ids.length===1)filename=ids[0]+'.mmchar'
+ else if(Object.hasOwn(catalog,filename.replace(/\.mmchar$/i,'')))filename='角色外观合集.mmchar'
+ const total=Object.values(edits).reduce((n,a)=>n+a.d.length+a.p.length+(a.hd?.length||0),0)
+ if(total>128*1024*1024)return note('单包超过 128 MiB，请降低部分素材的导入精度。')
+ const blob=new Blob([JSON.stringify({version:1,assets:edits})],{type:'application/octet-stream'})
+ if(blob.size>128*1024*1024)return note('单包超过 128 MiB，请降低部分素材的导入精度。')
+ if(window.showSaveFilePicker){
+  try{
+   const handle=await showSaveFilePicker({suggestedName:filename,types:[{description:'角色外观包',accept:{'application/octet-stream':['.mmchar']}}]})
+   const writer=await handle.createWritable();await writer.write(blob);await writer.close();filename=handle.name
+   note('已保存 '+filename+'。确认文件位于 data/character_packs 内，再重启游戏。');return
+  }catch(e){if(e.name==='AbortError')return}
+ }
+ download(blob,filename);note('已下载 '+filename+'。请核对包内编号 '+ids.join('、')+' 后放入 data/character_packs。')
+}
+refresh()
+</script></html>

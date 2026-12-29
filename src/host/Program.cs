@@ -1175,7 +1175,8 @@ internal static unsafe class Program
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
                     EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle),
                     dialog: Experimental.HdDialogText.HdText.Prepare(frame),
-                    hideHunterPrompt: Experimental.DialogueEvents.CommonEvents.ReplacesPrompt);
+                    hideHunterPrompt: Experimental.DialogueEvents.CommonEvents.ReplacesPrompt,
+                    battleEffect: Experimental.BattleEffects.NextFrame(IsInBattle()));
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 diagApplyMs = FrameRenderer.LastHdApplyMs;
                 diagApplyResized = FrameRenderer.LastHdApplyResized;
@@ -1350,11 +1351,13 @@ internal static unsafe class Program
                 UiBridge.mm3_ui_show_toast("warning","扩展存档",warning,6500);
             Experimental.DialogueEvents.CustomNpcRegistry.BeginRestore(startState!=null);
             if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged) SoldierTrial.PreparePackage();
+            FrameRenderer.Characters = null;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
                 Console.Error.WriteLine("GAME ERROR: " + msg);
                 errorSignal.Set();
-            }, startState);
+            }, startState, Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
+                ? rom => Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder) : null);
             GameLogger.Info("EMU", $"StartEmulation: result={(ok ? "ok" : "failed")} model={model} " +
                                    $"rom={_activeRomPath ?? "(stored)"} headless={(headless ? 1 : 0)} args-driven");
             if (ok)

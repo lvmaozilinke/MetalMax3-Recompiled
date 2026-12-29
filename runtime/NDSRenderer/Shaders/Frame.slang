@@ -1,4 +1,5 @@
 #include "Common.slang"
+#include "CharacterArt.slang"
 
 static const uint DISPCNT = 0x00;
 static const uint BG0CNT = 0x08;
@@ -108,7 +109,7 @@ uint TileColor256(uint line, uint engine, uint bg, uint index, uint palette)
     return ExtendedPaletteColor(line, EngineABGExtendedPalette + engine, slot * 0x1000 + palette * 256 + index);
 }
 
-uint TextBackgroundPixel(uint line, uint engine, uint bg, int2 pixel)
+uint TextBackgroundPixel(uint line, uint engine, uint bg, int2 pixel, float2 subpixel)
 {
     uint control = Register(line, engine, BG0CNT + bg * 2);
     uint area = EngineABG + engine;
@@ -149,6 +150,15 @@ uint TextBackgroundPixel(uint line, uint engine, uint bg, int2 pixel)
 
     if ((control & 0x80) != 0)
     {
+        uint refId = CharacterEntry(line,area,characterBase + tile*64);
+        if (refId != 0 && (characterAtlas[(refId>>8)+3] & 256) != 0)
+        {
+            uint part = refId & 255;
+            if ((entry & 0x400) != 0) subpixel.x = 1-subpixel.x;
+            if ((entry & 0x800) != 0) subpixel.y = 1-subpixel.y;
+            uint rgba = characterAtlas[CharacterSample(refId>>8,part%11*8+tileX,part/11*8+tileY,subpixel)];
+            return (rgba>>24)<128 ? Transparent : CharacterColor(rgba);
+        }
         return TileColor256(line, engine, bg, VRAM8(line, area, characterBase + tile * 64 + tileY * 8 + tileX), entry >> 12);
     }
 
@@ -269,7 +279,7 @@ uint BackgroundKind(uint line, uint engine, uint bg)
     }
 }
 
-uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x)
+uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x, float2 subpixel = float2(0.5,0.5))
 {
     int2 pixel = int2(x, int(line));
     if ((Register(line, engine, BG0CNT + bg * 2) & 0x40) != 0)
@@ -281,7 +291,7 @@ uint BackgroundPixel(uint line, uint engine, uint bg, uint kind, int x)
 
     if (kind == KindText)
     {
-        return TextBackgroundPixel(line, engine, bg, pixel);
+        return TextBackgroundPixel(line, engine, bg, pixel,subpixel);
     }
 
     // 仿射/扩展/大型 BG 在边距列一律透明:这些 BG 的采样坐标(参照点 + 仿射矩阵)对屏幕外 x 是连续的,
@@ -797,9 +807,9 @@ uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBel
                         color = BackgroundPixel(uint(labelY), engine, bg, kind, sourceX);
                     else if (x >= 4 && x < 92 && line >= 115 && line < 139)
                         color = Transparent;
-                    else color = BackgroundPixel(line, engine, bg, kind, x);
+                    else color = BackgroundPixel(line, engine, bg, kind, x,frac(position));
                 }
-                else color = BackgroundPixel(line, engine, bg, kind, x);
+                else color = BackgroundPixel(line, engine, bg, kind, x,frac(position));
                 if (color == Transparent)
                 {
                     continue;
@@ -1050,7 +1060,22 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
     int2 pixel3D = int2(column3D, row3D);
 
     uint3 color = ScreenColor(line, engine, x, frame[HiddenLayersStart + engine], showsBothScreens && !isTop, position, pixel3D);
-    output[id.xy] = float4(float3(InsetsOver(color, view, line, engine, x, pixel3D)) / 63.0, 1);
+    float3 rgb = float3(InsetsOver(color, view, line, engine, x, pixel3D)) / 63.0;
+    if (isTop && x >= 0 && x < 256)
+    {
+        uint tail = frame[MarginPolygonsStartWord] + frame[MarginPolygonCountWord] * 55;
+        uint flags = frame[tail];
+        if ((flags & 8) != 0)
+        {
+            uint start = tail + ((flags & 1) != 0 ? 2 + 768 * 144 / 4 : 1);
+            uint density = 1 + ((flags >> 4) & 3);
+            uint2 samplePos = min(uint2(position * float(density)), uint2(256, 192) * density - 1);
+            if ((flags & 64) != 0) start += ArtMapWords;
+            uint rgba = frame[start + samplePos.y * 256 * density + samplePos.x];
+            rgb = lerp(rgb, float3(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255) / 255.0, float(rgba >> 24) / 255.0);
+        }
+    }
+    output[id.xy] = float4(rgb, 1);
 }
 
 uint3 CaptureSourceColor(uint line, uint x, uint capCnt, uint capW)
