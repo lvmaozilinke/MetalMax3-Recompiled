@@ -311,7 +311,7 @@ internal sealed class StampShopSellOverlay : IOverlayController
             }
             count += _otherCount;
             total += _otherTotal;
-            StampShopSellOverlayView.ShowConfirm(count, total);
+            StampShopSellOverlayView.ShowConfirm(count, total, _shop.CountsStamps);
         }
         else if (_qtyPick)
         {

@@ -18,4 +18,5 @@
     <ProjectReference Include="..\..\runtime\LibRecomp\LibRecomp.csproj" />
   </ItemGroup>
 
+  <Import Project="EnemyHealth.targets" />
 </Project>

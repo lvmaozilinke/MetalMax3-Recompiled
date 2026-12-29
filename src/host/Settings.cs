@@ -122,9 +122,9 @@ internal sealed unsafe class HostSettings
     public int EnemyHpStyle { get; set; }
     /// <summary>
     /// 敌人入场 HP 覆盖的上限。游戏里敌人 HP 用 u16 存（战斗对象 +0x48/+0x4A），
-    /// 原生上限就是 65535，这里不再额外收窄；再往上（10 万/20 万）需要额外的「影子 HP」机制。
+    /// 超过 65535 的真实值存入 EnemyHealth。
     /// </summary>
-    public const int MaxEnemyHpOverride = 65535;
+    public const int MaxEnemyHpOverride = NTRModern.ARM9.EnemyHealth.Limit;
     /// <summary>
     /// 战斗调试 · 敌人入场 HP 覆盖值。0 = 关闭；>0 时敌人入场后当前 HP 与最大 HP 都重置为该值。
     /// 只对之后入场的敌人生效，联机时强制为 0（关闭）。
@@ -138,10 +138,20 @@ internal sealed unsafe class HostSettings
     public int BattleActionGap { get; set; } = 1;
     public int BattleAnimationSpeed { get; set; } = 1;
     public bool SubjobDedup { get; set; }
+    public bool ScrapTransfer { get; set; }
     public bool Subjobs { get; set; }
     internal bool SubjobsConfigured { get; private set; }
     public bool BattleSettlement { get; set; }
     public int BattleMessageSpeed { get; set; } = 1;
+    public const int MaxEnemyStatPct = ushort.MaxValue * 100;
+    public const int MaxEnemyHpPct = MaxEnemyHpOverride * 100;
+    public bool NgDifficulty { get; set; }
+    public bool EnemyForceDefaults { get; set; }
+    public int EnemyHpPct { get; set; } = 100;
+    public int EnemyAttackPct { get; set; } = 100;
+    public int EnemyDefensePct { get; set; } = 100;
+    public int EnemySpeedPct { get; set; } = 100;
+    public bool EnemyStatsHud { get; set; }
     public int EnemyDamageMultiplier { get; set; } = 1;
     public bool BattleBikeSkills { get; set; }
     /// <summary>战斗优化 · 变身可控（变身优化）：开启后变身形态仍由玩家下指令。默认关闭，联机时强制关闭。</summary>
@@ -302,11 +312,19 @@ internal sealed unsafe class HostSettings
             EnemyHpScope = EnemyHpScope,
             EnemyHpStyle = EnemyHpStyle,
             BattleEnemyHpOverride = Math.Clamp(EnemyHpOverride, 0, MaxEnemyHpOverride),
+            NgDifficulty = NgDifficulty ? 1 : 0,
+            EnemyForceDefaults = EnemyForceDefaults ? 1 : 0,
+            EnemyHpPct = Math.Clamp(EnemyHpPct, 1, MaxEnemyHpPct),
+            EnemyAttackPct = Math.Clamp(EnemyAttackPct, 1, MaxEnemyStatPct),
+            EnemyDefensePct = Math.Clamp(EnemyDefensePct, 1, MaxEnemyStatPct),
+            EnemySpeedPct = Math.Clamp(EnemySpeedPct, 1, MaxEnemyStatPct),
+            EnemyStatsHud = EnemyStatsHud ? 1 : 0,
             BattleEnemyDamageMult = Math.Clamp(EnemyDamageMultiplier, 1, 5),
             BattleAttackMemoryMode = BattleAttackMemoryMode,
             BattleActionGap = BattleActionGap,
             BattleAnimationSpeed = BattleAnimationSpeed,
             SubjobDedup = SubjobDedup ? 1 : 0,
+            ScrapTransfer = ScrapTransfer ? 1 : 0,
             Subjobs = Subjobs ? 1 : 0,
             BattleSettlement = BattleSettlement ? 1 : 0,
             BattleMessageSpeed = BattleMessageSpeed,
@@ -423,6 +441,7 @@ internal sealed unsafe class HostSettings
         BattleActionGap = Math.Clamp(n.BattleActionGap, 1, 4);
         BattleAnimationSpeed = n.BattleAnimationSpeed == 2 ? 2 : 1;
         SubjobDedup = n.SubjobDedup != 0;
+        ScrapTransfer = n.ScrapTransfer != 0;
         Subjobs = n.Subjobs != 0;
         BattleSettlement = n.BattleSettlement != 0;
         BattleMessageSpeed = n.BattleMessageSpeed == -1 ? -1 : Math.Clamp(n.BattleMessageSpeed, 1, 4);
@@ -439,6 +458,13 @@ internal sealed unsafe class HostSettings
         EnemyHpStyle = Math.Clamp(n.EnemyHpStyle, 0, 2);
         // 战斗调试两个字段是追加在末尾的:旧版 mm3_ui.dll 不会写它们(整块留 0),
         // 这时保留 settings.ini 里已加载的值,避免把「关闭 / ×1」误判成旧版。
+        NgDifficulty = n.NgDifficulty != 0;
+        EnemyForceDefaults = n.EnemyForceDefaults != 0;
+        if (n.EnemyHpPct > 0) EnemyHpPct = Math.Clamp(n.EnemyHpPct, 1, MaxEnemyHpPct);
+        if (n.EnemyAttackPct > 0) EnemyAttackPct = Math.Clamp(n.EnemyAttackPct, 1, MaxEnemyStatPct);
+        if (n.EnemyDefensePct > 0) EnemyDefensePct = Math.Clamp(n.EnemyDefensePct, 1, MaxEnemyStatPct);
+        if (n.EnemySpeedPct > 0) EnemySpeedPct = Math.Clamp(n.EnemySpeedPct, 1, MaxEnemyStatPct);
+        if (n.EnemyHpPct > 0) EnemyStatsHud = n.EnemyStatsHud != 0;
         if (n.BattleEnemyHpOverride != 0 || n.BattleEnemyDamageMult != 0)
         {
             EnemyHpOverride = Math.Clamp(n.BattleEnemyHpOverride, 0, MaxEnemyHpOverride);
@@ -800,7 +826,7 @@ internal sealed unsafe class HostSettings
                     if (int.TryParse(val, out int style) && style is >= 0 and <= 2) s.EnemyHpStyle = style;
                     break;
                 case "battle.enemy_hp_override":
-                    // 0 = 关闭;上限 65535 与界面输入一致(敌人 HP 是 u16)。
+                    // 0 关闭，正数使用宿主的扩展血量上限。
                     if (int.TryParse(val, out int hpOverride)) s.EnemyHpOverride = Math.Clamp(hpOverride, 0, MaxEnemyHpOverride);
                     break;
                 case "battle.action_gap":
@@ -812,6 +838,9 @@ internal sealed unsafe class HostSettings
                     break;
                 case "gameplay.subjob_dedup":
                     if (bool.TryParse(val, out bool dedup)) s.SubjobDedup = dedup;
+                    break;
+                case "gameplay.scrap_transfer":
+                    if (bool.TryParse(val, out bool scrap)) s.ScrapTransfer = scrap;
                     break;
                 case "gameplay.subjobs":
                     if (bool.TryParse(val, out bool subjobs))
@@ -855,6 +884,27 @@ internal sealed unsafe class HostSettings
                     break;
                 case "battle.transform_control":
                     if (bool.TryParse(val, out bool transformControl)) s.BattleTransformControl = transformControl;
+                    break;
+                case "experimental.ng_difficulty":
+                    if (bool.TryParse(val, out bool ng)) s.NgDifficulty = ng;
+                    break;
+                case "battle.enemy_force_defaults":
+                    if (bool.TryParse(val, out bool forceStats)) s.EnemyForceDefaults = forceStats;
+                    break;
+                case "battle.enemy_hp_pct":
+                    if (int.TryParse(val, out int enemyHp)) s.EnemyHpPct = Math.Clamp(enemyHp, 1, MaxEnemyHpPct);
+                    break;
+                case "battle.enemy_attack_pct":
+                    if (int.TryParse(val, out int enemyAttack)) s.EnemyAttackPct = Math.Clamp(enemyAttack, 1, MaxEnemyStatPct);
+                    break;
+                case "battle.enemy_defense_pct":
+                    if (int.TryParse(val, out int enemyDefense)) s.EnemyDefensePct = Math.Clamp(enemyDefense, 1, MaxEnemyStatPct);
+                    break;
+                case "battle.enemy_speed_pct":
+                    if (int.TryParse(val, out int enemySpeed)) s.EnemySpeedPct = Math.Clamp(enemySpeed, 1, MaxEnemyStatPct);
+                    break;
+                case "battle.enemy_stats_hud":
+                    if (bool.TryParse(val, out bool statsHud)) s.EnemyStatsHud = statsHud;
                     break;
                 case "battle.enemy_damage_multiplier":
                     // 倍率范围 1..5(1 = 原版),非法值回落到 1。
@@ -1066,6 +1116,7 @@ internal sealed unsafe class HostSettings
             $"battle.action_gap = {BattleActionGap}",
             $"battle.animation_speed = {BattleAnimationSpeed}",
             $"gameplay.subjob_dedup = {(SubjobDedup ? "true" : "false")}",
+            $"gameplay.scrap_transfer = {(ScrapTransfer ? "true" : "false")}",
             $"gameplay.subjobs = {(Subjobs ? "true" : "false")}",
             $"battle.settlement = {(BattleSettlement ? "true" : "false")}",
             $"battle.message_speed = {BattleMessageSpeed}",
@@ -1078,6 +1129,13 @@ internal sealed unsafe class HostSettings
             $"battle.steel_claw_damage_percent = {Math.Clamp(BattleSteelClawDamagePercent, 10, 300)}",
             $"battle.at_slash_damage_percent = {Math.Clamp(BattleAtSlashDamagePercent, 10, 300)}",
             $"battle.hunter_killer_damage_percent = {Math.Clamp(BattleHunterKillerDamagePercent, 10, 300)}",
+            $"experimental.ng_difficulty = {(NgDifficulty ? "true" : "false")}",
+            $"battle.enemy_force_defaults = {(EnemyForceDefaults ? "true" : "false")}",
+            $"battle.enemy_hp_pct = {EnemyHpPct}",
+            $"battle.enemy_attack_pct = {EnemyAttackPct}",
+            $"battle.enemy_defense_pct = {EnemyDefensePct}",
+            $"battle.enemy_speed_pct = {EnemySpeedPct}",
+            $"battle.enemy_stats_hud = {(EnemyStatsHud ? "true" : "false")}",
             $"battle.enemy_damage_multiplier = {Math.Clamp(EnemyDamageMultiplier, 1, 5)}",
             $"gameplay.vehicle_passengers = {(VehiclePassengers ? "true" : "false")}",
             $"gameplay.allow_dog_vehicle = {(AllowDogVehicle ? "true" : "false")}",
