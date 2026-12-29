@@ -95,7 +95,7 @@ internal static class SaveSlots
 
             string? dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllBytes(path, snapshot);
+            File.WriteAllBytes(path, SaveExtensions.CapturePackage(snapshot));
             message = $"已保存战前即时存档({snapshot.Length / 1024} KB)。";
             return true;
         }
