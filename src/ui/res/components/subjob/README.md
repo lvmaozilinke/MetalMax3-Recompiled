@@ -6,7 +6,7 @@
 
 - panel.rml 定义上下屏两个容器，保留原版下屏顶部角色头像、姓名和主职。theme.rcss 控制军绿色面板、暗色信息区、蓝色经验条、八星和双列技能。星数按等级乘以 8 再除以 99 向下取整，仅用于显示。已学技能绿色，未学灰色，有限次数技能显示剩余量。
 - subjob.cpp 从嵌入资源创建被动文档，不获取游戏焦点。mm3_ui_subjob 接收两组 x、y、宽、高，七个 UTF-8 字符串按职业列表、副职、星级、等级、经验、升级差额和技能排列，末项参数为进度百分比。空坐标指针隐藏面板。
-- [Manager.cs](../../../../host/Experimental/SoldierTrial/Manager.cs) 发布不可变快照。[ManagerView.cs](../../../../host/Experimental/SoldierTrial/ManagerView.cs) 在 SDL 线程更新文档。动态技能名称经过转义。FieldSkills.cs 在合并版 02079164 返回至 02082F7A 时保留当前页面并切换角色。选择框命中区与 Manager.Click 使用相同的 DS 坐标，修改位置时同步调整。
+- [Manager.cs](../../../../host/Experimental/SoldierTrial/Manager.cs) 发布不可变快照。[ManagerView.cs](../../../../host/Experimental/SoldierTrial/ManagerView.cs) 在 SDL 线程更新文档。动态技能名称经过转义。FieldSkills.cs 在合并版 02079164 返回至 02082F7A 时保留当前页面并切换角色。选择框命中区与 Manager.Click 使用相同的 DS 坐标，修改位置时同步调整。当前 `#choices` 为 `left:33%; top:13%; width:17%; height:36%; font-size:0.5em;`（相对 256×192 上屏，宽高字号约为初版一半，left 约在屏幕 1/3 处），对应 Manager.Click 的 `x 84–128, y 28–94`、行高 11；改动 CSS 百分比或字号时必须同步这组命中区数值。注意 RmlUi 中 `#choices` 的 `left` 用 `em` 时相对自身字号（`#upper` 字号 ×4.5% 上屏宽，再乘 `#choices` 的 `0.5em`），故 1em≈2.25% 上屏宽，位置直接写成百分比更直观。
 
 ## 编译与回归
 

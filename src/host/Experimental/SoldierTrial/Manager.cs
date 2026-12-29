@@ -166,8 +166,8 @@ internal static partial class SoldierTrial
         }
         if (page.Choice >= 0)
         {
-            if (x is >= 46 and < 133 && y is >= 28 and < 160)
-                Interlocked.Exchange(ref click, 2 + (y - 28) / 22);
+            if (x is >= 84 and < 128 && y is >= 28 and < 94)
+                Interlocked.Exchange(ref click, 2 + (y - 28) / 11);
             return true;
         }
         if ((x is >= 10 and < 42 && y is >= 64 and < 86) ||
