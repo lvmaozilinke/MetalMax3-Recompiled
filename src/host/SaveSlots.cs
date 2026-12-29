@@ -107,12 +107,12 @@ internal static class SaveSlots
     }
 
     /// <summary>捕获一份内存级即时存档到槽位(必须在非 CPU 线程调用,例如宿主主线程)。</summary>
-    public static bool SaveState(string dataFolder, int slot, out string message)
+    public static bool SaveState(string dataFolder, int slot, out string message, bool allowUnsafe = false)
     {
         try
         {
             const string restricted = "请在地图上可以自由行动时存档。";
-            if (!NativeGame.Service.NativeFieldService.CanSave) { message = restricted; return false; }
+            if (!allowUnsafe && !NativeGame.Service.NativeFieldService.CanSave) { message = restricted; return false; }
             if (!LibRecomp.Savestate.Capture(out byte[] snapshot, out string captureMessage))
             {
                 message = "即时存档捕获失败: " + captureMessage;
@@ -120,7 +120,7 @@ internal static class SaveSlots
             }
 
             Directory.CreateDirectory(DirectoryOf(dataFolder));
-            if (!NativeGame.Service.NativeFieldService.CanSave) { message = restricted; return false; }
+            if (!allowUnsafe && !NativeGame.Service.NativeFieldService.CanSave) { message = restricted; return false; }
             string path = StatePathOf(dataFolder, slot);
             SaveExtensions.Commit(path,snapshot);
             message = $"已保存到槽位 {slot}(内存即时存档,{snapshot.Length / 1024} KB)。";
