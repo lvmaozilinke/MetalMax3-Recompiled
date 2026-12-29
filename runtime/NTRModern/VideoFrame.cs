@@ -48,10 +48,13 @@ public sealed class VideoFrame
 
     internal int LayoutCount { get; private set; } = 1;
 
+    private readonly byte[] _controlRegisters = new byte[RenderingEngine.ControlRegistersSize];
+
     internal RenderingInput Rendering { get; private set; } = new([], [], [], [], null, 0, new byte[RenderingEngine.ControlRegistersSize]);
 
     internal void CaptureRendering()
     {
+        RenderingEngine.ControlRegisters.CopyTo(_controlRegisters);
         Rendering = new RenderingInput(
             GeometryEngine.RenderingVertices,
             GeometryEngine.RenderingPolygons,
@@ -59,7 +62,7 @@ public sealed class VideoFrame
             GeometryEngine.RenderingMarginPolygons,
             GeometryEngine.RenderingSwapParameters,
             Engine2D.A.RegisterAt(Engine2D.DISP3DCNT),
-            RenderingEngine.ControlRegisters.ToArray(),
+            _controlRegisters,
             GeometryEngine.RenderingGxScene);
     }
 
@@ -90,6 +93,11 @@ public sealed class VideoFrame
             return;
         }
 
+        if (GeometryDebug.TraceEnabled)
+        {
+            GeometryDebug.TraceCopyBeforeWriteCount++;
+        }
+
         _copiedAt[kilobyte] = _linesCaptured;
         if ((CopyCount + 1) * KilobyteSize > Copies.Length)
         {
@@ -103,6 +111,7 @@ public sealed class VideoFrame
 
     internal void CaptureMemory()
     {
+        long t0 = GeometryDebug.TraceEnabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         for (int kilobyte = 0; kilobyte < VideoMemoryKilobytes; kilobyte++)
         {
             VideoMemory(kilobyte).CopyTo(Copies.AsSpan(kilobyte * KilobyteSize));
@@ -140,6 +149,10 @@ public sealed class VideoFrame
         }
 
         _linesCaptured = 0;
+        if (GeometryDebug.TraceEnabled)
+        {
+            GeometryDebug.TraceCaptureMemTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+        }
     }
 
     internal ReadOnlySpan<byte> OnLine(int line, int kilobyte)

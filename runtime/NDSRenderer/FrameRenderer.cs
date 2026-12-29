@@ -224,6 +224,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private volatile bool _hasSubmittedFrame;
     private bool _hasNewFrame;
+    private long _submittedFrameVersion;
 
     // ---- 路线 1 Phase 3:3D 帧间插值状态 ----
     /// <summary>alpha 步进门限:60/120Hz 显示器需要在这两个游戏帧之间呈现新的插值帧。</summary>
@@ -505,6 +506,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _submittedOverlay2 = overlay2;
             _hasSubmittedFrame = true;
             _hasNewFrame = true;
+            _submittedFrameVersion++;
 
             var vram = frame.VRAM;
             if (Engine2D.A.ConsumePendingDisplayCapture(out uint capCnt))
@@ -701,11 +703,15 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
 
         long perfStart = Stopwatch.GetTimestamp();
+        long preVersion = 0;
+        bool preInterpolated = OverlapGxWithGpu && _hasSubmittedFrame && PrepareInterpolatedFrame(out preVersion);
+        long perfWaitStart = Stopwatch.GetTimestamp();
         WaitForGPU();
         HarvestOverlayScreenshot();
         long perfWaitEnd = Stopwatch.GetTimestamp();
         if (!_swapchain.TryAcquire((uint)width, (uint)height, _acquired, out uint index))
         {
+            _gxPendingUploadLength = 0;
             return;
         }
 
@@ -714,7 +720,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         bool usePostFilter = false;
         if (_hasSubmittedFrame)
         {
-            var rendered = RenderFrame(_swapchain.Width, _swapchain.Height);
+            var rendered = RenderFrame(_swapchain.Width, _swapchain.Height, preInterpolated, preVersion);
             _lastScreenshotSource = rendered.Source;
             ScheduleOverlayScreenshot(rendered.Source);
             // RenderFrame/TryUpload 会先应用 SetDisplayOptions 的即时覆盖，因此滤镜通道判定必须在它之后。
@@ -778,7 +784,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // F9 性能录制:两次只读时间戳转换,开销可忽略(单精度毫秒,float 写入天然原子)。
         long perfEnd = Stopwatch.GetTimestamp();
         double perfFreq = Stopwatch.Frequency;
-        LastWaitGpuMs = (float)((perfWaitEnd - perfStart) * 1000.0 / perfFreq);
+        LastWaitGpuMs = (float)((perfWaitEnd - perfWaitStart) * 1000.0 / perfFreq);
         LastPresentMs = (float)((perfEnd - perfStart) * 1000.0 / perfFreq);
     }
 
@@ -1615,17 +1621,24 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         return color5 == 0 ? 0 : (color5 << FinalColorShift) + FinalColorFraction;
     }
 
-    private (Rect2D Destination, Image Source) RenderFrame(uint targetWidth, uint targetHeight)
+    private (Rect2D Destination, Image Source) RenderFrame(uint targetWidth, uint targetHeight, bool preInterpolated = false, long preVersion = 0)
     {
         // 方案 A:先按当前时刻的混合系数重放 GX 命令流并把结果写回 _frame,
-        // 这样有新帧时 TryUpload 的整帧上传就已经包含混合结果;没有新帧时新路径已在 Prepare 里补传渲染头 + 多边形区。
-        bool interpolated = PrepareInterpolatedFrame();
-        bool gxUploaded = _gxUploadedRegions;
-        _gxUploadedRegions = false;
-        bool uploaded = TryUpload();
-        if (interpolated && !uploaded)
+        // 若已在 WaitForGPU() 期间提交了新帧,TryUpload 会在同一把锁内重新插值(N->N+1),避免帧序回弹抖动。
+        bool interpolated = preInterpolated;
+        bool uploaded = TryUpload(ref interpolated, preVersion);
+        if (uploaded)
         {
-            if (!gxUploaded)
+            _gxPendingUploadLength = 0;
+        }
+        else if (interpolated)
+        {
+            if (_gxPendingUploadLength > 0)
+            {
+                UploadGxRegions(_gxPendingUploadLength);
+                _gxPendingUploadLength = 0;
+            }
+            else
             {
                 UploadPolygonRegions();
             }
@@ -1678,7 +1691,23 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// <see cref="HighResSortKey"/> 都会按混合后的顶点同步刷新每个多边形的 Top / Bottom。
     /// </para>
     /// </summary>
-    private bool PrepareInterpolatedFrame()
+    private bool PrepareInterpolatedFrame(out long frameVersion)
+    {
+        if (!InterpolationEnabled)
+        {
+            _lastRenderedAlpha = -1f;
+            frameVersion = 0;
+            return false;
+        }
+
+        lock (_submittedLock)
+        {
+            frameVersion = _submittedFrameVersion;
+            return PrepareInterpolatedFrameLocked();
+        }
+    }
+
+    private bool PrepareInterpolatedFrameLocked()
     {
         if (!InterpolationEnabled)
         {
@@ -1686,38 +1715,35 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             return false;
         }
 
-        lock (_submittedLock)
+        if (!_gxActive || !_hasSubmittedFrame || _dialogMoved)
         {
-            if (!_gxActive || !_hasSubmittedFrame || _dialogMoved)
-            {
-                _lastRenderedAlpha = -1f;
-                return false;
-            }
-
-            double duration = _gxInterpolator.SceneDurationTicks;
-            if (duration < 1.0)
-            {
-                return false;
-            }
-
-            // α = 距当前场景提交时刻过去的时间 / 场景间隔:0 表示上一帧,1 表示当前帧。
-            // 调试钩子:探针模式下直接用强制值,便于在同一时刻采集一组 α 的画面。
-            float alpha = float.IsNaN(GxDebugForcedAlpha)
-                ? (float)Math.Clamp((Stopwatch.GetTimestamp() - _gxInterpolator.CurrTimestamp) / duration, 0.0, 1.0)
-                : Math.Clamp(GxDebugForcedAlpha, 0.0f, 1.0f);
-            if (!_hasNewFrame && _gxDirty && Math.Abs(alpha - _gxLastWrittenAlpha) < AlphaStep)
-            {
-                return false;
-            }
-
-            if (!PrepareGxInterpolatedFrame(alpha))
-            {
-                return false;
-            }
-
-            _lastRenderedAlpha = alpha;
-            return true;
+            _lastRenderedAlpha = -1f;
+            return false;
         }
+
+        double duration = _gxInterpolator.SceneDurationTicks;
+        if (duration < 1.0)
+        {
+            return false;
+        }
+
+        // α = 距当前场景提交时刻过去的时间 / 场景间隔:0 表示上一帧,1 表示当前帧。
+        // 调试钩子:探针模式下直接用强制值,便于在同一时刻采集一组 α 的画面。
+        float alpha = float.IsNaN(GxDebugForcedAlpha)
+            ? (float)Math.Clamp((Stopwatch.GetTimestamp() - _gxInterpolator.CurrTimestamp) / duration, 0.0, 1.0)
+            : Math.Clamp(GxDebugForcedAlpha, 0.0f, 1.0f);
+        if (!_hasNewFrame && _gxDirty && Math.Abs(alpha - _gxLastWrittenAlpha) < AlphaStep)
+        {
+            return false;
+        }
+
+        if (!PrepareGxInterpolatedFrame(alpha))
+        {
+            return false;
+        }
+
+        _lastRenderedAlpha = alpha;
+        return true;
     }
 
     /// <summary>把 <see cref="_frame"/> 里已就地更新的 3D 多边形段补传到帧缓冲(没有新帧时使用)。</summary>
@@ -2520,13 +2546,18 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
     }
 
-    private bool TryUpload()
+    private bool TryUpload(ref bool interpolated, long preVersion)
     {
         int size;
         lock (_submittedLock)
         {
             if (!_hasNewFrame)
             {
+                if (!interpolated)
+                {
+                    interpolated = PrepareInterpolatedFrameLocked();
+                }
+
                 if (_hasDisplayOverride)
                 {
                     _sizing = _overrideSizing;
@@ -2534,6 +2565,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                     _hasDisplayOverride = false;
                 }
                 return false;
+            }
+
+            if (!interpolated || _submittedFrameVersion != preVersion)
+            {
+                interpolated = PrepareInterpolatedFrameLocked();
             }
 
             size = _frameSize;

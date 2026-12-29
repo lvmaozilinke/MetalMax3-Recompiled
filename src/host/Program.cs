@@ -1060,8 +1060,41 @@ internal static unsafe class Program
         int engineBWordOffset = (VideoFrame.WordsPerLine - 4) / 2;
         uint prevDispA = uint.MaxValue, prevDispB = uint.MaxValue, prevBrightA = uint.MaxValue, prevBrightB = uint.MaxValue;
         int prevVramNz = -10000, prevPalNz = -10000;
+        long prevPostDtTicks = 0;
+        bool pcSampleEnabled = Environment.GetEnvironmentVariable("MM3_PC_SAMPLE") == "1";
+        var loadPc9 = pcSampleEnabled ? new Dictionary<uint, int>(4096) : null;
+        var loadPc7 = pcSampleEnabled ? new Dictionary<uint, int>(1024) : null;
+        var worldPc9 = pcSampleEnabled ? new Dictionary<uint, int>(4096) : null;
+        int loadSampleTotal = 0, worldSampleTotal = 0;
+        Thread? pcSampleThread = null;
+        if (pcSampleEnabled)
+        {
+            pcSampleThread = new Thread(() =>
+            {
+                while (_running)
+                {
+                    long f = Interlocked.Read(ref s_frames);
+                    uint pc9 = LibRecomp.ARM9.Recomp.LastPC;
+                    uint pc7 = LibRecomp.ARM7.Recomp.LastPC;
+                    if (f >= 340 && f <= 690)
+                    {
+                        loadSampleTotal++;
+                        loadPc9![pc9] = loadPc9.GetValueOrDefault(pc9) + 1;
+                        loadPc7![pc7] = loadPc7.GetValueOrDefault(pc7) + 1;
+                    }
+                    else if (f > 700)
+                    {
+                        worldSampleTotal++;
+                        worldPc9![pc9] = worldPc9.GetValueOrDefault(pc9) + 1;
+                    }
+                    Thread.Sleep(1);
+                }
+            }) { IsBackground = true, Name = "PcSampler" };
+            pcSampleThread.Start();
+        }
         Video.FrameFinished += frame =>
         {
+            long frameEntryTs = GeometryDebug.TraceEnabled ? Stopwatch.GetTimestamp() : 0;
             // 在模拟线程 VBlank 边界驱动 WAN 联机收发与 FIFO 注入，避免从 SDL 主线程跨线程改写 Interrupts.IF / MainRam 导致竞态丢中断或卡死。
             WanMultiplayer.Poll();
             // 金手指每帧即时生效:联机激活时 IsActive=true,Cheats.ApplyFrame 内部直接 return(联机零执行)。
@@ -1082,6 +1115,10 @@ internal static unsafe class Program
             }
             Experimental.SubscreenPromptPatcher.Apply(frame, _settings);
             long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (GeometryDebug.TraceEnabled)
+            {
+                GeometryDebug.TraceHostPreDtTicks = nowTs - frameEntryTs;
+            }
             long prevTs = Interlocked.Exchange(ref s_prevFrameTs, nowTs);
             double dtMs = prevTs > 0 ? (nowTs - prevTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 16.67;
             double submitMs = 0.0;
@@ -1253,6 +1290,47 @@ internal static unsafe class Program
                 Console.Error.WriteLine($"[PERF_SPIKE] {msg}");
                 try { File.AppendAllText(PerfLogPath, msg + Environment.NewLine); } catch { }
             }
+            long postDtStart = GeometryDebug.TraceEnabled ? Stopwatch.GetTimestamp() : 0;
+            if (GeometryDebug.TraceEnabled && n > 60 && dtMs >= 25.0)
+            {
+                double invFreqMs = 1000.0 / Stopwatch.Frequency;
+                double pacerMs = GeometryDebug.LastPacerWaitMs;
+                double emulMs = Math.Max(0.0, dtMs - pacerMs);
+                double preMs = GeometryDebug.TraceHostPreDtTicks * invFreqMs;
+                double prevPostMs = prevPostDtTicks * invFreqMs;
+                double hoMs = Volatile.Read(ref GeometryDebug.TraceHandOffTicks) * invFreqMs;
+                int hoCnt = Volatile.Read(ref GeometryDebug.TraceHandOffCount);
+                double cuMs = Volatile.Read(ref GeometryDebug.TraceCatchUpTicks) * invFreqMs;
+                int cuCnt = Volatile.Read(ref GeometryDebug.TraceCatchUpCount);
+                double tcMs = Volatile.Read(ref GeometryDebug.TraceThreadCreateTicks) * invFreqMs;
+                int tcCnt = Volatile.Read(ref GeometryDebug.TraceThreadCreateCount);
+                double tsMs = Volatile.Read(ref GeometryDebug.TraceThreadSwitchTicks) * invFreqMs;
+                int tsCnt = Volatile.Read(ref GeometryDebug.TraceThreadSwitchCount);
+                double capMs = GeometryDebug.TraceCaptureMemTicks * invFreqMs;
+                int cbwCnt = GeometryDebug.TraceCopyBeforeWriteCount;
+                double sndMs = Volatile.Read(ref GeometryDebug.TraceSoundUpdateTicks) * invFreqMs;
+                int sndCb = Volatile.Read(ref GeometryDebug.TraceSoundSamplesReadyCount);
+                int audMinQ = Volatile.Read(ref GeometryDebug.TraceAudioMinQueuedBytes);
+                int audUnd = Volatile.Read(ref GeometryDebug.TraceAudioUnderrunCount);
+                int dmaCnt = Volatile.Read(ref GeometryDebug.TraceDmaCount);
+                double dmaMs = Volatile.Read(ref GeometryDebug.TraceDmaTicks) * invFreqMs;
+                int cardCnt = Volatile.Read(ref GeometryDebug.TraceCardWordCount);
+                int biosCnt = Volatile.Read(ref GeometryDebug.TraceBiosDecompCount);
+                double biosMs = Volatile.Read(ref GeometryDebug.TraceBiosDecompTicks) * invFreqMs;
+                double a9Ms = Volatile.Read(ref GeometryDebug.TraceArm9ActiveTicks) * invFreqMs;
+                double a7Ms = Volatile.Read(ref GeometryDebug.TraceArm7ActiveTicks) * invFreqMs;
+                double wakeMs = Volatile.Read(ref GeometryDebug.TraceBatonWakeTicks) * invFreqMs;
+                int fbCnt = Volatile.Read(ref GeometryDebug.TraceBatonFallbackCount);
+                long dA9 = NTRModern.ARM9.Scheduler.Cycles - GeometryDebug.TracePrevArm9Cycles;
+                long dA7 = NTRModern.ARM7.Scheduler.Cycles - GeometryDebug.TracePrevArm7Cycles;
+                string audStr = audMinQ == int.MaxValue ? "n/a" : audMinQ.ToString();
+                Console.Error.WriteLine(
+                    $"[PERF_TRACE] f={n} dt={dtMs:F1} pacer={pacerMs:F1} emul={emulMs:F1} sub={submitMs:F1} a9={a9Ms:F1} a7={a7Ms:F1} wake={wakeMs:F1} fb={fbCnt} " +
+                    $"pre={preMs:F1} post={prevPostMs:F1} ho={hoCnt}/{hoMs:F1} cu={cuCnt}/{cuMs:F1} tc={tcCnt}/{tcMs:F1} ts={tsCnt}/{tsMs:F1} " +
+                    $"dma={dmaCnt}/{dmaMs:F1} card={cardCnt} bios={biosCnt}/{biosMs:F1} " +
+                    $"cap={capMs:F1} cbw={cbwCnt} snd={sndMs:F1}({sndCb}) audQ={audStr}/u={audUnd} " +
+                    $"gc=({dGc0},{dGc1},{dGc2}) ov={ovLoaded} dA9={dA9} dA7={dA7} polys={GeometryDebug.LastPolyCount} pc=0x{LibRecomp.ARM9.Recomp.LastPC:X8}");
+            }
             if (autoNewGame)
             {
                 ApplyAutoPressScript(n);
@@ -1264,17 +1342,15 @@ internal static unsafe class Program
             s_lastDisp3d = frame.Lines[24];
             s_lastBrightA = frame.Lines[27] & 0xFFFFu;
             s_lastBrightB = frame.Lines[engineBWordOffset + 27] & 0xFFFFu;
-            s_lastVramNz = CountNonZero(frame.VRAM);
-            s_lastPalNz = CountNonZero(frame.Palettes);
-            s_lastOamNz = CountNonZero(frame.OAM);
-            bool significant =
+            bool regSignificant =
                 s_lastDispA != prevDispA || s_lastDispB != prevDispB ||
                 ((s_lastBrightA == 0) != (prevBrightA == 0)) ||
-                ((s_lastBrightB == 0) != (prevBrightB == 0)) ||
-                Math.Abs(s_lastVramNz - prevVramNz) >= 4096 ||
-                Math.Abs(s_lastPalNz - prevPalNz) >= 32;
-            if (n == 1 || (n % 30) == 0 || significant)
+                ((s_lastBrightB == 0) != (prevBrightB == 0));
+            if (n == 1 || (n % 30) == 0 || regSignificant)
             {
+                s_lastVramNz = CountNonZero(frame.VRAM);
+                s_lastPalNz = CountNonZero(frame.Palettes);
+                s_lastOamNz = CountNonZero(frame.OAM);
                 prevDispA = s_lastDispA;
                 prevDispB = s_lastDispB;
                 prevBrightA = s_lastBrightA;
@@ -1287,6 +1363,11 @@ internal static unsafe class Program
                     $"vramNZ={s_lastVramNz} palNZ={s_lastPalNz} oamNZ={s_lastOamNz}");
             }
 
+            if (GeometryDebug.TraceEnabled)
+            {
+                prevPostDtTicks = Stopwatch.GetTimestamp() - postDtStart;
+                GeometryDebug.ResetFrameTrace();
+            }
             while ((_paused || (_settings.PauseUnfocused && !_windowFocused)) && _running)
             {
                 if (Interlocked.Exchange(ref _stepRequests, 0) > 0)
@@ -1660,6 +1741,22 @@ internal static unsafe class Program
             $"audioSamples={Interlocked.Read(ref s_audioSamples)} audioEnergy={Interlocked.Read(ref s_audioEnergy)} " +
             $"arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8} arm7PC=0x{LibRecomp.ARM7.Recomp.LastPC:X8}");
 
+        if (pcSampleThread is not null)
+        {
+            _running = false;
+            pcSampleThread.Join(500);
+            static void DumpTop(string label, Dictionary<uint, int> map, int total, int count)
+            {
+                if (total <= 0) { Console.Error.WriteLine($"[PC_SAMPLE] {label} total=0"); return; }
+                var top = map.OrderByDescending(static kv => kv.Value).Take(count).ToList();
+                var parts = top.Select(kv => $"0x{kv.Key:X8}={kv.Value}({kv.Value * 100.0 / total:F1}%)");
+                Console.Error.WriteLine($"[PC_SAMPLE] {label} total={total} unique={map.Count}: {string.Join(" ", parts)}");
+            }
+            DumpTop("LOAD(f=340..690) ARM9", loadPc9!, loadSampleTotal, 20);
+            DumpTop("LOAD(f=340..690) ARM7", loadPc7!, loadSampleTotal, 10);
+            DumpTop("WORLD(f>700) ARM9", worldPc9!, worldSampleTotal, 15);
+        }
+
         if (FrameRenderer.GxReplayVerifyEnabled)
         {
             Console.Error.WriteLine("[GXVERIFY] " + FrameRenderer.GxDiagnosticsReport());
@@ -1864,6 +1961,12 @@ internal static unsafe class Program
             byte val = (byte)(ctx.R1 & 0xFFu);
             uint len = ctx.R2;
             uint end = dst + len;
+            if (NTRModern.ARM9.Memory.TryFastFillMainRam(dst, val, len))
+            {
+                ctx.R0 = end;
+                ctx.R2 = 0;
+                return;
+            }
             while (len > 0 && (dst & 3u) != 0)
             {
                 NTRModern.ARM9.Memory.Write8(dst++, val);
@@ -1896,6 +1999,13 @@ internal static unsafe class Program
             uint len = ctx.R2;
             uint srcEnd = src + len;
             uint dstEnd = dst + len;
+            if (NTRModern.ARM9.Memory.TryFastCopyMainRam(src, dst, len))
+            {
+                ctx.R0 = srcEnd;
+                ctx.R1 = dstEnd;
+                ctx.R2 = 0;
+                return;
+            }
             if (((src | dst) & 3u) == 0)
             {
                 while (len >= 4)
@@ -6096,6 +6206,11 @@ internal static unsafe class Program
 
     private sealed class SdlAudioOut : IDisposable
     {
+        private static readonly bool PrebufferEnabled = Environment.GetEnvironmentVariable("MM3_AUDIO_PREBUFFER") != "0";
+        private const int PrebufferBytes = 8192;
+        private const int RecoverySilenceBytes = 6144;
+        private const int MaxQueuedBytes = 32768;
+
         private nint _stream;
         private short[] _tempBuf = new short[4096];
 
@@ -6112,6 +6227,12 @@ internal static unsafe class Program
             if (_stream != 0)
             {
                 Sdl3Native.SDL_ResumeAudioStreamDevice(_stream);
+                if (PrebufferEnabled)
+                {
+                    byte* silence = stackalloc byte[PrebufferBytes];
+                    new Span<byte>(silence, PrebufferBytes).Clear();
+                    Sdl3Native.SDL_PutAudioStreamData(_stream, silence, PrebufferBytes);
+                }
             }
             else
             {
@@ -6122,7 +6243,26 @@ internal static unsafe class Program
         public void Write(ReadOnlySpan<short> samples)
         {
             if (_stream == 0 || samples.IsEmpty) return;
-            if (Sdl3Native.SDL_GetAudioStreamQueued(_stream) > 16384) return;
+            int queued = Sdl3Native.SDL_GetAudioStreamQueued(_stream);
+            if (GeometryDebug.TraceEnabled)
+            {
+                int prevMin = Volatile.Read(ref GeometryDebug.TraceAudioMinQueuedBytes);
+                if (queued < prevMin)
+                {
+                    Volatile.Write(ref GeometryDebug.TraceAudioMinQueuedBytes, queued);
+                }
+                if (queued == 0)
+                {
+                    Interlocked.Increment(ref GeometryDebug.TraceAudioUnderrunCount);
+                }
+            }
+            if (queued > MaxQueuedBytes) return;
+            if (PrebufferEnabled && queued < 512)
+            {
+                byte* silence = stackalloc byte[RecoverySilenceBytes];
+                new Span<byte>(silence, RecoverySilenceBytes).Clear();
+                Sdl3Native.SDL_PutAudioStreamData(_stream, silence, RecoverySilenceBytes);
+            }
 
             if (_tempBuf.Length < samples.Length)
             {

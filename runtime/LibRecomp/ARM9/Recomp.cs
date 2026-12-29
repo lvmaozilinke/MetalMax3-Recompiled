@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace LibRecomp.ARM9;
 
 /// <summary>
@@ -97,11 +99,12 @@ public static class Recomp
     public static volatile uint LastPC;
 
     public static void NoteEntry(uint address) { }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void NoteBlock(RecompContext ctx, uint address)
     {
         LastPC = address;
-        Savestate.OnBlock(NTRModern.Processor.ARM9, ctx, address);
-        PcTrace.Note(NTRModern.Processor.ARM9, ctx, address);
+        if (Savestate.IsFreezeRequested) Savestate.OnBlock(NTRModern.Processor.ARM9, ctx, address);
+        if (PcTrace.IsEnabled) PcTrace.Note(NTRModern.Processor.ARM9, ctx, address);
     }
 
     /// <summary>
