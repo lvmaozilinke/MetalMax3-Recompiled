@@ -27,6 +27,24 @@ const Rml::String kDocumentSource = R"RML(
     <link type="text/rcss" href="res/rml/overlay.rcss" />
 </head>
 <body>
+    <div id="wan-match-overlay" class="wan-match-overlay">
+        <div class="wan-curtain-top"></div>
+        <div class="wan-curtain-bottom"></div>
+        <div class="wan-load-card">
+            <div class="wan-load-kicker">ONLINE VERSUS // 战备同步</div>
+            <div id="wan-load-title" class="wan-load-title">正在连接联机战场...</div>
+            <div id="wan-load-vs" class="wan-load-vs"></div>
+            <div id="wan-load-rule" class="wan-load-rule"></div>
+            <div class="wan-load-step-row">
+                <span id="wan-load-step" class="wan-load-step">准备进入对战模式...</span>
+                <span id="wan-load-pct" class="wan-load-pct">0%</span>
+            </div>
+            <div class="wan-load-bar-track">
+                <div id="wan-load-bar-fill" class="wan-load-bar-fill"></div>
+            </div>
+            <div class="wan-load-note">全自动接管原生联机流程，即将切入战场...</div>
+        </div>
+    </div>
     <perf-hud id="enemy-stats" style="left:16dp; right:auto; white-space:nowrap;"></perf-hud>
     <perf-hud id="perf-hud"></perf-hud>
     <menu-notif-wrap id="menu-notif-wrap"></menu-notif-wrap>
@@ -184,6 +202,13 @@ Overlay::Overlay() : Document(kDocumentSource, true, DocumentScope::Overlay) {
     mEnemyStats = mDocument ? mDocument->GetElementById("enemy-stats") : nullptr;
     mPerfHudElement = mDocument ? mDocument->GetElementById("perf-hud") : nullptr;
     mChatStackElement = mDocument ? mDocument->GetElementById("chat-stack") : nullptr;
+    mWanLoadOverlay = mDocument ? mDocument->GetElementById("wan-match-overlay") : nullptr;
+    mWanLoadTitle = mDocument ? mDocument->GetElementById("wan-load-title") : nullptr;
+    mWanLoadVs = mDocument ? mDocument->GetElementById("wan-load-vs") : nullptr;
+    mWanLoadRule = mDocument ? mDocument->GetElementById("wan-load-rule") : nullptr;
+    mWanLoadStep = mDocument ? mDocument->GetElementById("wan-load-step") : nullptr;
+    mWanLoadPct = mDocument ? mDocument->GetElementById("wan-load-pct") : nullptr;
+    mWanLoadBarFill = mDocument ? mDocument->GetElementById("wan-load-bar-fill") : nullptr;
     listen(mDocument, Rml::EventId::Click, [](Rml::Event& event) {
         for (auto* element = event.GetTargetElement(); element; element = element->GetParentNode()) {
             if (!element->HasAttribute("debug-copy")) continue;
@@ -223,6 +248,7 @@ void Overlay::update() {
     update_toasts();
     update_chats();
     update_perf_hud();
+    update_wan_match_loading();
     if (mEnemyStats) {
         Rml::String rows;
         if (app().settings.enemy_stats_hud && app().telemetry.game_running) {
@@ -246,6 +272,52 @@ void Overlay::update() {
         }
     }
     Document::update();
+}
+
+void Overlay::update_wan_match_loading() {
+    if (!mWanLoadOverlay) return;
+    const auto& a = app();
+    const auto& st = a.wan_match_loading;
+
+    if (mLastWanLoadRevision != a.wan_match_loading_revision) {
+        mLastWanLoadRevision = a.wan_match_loading_revision;
+        mLastWanLoadPhase = st.phase;
+        if (st.phase == 0) {
+            mWanLoadOverlay->SetClass("visible", false);
+            mWanLoadOverlay->SetClass("revealing", false);
+            mWanRevealStart.reset();
+        } else {
+            const int pct = std::clamp(st.progress, 0, 100);
+            if (mWanLoadTitle) {
+                const Rml::String t = bounded_string(st.title, sizeof(st.title));
+                set_text_content(mWanLoadTitle, t.empty() ? Rml::String("正在连接联机战场...") : t);
+            }
+            if (mWanLoadVs) set_text_content(mWanLoadVs, bounded_string(st.versus_text, sizeof(st.versus_text)));
+            if (mWanLoadRule) set_text_content(mWanLoadRule, bounded_string(st.rule_summary, sizeof(st.rule_summary)));
+            if (mWanLoadStep) set_text_content(mWanLoadStep, bounded_string(st.step_text, sizeof(st.step_text)));
+            if (mWanLoadPct) set_text_content(mWanLoadPct, Rml::String(std::format("{}%", st.phase == 2 ? 100 : pct)));
+            if (mWanLoadBarFill) {
+                mWanLoadBarFill->SetProperty("width", Rml::String(std::format("{}%", st.phase == 2 ? 100 : pct)));
+            }
+            mWanLoadOverlay->SetClass("visible", true);
+            if (st.phase == 2) {
+                mWanLoadOverlay->SetClass("revealing", true);
+                mWanRevealStart = clock::now();
+            } else {
+                mWanLoadOverlay->SetClass("revealing", false);
+                mWanRevealStart.reset();
+            }
+        }
+    }
+
+    if (mLastWanLoadPhase == 2 && mWanRevealStart.has_value()) {
+        if (clock::now() - *mWanRevealStart >= std::chrono::milliseconds(650)) {
+            mWanLoadOverlay->SetClass("visible", false);
+            mWanLoadOverlay->SetClass("revealing", false);
+            mWanRevealStart.reset();
+            mLastWanLoadPhase = 0;
+        }
+    }
 }
 
 void Overlay::update_perf_hud() {

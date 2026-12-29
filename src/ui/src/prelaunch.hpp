@@ -35,12 +35,14 @@ private:
     Rml::Element* mRomStatus = nullptr;
     Rml::Element* mRomStatusLabel = nullptr;
     Rml::Element* mRomDetail = nullptr;
+    Rml::Element* mServerStatus = nullptr;
     Rml::Element* mEyebrow = nullptr;
     Rml::Element* mTitleText = nullptr;
     Rml::Element* mVersion = nullptr;
 
     std::unique_ptr<Button> mPlayButton;
     std::unique_ptr<Button> mRoguelikeButton;
+    std::unique_ptr<Button> mOnlineButton;
     std::unique_ptr<Button> mSettingsButton;
     std::unique_ptr<Button> mStyleButton;
     std::unique_ptr<Button> mSelectRomButton;
@@ -50,6 +52,8 @@ private:
     int mLastLang = -1;
     int mLastRunning = -1;
     int mLastRomReady = -1;
+    int mLastServerOnline = -99;
+    int mLastServerPingMs = -99;
     uint64_t mLastPromptRev = 0;
     int mLastPromptRunning = -1;
     int mLastPromptLang = -1;
