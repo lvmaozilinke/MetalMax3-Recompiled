@@ -2907,7 +2907,7 @@ internal static unsafe class Program
         if (s_stateSaveSlot > 0 && !s_stateSaveDone && Interlocked.Read(ref s_frames) >= 100)
         {
             s_stateSaveDone = true;
-            bool stateSaved = SaveSlots.SaveState(_dataFolder, s_stateSaveSlot, out string stateMessage);
+            bool stateSaved = SaveSlots.SaveState(_dataFolder, s_stateSaveSlot, out string stateMessage, _settings.AllowUnsafeSavestate);
             Console.Error.WriteLine($"[STATE] save slot {s_stateSaveSlot} ok={stateSaved} msg={stateMessage}");
             if (stateSaved)
             {
@@ -4694,13 +4694,13 @@ internal static unsafe class Program
                         break;
                     }
 
-                    if (!NativeFieldService.CanSave)
+                    if (!_settings.AllowUnsafeSavestate && !NativeFieldService.CanSave)
                     {
                         UiBridge.mm3_ui_show_toast("warning", Tr("即时存档", "即時存檔", "Save State", "ステート保存"),
                             Tr("请在地图上可以自由行动时存档。", "請在地圖上可以自由行動時存檔。", "Save while moving freely on the map.", "マップ上で自由に行動できる時に保存してください。"), 3200);
                         break;
                     }
-                    if (SaveSlots.SaveState(_dataFolder, slot, out string slotInfo))
+                    if (SaveSlots.SaveState(_dataFolder, slot, out string slotInfo, _settings.AllowUnsafeSavestate))
                     {
                         if (RoguelikeRuntime.IsDedicatedSaveSession && !IsInBattle() &&
                             SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out _))

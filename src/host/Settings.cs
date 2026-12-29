@@ -657,6 +657,11 @@ internal sealed unsafe class HostSettings
         _ => 2.0f,
     };
 
+    // 仅手动配置，未设置时不写入公开配置文件。
+    private const string UnsafeSaveKey = "debug.allow_unsafe_savestate";
+    private bool? unsafeSavestate;
+    internal bool AllowUnsafeSavestate => unsafeSavestate == true;
+
     public static HostSettings Load(string path)
     {
         var s = new HostSettings();
@@ -993,6 +998,9 @@ internal sealed unsafe class HostSettings
                     // 旧 INI 里的 8× 兼容降级映射为 6×，其它非法值保持默认。
                     if (int.TryParse(val, out int rs3) && TryNormalizeRenderScale3D(rs3, out int nrs3)) s.RenderScale3D = nrs3;
                     break;
+                case UnsafeSaveKey:
+                    s.unsafeSavestate = val == "1";
+                    break;
                 case "performance.cpu_budget_mode":
                     if (int.TryParse(val, out int cbm)) s.CpuBudgetMode = Math.Clamp(cbm, 0, 2);
                     break;
@@ -1183,6 +1191,8 @@ internal sealed unsafe class HostSettings
             lines.Add($"controls.scancode.{slotName} = {KeyScancodes[i]}");
             lines.Add($"controls.pad.{slotName} = {PadBindings[i]}");
         }
+        if (unsafeSavestate is bool enabled)
+            lines.Add($"{UnsafeSaveKey} = {(enabled ? 1 : 0)}");
         File.WriteAllLines(path, lines);
     }
 }
