@@ -9,12 +9,14 @@ internal sealed record CommonEvent(int Id, string Text, Choice[] Options, string
 // 兼容旧配置中的 inspect，诊断只允许通过 --inspect-npc 开启。
 internal sealed record DialogueCatalog(bool Enabled, Npc[] Npcs, CommonEvent[] Events, bool Inspect = false)
 {
-    public static DialogueCatalog? Load(string path)
+    /// <summary>按相对路径读取配置：data/ 下同名文件优先，否则读嵌入资源。</summary>
+    public static DialogueCatalog? Load(string relative)
     {
-        if (!File.Exists(path)) return null;
+        var text = PackResources.ReadText(relative);
+        if (text == null) return null;
         try
         {
-            var data = JsonSerializer.Deserialize<DialogueCatalog>(File.ReadAllText(path), new JsonSerializerOptions
+            var data = JsonSerializer.Deserialize<DialogueCatalog>(text, new JsonSerializerOptions
             {
                 PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
                 UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
@@ -27,7 +29,7 @@ internal sealed record DialogueCatalog(bool Enabled, Npc[] Npcs, CommonEvent[] E
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            GameLogger.Info("NPC-EVENT", $"配置无效，保留原版 {path} {e.Message}");
+            GameLogger.Info("NPC-EVENT", $"配置无效，保留原版 {relative} {e.Message}");
             return null;
         }
     }

@@ -17,7 +17,7 @@ internal static class HunterOffice
     internal static void Install()
     {
         if (installed) return;
-        var data = DialogueCatalog.Load(Path.Combine(AppContext.BaseDirectory,"data","dialogue-events","dialogue.json"));
+        var data = DialogueCatalog.Load("dialogue-events/dialogue.json");
         if (data == null) return;
         if (data.Npcs.SingleOrDefault(n => n.Binding == "H17_N1") is not { } npc) return;
         installed = true;

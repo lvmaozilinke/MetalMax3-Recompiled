@@ -591,7 +591,7 @@ internal static class RoguelikeRuntime
         s_runResumeJsonPath = Path.GetFullPath(Path.Combine(dataFolder, "saves", "roguelike", "run_resume.json"));
         s_historyJsonPath = Path.GetFullPath(Path.Combine(dataFolder, "saves", "roguelike", "encounter_history.json"));
         s_configJsonPath = Path.GetFullPath(Path.Combine(dataFolder, "roguelike", "roguelike_config.json"));
-        RoguelikeConfig.ConfigurePath(s_configJsonPath, exportDefaultIfMissing: true);
+        RoguelikeConfig.ConfigurePath(s_configJsonPath, exportDefaultIfMissing: false);
         RoguelikeRunState.ConfigureHistoryPath(s_historyJsonPath, loadExisting: true);
         s_initialized = true;
         GameLogger.Info("ROGUELIKE", $"原版数据整备台就绪：独立电池存档={s_dedicatedSavePath}");

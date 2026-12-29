@@ -26,6 +26,7 @@ internal static partial class CustomNpcRegistry
             string temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
             try
             {
+                PackResources.EnsureExternal(PackResources.Relative(file));
                 string source=File.ReadAllText(file);
                 var (items,array)=ParsePlacements(source);
                 int i=Array.FindIndex(items,x=>x.Id==Config.Id);
@@ -54,7 +55,7 @@ internal static partial class CustomNpcRegistry
         PropertyNamingPolicy=JsonNamingPolicy.CamelCase, WriteIndented=true, RespectNullableAnnotations=true, RespectRequiredConstructorParameters=true,
         UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow
     };
-    private static T Read<T>(string file) where T:class=>JsonSerializer.Deserialize<T>(File.ReadAllText(file),Json)??throw new InvalidDataException("内容为空");
+    private static T Read<T>(string relative) where T:class=>JsonSerializer.Deserialize<T>(PackResources.ReadText(relative)??throw new InvalidDataException("找不到配置"),Json)??throw new InvalidDataException("内容为空");
     private static bool IsFileError(Exception e)=>e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException;
     private static readonly List<Entry> entries=new();
     internal static IReadOnlyList<Entry> All=>entries;
@@ -74,25 +75,26 @@ internal static partial class CustomNpcRegistry
     }
     private static void Load()
     {
-        string data=Path.Combine(AppContext.BaseDirectory,"data"),root=Path.Combine(data,"extensions"),dir=Path.Combine(root,"npcs");
-        if(!Directory.Exists(dir))
+        const string npcsPrefix="extensions/npcs",commonPrefix="extensions/common-events";
+        var folders=PackResources.ListSubdirs(npcsPrefix).ToArray();
+        if(folders.Length==0)
         {
-            var old=DialogueCatalog.Load(Path.Combine(data,"dialogue-events","courier.json"));
+            var old=DialogueCatalog.Load("dialogue-events/courier.json");
             if(old?.Npcs.SingleOrDefault(n=>n.Binding=="DEMO_H01_24") is {Greeting:not null} courier)
                 entries.Add(new("",new(courier.Id,164,10,0,0,0,0,false,24),24,courier,old.Events.ToDictionary(x=>x.Id)));
             return;
         }
-        string shared=Path.Combine(root,"common-events");
-        var common=Directory.Exists(shared)?Directory.GetFiles(shared,"*.json").Order().SelectMany(f=>Read<CommonEvent[]>(f)).ToArray():[];
+        var common=PackResources.ListFiles(commonPrefix,".json").SelectMany(f=>Read<CommonEvent[]>(f)).ToArray();
         var pending=new List<(string File,Placement Config,Npc Character,Dictionary<int,CommonEvent> Events)>();
-        foreach(string folder in Directory.GetDirectories(dir).Order(StringComparer.OrdinalIgnoreCase))
+        foreach(string folder in folders)
         {
             try
             {
-                string file=Path.Combine(folder,"npc.json");
-                var catalog=Read<DialogueCatalog>(Path.Combine(folder,"dialogue.json"));
+                string rel=npcsPrefix+"/"+folder;
+                string file=PackResources.ExternalPath(rel+"/npc.json");
+                var catalog=Read<DialogueCatalog>(rel+"/dialogue.json");
                 if(!catalog.Enabled)continue;
-                var (items,_)=ParsePlacements(File.ReadAllText(file));
+                var (items,_)=ParsePlacements(PackResources.ReadText(rel+"/npc.json")??throw new InvalidDataException("找不到放置文件"));
                 catalog=catalog with {Events=[..common,..catalog.Events]};
                 catalog.Validate();
                 var characters=catalog.Npcs.ToDictionary(n=>n.Id);
@@ -101,7 +103,7 @@ internal static partial class CustomNpcRegistry
                 var events=catalog.Events.ToDictionary(x=>x.Id);
                 foreach(var p in items)pending.Add((file,p,characters[p.Id],events));
             }
-            catch(Exception ex) when(IsFileError(ex)){Errors.Add(Path.GetFileName(folder)+"　"+ex.Message);}
+            catch(Exception ex) when(IsFileError(ex)){Errors.Add(folder+"　"+ex.Message);}
         }
         // 显式编号优先。未填编号时按 ID 稳定分配，不猜测未验证的原版槽位。
         foreach(var (file,p,character,events) in pending.OrderBy(x=>x.Config.Local==null).ThenBy(x=>x.Config.Id,StringComparer.Ordinal))
