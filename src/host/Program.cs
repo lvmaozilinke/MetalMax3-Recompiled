@@ -432,9 +432,11 @@ internal static unsafe class Program
         public required long LastUsedSeq; // LRU 淘汰序
     }
 
+    private static readonly object s_perfLogLock = new();
+
     private static long ReadHdDecodeCacheLimit()
     {
-        const int defaultMb = 128; // 默认 128 MiB（约 8 张 2048x2048 RGBA），可通过 MM3_HD_CACHE_MB 调整
+        const int defaultMb = 256; // 默认 256 MiB（可容纳完整城镇远景，避免进出战斗反复重解 PNG），MM3_HD_CACHE_MB 可调
         int mb = defaultMb;
         if (int.TryParse(Environment.GetEnvironmentVariable("MM3_HD_CACHE_MB"), out int envMb) && envMb > 0)
         {
@@ -1289,7 +1291,14 @@ internal static unsafe class Program
             {
                 string msg = $"[{DateTime.Now:HH:mm:ss.fff}] frame={n} dt={dtMs:F1}ms submit={submitMs:F1}ms gc=({dGc0},{dGc1},{dGc2}) ov={ovLoaded} battle={(IsInBattle() ? 1 : 0)} arm9PC=0x{LibRecomp.ARM9.Recomp.LastPC:X8}";
                 Console.Error.WriteLine($"[PERF_SPIKE] {msg}");
-                try { File.AppendAllText(PerfLogPath, msg + Environment.NewLine); } catch { }
+                string logLine = msg + Environment.NewLine;
+                ThreadPool.UnsafeQueueUserWorkItem(static line =>
+                {
+                    lock (s_perfLogLock)
+                    {
+                        try { File.AppendAllText(PerfLogPath, line); } catch { }
+                    }
+                }, logLine, preferLocal: false);
             }
             long postDtStart = GeometryDebug.TraceEnabled ? Stopwatch.GetTimestamp() : 0;
             if (GeometryDebug.TraceEnabled && n > 60 && dtMs >= 25.0)
