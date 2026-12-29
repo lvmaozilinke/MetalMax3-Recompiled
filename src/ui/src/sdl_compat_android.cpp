@@ -180,6 +180,61 @@ bool mm3_ui_android_key(int scancode, int down) {
     return ui::handle_event(ev);
 }
 
+bool mm3_ui_android_gamepad_button(int button, int down) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
+    SDL_Event ev{};
+    ev.type = down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
+    ev.gbutton.which = 1;
+    ev.gbutton.button = uint8_t(button);
+    ev.gbutton.down = down != 0;
+    return ui::handle_event(ev);
+}
+
+struct AndroidPadInfo {
+    bool connected = false;
+    int sdlType = SDL_GAMEPAD_TYPE_STANDARD;
+    uint16_t vendor = 0;
+    char name[96]{};
+};
+
+static AndroidPadInfo gPad{};
+
+void mm3_ui_android_set_gamepad_info(int connected, int sdlType, int vendor, const char* name) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
+    bool prevConnected = gPad.connected;
+    int prevType = gPad.sdlType;
+    uint16_t prevVendor = gPad.vendor;
+    gPad.connected = connected != 0;
+    gPad.sdlType = sdlType;
+    gPad.vendor = uint16_t(vendor);
+    if (name && name[0]) {
+        std::strncpy(gPad.name, name, sizeof(gPad.name) - 1);
+        gPad.name[sizeof(gPad.name) - 1] = '\0';
+    } else {
+        gPad.name[0] = '\0';
+    }
+    if (gPad.connected != prevConnected || (gPad.connected && (gPad.sdlType != prevType || gPad.vendor != prevVendor))) {
+        SDL_Event ev{};
+        ev.type = gPad.connected
+            ? (prevConnected ? SDL_EVENT_GAMEPAD_REMAPPED : SDL_EVENT_GAMEPAD_ADDED)
+            : SDL_EVENT_GAMEPAD_REMOVED;
+        ev.gdevice.which = 1;
+        ui::handle_event(ev);
+    }
+}
+
+bool mm3_ui_android_gamepad_axis(int axis, int value) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
+    if (value < -32768) value = -32768;
+    if (value > 32767) value = 32767;
+    SDL_Event ev{};
+    ev.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    ev.gaxis.which = 1;
+    ev.gaxis.axis = uint8_t(axis);
+    ev.gaxis.value = int16_t(value);
+    return ui::handle_event(ev);
+}
+
 // The UI layer stores a window pointer for size/scale queries; on Android those come from set_viewport() above,
 // so a non-null token is all that is required.
 SDL_Window* mm3_ui_android_window() {
@@ -220,24 +275,36 @@ uint32_t SDL_GetMouseState(float* x, float* y) {
 }
 
 SDL_JoystickID* SDL_GetGamepads(int* count) {
-    if (count) *count = 0;
-    return nullptr;
+    if (!gPad.connected) {
+        if (count) *count = 0;
+        return nullptr;
+    }
+    auto* ids = static_cast<SDL_JoystickID*>(std::malloc(sizeof(SDL_JoystickID)));
+    if (!ids) {
+        if (count) *count = 0;
+        return nullptr;
+    }
+    ids[0] = 1;
+    if (count) *count = 1;
+    return ids;
 }
 
-SDL_Gamepad* SDL_OpenGamepad(SDL_JoystickID) {
-    return nullptr;
+static SDL_Gamepad* const gFakeGamepad = reinterpret_cast<SDL_Gamepad*>(uintptr_t(0x2));
+
+SDL_Gamepad* SDL_OpenGamepad(SDL_JoystickID id) {
+    return (gPad.connected && id == 1) ? gFakeGamepad : nullptr;
 }
 
-SDL_Gamepad* SDL_GetGamepadFromID(SDL_JoystickID) {
-    return nullptr;
+SDL_Gamepad* SDL_GetGamepadFromID(SDL_JoystickID id) {
+    return (gPad.connected && id == 1) ? gFakeGamepad : nullptr;
 }
 
 const char* SDL_GetGamepadName(SDL_Gamepad*) {
-    return "";
+    return gPad.connected ? gPad.name : "";
 }
 
 SDL_GamepadType SDL_GetGamepadType(SDL_Gamepad*) {
-    return SDL_GAMEPAD_TYPE_UNKNOWN;
+    return gPad.connected ? SDL_GamepadType(gPad.sdlType) : SDL_GAMEPAD_TYPE_UNKNOWN;
 }
 
 const char* SDL_GetGamepadStringForButton(SDL_GamepadButton button) {
@@ -357,15 +424,15 @@ char* SDL_GetClipboardText() {
 }
 
 SDL_GamepadType SDL_GetGamepadTypeForID(SDL_JoystickID) {
-    return SDL_GAMEPAD_TYPE_UNKNOWN;
+    return gPad.connected ? SDL_GamepadType(gPad.sdlType) : SDL_GAMEPAD_TYPE_UNKNOWN;
 }
 
 Uint16 SDL_GetGamepadVendorForID(SDL_JoystickID) {
-    return 0;
+    return gPad.connected ? gPad.vendor : 0;
 }
 
 const char* SDL_GetGamepadNameForID(SDL_JoystickID) {
-    return "";
+    return gPad.connected ? gPad.name : "";
 }
 
 const char* SDL_GetError() {

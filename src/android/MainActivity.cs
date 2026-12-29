@@ -38,6 +38,10 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private FrameLayout? _drawerOverlay;
     private LinearLayout? _drawerPanel;
     private LinearLayout? _drawerContent;
+    private ScrollView? _drawerScroll;
+    private readonly List<Button> _drawerButtons = new();
+    private int _drawerFocusIndex;
+    private long _lastDrawerNavMs;
     private LinearLayout? _padEditBar;
     private TextView? _padEditTitle;
     private TextView? _padEditScaleText;
@@ -61,6 +65,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private FrameLayout? _progress;
     private TextView? _progressText;
     private Button? _roguelikeButton;
+    private TextView? _gamepadBanner;
+    private Java.Lang.Runnable? _hideBannerRunnable;
+    private long _lastGamepadBannerMs;
+    private Handler? _uiHandler;
+    private Java.Lang.Runnable? _chordLongPressRunnable;
+    private bool _chordLongPressed;
+    private bool _chordActive;
     private static int s_firstChanceLogCount;
     private static int s_firstOomStackCount;
 
@@ -208,6 +219,22 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         // Floating top-center bar shown only while freely dragging virtual pad buttons.
         BuildPadEditBar(root);
 
+        // Top toast banner shown when a physical gamepad becomes active.
+        _gamepadBanner = new TextView(this)
+        {
+            TextSize = 12.5f,
+            Visibility = ViewStates.Gone,
+        };
+        _gamepadBanner.SetTextColor(Color.Rgb(255, 248, 228));
+        _gamepadBanner.SetPadding(Dp(16), Dp(8), Dp(16), Dp(8));
+        _gamepadBanner.Gravity = GravityFlags.Center;
+        _gamepadBanner.Background = MakeRoundedBg(Color.Argb(230, 22, 30, 24), Color.Rgb(240, 198, 102), 18);
+        _gamepadBanner.Elevation = Dp(8);
+        root.AddView(_gamepadBanner, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent,
+            GravityFlags.Top | GravityFlags.CenterHorizontal)
+        { TopMargin = Dp(14) });
+
         SetContentView(root);
 
         // Startup progress: Vulkan pipeline compilation blocks for 10-20 s on the first run (the -O0 fallback
@@ -231,6 +258,35 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         // Keep the controls out of the system bars / cutout, but leave the game surface full-bleed.
         root.SetOnApplyWindowInsetsListener(new ControlInsetsListener(this, _status));
         root.RequestApplyInsets();
+
+        _uiHandler = new Handler(Looper.MainLooper!);
+        _hideBannerRunnable = new Java.Lang.Runnable(() =>
+        {
+            if (_gamepadBanner is null) return;
+            _gamepadBanner.Animate()?.Alpha(0f).SetDuration(260).WithEndAction(new Java.Lang.Runnable(() =>
+            {
+                if (_gamepadBanner is not null)
+                {
+                    _gamepadBanner.Visibility = ViewStates.Gone;
+                }
+            })).Start();
+        });
+        _chordLongPressRunnable = new Java.Lang.Runnable(() =>
+        {
+            if (_chordActive && !_padEditMode)
+            {
+                _chordLongPressed = true;
+                _gameSurface?.PerformHapticFeedback(FeedbackConstants.LongPress);
+                if (_drawerOpen)
+                {
+                    CloseDrawer();
+                }
+                AndroidUi.ToggleMenu();
+            }
+        });
+        AndroidGamepad.SettingsChordDown += OnSettingsChordDown;
+        AndroidGamepad.SettingsChordUp += OnSettingsChordUp;
+        AndroidGamepad.GamepadActivated += OnGamepadActivated;
 
         RefreshStatus();
         PrepareEmbeddedContent();
@@ -287,9 +343,10 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private void PollOverlayOnce()
     {
             bool uiOpen = AndroidUi.IsUiOpen;
+            AndroidGamepad.SuppressGameInput = uiOpen || _drawerOpen || _padEditMode;
             if (uiOpen) NTRModern.SystemClock.PrewarmHostThreads();
-            bool showMenuGear = !uiOpen && !_drawerOpen && AndroidHost.RendererReady;
-            bool hidePad = uiOpen || _drawerOpen || (!showMenuGear && !_padEditMode && (AndroidGamepad.LastInputWasPhysical || _pad?.Anchor == PadAnchor.Hidden));
+            bool showMenuGear = !uiOpen && !_drawerOpen && AndroidHost.RendererReady && !AndroidGamepad.LastInputWasPhysical;
+            bool hidePad = uiOpen || _drawerOpen || (!_padEditMode && (AndroidGamepad.LastInputWasPhysical || (!showMenuGear && _pad?.Anchor == PadAnchor.Hidden)));
             if (uiOpen != _overlaysHidden)
             {
                 _overlaysHidden = uiOpen;
@@ -414,6 +471,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         _drawerOverlay = overlay;
         _drawerPanel = panel;
         _drawerContent = content;
+        _drawerScroll = scroll;
     }
 
     private void OpenDrawer()
@@ -425,6 +483,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
         PopulateDrawer();
         _drawerOpen = true;
+        AndroidGamepad.SuppressGameInput = true;
         _drawerOverlay.Visibility = ViewStates.Visible;
         _drawerOverlay.Alpha = 0f;
         _drawerPanel.TranslationX = -Dp(320);
@@ -443,6 +502,14 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         {
             _status.Visibility = ViewStates.Gone;
         }
+        FocusDrawerItem(0);
+        _drawerOverlay.Post(() =>
+        {
+            if (_drawerOpen)
+            {
+                FocusDrawerItem(_drawerFocusIndex);
+            }
+        });
     }
 
     private void CloseDrawer()
@@ -453,6 +520,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         }
 
         _drawerOpen = false;
+        AndroidGamepad.SuppressGameInput = AndroidUi.IsUiOpen || _padEditMode;
         _drawerPanel.Animate()?.TranslationX(-Dp(320)).SetDuration(160).Start();
         _drawerOverlay.Animate()?.Alpha(0f).SetDuration(160).WithEndAction(new Java.Lang.Runnable(() =>
         {
@@ -478,6 +546,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         }
 
         _drawerContent.RemoveAllViews();
+        _drawerButtons.Clear();
+        _drawerFocusIndex = 0;
         _drawerContent.SetPadding(Dp(14) + _safeLeft, Dp(14) + _safeTop, Dp(14), Dp(16) + _safeBottom);
 
         // Header
@@ -517,10 +587,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         Button AddRow(string label, bool accent = false)
         {
             var button = accent ? MakeAccentButton(label) : MakeDrawerRowButton(label);
+            button.Focusable = true;
+            button.FocusableInTouchMode = false;
             var lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
             lp.SetMargins(0, Dp(2), 0, Dp(2));
             _drawerContent.AddView(button, lp);
+            _drawerButtons.Add(button);
             return button;
         }
 
@@ -633,7 +706,16 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         });
 
         // Virtual Pad
-        AddSection("虚拟按键");
+        AddSection("虚拟按键与手柄");
+        AddSetting("手柄 AB/XY 互换", () => AndroidHost.Settings.GamepadSwapAbXy
+            ? "开（下确定 / 右取消）"
+            : "关（右确定 / 下取消）", () =>
+        {
+            AndroidHost.Settings.GamepadSwapAbXy = !AndroidHost.Settings.GamepadSwapAbXy;
+            AndroidGamepad.SwapAbXy = AndroidHost.Settings.GamepadSwapAbXy;
+            AndroidHost.SaveAndApplySettings();
+        });
+
         AddSetting("显示位置", () => AndroidHost.Settings.PadAnchor switch
         {
             0 => "两侧",
@@ -789,6 +871,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 rlParams.TopMargin = owner.Dp(8) + top;
                 rlParams.RightMargin = owner.Dp(66) + right;
                 owner._roguelikeButton.LayoutParameters = rlParams;
+            }
+
+            if (owner._gamepadBanner?.LayoutParameters is FrameLayout.LayoutParams bannerParams)
+            {
+                bannerParams.TopMargin = owner.Dp(14) + top;
+                owner._gamepadBanner.LayoutParameters = bannerParams;
             }
 
             return insets;
@@ -1033,6 +1121,54 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         AndroidLog.Info($"Export logs ok={ok}: {message}");
     }
 
+    private void FocusDrawerItem(int index)
+    {
+        if (_drawerButtons.Count == 0)
+        {
+            return;
+        }
+
+        _drawerFocusIndex = Math.Clamp(index, 0, _drawerButtons.Count - 1);
+        for (int i = 0; i < _drawerButtons.Count; i++)
+        {
+            _drawerButtons[i].Selected = (i == _drawerFocusIndex);
+        }
+        var btn = _drawerButtons[_drawerFocusIndex];
+        btn.RequestFocus();
+        if (_drawerScroll is not null)
+        {
+            _drawerScroll.Post(() =>
+            {
+                var rect = new Rect(0, 0, btn.Width, btn.Height);
+                _drawerScroll.RequestChildRectangleOnScreen(btn, rect, false);
+            });
+        }
+    }
+
+    private void MoveDrawerFocus(int delta)
+    {
+        if (_drawerButtons.Count == 0)
+        {
+            return;
+        }
+
+        int next = (_drawerFocusIndex + delta + _drawerButtons.Count) % _drawerButtons.Count;
+        FocusDrawerItem(next);
+    }
+
+    private global::Android.Graphics.Drawables.StateListDrawable MakeSelectableRoundedBg(
+        Color fill, Color stroke, Color focusFill, Color focusStroke, int radiusDp = 8)
+    {
+        var list = new global::Android.Graphics.Drawables.StateListDrawable();
+        var focused = MakeRoundedBg(focusFill, focusStroke, radiusDp);
+        focused.SetStroke(Math.Max(2, Dp(2)), focusStroke);
+        list.AddState([global::Android.Resource.Attribute.StateSelected], focused);
+        list.AddState([global::Android.Resource.Attribute.StateFocused], focused);
+        list.AddState([global::Android.Resource.Attribute.StatePressed], focused);
+        list.AddState([], MakeRoundedBg(fill, stroke, radiusDp));
+        return list;
+    }
+
     private global::Android.Graphics.Drawables.GradientDrawable MakeRoundedBg(Color fill, Color stroke, int radiusDp = 8)
     {
         var bg = new global::Android.Graphics.Drawables.GradientDrawable();
@@ -1049,7 +1185,9 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         button.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 13.5f);
         button.SetTextColor(Color.Rgb(234, 240, 245));
         button.Gravity = GravityFlags.Left | GravityFlags.CenterVertical;
-        button.Background = MakeRoundedBg(Color.Argb(215, 36, 44, 52), Color.Argb(90, 145, 162, 178), 8);
+        button.Background = MakeSelectableRoundedBg(
+            Color.Argb(215, 36, 44, 52), Color.Argb(90, 145, 162, 178),
+            Color.Argb(240, 62, 74, 58), Color.Rgb(242, 198, 92), 8);
         button.SetPadding(Dp(12), Dp(9), Dp(12), Dp(9));
         button.SetAllCaps(false);
         return button;
@@ -1061,7 +1199,9 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         button.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 14f);
         button.SetTextColor(Color.Rgb(28, 22, 10));
         button.SetTypeface(button.Typeface, TypefaceStyle.Bold);
-        button.Background = MakeRoundedBg(Color.Rgb(234, 184, 82), Color.Rgb(255, 224, 148), 10);
+        button.Background = MakeSelectableRoundedBg(
+            Color.Rgb(234, 184, 82), Color.Rgb(255, 224, 148),
+            Color.Rgb(250, 206, 108), Color.Rgb(255, 248, 220), 10);
         button.SetPadding(Dp(14), Dp(10), Dp(14), Dp(10));
         button.SetAllCaps(false);
         return button;
@@ -1073,7 +1213,9 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         button.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 14f);
         button.SetTextColor(Color.Rgb(255, 232, 230));
         button.SetTypeface(button.Typeface, TypefaceStyle.Bold);
-        button.Background = MakeRoundedBg(Color.Argb(225, 146, 44, 42), Color.Argb(180, 228, 108, 102), 8);
+        button.Background = MakeSelectableRoundedBg(
+            Color.Argb(225, 146, 44, 42), Color.Argb(180, 228, 108, 102),
+            Color.Argb(245, 180, 56, 54), Color.Rgb(255, 220, 140), 8);
         button.SetPadding(Dp(14), Dp(10), Dp(14), Dp(10));
         button.SetAllCaps(false);
         return button;
@@ -1292,6 +1434,14 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             _diagReceiver = null;
         }
 
+        AndroidGamepad.SettingsChordDown -= OnSettingsChordDown;
+        AndroidGamepad.SettingsChordUp -= OnSettingsChordUp;
+        AndroidGamepad.GamepadActivated -= OnGamepadActivated;
+        if (_uiHandler is not null)
+        {
+            if (_chordLongPressRunnable is not null) _uiHandler.RemoveCallbacks(_chordLongPressRunnable);
+            if (_hideBannerRunnable is not null) _uiHandler.RemoveCallbacks(_hideBannerRunnable);
+        }
         AndroidHost.VirtualPad = null;
         AndroidHost.Shutdown();
         base.OnDestroy();
@@ -1781,6 +1931,86 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         OpenDrawer();
     }
 
+    private void OnGamepadActivated()
+    {
+        long now = System.Environment.TickCount64;
+        if (now - _lastGamepadBannerMs < 15000)
+        {
+            return;
+        }
+        _lastGamepadBannerMs = now;
+
+        RunOnUiThread(() =>
+        {
+            if (_pad is not null && !_padEditMode)
+            {
+                _pad.SetShowMenuButton(false);
+                _pad.Visibility = ViewStates.Gone;
+            }
+
+            if (_gamepadBanner is null || _uiHandler is null || _hideBannerRunnable is null)
+            {
+                return;
+            }
+
+            string chord = AndroidGamepad.TriggerChordLabel;
+            _gamepadBanner.Text = $"已检测到手柄 · 虚拟按键已隐藏\n短按 {chord} 打开侧栏 · 长按 {chord} 打开 F1 菜单";
+            _gamepadBanner.Alpha = 0f;
+            _gamepadBanner.Visibility = ViewStates.Visible;
+            _gamepadBanner.Animate()?.Alpha(1f).SetDuration(180).Start();
+            _uiHandler.RemoveCallbacks(_hideBannerRunnable);
+            _uiHandler.PostDelayed(_hideBannerRunnable, 4500);
+        });
+    }
+
+    private void OnSettingsChordDown()
+    {
+        RunOnUiThread(() =>
+        {
+            if (_padEditMode || _chordActive)
+            {
+                return;
+            }
+            _chordActive = true;
+            _chordLongPressed = false;
+            if (_uiHandler is not null && _chordLongPressRunnable is not null)
+            {
+                _uiHandler.RemoveCallbacks(_chordLongPressRunnable);
+                _uiHandler.PostDelayed(_chordLongPressRunnable, ViewConfiguration.LongPressTimeout);
+            }
+        });
+    }
+
+    private void OnSettingsChordUp()
+    {
+        RunOnUiThread(() =>
+        {
+            if (_uiHandler is not null && _chordLongPressRunnable is not null)
+            {
+                _uiHandler.RemoveCallbacks(_chordLongPressRunnable);
+            }
+            bool wasTap = _chordActive && !_chordLongPressed;
+            _chordActive = false;
+            _chordLongPressed = false;
+            if (!wasTap || _padEditMode)
+            {
+                return;
+            }
+            if (_drawerOpen)
+            {
+                CloseDrawer();
+            }
+            else if (AndroidUi.IsUiOpen)
+            {
+                AndroidUi.Back();
+            }
+            else
+            {
+                OpenDrawer();
+            }
+        });
+    }
+
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
         if (e is not null)
@@ -1795,7 +2025,42 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 return true;
             }
 
-            AndroidGamepad.OnKeyEvent(e, e.Action == KeyEventActions.Down);
+            if (e.Action is KeyEventActions.Down or KeyEventActions.Up)
+            {
+                bool down = e.Action == KeyEventActions.Down;
+                bool uiOpen = AndroidUi.IsUiOpen;
+                bool forwardToUi = uiOpen && !_drawerOpen;
+                bool handled = AndroidGamepad.OnKeyEvent(e, down, forwardToUi: forwardToUi);
+                if (handled)
+                {
+                    if (_drawerOpen && down && e.RepeatCount == 0)
+                    {
+                        var confirmKey = AndroidGamepad.SwapAbXy ? Keycode.ButtonA : Keycode.ButtonB;
+                        var cancelKey = AndroidGamepad.SwapAbXy ? Keycode.ButtonB : Keycode.ButtonA;
+                        if (e.KeyCode == Keycode.DpadUp)
+                        {
+                            MoveDrawerFocus(-1);
+                        }
+                        else if (e.KeyCode == Keycode.DpadDown)
+                        {
+                            MoveDrawerFocus(1);
+                        }
+                        else if (e.KeyCode == confirmKey)
+                        {
+                            if (_drawerButtons.Count > 0 && _drawerFocusIndex >= 0 && _drawerFocusIndex < _drawerButtons.Count)
+                            {
+                                _drawerButtons[_drawerFocusIndex].PerformClick();
+                            }
+                        }
+                        else if (e.KeyCode == cancelKey)
+                        {
+                            CloseDrawer();
+                        }
+                    }
+                    // Always consume gamepad keys so Android does not convert ButtonB into Back (OpenDrawer).
+                    return true;
+                }
+            }
         }
 
         return base.DispatchKeyEvent(e);
@@ -1805,7 +2070,32 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     {
         if (e is not null)
         {
-            AndroidGamepad.OnMotionEvent(e);
+            bool uiOpen = AndroidUi.IsUiOpen;
+            AndroidGamepad.OnMotionEvent(e, forwardToUi: uiOpen && !_drawerOpen);
+            if (_drawerOpen)
+            {
+                float ly = e.GetAxisValue(Axis.Y);
+                float hatY = e.GetAxisValue(Axis.HatY);
+                int dir = (ly < -0.55f || hatY < -0.5f) ? -1 : ((ly > 0.55f || hatY > 0.5f) ? 1 : 0);
+                if (dir != 0)
+                {
+                    long now = System.Environment.TickCount64;
+                    if (now - _lastDrawerNavMs > 180)
+                    {
+                        _lastDrawerNavMs = now;
+                        MoveDrawerFocus(dir);
+                    }
+                }
+                else
+                {
+                    _lastDrawerNavMs = 0;
+                }
+                return true;
+            }
+            if (uiOpen)
+            {
+                return true;
+            }
         }
 
         return base.DispatchGenericMotionEvent(e);
@@ -1814,10 +2104,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private void RestorePadFromTouch()
     {
         AndroidGamepad.LastInputWasPhysical = false;
-        if (_pad is not null && !AndroidUi.IsUiOpen &&
-            _pad.Anchor != PadAnchor.Hidden && _pad.Visibility != ViewStates.Visible)
+        if (_pad is not null && !AndroidUi.IsUiOpen && !_drawerOpen && AndroidHost.RendererReady)
         {
-            _pad.Visibility = ViewStates.Visible;
+            _pad.SetShowMenuButton(true);
+            if (_pad.Visibility != ViewStates.Visible)
+            {
+                _pad.Visibility = ViewStates.Visible;
+            }
             _pad.Invalidate();
         }
     }

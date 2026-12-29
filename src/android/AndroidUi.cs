@@ -35,6 +35,7 @@ internal static unsafe class AndroidUi
         // 自定义金手指文件/状态：与桌面端 Program.SyncCustomCheatsUi(force:true) 对齐，UI 一就绪就推送。
         SyncCustomCheatsUi(force: true);
         MetalMax3.Roguelike.RoguelikeRuntime.BindUi();
+        AndroidGamepad.SyncGamepadInfoToUi();
         AndroidLog.Info("UI: RmlUi layer initialised");
         return true;
     }
@@ -77,6 +78,21 @@ internal static unsafe class AndroidUi
     public static bool Scroll(float dy) => Ready && UiBridgeAndroid.mm3_ui_android_scroll(dy);
 
     public static bool Key(int scancode, bool down) => Ready && UiBridgeAndroid.mm3_ui_android_key(scancode, down);
+
+    public static bool GamepadButton(int sdlButton, bool down) =>
+        Ready && UiBridgeAndroid.mm3_ui_android_gamepad_button(sdlButton, down ? 1 : 0);
+
+    public static bool GamepadAxis(int sdlAxis, int value) =>
+        Ready && UiBridgeAndroid.mm3_ui_android_gamepad_axis(sdlAxis, value);
+
+    public static void SetGamepadInfo(bool connected, int sdlType, int vendor, string name)
+    {
+        if (!Ready)
+        {
+            return;
+        }
+        UiBridgeAndroid.mm3_ui_android_set_gamepad_info(connected ? 1 : 0, sdlType, vendor, name);
+    }
 
     /// <summary>
     /// Toggles the in-game menu bar (the desktop F1 behaviour). The old version only ever opened it: the F1 hotkey path

@@ -369,6 +369,7 @@ internal static unsafe class AndroidHost
         AndroidLog.Info($"Android host init: data={AndroidPaths.DataDir} flight={AndroidLog.FlightRecorderPath} budget={Video.CpuBudgetScale:0.##}x unlockGe={NTRModern.GeometryDebug.UnlockGeometryCycles}");
 
         Settings.Load(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+        AndroidGamepad.SwapAbXy = Settings.GamepadSwapAbXy;
         LoadOverlayLayouts();
         // 金手指：文件驱动自定义金手指（AR 码）默认位于 data/cheats/custom.txt（不存在则生成模板）。
         // 必须在 UI 初始化前完成，这样「设置 → 金手指」页一打开就能看到状态与分组列表（与桌面 Program 启动顺序一致）。

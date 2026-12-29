@@ -31,6 +31,19 @@ internal static class UiBridgeAndroid
     public static extern bool mm3_ui_android_key(int scancode, [MarshalAs(UnmanagedType.U1)] bool down);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool mm3_ui_android_gamepad_button(int button, int down);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool mm3_ui_android_gamepad_axis(int axis, int value);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_android_set_gamepad_info(
+        int connected, int sdlType, int vendor,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern nint mm3_ui_android_window();
 
     /// <summary>

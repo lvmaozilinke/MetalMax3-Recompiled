@@ -201,6 +201,13 @@ internal sealed class AndroidSettings
     /// <summary>Vertical position: 100 = bottom edge (default), 0 = top edge.</summary>
     public int PadVerticalPercent { get; set; } = 100;
 
+    /// <summary>
+    /// Swap physical gamepad A/B and X/Y mapping across native game, sidebar drawer, and external RmlUi UI.
+    /// false = NDS positional layout (East=A confirm / South=B cancel, matches PC input_defs.hpp);
+    /// true  = Xbox label layout (South=A confirm / East=B cancel).
+    /// </summary>
+    public bool GamepadSwapAbXy { get; set; }
+
     // ---- per-group free-drag offsets (in dp relative to default layout) ----------------------------------------
     public int PadDpadOffsetX { get; set; }
     public int PadDpadOffsetY { get; set; }
@@ -370,6 +377,7 @@ internal sealed class AndroidSettings
                     case "pad_alpha": PadAlphaPercent = Int(value, PadAlphaPercent); break;
                     case "pad_anchor": PadAnchor = Int(value, PadAnchor); break;
                     case "pad_vertical": PadVerticalPercent = Int(value, PadVerticalPercent); break;
+                    case "gamepad_swap_abxy": GamepadSwapAbXy = Bool(value, GamepadSwapAbXy); break;
                     case "pad_dpad_ox": PadDpadOffsetX = Int(value, PadDpadOffsetX); break;
                     case "pad_dpad_oy": PadDpadOffsetY = Int(value, PadDpadOffsetY); break;
                     case "pad_face_ox": PadFaceOffsetX = Int(value, PadFaceOffsetX); break;
@@ -465,6 +473,7 @@ internal sealed class AndroidSettings
                 $"pad_alpha={PadAlphaPercent}",
                 $"pad_anchor={PadAnchor}",
                 $"pad_vertical={PadVerticalPercent}",
+                $"gamepad_swap_abxy={(GamepadSwapAbXy ? 1 : 0)}",
                 $"pad_dpad_ox={PadDpadOffsetX}",
                 $"pad_dpad_oy={PadDpadOffsetY}",
                 $"pad_face_ox={PadFaceOffsetX}",
