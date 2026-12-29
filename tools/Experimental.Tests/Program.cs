@@ -15,6 +15,112 @@ using Scheduler = NTRModern.ARM9.Scheduler;
 using MetalMax3.Roguelike;
 
 // 在独立进程内使用合成菜单和显存，避免接触玩家的 ROM 和存档。
+if (args is ["--mmfx"])
+{
+    uint observed = 0;
+    BattleSprite? drawn = null;
+    F.Patches.FUN_0206BBC8 = _ => { };
+    F.Patches.FUN_0206E464 = c => drawn = BattleSprite.Drawing;
+    F.Patches.FUN_0206E914 = c => observed = M.Peek<uint>(c.R0 + 4 + 4u * M.Peek<ushort>(c.R3));
+    TestSkillOwnership();
+    TestBattleEffects();
+    const uint sprite = 0x02140200, clip = 0x02140408;
+    M.Poke<ushort>(sprite + 0xB4) = 0;
+    F.Patches.FUN_0206E914(new RecompContext(Processor.ARM9) { R14 = 0x0206EE87, R0 = clip, R3 = sprite + 0xB4 });
+    Check(observed == 0x0104002A && M.Peek<uint>(clip + 4) == 0x01040003, "pose, timing and restoration");
+    // Compose the second frame of motion 11 and the first frame of motion 33.
+    M.Poke<byte>(clip + 1) = M.Poke<byte>(clip + 133) = 1;
+    M.Poke<uint>(clip + 8) = 0x00070004;
+    M.Poke<ushort>(clip + 132 + 8) = 55;
+    var combo = new BattleEffects.Pack(1, [new(0, 7, 33)], 1, 1, 0, [], null,
+        [new(11, 1), new(33, 0)], true);
+    using var stream = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(combo));
+    BattleEffects.Add(stream);
+    SoldierTrial.ResolveMotion(0x02140000, 33);
+    Check(BattleEffects.NextFrame(true).IsEmpty, "pose only has no overlay");
+    for (ushort i = 0; i < 2; i++)
+    {
+        M.Poke<ushort>(sprite + 0xB4) = i;
+        F.Patches.FUN_0206E914(new RecompContext(Processor.ARM9) { R14 = 0x0206EE87, R0 = clip, R3 = sprite + 0xB4 });
+        Check(observed == (i == 0 ? 0x01040037u : 0x00070003u), "custom sequence frame and events");
+    }
+    byte[] rgba = new byte[64 * 64 * 4];
+    rgba[3] = 255;
+    var imported = combo with { Sequence = [new(-1, 0), new(11, 1)], SpritePixels = [rgba] };
+    using var custom = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(imported));
+    BattleEffects.Add(custom);
+    SoldierTrial.ResolveMotion(0x02140000, 33);
+    void DrawPart(ushort frame, uint part)
+    {
+        M.Poke<ushort>(sprite + 0xB4) = frame;
+        F.Patches.FUN_0206E914(new RecompContext(Processor.ARM9) { R14 = 0x0206EE87, R0 = clip, R3 = sprite + 0xB4 });
+        F.Patches.FUN_0206E464(new RecompContext(Processor.ARM9) { R14 = 0x0206EDA7, R4 = part, R5 = sprite });
+    }
+    DrawPart(0, 0);
+    Check(drawn == null, "keep shadow");
+    DrawPart(0, 1);
+    Check(drawn?.Pixels[3] == 255 && BattleSprite.Drawing == null && observed == 0x01040003, "import tag and timing");
+    DrawPart(1, 1);
+    Check(drawn == null && observed == 0x00070037, "return to native pose");
+    if (Environment.GetEnvironmentVariable("MMFX_SPRITE_SAMPLE") is string sample)
+    {
+        using var input = File.OpenRead(sample);
+        BattleEffects.Add(input);
+        SoldierTrial.ResolveMotion(0x02140000, 33);
+        DrawPart(0, 1);
+        Check(drawn != null && drawn.Pixels.AsSpan().ContainsAnyExcept((byte)0), "browser sprite import");
+    }
+    if (Environment.GetEnvironmentVariable("MMFX_TYPHOON_SAMPLE") is string typhoon)
+    {
+        using var input = File.OpenRead(typhoon);
+        BattleEffects.Add(input);
+        const uint carrier = clip + 132;
+        M.Poke<ushort>(0x02140102) = 39;
+        foreach (var (motion, length, hits) in new[] { (54, 15, 3), (97, 19, 4) })
+        {
+            var art = BattleEffects.Trigger(0, 39, motion)!;
+            Check(art.Sequence?.Length == length, "typhoon variant length");
+            Check(SoldierTrial.ResolveMotion(0x02140000, (uint)motion) == 11, "missing pose uses carrier");
+            int strikes = 0;
+            for (ushort i = 0; i < length; i++)
+            {
+                M.Poke<ushort>(sprite + 0xB4) = i;
+                F.Patches.FUN_0206E914(new RecompContext(Processor.ARM9) { R14 = 0x0206EE87, R0 = carrier, R3 = sprite + 0xB4 });
+                if ((observed & 0x03000000) == 0x01000000) strikes++;
+                F.Patches.FUN_0206E464(new RecompContext(Processor.ARM9) { R14 = 0x0206EDA7, R4 = 1, R5 = sprite });
+                Check(drawn == art.Sprites[art.Sequence![i].Frame], "wrestler frame selected over fallback");
+            }
+            Check(strikes == hits, "typhoon hit count");
+            F.Patches.FUN_0206BBC8(new RecompContext(Processor.ARM9) { R0 = sprite, R1 = 6 });
+            F.Patches.FUN_0206E464(new RecompContext(Processor.ARM9) { R14 = 0x0206EDA7, R4 = 1, R5 = sprite });
+            Check(drawn == null, "hero restored on idle");
+        }
+    }
+    if (Environment.GetEnvironmentVariable("MMFX_GROUP_SAMPLES") is string samples)
+    {
+        BattleEffects.Clear();
+        foreach (var name in new[] { "roles.mmfx", "all.mmfx" })
+        {
+            using var input = File.OpenRead(Path.Combine(samples, name));
+            BattleEffects.Add(input);
+        }
+        for (int id = 0; id <= 8; id++)
+        {
+            foreach (int motion in new[] { 61, 62, 63, 64, 99 })
+                Check((BattleEffects.Trigger(id, 46, motion) != null) == (id is 2 or 3 or 5), "group membership");
+            foreach (int motion in new[] { 65, 98, 100 })
+                Check(BattleEffects.Trigger(id, 49, motion)?.Sequence?.Length > 0, "shared motion variant");
+        }
+        var personal = combo with { Bindings = [new(3, 49, 65)] };
+        using var single = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(personal));
+        BattleEffects.Add(single);
+        Check(BattleEffects.Trigger(3, 49, 65)?.Sequence?.Length == 2 &&
+            BattleEffects.Trigger(2, 49, 65)?.Sequence?.Length == 20, "personal overrides shared");
+    }
+    Console.WriteLine("MMFX PASS");
+    return;
+}
+
 static void Check(bool ok, string message)
 {
     if (!ok) throw new InvalidOperationException(message);
@@ -3054,4 +3160,60 @@ static void TestPvpMultiRideAndDogSeatSafety()
 }
 
 TestPvpMultiRideAndDogSeatSafety();
+TestBattleEffects();
 Console.WriteLine("Experimental features: ALL PASS");
+
+static void TestBattleEffects()
+{
+    const uint visual = 0x02140000, action = visual + 0x100, sprite = visual + 0x200, table = visual + 0x400;
+    const uint original = table + 8, replacement = original + 132;
+    M.Poke<byte>(visual + 0x6D) = 0;
+    M.Poke<uint>(visual + 0x84) = action;
+    M.Poke<uint>(visual + 0x38) = sprite;
+    M.Poke<uint>(sprite + 0xA8) = table;
+    M.Poke<ushort>(table) = 2;
+    M.Poke<byte>(original) = 33;
+    M.Poke<byte>(original + 1) = M.Poke<byte>(original + 3) = 0;
+    M.Poke<uint>(original + 4) = 0x01040003;
+    M.Poke<byte>(replacement) = 11;
+    M.Poke<byte>(replacement + 1) = 0;
+    M.Poke<ushort>(replacement + 4) = 42;
+    M.Poke<byte>(action) = 5;
+    M.Poke<byte>(action + 6) = 1;
+    M.Poke<ushort>(action + 2) = 7;
+    M.Poke<ushort>(0x021A5EE8 + 2) = 0;
+    M.Poke<byte>(0x021A5EE8 + 0xAE) = 0;
+    M.Poke<byte>(0x021A0BCC + 12) = 0;
+    SoldierTrial.Multiplayer = false;
+    BattleEffects.Clear();
+    if (Environment.GetEnvironmentVariable("MMFX_SAMPLE") is string path)
+    {
+        using var file = File.OpenRead(path);
+        BattleEffects.Add(file);
+        SoldierTrial.ResolveMotion(visual, 33);
+        Check(BattleEffects.NextFrame(true).ContainsAnyExcept((byte)0), "editor sample visible");
+        for (int i = 1; i < 48; i++) Check(!BattleEffects.NextFrame(true).IsEmpty, "sample duration");
+        Check(BattleEffects.NextFrame(true).IsEmpty, "sample ends");
+        BattleEffects.Clear();
+    }
+    using var zipped = new MemoryStream();
+    var pixels = new byte[BattleEffects.FrameBytes];
+    pixels[3] = 123;
+    using (var gzip = new System.IO.Compression.GZipStream(zipped, System.IO.Compression.CompressionMode.Compress, true))
+        gzip.Write(pixels);
+    var pack = new BattleEffects.Pack(1, [new(0, 7, 33)], 1, 2, 1, zipped.ToArray(), 11);
+    using var json = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(pack));
+    BattleEffects.Add(json);
+    BattleEffects.Trigger(1, 7, 33);
+    BattleEffects.Trigger(0, 8, 33);
+    SoldierTrial.ResolveMotion(visual, 34);
+    Check(BattleEffects.NextFrame(true).IsEmpty && BattleEffects.NextFrame(true).IsEmpty, "actor, skill and motion filters");
+    Check(SoldierTrial.ResolveMotion(visual, 33) == 33, "native motion ID preserved");
+    Check(BattleEffects.NextFrame(true).IsEmpty, "effect delay");
+    Check(BattleEffects.NextFrame(true)[3] == 123 && BattleEffects.NextFrame(true)[3] == 123, "effect playback");
+    Check(BattleEffects.NextFrame(true).IsEmpty, "effect ended");
+    BattleEffects.Trigger(0, 7, 33);
+    BattleEffects.NextFrame(false);
+    Check(BattleEffects.NextFrame(true).IsEmpty && BattleEffects.NextFrame(true).IsEmpty, "battle exit");
+    BattleEffects.Clear();
+}

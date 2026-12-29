@@ -2,6 +2,16 @@ using System.Runtime.InteropServices;
 
 namespace NTRModern;
 
+// A transient tag follows queued GX commands, even when they execute after the ARM9 draw call returns.
+public sealed class BattleSprite(byte[] pixels)
+{
+    public const int Size = 64;
+    public readonly byte[] Pixels = pixels;
+    public static BattleSprite? Drawing;
+    internal static BattleSprite? Executing;
+    public static bool Enabled;
+}
+
 internal static partial class GeometryEngine
 {
     public const uint RegistersStart = 0x400;
@@ -350,11 +360,11 @@ internal static partial class GeometryEngine
 
         if (FIFO.Count == 0 && PIPE.Count < PIPESize)
         {
-            PIPE.Enqueue(new Entry(command, parameter));
+            PIPE.Enqueue(new Entry(command, parameter, BattleSprite.Drawing));
         }
         else
         {
-            FIFO.Enqueue(new Entry(command, parameter));
+            FIFO.Enqueue(new Entry(command, parameter, BattleSprite.Drawing));
         }
 
         if (!_isExecuting)
@@ -405,6 +415,7 @@ internal static partial class GeometryEngine
         }
 
         byte command = PIPE.Peek().Command;
+        var sprite = PIPE.Peek().Sprite;
         int entries = Math.Max(1, Parameters[command]);
         if (PIPE.Count + FIFO.Count < entries)
         {
@@ -417,6 +428,7 @@ internal static partial class GeometryEngine
             parameters[index] = (int)Dequeue().Parameter;
         }
 
+        BattleSprite.Executing = sprite;
         _executingUntil = at + Execute(command, parameters, at);
         _isExecuting = true;
         Finished.ScheduleAt(_executingUntil);
@@ -786,7 +798,7 @@ internal static partial class GeometryEngine
 
     private static Matrix[] CreateStack() => [.. Enumerable.Range(0, 32).Select(_ => new Matrix())];
 
-    private readonly record struct Entry(byte Command, uint Parameter);
+    private readonly record struct Entry(byte Command, uint Parameter, BattleSprite? Sprite);
 
     private sealed class Matrix
     {

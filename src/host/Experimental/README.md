@@ -1,5 +1,7 @@
 # 实验性功能开发指南
 
+[MMFX 战斗特效](BattleEffects/README.md) 在合并中文版单机启动时读取 data/battle_effects/*.mmfx，按角色、技能和动作号播放上屏特效，不依赖副职业开关。
+
 合并中文版单机调试见[开发者工具](DeveloperTools/README.md)。默认关闭，用 --window --autostart --dev-tools 启动，在地图自由行动时按 F8。仅另加 --inspect-npc 才写最近交谈NPC.txt。
 
 [NPC 对话与通用事件](DialogueEvents/README.md)读取 data/dialogue-events/dialogue.json，默认关闭。合并中文版的猎人办事处示例通过已验证的交互绑定扩展菜单，复用 RmlUi 输入会话。可与 gameplay.rmi_windowed 同时启用。猎人扩展匹配成功时接收该次菜单，其他消息沿用原来的通用处理与回退。

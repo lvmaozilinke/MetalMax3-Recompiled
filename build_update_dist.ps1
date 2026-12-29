@@ -15,6 +15,7 @@
         NDSRecomp 源文件比生成结果新时，自动加 -ForceRecomp）；
       * 自动在 src\ui 源文件变化时重编译原生 UI，并校验自定义金手指导出；
       * 通过 build.ps1 编译并发布到 dist，覆盖旧的运行库/程序；
+      * 合并中文版发布 MMFX.html 战斗特效工作台，保留 data\battle_effects；
       * 保留 dist\data\settings.ini、saves（含固件/存档/即时存档槽）、cheats、
         texturepack（含 battle_3d 高清包）和 mm3.nds；
       * 如果 dist 是全新的，自动补默认配置、固件与高清包（能找到的话）；
@@ -179,7 +180,7 @@ if (Test-Path $overlaySettingsPath) {
 # 备份小型配置/存档/金手指（不复制大体积 texturepack；build.ps1 不会动它）
 if (Test-Path $preserveDir) { Remove-Item -Recurse -Force $preserveDir }
 New-Item -ItemType Directory -Force -Path $preserveDir | Out-Null
-foreach ($item in @('settings.ini', 'saves', 'cheats')) {
+foreach ($item in @('settings.ini', 'saves', 'cheats', 'battle_effects', 'character_packs')) {
     $src = Join-Path $dataDir $item
     if (Test-Path $src) {
         Copy-Item $src (Join-Path $preserveDir $item) -Recurse -Force
@@ -291,7 +292,7 @@ Write-Host "  dswan.dll: $dswanSrc -> dist\dswan.dll"
 
 # 6. 恢复/校验保留的数据
 Write-Step "恢复并校验配置/存档/高清包"
-foreach ($item in @('settings.ini', 'saves', 'cheats')) {
+foreach ($item in @('settings.ini', 'saves', 'cheats', 'battle_effects', 'character_packs')) {
     $dst = Join-Path $dataDir $item
     $bak = Join-Path $preserveDir $item
     if (-not (Test-Path $dst) -and (Test-Path $bak)) {
@@ -316,12 +317,21 @@ if (-not (Test-Path (Join-Path $dataDir 'texturepack\battle_3d\manifest.json')))
     }
 }
 
+. (Join-Path $root 'tools\BattleEffects\Files.ps1')
+$publishMmfx = Test-MmfxRom $distRom
+if ($publishMmfx) {
+    Write-Step "发布 MMFX 战斗特效工作台和 MMCHAR 角色外观工作台"
+    & (Join-Path $root 'tools\CharacterPacks\Publish.ps1') -Destination $dist -Rom $distRom
+    & (Join-Path $root 'tools\BattleEffects\Publish.ps1') -Destination $dist -Rom $distRom
+}
+
 # 7. 校验关键产物
 Write-Step "校验关键产物"
 $required = @(
     'mm3.exe', 'mm3.dll', 'NDSRenderer.dll', 'NTRModern.dll', 'LibRecomp.dll',
     'mm3_recompiled.dll', 'mm3_recompiled_arm7.dll', 'mm3_ui.dll', 'SDL3.dll', 'dswan.dll'
 )
+if ($publishMmfx) { $required += 'MMFX.html','MMCHAR.html' }
 $missing = @()
 foreach ($f in $required) {
     if (-not (Test-Path (Join-Path $dist $f))) { $missing += $f }
@@ -348,6 +358,7 @@ Write-Host ""
 Write-Host "========================================" -ForegroundColor Green
 Write-Host "构建完成，已更新到 dist。" -ForegroundColor Green
 Write-Host "运行测试: $dist\mm3.exe" -ForegroundColor Green
+if ($publishMmfx) { Write-Host "战斗特效工作台: $dist\MMFX.html" -ForegroundColor Green }
 Write-Host "日志目录: $dist\log" -ForegroundColor Green
 Write-Host "========================================" -ForegroundColor Green
 

@@ -93,6 +93,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         new() { Binding = 1, DescriptorType = DescriptorType.StorageImage, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
         new() { Binding = 2, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
         new() { Binding = 3, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
+        new() { Binding = 5, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
         new() { Binding = 4, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit },
     ];
 
@@ -313,11 +314,12 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         BindStorageBuffer(2, _renderingBuffer);
         _vramCaptureBuffer = CreateBuffer(VramCaptureSizeBytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.DeviceLocalBit, out _vramCaptureMemory);
         BindStorageBuffer(4, _vramCaptureBuffer);
+        UploadArt(null);
         // 叠加层 staging 区一次性按 2 个槽分配(EnemyHp + HD 状态),约 4KB,开销可忽略。
         // 绝不在进出战斗时销毁重建 buffer——DestroyBuffers 不等待在飞行的 GPU 命令,
         // 反复重建会导致 vkQueueSubmit ErrorDeviceLost(第二次进战斗崩溃)。
         _overlayCapacity = 2 * OverlayBytes;
-        CreateBuffers(SmallestFrameSize);
+        CreateBuffers(SmallestFrameSize + 256 * 192 * 4);
         CreateHdTextureBuffer(Math.Min(HdTexturesMaxBytes, InitialHdTextureBytes));
         BindStorageBuffer(3, _hdTexturesBuffer);
         // 方案 A:读取 MM3_GX_VERIFY 等调试开关,并同步“是否需要录制 GX 命令流”。
@@ -407,7 +409,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// smoothly in a big window. <paramref name="insets"/> are drawn on top of the picture.
     /// </para>
     /// </summary>
-    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null, ReadOnlySpan<byte> dialog = default, bool hideHunterPrompt = false)
+    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null, ReadOnlySpan<byte> dialog = default, bool hideHunterPrompt = false, ReadOnlySpan<byte> battleEffect = default)
     {
         lock (_submittedLock)
         {
@@ -415,6 +417,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             LastFrameHasFarBackground = ContainsFarBackground(rendering.Polygons);
             var polygons = SortPolygons(rendering.Polygons, rendering.Vertices, rendering.SwapParameters, _sortMainResult);
             List<SortedPolygon> marginPolygons = margins.Width == 0 ? [] : SortPolygons(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters, _sortMarginResult);
+            if (BattleSprite.Enabled && options?.InBattle == true)
+                battleEffect = CompositeBattleSprites(polygons, marginPolygons, rendering.Vertices, battleEffect);
             if (hideHunterPrompt)
             {
                 // 只过滤本帧排序副本，不能清除 ARM9 的正文、名牌或后续菜单需要的显存。
@@ -429,6 +433,17 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             // DrawFrame 在多边形区之后读取同帧的正文。多布局帧不能套用帧末像素。
             bool hasDialog = dialog.Length == 768 * 144 && frame.LayoutCount == 1;
             int size = dialogOffset + sizeof(uint) + (hasDialog ? dialog.Length + sizeof(uint) : 0);
+            _submittedArt = Characters;
+            bool hasArt = _submittedArt?.Locate(frame.VRAM,_artMap) == true;
+            int artOffset = size;
+            if (hasArt) size += CharacterArt.MapSize * 4;
+            const int planeBytes = 256 * 192 * 4;
+            int effectScale = battleEffect.Length switch
+            {
+                planeBytes => 1, planeBytes * 4 => 2, planeBytes * 16 => 4, _ => 0
+            };
+            bool hasEffect = effectScale > 0;
+            if (hasEffect) size += battleEffect.Length;
             if (_frame.Length < size)
             {
                 _frame = new byte[size];
@@ -492,10 +507,22 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             WritePolygons(marginPolygons, rendering.MarginVertices, MemoryMarshal.Cast<byte, uint>(block[marginPolygonsOffset..]));
 
             _hasDialogPlane = hasDialog;
-            _dialogMoved = offset != default || hideHunterPrompt;
+            // GX replay can move the polygon tail and drop appended planes.
+            _dialogMoved = offset != default || hideHunterPrompt || hasEffect || hasArt;
             uint placement = (uint)(1 | ((offset.X+4)<<8) | ((offset.Y+137)<<16));
             if (plate >= 0) placement |= 2;
-            BinaryPrimitives.WriteUInt32LittleEndian(block[dialogOffset..], hideHunterPrompt ? 4u : hasDialog ? placement : 0u);
+            uint planeFlags = hideHunterPrompt ? 4u : hasDialog ? placement : 0u;
+            if (hasArt)
+            {
+                planeFlags |= 64u;
+                MemoryMarshal.AsBytes<uint>(_artMap).CopyTo(block[artOffset..]);
+            }
+            if (hasEffect)
+            {
+                planeFlags |= 8u | ((uint)(effectScale - 1) << 4);
+                battleEffect.CopyTo(block[(size - battleEffect.Length)..]);
+            }
+            BinaryPrimitives.WriteUInt32LittleEndian(block[dialogOffset..], planeFlags);
             if (hasDialog)
             {
                 BinaryPrimitives.WriteInt32LittleEndian(block[(dialogOffset+4)..],DialogInk);
@@ -1286,6 +1313,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _finalCaptureBuffer = default;
             _finalCaptureMemory = default;
         }
+        ReleaseArt();
         if (_vramCaptureBuffer.Handle != 0)
         {
             _vulkan.Api.DestroyBuffer(_vulkan.Device, _vramCaptureBuffer, null);
@@ -2573,6 +2601,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
 
             size = _frameSize;
+            _nextArt = _submittedArt;
             // 叠加层容量已在初始化时固定为 2 槽,不再随进出战斗变化——避免 DestroyBuffers
             // 在 GPU 仍引用旧 buffer 时重建,导致 vkQueueSubmit ErrorDeviceLost。
             // 仅当帧本身变大时才重建(沿用原有逻辑)。
@@ -2630,6 +2659,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _vramCaptureInitialized = true;
         }
 
+        UploadArt(_nextArt);
         ApplyPendingHdTextures();
         var oldLayout = isNewOutput ? ImageLayout.Undefined : ImageLayout.TransferSrcOptimal;
         Barrier(_output, oldLayout, ImageLayout.General, AccessFlags.TransferReadBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
