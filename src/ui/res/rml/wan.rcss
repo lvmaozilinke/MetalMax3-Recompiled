@@ -1002,3 +1002,347 @@
     opacity: 0.65;
     cursor: default;
 }
+
+/* ---------------- 安卓端（手机 + 平板）响应式布局与字号增强 ----------------
+ * 仅作用于 .wan-shell.android，不影响桌面端布局。
+ * 手机横屏由 UiDensity() 封顶逻辑高度 720dp（窗口高度 704dp），平板通常 800dp+。
+ * 策略：
+ *   1. 全链路 min-height: 0 + overflow: hidden，滚动列表独立 overflow-y: auto，底部按钮/输入栏 flex: 0 0 auto 永不溢出。
+ *   2. 消除 12dp/13dp 过小字号，统一放大至适合触屏阅读的 14dp~24dp，加大点击热区。
+ *   3. 矮屏手机（<=760dp）压缩垂直内边距，平板（>=761dp）给予更舒展的间距。 */
+
+.wan-shell.android {
+    padding: 6dp 10dp 8dp 10dp;
+    gap: 6dp;
+}
+
+.wan-shell.android .wan-header {
+    padding: 2dp 44dp 6dp 2dp;
+    gap: 8dp;
+}
+
+.wan-shell.android .wan-badge-online {
+    padding: 3dp 8dp;
+    font-size: 14dp;
+}
+
+.wan-shell.android .wan-title {
+    font-size: 24dp;
+}
+
+.wan-shell.android .wan-pill {
+    padding: 3dp 10dp;
+    font-size: 14dp;
+}
+
+.wan-shell.android .wan-view {
+    flex: 1 1 0;
+    min-height: 0;
+    gap: 6dp;
+    overflow: hidden;
+}
+
+.wan-shell.android .wan-settings-drawer {
+    padding: 8dp 10dp;
+    gap: 6dp;
+}
+
+.wan-shell.android .wan-set-label,
+.wan-shell.android .wan-set-label-sm {
+    font-size: 15dp;
+}
+
+.wan-shell.android .wan-lobby-body,
+.wan-shell.android .wan-room-lower {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    gap: 10dp;
+    overflow: hidden;
+}
+
+.wan-shell.android .wan-card {
+    padding: 9dp 11dp;
+    gap: 6dp;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.wan-shell.android .wan-card-head {
+    padding-bottom: 4dp;
+    gap: 8dp;
+}
+
+.wan-shell.android .wan-card-title {
+    font-size: 18dp;
+}
+
+.wan-shell.android .wan-card-sub {
+    font-size: 14dp;
+}
+
+.wan-shell.android .wan-btn {
+    padding: 6dp 14dp;
+    font-size: 16dp;
+    line-height: 1.25;
+}
+
+.wan-shell.android .wan-btn-sm {
+    padding: 5dp 11dp;
+    font-size: 15dp;
+}
+
+.wan-shell.android .wan-btn-lg {
+    padding: 9dp 24dp;
+    font-size: 18dp;
+}
+
+.wan-shell.android .wan-input {
+    height: 36dp;
+    padding: 4dp 10dp;
+    font-size: 16dp;
+}
+
+.wan-shell.android .wan-field-caption {
+    font-size: 14dp;
+}
+
+.wan-shell.android .wan-format-chip,
+.wan-shell.android .wan-mode-chip {
+    padding: 6dp 12dp;
+    font-size: 15dp;
+}
+
+.wan-shell.android .wan-mode-rule {
+    padding: 6dp 10dp;
+    font-size: 14dp;
+    line-height: 1.4;
+}
+
+/* 备战房间：横幅 + VS 双方卡片紧凑高对比 */
+.wan-shell.android .wan-room-banner {
+    padding: 5dp 10dp;
+    gap: 8dp;
+}
+
+.wan-shell.android .wan-room-banner-title {
+    font-size: 21dp;
+}
+
+.wan-shell.android .wan-room-banner-rule {
+    font-size: 14dp;
+}
+
+.wan-shell.android .wan-room-code {
+    padding: 2dp 7dp;
+    font-size: 14dp;
+}
+
+.wan-shell.android .wan-vs-arena {
+    gap: 10dp;
+}
+
+.wan-shell.android .wan-player-card {
+    padding: 7dp 11dp;
+    gap: 5dp;
+}
+
+.wan-shell.android .wan-role-tag {
+    padding: 2dp 8dp;
+    font-size: 14dp;
+}
+
+.wan-shell.android .wan-player-name {
+    font-size: 19dp;
+}
+
+.wan-shell.android .wan-ready-badge {
+    padding: 2dp 10dp;
+    font-size: 14dp;
+}
+
+.wan-shell.android .wan-player-save {
+    padding: 5dp 8dp;
+    font-size: 14dp;
+    line-height: 1.3;
+}
+
+.wan-shell.android .wan-vs-center {
+    flex: 0 0 40dp;
+    font-size: 26dp;
+}
+
+/* 备战房间下半区：存档列表 / 聊天记录独立滚动，底部准备按钮与输入栏固定贴底 */
+.wan-shell.android .wan-saves-col,
+.wan-shell.android .wan-chat-col {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.wan-shell.android .wan-save-cards,
+.wan-shell.android .wan-rooms-list,
+.wan-shell.android .wan-chat-log {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.wan-shell.android .wan-save-cards {
+    gap: 5dp;
+}
+
+.wan-shell.android .wan-save-card {
+    padding: 7dp 11dp;
+    gap: 3dp;
+}
+
+.wan-shell.android .wan-save-title {
+    font-size: 17dp;
+}
+
+.wan-shell.android .wan-save-tag {
+    font-size: 14dp;
+}
+
+.wan-shell.android .wan-save-meta {
+    font-size: 14dp;
+    line-height: 1.35;
+}
+
+.wan-shell.android .wan-single-char-box {
+    flex: 0 0 auto;
+    padding: 5dp 8dp;
+    gap: 4dp;
+}
+
+.wan-shell.android .wan-char-chip {
+    padding: 6dp 9dp;
+    font-size: 14dp;
+}
+
+.wan-shell.android .wan-ready-footer {
+    flex: 0 0 auto;
+    padding-top: 4dp;
+    gap: 8dp;
+}
+
+.wan-shell.android .wan-ready-hint {
+    font-size: 14dp;
+    line-height: 1.3;
+}
+
+.wan-shell.android .wan-chat-msg {
+    padding: 5dp 8dp;
+    gap: 2dp;
+}
+
+.wan-shell.android .wan-chat-sender {
+    font-size: 14dp;
+}
+
+.wan-shell.android .wan-chat-text {
+    font-size: 16dp;
+    line-height: 1.35;
+}
+
+.wan-shell.android .wan-chat-input-row {
+    flex: 0 0 auto;
+    gap: 6dp;
+}
+
+.wan-shell.android .wan-room-card {
+    padding: 9dp 12dp;
+    gap: 5dp;
+}
+
+.wan-shell.android .wan-mode-badge {
+    padding: 2dp 7dp;
+    font-size: 13dp;
+}
+
+.wan-shell.android .wan-room-title {
+    font-size: 17dp;
+}
+
+.wan-shell.android .wan-room-count {
+    font-size: 15dp;
+}
+
+.wan-shell.android .wan-room-meta {
+    font-size: 14dp;
+    line-height: 1.4;
+}
+
+.wan-shell.android .wan-empty {
+    font-size: 15dp;
+}
+
+/* 矮屏手机横屏（720dp 级）：进一步收紧垂直边距，确保底部按钮和聊天栏 100% 在屏内 */
+@media (max-height: 760dp) {
+    .wan-shell.android {
+        padding: 4dp 8dp 6dp 8dp;
+        gap: 4dp;
+    }
+
+    .wan-shell.android .wan-header {
+        padding: 2dp 44dp 4dp 2dp;
+    }
+
+    .wan-shell.android .wan-view {
+        gap: 5dp;
+    }
+
+    .wan-shell.android .wan-card {
+        padding: 7dp 10dp;
+        gap: 5dp;
+    }
+
+    .wan-shell.android .wan-player-card {
+        padding: 5dp 10dp;
+        gap: 3dp;
+    }
+
+    .wan-shell.android .wan-room-banner {
+        padding: 4dp 9dp;
+    }
+
+    .wan-shell.android .wan-save-card {
+        padding: 6dp 10dp;
+        gap: 2dp;
+    }
+
+    .wan-shell.android .wan-btn-lg {
+        padding: 7dp 20dp;
+        font-size: 17dp;
+    }
+
+    .wan-shell.android .wan-input {
+        height: 34dp;
+    }
+}
+
+/* 平板大屏（逻辑高度 > 760dp）：舒展间距并保持清晰大字 */
+@media (min-height: 761dp) {
+    .wan-shell.android {
+        padding: 10dp 14dp 12dp 14dp;
+        gap: 8dp;
+    }
+
+    .wan-shell.android .wan-card {
+        padding: 12dp 14dp;
+        gap: 8dp;
+    }
+
+    .wan-shell.android .wan-player-card {
+        padding: 10dp 14dp;
+        gap: 6dp;
+    }
+
+    .wan-shell.android .wan-save-card {
+        padding: 10dp 13dp;
+        gap: 4dp;
+    }
+}

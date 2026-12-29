@@ -208,7 +208,11 @@ void WanWindow::build_ui(Rml::Element* content) {
     mCharListeners.clear();
     mUiListeners.clear();
 
+#if defined(__ANDROID__) || defined(MM3_UI_ANDROID)
+    auto* shell = make_el(content, "div", "wan-shell android");
+#else
     auto* shell = make_el(content, "div", "wan-shell");
+#endif
     build_header(shell);
     build_settings_drawer(shell);
     build_lobby_view(shell);

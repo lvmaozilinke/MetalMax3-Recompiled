@@ -182,6 +182,39 @@ window-code {
     }
 }
 
+/* Dense phone landscape (UiDensity caps logical viewport height at 720dp on phones, e.g. 1584x720 / 1600x720).
+   Keep explicit dp dimensions to avoid RmlUi percentage flex collapse, but fit strictly inside 720dp so the
+   bottom of the lobby / battle-prep room (Ready button, chat input) is never clipped off-screen. */
+@media (max-height: 760dp) and (min-width: 1000dp) {
+    body {
+        box-sizing: border-box;
+        padding: 6dp 10dp;
+    }
+
+    window {
+        flex: 0 0 1260dp;
+        width: 1260dp;
+        height: 704dp;
+        max-width: 1260dp;
+        max-height: 704dp;
+        margin: auto;
+    }
+
+    window.small {
+        flex: 0 1 auto;
+        width: auto;
+        height: auto;
+        max-width: 960dp;
+        max-height: 704dp;
+    }
+
+    window.modal {
+        width: 920dp;
+        max-width: 920dp;
+        max-height: 704dp;
+    }
+}
+
 window tab-bar {
     flex: 0 0 var(--toolbar-height);
     height: var(--toolbar-height);
