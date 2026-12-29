@@ -46,8 +46,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private TextView? _padEditTitle;
     private TextView? _padEditScaleText;
     private TextView? _padEditAlphaText;
-    private bool _drawerOpen;
-    private bool _padEditMode;
+    private volatile bool _drawerOpen;
+    private volatile bool _padEditMode;
     private bool _perfOverlay = true;
     private bool _romImporting;
     private int _safeLeft;
@@ -349,7 +349,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             bool hidePad = uiOpen || _drawerOpen || (!_padEditMode && (AndroidGamepad.LastInputWasPhysical || (!showMenuGear && _pad?.Anchor == PadAnchor.Hidden)));
             if (uiOpen != _overlaysHidden)
             {
+                bool closingUi = _overlaysHidden && !uiOpen;
                 _overlaysHidden = uiOpen;
+                if (closingUi)
+                {
+                    AndroidGamepad.ClearStateAndSuppress(220);
+                }
                 AndroidLog.Info($"UI open={uiOpen}: native overlays {(uiOpen ? "hidden" : "shown")}");
                 if (uiOpen)
                 {
@@ -484,6 +489,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         PopulateDrawer();
         _drawerOpen = true;
         AndroidGamepad.SuppressGameInput = true;
+        AndroidGamepad.ClearStateAndSuppress(120);
         _drawerOverlay.Visibility = ViewStates.Visible;
         _drawerOverlay.Alpha = 0f;
         _drawerPanel.TranslationX = -Dp(320);
@@ -520,6 +526,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         }
 
         _drawerOpen = false;
+        AndroidGamepad.ClearStateAndSuppress(250);
         AndroidGamepad.SuppressGameInput = AndroidUi.IsUiOpen || _padEditMode;
         _drawerPanel.Animate()?.TranslationX(-Dp(320)).SetDuration(160).Start();
         _drawerOverlay.Animate()?.Alpha(0f).SetDuration(160).WithEndAction(new Java.Lang.Runnable(() =>

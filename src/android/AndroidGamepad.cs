@@ -58,6 +58,28 @@ internal static class AndroidGamepad
     /// <summary>True while the sidebar drawer, RmlUi overlay, or pad editor owns input so buttons do not leak into the game.</summary>
     public static volatile bool SuppressGameInput;
 
+    private static long _suppressUntilMs;
+
+    /// <summary>Clears any held gamepad state and suppresses game input for <paramref name="ms"/> milliseconds.</summary>
+    public static void ClearStateAndSuppress(int ms = 250)
+    {
+        lock (Gate)
+        {
+            _buttonsDown = 0;
+            _leftX = 0f;
+            _leftY = 0f;
+            _rightX = 0f;
+            _rightY = 0f;
+            _hatX = 0;
+            _hatY = 0;
+            _leftTrigger = 0f;
+            _rightTrigger = 0f;
+            _l2KeyDown = false;
+            _r2KeyDown = false;
+        }
+        Volatile.Write(ref _suppressUntilMs, Environment.TickCount64 + ms);
+    }
+
     /// <summary>
     /// When false (default), uses PC/NDS positional layout (East=A confirm, South=B cancel, North=X, West=Y).
     /// When true, swaps A/B and X/Y so South=A confirm, East=B cancel, West=X, North=Y.
@@ -314,7 +336,7 @@ internal static class AndroidGamepad
     /// <summary>Called once per frame from the render loop.</summary>
     public static Buttons Sample()
     {
-        if (SuppressGameInput)
+        if (SuppressGameInput || Environment.TickCount64 < Volatile.Read(ref _suppressUntilMs))
         {
             return Buttons.None;
         }
