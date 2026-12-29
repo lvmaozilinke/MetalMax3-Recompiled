@@ -52,36 +52,9 @@ internal static class EnemyHpOverride
         };
     }
 
-    /// <summary>把当前在场的敌人（槽位 7..16）的当前 HP 与最大 HP 一起改成设定值，或按肉鸽目标 HP 比例缩放。</summary>
+    /// <summary>按肉鸽目标 HP 比例缩放当前在场敌人（槽位 7..16）；普通/多周目固定 HP 覆盖已统一迁至 <see cref="EnemyEntryStats"/>。</summary>
     private static void ApplyToAllEnemies(bool isBattleStart)
     {
-        int hp = OverrideHp;
-        if (hp > 0)
-        {
-            ushort value = (ushort)Math.Clamp(hp, 1, ushort.MaxValue);
-            bool any = false;
-            for (uint slot = BattleSlots.FirstEnemySlot; slot <= BattleSlots.LastEnemySlot; slot++)
-            {
-                uint entry = BattleSlots.Entry(slot);
-                // 怪物编号为 -1 说明这一格没有敌人（初始化时被跳过）；
-                // +0x6 非 0 才表示敌人已经在场。
-                if ((short)Memory.Peek<ushort>(entry + BattleSlots.MonsterIndexOffset) == -1) continue;
-                if (Memory.Peek<byte>(entry + BattleSlots.ActiveFlagOffset) == 0) continue;
-                Memory.Poke<ushort>(entry + BattleSlots.CurrentHpOffset) = value;
-                Memory.Poke<ushort>(entry + BattleSlots.MaxHpOffset) = value;
-                if (BattleDebugOptions.TraceEnabled)
-                {
-                    GameLogger.Info("BATTLEDBG", $"hp override slot={slot} hp={value}");
-                }
-                any = true;
-            }
-            if (any && BattleDebugOptions.TraceEnabled)
-            {
-                GameLogger.Info("BATTLEDBG", $"table after override {BattleSlots.DumpTable()}");
-            }
-            return;
-        }
-
         if (!MetalMax3.Roguelike.RoguelikeRuntime.IsDedicatedSaveSession) return;
         int targetHp = RoguelikeTargetHp;
         if (targetHp <= 0) return;

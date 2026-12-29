@@ -474,12 +474,14 @@ internal static unsafe class StampShopSellRenderer
 
     /// <summary>
     /// Y 卖出前的二次确认面板（768×216 透明底），贴到上屏中央：
-    /// 显示件数、总价与可得印章，A 确认 / B 返回列表。
+    /// 显示件数、总价；仅印章店额外显示可得印章，A 确认 / B 返回列表。
     /// </summary>
-    internal static byte[] RenderConfirm(int count, int total)
+    internal static byte[] RenderConfirm(int count, int total, bool countsStamps)
     {
-        int stamps = total / 100;
-        return RenderConfirmPanel("确认卖出", $"共 {count} 件   合计 {total} G   印章 +{stamps}");
+        string line = countsStamps
+            ? $"共 {count} 件   合计 {total} G   印章 +{total / 100}"
+            : $"共 {count} 件   合计 {total} G";
+        return RenderConfirmPanel("确认卖出", line);
     }
 
     /// <summary>

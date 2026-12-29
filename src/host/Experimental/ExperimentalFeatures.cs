@@ -153,8 +153,8 @@ internal sealed class ExperimentalFeatures
         InstallArmWatch();
         EncounterRate.Install();
         EnemyHp.Install();
-        // 战斗调试:敌人入场 HP 覆盖 + 敌方伤害倍率。两个钩子都只在战斗结算时读写战斗对象表,
-        // 开关关闭时完全不动内存,随时可装卸。
+        // 单敌初始化时缩放属性，伤害倍率在结算时独立处理；保留 EnemyHpOverride 供肉鸽模式动态层数血量缩放使用。
+        BattleDebug.EnemyEntryStats.Install();
         BattleDebug.EnemyHpOverride.Install();
         BattleDebug.EnemyDamageMultiplier.Install();
         NTRModern.VehiclePassengerHooks.Enabled = _vehiclePassengers &&
@@ -186,6 +186,8 @@ internal sealed class ExperimentalFeatures
             SoldierTrial.Install(_subjobs, _subjobDedup);
         if (romHash == RomVersions.ChineseMerged) SoldierTrial.InstallNativeRecords();
         if (romHash == RomVersions.ChineseMerged) BattleSettlement.Install();
+        if (romHash == RomVersions.ChineseMerged && _settings.NgDifficulty) NgDifficulty.Install();
+        if (romHash == RomVersions.ChineseMerged && _settings.ScrapTransfer) ScrapTransfer.Install();
     }
 
     /// <param name="settings">当前宿主设置。</param>
@@ -193,6 +195,7 @@ internal sealed class ExperimentalFeatures
     public static void ApplyLiveSettings(HostSettings settings, bool multiplayerActive = false)
     {
         SoldierTrial.Multiplayer = multiplayerActive;
+        ScrapTransfer.Multiplayer = multiplayerActive;
         GuideEncounter.CatalogEnabled = settings.GuideEncounter;
         GuideEncounter.BountyEnabled = settings.BountyEncounter;
         TankReplaceConfirm.Enabled = settings.TankReplaceConfirm;

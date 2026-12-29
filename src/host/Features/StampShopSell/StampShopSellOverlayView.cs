@@ -180,13 +180,13 @@ internal static class StampShopSellOverlayView
 
     internal static void HideStampProgress() => BitmapOverlay.Hide(1);
 
-    /// <summary>显示上屏中央的卖出二次确认面板（件数 / 总价）。</summary>
-    internal static void ShowConfirm(int count, int total)
+    /// <summary>显示上屏中央的卖出二次确认面板（件数 / 总价；仅印章店显示可得印章）。</summary>
+    internal static void ShowConfirm(int count, int total, bool countsStamps)
     {
-        string sig = $"C|{count}|{total}";
+        string sig = $"C|{count}|{total}|{countsStamps}";
         BitmapOverlay.Show(1, sig, TopPanelRect(),
             StampShopSellRenderer.QtyPickWidth, StampShopSellRenderer.QtyPickHeight,
-            () => PanelBytes(sig, () => StampShopSellRenderer.RenderConfirm(count, total)));
+            () => PanelBytes(sig, () => StampShopSellRenderer.RenderConfirm(count, total, countsStamps)));
     }
 
     /// <summary>显示上屏中央的仓库寄存二次确认面板（选中格数 / 仓库剩余格数）。</summary>
