@@ -60,6 +60,20 @@ try {
     # 3. Decompress ARM9 overlays & run NDSRecomp when needed
     $arm9Sentinel = Join-Path $recompOut 'ARM9\func_table.cs'
     $arm7Sentinel = Join-Path $recompOut 'ARM7\func_table.cs'
+    # 旧版补丁已有 ActiveCheatFlags，但可能缺少战斗副职业的调用点。
+    function Test-BattleSubjobHooks {
+        $source = Join-Path $recompOut 'ARM9\funcs_76.cs'
+        if (-not (Test-Path -LiteralPath $source)) { return $false }
+        $code = [IO.File]::ReadAllText($source)
+        foreach ($hook in 'SwitchPage', 'BuildList', 'Maximum', 'Selected') {
+            if (-not $code.Contains("SoldierTrialHooks.${hook}?.Invoke(")) { return $false }
+        }
+        return $true
+    }
+    if (-not $ForceRecomp -and (Test-Path $arm9Sentinel) -and -not (Test-BattleSubjobHooks)) {
+        Write-Host "[2/4] Missing battle subjob hooks. Regenerating ARM9 and ARM7."
+        $ForceRecomp = $true
+    }
     if ($ForceRecomp -or -not (Test-Path $arm9Sentinel) -or -not (Test-Path $arm7Sentinel)) {
         Write-Host "[2/4] Preparing ROM overlays (BLZ decompression)..."
         & $dotnet run --project (Join-Path $PSScriptRoot 'tools\RomPrep\RomPrep.csproj') -c Release -- "$RomPath" "$romForRecomp"
@@ -314,6 +328,10 @@ ignored = [
         }
     } else {
         Write-Warning "ARM9 cheat patch or generated marker not found; ARM9 cheat flags will be ineffective."
+    }
+
+    if (-not (Test-BattleSubjobHooks)) {
+        throw "Missing SoldierTrialHooks in ARM9/funcs_76.cs. Check tools/CheatPatches/arm9_cheats.patch before publishing."
     }
 
     # 4. 与一键发布共用工具链和产物检查，避免回落到默认的 NMake 生成器。
