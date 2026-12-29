@@ -225,6 +225,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private volatile bool _hasSubmittedFrame;
     private bool _hasNewFrame;
+    private long _submittedFrameVersion;
 
     // ---- 路线 1 Phase 3:3D 帧间插值状态 ----
     /// <summary>alpha 步进门限:60/120Hz 显示器需要在这两个游戏帧之间呈现新的插值帧。</summary>
@@ -532,6 +533,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _submittedOverlay2 = overlay2;
             _hasSubmittedFrame = true;
             _hasNewFrame = true;
+            _submittedFrameVersion++;
 
             var vram = frame.VRAM;
             if (Engine2D.A.ConsumePendingDisplayCapture(out uint capCnt))
@@ -728,11 +730,15 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
 
         long perfStart = Stopwatch.GetTimestamp();
+        long preVersion = 0;
+        bool preInterpolated = OverlapGxWithGpu && _hasSubmittedFrame && PrepareInterpolatedFrame(out preVersion);
+        long perfWaitStart = Stopwatch.GetTimestamp();
         WaitForGPU();
         HarvestOverlayScreenshot();
         long perfWaitEnd = Stopwatch.GetTimestamp();
         if (!_swapchain.TryAcquire((uint)width, (uint)height, _acquired, out uint index))
         {
+            _gxPendingUploadLength = 0;
             return;
         }
 
@@ -741,7 +747,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         bool usePostFilter = false;
         if (_hasSubmittedFrame)
         {
-            var rendered = RenderFrame(_swapchain.Width, _swapchain.Height);
+            var rendered = RenderFrame(_swapchain.Width, _swapchain.Height, preInterpolated, preVersion);
             _lastScreenshotSource = rendered.Source;
             ScheduleOverlayScreenshot(rendered.Source);
             // RenderFrame/TryUpload 会先应用 SetDisplayOptions 的即时覆盖，因此滤镜通道判定必须在它之后。
@@ -805,7 +811,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // F9 性能录制:两次只读时间戳转换,开销可忽略(单精度毫秒,float 写入天然原子)。
         long perfEnd = Stopwatch.GetTimestamp();
         double perfFreq = Stopwatch.Frequency;
-        LastWaitGpuMs = (float)((perfWaitEnd - perfStart) * 1000.0 / perfFreq);
+        LastWaitGpuMs = (float)((perfWaitEnd - perfWaitStart) * 1000.0 / perfFreq);
         LastPresentMs = (float)((perfEnd - perfStart) * 1000.0 / perfFreq);
     }
 
@@ -1643,17 +1649,24 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         return color5 == 0 ? 0 : (color5 << FinalColorShift) + FinalColorFraction;
     }
 
-    private (Rect2D Destination, Image Source) RenderFrame(uint targetWidth, uint targetHeight)
+    private (Rect2D Destination, Image Source) RenderFrame(uint targetWidth, uint targetHeight, bool preInterpolated = false, long preVersion = 0)
     {
         // 方案 A:先按当前时刻的混合系数重放 GX 命令流并把结果写回 _frame,
-        // 这样有新帧时 TryUpload 的整帧上传就已经包含混合结果;没有新帧时新路径已在 Prepare 里补传渲染头 + 多边形区。
-        bool interpolated = PrepareInterpolatedFrame();
-        bool gxUploaded = _gxUploadedRegions;
-        _gxUploadedRegions = false;
-        bool uploaded = TryUpload();
-        if (interpolated && !uploaded)
+        // 若已在 WaitForGPU() 期间提交了新帧,TryUpload 会在同一把锁内重新插值(N->N+1),避免帧序回弹抖动。
+        bool interpolated = preInterpolated;
+        bool uploaded = TryUpload(ref interpolated, preVersion);
+        if (uploaded)
         {
-            if (!gxUploaded)
+            _gxPendingUploadLength = 0;
+        }
+        else if (interpolated)
+        {
+            if (_gxPendingUploadLength > 0)
+            {
+                UploadGxRegions(_gxPendingUploadLength);
+                _gxPendingUploadLength = 0;
+            }
+            else
             {
                 UploadPolygonRegions();
             }
@@ -1706,7 +1719,23 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// <see cref="HighResSortKey"/> 都会按混合后的顶点同步刷新每个多边形的 Top / Bottom。
     /// </para>
     /// </summary>
-    private bool PrepareInterpolatedFrame()
+    private bool PrepareInterpolatedFrame(out long frameVersion)
+    {
+        if (!InterpolationEnabled)
+        {
+            _lastRenderedAlpha = -1f;
+            frameVersion = 0;
+            return false;
+        }
+
+        lock (_submittedLock)
+        {
+            frameVersion = _submittedFrameVersion;
+            return PrepareInterpolatedFrameLocked();
+        }
+    }
+
+    private bool PrepareInterpolatedFrameLocked()
     {
         if (!InterpolationEnabled)
         {
@@ -1714,38 +1743,35 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             return false;
         }
 
-        lock (_submittedLock)
+        if (!_gxActive || !_hasSubmittedFrame || _dialogMoved)
         {
-            if (!_gxActive || !_hasSubmittedFrame || _dialogMoved)
-            {
-                _lastRenderedAlpha = -1f;
-                return false;
-            }
-
-            double duration = _gxInterpolator.SceneDurationTicks;
-            if (duration < 1.0)
-            {
-                return false;
-            }
-
-            // α = 距当前场景提交时刻过去的时间 / 场景间隔:0 表示上一帧,1 表示当前帧。
-            // 调试钩子:探针模式下直接用强制值,便于在同一时刻采集一组 α 的画面。
-            float alpha = float.IsNaN(GxDebugForcedAlpha)
-                ? (float)Math.Clamp((Stopwatch.GetTimestamp() - _gxInterpolator.CurrTimestamp) / duration, 0.0, 1.0)
-                : Math.Clamp(GxDebugForcedAlpha, 0.0f, 1.0f);
-            if (!_hasNewFrame && _gxDirty && Math.Abs(alpha - _gxLastWrittenAlpha) < AlphaStep)
-            {
-                return false;
-            }
-
-            if (!PrepareGxInterpolatedFrame(alpha))
-            {
-                return false;
-            }
-
-            _lastRenderedAlpha = alpha;
-            return true;
+            _lastRenderedAlpha = -1f;
+            return false;
         }
+
+        double duration = _gxInterpolator.SceneDurationTicks;
+        if (duration < 1.0)
+        {
+            return false;
+        }
+
+        // α = 距当前场景提交时刻过去的时间 / 场景间隔:0 表示上一帧,1 表示当前帧。
+        // 调试钩子:探针模式下直接用强制值,便于在同一时刻采集一组 α 的画面。
+        float alpha = float.IsNaN(GxDebugForcedAlpha)
+            ? (float)Math.Clamp((Stopwatch.GetTimestamp() - _gxInterpolator.CurrTimestamp) / duration, 0.0, 1.0)
+            : Math.Clamp(GxDebugForcedAlpha, 0.0f, 1.0f);
+        if (!_hasNewFrame && _gxDirty && Math.Abs(alpha - _gxLastWrittenAlpha) < AlphaStep)
+        {
+            return false;
+        }
+
+        if (!PrepareGxInterpolatedFrame(alpha))
+        {
+            return false;
+        }
+
+        _lastRenderedAlpha = alpha;
+        return true;
     }
 
     /// <summary>把 <see cref="_frame"/> 里已就地更新的 3D 多边形段补传到帧缓冲(没有新帧时使用)。</summary>
@@ -2548,13 +2574,18 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         Barrier(target, ImageLayout.TransferDstOptimal, ImageLayout.TransferDstOptimal, AccessFlags.TransferWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit);
     }
 
-    private bool TryUpload()
+    private bool TryUpload(ref bool interpolated, long preVersion)
     {
         int size;
         lock (_submittedLock)
         {
             if (!_hasNewFrame)
             {
+                if (!interpolated)
+                {
+                    interpolated = PrepareInterpolatedFrameLocked();
+                }
+
                 if (_hasDisplayOverride)
                 {
                     _sizing = _overrideSizing;
@@ -2562,6 +2593,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                     _hasDisplayOverride = false;
                 }
                 return false;
+            }
+
+            if (!interpolated || _submittedFrameVersion != preVersion)
+            {
+                interpolated = PrepareInterpolatedFrameLocked();
             }
 
             size = _frameSize;
@@ -2790,6 +2826,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private Buffer _hdTexturesBuffer;
     private DeviceMemory _hdTexturesMemory;
     private int _hdTexturesBytes;
+    private int _hdEmptyFrames;
     private uint[]? _pendingHdWords;
     private bool _hdTexturesDirty;
 
@@ -2924,11 +2961,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 words[entry + 5] = (uint)texture.HdHeight;
                 var rgba = texture.Rgba;
                 int pixels = texture.HdWidth * texture.HdHeight;
-                for (int p = 0; p < pixels; p++)
-                {
-                    int offset = p * 4;
-                    words[pixelCursor + p] = (uint)(rgba[offset] | (rgba[offset + 1] << 8) | (rgba[offset + 2] << 16) | (rgba[offset + 3] << 24));
-                }
+                MemoryMarshal.Cast<byte, uint>(rgba.AsSpan(0, pixels * 4)).CopyTo(words.AsSpan(pixelCursor, pixels));
 
                 pixelCursor += pixels;
             }
@@ -2967,10 +3000,26 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             if (!_hdTexturesDirty)
             {
+                if (_hdEmptyFrames > 0 && _hdTexturesBytes > 32 * 1024 * 1024)
+                {
+                    _hdEmptyFrames++;
+                    if (_hdEmptyFrames >= 300)
+                    {
+                        _hdEmptyFrames = 0;
+                        // 连续约 5 秒未再使用高清表时才收缩缓冲，避免进出战斗瞬间反复 DeviceWaitIdle 重建。
+                        VulkanDevice.Check(_vulkan.Api.DeviceWaitIdle(_vulkan.Device), "vkDeviceWaitIdle(hdTextures shrink)");
+                        DestroyHdTextureBuffer();
+                        int shrinkTo = Math.Min(HdTexturesMaxBytes, InitialHdTextureBytes);
+                        CreateHdTextureBuffer(shrinkTo);
+                        BindStorageBuffer(3, _hdTexturesBuffer);
+                        LastHdApplyResized = true;
+                    }
+                }
                 return;
             }
 
             words = _pendingHdWords;
+            _pendingHdWords = null;
             _hdTexturesDirty = false;
         }
 
@@ -2982,21 +3031,28 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         long applyT0 = System.Diagnostics.Stopwatch.GetTimestamp();
         int bytes = words.Length * sizeof(uint);
         LastHdApplyBytes = bytes;
-        if (_hdTexturesBuffer.Handle == 0 || bytes > _hdTexturesBytes)
+        if (bytes <= HdTextureHeaderWords * sizeof(uint))
         {
-            // 首次收到真实贴图（或超出当前容量）时重建 buffer。销毁 + 更新描述符会改变 GPU 正在
-            // 引用的资源，120FPS 下上一帧命令可能仍在执行，直接销毁会导致 vkQueueSubmit
-            // ErrorDeviceLost。此处在命令录制中途调用，不能用 WaitForGPU（它等的 fence 要到
-            // SubmitCommands 才 signal，会死锁），只能用 DeviceWaitIdle 等待所有在飞行的命令完成。
-            VulkanDevice.Check(_vulkan.Api.DeviceWaitIdle(_vulkan.Device), "vkDeviceWaitIdle(hdTextures resize)");
-            DestroyHdTextureBuffer();
-            // 按需分配：按当前实际需要 + 增长余量，而不是一次性吃满 512 MiB 预算。
-            // 单场战斗通常只有 3~16 张 HD（约 46~250 MiB），固定吃满 512 MiB 会白白占用显存/内存。
-            // 上限仍夹在 HdTexturesMaxBytes（ApplyPendingHdTextures 的 bytes 已被裁剪到该预算内）。
-            int alloc = (int)Math.Min(HdTexturesMaxBytes, (long)bytes + (bytes / 2));
-            CreateHdTextureBuffer(alloc);
-            BindStorageBuffer(3, _hdTexturesBuffer);
-            LastHdApplyResized = true;
+            _hdEmptyFrames = _hdTexturesBytes > 32 * 1024 * 1024 ? 1 : 0;
+        }
+        else
+        {
+            _hdEmptyFrames = 0;
+            if (_hdTexturesBuffer.Handle == 0 || bytes > _hdTexturesBytes)
+            {
+                // 首次收到真实贴图（或超出当前容量）时重建 buffer。销毁 + 更新描述符会改变 GPU 正在
+                // 引用的资源，120FPS 下上一帧命令可能仍在执行，直接销毁会导致 vkQueueSubmit
+                // ErrorDeviceLost。此处在命令录制中途调用，不能用 WaitForGPU（它等的 fence 要到
+                // SubmitCommands 才 signal，会死锁），只能用 DeviceWaitIdle 等待所有在飞行的命令完成。
+                VulkanDevice.Check(_vulkan.Api.DeviceWaitIdle(_vulkan.Device), "vkDeviceWaitIdle(hdTextures resize)");
+                DestroyHdTextureBuffer();
+                // 按需分配：按当前实际需要 + 有限增长余量（最多 16 MiB），避免一次性吃满 512 MiB 预算。
+                long headroom = Math.Min(bytes / 4L, 16L * 1024 * 1024);
+                int alloc = (int)Math.Min(HdTexturesMaxBytes, (long)bytes + headroom);
+                CreateHdTextureBuffer(alloc);
+                BindStorageBuffer(3, _hdTexturesBuffer);
+                LastHdApplyResized = true;
+            }
         }
 
         void* mapped;
@@ -3016,10 +3072,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _hdTexturesBuffer = CreateBuffer(size, BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, out _hdTexturesMemory);
         _hdTexturesBytes = size;
 
-        // 必须清零:否则着色器把未初始化显存当成条目数,可能越界遍历贴图表。
+        // 只需清零头部条目计数（4 字节），避免对数百 MiB 的 HostVisible PCIe 内存做同步 Clear() 引发长卡顿。
         void* mapped;
-        VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _hdTexturesMemory, 0, (ulong)size, 0, &mapped), "vkMapMemory(hdTextures init)");
-        new Span<byte>(mapped, size).Clear();
+        VulkanDevice.Check(_vulkan.Api.MapMemory(_vulkan.Device, _hdTexturesMemory, 0, (ulong)(HdTextureHeaderWords * sizeof(uint)), 0, &mapped), "vkMapMemory(hdTextures init)");
+        *(uint*)mapped = 0u;
         _vulkan.Api.UnmapMemory(_vulkan.Device, _hdTexturesMemory);
     }
 

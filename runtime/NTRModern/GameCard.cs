@@ -254,8 +254,12 @@ internal static class GameCard
 
         _transferOwner = processor;
         _position = 0;
+        if (GeometryDebug.TraceEnabled)
+        {
+            Interlocked.Increment(ref GeometryDebug.TraceCardWordCount);
+        }
         _cyclesPerByte = ((control & SlowCLK) != 0 ? 8 : 5) * SystemClock.BusCycle;
-        long firstWord = CommandBytes + (control & Gap1Length) + 4;
+        long firstWord = FastCard ? 4 : (CommandBytes + (control & Gap1Length) + 4);
         WordReady.ScheduleAt(SystemClock.CyclesOf(processor) + (firstWord * _cyclesPerByte));
     }
 

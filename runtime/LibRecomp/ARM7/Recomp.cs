@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace LibRecomp.ARM7;
 
 /// <summary>
@@ -61,10 +63,11 @@ public static class Recomp
     private static int s_spWarnings;
 
     public static void NoteEntry(uint address) { }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void NoteBlock(RecompContext ctx, uint address)
     {
         LastPC = address;
-        Savestate.OnBlock(NTRModern.Processor.ARM7, ctx, address);
+        if (Savestate.IsFreezeRequested) Savestate.OnBlock(NTRModern.Processor.ARM7, ctx, address);
         if (DriverMode && ctx.R13 is >= 0x03000000 and < 0x03800000 && s_spWarnings < 40)
         {
             s_spWarnings++;
@@ -72,7 +75,7 @@ public static class Recomp
                 $"[SPWARN] block pc=0x{address:X8} sp=0x{ctx.R13:X8} lr=0x{ctx.R14:X8} mode=0x{ctx.CPSR & 0x1F:X2}");
         }
 
-        PcTrace.Note(NTRModern.Processor.ARM7, ctx, address);
+        if (PcTrace.IsEnabled) PcTrace.Note(NTRModern.Processor.ARM7, ctx, address);
     }
 
     /// <summary>登记 <c>Funcs.ResumeTargets</c>;即时存档恢复线程时靠它把保存的 PC 映射回续点。</summary>

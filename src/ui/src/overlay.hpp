@@ -22,6 +22,7 @@ private:
         clock::time_point shownAt{};
         clock::duration duration{};
         bool hiding = false;
+        bool pendingRemoval = false;
         clock::time_point hideStartedAt{};
     };
 
@@ -31,6 +32,7 @@ private:
         clock::time_point shownAt{};
         clock::duration duration{};
         bool hiding = false;
+        bool pendingRemoval = false;
         clock::time_point hideStartedAt{};
     };
 
@@ -51,6 +53,7 @@ private:
     Rml::Element* mChatStackElement = nullptr;
     std::optional<clock::time_point> mMenuNotificationShownAt;
     std::optional<clock::time_point> mMenuNotificationHideAt;
+    bool mMenuNotificationPendingRemoval = false;
 };
 
 }  // namespace ui
