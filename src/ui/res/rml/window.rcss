@@ -932,3 +932,32 @@ window.modal.credits modal-content pane {
     white-space: normal;
     word-break: break-all;
 }
+
+.changelog-item {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12dp;
+    font-size: 15dp;
+    line-height: 1.45;
+    padding-left: 4dp;
+}
+
+.changelog-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: #F5EBCF;
+    white-space: normal;
+}
+
+.changelog-author {
+    flex: 0 0 auto;
+    padding: 1dp 7dp;
+    background-color: rgba(242, 201, 107, 16%);
+    border-width: 1dp;
+    border-color: rgba(242, 201, 107, 45%);
+    color: #F2C96B;
+    font-size: 12dp;
+    white-space: nowrap;
+}

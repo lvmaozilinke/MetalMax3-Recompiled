@@ -15,6 +15,13 @@ using Scheduler = NTRModern.ARM9.Scheduler;
 using MetalMax3.Roguelike;
 
 // 在独立进程内使用合成菜单和显存，避免接触玩家的 ROM 和存档。
+if (args is ["--crash-reporter"])
+{
+    TestCrashReporter();
+    Console.WriteLine("CRASH_REPORTER PASS");
+    return;
+}
+
 if (args is ["--mmfx"])
 {
     uint observed = 0;
@@ -3216,4 +3223,95 @@ static void TestBattleEffects()
     BattleEffects.NextFrame(false);
     Check(BattleEffects.NextFrame(true).IsEmpty && BattleEffects.NextFrame(true).IsEmpty, "battle exit");
     BattleEffects.Clear();
+}
+
+static void TestCrashReporter()
+{
+    // 1. SanitizeText redacts Windows & Unix user paths.
+    string redacted = CrashReporter.SanitizeText(
+        @"err C:\Users\Alice\AppData\mm3.log and /home/bob/.config and /Users/carol/logs");
+    Check(!redacted.Contains("Alice", StringComparison.OrdinalIgnoreCase), "windows username redacted");
+    Check(!redacted.Contains("bob", StringComparison.OrdinalIgnoreCase), "linux username redacted");
+    Check(!redacted.Contains("carol", StringComparison.OrdinalIgnoreCase), "macos username redacted");
+    Check(redacted.Contains("<USER>", StringComparison.Ordinal), "placeholder inserted");
+
+    string tempDir = Path.Combine(Path.GetTempPath(), $"mm3_crash_test_{Guid.NewGuid():N}");
+    try
+    {
+        Directory.CreateDirectory(tempDir);
+
+        // 2. WriteActiveSentinel -> ConsumePreviousSentinel once -> second call returns null.
+        string primaryLog = Path.Combine(tempDir, "mm3_test.log");
+        File.WriteAllText(primaryLog, @"started at C:\Users\SecretPlayer\MM3\mm3.exe\nboom");
+        string secondaryLog = Path.Combine(tempDir, "flight_recorder.log");
+        File.WriteAllText(secondaryLog, "T frame=123");
+        string dumpPath = Path.Combine(tempDir, CrashReporter.CrashesDirName, "pending_test_1.dmp");
+        Directory.CreateDirectory(Path.GetDirectoryName(dumpPath)!);
+        File.WriteAllBytes(dumpPath, [0x4D, 0x44, 0x4D, 0x50, 0x01, 0x02]);
+
+        CrashReporter.WriteActiveSentinel(tempDir, new SessionSentinel
+        {
+            SessionId = "test_1",
+            Pid = 1234,
+            Platform = "windows",
+            AppVersion = "2.0.0",
+            StartedAtUtc = DateTimeOffset.UtcNow,
+            LogPath = primaryLog,
+            SecondaryLogPath = secondaryLog,
+            DumpPath = dumpPath,
+        });
+        CrashReporter.MarkFatal(tempDir, "TEST: simulated crash");
+
+        SessionSentinel? consumed = CrashReporter.ConsumePreviousSentinel(tempDir);
+        Check(consumed is not null && consumed.SessionId == "test_1" && consumed.FatalRecorded, "sentinel consumed with fatal flag");
+        Check(CrashReporter.ConsumePreviousSentinel(tempDir) is null, "second consume returns null");
+
+        // 3. PackageCrashBundle produces valid zip with summary, sanitized logs, native trace, and crash.dmp.
+        CrashReportBundle bundle = CrashReporter.PackageCrashBundle(
+            tempDir,
+            consumed!,
+            nativeTraceText: "SIGSEGV at /home/alice/libmm3_ui.so");
+        Check(File.Exists(bundle.ZipPath), "crash zip created");
+        Check(bundle.HasDumpOrTrace, "bundle reports dump/trace");
+        Check(!File.Exists(dumpPath), "temp pending dump deleted after packaging");
+
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(bundle.ZipPath))
+        {
+            Check(zip.GetEntry("crash_summary.json") is not null, "summary json present");
+            Check(zip.GetEntry("mm3_test.log") is not null, "primary log present");
+            Check(zip.GetEntry("flight_recorder.log") is not null, "secondary log present");
+            Check(zip.GetEntry("native_trace.txt") is not null, "native trace present");
+            Check(zip.GetEntry("crash.dmp") is not null, "minidump present");
+
+            using var logReader = new StreamReader(zip.GetEntry("mm3_test.log")!.Open());
+            string zipLog = logReader.ReadToEnd();
+            Check(!zipLog.Contains("SecretPlayer", StringComparison.OrdinalIgnoreCase), "zip log redacted");
+
+            using var traceReader = new StreamReader(zip.GetEntry("native_trace.txt")!.Open());
+            string zipTrace = traceReader.ReadToEnd();
+            Check(!zipTrace.Contains("alice", StringComparison.OrdinalIgnoreCase), "zip trace redacted");
+        }
+
+        // 4. Retention cap keeps at most MaxRetainedCrashBundles zips.
+        for (int i = 2; i <= CrashReporter.MaxRetainedCrashBundles + 2; i++)
+        {
+            var s = new SessionSentinel
+            {
+                SessionId = $"test_{i}",
+                Pid = 1000 + i,
+                Platform = "windows",
+                AppVersion = "2.0.0",
+                StartedAtUtc = DateTimeOffset.UtcNow,
+                LogPath = primaryLog,
+            };
+            CrashReporter.PackageCrashBundle(tempDir, s);
+            Thread.Sleep(20);
+        }
+        int zipCount = Directory.GetFiles(Path.Combine(tempDir, CrashReporter.CrashesDirName), "mm3_crash_*.zip").Length;
+        Check(zipCount <= CrashReporter.MaxRetainedCrashBundles, $"retention cap respected ({zipCount})");
+    }
+    finally
+    {
+        try { Directory.Delete(tempDir, recursive: true); } catch { }
+    }
 }

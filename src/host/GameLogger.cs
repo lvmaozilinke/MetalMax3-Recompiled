@@ -59,9 +59,14 @@ internal static class GameLogger
     private static int s_pendingDrops;
     private static bool s_initialized;
     private static bool s_shutdown;
+    private static volatile bool s_fatalOccurred;
+    private static string s_logDir = "";
 
     /// <summary>本次运行的日志文件绝对路径;未初始化时为空串。</summary>
     public static string LogFilePath { get; private set; } = "";
+
+    /// <summary>上次会话异常退出后打包好的崩溃报告(仅在检测到残留哨兵时非空)。</summary>
+    public static CrashReportBundle? PendingPreviousCrash { get; private set; }
 
     /// <summary>日志系统是否已成功初始化(供其它模块决定是否需要自行回退输出)。</summary>
     public static bool IsInitialized { get; private set; }
@@ -86,10 +91,45 @@ internal static class GameLogger
             {
                 string logDir = Path.Combine(AppContext.BaseDirectory, "log");
                 Directory.CreateDirectory(logDir);
+                s_logDir = logDir;
+
+                // 必须在 CleanupOldLogs 之前消费哨兵并打包旧日志,否则崩溃现场可能被轮转删掉。
+                SessionSentinel? previous = CrashReporter.ConsumePreviousSentinel(logDir);
+                if (previous is not null)
+                {
+                    try
+                    {
+                        PendingPreviousCrash = CrashReporter.PackageCrashBundle(logDir, previous);
+                    }
+                    catch
+                    {
+                        // 打包失败不应阻止游戏启动。
+                    }
+                }
+
                 CleanupOldLogs(logDir);
 
-                string fileName = $"mm3_{DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}_{Environment.ProcessId}.log";
+                string sessionId = $"{DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}_{Environment.ProcessId}";
+                string fileName = $"mm3_{sessionId}.log";
                 LogFilePath = Path.Combine(logDir, fileName);
+
+                string? plannedDumpPath = null;
+                if (OperatingSystem.IsWindows())
+                {
+                    plannedDumpPath = Path.Combine(logDir, CrashReporter.CrashesDirName, $"pending_{sessionId}.dmp");
+                    WindowsCrashDump.Install(plannedDumpPath);
+                }
+
+                CrashReporter.WriteActiveSentinel(logDir, new SessionSentinel
+                {
+                    SessionId = sessionId,
+                    Pid = Environment.ProcessId,
+                    Platform = OperatingSystem.IsWindows() ? "windows" : "desktop",
+                    AppVersion = CrashReporter.GetAppVersion(),
+                    StartedAtUtc = DateTimeOffset.UtcNow,
+                    LogPath = LogFilePath,
+                    DumpPath = plannedDumpPath,
+                });
 
                 // FileShare.ReadWrite:运行中允许其它进程 / 资源管理器只读打开或复制日志。
                 var stream = new FileStream(LogFilePath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
@@ -237,6 +277,12 @@ internal static class GameLogger
             s_worker = null;
             s_initialized = false;
             IsInitialized = false;
+
+            // 若本轮已记录致命崩溃,保留哨兵以便下次启动提示玩家分享日志。
+            if (!s_fatalOccurred)
+            {
+                CrashReporter.ClearActiveSentinel(s_logDir);
+            }
         }
     }
 
@@ -305,6 +351,7 @@ internal static class GameLogger
         }
 
         Info("SESSION", $"pid={Environment.ProcessId} process={processPath}");
+        Info("SESSION", $"app_version={CrashReporter.GetAppVersion()}");
         Info("SESSION", $"base_dir={AppContext.BaseDirectory}");
         Info("SESSION", $"cwd={SafeCurrentDirectory()}");
         string[] effectiveArgs = args ?? [];
@@ -387,6 +434,8 @@ internal static class GameLogger
     /// </summary>
     public static void Fatal(string category, string message, Exception? ex = null)
     {
+        s_fatalOccurred = true;
+        CrashReporter.MarkFatal(s_logDir, $"{category}: {message}");
         string line = FormatLine("FATAL", category, message) + FormatExceptionChain(ex);
         BlockingCollection<string>? queue = s_queue;
 

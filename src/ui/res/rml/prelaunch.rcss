@@ -325,8 +325,11 @@ version-info {
     position: absolute;
     right: 64dp;
     bottom: 24dp;
-    display: block;
-    max-width: 36%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6dp;
+    max-width: 42%;
     color: #A2AF8C;
     text-align: right;
     font-size: 14dp;
@@ -336,7 +339,48 @@ version-info {
 body.mirrored version-info {
     right: auto;
     left: 64dp;
+    align-items: flex-start;
     text-align: left;
+}
+
+version-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8dp;
+}
+
+version-badge {
+    display: block;
+    padding: 3dp 9dp;
+    background-color: rgba(11, 20, 16, 92%);
+    border-width: 1dp;
+    border-color: var(--color-prelaunch-accent);
+    color: var(--color-prelaunch-accent);
+    font-family: var(--font-family-heading);
+    font-size: 14dp;
+    font-weight: bold;
+    letter-spacing: 0.8dp;
+}
+
+#changelog-btn {
+    padding: 3dp 11dp;
+    background-color: rgba(14, 28, 20, 92%);
+    border-width: 1dp;
+    border-color: #B6E57E;
+    color: #E8F5D4;
+    font-family: var(--font-family-body);
+    font-size: 14dp;
+    cursor: pointer;
+    transition: background-color 0.08s linear-in-out, color 0.08s linear-in-out;
+}
+
+#changelog-btn:hover,
+#changelog-btn:focus-visible,
+#changelog-btn:focus {
+    background-color: var(--color-prelaunch-accent);
+    border-color: #FFF0A9;
+    color: #182116;
 }
 
 #rom-status {
