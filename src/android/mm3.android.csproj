@@ -15,7 +15,7 @@
 
     <ApplicationId>io.github.mm3recomp.android</ApplicationId>
     <ApplicationVersion>5</ApplicationVersion>
-    <ApplicationDisplayVersion>1.9.5</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion>2.0.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- 让共享源码区分 Android（无桌面端 HostSettings）与桌面宿主。 -->
     <DefineConstants>$(DefineConstants);MM3_ANDROID</DefineConstants>
@@ -61,6 +61,8 @@
     <Compile Include="..\host\UiBridge.cs" Link="UiBridge.cs" />
     <!-- 即时存档槽位存储层（与桌面端共用同一份：槽位文件命名/缩略图/捕获调用）。 -->
     <Compile Include="..\host\SaveSlots.cs" Link="SaveSlots.cs" />
+    <!-- 2.0 跨平台崩溃检测、脱敏与日志打包核心（与桌面端共用）。 -->
+    <Compile Include="..\host\CrashReporter.cs" Link="CrashReporter.cs" />
     <!-- WAN 联机: 与 PC 端共用同一份 WanMultiplayer (P/Invoke "dswan" → libdswan.so, 与 dswan.dll 同源同 ABI)。
          Android 侧由 AndroidHost 负责 Poll / 聊天 / 事件 / 遥测, 见 src/android/AndroidHost.cs。 -->
     <Compile Include="..\host\WanMultiplayer.cs" Link="WanMultiplayer.cs" />

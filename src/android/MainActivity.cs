@@ -292,6 +292,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         PrepareEmbeddedContent();
         StartOverlayPolling();
 
+        if (AndroidHost.ConsumePendingPreviousCrash() is { } prevCrash)
+        {
+            ShowPreviousCrashDialog(prevCrash);
+        }
+
         // Android 13+ (mandatory for targetSdk 36 on Android 16/17): register predictive-back callback
         // so edge-swipe / back gestures route to HandleBack() instead of finishing the Activity.
         if (Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu)
@@ -1126,6 +1131,49 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         var (ok, message) = AndroidHost.ExportLogs(this);
         Toast.MakeText(this, message, ToastLength.Long)?.Show();
         AndroidLog.Info($"Export logs ok={ok}: {message}");
+    }
+
+    private void ShowPreviousCrashDialog(CrashReportBundle bundle)
+    {
+        try
+        {
+            string dumpHint = bundle.HasDumpOrTrace ? "（已包含原生崩溃追踪信息）" : "";
+            string body = $"检测到上次游戏可能未正常退出，已打包崩溃日志{dumpHint}。\n\n" +
+                          $"时间：{bundle.StartedAtLocal:yyyy-MM-dd HH:mm:ss}\n" +
+                          $"原因：{bundle.ReasonSummary}\n\n" +
+                          $"日志包位置：\n{bundle.DisplayPath}";
+
+            var dialog = new AlertDialog.Builder(this)
+                .SetTitle("检测到上次异常退出")
+                .SetMessage(body)
+                .SetPositiveButton("一键分享日志", (_, _) =>
+                {
+                    AndroidCrashHandler.ShareCrashBundle(this, bundle);
+                })
+                .SetNeutralButton("复制路径", (_, _) =>
+                {
+                    try
+                    {
+                        var cm = GetSystemService(Context.ClipboardService) as ClipboardManager;
+                        if (cm is not null)
+                        {
+                            cm.PrimaryClip = ClipData.NewPlainText("MM3 Crash Log Path", bundle.DisplayPath);
+                            Toast.MakeText(this, "已复制日志路径到剪贴板", ToastLength.Short)?.Show();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        AndroidLog.Warn($"Copy crash path failed: {ex.Message}");
+                    }
+                })
+                .SetNegativeButton("忽略", (_, _) => { })
+                .Create();
+            dialog?.Show();
+        }
+        catch (Exception ex)
+        {
+            AndroidLog.Warn($"ShowPreviousCrashDialog failed: {ex.Message}");
+        }
     }
 
     private void FocusDrawerItem(int index)

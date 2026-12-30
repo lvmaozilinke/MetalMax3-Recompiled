@@ -318,6 +318,15 @@ internal static unsafe class AndroidHost
     public static void SaveAndApplySettings() => SaveAndApply();
 
     private static bool s_initialized;
+    private static CrashReportBundle? s_pendingPreviousCrash;
+
+    /// <summary>Returns and clears the previous crash report detected during cold process startup.</summary>
+    public static CrashReportBundle? ConsumePendingPreviousCrash()
+    {
+        CrashReportBundle? bundle = s_pendingPreviousCrash;
+        s_pendingPreviousCrash = null;
+        return bundle;
+    }
 
     /// <summary>
     /// Called from <c>MainActivity.OnCreate</c>. Must be idempotent: Android recreates the Activity without killing the
@@ -330,7 +339,17 @@ internal static unsafe class AndroidHost
     {
         _context = context;
         AndroidPaths.Initialize(context);
+        if (!s_initialized)
+        {
+            // Check previous session sentinel BEFORE AndroidLog.Initialize rotates flight_recorder.log.
+            s_pendingPreviousCrash = AndroidCrashHandler.CheckPreviousCrash(context);
+        }
         AndroidLog.Initialize(context);
+        if (!s_initialized)
+        {
+            AndroidCrashHandler.InstallProcessHooks();
+            AndroidCrashHandler.BeginNewSession(context);
+        }
         string? perfDir = Path.GetDirectoryName(AndroidLog.FlightRecorderPath);
         if (!string.IsNullOrEmpty(perfDir))
         {
@@ -1223,6 +1242,7 @@ internal static unsafe class AndroidHost
 
     public static void OnPause()
     {
+        CrashReporter.MarkCleanBackground(AndroidPaths.LogDir, true);
         _paused = true;
         AndroidLog.Info(CpuAffinity.StopDvfsBoost());
         _boostDelayedDone = false;
@@ -1233,6 +1253,7 @@ internal static unsafe class AndroidHost
 
     public static void OnResume()
     {
+        CrashReporter.MarkCleanBackground(AndroidPaths.LogDir, false);
         _audio?.Resume();
         if (_surfaceReady)
         {
@@ -1294,6 +1315,10 @@ internal static unsafe class AndroidHost
         }
 
         OnSurfaceDestroyed();
+        if (!AndroidCrashHandler.FatalOccurred)
+        {
+            CrashReporter.ClearActiveSentinel(AndroidPaths.LogDir);
+        }
         AndroidLog.Info("Shutdown complete.");
     }
 
