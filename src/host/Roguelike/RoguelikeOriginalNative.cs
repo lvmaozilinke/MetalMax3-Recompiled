@@ -1741,6 +1741,175 @@ internal static class RoguelikeOriginalNative
         return false;
     }
 
+    internal static string BuildVehiclePreviewSummary(int vehicleRecord)
+    {
+        if (vehicleRecord is < 0 or >= VehicleCount) return "";
+        int[] holes = RoguelikeOriginalData.VehicleChassisHoles(vehicleRecord);
+        int main = holes.Count(h => h == 1);
+        int sub = holes.Count(h => h == 2);
+        int se = holes.Count(h => h == 3);
+        string holeDesc = string.Join(" / ", new[]
+        {
+            main > 0 ? $"主炮×{main}" : "",
+            sub > 0 ? $"副炮×{sub}" : "",
+            se > 0 ? $"S-E×{se}" : "",
+        }.Where(x => x.Length > 0));
+        if (string.IsNullOrEmpty(holeDesc)) holeDesc = "标准孔位";
+        var starterWep = RoguelikeConfig.GetStarterWeaponForVehicle(vehicleRecord);
+        string wepText = starterWep != null
+            ? (RoguelikeOriginalData.VehiclePart(starterWep.ItemId)?.Name ?? $"#{starterWep.ItemId}")
+            : "获取时随机配装武器/引擎/C装置";
+        return $"底盘孔位：{holeDesc} · 初始武装：{wepText}";
+    }
+
+    private static string RandomizeNewVehicleLoadout(byte[] ram, int vehicleRecord, int stage)
+    {
+        var rng = Random.Shared;
+        int v = VehicleBase + vehicleRecord * VehicleStride;
+        int[] holes = RoguelikeOriginalData.VehicleChassisHoles(vehicleRecord);
+        var added = new List<string>();
+        int minMargin = Math.Max(0, RoguelikeConfig.Current.Vehicles.MinSafeSpMargin);
+
+        static void WritePart(byte[] r, int addr, RogueVehiclePartDef part)
+        {
+            Span<byte> buf = stackalloc byte[VehicleShelfStride];
+            buf.Clear();
+            BinaryPrimitives.WriteUInt16LittleEndian(buf[0..2], (ushort)part.Id);
+            buf[0x06] = 0;
+            buf[0x07] = (byte)(part.Cat is 14 or 15 or 16 ? 1 : 0);
+            buf[0x08] = part.Cat == 13 ? (byte)0 : (byte)Math.Clamp(part.MaxAmmo, 0, 255);
+            BinaryPrimitives.WriteUInt16LittleEndian(buf[0x0A..0x0C], (ushort)Math.Clamp(part.Def, 0, 65535));
+            BinaryPrimitives.WriteUInt16LittleEndian(buf[0x0C..0x0E], (ushort)Math.Clamp(part.Atk, 0, 65535));
+            BinaryPrimitives.WriteUInt16LittleEndian(buf[0x0E..0x10], (ushort)Math.Clamp(part.MaxAmmo, 0, 65535));
+            BinaryPrimitives.WriteUInt16LittleEndian(buf[0x12..0x14], (ushort)Math.Clamp(part.Weight, 0, 65535));
+            buf.CopyTo(r.AsSpan(At(addr), VehicleShelfStride));
+        }
+
+        int maxTier = Math.Clamp(1 + Math.Max(1, stage) / 3, 2, 5);
+
+        // 1. 随机适配引擎（优先载重不低于原引擎）
+        var engines = RoguelikeOriginalData.VehicleParts
+            .Where(p => p.Cat == 12 && p.Atk > 0 && !string.IsNullOrWhiteSpace(p.Name))
+            .Where(p => RoguelikeOriginalData.VehiclePartTier(p.Id) <= maxTier)
+            .ToList();
+        int curEngLoad = U16(ram, v + 0x3C) != 0 ? U16(ram, v + 0x48) : 0;
+        var betterEng = engines.Where(p => p.Atk >= Math.Max(800, curEngLoad)).ToList();
+        if (betterEng.Count > 0)
+        {
+            var eng = betterEng[rng.Next(betterEng.Count)];
+            WritePart(ram, v + 0x3C, eng);
+            added.Add($"引擎「{eng.Name}」");
+        }
+
+        // 2. 随机 C 装置（确保净载重安全）
+        var cunits = RoguelikeOriginalData.VehicleParts
+            .Where(p => p.Cat == 13 && !string.IsNullOrWhiteSpace(p.Name))
+            .Where(p => RoguelikeOriginalData.VehiclePartTier(p.Id) <= maxTier)
+            .ToList();
+        if (cunits.Count > 0)
+        {
+            int curCWeight = U16(ram, v + 0x28) != 0 ? U16(ram, v + 0x28 + 0x12) : 0;
+            int netSp = ComputeVehicleNetSp(ram, v) + curCWeight;
+            var fitC = cunits.Where(p => netSp - p.Weight >= minMargin).ToList();
+            if (fitC.Count > 0)
+            {
+                var cu = fitC[rng.Next(fitC.Count)];
+                WritePart(ram, v + 0x28, cu);
+                added.Add($"C装置「{cu.Name}」");
+            }
+        }
+
+        // 3. 按底盘孔位随机配装 1~3 把武器
+        int installed = 0;
+        for (int h = 0; h < Math.Min(5, holes.Length) && installed < 3; h++)
+        {
+            int holeType = holes[h];
+            int cat = holeType switch { 1 => 14, 2 => 15, 3 => 16, _ => 0 };
+            if (cat == 0) continue;
+            int slotAddr = v + VehicleParts + (4 + h) * VehicleShelfStride;
+            if (U16(ram, slotAddr) != 0) { installed++; continue; }
+            int netSp = ComputeVehicleNetSp(ram, v);
+            var wPool = RoguelikeOriginalData.VehicleParts
+                .Where(p => p.Cat == cat && p.Atk > 0 && !string.IsNullOrWhiteSpace(p.Name))
+                .Where(p => RoguelikeOriginalData.VehiclePartTier(p.Id) <= maxTier && netSp - p.Weight >= minMargin)
+                .ToList();
+            if (wPool.Count == 0) continue;
+            var w = wPool[rng.Next(wPool.Count)];
+            WritePart(ram, slotAddr, w);
+            added.Add(w.Name);
+            installed++;
+        }
+
+        return added.Count > 0 ? $" · 随机配装：{string.Join("/", added)}" : "";
+    }
+
+    /// <summary>肉鸽模式：自动把战车货架里的废铁（679..687 / 693 / 695，不含近战武器 #549）直接回收折算为金钱。</summary>
+    internal static int AutoRecycleScrapToGold(byte[] ram, out string note)
+    {
+        note = "";
+        if (ram.Length < RamSize) return 0;
+        int totalGold = 0;
+        int totalCount = 0;
+        foreach (int rec in ActiveVehicleRecords(ram))
+        {
+            int v = VehicleBase + rec * VehicleStride;
+            int cap = Math.Clamp((int)U16(ram, v + VehicleCapacity), 0, VehicleShelfSlots);
+            for (int s = 0; s < cap; s++)
+            {
+                int slotAddr = v + VehicleShelf + s * VehicleShelfStride;
+                int itemId = U16(ram, slotAddr);
+                bool isScrap = itemId is (>= 679 and <= 687) or 693 or 695;
+                if (!isScrap) continue;
+                var def = RoguelikeOriginalData.Item(itemId);
+                int value = def?.Price is > 0 ? def.Price : 200;
+                ram.AsSpan(At(slotAddr), VehicleShelfStride).Clear();
+                totalGold += value;
+                totalCount++;
+            }
+        }
+        if (totalGold > 0)
+        {
+            TryAddGold(ram, totalGold, out _);
+            note = $"废铁自动回收 {totalCount} 件 → +{totalGold} G";
+            GameLogger.Info("ROGUELIKE", $"[AUTO_SCRAP] count={totalCount} gold={totalGold}");
+        }
+        return totalGold;
+    }
+
+    /// <summary>当 4 个战车槽位已满时，用新战车替换指定槽位的现有战车并随机配装。</summary>
+    internal static bool TryReplaceVehicleInSlot(byte[] ram, int seatSlot, int newVehicleRecord, int stage, out string note)
+    {
+        note = "";
+        if (ram.Length < RamSize) { note = "主存尚未就绪"; return false; }
+        if (seatSlot is < 0 or > 3) { note = "战车槽位必须在 1..4 之间"; return false; }
+        if (newVehicleRecord is < 0 or >= VehicleCount) { note = "新战车编号无效"; return false; }
+        int oldRec = unchecked((sbyte)ram[At(LiveSeats + seatSlot)]);
+        string oldName = oldRec is >= 0 and < VehicleCount ? RoguelikeOriginalData.VehicleDefaultName(oldRec) : "空位";
+        if (oldRec is >= 0 and < VehicleCount)
+        {
+            // 解除旧战车占位
+            W16(ram, VehicleObjBase + oldRec * VehicleObjStride + 0x18, 0x0000);
+        }
+        ram[At(LiveSeats + seatSlot)] = 0xFF;
+        ram[At(CommittedSeats + seatSlot)] = 0xFF;
+        ram[At(PendingSeats + seatSlot)] = 0xFF;
+
+        if (!TryGrantVehicle(ram, newVehicleRecord, out string gNote, stage))
+        {
+            // 回滚旧战车占位
+            if (oldRec is >= 0 and < VehicleCount)
+            {
+                W16(ram, VehicleObjBase + oldRec * VehicleObjStride + 0x18, 0x0008);
+                ram[At(LiveSeats + seatSlot)] = (byte)oldRec;
+                ram[At(CommittedSeats + seatSlot)] = (byte)oldRec;
+            }
+            note = gNote;
+            return false;
+        }
+        note = $"已将「{oldName}」替换为：{gNote}";
+        return true;
+    }
+
     public static bool TryGrantVehicle(int vehicleRecord, out string note, int stage = 0)
     {
         try { return TryGrantVehicle(Ram, vehicleRecord, out note, stage); }
@@ -1821,6 +1990,8 @@ internal static class RoguelikeOriginalNative
                 }
             }
         }
+        // 为新获得战车随机配装武器、引擎与 C 装置（尊重孔位与安全载重）
+        string randomGearNote = RandomizeNewVehicleLoadout(ram, vehicleRecord, stage);
         // 默认补满新战车的破损、SP、武器弹药与特殊炮弹，并标记地图对象为已拥有（0x0008）
         int pf = 0, sr = 0, ar = 0, shr = 0;
         RepairSingleVehicle(ram, vehicleRecord, ref pf, ref sr, ref ar, ref shr);
@@ -1862,6 +2033,8 @@ internal static class RoguelikeOriginalNative
             : $"已接收战车「{vehName}」并分配给第 {targetSlot + 1} 位驾驶员";
         if (!string.IsNullOrEmpty(bioWeaponNote))
             note += bioWeaponNote;
+        if (!string.IsNullOrEmpty(randomGearNote))
+            note += randomGearNote;
         if (limitedWeapons > 0)
             note += $"（武器已按当前战区限幅至 {weaponCap} 攻·0★，可在驿站升星解锁原版火力）";
         return true;

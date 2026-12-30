@@ -6811,14 +6811,20 @@ internal static unsafe class Program
                 _prevRogueMenuHeld = menuBtnDown;
 
                 bool shopView = RoguelikeRuntime.IsShopView;
-                bool lrLDown = shopView && (SlotKeyDown(ControlSlot.L) ||
+                bool starterView = !RoguelikeRuntime.StarterApplied &&
+                    RoguelikeRuntime.CurrentPhase is MetalMax3.Roguelike.RogueRunPhase.StarterSelect or MetalMax3.Roguelike.RogueRunPhase.Hub;
+                bool hubMapView = RoguelikeRuntime.StarterApplied &&
+                    RoguelikeRuntime.CurrentPhase == MetalMax3.Roguelike.RogueRunPhase.Hub && !shopView;
+                bool lrLDown = (shopView || starterView || hubMapView) && (SlotKeyDown(ControlSlot.L) ||
                     (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.L])));
-                bool lrRDown = shopView && (SlotKeyDown(ControlSlot.R) ||
+                bool lrRDown = (shopView || starterView || hubMapView) && (SlotKeyDown(ControlSlot.R) ||
                     (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.R])));
                 if (lrLDown && !_prevRogueLHeld && _emulationStarted)
-                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_shop_tab_step:-1"));
+                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0,
+                        shopView ? "orig_shop_tab_step:-1" : starterView ? "orig_diff_step:-1" : "orig_map_pan:-1"));
                 if (lrRDown && !_prevRogueRHeld && _emulationStarted)
-                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_shop_tab_step:1"));
+                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0,
+                        shopView ? "orig_shop_tab_step:1" : starterView ? "orig_diff_step:1" : "orig_map_pan:1"));
                 _prevRogueLHeld = lrLDown;
                 _prevRogueRHeld = lrRDown;
 

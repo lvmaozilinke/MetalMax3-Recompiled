@@ -33,7 +33,7 @@ window.modal.game-dialog {
 
 .game-dialog.centered-dialog modal-body {
     bottom: 5.83333rem;
-    text-align: center;
+    text-align: left;
     image-color: rgba(255, 255, 255, 255);
 }
 
@@ -113,7 +113,7 @@ window.modal.game-dialog {
     line-height: 1.18em;            /* 行距按自身字号比例走（想固定行距也可以改 rem） */
     white-space: normal;
     word-break: normal;
-    overflow: auto;
+    overflow: hidden;
     pointer-events: auto;
 }
 

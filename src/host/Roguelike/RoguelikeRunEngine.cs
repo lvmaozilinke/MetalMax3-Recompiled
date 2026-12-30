@@ -12,6 +12,27 @@ internal enum RogueEventKind
     AcquireVehicle,
     RecruitPochy,
     WastelandEncounter,
+    Shop,
+    SupplyStation,
+}
+
+internal sealed record RogueMapNode(
+    string Id,
+    int Floor,
+    int Lane,
+    RogueEventNode Event,
+    List<string> NextIds);
+
+internal sealed class RoguePostBattleReport
+{
+    public string DefeatedTitle { get; set; } = "";
+    public int Stage { get; set; }
+    public int BountyPayout { get; set; }
+    public bool IsBossClear { get; set; }
+    public string RecoveryNote { get; set; } = "";
+    public RogueEventNode? SpecialEvent { get; set; }
+    public bool SpecialEventClaimed { get; set; }
+    public string SpecialEventNote { get; set; } = "";
 }
 
 internal sealed record RogueEventNode(
@@ -85,6 +106,10 @@ internal sealed class RogueRunSaveSnapshot
     public List<string> DefeatedBounties { get; set; } = [];
     public int TotalGoldEarned { get; set; }
     public int ChoicesResolved { get; set; }
+    public int SpireAct { get; set; }
+    public List<RogueMapNode> MapNodes { get; set; } = [];
+    public string? CurrentMapNodeId { get; set; }
+    public List<string> VisitedMapNodeIds { get; set; } = [];
 }
 
 internal sealed class RogueRewardOptionDto
@@ -119,7 +144,7 @@ internal sealed class RogueEncounterHistoryDto
 /// </summary>
 internal sealed class RoguelikeRunState
 {
-    internal const int MaxStages = 6;
+    internal const int MaxStages = 15;
     internal const int MaxChips = 4;
 
     private readonly Random _rng = new();
@@ -234,6 +259,16 @@ internal sealed class RoguelikeRunState
     internal List<string> DefeatedBounties { get; } = [];
     internal int TotalGoldEarned { get; private set; }
     internal int ChoicesResolved { get; private set; }
+    internal int SpireAct { get; private set; }
+    internal List<RogueMapNode> MapNodes { get; } = [];
+    internal string? CurrentMapNodeId { get; private set; }
+    internal List<string> VisitedMapNodeIds { get; } = [];
+    internal RoguePostBattleReport? PostBattleReport { get; private set; }
+    internal string? ActiveSupplyNodeId { get; private set; }
+    internal HashSet<string> UsedSupplyOptions { get; } = new(StringComparer.Ordinal);
+
+    internal int CurrentActIndex => Math.Max(0, (Stage - 1) / MaxStages);
+    internal int CurrentActFloor => ((Stage - 1) % MaxStages) + 1;
 
     internal void Reset(bool preserveDifficulty = false)
     {
@@ -258,6 +293,13 @@ internal sealed class RoguelikeRunState
         DefeatedBounties.Clear();
         TotalGoldEarned = 0;
         ChoicesResolved = 0;
+        SpireAct = 0;
+        MapNodes.Clear();
+        CurrentMapNodeId = null;
+        VisitedMapNodeIds.Clear();
+        PostBattleReport = null;
+        ActiveSupplyNodeId = null;
+        UsedSupplyOptions.Clear();
         _seenEncounters.Clear();
         RollStarterChoices();
     }
@@ -425,6 +467,10 @@ internal sealed class RoguelikeRunState
             DefeatedBounties = DefeatedBounties.ToList(),
             TotalGoldEarned = TotalGoldEarned,
             ChoicesResolved = ChoicesResolved,
+            SpireAct = SpireAct,
+            MapNodes = MapNodes.ToList(),
+            CurrentMapNodeId = CurrentMapNodeId,
+            VisitedMapNodeIds = VisitedMapNodeIds.ToList(),
         };
     }
 
@@ -472,6 +518,13 @@ internal sealed class RoguelikeRunState
         DefeatedBounties.AddRange(data.DefeatedBounties ?? []);
         TotalGoldEarned = Math.Max(0, data.TotalGoldEarned);
         ChoicesResolved = Math.Max(0, data.ChoicesResolved);
+        SpireAct = Math.Max(0, data.SpireAct);
+        MapNodes.Clear();
+        if (data.MapNodes != null) MapNodes.AddRange(data.MapNodes);
+        CurrentMapNodeId = string.IsNullOrWhiteSpace(data.CurrentMapNodeId) ? null : data.CurrentMapNodeId;
+        VisitedMapNodeIds.Clear();
+        if (data.VisitedMapNodeIds != null) VisitedMapNodeIds.AddRange(data.VisitedMapNodeIds);
+        PostBattleReport = null;
         _seenEncounters.Clear();
     }
 
@@ -809,13 +862,14 @@ internal sealed class RoguelikeRunState
             .ToList();
 
         bool hasVehicle = snap?.Vehicles.Count > 0;
-        int humanCount = hasVehicle ? 2 : 4;
+        int humanCount = hasVehicle ? 3 : 5;
+        int gearStage = Stage + CurrentDifficulty.BonusGearTierOffset;
         // 同战区优先展示有原生效果及名称的条目，其次按 ItemTier 落入战区推荐档位。
         var preferred = allGear
-            .Where(it => RoguelikeOriginalData.HasItemEffect(it.Id) && MatchesStageTier(Stage, RoguelikeOriginalData.ItemTier(it.Id)))
+            .Where(it => RoguelikeOriginalData.HasItemEffect(it.Id) && MatchesStageTier(gearStage, RoguelikeOriginalData.ItemTier(it.Id)))
             .OrderBy(_ => _rng.Next());
         var targetTier = allGear
-            .Where(it => MatchesStageTier(Stage, RoguelikeOriginalData.ItemTier(it.Id)))
+            .Where(it => MatchesStageTier(gearStage, RoguelikeOriginalData.ItemTier(it.Id)))
             .OrderBy(_ => _rng.Next());
         var richGear = allGear
             .Where(it => RoguelikeOriginalData.HasItemEffect(it.Id))
@@ -952,106 +1006,413 @@ internal sealed class RoguelikeRunState
 
     internal void GenerateNodesForStage(RogueOriginalSnapshot? snap)
     {
-        CurrentNodes.Clear();
         if (ShopOffers.Count == 0) GenerateShopOffers(snap);
+        EnsureSpireMap(snap);
+        SyncCurrentNodesFromMap();
+    }
 
-        int? recruitRecord = FindRecruitableRecord(snap);
-        byte[]? liveRam = null;
-        try { liveRam = NTRModern.WanHooks.MainRam; } catch { }
+    internal void EnsureSpireMap(RogueOriginalSnapshot? snap)
+    {
+        int act = CurrentActIndex;
+        bool needNewAct = MapNodes.Count == 0 || SpireAct != act;
+        if (!needNewAct) return;
 
-        bool isBountyStage = Stage == 3 || Stage == 6 || (Stage > MaxStages && Stage % 2 == 0);
-        if (isBountyStage)
-        {
-            CurrentNodes.Add(CreateRandomBountyNode($"s{Stage}_boss",
-                Stage == MaxStages ? "最终赏金首" : Stage > MaxStages ? $"无尽赏金首 #{Stage}" : $"赏金首 #{Stage}", snap));
-            if (!ClaimedPreBossSupply && !ClaimedStageSupport)
-            {
-                (int ItemId, int Qty)[] preItems = Stage <= 3 ? [(20, 2), (62, 2)] : [(19, 2), (64, 2)];
-                CurrentNodes.Add(new(
-                    $"s{Stage}_presupply", RogueEventKind.SupplyCache,
-                    "战前整备与全修",
-                    "复活并回满全队 HP 与技能 · 全修战车破损/SP/弹药/炮弹。",
-                    null, 0, null, Stage >= 6 ? 300 : 150, preItems, -1, IsPreBossSupply: true));
-            }
-            return;
-        }
+        SpireAct = act;
+        MapNodes.Clear();
+        CurrentMapNodeId = null;
+        VisitedMapNodeIds.Clear();
 
         bool hasVehicle = snap?.Vehicles.Count > 0;
         int ownedVehicles = snap?.Vehicles.Count ?? 0;
-        var normalNode = CreateRandomMonsterNode($"s{Stage}_normal", RogueEventKind.Battle, "遭遇战", hasVehicle, ownedVehicles);
-        var eliteNode = CreateRandomMonsterNode($"s{Stage}_elite", RogueEventKind.EliteBattle, "精英战", hasVehicle, ownedVehicles);
-        CurrentNodes.Add(normalNode);
-        CurrentNodes.Add(eliteNode);
+        int baseStage = act * MaxStages;
 
-        if (!ClaimedStageSupport)
+        RogueMapNode MakeBattle(string id, int floor, int lane, RogueEventKind kind, string label)
+            => new(id, floor, lane, CreateRandomMonsterNode(id, kind, label, hasVehicle, ownedVehicles), []);
+
+        RogueMapNode MakeShop(string id, int floor, int lane)
+            => new(id, floor, lane, new(id, RogueEventKind.Shop,
+                "荒野补给商店", "购买武装/消耗品、改造战车、回收换钱。",
+                null, 0, null, 0, null), []);
+
+        RogueMapNode MakeSupplyStation(string id, int floor, int lane)
+            => new(id, floor, lane, new(id, RogueEventKind.SupplyStation,
+                "前线补给点", "自选付费整备：全队复活回满、战车补给/全修、属性特训或免费小休。",
+                null, 0, null, 0, null), []);
+
+        RogueMapNode MakeTreasure(string id, int floor, int lane)
         {
-            int airdropChance = Math.Clamp(RoguelikeConfig.Current.Run.EndlessVehicleAirdropChancePct, 0, 100);
-            if (Stage == 2 || Stage == 4 || (Stage >= 7 && Stage % 2 == 1 && (snap?.Vehicles.Count ?? 0) < 4 && _rng.Next(100) < airdropChance))
+            int stageNum = baseStage + floor;
+            int roll = _rng.Next(3);
+            if (roll == 0)
             {
-                int randVeh = PickRandomUnownedVehicle(snap, liveRam);
-                if (randVeh >= 0)
+                var supplyItems = PickVariedConsumables(2, stageNum >= 4);
+                int bonusGold = 150 + Math.Min(stageNum, 12) * 50;
+                return new(id, floor, lane, new(id, RogueEventKind.SupplyCache,
+                    "荒野补给宝箱", "领取物资 · 复活并回满 HP/技能 · 附带资金。",
+                    null, 0, null, bonusGold, supplyItems), []);
+            }
+            if (roll == 1)
+            {
+                return new(id, floor, lane, new(id, RogueEventKind.SupplyCache,
+                    "战地改装工坊", "全队攻击/战斗/驾驶/破坏永久 +5 · 回复全队状态。",
+                    null, 0, null, 80, null), []);
+            }
+            int gearId = PickTieredEquipment(stageNum, snap);
+            string gn = RoguelikeOriginalData.Item(gearId)?.DisplayName ?? $"#{gearId}";
+            return new(id, floor, lane, new(id, RogueEventKind.SupplyCache,
+                $"废土宝箱：{gn}", "意外缴获装备 · 空槽自动穿戴 · 附带 150G 与回复。",
+                null, 0, null, 150, [(gearId, 1)]), []);
+        }
+
+        RogueMapNode MakeEvent(string id, int floor, int lane)
+        {
+            if (CreateRandomChoiceEncounterNode() is { } choiceNode)
+                return new(id, floor, lane, choiceNode with { Id = id }, []);
+            return MakeTreasure(id, floor, lane);
+        }
+
+        // 15 层复杂分支爬塔 DAG：B5 / B10 / B15 三个 BOSS，保证 6 个商店 + 3 个补给点
+        static void ConnectLayers(IReadOnlyList<RogueMapNode> from, IReadOnlyList<RogueMapNode> to)
+        {
+            if (from.Count == 0 || to.Count == 0) return;
+            if (to.Count == 1)
+            {
+                foreach (var a in from) a.NextIds.Add(to[0].Id);
+                return;
+            }
+            if (from.Count == 1)
+            {
+                foreach (var b in to) from[0].NextIds.Add(b.Id);
+                return;
+            }
+            var covered = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < from.Count; i++)
+            {
+                double t = from.Count == 1 ? 0.5 : i / (double)(from.Count - 1);
+                int center = (int)Math.Round(t * (to.Count - 1));
+                int lo = Math.Max(0, center - 1);
+                int hi = Math.Min(to.Count - 1, center + (i % 2 == 0 ? 1 : 0));
+                if (lo == hi && hi < to.Count - 1) hi++;
+                for (int j = lo; j <= hi; j++)
                 {
-                    CurrentNodes.Add(new($"s{Stage}_vehicle_{randVeh}", RogueEventKind.AcquireVehicle,
-                        $"空投战车：{RoguelikeOriginalData.VehicleDefaultName(randVeh)}",
-                        "随机空投原版战车，接收时已全修并补满 SP 与弹药。",
-                        null, 0, null, 0, null, VehicleRecord: randVeh));
-                    return;
+                    if (!from[i].NextIds.Contains(to[j].Id))
+                        from[i].NextIds.Add(to[j].Id);
+                    covered.Add(to[j].Id);
                 }
             }
-            bool humanSlotsFull = snap != null && snap.Party.Length > 3 && snap.Party.Take(3).All(slot => slot >= 0);
-            bool canRecruitPochy = Stage >= 2 && snap != null && snap.Party.Length > 3 && snap.Party[3] < 0;
-            bool offerPochy = canRecruitPochy
-                && (humanSlotsFull || recruitRecord == null || _rng.Next(100) < 40);
-            if (offerPochy)
+            for (int j = 0; j < to.Count; j++)
             {
-                CurrentNodes.Add(new($"s{Stage}_pochy", RogueEventKind.RecruitPochy,
-                    "荒野救助：随行犬波奇",
-                    "编入第 4 动物槽位，等级同步主角并解锁犬系专属装备",
-                    null, 0, null, 0, null));
+                if (covered.Contains(to[j].Id)) continue;
+                double t = to.Count == 1 ? 0.5 : j / (double)(to.Count - 1);
+                int src = Math.Clamp((int)Math.Round(t * (from.Count - 1)), 0, from.Count - 1);
+                if (!from[src].NextIds.Contains(to[j].Id))
+                    from[src].NextIds.Add(to[j].Id);
             }
-            else if (recruitRecord is { } r)
+        }
+
+        var allLayers = new List<List<RogueMapNode>>();
+        for (int floor = 1; floor <= MaxStages; floor++)
+        {
+            var layer = new List<RogueMapNode>();
+            int absStage = baseStage + floor;
+            if (floor is 5 or 10 or 15)
             {
-                if (Stage >= 2 && _rng.Next(100) < 35 && CreateRandomChoiceEncounterNode() is { } choiceNode)
-                    CurrentNodes.Add(choiceNode);
-                else
-                    CurrentNodes.Add(CreateRecruitNode($"s{Stage}_recruit", r, snap));
+                string title = floor == 15 && act == 0 ? "最终赏金首" : $"赏金首 B{absStage}";
+                layer.Add(new RogueMapNode($"a{act}_f{floor}_boss", floor, 0,
+                    CreateRandomBountyNode($"a{act}_f{floor}_boss", title, snap, absStage), []));
+            }
+            else if (floor is 2 or 4 or 7 or 9 or 12 or 14)
+            {
+                // 商店层：2..3 分支，必然包含明确标记的商店
+                int cnt = floor is 4 or 9 or 14 ? 2 : 3;
+                for (int i = 0; i < cnt; i++)
+                {
+                    string id = $"a{act}_f{floor}_{i}";
+                    if (i == 0) layer.Add(MakeShop(id, floor, i));
+                    else if (i == 1) layer.Add(MakeBattle(id, floor, i, floor >= 7 ? RogueEventKind.EliteBattle : RogueEventKind.Battle, floor >= 7 ? "精英哨卡" : "荒野遭遇战"));
+                    else layer.Add(MakeEvent(id, floor, i));
+                }
+            }
+            else if (floor is 3 or 8 or 13)
+            {
+                // 补给层：2..3 分支，必然包含前线补给点
+                int cnt = _rng.Next(2) == 0 ? 2 : 3;
+                for (int i = 0; i < cnt; i++)
+                {
+                    string id = $"a{act}_f{floor}_{i}";
+                    if (i == 0) layer.Add(MakeSupplyStation(id, floor, i));
+                    else if (i == 1) layer.Add(MakeTreasure(id, floor, i));
+                    else layer.Add(MakeBattle(id, floor, i, RogueEventKind.EliteBattle, "精英伏击"));
+                }
             }
             else
             {
-                if (_rng.Next(100) < 60 && CreateRandomChoiceEncounterNode() is { } choiceNode)
+                // 常规推进层：1(偶发单线), 2, 3, 或 4 分支
+                int cnt = floor == 1 ? (_rng.Next(2) == 0 ? 2 : 3) : (_rng.Next(3) switch { 0 => 2, 1 => 3, _ => 4 });
+                for (int i = 0; i < cnt; i++)
                 {
-                    CurrentNodes.Add(choiceNode);
-                    return;
-                }
-                int roll = _rng.Next(3);
-                if (roll == 0)
-                {
-                    var supplyItems = PickVariedConsumables(2, Stage >= 4);
-                    int bonusGold = 150 + Math.Min(Stage, 12) * 50;
-                    CurrentNodes.Add(new($"s{Stage}_supply", RogueEventKind.SupplyCache,
-                        "荒野补给箱",
-                        "领取物资 · 复活并回满 HP/技能 · 全修战车。",
-                        null, 0, null, bonusGold, supplyItems));
-                }
-                else if (roll == 1)
-                {
-                    CurrentNodes.Add(new($"s{Stage}_workshop", RogueEventKind.SupplyCache,
-                        "战地改装工坊",
-                        "全队攻击/战斗/驾驶/破坏永久 +5 · 全修战车与回满状态。",
-                        null, 0, null, 80, null));
-                }
-                else
-                {
-                    int gearId = PickTieredEquipment(Stage, snap);
-                    string gn = RoguelikeOriginalData.Item(gearId)?.DisplayName ?? $"#{gearId}";
-                    CurrentNodes.Add(new($"s{Stage}_blackmarket", RogueEventKind.SupplyCache,
-                        $"废土黑市箱：{gn}",
-                        "意外缴获装备 · 空槽自动穿戴 · 附带 150G 与回复。",
-                        null, 0, null, 150, [(gearId, 1)]));
+                    string id = $"a{act}_f{floor}_{i}";
+                    if (i == 0) layer.Add(MakeBattle(id, floor, i, RogueEventKind.Battle, floor <= 4 ? "前哨遭遇战" : "深区遭遇战"));
+                    else if (i == 1 && cnt >= 3) layer.Add(MakeBattle(id, floor, i, RogueEventKind.EliteBattle, "精英突袭"));
+                    else if (i == cnt - 1) layer.Add(MakeTreasure(id, floor, i));
+                    else layer.Add(MakeEvent(id, floor, i));
                 }
             }
+            allLayers.Add(layer);
+            MapNodes.AddRange(layer);
+        }
+
+        for (int f = 0; f < allLayers.Count - 1; f++)
+            ConnectLayers(allLayers[f], allLayers[f + 1]);
+    }
+
+    internal List<RogueMapNode> GetReachableMapNodes()
+    {
+        if (MapNodes.Count == 0) return [];
+        if (string.IsNullOrWhiteSpace(CurrentMapNodeId))
+        {
+            int curFloor = CurrentActFloor;
+            return MapNodes.Where(n => n.Floor == curFloor && !VisitedMapNodeIds.Contains(n.Id))
+                .OrderBy(n => n.Lane).ToList();
+        }
+        var current = MapNodes.FirstOrDefault(n => n.Id == CurrentMapNodeId);
+        if (current == null || current.NextIds.Count == 0)
+        {
+            int curFloor = CurrentActFloor;
+            return MapNodes.Where(n => n.Floor == curFloor && !VisitedMapNodeIds.Contains(n.Id))
+                .OrderBy(n => n.Lane).ToList();
+        }
+        var nextSet = new HashSet<string>(current.NextIds, StringComparer.Ordinal);
+        return MapNodes.Where(n => nextSet.Contains(n.Id)).OrderBy(n => n.Lane).ToList();
+    }
+
+    internal void SyncCurrentNodesFromMap()
+    {
+        CurrentNodes.Clear();
+        foreach (var mn in GetReachableMapNodes())
+        {
+            CurrentNodes.Add(mn.Event);
         }
     }
+
+    /// <summary>
+    /// 迷雾视野计算：仅揭示「已走过节点」+「当前可达节点」+「沿可达路径向前最多 2 层的节点」；
+    /// 其余分支及更远层节点在路线图上以迷雾隐藏。
+    /// </summary>
+    internal HashSet<string> ComputeVisibleMapNodeIds(int lookaheadDepth = 2)
+    {
+        var visible = new HashSet<string>(VisitedMapNodeIds, StringComparer.Ordinal);
+        var byId = MapNodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
+        var frontier = new Queue<(string Id, int Depth)>();
+        foreach (var mn in GetReachableMapNodes())
+        {
+            if (visible.Add(mn.Id))
+                frontier.Enqueue((mn.Id, 0));
+        }
+        while (frontier.Count > 0)
+        {
+            var (id, depth) = frontier.Dequeue();
+            if (depth >= lookaheadDepth) continue;
+            if (!byId.TryGetValue(id, out var node)) continue;
+            foreach (string nextId in node.NextIds)
+            {
+                if (visible.Add(nextId))
+                    frontier.Enqueue((nextId, depth + 1));
+            }
+        }
+        return visible;
+    }
+
+    internal void EnterSupplyStation(string nodeId)
+    {
+        ActiveSupplyNodeId = nodeId;
+        UsedSupplyOptions.Clear();
+    }
+
+    internal bool ApplySupplyStationOption(byte[] ram, string optionId, out string note)
+    {
+        if (UsedSupplyOptions.Contains(optionId))
+        {
+            note = "该补给服务本次已使用。";
+            return false;
+        }
+        bool ok;
+        switch (optionId)
+        {
+            case "heal_full":
+            {
+                int cost = 100 + Stage * 20;
+                if (!TrySpendChoiceGold(ram, cost, out string pay)) { note = pay; return false; }
+                ok = RoguelikeOriginalNative.TryHealAllParty(ram, out string hNote);
+                note = ok ? $"{pay} · {hNote}" : hNote;
+                break;
+            }
+            case "refill_veh":
+            {
+                var (mSp, spCost, mAmmo, ammoCost) = RoguelikeOriginalNative.ComputeVehicleRefillCosts(ram);
+                if (mSp <= 0 && mAmmo <= 0)
+                {
+                    note = "所有战车 SP 与弹药已满，无需补充。";
+                    return false;
+                }
+                ok = RoguelikeOriginalNative.TryPaidRefillVehicles(ram, refillSp: mSp > 0, refillAmmo: mAmmo > 0, out note);
+                break;
+            }
+            case "repair_veh":
+            {
+                if (RoguelikeOriginalNative.ActiveVehicleRecords(ram).Count == 0)
+                {
+                    note = "当前没有战车需要修理。";
+                    return false;
+                }
+                const int cost = 180;
+                if (!TrySpendChoiceGold(ram, cost, out string pay)) { note = pay; return false; }
+                ok = RoguelikeOriginalNative.TryRepairActiveVehicles(ram, out string rNote);
+                note = ok ? $"{pay} · {rNote}" : rNote;
+                break;
+            }
+            case "train_stats":
+            {
+                const int cost = 220;
+                if (!TrySpendChoiceGold(ram, cost, out string pay)) { note = pay; return false; }
+                ok = RoguelikeOriginalNative.TryBoostPartyCombatStats(ram, 4, out string tNote);
+                note = ok ? $"{pay} · {tNote}" : tNote;
+                break;
+            }
+            case "free_rest":
+            {
+                int healed = 0;
+                for (int slot = 0; slot < 4; slot++)
+                {
+                    int rec = unchecked((sbyte)ram[PartyOffset + slot]);
+                    if (rec is < 0 or >= 10) continue;
+                    int hOff = HumanBaseOffset + rec * HumanStride;
+                    int maxHp = ReadU16(ram, hOff + 0x1A);
+                    int curHp = ReadU16(ram, hOff + HumanHpOffset);
+                    if (maxHp <= 0 || curHp <= 0 || curHp >= maxHp) continue;
+                    int next = Math.Min(maxHp, curHp + Math.Max(1, maxHp * 40 / 100));
+                    WriteU16(ram, hOff + HumanHpOffset, next);
+                    healed++;
+                }
+                RoguelikeOriginalNative.RestorePartySkillUses(ram);
+                ok = true;
+                note = healed > 0 ? $"免费小休：已为 {healed} 名存活队员回复 40% HP 并恢复技能次数" : "免费小休：全队状态良好，已恢复技能次数";
+                break;
+            }
+            default:
+                note = $"未知补给选项：{optionId}";
+                return false;
+        }
+        if (ok) UsedSupplyOptions.Add(optionId);
+        return ok;
+    }
+
+    internal void AdvanceMapAfterNode(string nodeId)
+    {
+        var mn = MapNodes.FirstOrDefault(n => string.Equals(n.Id, nodeId, StringComparison.Ordinal));
+        if (mn == null) return;
+        if (!VisitedMapNodeIds.Contains(mn.Id))
+            VisitedMapNodeIds.Add(mn.Id);
+        CurrentMapNodeId = mn.Id;
+        if (mn.Event.Kind is not (RogueEventKind.Battle or RogueEventKind.EliteBattle or RogueEventKind.BountyBoss))
+        {
+            // 非战斗节点（商店/宝箱/补给点/事件）完成后同步推进层数。
+            if (CurrentActFloor == mn.Floor)
+                Stage = Math.Max(Stage, CurrentActIndex * MaxStages + mn.Floor + 1);
+            ClaimedStageSupport = false;
+        }
+        SyncCurrentNodesFromMap();
+    }
+
+    internal RoguePostBattleReport CreatePostBattleReport(
+        RogueEventNode clearedNode,
+        int bountyPayout,
+        string recoveryNote,
+        bool isBossClear,
+        RogueOriginalSnapshot? snap)
+    {
+        if (MapNodes.Any(n => string.Equals(n.Id, clearedNode.Id, StringComparison.Ordinal)))
+        {
+            if (!VisitedMapNodeIds.Contains(clearedNode.Id))
+                VisitedMapNodeIds.Add(clearedNode.Id);
+            CurrentMapNodeId = clearedNode.Id;
+        }
+
+        // 战后结算事件：把「队友加入 / 救助波奇 / 空投战车」放到这里，不再混入路线图三选一！
+        RogueEventNode? special = null;
+        if (!isBossClear)
+        {
+            byte[]? liveRam = null;
+            try { liveRam = NTRModern.WanHooks.MainRam; } catch { }
+
+            int? recruitRecord = FindRecruitableRecord(snap);
+            bool humanSlotsFull = snap != null && snap.Party.Length > 3 && snap.Party.Take(3).All(slot => slot >= 0);
+            bool canRecruitPochy = Stage >= 1 && snap != null && snap.Party.Length > 3 && snap.Party[3] < 0;
+
+            if (clearedNode.Kind == RogueEventKind.BountyBoss || Stage == 2 || Stage == 4)
+            {
+                int randVeh = PickRandomUnownedVehicle(snap, liveRam);
+                if (randVeh >= 0 && (snap?.Vehicles.Count ?? 0) < 4)
+                {
+                    special = new($"post_veh_{Stage}_{randVeh}", RogueEventKind.AcquireVehicle,
+                        $"缴获空投战车：{RoguelikeOriginalData.VehicleDefaultName(randVeh)}",
+                        "战后搜刮发现可用原版战车，接收时已全修并补满 SP 与弹药。",
+                        null, 0, null, 0, null, VehicleRecord: randVeh);
+                }
+            }
+            if (special == null && canRecruitPochy && (humanSlotsFull || recruitRecord == null || _rng.Next(100) < 35))
+            {
+                special = new($"post_pochy_{Stage}", RogueEventKind.RecruitPochy,
+                    "战后遇险救助：随行犬波奇",
+                    "战斗结束后在废墟中救出波奇，可编入第 4 动物槽位并同步主角等级。",
+                    null, 0, null, 0, null);
+            }
+            else if (special == null && recruitRecord is { } r && (Stage <= 2 || _rng.Next(100) < 55))
+            {
+                special = CreateRecruitNode($"post_recruit_{Stage}", r, snap);
+            }
+        }
+
+        PostBattleReport = new RoguePostBattleReport
+        {
+            DefeatedTitle = clearedNode.Title,
+            Stage = Stage,
+            BountyPayout = bountyPayout,
+            IsBossClear = isBossClear,
+            RecoveryNote = recoveryNote,
+            SpecialEvent = special,
+        };
+        return PostBattleReport;
+    }
+
+    internal bool ApplyPostBattleSpecialEvent(byte[] ram, out string note)
+    {
+        var report = PostBattleReport;
+        var ev = report?.SpecialEvent;
+        if (report == null || ev == null || report.SpecialEventClaimed)
+        {
+            note = "当前没有可处理的战后特殊事件。";
+            return false;
+        }
+        bool ok = false;
+        if (ev.Kind == RogueEventKind.RecruitAlly)
+            ok = RoguelikeOriginalNative.TryRecruitHuman(ram, ev.RecruitRecord, out note);
+        else if (ev.Kind == RogueEventKind.RecruitPochy)
+            ok = RoguelikeOriginalNative.TryRecruitPochy(ram, out note);
+        else if (ev.Kind == RogueEventKind.AcquireVehicle)
+            ok = RoguelikeOriginalNative.TryGrantVehicle(ram, ev.VehicleRecord, out note, Stage);
+        else
+            note = "暂不支持的战后事件类型。";
+
+        if (ok)
+        {
+            report.SpecialEventClaimed = true;
+            report.SpecialEventNote = note;
+        }
+        return ok;
+    }
+
+    internal void ClearPostBattleReport() => PostBattleReport = null;
 
     private RogueEventNode? CreateRandomChoiceEncounterNode()
     {
@@ -1088,8 +1449,9 @@ internal sealed class RoguelikeRunState
         ActiveBattleNode = clearedNode;
 
         bool hasVeh = snap?.Vehicles.Count > 0;
+        int gearTargetStage = Math.Clamp(Stage + 1 + CurrentDifficulty.BonusGearTierOffset, 2, 5);
         RogueVehiclePartDef? vehDrop = hasVeh && _rng.Next(2) == 0
-            ? PickHighGradeVehicleReward(Stage, snap)
+            ? PickHighGradeVehicleReward(Stage + CurrentDifficulty.BonusGearTierOffset, snap)
             : null;
         if (vehDrop != null)
         {
@@ -1101,7 +1463,7 @@ internal sealed class RoguelikeRunState
         }
         else
         {
-            int gearId = PickHighGradeHumanGear(Stage + 1, snap);
+            int gearId = PickHighGradeHumanGear(gearTargetStage, snap);
             int gearGold = Math.Clamp(120 + Stage * 30, 120, 300);
             string gearName = RoguelikeOriginalData.ItemDisplayName(gearId);
             PendingRewards.Add(new(
@@ -1117,7 +1479,8 @@ internal sealed class RoguelikeRunState
             RogueEventKind.EliteBattle => (2, 350, 120),
             _ => (1, 200, 60),
         };
-        lvGain += EffectiveExtraTrainLevels;
+        // 高难度给予更丰厚的战区特训等级与装备档位加成，确保角色成长能跟上 BOSS
+        lvGain += EffectiveExtraTrainLevels + CurrentDifficulty.ExtraRewardLevels;
         gold = (int)Math.Round(gold * EffectiveGoldMultiplier);
         PendingRewards.Add(new(
             "train",
@@ -1221,14 +1584,14 @@ internal sealed class RoguelikeRunState
         {
             foreach ((int vItemId, _) in option.VehicleItems)
             {
-                if (RoguelikeOriginalNative.TryGrantVehicleEquipment(ram, vItemId, out string vn))
+                if (RoguelikeOriginalNative.TryGrantVehicleEquipment(ram, vItemId, out string vn, autoEquip: true))
                 {
                     notes.Add(vn);
                 }
                 else
                 {
                     RoguelikeOriginalNative.TryAddGold(ram, 250, out _);
-                    notes.Add("战车货架已满，已折算 +250 G");
+                    notes.Add($"战车装备无法接收（{vn}），已折算 +250 G");
                 }
             }
         }
@@ -2414,8 +2777,23 @@ internal sealed class RoguelikeRunState
             .Where(m => !bountyLeads.Contains(m.Id))
             .ToList();
 
-        // 全量常规怪物池基础等概率均匀抽取，再按配置概率优先带立绘怪物（默认 0% 不偏置），并叠加跨局持久化去重。
-        var pool = allValid;
+        // 按当前难度选择不同强度区间的常规怪物池（真实属性升序分位切片）
+        var diff = CurrentDifficulty;
+        var sortedValid = allValid
+            .OrderBy(m => m.Hp + m.Atk * 8.0 + m.Defense * 6.0 + m.Spd * 3.0 + m.Lvl * 40.0)
+            .ThenBy(m => m.Id)
+            .ToList();
+        List<RogueOriginalMonster> pool;
+        if (sortedValid.Count >= 12)
+        {
+            int lo = Math.Clamp((int)Math.Floor(sortedValid.Count * diff.MonsterPoolMinPct), 0, sortedValid.Count - 1);
+            int hi = Math.Clamp((int)Math.Ceiling(sortedValid.Count * diff.MonsterPoolMaxPct), lo + 1, sortedValid.Count);
+            pool = sortedValid.GetRange(lo, hi - lo);
+        }
+        else
+        {
+            pool = sortedValid;
+        }
         int preferPct = Math.Clamp(RoguelikeConfig.Current.Run.PreferMonsterPortraitPct, 0, 100);
         if (preferPct > 0 && _rng.Next(100) < preferPct)
         {
@@ -2486,42 +2864,46 @@ internal sealed class RoguelikeRunState
             BountyRewardGold: bountyRewardGold);
     }
 
-    private RogueEventNode CreateRandomBountyNode(string id, string label, RogueOriginalSnapshot? snap = null)
+    private RogueEventNode CreateRandomBountyNode(string id, string label, RogueOriginalSnapshot? snap = null, int? stageOverride = null)
     {
+        int effectiveStage = stageOverride ?? Stage;
         int ownedVehicles = snap?.Vehicles.Count ?? 0;
         var bounties = NativeEncounterCatalog.ListBounties();
-        var candidates = new List<(NativeBountyInfo Bounty, List<int[]> Groups, int LeadId, byte BackgroundId, byte? BgmId, bool HasPng)>();
+        var candidates = new List<(NativeBountyInfo Bounty, List<int[]> Groups, int LeadId, byte BackgroundId, byte? BgmId, double PowerScore)>();
         foreach (var b in bounties)
         {
             var form = NativeEncounterCatalog.GetFormation(b.FormationId);
             if (form == null || form.Enemies.Length == 0) continue;
             var groups = new List<int[]>();
             int total = 0;
+            double score = 0;
             foreach (var e in form.Enemies)
             {
                 if (e.MonsterId is < 1 or > RoguelikeOriginalData.MaxNativeBattleMonsterId || e.Count <= 0) continue;
                 int take = Math.Min(e.Count, NativeEncounterLauncher.MaxVisibleEnemies - total);
                 if (take <= 0) break;
                 groups.Add([e.MonsterId, take]);
+                var m = RoguelikeOriginalData.Monster(e.MonsterId);
+                if (m != null)
+                    score += (m.Hp * 1.0 + m.Atk * 8.0 + m.Defense * 6.0 + m.Spd * 3.0 + m.Lvl * 40.0) * take;
                 total += take;
             }
             if (groups.Count == 0) continue;
             int leadId = groups[0][0];
-            candidates.Add((b, groups, leadId, form.BackgroundId ?? 0, form.BgmId, ResolveMonsterPortraitPath(leadId) != null));
+            candidates.Add((b, groups, leadId, form.BackgroundId ?? 0, form.BgmId, score));
         }
 
         candidates = candidates.Where(c =>
             !RoguelikeConfig.IsBountyExcluded(c.Bounty.Id)
-            && Stage >= RoguelikeConfig.GetBountyMinStage(c.Bounty.Id)
-            && c.Groups.All(g => !RoguelikeConfig.IsMonsterExcluded(g[0]) && Stage >= RoguelikeConfig.GetMonsterMinStage(g[0]))
+            && c.Groups.All(g => !RoguelikeConfig.IsMonsterExcluded(g[0]))
         ).ToList();
 
         var economy = RoguelikeConfig.Current.Economy;
-        int bountyBaseGold = economy.BountyBaseGold + Stage * economy.BountyPerStageGold;
+        int bountyBaseGold = economy.BountyBaseGold + effectiveStage * economy.BountyPerStageGold;
         if (candidates.Count == 0)
         {
             int fallbackLead = 14;
-            var (fh, fd, fb, fa, fdef) = ComputeStageScaling(Stage, RogueEventKind.BountyBoss, fallbackLead, ownedVehicles, DifficultyId);
+            var (fh, fd, fb, fa, fdef) = ComputeStageScaling(effectiveStage, RogueEventKind.BountyBoss, fallbackLead, ownedVehicles, DifficultyId);
             int fallbackHp = Math.Max(1, (int)Math.Round(fh * CurrentMutator.EnemyHpMult));
             int fallbackGold = (int)Math.Round(bountyBaseGold * 0.90f);
             return new(id, RogueEventKind.BountyBoss, $"{label}（回退编队）",
@@ -2532,36 +2914,40 @@ internal sealed class RoguelikeRunState
                 BountyRewardGold: fallbackGold);
         }
 
-        // 全量赏金首基础等概率均匀抽样，再按配置概率优先带立绘赏金首（默认 0% 不偏置），并叠加跨局持久化去重。
-        int preferPct = Math.Clamp(RoguelikeConfig.Current.Run.PreferBountyPortraitPct, 0, 100);
-        if (preferPct > 0 && _rng.Next(100) < preferPct)
+        // 按原版赏金首属性综合强度从低到高严格升序排列；前期 BOSS 过滤高闪避/高防机制怪，避免打不动
+        var ordered = candidates
+            .OrderBy(c => c.PowerScore)
+            .ThenBy(c => c.Bounty.Reward)
+            .ThenBy(c => c.Bounty.Id)
+            .ToList();
+
+        var fairPool = ordered;
+        if (effectiveStage <= 5)
         {
-            var portraitCandidates = candidates.Where(c => c.HasPng).ToList();
-            if (portraitCandidates.Count > 0) candidates = portraitCandidates;
+            var lowEvasion = ordered.Where(c =>
+            {
+                var m = RoguelikeOriginalData.Monster(c.LeadId);
+                return m == null || (m.Spd <= 140 && m.Defense <= 220);
+            }).ToList();
+            if (lowEvasion.Count >= 3) fairPool = lowEvasion;
         }
-        (NativeBountyInfo Bounty, List<int[]> Groups, int LeadId, byte BackgroundId, byte? BgmId, bool HasPng) chosen;
-        lock (s_historyLock)
+        else if (effectiveStage <= 10)
         {
-            var unseen = candidates.Where(c => !_seenBounties.Contains(c.Bounty.Id)).ToList();
-            if (unseen.Count == 0)
+            var midEvasion = ordered.Where(c =>
             {
-                _seenBounties.Clear();
-                unseen = candidates;
-            }
-            var nonRecent = unseen.Where(c => !s_recentBounties.Contains(c.Bounty.Id)).ToList();
-            if (nonRecent.Count == 0)
-            {
-                s_recentBounties.Clear();
-                nonRecent = unseen;
-            }
-            chosen = nonRecent[_rng.Next(nonRecent.Count)];
-            _seenBounties.Add(chosen.Bounty.Id);
-            s_recentBounties.Add(chosen.Bounty.Id);
-            SaveEncounterHistoryLocked();
+                var m = RoguelikeOriginalData.Monster(c.LeadId);
+                return m == null || m.Spd <= 220;
+            }).ToList();
+            if (midEvasion.Count >= 3) fairPool = midEvasion;
         }
 
+        int diffOffset = Math.Max(0, CurrentDifficulty.BountyStartRank);
+        int tierSlot = Math.Max(0, (effectiveStage - 1) / 5);
+        int pickedIdx = Math.Clamp(diffOffset + tierSlot, 0, Math.Max(0, fairPool.Count - 1));
+        var chosen = fairPool[pickedIdx];
+
         byte bgId = chosen.BackgroundId;
-        var (targetHp, dmgScale, playerBoost, targetAtk, targetDef) = ComputeStageScaling(Stage, RogueEventKind.BountyBoss, chosen.LeadId, ownedVehicles, DifficultyId);
+        var (targetHp, dmgScale, playerBoost, targetAtk, targetDef) = ComputeStageScaling(effectiveStage, RogueEventKind.BountyBoss, chosen.LeadId, ownedVehicles, DifficultyId);
         targetHp = Math.Max(1, (int)Math.Round(targetHp * CurrentMutator.EnemyHpMult));
         float tierFactor = chosen.Bounty.Reward switch
         {
@@ -2576,7 +2962,7 @@ internal sealed class RoguelikeRunState
 
         return new(id, RogueEventKind.BountyBoss,
             $"{label}：{enemiesText}",
-            $"原版赏金首 #{chosen.Bounty.Id} · 悬赏金 +{bountyGold} G · 获胜解锁 +3 级特训",
+            $"原版赏金首 #{chosen.Bounty.Id} · 强度序 {pickedIdx + 1}/{ordered.Count} · 悬赏 +{bountyGold} G",
             chosen.Groups.ToArray(), bgId, chosen.BgmId, 0, null,
             TargetEnemyHp: targetHp, EnemyDamageScale: dmgScale, LeadMonsterId: chosen.LeadId,
             PlayerDamageBoost: playerBoost, TargetEnemyAtk: targetAtk, TargetEnemyDef: targetDef,

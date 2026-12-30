@@ -254,11 +254,6 @@ body {
     to { border-color: #F2BC4E; }
 }
 
-@keyframes gm-focus-pulse {
-    from { border-color: #F2BC4E; }
-    to { border-color: #FFF7B2; }
-}
-
 .gm-pills { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6dp; min-width: 0; }
 .gm-pill {
     padding: 3dp 9dp; border-radius: 3dp;
@@ -484,6 +479,34 @@ body {
     background-color: #121C16;
     overflow: hidden;
 }
+.gm-salvage-row.gm-focused {
+    border-width: 4dp;
+    border-color: #FFE866;
+    background-color: #2F2A11F8;
+    transform: translateY(-2dp) scale(1.02);
+    z-index: 15;
+}
+.gm-select-tip {
+    padding: 3dp 9dp;
+    border-radius: 4dp;
+    border-width: 1dp;
+    border-color: #5CD070;
+    background-color: #102B19;
+    color: #A7F3D0;
+    font-size: 12dp;
+    font-weight: bold;
+    white-space: nowrap;
+}
+.gm-veh-spec {
+    padding: 5dp 8dp;
+    border-radius: 4dp;
+    border-width: 1dp;
+    border-color: #8C6520;
+    background-color: rgba(28, 22, 10, 88%);
+    color: #FFE9A8;
+    font-size: 12dp;
+    line-height: 17dp;
+}
 .gm-salvage-info {
     flex: 1 1 auto;
     min-width: 0;
@@ -565,8 +588,8 @@ body {
 .gm-cta-boss:hover { background-color: #A8241D; border-color: #F87171; }
 .gm-cta-recruit { background-color: #1E5A36; border-color: #5CD070; color: #F0FFF4; }
 .gm-cta-recruit:hover { background-color: #267346; border-color: #86EFAC; }
-.gm-cta-vehicle { background-color: #8C6520; border-color: #F2BC4E; color: #1A1203; }
-.gm-cta-vehicle:hover { background-color: #A6792A; border-color: #FFE08A; }
+.gm-cta-vehicle { background-color: #8C6520; border-color: #F2BC4E; color: #FFF8E6; }
+.gm-cta-vehicle:hover { background-color: #A6792A; border-color: #FFE08A; color: #FFFFFF; }
 .gm-cta-supply { background-color: #1A5E5B; border-color: #4ECDC4; color: #F0FFFC; }
 .gm-cta-supply:hover { background-color: #217673; border-color: #8DF0E8; }
 .gm-cta-disabled { background-color: #1E2620; border-color: #3E4A42; color: #7F8C82; cursor: default; }
@@ -763,6 +786,35 @@ progress.gm-bar-low fill { background-color: #E04F47; }
 .gm-boot-steps {
     color: #F2BC4E;
     font-size: 15dp;
+    letter-spacing: 1dp;
+}
+.gm-boot-prog-wrap {
+    width: 100%;
+    max-width: 560dp;
+    display: flex;
+    flex-direction: column;
+    gap: 6dp;
+    padding: 4dp 0;
+}
+progress.gm-boot-prog {
+    display: block;
+    width: 100%;
+    height: 16dp;
+    border-radius: 8dp;
+    background-color: #0D140E;
+    border-width: 2dp;
+    border-color: #7D6630;
+}
+progress.gm-boot-prog fill {
+    border-radius: 6dp;
+    decorator: horizontal-gradient(#5CD070 #F2BC4E);
+}
+.gm-boot-prog-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13dp;
+    font-weight: bold;
+    color: #FFE08A;
     letter-spacing: 1dp;
 }
 .gm-victory {
@@ -1061,17 +1113,41 @@ progress.gm-bar-low fill { background-color: #E04F47; }
 }
 .gm-dossier .gm-victory-actions .gm-btn { padding: 7dp 14dp; font-size: 15dp; }
 
-/* v1.4 聚焦选中项：3dp 金色描边 + 上浮 + 呼吸闪烁 */
+/* v1.5 超高辨识度手柄聚焦光标：4dp 高亮金边 + 放大抬升 + 强对比底色呼吸 */
+@keyframes gm-focus-pulse {
+    from { border-color: #FFD93D; }
+    to { border-color: #FFFFFF; }
+}
+
 .gm-focused {
-    border-width: 3dp;
-    border-color: #FFF099;
-    transform: translateY(-6dp);
-    animation: 0.9s infinite alternate gm-focus-pulse;
+    border-width: 4dp;
+    border-color: #FFE866;
+    background-color: #2E2B12F8;
+    transform: translateY(-4dp) scale(1.03);
+    z-index: 20;
+    animation: 0.65s infinite alternate gm-focus-pulse;
 }
 .gm-focused .gm-cta {
-    border-color: #FFF7B2;
-    background-color: #9A7418;
+    border-width: 3dp;
+    border-color: #FFFFFF;
+    background-color: #C48F14;
     color: #FFFFFF;
+}
+.gm-focus-pill {
+    padding: 1dp 6dp;
+    border-radius: 3dp;
+    background-color: #FFE866;
+    color: #1A1203;
+    font-size: 11dp;
+    font-weight: bold;
+    white-space: nowrap;
+}
+.gm-diff-btn.gm-focused {
+    border-width: 3dp;
+    border-color: #FFFFFF;
+    background-color: #7A5A16;
+    color: #FFFFFF;
+    transform: translateY(-2dp) scale(1.03);
 }
 
 /* 移动端触控与矮横屏适配：增大按钮/标签页热区，防止三选一确认按钮被 overflow 裁切。 */
@@ -1108,4 +1184,304 @@ progress.gm-bar-low fill { background-color: #E04F47; }
         padding-left: 12dp;
         padding-right: 12dp;
     }
+}
+
+/* ---------------- 15 层杀戮尖塔大尺寸视窗路线图（带精确连线与迷雾） ---------------- */
+.gm-spire-toolbar {
+    width: 100%;
+    max-width: 1280dp;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10dp;
+    flex-shrink: 0;
+}
+.gm-spire-range {
+    font-size: 14dp;
+    font-weight: bold;
+    color: #FFE08A;
+    letter-spacing: 1dp;
+}
+.gm-spire-canvas-wrap {
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 2dp;
+    box-sizing: border-box;
+}
+
+.gm-spire-canvas {
+    position: relative;
+    width: 1280dp;
+    height: 446dp;
+    flex: 0 0 auto;
+    border-width: 2dp;
+    border-color: #4A5A44;
+    border-radius: 8dp;
+    background-color: rgba(10, 16, 12, 86%);
+    overflow: hidden;
+}
+
+.gm-spire-edge {
+    position: absolute;
+    height: 3dp;
+    margin-top: -1.5dp;
+    background-color: #4E7A66;
+    transform-origin: 0% 50%;
+    z-index: 1;
+}
+
+.gm-spire-edge-active {
+    height: 4dp;
+    margin-top: -2dp;
+    background-color: #F2BC4E;
+    z-index: 2;
+}
+
+.gm-spire-edge-done {
+    height: 4dp;
+    margin-top: -2dp;
+    background-color: #5CD070;
+    z-index: 2;
+}
+
+.gm-spire-edge-fog {
+    height: 2dp;
+    margin-top: -1dp;
+    background-color: #252E28;
+    z-index: 0;
+}
+
+.gm-spire-floor-hdr {
+    position: absolute;
+    top: 8dp;
+    text-align: center;
+    font-family: var(--font-family-heading);
+    font-size: 13dp;
+    font-weight: bold;
+    letter-spacing: 1dp;
+    color: #E6C77F;
+    padding: 3dp 4dp;
+    border-bottom-width: 2dp;
+    border-bottom-color: #5A4B28;
+    box-sizing: border-box;
+    z-index: 3;
+}
+
+.gm-spire-floor-boss {
+    color: #FCA5A5;
+    border-bottom-color: #992626;
+}
+
+.gm-spire-node {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3dp;
+    padding: 6dp 9dp;
+    border-width: 2dp;
+    border-top-width: 4dp;
+    border-radius: 6dp;
+    border-color: #3A5E4B;
+    border-top-color: #5CD070;
+    background-color: #122018F5;
+    box-sizing: border-box;
+    overflow: hidden;
+    z-index: 5;
+    transition: transform 0.12s cubic-in-out, border-color 0.12s linear-in-out, background-color 0.12s linear-in-out;
+}
+
+.gm-sn-battle { border-color: #3A5E4B; border-top-color: #5CD070; background-color: #122018F5; }
+.gm-sn-elite { border-color: #8C4E1F; border-top-color: #F59E0B; background-color: #24170CF5; }
+.gm-sn-boss { border-color: #992626; border-top-color: #E04F47; background-color: #2B1010F8; }
+.gm-sn-shop { border-color: #B47B1B; border-top-color: #F2BC4E; background-color: #2A1E0AF5; }
+.gm-sn-supply { border-color: #1E7A5F; border-top-color: #34D399; background-color: #0D261EF5; }
+.gm-sn-treasure { border-color: #236966; border-top-color: #4ECDC4; background-color: #0D2020F5; }
+.gm-sn-event { border-color: #5C4B8A; border-top-color: #A78BFA; background-color: #191326F5; }
+
+.gm-sn-open { cursor: pointer; border-color: #E6C77F; }
+.gm-sn-open:hover { transform: translateY(-3dp) scale(1.02); border-color: #FFF099; z-index: 10; }
+.gm-sn-done { opacity: 0.52; border-color: #2D6E41; }
+.gm-sn-preview { opacity: 0.86; }
+.gm-sn-fog {
+    border-color: #2B342E;
+    border-top-color: #3B463F;
+    background-color: rgba(12, 16, 13, 82%);
+    opacity: 0.52;
+}
+.gm-spire-node.gm-focused {
+    border-width: 4dp;
+    border-color: #FFE866;
+    background-color: #362C0DF8;
+    transform: translateY(-4dp) scale(1.05);
+    z-index: 25;
+}
+
+.gm-sn-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4dp;
+}
+
+.gm-sn-badge {
+    font-size: 13dp;
+    font-weight: bold;
+    color: #F7F5EE;
+    padding: 2dp 7dp;
+    border-radius: 3dp;
+    background-color: rgba(255, 255, 255, 16%);
+    white-space: nowrap;
+}
+
+.gm-sn-state { font-size: 12dp; color: #86EFAC; font-weight: bold; white-space: nowrap; }
+.gm-sn-go { color: #FDE68A; }
+.gm-sn-title { font-size: 16dp; font-weight: bold; color: #FFF8E6; line-height: 20dp; overflow: hidden; }
+.gm-sn-meta { font-size: 13dp; color: #C5D6BB; white-space: nowrap; overflow: hidden; }
+
+/* ---------------- 前线补给点面板 ---------------- */
+.gm-supply-panel {
+    width: 100%;
+    max-width: 920dp;
+    padding: 16dp 20dp;
+    border-width: 2dp;
+    border-top-width: 4dp;
+    border-color: #1E7A5F;
+    border-top-color: #34D399;
+    border-radius: 8dp;
+    background-color: #0E1B16F5;
+    display: flex;
+    flex-direction: column;
+    gap: 12dp;
+    box-sizing: border-box;
+}
+
+.gm-supply-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8dp;
+}
+
+.gm-supply-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12dp;
+    padding: 10dp 14dp;
+    border-width: 2dp;
+    border-color: #2E5E4B;
+    border-radius: 6dp;
+    background-color: #13241EF2;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: transform 0.1s linear-in-out, border-color 0.12s linear-in-out, background-color 0.12s linear-in-out;
+}
+
+.gm-supply-row:hover { border-color: #FFE866; background-color: #1B3229F5; }
+.gm-supply-row.gm-focused {
+    border-width: 4dp;
+    border-color: #FFE866;
+    background-color: #2F2A11F8;
+    transform: translateX(4dp) scale(1.01);
+}
+.gm-supply-used { opacity: 0.45; cursor: default; }
+.gm-supply-info { display: flex; flex-direction: column; gap: 3dp; flex: 1 1 auto; min-width: 0; }
+.gm-supply-head { display: flex; align-items: center; gap: 8dp; }
+.gm-supply-title { color: #FFF8E6; font-size: 16dp; font-weight: bold; }
+.gm-supply-desc { color: #B8D4C5; font-size: 13dp; }
+.gm-supply-cost {
+    padding: 5dp 12dp;
+    border-radius: 4dp;
+    border-width: 1dp;
+    border-color: #F2BC4E;
+    background-color: #3B2906;
+    color: #FFE9A8;
+    font-size: 15dp;
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+/* 响应式小屏适配 */
+@media (max-width: 1320dp) {
+    .gm-spire-canvas {
+        transform: scale(0.92);
+    }
+}
+@media (max-height: 760dp) {
+    .gm-spire-canvas {
+        transform: scale(0.86);
+    }
+}
+
+/* ---------------- 战后独立结算与特殊事件面板 ---------------- */
+.gm-settle-panel {
+    width: 100%;
+    max-width: 760dp;
+    padding: 18dp 22dp;
+    border-width: 2dp;
+    border-top-width: 4dp;
+    border-color: #7D6630;
+    border-top-color: #F2BC4E;
+    border-radius: 8dp;
+    background-color: #101914F5;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12dp;
+    box-sizing: border-box;
+}
+
+.gm-settle-stats {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8dp;
+}
+
+.gm-settle-event {
+    display: flex;
+    flex-direction: column;
+    gap: 8dp;
+    padding: 14dp 16dp;
+    border-width: 2dp;
+    border-color: #2D6E41;
+    border-radius: 6dp;
+    background-color: #0E2216F0;
+}
+
+.gm-settle-vehicle {
+    border-color: #8C6520;
+    background-color: #241B0DF0;
+}
+
+.gm-settle-done {
+    font-size: 14dp;
+    font-weight: bold;
+    color: #86EFAC;
+}
+
+.gm-settle-empty {
+    text-align: center;
+    padding: 14dp;
+    color: #9FB196;
+    font-size: 14dp;
+    border-width: 1dp;
+    border-color: #314435;
+    border-radius: 6dp;
+    background-color: #0B120E;
+}
+
+.gm-settle-actions {
+    display: flex;
+    justify-content: center;
+    gap: 12dp;
 }
