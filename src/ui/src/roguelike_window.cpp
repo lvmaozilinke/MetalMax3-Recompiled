@@ -402,9 +402,12 @@ void RoguelikeWindow::on_click(Rml::Event& event) {
             return;
         }
 #if defined(__ANDROID__) || defined(MM3_UI_ANDROID)
-        // 安卓触屏防误触：爬塔路线节点（orig_event:*）与不可逆战车替换/放弃操作需 4 秒内二次点击确认。
+        // 安卓触屏防误触：爬塔路线节点、战利品三选一、选择起始身份、奇遇抉择及战车替换/放弃操作需 4 秒内二次点击确认。
         const bool needsConfirm =
             command.rfind("orig_event:", 0) == 0 ||
+            command.rfind("orig_reward:", 0) == 0 ||
+            command.rfind("orig_apply_starter:", 0) == 0 ||
+            command.rfind("orig_choice:", 0) == 0 ||
             command.rfind("orig_veh_replace:", 0) == 0 ||
             command == "orig_veh_discard";
         if (needsConfirm) {
@@ -415,14 +418,44 @@ void RoguelikeWindow::on_click(Rml::Event& event) {
                 clear_pending_confirm(true);
                 mPendingConfirmCmd = command;
                 mPendingConfirmMs = now;
-                mPendingConfirmEl = element;
-                element->SetClass("gm-confirm-pending", true);
+                // 若外层 .gm-card 与内层 .gm-cta 按钮带相同 data-roguelike 命令，统一高亮最外层卡片。
+                Rml::Element* highlightEl = element;
+                for (Rml::Element* anc = element->GetParentNode();
+                     anc != nullptr && anc != mDocument;
+                     anc = anc->GetParentNode()) {
+                    if (anc->GetOwnerDocument() != mDocument) {
+                        break;
+                    }
+                    if (!anc->HasAttribute("data-roguelike")) {
+                        continue;
+                    }
+                    const std::string ancCmd =
+                        trim_command(anc->GetAttribute<Rml::String>("data-roguelike", ""));
+                    if (ancCmd == command) {
+                        highlightEl = anc;
+                    }
+                }
+                mPendingConfirmEl = highlightEl;
+                highlightEl->SetClass("gm-confirm-pending", true);
+                Rml::Element* labelTarget = nullptr;
                 Rml::ElementList stateEls;
-                element->GetElementsByClassName(stateEls, "gm-sn-state");
+                highlightEl->GetElementsByClassName(stateEls, "gm-sn-state");
                 if (!stateEls.empty() && stateEls[0] != nullptr) {
-                    mPendingConfirmLabelEl = stateEls[0];
-                    mPendingConfirmOrigLabel = stateEls[0]->GetInnerRML();
-                    stateEls[0]->SetInnerRML("再点确认");
+                    labelTarget = stateEls[0];
+                } else {
+                    Rml::ElementList ctaEls;
+                    highlightEl->GetElementsByClassName(ctaEls, "gm-cta");
+                    if (!ctaEls.empty() && ctaEls[0] != nullptr) {
+                        labelTarget = ctaEls[0];
+                    } else if (highlightEl->IsClassSet("gm-cta") ||
+                               highlightEl->GetTagName() == "button") {
+                        labelTarget = highlightEl;
+                    }
+                }
+                if (labelTarget != nullptr) {
+                    mPendingConfirmLabelEl = labelTarget;
+                    mPendingConfirmOrigLabel = labelTarget->GetInnerRML();
+                    labelTarget->SetInnerRML("再点确认");
                 }
                 play_sound(kSoundItemFocus);
                 return;

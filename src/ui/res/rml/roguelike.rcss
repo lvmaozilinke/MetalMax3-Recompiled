@@ -1516,10 +1516,13 @@ progress.gm-boot-prog fill {
     z-index: 35;
 }
 
-#roguelike-mount.android .gm-confirm-pending .gm-sn-state {
+#roguelike-mount.android .gm-confirm-pending .gm-sn-state,
+#roguelike-mount.android .gm-confirm-pending .gm-cta,
+#roguelike-mount.android button.gm-confirm-pending {
     color: #1A1203;
     background-color: #FFD166;
-    padding: 1dp 6dp;
+    border-color: #FFF099;
+    padding: 2dp 8dp;
     border-radius: 3dp;
 }
 
