@@ -76,8 +76,14 @@ private:
     void on_click(Rml::Event& event);
     void on_change(Rml::Event& event);
     void request_close();
+    void clear_pending_confirm(bool restoreDom = true);
 
     Rml::Element* mMount = nullptr;
+    std::string mPendingConfirmCmd;
+    std::uint64_t mPendingConfirmMs = 0;
+    Rml::Element* mPendingConfirmEl = nullptr;
+    Rml::Element* mPendingConfirmLabelEl = nullptr;
+    std::string mPendingConfirmOrigLabel;
     std::uint64_t mAppliedRevision = 0;
     bool mHasApplied = false;
     // Focus diff state: mHasAppliedFocus means the gm-focused classes currently in the DOM

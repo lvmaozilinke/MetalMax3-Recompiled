@@ -1485,3 +1485,169 @@ progress.gm-boot-prog fill {
     justify-content: center;
     gap: 12dp;
 }
+
+/* =====================================================================
+   安卓端（手机 + 平板）爬塔路线防误触与防遮挡适配
+   仅作用于 #roguelike-mount.android，不影响桌面端布局与操作。
+   ===================================================================== */
+#roguelike-mount.android .gm-hud,
+#roguelike-mount.android .gm-hero,
+#roguelike-mount.android .gm-spire-toolbar,
+#roguelike-mount.android .gm-dock {
+    position: relative;
+    z-index: 30;
+}
+
+#roguelike-mount.android .gm-spire-canvas-wrap {
+    position: relative;
+    z-index: 10;
+    overflow: auto;
+    align-items: center;
+    justify-content: center;
+}
+
+/* 触屏二次点击确认态（仅安卓启用） */
+#roguelike-mount.android .gm-confirm-pending {
+    border-width: 4dp;
+    border-color: #FFD166;
+    border-top-color: #FF9F1C;
+    background-color: #3E2A0BF8;
+    transform: translateY(-4dp) scale(1.04);
+    z-index: 35;
+}
+
+#roguelike-mount.android .gm-confirm-pending .gm-sn-state {
+    color: #1A1203;
+    background-color: #FFD166;
+    padding: 1dp 6dp;
+    border-radius: 3dp;
+}
+
+/* 手机横屏（逻辑高度 <=760dp，如 720dp 级）：
+   压缩 HUD / 标题 / 翻页栏 / 底部 Dock 的垂直占位，为 446dp 高的爬塔路线图留足完整显示空间，
+   取消会造成点击偏差的 transform: scale()，并保留滚动兜底确保绝无按钮被遮挡。 */
+@media (max-height: 760dp) {
+    #roguelike-mount.android .gm-shell {
+        padding: 4dp 10dp;
+        gap: 3dp;
+    }
+
+    #roguelike-mount.android .gm-hud {
+        padding-bottom: 4dp;
+        gap: 8dp;
+    }
+
+    #roguelike-mount.android .gm-title {
+        font-size: 20dp;
+    }
+
+    #roguelike-mount.android .gm-kicker {
+        font-size: 11dp;
+    }
+
+    #roguelike-mount.android .gm-hero {
+        gap: 1dp;
+    }
+
+    #roguelike-mount.android .gm-hero-title {
+        font-size: 18dp;
+        letter-spacing: 1dp;
+    }
+
+    #roguelike-mount.android .gm-hero-sub {
+        font-size: 12dp;
+    }
+
+    #roguelike-mount.android .gm-spire-toolbar {
+        padding: 1dp 0;
+        gap: 8dp;
+    }
+
+    #roguelike-mount.android .gm-spire-toolbar .gm-btn {
+        min-height: 32dp;
+        padding: 4dp 12dp;
+        font-size: 14dp;
+    }
+
+    #roguelike-mount.android .gm-spire-canvas {
+        transform: none;
+    }
+
+    #roguelike-mount.android .gm-dock {
+        padding-top: 4dp;
+        gap: 3dp;
+    }
+
+    #roguelike-mount.android .gm-chip {
+        padding: 2dp 12dp;
+        font-size: 14dp;
+    }
+
+    #roguelike-mount.android .gm-members,
+    #roguelike-mount.android .gm-vehicles {
+        gap: 6dp;
+    }
+
+    #roguelike-mount.android .gm-member {
+        width: 228dp;
+        min-width: 190dp;
+        padding: 3dp 9dp;
+        gap: 2dp;
+    }
+
+    #roguelike-mount.android .gm-member-name {
+        font-size: 15dp;
+    }
+
+    #roguelike-mount.android .gm-member-lv,
+    #roguelike-mount.android .gm-member-hp {
+        font-size: 12dp;
+    }
+
+    #roguelike-mount.android progress.gm-hp-bar,
+    #roguelike-mount.android progress.gm-sp-bar {
+        height: 8dp;
+    }
+
+    #roguelike-mount.android .gm-veh-card {
+        width: 260dp;
+        min-width: 210dp;
+        padding: 3dp 9dp;
+        gap: 1dp;
+    }
+
+    #roguelike-mount.android .gm-veh-name {
+        font-size: 14dp;
+    }
+
+    #roguelike-mount.android .gm-veh-rider,
+    #roguelike-mount.android .gm-veh-sp {
+        font-size: 12dp;
+    }
+
+    #roguelike-mount.android .gm-veh-parts {
+        display: none;
+    }
+}
+
+/* 平板横屏（逻辑高度 >=761dp）：保持清晰大字与舒展触控间距，翻页按钮与节点卡片不互相遮挡 */
+@media (min-height: 761dp) {
+    #roguelike-mount.android .gm-spire-toolbar .gm-btn {
+        min-height: 40dp;
+        padding: 6dp 16dp;
+        font-size: 16dp;
+    }
+
+    #roguelike-mount.android .gm-sn-badge,
+    #roguelike-mount.android .gm-sn-state {
+        font-size: 13dp;
+    }
+
+    #roguelike-mount.android .gm-sn-title {
+        font-size: 17dp;
+    }
+
+    #roguelike-mount.android .gm-sn-meta {
+        font-size: 14dp;
+    }
+}

@@ -10,6 +10,7 @@
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
+#include <SDL3/SDL.h>
 
 #include <cctype>
 #include <mutex>
@@ -191,6 +192,11 @@ RoguelikeWindow::RoguelikeWindow() : Document(kDocumentSource, false, DocumentSc
         return;
     }
     mMount = mDocument->GetElementById("roguelike-mount");
+#if defined(__ANDROID__) || defined(MM3_UI_ANDROID)
+    if (mMount != nullptr) {
+        mMount->SetClass("android", true);
+    }
+#endif
     listen(Rml::EventId::Click, [this](Rml::Event& event) { on_click(event); });
     // RmlUi 6.3 对每次插入/删除都会派发 Change；只有单行输入框回车时 linebreak 才为 true。
     // 仅在回车提交时上送，避免每次按键重建整页（会替换输入框导致中文输入丢焦点）。
@@ -229,6 +235,7 @@ void RoguelikeWindow::apply_content(const Snapshot& stateSnapshot) {
     if (mHasApplied && mAppliedRevision == stateSnapshot.revision) {
         return;
     }
+    clear_pending_confirm(false);
     mHasApplied = true;
     mAppliedRevision = stateSnapshot.revision;
     if (stateSnapshot.hasMarkup) {
@@ -333,6 +340,11 @@ void RoguelikeWindow::update() {
     }
     apply_content(s);
     apply_focus(s);
+#if defined(__ANDROID__) || defined(MM3_UI_ANDROID)
+    if (!mPendingConfirmCmd.empty() && (SDL_GetTicks() - mPendingConfirmMs) > 4000) {
+        clear_pending_confirm(true);
+    }
+#endif
     publish_open(!mClosed && !mPendingClose);
 }
 
@@ -385,9 +397,44 @@ void RoguelikeWindow::on_click(Rml::Event& event) {
         }
         event.StopPropagation();
         if (command == "close") {
+            clear_pending_confirm(true);
             request_close();
             return;
         }
+#if defined(__ANDROID__) || defined(MM3_UI_ANDROID)
+        // 安卓触屏防误触：爬塔路线节点（orig_event:*）与不可逆战车替换/放弃操作需 4 秒内二次点击确认。
+        const bool needsConfirm =
+            command.rfind("orig_event:", 0) == 0 ||
+            command.rfind("orig_veh_replace:", 0) == 0 ||
+            command == "orig_veh_discard";
+        if (needsConfirm) {
+            const std::uint64_t now = SDL_GetTicks();
+            const bool samePending = (!mPendingConfirmCmd.empty() && mPendingConfirmCmd == command &&
+                                      (now - mPendingConfirmMs) <= 4000);
+            if (!samePending) {
+                clear_pending_confirm(true);
+                mPendingConfirmCmd = command;
+                mPendingConfirmMs = now;
+                mPendingConfirmEl = element;
+                element->SetClass("gm-confirm-pending", true);
+                Rml::ElementList stateEls;
+                element->GetElementsByClassName(stateEls, "gm-sn-state");
+                if (!stateEls.empty() && stateEls[0] != nullptr) {
+                    mPendingConfirmLabelEl = stateEls[0];
+                    mPendingConfirmOrigLabel = stateEls[0]->GetInnerRML();
+                    stateEls[0]->SetInnerRML("再点确认");
+                }
+                play_sound(kSoundItemFocus);
+                return;
+            }
+            clear_pending_confirm(true);
+            play_sound(kSoundPlay);
+            const std::string payload = command;
+            app().emit(MM3_ACT_ROGUELIKE, 0, payload.c_str());
+            return;
+        }
+        clear_pending_confirm(true);
+#endif
         if (command.rfind("orig_tab:", 0) == 0 || command.rfind("orig_shop_subtab:", 0) == 0) {
             play_sound(kSoundTabChanged);
         } else {
@@ -420,7 +467,24 @@ void RoguelikeWindow::on_change(Rml::Event& event) {
     app().emit(MM3_ACT_ROGUELIKE, 0, payload.c_str());
 }
 
+void RoguelikeWindow::clear_pending_confirm(bool restoreDom) {
+    if (restoreDom) {
+        if (mPendingConfirmEl != nullptr) {
+            mPendingConfirmEl->SetClass("gm-confirm-pending", false);
+        }
+        if (mPendingConfirmLabelEl != nullptr) {
+            mPendingConfirmLabelEl->SetInnerRML(mPendingConfirmOrigLabel);
+        }
+    }
+    mPendingConfirmCmd.clear();
+    mPendingConfirmMs = 0;
+    mPendingConfirmEl = nullptr;
+    mPendingConfirmLabelEl = nullptr;
+    mPendingConfirmOrigLabel.clear();
+}
+
 void RoguelikeWindow::request_close() {
+    clear_pending_confirm(false);
     if (mClosed || mPendingClose) {
         return;
     }
