@@ -180,6 +180,7 @@ internal sealed class ExperimentalFeatures
         s_battleAttackMemorySupported = romHash is RomVersions.ChineseMerged or RomVersions.ChineseBase;
         s_battleTransformControlSupported = s_battleAttackMemorySupported;
         BattleActorHighlight.Supported = s_battleAttackMemorySupported;
+        if (s_battleAttackMemorySupported) BattleCommandBar.Install();
         if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
             BattleAttackMemory.Install();
         if (s_battleTransformControlSupported)
@@ -209,6 +210,7 @@ internal sealed class ExperimentalFeatures
         GuideEncounter.MixNeighbors = settings.GuideEncounterMixNeighbors;
         GuideEncounter.MaxCatalogEnemies = Math.Clamp(settings.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
         EncounterRate.Enabled = settings.EncounterRateOpt;
+        BattleCommandBar.Enabled = !multiplayerActive && settings.BattleCommands;
         BattleAttackMemory.Mode = multiplayerActive ? 0 : settings.BattleAttackMemoryMode;
         BattleSettlement.Enabled = !multiplayerActive && settings.BattleSettlement;
         BattleTempo.ActionGap = multiplayerActive ? 1 : settings.BattleActionGap;

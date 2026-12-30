@@ -640,6 +640,30 @@ uint RenderedPixel(uint line, int x, int2 pixel3D)
     return rendering[Output3D() + uint(pixel3D.y) * Width3D() + column3D];
 }
 
+uint BodyPlaneStart(uint tail, uint flags)
+{
+    return tail + ((flags & 1) != 0 ? 2 + 768 * 144 / 4 : 1) + ((flags & 64) != 0 ? ArtMapWords : 0);
+}
+
+// Replacement bodies share BG0 with the original GX scene. Keep closer fragments (damage digits) intact.
+uint BodyPixel(uint rendered, uint tail, uint flags, float2 position, int2 pixel3D, uint line, int x)
+{
+    uint density = flags >> 24;
+    uint start = BodyPlaneStart(tail, flags);
+    uint2 pos = min(uint2(position * density), uint2(256, 192) * density - 1);
+    uint rgba = frame[start + 256 * 192 + pos.y * 256 * density + pos.x];
+    uint a = rgba >> 24;
+    if (a == 0) return rendered;
+    uint col = uint(x + int(Register(line, EngineA, BG0HOFS))) & 511;
+    uint index = uint(pixel3D.y) * Width3D() + col * Scale3D() + uint(pixel3D.x) % Scale3D();
+    if (col < 256 && (rendered >> 24) != 0 && rendering[DepthLayers() + index] < frame[start + line * 256 + uint(x)])
+        return rendered;
+    uint3 src = uint3(rgba, rgba >> 8, rgba >> 16) & 255;
+    uint3 dst = uint3(rendered, rendered >> 8, rendered >> 16) & 63;
+    uint3 rgb = ((src >> 2) * a + dst * (255 - a) + 127) / 255;
+    return rgb.x | (rgb.y << 8) | (rgb.z << 16) | (31u << 24);
+}
+
 uint3 Blend(LayerPixel top, LayerPixel under, uint eva, uint evb)
 {
     if (!top.is3D && !under.is3D)
@@ -773,6 +797,8 @@ uint3 GraphicsColor(uint line, uint engine, int x, uint hiddenLayers, bool isBel
             if (kind == Kind3D)
             {
                 uint rendered = RenderedPixel(line, x, pixel3D);
+                if ((placement & 128) != 0 && !IsPastScreen(x))
+                    rendered = BodyPixel(rendered, dialogStart, placement, position, pixel3D, line, x);
                 if ((rendered >> 24) == 0)
                 {
                     continue;
@@ -1067,12 +1093,27 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
         uint flags = frame[tail];
         if ((flags & 8) != 0)
         {
-            uint start = tail + ((flags & 1) != 0 ? 2 + 768 * 144 / 4 : 1);
+            uint start = BodyPlaneStart(tail, flags);
+            uint bodyDensity = flags >> 24;
+            if ((flags & 128) != 0) start += 256 * 192 * (1 + bodyDensity * bodyDensity);
             uint density = 1 + ((flags >> 4) & 3);
             uint2 samplePos = min(uint2(position * float(density)), uint2(256, 192) * density - 1);
-            if ((flags & 64) != 0) start += ArtMapWords;
             uint rgba = frame[start + samplePos.y * 256 * density + samplePos.x];
             rgb = lerp(rgb, float3(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255) / 255.0, float(rgba >> 24) / 255.0);
+        }
+    }
+    // Tint only the white glyphs, before layout scaling or split HUD cropping.
+    uint tint = parameters.nameTint;
+    if (!isTop && tint != 0)
+    {
+        uint slot = tint >> 30;
+        int left = (slot & 1) != 0 ? 164 : 4;
+        uint top = (slot >> 1) * 96 + ((slot & 1) != 0 ? 76 : 2);
+        if (x >= left && x < left + 88 && line >= top && line < top + 16)
+        {
+            float mask = smoothstep(0.75, 0.95, min(rgb.r, min(rgb.g, rgb.b)));
+            float3 target = float3((tint >> 16) & 255, (tint >> 8) & 255, tint & 255) / 255.0;
+            rgb = lerp(rgb, target, mask * float((tint >> 24) & 63) / 63.0);
         }
     }
     output[id.xy] = float4(rgb, 1);

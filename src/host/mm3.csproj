@@ -28,6 +28,9 @@
     <!-- theme.rcss 不随发布复制到 dist/data/components/hd-dialog；需要自定义皮肤时手动放置该文件，缺失时 DialogSkin.Load 回退到 F1 菜单设置。 -->
     <EmbeddedResource Include="Experimental/TankMenu/Resources/*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="NativeGame/Resources/NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" />
+    <EmbeddedResource Include="../ui/res/static/sprites/*.png" LogicalName="sprites/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../ui/res/static/sprites/*.mmfx" LogicalName="sprites/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Experimental/BattleCommands/skill_icons.json" LogicalName="BattleSkillIcons.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeSkillCatalog.json" LogicalName="NativeSkillCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeNpcRanges.json" LogicalName="NativeNpcRanges.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeNpcCatalog.json" LogicalName="NativeNpcCatalog.json" />

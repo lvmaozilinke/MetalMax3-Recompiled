@@ -1,5 +1,7 @@
 # NDSRenderer 渲染器
 
+战斗人物替换由 FrameRenderer.BattleSprites.cs 从最大身体多边形取脚下位置和首顶点深度。Submit 用标记位 7 指示人物平面，高字节记录 1、2、4 倍像素密度。在正文、角色贴图映射之后依次放 256×192 个 uint 深度、人物 RGBA8 和可选独立特效。Frame.slang 的 BodyPixel 在 BG0 合成时比较 GX 深度，保留更靠前的伤害数字与车辆，再按原版优先级合成 2D 图层。人物按整张精灵单一深度处理，半透明特效与多人重叠边缘仍需更多场景验证。合并中文版存档 4 可下车防御，在敌方群攻时检查数字上浮。修改后同步编译 DrawFrame.spv 并重建渲染器。
+
 FrameRenderer.Submit 的 battleEffect 接受 256 × 192 RGBA8。Frame.slang 用正文标记的位 3 判断是否在正文区后读取特效，按上屏 DS 坐标做透明混合。带特效的帧跳过会重写数据尾部的 GX 重放。需同步构建 DrawFrame.spv。启用、格式及限制见 [MMFX](../../src/host/Experimental/BattleEffects/README.md)。
 
 Submit 的 hideHunterPrompt 仅用于猎人办事处扩展正文。启用时从排序副本剔除匹配的正文框、名牌、箭头，跳过 GX 重放并将正文标记置为 4。Frame.slang 在引擎 A 屏蔽 BG2 正文行和 BG1 名牌矩形。DrawFrame.spv 和宿主需同步构建。普通选项页不启用此标记。
@@ -33,4 +35,9 @@ FrameRenderer.CharacterArt.cs 在 Submit 时按 8 字节对齐查找索引纹理
 
 ## 战斗指令框坐标
 
-启用生活质量更新中的战斗当前角色高亮后，宿主随 Submit 传入 ViewOptions.CommandSlot（0 至 3，-1 隐藏）。FrameRenderer.ActorBounds 按下屏 256×192 映射到交换链像素，左右人物共用中央数值区，因此框的横向范围有重叠。拆分 HUD 时 Blit 记录对应卡片的实际滑入位置。通过 VulkanRenderHooks 交给原生 UI 绘制。调试时切换人物并检查下屏边界，拆分卡片动画仍待验证。
+开启战斗当前角色高亮后，宿主通过 ViewOptions.NameTint 传入槽号、混合强度和 RGB。Common.slang 与 FrameRenderer.DrawParameters 的末字段需同步。Frame.slang 的 DrawFrame 在下屏原生坐标内只混合当前姓名的近白色像素，随后才缩放或拆分 HUD。调整姓名范围时核对左右两列及上下两行，按上文重编 DrawFrame.spv。
+
+## 战斗主指令栏
+
+开启扩展战斗指令后，Submit 接收 BattleBar 快照。FrameRenderer.BattleCommands.cs 匹配中文版底板的纹理、属性、调色板和深度，窗口渲染时只要底板仍在，就从排序副本剔除五格、主栏手形和文字，不依赖主菜单状态。底板、文字与手形的纹理参数仅匹配高 16 位，低 16 位为不同战斗可能重新分配的显存地址。宿主接管光标时过滤所有位置的原版菜单手形，交给原版选敌后保留目标光标。有预览或列表时，FilterCommandBar 按菜单深度、属性和调色板过滤原版窗口、手形与图标，页码由托管菜单提供。出现原生提示时让出绘制区域。跳过该帧 GX 重放，防止原版多边形被重新写入。BattleCommandBounds 从上屏扣除宽屏边距，将底部 19 行换算为交换链像素交给 UiBridge。调试先核对 IsCommandPlate，再检查 IsCommandPart 和画面边距。
+FrameRenderer.Submit 在 battleBar.Enabled 且 SkillMenu.Battle 时跳过 DrawSkillMenu，包含列表为空和切换中的帧，页码由扩展战斗指令显示。地图、强度和未开启扩展指令时保留副职分页。

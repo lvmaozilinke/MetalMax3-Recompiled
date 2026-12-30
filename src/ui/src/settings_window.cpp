@@ -1553,12 +1553,18 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                                  "開啟後，可像《重裝機兵2R》一樣，按 Y 在戰車裝備清單和道具清單之間快速切換。整理道具的按鍵由 Y 改為 SELECT。重新啟動遊戲後生效，僅支援中文版 ROM。",
                                  "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
                                  "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
+            addToggle(i18n::pick("扩展战斗指令", "擴展戰鬥指令", "Battle command bar", "戦闘コマンドバー"),
+                      &Mm3UiSettings::battle_commands,
+                      i18n::pick("逃走和设定移入「其他」，上下选择，取消返回。防御作用于本人或所乘战车，保护需选择队友。仅中文版单机。",
+                                 "「其他」內可選逃走和設定，上下選擇，取消返回。灰色指令暫未開放。僅中文版單機。",
+                                 "More opens Flee and Settings. Grey commands are unavailable. Offline Chinese ROMs only.",
+                                 "「その他」から逃走と設定を選べます。灰色の項目は未対応です。中国語版のオフライン専用。"));
             addToggle(i18n::pick("战斗当前角色高亮", "戰鬥目前角色高亮", "Highlight active combatant", "戦闘中の入力キャラを強調"),
                       &Mm3UiSettings::battle_actor_highlight,
-                      i18n::pick("选择战斗指令时，当前角色的状态框会闪烁金光。仅支持中文版。",
-                                 "選擇戰鬥指令時，目前角色的狀態框會閃爍金光。僅支援中文版。",
-                                 "A gold border pulses around the character receiving commands. Chinese ROMs only.",
-                                 "コマンド入力中のキャラの枠が金色に点滅します。中国語版のみ。"));
+                      i18n::pick("选择战斗指令时，当前角色的名字会在原色和高亮色之间渐变。仅支持中文版。",
+                                 "選擇戰鬥指令時，目前角色的名字會閃爍。僅支援中文版。",
+                                 "The active character’s name pulses. Chinese ROMs only.",
+                                 "コマンド入力中のキャラの名前が点滅します。中国語版のみ。"));
             auto& color = pane.add_select_button({
                 .key = i18n::pick("高亮颜色", "高亮顏色", "Highlight color", "強調色"),
                 .getValue = [] {
@@ -1582,7 +1588,7 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
             auto actorSlider = [&pane](const char* label, int32_t Mm3UiSettings::*field, bool rgb = false) {
                 pane.add_text(label);
                 pane.add_child<Slider>(Slider::Props{
-                    .min = field == &Mm3UiSettings::actor_width ? 50 : 0,
+                    .min = 0,
                     .max = rgb ? 255 : 200,
                     .step = rgb ? 1 : 25,
                     .suffix = rgb ? "" : "%",
@@ -1595,7 +1601,6 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                 });
             };
             actorSlider(i18n::pick("闪烁速度（0% 常亮）", "閃爍速度（0% 常亮）", "Pulse speed (0% steady)", "点滅速度（0%で常灯）"), &Mm3UiSettings::actor_speed);
-            actorSlider(i18n::pick("边框粗细", "邊框粗細", "Border thickness", "枠の太さ"), &Mm3UiSettings::actor_width);
             pane.add_text(i18n::pick("调整下方任一色值会切换到自定义 RGB。", "調整下方任一色值會切換到自訂 RGB。", "Adjusting any channel selects Custom RGB.", "下の色を調整するとカスタム RGB に切り替わります。"));
             actorSlider(i18n::pick("红 R", "紅 R", "Red", "赤 R"), &Mm3UiSettings::actor_red, true);
             actorSlider(i18n::pick("绿 G", "綠 G", "Green", "緑 G"), &Mm3UiSettings::actor_green, true);

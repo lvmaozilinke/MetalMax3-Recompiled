@@ -14,6 +14,8 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -21,46 +23,19 @@
 #include "app.hpp"
 #include <cmath>
 
-// Set immediately before vk_draw on the rendering thread.
-static thread_local VkRect2D actor_rect{};
-MM3_UI_API void mm3_ui_actor_rect(int x, int y, int w, int h) {
-    actor_rect = {{x,y}, {uint32_t(w),uint32_t(h)}};
+MM3_UI_API int mm3_ui_has_icon(const char* key) {
+    return key && ui::find_asset(std::string("res/static/icons/") + key + ".png") != nullptr;
 }
 
-static void draw_actor_border(VkCommandBuffer cmd, int width, int height) {
-    const auto [x,y] = actor_rect.offset;
-    int w = int(actor_rect.extent.width), h = int(actor_rect.extent.height);
-    if (w < 8 || h < 8) return;
-    const auto& cfg = ui::app().settings;
-    int t = std::clamp((std::clamp(h / 55, 1, 6) * cfg.actor_width + 50) / 100, 1, std::min(w,h) / 4);
-    float phase = float((SDL_GetTicks() * cfg.actor_speed) % 100000) / 100000.f;
-    float pulse = 0.5f + 0.5f * std::cos(phase * 6.2831853f);
-    VkClearAttachment border{};
-    border.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    if (cfg.actor_color == 0) {
-        border.clearValue.color = {{0.55f + 0.45f*pulse, 0.32f + 0.62f*pulse, 0.05f + 0.45f*pulse, 1.f}};
-    } else {
-        const int rgb[][3] = {
-            {255,55,55}, {66,255,95}, {55,135,255}, {195,90,255}, {255,255,255}, {30,245,255},
-            {cfg.actor_red, cfg.actor_green, cfg.actor_blue}
-        };
-        const auto& c = rgb[std::clamp(cfg.actor_color, 1, 7) - 1];
-        float brightness = (0.4f + 0.6f * pulse) / 255.f;
-        border.clearValue.color = {{c[0]*brightness, c[1]*brightness, c[2]*brightness, 1.f}};
-    }
-    VkClearRect edges[4];
-    uint32_t count = 0;
-    auto edge = [&](int l, int top, int r, int b) {
-        l = std::max(0,l); top = std::max(0,top);
-        r = std::min(width,r); b = std::min(height,b);
-        if (l < r && top < b)
-            edges[count++] = {{{l,top},{uint32_t(r-l),uint32_t(b-top)}},0,1};
-    };
-    edge(x,y,x+w,y+t);
-    edge(x,y+h-t,x+w,y+h);
-    edge(x,y+t,x+t,y+h-t);
-    edge(x+w-t,y+t,x+w,y+h-t);
-    if (count) vkCmdClearAttachments(cmd,1,&border,count,edges);
+// ROM portraits are dynamic resources. Keep them in memory, separate from user overrides.
+static std::mutex portrait_mutex;
+static std::unordered_map<std::string, std::vector<unsigned char>> portraits;
+MM3_UI_API void mm3_ui_set_portrait(int index, const unsigned char* png, int length) {
+    if (index < 0 || index >= 16 || !png || length <= 0 || length > 65536) return;
+    std::lock_guard lock(portrait_mutex);
+    char name[16];
+    std::snprintf(name, sizeof(name), "eye_%02d.png", index);
+    portraits[name].assign(png, png + length);
 }
 
 namespace fs = std::filesystem;
@@ -99,12 +74,39 @@ class EmbeddedFiles final : public Rml::FileInterface {
 
 public:
     Rml::FileHandle Open(const Rml::String& path) override {
-        const Asset* a = find_asset(normalize_path(path));
+        const auto normalized = normalize_path(path);
+        // A single public resource URL for every component. Custom icons take
+        // precedence over older battle-menu overrides and the bundled defaults.
+        constexpr std::string_view icons = "res/static/icons/";
+        if (normalized.starts_with(icons)) {
+            if (const char* base = SDL_GetBasePath()) {
+                const auto name = normalized.substr(icons.size());
+                for (auto folder : {"data/resources/static/icons/", "resources/static/icons/", "data/battle_menu/"}) {
+                    if (name.starts_with("eye_") && std::string_view(folder) == "data/battle_menu/") continue;
+                    auto file = fs::u8path(base) / folder / fs::u8path(name);
+                    if (auto handle = open_disk(file)) return handle;
+                }
+            }
+            if (const auto name = normalized.substr(icons.size()); name.starts_with("eye_")) {
+                std::lock_guard lock(portrait_mutex);
+                if (auto it = portraits.find(name); it != portraits.end())
+                    return reinterpret_cast<Rml::FileHandle>(new Handle{nullptr, it->second, 0});
+            }
+            if (const auto* a = find_asset(normalized))
+                return reinterpret_cast<Rml::FileHandle>(new Handle{a, {}, 0});
+            return 0;
+        }
+        const Asset* a = find_asset(normalized);
         if (a) return reinterpret_cast<Rml::FileHandle>(new Handle{a, {}, 0});
 
         // 运行时生成的槽位缩略图不在嵌入式资源里，按普通文件从磁盘读取。
+        fs::path diskPath = fs::u8path(path);
+        if (path.starts_with("data/battle_menu/") && path.find("..") == std::string::npos)
+            if (const char* base = SDL_GetBasePath()) diskPath = fs::u8path(base) / diskPath;
+        return open_disk(diskPath);
+    }
+    static Rml::FileHandle open_disk(const fs::path& diskPath) {
         std::error_code ec;
-        const fs::path diskPath = fs::u8path(path);
         if (fs::exists(diskPath, ec) && fs::is_regular_file(diskPath, ec)) {
             std::ifstream ifs(diskPath, std::ios::binary | std::ios::ate);
             if (ifs) {
@@ -318,7 +320,6 @@ void vk_draw(void* vkCommandBuffer, void* vkImage, void* vkImageView, uint32_t v
             width, height,
             static_cast<VkImageLayout>(currentLayout))) {
         // 先画通用位图 overlay，再画 RmlUi：保证设置窗口/对话框/Toast 永远盖在 overlay 之上。
-        draw_actor_border(static_cast<VkCommandBuffer>(vkCommandBuffer), width, height);
         s.renderer->RenderOverlay();
         s.context->Render();
         s.renderer->EndFrame();

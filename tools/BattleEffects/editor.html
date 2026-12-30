@@ -52,6 +52,7 @@ dialog::backdrop{background:#070a10bc}#slices,#mine{display:flex;flex-wrap:wrap;
 <main>
 <aside id="easy">
 <h3>1　谁来出招？</h3>
+<label>动作类型<select id="actionType"><option value="">特技 · 按存档角色</option><option value="defend">防御 · 按外观</option><option value="protect">保护 · 按外观</option><option value="skill">特技 · 按外观</option></select></label>
 <div class="row"><label>角色<select id="who"></select></label><label>特技<select id="what"></select></label></div>
 <details id="share"><summary>同时给其他角色使用</summary><div id="alsoRoles"></div><small>按存档角色编号多选。所有人共用同一动作。想让每人不同，请分别导出。</small></details>
 <label>预览外观<select id="look"></select></label>
@@ -70,7 +71,7 @@ dialog::backdrop{background:#070a10bc}#slices,#mine{display:flex;flex-wrap:wrap;
 <label>效果<select id="fx"><option value="off">只改人物动作</option><option value="own">当前图层</option><option value="fire">烈焰冲击</option><option value="ice">冰蓝斩击</option><option value="thunder">紫电落雷</option></select></label>
 <div id="recap"></div>
 <button id="finish" class="primary">保存到游戏目录</button>
-<div class="muted">也可点顶部「下载 .mmfx」，放到游戏 data / battle_effects 后重启。个人包优先于全部人类包。</div>
+<div class="muted" id="destination"></div>
 </aside>
 <aside><div><h3>动画图层</h3><div class="row"><select id="kind" style="flex:1"><option value="burst">星芒冲击</option><option value="slash">弧光斩</option><option value="ring">扩散波</option><option value="spark">飞溅火花</option><option value="bolt">落雷</option></select><button id="add">＋ 添加</button></div>
 <div id="layers"></div><div class="row" style="margin-top:9px"><button id="copy">复制</button><button id="up">上移</button><button id="del">删除</button></div>
@@ -253,6 +254,12 @@ choose('open','file',async files=>{
  if(!discard())return;
  if(files[0].size>48*1024*1024)throw Error('文件过大');
  const p=JSON.parse(await files[0].text());
+ const match=/^([a-z]+-0[01])-(defend|protect|skill-d+).mmfx$/i.exec(files[0].name);
+ if(match && looks.includes(match[1].toLowerCase())){
+  p.look=looks.indexOf(match[1].toLowerCase());
+  p.actionType=match[2].toLowerCase().split('-')[0];
+ }
+ if(p.actionType && !['defend','protect','skill'].includes(p.actionType))throw Error('不支持的动作类型');
  const int=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b;
  if((p.pose!=null&&!int(p.pose,0,255))||p.version!==1||!Array.isArray(p.layers)||!int(p.layers.length,1,24)||!int(p.count,1,120)||![1,2,3,4,5,6,12].includes(p.hold)||!int(p.delay,0,180)||typeof p.name!=='string'||
  !Array.isArray(p.bindings)||!int(p.bindings.length,1,128)||!p.bindings.every(b=>int(b.actor,-1,8)&&int(b.skill,1,62)&&skills[b.skill]&&int(b.motion,-1,255)))throw Error('不支持的特效包');
@@ -274,12 +281,18 @@ function base64(bytes){
 $('save').onclick=async(e)=>{
  if(busy)return;
  if(!project.bindings.length)return say('请先点击「添加绑定」');
- if(!project.name.trim())return say('请填写特效名');
+ if(project.actionType && project.actionType!=='skill' && project.pose==null && !project.sequence?.length)return say('请点选人物动作或导入自绘帧');
+ if(!project.actionType&&!project.name.trim())return say('请填写特效名');
  play(false);busy=true;$('save').disabled=true;
  try{
   if(project.poseOnly&&project.pose==null&&!project.sequence?.length)throw Error('先点选一个新的人物动作');
-  const handle=e?.target.id==='direct'?await window.showSaveFilePicker({suggestedName:project.name.replace(/[\\/:*?"<>|]/g,'_')+'.mmfx',id:'mmfx',types:[{description:'MMFX 特效包',accept:{'application/octet-stream':['.mmfx']}}]}):null;
+  const handle=e?.target.id==='direct'?await window.showSaveFilePicker({suggestedName:actionName().replace(/[\\/:*?"<>|]/g,'_')+'.mmfx',id:'mmfx',types:[{description:'MMFX 特效包',accept:{'application/octet-stream':['.mmfx']}}]}):null;
   const pack=structuredClone(project),can=document.createElement('canvas');can.width=256;can.height=192;
+  if(pack.actionType){
+   pack.name=actionName();pack.look=+$('look').value;
+   pack.bindings=[{...pack.bindings[0],actor:-1}];
+   if(pack.actionType!=='skill')pack.poseOnly=true;
+  }
   await prepareMotionPack(pack);
   const c=can.getContext('2d',{willReadFrequently:true}),frames=[];
   for(let i=0;!pack.poseOnly&&i<pack.count;i++){draw(c,i);frames.push(c.getImageData(0,0,256,192).data)}

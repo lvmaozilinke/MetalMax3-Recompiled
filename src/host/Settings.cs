@@ -155,6 +155,7 @@ internal sealed unsafe class HostSettings
     public int EnemyDamageMultiplier { get; set; } = 1;
     public bool BattleBikeSkills { get; set; }
     public bool BattleActorHighlight { get; set; }
+    public bool BattleCommands { get; set; }
     public int ActorColor { get; set; } = 0;
     public int ActorSpeed { get; set; } = 100;
     public int ActorWidth { get; set; } = 100;
@@ -337,6 +338,7 @@ internal sealed unsafe class HostSettings
             BattleMessageSpeed = BattleMessageSpeed,
             BattleBikeSkills = BattleBikeSkills ? 1 : 0,
             BattleActorHighlight = BattleActorHighlight ? 1 : 0,
+            BattleCommands = BattleCommands ? 1 : 0,
             ActorColor = ActorColor,
             ActorSpeed = ActorSpeed,
             ActorWidth = ActorWidth,
@@ -461,6 +463,7 @@ internal sealed unsafe class HostSettings
         BattleMessageSpeed = n.BattleMessageSpeed == -1 ? -1 : Math.Clamp(n.BattleMessageSpeed, 1, 4);
         BattleBikeSkills = n.BattleBikeSkills != 0;
         BattleActorHighlight = n.BattleActorHighlight != 0;
+        BattleCommands = n.BattleCommands != 0;
         ActorColor = Math.Clamp(n.ActorColor, 0, 7);
         ActorSpeed = Math.Clamp(n.ActorSpeed, 0, 200);
         ActorWidth = Math.Clamp(n.ActorWidth, 50, 200);
@@ -923,6 +926,9 @@ internal sealed unsafe class HostSettings
                 case "battle.actor_blue":
                     if (int.TryParse(val, out int actorBlue)) s.ActorBlue = Math.Clamp(actorBlue, 0, 255);
                     break;
+                case "battle.commands":
+                    if (bool.TryParse(val, out bool commands)) s.BattleCommands = commands;
+                    break;
                 case "battle.actor_highlight":
                     if (bool.TryParse(val, out bool highlight)) s.BattleActorHighlight = highlight;
                     break;
@@ -1172,6 +1178,7 @@ internal sealed unsafe class HostSettings
             $"battle.message_speed = {BattleMessageSpeed}",
             $"battle.bike_skills = {(BattleBikeSkills ? "true" : "false")}",
             $"battle.actor_highlight = {(BattleActorHighlight ? "true" : "false")}",
+            $"battle.commands = {(BattleCommands ? "true" : "false")}",
             $"battle.actor_color = {ActorColor}",
             $"battle.actor_speed = {ActorSpeed}",
             $"battle.actor_width = {ActorWidth}",
