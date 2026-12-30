@@ -1466,7 +1466,26 @@ internal static unsafe class Program
             SaveExtensions.Begin(Game.GetValidatedRomHash(GameId));
             RecordExtensions.Begin();
             if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged)
+            {
                 Experimental.SoldierTrial.RegisterSaveData();
+                // 修复 1.5.4 共享货架归还缺陷：
+                // 1) build.ps1 在 0x02082862 换装后以 mode=1 调用 FUN_020F91C0，原函数只归还 ID 已变化的槽位，
+                //    未选中的借用装备（ID 仍等于 origId）会被遗忘在当前战车货舱里并从原车消失。
+                // 2) 部分退出路径（如按 B 逐级退出）不经过 FUN_020F91C0，也会把借用装备留在当前战车货舱。
+                // 这里统一归还所有非空借用槽，并在离开借用视图时自动兜底归还。
+                s_shelfInstalled = true;
+                var origShelfOpen = RecompiledFuncs.ARM9.Funcs.Original.static_0_020E2250;
+                RecompiledFuncs.ARM9.Funcs.Patches.static_0_020E2250 = ctx =>
+                {
+                    origShelfOpen(ctx);
+                    uint view = NTRModern.ARM9.Memory.Peek<uint>(0x021A47F0u + 0x48u);
+                    uint screen = NTRModern.ARM9.Memory.Peek<uint>(0x021A47F0u + 0x50u);
+                    s_shelfActiveView = view;
+                    s_shelfActiveScreen = screen;
+                    s_shelfFrame = s_frames;
+                };
+                RecompiledFuncs.ARM9.Funcs.Patches.FUN_020F91C0 = _ => ReturnSharedShelfItems();
+            }
             NgDifficulty.RegisterSaveData();
             if(s_developerTools)
             {
@@ -1723,6 +1742,7 @@ internal static unsafe class Program
                 var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
                 SyncCustomCheatsUi(force: false);
                 NativeGameUiData.Update(_emulationStarted);
+                FlushSharedShelfIfLeftMenu();
                 GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default, _renderer?.SubScreenBounds ?? default);
                 MetalMax3.Experimental.SoldierTrial.PresentNotice();
                 MetalMax3.Experimental.ScrapTransfer.Draw();
@@ -3134,6 +3154,54 @@ internal static unsafe class Program
     /// 把自定义金手指的正文/状态同步给原生 UI（只在版本变化或强制时拷贝，避免每帧分配）。
     /// 必须在 UI 线程调用；<see cref="CustomCheats.Version"/> 在文件热重载、保存、开关分组后自增。
     /// </summary>
+    private static bool s_shelfInstalled;
+    private static uint s_shelfActiveView;
+    private static uint s_shelfActiveScreen;
+    private static long s_shelfFrame;
+
+    private static void ReturnSharedShelfItems()
+    {
+        const uint tableAddr = 0x020FA7E8u;
+        const uint minVehicleAddr = 0x021A1B8Cu;
+        for (uint i = 0; i < 6; i++)
+        {
+            uint entry = tableAddr + i * 8u;
+            uint dst = NTRModern.ARM9.Memory.Read32(entry);
+            if (dst == 0u) continue;
+            if (dst >= minVehicleAddr)
+            {
+                uint src = NTRModern.ARM9.Memory.Read32(entry + 4u);
+                ushort curId = NTRModern.ARM9.Memory.Read16(dst);
+                if (curId != 0 && src >= minVehicleAddr)
+                {
+                    for (uint off = 0; off < 20u; off += 2u)
+                        NTRModern.ARM9.Memory.Write16(src + off, NTRModern.ARM9.Memory.Read16(dst + off));
+                    NTRModern.ARM9.Memory.Write16(dst, 0);
+                }
+            }
+            NTRModern.ARM9.Memory.Write32(entry, 0u);
+        }
+    }
+
+    private static void FlushSharedShelfIfLeftMenu()
+    {
+        if (!s_shelfInstalled || !_emulationStarted || s_frames <= s_shelfFrame + 2) return;
+        const uint tableAddr = 0x020FA7E8u;
+        bool hasAny = false;
+        for (uint i = 0; i < 6; i++)
+        {
+            if (NTRModern.ARM9.Memory.Peek<uint>(tableAddr + i * 8u) != 0u) { hasAny = true; break; }
+        }
+        if (!hasAny) return;
+        uint curView = NTRModern.ARM9.Memory.Peek<uint>(0x021A47F0u + 0x48u);
+        uint curScreen = NTRModern.ARM9.Memory.Peek<uint>(0x021A47F0u + 0x50u);
+        if (curView != s_shelfActiveView)
+        {
+            GameLogger.Info("SHELF", $"AUTO-RETURN view 0x{s_shelfActiveView:X}->0x{curView:X} screen 0x{s_shelfActiveScreen:X}->0x{curScreen:X}");
+            ReturnSharedShelfItems();
+        }
+    }
+
     private static void SyncCustomCheatsUi(bool force)
     {
         if (!_uiReady)
