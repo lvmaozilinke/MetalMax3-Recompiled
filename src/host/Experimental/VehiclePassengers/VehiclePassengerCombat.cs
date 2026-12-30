@@ -294,6 +294,27 @@ internal static partial class VehiclePassengerCombat
             ctx.WriteCPSR(flags, 8);
         };
 
+        // 攻击特效通过战斗对象虚表 +0x0C 取矩阵，发生在烟雾绘制循环之外。
+        // 只替换特效读取的矩阵地址，动作、队列及武器归属仍使用原对象。
+        var getMatrix = Funcs.Patches.FUN_020A2BE8;
+        Funcs.Patches.FUN_020A2BE8 = ctx =>
+        {
+            uint obj = ctx.R0, caller = ctx.R14;
+            getMatrix(ctx);
+            if (!Recomp.IsUnwinding && Active())
+                ctx.R0 = SharedEffectMatrix(obj, caller, ctx.R0);
+        };
+
+        // 0209D83C 先复制基础矩阵，随后两次查询模型虚表 +0x5C。
+        // 有炮口矩阵时原版会优先使用它，判空和取值必须指向同一车体。
+        var muzzle = Funcs.Patches.FUN_0206E4D0;
+        Funcs.Patches.FUN_0206E4D0 = ctx =>
+        {
+            if (ctx.R14 is 0x0209D859 or 0x0209D865 && Active() && !Recomp.HasPendingResume)
+                ctx.R0 = SharedMuzzleModel(ctx.R4, ctx.R0);
+            muzzle(ctx);
+        };
+
         var findModel = Funcs.Original.FUN_02098988;
         Funcs.Patches.FUN_02098988 = ctx =>
         {
@@ -865,6 +886,43 @@ internal static partial class VehiclePassengerCombat
         if (Recomp.IsUnwinding) return;
         (ctx.R0, ctx.R1, ctx.R2, ctx.R3, ctx.R12, ctx.R14) = registers;
         ctx.WriteCPSR(flags, 8);
+    }
+
+    internal static uint SharedMuzzleModel(uint obj, uint model)
+    {
+        uint visible = SharedEffectModel(obj);
+        return visible != 0 && Memory.Peek<uint>(obj + BattleModel) == model ? visible : model;
+    }
+
+    internal static uint SharedEffectMatrix(uint obj, uint caller, uint matrix)
+    {
+        // 中文版：招式起点及弹道构造、命中特效、武器特效读取区。
+        if (caller is not (>= 0x0209CD23 and <= 0x020A0A27 or
+                           >= 0x020A1639 and <= 0x020A2745 or
+                           >= 0x020C4D59 and <= 0x020C9135)) return matrix;
+        uint visible = SharedEffectModel(obj);
+        // FUN_020C4174 的常规模型返回 +0x30。保留特殊骨骼和空模型的原版结果。
+        if (visible == 0 || matrix != Memory.Peek<uint>(obj + BattleModel) + 0x30) return matrix;
+        return visible + 0x30;
+    }
+
+    private static uint SharedEffectModel(uint obj)
+    {
+        uint pool = Memory.Peek<uint>(0x021A7540);
+        if (pool is < 0x02000000 or > 0x023FE000 || obj < pool ||
+            obj - pool >= 19 * 0x120 || (obj - pool) % 0x120 != 0 || Memory.Peek<uint>(obj + BattleModel) == 0) return 0;
+        int slot = Memory.Peek<byte>(obj + 0x6D);
+        bool opponent = slot >= OpponentFirstHuman;
+        if (opponent && !IsPvpBattle()) return 0;
+        int humans = opponent ? OpponentFirstHuman : LocalFirstHuman;
+        int tanks = opponent ? OpponentFirstVehicle : LocalFirstVehicle;
+        int actor = slot >= tanks ? slot - tanks : slot - humans;
+        if ((uint)actor >= VehicleSlots || !Exists(humans + actor)) return 0;
+        int vehicle = HumanVehicle(humans, tanks, actor);
+        if (!IsShareableBattleVehicle(vehicle) || vehicle >= Transfers.Length || Transfers[vehicle].HasValue)
+            return 0;
+        int owner = FindRider(humans, tanks, vehicle);
+        return owner < 0 || owner == actor ? 0 : ReadModel(tanks + owner);
     }
 
     private readonly record struct SavedPosition(uint Model, int X, int Y, int Z);
