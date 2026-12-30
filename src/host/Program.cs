@@ -53,6 +53,8 @@ internal static unsafe class Program
     private static OverlayLayout s_overlayEditorDragStartLayout;
     private static bool s_overlayEditorTopTarget;
     private static int s_overlayActivePreset = -1;
+    private static int s_overlayPendingPreset = -1;
+    private static int s_overlayPendingCount;
     private static long s_overlayNextDetectTicks;
     private const int OverlayDetectIntervalMs = 40;
     private static readonly long OverlayDetectIntervalTicks = Stopwatch.Frequency * OverlayDetectIntervalMs / 1000;
@@ -4413,6 +4415,8 @@ internal static unsafe class Program
     private static void ResetOverlayOptimizationState()
     {
         s_overlayActivePreset = -1;
+        s_overlayPendingPreset = -1;
+        s_overlayPendingCount = 0;
         s_overlayEditorActive = false;
         s_overlayEditorTopTarget = false;
         s_overlayEditorDragMode = 0;
@@ -6535,8 +6539,24 @@ internal static unsafe class Program
         int next = best >= 0 && error <= OverlayLayoutStore.MatchThreshold ? best : -1;
         if (next == s_overlayActivePreset)
         {
+            s_overlayPendingPreset = -1;
+            s_overlayPendingCount = 0;
             return;
         }
+        // 连续 2 次采样一致才真正切换布局，避免过场/渐变帧瞬时误匹配或短暂掉回普通 PiP 导致下屏抖动。
+        if (next != s_overlayPendingPreset)
+        {
+            s_overlayPendingPreset = next;
+            s_overlayPendingCount = 1;
+            return;
+        }
+        s_overlayPendingCount++;
+        if (s_overlayPendingCount < 2)
+        {
+            return;
+        }
+        s_overlayPendingPreset = -1;
+        s_overlayPendingCount = 0;
         int previous = s_overlayActivePreset;
         s_overlayActivePreset = next;
         if (next >= 0)

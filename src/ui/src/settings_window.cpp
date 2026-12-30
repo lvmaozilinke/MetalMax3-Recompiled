@@ -1119,32 +1119,40 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
     // PiP border width (Corner Overlay)
     {
         auto help = Rml::String(i18n::pick(
-            "调整画中画叠加时副屏四周黑边的宽度（-32~32 像素，默认 0）：正值向外扩展黑边；0 不画黑边；负值从外向内裁剪副屏画面，裁掉的外围不再显示，剩余画面放大铺满原位置。改的是 PC 实际像素，窗口缩放后数值不变；仅在画中画叠加布局下生效。",
-            "調整畫中畫疊加時副螢幕四周黑邊的寬度（-32~32 像素，預設 0）：正值向外擴展黑邊；0 不畫黑邊；負值從外往內裁剪副螢幕畫面，裁掉的外圍不再顯示，剩餘畫面放大填滿原位置。改的是 PC 實際像素，視窗縮放後數值不變；僅在畫中畫疊加配置下生效。",
-            "Width of the black border around the overlaid screen in Corner Overlay (-32..32 px, default 0): positive values expand the border outward; 0 draws no border; negative values crop the picture inward from its outer edges and zoom the remaining image to fill the original PiP rectangle. Values are physical window pixels and do not scale with the window. Only applies to Corner Overlay.",
-            "ピクチャーインピクチャー時に重ねた画面の周囲の黒縁幅（-32〜32 ピクセル、既定 0）。正値は外側へ黒縁を広げ、0 は黒縁なし、負値は外側から内側へ画面を切り抜き、残った部分を元の領域いっぱいに拡大表示します。ウィンドウの物理ピクセル単位で、レイアウトは Corner Overlay のみ有効です。"));
+            "调整画中画叠加布局下，下屏纯黑底色的保留范围（0%~100%）：100% 为原版完整黑底；80% 表示黑底从四周向内收缩 20%，外圈纯黑区域变为透明并露出上屏；0% 时全部纯黑底色均变为透明。非纯黑的 UI 内容不受影响；仅在画中画叠加布局下生效。",
+            "調整畫中畫疊加配置下，下螢幕純黑底色的保留範圍（0%~100%）：100% 為原版完整黑底；80% 表示黑底從四周向內收縮 20%，外圈純黑區域變為透明並露出上螢幕；0% 時全部純黑底色均變為透明。非純黑的 UI 內容不受影響；僅在畫中畫疊加配置下生效。",
+            "Size of the pure-black backdrop kept on the overlaid bottom screen in Corner Overlay (0%..100%): 100% keeps the original full black backdrop; 80% insets it by 20% making the outer black border transparent to show the top screen; 0% makes all pure-black pixels transparent. Non-black UI is unaffected.",
+            "Corner Overlay 時の下画面の純黒背景を残す範囲（0%〜100%）。100% で元のフル黒背景、80% で外周から20%内側へ縮めて外側を透過し上画面を表示、0% で純黒部分をすべて透過します。黒以外の UI には影響しません。"));
+        auto biasToPct = [] {
+            const int bias = std::clamp(cfg().pip_border_width_bias, 1, 65);
+            return static_cast<int>(std::lround((bias - 1) * 100.0 / 64.0));
+        };
+        auto pctToBias = [](int pct) {
+            const int clamped = std::clamp(pct, 0, 100);
+            return std::clamp(1 + static_cast<int>(std::lround(clamped * 64.0 / 100.0)), 1, 65);
+        };
         auto& row = left.add_child<NumberButton>(NumberButton::Props{
-            .key = i18n::pick("下屏叠加黑边", "下屏疊加黑邊", "PiP Border Width", "下画面の縁取り幅"),
-            .getValue = [] { return std::clamp(cfg().pip_border_width_bias, 1, 65) - 33; },
-            .setValue = [](int v) {
-                cfg().pip_border_width_bias = std::clamp(v + 33, 1, 65);
+            .key = i18n::pick("下屏黑底大小", "下屏黑底大小", "PiP Black Area", "下画面黒背景サイズ"),
+            .getValue = biasToPct,
+            .setValue = [pctToBias](int v) {
+                cfg().pip_border_width_bias = pctToBias(v);
                 commit();
             },
             .isDisabled = [] { return cfg().screen_layout != 5; },
-            .min = -32,
-            .max = 32,
-            .step = 1,
-            .suffix = " px",
+            .min = 0,
+            .max = 100,
+            .step = 5,
+            .suffix = "%",
         });
-        left.register_control(row, right, [help](Pane& pane) {
+        left.register_control(row, right, [help, biasToPct, pctToBias](Pane& pane) {
             pane.add_child<Slider>(Slider::Props{
-                .min = -32,
-                .max = 32,
-                .step = 1,
-                .suffix = " px",
-                .getValue = [] { return std::clamp(cfg().pip_border_width_bias, 1, 65) - 33; },
-                .setValue = [](int v) {
-                    cfg().pip_border_width_bias = std::clamp(v + 33, 1, 65);
+                .min = 0,
+                .max = 100,
+                .step = 5,
+                .suffix = "%",
+                .getValue = biasToPct,
+                .setValue = [pctToBias](int v) {
+                    cfg().pip_border_width_bias = pctToBias(v);
                     apply_live();
                 },
                 .commit = [] { commit(); },
