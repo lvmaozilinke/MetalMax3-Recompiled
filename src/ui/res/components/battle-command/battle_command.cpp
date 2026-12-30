@@ -107,6 +107,46 @@ static std::string mode_icon(bool bike, bool active) {
 }
 
 // 宿主用换行分隔各行，用制表符分隔名称、数值、可选图标键及标题翻页方向。
+// 波奇两级选择共用“其他”的右边缘，不留标题行或数量栏。
+static void draw_ride_picker(Rml::ElementDocument* doc, Rml::Element* panel, int x, int y,
+                             int w, int h, const std::string& rows, int selected) {
+    const int count = 1 + int(std::count(rows.begin(), rows.end(), '\n'));
+    const int line = std::max(1, std::min(h, (y - 6) / 5));
+    const int font = std::max(1, line * 58 / 100);
+    int width = w / 5;
+    std::istringstream input(rows);
+    std::string text, markup;
+    int i = 0;
+    while (std::getline(input, text)) {
+        auto tab = text.find('\t');
+        auto name = text.substr(0, tab);
+        auto art = tab == std::string::npos ? "" : text.substr(tab + 1);
+        bool vehicle = art.starts_with("ride_vehicle_") && art.size() > 13 &&
+            art.find_first_not_of("0123456789", 13) == std::string::npos;
+        int chars = int(std::count_if(name.begin(), name.end(), [](unsigned char c){ return (c & 0xc0) != 0x80; }));
+        int inset = vehicle ? line * 8 / 5 : 0;
+        width = std::max(width, inset + (chars + 1) * font + 10);
+        markup += "<div class='row ride-row" + std::string(i == selected && vehicle ? " active" : "") +
+            "' style='top:" + px(i * line) + ";height:" + px(line) + "'>";
+        if (vehicle)
+            markup += "<div class='ride-icon' style='width:" + px(inset) +
+                ";decorator: image(/res/static/icons/" + art + ".png contain)'></div>";
+        if (vehicle)
+            markup += "<div style='margin-left:" + px(inset) + ";text-align:left'>";
+        else
+            markup += "<div class='choice' style='position:absolute;left:8%;width:84%;top:0'>";
+        markup += Rml::StringUtilities::EncodeRml(name) + "</div></div>";
+        ++i;
+    }
+    width = std::min(width, w - line);
+    int left = x + w - width - 4, top = y - line * count - 5;
+    position(panel, left, top, width, line * count + 5);
+    panel->SetProperty("font-size", px(font));
+    panel->SetProperty("line-height", px(line));
+    panel->SetInnerRML(markup + "<div class='rim'></div>");
+    hand(doc, left - line * 7 / 8, top + 2 + selected * line + line / 2, line);
+}
+
 static void draw_list(Rml::ElementDocument* doc, int x, int y, int w, int h, int cursor,
                       const std::string& rows, int selected) {
     auto* panel = doc->GetElementById("battle-list");
@@ -114,6 +154,7 @@ static void draw_list(Rml::ElementDocument* doc, int x, int y, int w, int h, int
     if (rows.empty()) return;
     // selected 为负时显示单行武器预览。展开后首行为标题，数据行从 0 开始编号。
     const bool preview = selected < 0;
+    if (!preview && cursor == 4) return draw_ride_picker(doc, panel, x, y, w, h, rows, selected);
     const int count = 1 + int(std::count(rows.begin(), rows.end(), '\n'));
     // 特技和道具按一行标题加九行数据计算行高。末页只缩短面板，避免放大剩余几行。
     const int capacity = !preview && (cursor == 3 || cursor == 2) ? 10 : count;
@@ -249,6 +290,7 @@ MM3_UI_API int mm3_ui_battle_commands(int cursor, int x, int y, int w, int h, in
     // 五格等宽。调整分栏时同步检查 theme.rcss 的 .cell、#cmd0 至 #cmd4 和这里的光标定位。
     const int button = x + cursor * w / 5;
     auto* tip = doc->GetElementById("tip");
+    tip->SetProperty("display", cursor == 0 ? "block" : "none");
     const int size = std::max(8, h/2);
     position(tip, button + w*56/500 - size/2, y - size*3/4, size, size);
     tip->SetProperty("font-size", px(size));

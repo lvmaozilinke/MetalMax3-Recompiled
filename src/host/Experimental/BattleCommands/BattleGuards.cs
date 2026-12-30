@@ -39,8 +39,16 @@ internal static partial class BattleCommandBar
     }
     private static bool Alive(int i) => Memory.Peek<byte>(Unit(i)+6)!=0 && Memory.Peek<ushort>(Unit(i)+0x48)>0;
     // 仅允许选择仍在场且存活的队友，排除自己和同车乘员。
-    private static bool CanProtect(int source, int target) =>
-        source != target && Alive(target) && Body(source) != Body(target);
+    internal static bool CanProtect(int source, int target)
+    {
+        if (source == target || !Alive(target) || target == 3 && Vehicle(3) >= 0) return false;
+        int body = Body(target);
+        if (Body(source) == body) return false;
+        // 多名乘员共享一个车体，光标只停在首个在场乘员对应的车体上。
+        for (int i = 0; i < target; i++)
+            if (Alive(i) && Body(i) == body) return false;
+        return true;
+    }
 
     // 有可选队友时才关闭“其他”菜单，目标选择交给原版菜单线程执行。
     private static void OpenTargets()
@@ -64,7 +72,10 @@ internal static partial class BattleCommandBar
         Funcs.Patches.FUN_0206BF14(ctx);
         Memory.Poke<uint>(widgets + 0x10) = 1; // 隐藏复用选择器时不需要的道具说明。
         int source = protectActor;
-        int slot = Vehicle(source) >= 0 ? source + 4 : source;
+        int first = 0;
+        while (first < 4 && !CanProtect(source, first)) first++;
+        if (first == 4) { protectActor = -1; other = 2; ctx.R0 = 0; return; }
+        int slot = Vehicle(first) >= 0 ? first + 4 : first;
 
         // 在原版栈上预留两个字，分别存放额外参数和供选择器读写的光标位置。
         ctx.R13 -= 8;
@@ -74,7 +85,12 @@ internal static partial class BattleCommandBar
         ctx.R0 = 0x19;
         ctx.R1 = widgets;
         ctx.R3 = Memory.Peek<byte>(State + 8);
-        Funcs.Patches.FUN_020971F4(ctx);
+        // 0x19 在 02097388 按对象标签 1..4 枚举，先查 +68 的 bit2，
+        // 再决定是否转到对应的车辆对象。仅构造保护列表时屏蔽，挂起前恢复。
+        uint pool = Memory.Peek<uint>(0x021A7540);
+        int masked = MaskProtectionObjects(source, pool);
+        try { Funcs.Patches.FUN_020971F4(ctx); }
+        finally { RestoreProtectionObjects(pool, masked); }
         if (Recomp.IsUnwinding) return;
         ctx.R13 += 8;
 
@@ -90,6 +106,29 @@ internal static partial class BattleCommandBar
         // 乘车时返回的是战车战斗槽 4～6，减 4 转回驾驶者的人物槽。无效目标继续选择。
         int target = selected >= 4 ? selected - 4 : selected;
         if (selected < 7 && CanProtect(source, target)) CommitGuard(target);
+    }
+
+    internal static int MaskProtectionObjects(int source, uint pool)
+    {
+        if (pool is < 0x02000000 or > 0x023FF000) return 0;
+        int masked = 0;
+        for (int tag = 1; tag <= 4; tag++)
+        {
+            uint obj = pool + (uint)tag * 0x120;
+            int slot = Memory.Peek<byte>(obj + 0x6D);
+            ref byte flags = ref Memory.Poke<byte>(obj + 0x68);
+            if ((flags & 5) != 1 || slot > 6 || CanProtect(source, slot >= 4 ? slot - 4 : slot)) continue;
+            flags |= 4;
+            masked |= 1 << tag;
+        }
+        return masked;
+    }
+
+    internal static void RestoreProtectionObjects(uint pool, int masked)
+    {
+        for (int tag = 1; tag <= 4; tag++)
+            if ((masked & (1 << tag)) != 0)
+                Memory.Poke<byte>(pool + (uint)tag * 0x120 + 0x68) &= 0xFB;
     }
 
     // 每次符合条件的命中独立判定。战斗等级 1～99 对应 30%～75%，整数除法向下取整，超出范围按端点计算。
@@ -225,6 +264,7 @@ internal static partial class BattleCommandBar
             // 队友当前所在单位必须是受击方。首位实际承担伤害的保护者生效，后续仍要统计防御。
             if (transferred > 0 || kind is not (0 or 1 or 2 or 6) ||
                 Body(order.Target) != body || order.Unit == body || !Alive(i) ||
+                (order.Target == 3 && Vehicle(3) >= 0) ||
                 Random.Shared.Next(100) >= Chance(order.Level)) continue;
             // 乘车时用人物槽 + 4 找到对应战车战斗槽，徒步时直接扣人物 HP。
             int slot = order.Unit >= 4 ? i + 4 : i;

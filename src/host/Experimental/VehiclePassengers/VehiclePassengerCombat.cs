@@ -6,7 +6,7 @@ using RecompiledFuncs.ARM9;
 
 namespace MetalMax3.Experimental;
 
-internal static class VehiclePassengerCombat
+internal static partial class VehiclePassengerCombat
 {
     private const uint Combatants = 0x021A5EE8;
     private const uint Stride = 0xB0;
@@ -35,6 +35,15 @@ internal static class VehiclePassengerCombat
     private const uint SiteEffectModelLookup = 0x020A22B1u;
     private static readonly Transfer?[] Transfers = new Transfer?[MaxBattleVehicleIndices];
     private static readonly sbyte[] s_pvpOpponentOrigSeats = [-1, -1, -1];
+
+    internal static void CaptureOpponentSeats(RecompContext ctx)
+    {
+        if (Recomp.HasPendingResume ||
+            ctx.R14 is not (SiteRecvOpponentVehicleHost or SiteRecvOpponentVehicleGuest) ||
+            ctx.R0 is < 0x02000000u or > 0x023FF000u) return;
+        for (int i = 0; i < VehicleSlots; i++)
+            s_pvpOpponentOrigSeats[i] = Memory.Peek<sbyte>(ctx.R0 + 0x10Eu + (uint)i);
+    }
     private static bool s_installed;
 
     /// <summary>
@@ -43,12 +52,17 @@ internal static class VehiclePassengerCombat
     /// </summary>
     private static int s_dogBattleVehicle = VehicleBattleTargets.OnFoot;
     private static int s_dogHideDepth;
+    private const int RideHalf = 14;
+    private sealed record DogRide(bool Boarding, uint Car, uint Pet, int Tick);
+    private static DogRide? dogRide;
+    internal static bool DogMoving => dogRide != null;
 
     private readonly record struct Transfer(int Leaving, int Boarding, byte BoardingTag);
 
     public static void ResetTransfers()
     {
         Array.Clear(Transfers);
+        dogRide = null;
         s_dogBattleVehicle = VehicleBattleTargets.OnFoot;
         VehiclePassengerHooks.PvpSharedActive = false;
     }
@@ -128,13 +142,7 @@ internal static class VehiclePassengerCombat
         var recvVehicle = Funcs.Original.FUN_02052ABC;
         Funcs.Patches.FUN_02052ABC = ctx =>
         {
-            if (!Recomp.HasPendingResume &&
-                ctx.R14 is (SiteRecvOpponentVehicleHost or SiteRecvOpponentVehicleGuest) &&
-                ctx.R0 is >= 0x02000000u and <= 0x023FF000u)
-            {
-                for (int i = 0; i < VehicleSlots; i++)
-                    s_pvpOpponentOrigSeats[i] = Memory.Peek<sbyte>(ctx.R0 + 0x10Eu + (uint)i);
-            }
+            CaptureOpponentSeats(ctx);
             recvVehicle(ctx);
         };
 
@@ -227,7 +235,8 @@ internal static class VehiclePassengerCombat
             {
                 AdvanceTransfers(ctx);
                 if (Recomp.IsUnwinding) return;
-                ShareVehiclePose();
+                DrawSharedEffects(ctx, drawEffects);
+                return;
             }
             drawEffects(ctx);
         };
@@ -262,6 +271,7 @@ internal static class VehiclePassengerCombat
             {
                 // 原版强制退车只处理人类。狗已有地面战斗模型，解除隐藏并清掉地图座位。
                 s_dogBattleVehicle = VehicleBattleTargets.OnFoot;
+                dogRide = null;
                 VehicleDogSeat.Reset();
                 VehicleDogRowHooks.Trace($"battleEjectDog vehicle={vehicle}");
             }
@@ -314,6 +324,11 @@ internal static class VehiclePassengerCombat
                     return;
                 if (IsPvpBattle() && ShouldSuppressTankDraw(ctx.R0, OpponentFirstHuman, OpponentFirstVehicle))
                     return;
+                if (dogRide is { } move && move.Car == ctx.R0)
+                {
+                    DrawRideModel(ctx, drawTank);
+                    return;
+                }
             }
             drawTank(ctx);
         };
@@ -321,9 +336,20 @@ internal static class VehiclePassengerCombat
         var drawDog = Funcs.Original.FUN_0206ED18;
         Funcs.Patches.FUN_0206ED18 = ctx =>
         {
-            if (!Active() || ctx.R14 != 0x02028897 || ctx.R0 == 0 ||
-                ctx.R0 != ReadModel(Dog) || DogVehicle() < 0)
-                drawDog(ctx);
+            if (Active() && ctx.R14 == 0x02028897 && ctx.R0 != 0 && ctx.R0 == ReadModel(Dog))
+            {
+                if (HideDogModel())
+                {
+                    if (!IsPvpBattle()) DrawDogOnlyTank(ctx, drawTank);
+                    return;
+                }
+                if (dogRide is { } move && move.Pet == ctx.R0)
+                {
+                    DrawRideModel(ctx, drawDog);
+                    return;
+                }
+            }
+            drawDog(ctx);
         };
 
         // 战斗初始化（FUN_020888E4 调用 FUN_020882B4 的己方阶段，参数 0,0,0）：
@@ -366,6 +392,7 @@ internal static class VehiclePassengerCombat
             if (partySetup)
             {
                 s_dogBattleVehicle = dogVehicle;
+                dogRide = null;
                 NTRModern.VehicleDogRowHooks.Trace(
                     $"battleSetup dogVehicle={dogVehicle} dogSlotActiveAfterSetup={Memory.Peek<byte>(Entry(Dog) + 6)}");
                 RefreshPvpSharedActive();
@@ -380,7 +407,7 @@ internal static class VehiclePassengerCombat
     private static readonly System.Collections.Generic.Dictionary<string, long> s_lastStage = new();
 
     /// <summary>指令/行动阶段调用期间临时隐藏狗槽活跃位；嵌套调用只在最外层恢复。</summary>
-    private static bool HideDogForPhase()
+    internal static bool HideDogForPhase()
     {
         if (DogVehicle() < 0 || Memory.Peek<byte>(Entry(Dog) + 6) == 0) return false;
         Memory.Poke<byte>(Entry(Dog) + 6) = 0;
@@ -388,7 +415,7 @@ internal static class VehiclePassengerCombat
         return true;
     }
 
-    private static void RestoreDogAfterPhase(bool hidden)
+    internal static void RestoreDogAfterPhase(bool hidden)
     {
         if (!hidden || s_dogHideDepth <= 0) return;
         s_dogHideDepth--;
@@ -497,6 +524,69 @@ internal static class VehiclePassengerCombat
 
     internal static int DogVehicle() => s_dogBattleVehicle;
 
+    // 第二人进入指令阶段时狗可能在车上。即使随后下车，+6 仍要等轮询结束才恢复。
+    // 菜单只认本模块主动隐藏的槽，不能提前改写行动队列使用的活跃位。
+    internal static bool CanCommandDog => VehiclePassengerHooks.Enabled && !IsPvpBattle() &&
+        !WanMultiplayer.IsActive && !WanNativeBattleDriver.IsInNativeVersusMode &&
+        VehicleDogRowHooks.PartyHasDog() && (DogVehicle() >= 0 ||
+            (VehicleDogRowHooks.AllowDogVehicle && (Exists(Dog) || s_dogHideDepth > 0) &&
+             Memory.Peek<ushort>(Entry(Dog) + 0x48) > 0));
+
+    internal static VehicleBattleTargets.Seat[] BoardingOptions()
+    {
+        Span<int> driven = stackalloc int[VehicleSlots];
+        for (int i = 0; i < VehicleSlots; i++)
+            driven[i] = Exists(i) ? HumanVehicle(i) : -1;
+        return VehicleBattleTargets.FreeSeats(driven, DogVehicle());
+    }
+
+    internal static bool TrySetDogVehicle(int vehicle)
+    {
+        if (DogMoving || !CanCommandDog) return false;
+        if (vehicle == VehicleBattleTargets.OnFoot)
+        {
+            if (DogVehicle() < 0) return false;
+        }
+        else if (DogVehicle() >= 0 || !BoardingOptions().Any(v => v.Id == vehicle)) return false;
+
+        int carId = vehicle >= 0 ? vehicle : DogVehicle();
+        int rider = FindRider(carId);
+        uint pet = ReadModel(Dog);
+        uint car = rider < 0 ? 0 : ReadModel(rider + FirstVehicle);
+        if (pet != 0)
+            dogRide = new(vehicle >= 0, car, pet, car == 0 && vehicle < 0 ? RideHalf : 0);
+        s_dogBattleVehicle = vehicle;
+        Memory.Poke<sbyte>(VehicleDogSeat.DogSeat) = (sbyte)vehicle;
+        VehicleDogRowHooks.Trace($"battleDogRide vehicle={vehicle}");
+        return true;
+    }
+
+    // 座位立即生效，模型在退场结束后才切换。狗独自留车时没有可驶回的车体。
+    internal static bool HideDogModel() => dogRide is { Tick: < RideHalf } move
+        ? !move.Boarding : DogVehicle() >= 0;
+
+    // 只按菜单输入轮询推进视觉过渡，绝不等待或写入原版的行动/闪烁状态。
+    internal static void AdvanceDogRide()
+    {
+        if (dogRide is not { } move) return;
+        int tick = move.Tick + 1;
+        dogRide = tick >= 2 * RideHalf ? null : move with { Tick = tick };
+    }
+
+    // 战车和徒步模型都从 +0x30 的 4x3 矩阵取位置。仅在本次绘制期间
+    // 平移 X (20.12)，不调用会设置动作回调、音效句柄和计数器的原版乘降函数。
+    internal static void DrawRideModel(RecompContext ctx, Action<RecompContext> draw)
+    {
+        if (dogRide is not { } move) { draw(ctx); return; }
+        int distance = Math.Min(move.Tick, 2 * RideHalf - move.Tick);
+        int offset = (160 << 12) * distance * distance / (RideHalf * RideHalf);
+        uint x = ctx.R0 + 0x54;
+        int original = Memory.Peek<int>(x);
+        Memory.Poke<int>(x) = original + offset;
+        try { draw(ctx); }
+        finally { Memory.Poke<int>(x) = original; }
+    }
+
     private static void ReadSide(Span<VehicleBattleTargets.Rider> party, int humanBase, int vehicleBase, bool includeDog)
     {
         for (int i = 0; i < VehicleSlots; i++)
@@ -539,7 +629,16 @@ internal static class VehiclePassengerCombat
             if (!party[actor].Active || party[actor].VehicleNumber < 0) continue;
             int slot = actor == Dog ? Dog : actor + vehicleBase;
             if (Tag(slot) == tag)
-                return Tag(vehicleBase + VehicleBattleTargets.Resolve(party, actor).Representative);
+            {
+                int owner = VehicleBattleTargets.Resolve(party, actor).Representative;
+                // 狗没有对应的第 4 个车槽。7 号槽属于敌方。
+                if (owner == Dog)
+                {
+                    int backing = VehicleSlot(party[actor].VehicleNumber);
+                    return backing >= 0 ? Tag(backing) : tag;
+                }
+                return Tag(vehicleBase + owner);
+            }
         }
         return tag;
     }
@@ -768,14 +867,32 @@ internal static class VehiclePassengerCombat
         ctx.WriteCPSR(flags, 8);
     }
 
-    private static void ShareVehiclePose()
+    private readonly record struct SavedPosition(uint Model, int X, int Y, int Z);
+
+    internal static void DrawSharedEffects(RecompContext ctx, Action<RecompContext> draw)
     {
-        ShareVehiclePoseForSide(LocalFirstHuman, LocalFirstVehicle);
-        if (IsPvpBattle())
-            ShareVehiclePoseForSide(OpponentFirstHuman, OpponentFirstVehicle);
+        Span<SavedPosition> saved = stackalloc SavedPosition[VehicleSlots * 2];
+        int count = 0;
+        try
+        {
+            ShareVehiclePoseForSide(LocalFirstHuman, LocalFirstVehicle, saved, ref count);
+            if (IsPvpBattle())
+                ShareVehiclePoseForSide(OpponentFirstHuman, OpponentFirstVehicle, saved, ref count);
+            draw(ctx);
+        }
+        finally
+        {
+            while (count > 0)
+            {
+                var p = saved[--count];
+                Memory.Poke<int>(p.Model + 0x54) = p.X;
+                Memory.Poke<int>(p.Model + 0x58) = p.Y;
+                Memory.Poke<int>(p.Model + 0x5C) = p.Z;
+            }
+        }
     }
 
-    private static void ShareVehiclePoseForSide(int humanBase, int vehicleBase)
+    private static void ShareVehiclePoseForSide(int humanBase, int vehicleBase, Span<SavedPosition> saved, ref int count)
     {
         for (int actor = 1; actor < VehicleSlots; actor++)
         {
@@ -790,7 +907,9 @@ internal static class VehiclePassengerCombat
             if (sourceModel == 0 || destination == 0 || Memory.Peek<uint>(destination + MotionFrames) != 0)
                 continue;
             uint destinationModel = Memory.Peek<uint>(destination + BattleModel);
-            if (destinationModel == 0) continue;
+            if (destinationModel == 0 || destinationModel == sourceModel) continue;
+            saved[count++] = new(destinationModel, Memory.Peek<int>(destinationModel + 0x54),
+                Memory.Peek<int>(destinationModel + 0x58), Memory.Peek<int>(destinationModel + 0x5C));
 
             // Effects use the shared current pose. Leave the native rest and
             // entry points intact so the vehicle can change lanes on boarding.

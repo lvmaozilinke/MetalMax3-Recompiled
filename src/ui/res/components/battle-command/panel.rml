@@ -56,7 +56,7 @@
   <div class="choice" id="flee"></div>
   <div class="choice" id="defend"></div>
   <div class="choice" id="protect"></div>
-  <div class="choice locked" id="dog"></div>
+  <div class="choice" id="dog"></div>
   <div class="choice" id="settings"></div>
 </div>
 <!-- 小三角与手指独立定位。切换到列表时，手指从斜指变为水平指向当前行。 -->
