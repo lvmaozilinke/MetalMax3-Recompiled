@@ -52,7 +52,7 @@ settings_window.cpp 的实验性工具新增「多周目难度设置」，重启
 
 ## 战斗指令高亮
 
-实验性插件 → 生活质量更新的开关由 settings_window.cpp 绑定 battle_actor_highlight。Mm3UiSettings 与宿主 UiBridge 末尾字段需同步，当前大小 760 字节。每次 vk_draw 前由 mm3_ui_actor_rect 传入交换链像素矩形，host.cpp 在 BeginFrame 后、普通 overlay 和 RmlUi 前绘制四边，宽高为零则跳过。draw_actor_border 读取 app().settings 中的颜色、速度和粗细。settings_window.cpp 的 actorSlider 在拖动时预览，松开时提交；调整 RGB 自动选择第 7 号自定义色。预设顺序必须与 host.cpp 的色表一致。用指令菜单读档并打开设置检查遮挡关系。需配套更新宿主和 UI DLL。
+实验性插件 → 生活质量更新的开关由 settings_window.cpp 绑定 battle_actor_highlight。Mm3UiSettings 与宿主 UiBridge 末尾字段需同步，当前大小 760 字节。actorSlider 调整 RGB 时自动选中自定义色，松开时提交。颜色顺序与 BattleActorHighlight.NameTint 保持一致。姓名闪烁由 DrawFrame 着色器绘制，原生 UI 不再绘制外框，actor_width 仅为兼容保留。调试时在战斗指令菜单切换颜色并确认姓名变化。
 
 ## 扩展战斗指令
 

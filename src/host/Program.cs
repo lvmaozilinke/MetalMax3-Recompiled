@@ -1236,7 +1236,7 @@ internal static unsafe class Program
                 UpdateBattleTransition(frame, engineBWordOffset);
                 _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions() with
                     {
-                        CommandSlot = _settings.BattleActorHighlight ? BattleActorHighlight.CurrentSlot() : -1
+                        NameTint = BattleActorHighlight.NameTint(_settings)
                     },
                     EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle),
                     dialog: Experimental.HdDialogText.HdText.Prepare(frame),

@@ -35,7 +35,7 @@ FrameRenderer.CharacterArt.cs 在 Submit 时按 8 字节对齐查找索引纹理
 
 ## 战斗指令框坐标
 
-启用生活质量更新中的战斗当前角色高亮后，宿主随 Submit 传入 ViewOptions.CommandSlot（0 至 3，-1 隐藏）。FrameRenderer.ActorBounds 按下屏 256×192 映射到交换链像素，左右人物共用中央数值区，因此框的横向范围有重叠。拆分 HUD 时 Blit 记录对应卡片的实际滑入位置。通过 VulkanRenderHooks 交给原生 UI 绘制。调试时切换人物并检查下屏边界，拆分卡片动画仍待验证。
+开启战斗当前角色高亮后，宿主通过 ViewOptions.NameTint 传入槽号、混合强度和 RGB。Common.slang 与 FrameRenderer.DrawParameters 的末字段需同步。Frame.slang 的 DrawFrame 在下屏原生坐标内只混合当前姓名的近白色像素，随后才缩放或拆分 HUD。调整姓名范围时核对左右两列及上下两行，按上文重编 DrawFrame.spv。
 
 ## 战斗主指令栏
 

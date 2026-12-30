@@ -1718,7 +1718,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 _dispCapArmed = false;
             }
 
-            RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale), Scale3D = scale3D, CaptureMask = capMask, CaptureCnt = capCnt }, outputChanged, doCapture);
+            RunShader(new DrawParameters { Scale = scale, Margin = ShownMargin(shaderSizing, _margins), Sizing = (uint)shaderSizing, Scroll = (uint)MathF.Round(_scroll * scale), Scale3D = scale3D, CaptureMask = capMask, CaptureCnt = capCnt, NameTint = _options.NameTint }, outputChanged, doCapture);
             if (doCapture)
             {
                 lock (_submittedLock)
@@ -2071,27 +2071,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _ => dstHeight == srcHeight ? Filter.Nearest : Filter.Linear,
     };
 
-    private (int X, int Y, int W, int H) _splitActorBounds;
-    public (int X, int Y, int W, int H) ActorBounds
-    {
-        get
-        {
-            int slot = _options.CommandSlot;
-            if (slot is < 0 or > 3) return default;
-            if (_splitActorBounds.W > 0) return _splitActorBounds;
-            var (x, y, right, bottom) = SubScreenBounds;
-            int w = (int)right - (int)x, h = (int)bottom - (int)y;
-            if (w <= 0 || h <= 0) return default;
-            // 每行两人，中央的两组数值上下交错，边框只围住自己的头像和状态栏。
-            int left = (slot & 1) == 0 ? 1 : 93;
-            int top = (slot >> 1) * 96;
-            return ((int)x + left * w / 256, (int)y + top * h / 192, 162 * w / 256, h / 2);
-        }
-    }
-
     private void Blit(Image target, Rect2D destination, Image presentSource, bool topOnly = false)
     {
-        _splitActorBounds = default;
         if (IsCornerOverlay(_sizing))
         {
             int srcHalfH = (int)_outputHeight / 2;
@@ -2189,8 +2170,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                         drawX += (int)MathF.Round((1f - eased) * (cardW + pad + 12));
                     }
 
-                    if (i == _options.CommandSlot)
-                        _splitActorBounds = (drawX - 2, cy - 2, cardW + 4, cardH + 4);
                     int destX1 = destination.Offset.X + (int)destination.Extent.Width;
                     int destY1 = destination.Offset.Y + (int)destination.Extent.Height;
                     int bbx0 = Math.Max(destination.Offset.X, drawX - 2);
@@ -4181,5 +4160,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         public uint CaptureMask;
         /// <summary>当前帧触发的 DISPCAPCNT 寄存器值(仅 CaptureDisplay pass 使用)。</summary>
         public uint CaptureCnt;
+        public uint NameTint;
     }
 }

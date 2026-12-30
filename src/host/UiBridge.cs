@@ -587,8 +587,6 @@ internal static unsafe class UiBridge
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     private static extern void mm3_ui_vk_deinit();
 
-    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
-    private static extern void mm3_ui_actor_rect(int x, int y, int width, int height);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void mm3_ui_set_portrait(int index, byte[] png, int length);
@@ -620,12 +618,10 @@ internal static unsafe class UiBridge
         public void Draw(CommandBuffer commandBuffer, RenderTarget target)
         {
             var frame = renderer();
-            var rect = frame?.ActorBounds ?? default;
             var bar = frame?.BattleCommandBounds ?? default;
             var list = frame?.CurrentBattleBar ?? default;
             Experimental.BattleCommandBar.DocumentReady =
                 mm3_ui_battle_commands(bar.Cursor, bar.X, bar.Y, bar.W, bar.H, bar.Other, bar.Dog ? 1 : 0, list.Rows ?? "", list.Selected) != 0;
-            mm3_ui_actor_rect(rect.X, rect.Y, rect.W, rect.H);
             mm3_ui_vk_draw(
                 commandBuffer.Handle,
                 (nint)target.Image.Handle,
