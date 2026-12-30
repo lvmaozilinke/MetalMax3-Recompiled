@@ -415,6 +415,8 @@ internal static class BattleTransformControl
 
     private static bool ResistsActionLock(uint target, uint kind)
     {
+        // 防御与变身共用原版异常附加判定，防御免疫不受变身开关或行动限制类型影响。
+        if (BattleCommandBar.BlocksEnemyStatus(target)) return true;
         // Paralysis, sleep, coma, temporary restraint, charm, and confusion.
         if (kind is not (2 or 3 or 4 or 5 or 6 or 9) || !IsControlledSlot(target) ||
             !ArmorActive())
