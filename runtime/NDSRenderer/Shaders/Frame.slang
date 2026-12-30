@@ -1102,6 +1102,20 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
             rgb = lerp(rgb, float3(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255) / 255.0, float(rgba >> 24) / 255.0);
         }
     }
+    // Tint only the white glyphs, before layout scaling or split HUD cropping.
+    uint tint = parameters.nameTint;
+    if (!isTop && tint != 0)
+    {
+        uint slot = tint >> 30;
+        int left = (slot & 1) != 0 ? 164 : 4;
+        uint top = (slot >> 1) * 96 + ((slot & 1) != 0 ? 76 : 2);
+        if (x >= left && x < left + 88 && line >= top && line < top + 16)
+        {
+            float mask = smoothstep(0.75, 0.95, min(rgb.r, min(rgb.g, rgb.b)));
+            float3 target = float3((tint >> 16) & 255, (tint >> 8) & 255, tint & 255) / 255.0;
+            rgb = lerp(rgb, target, mask * float((tint >> 24) & 63) / 63.0);
+        }
+    }
     output[id.xy] = float4(rgb, 1);
 }
 

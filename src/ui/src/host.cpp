@@ -38,48 +38,6 @@ MM3_UI_API void mm3_ui_set_portrait(int index, const unsigned char* png, int len
     portraits[name].assign(png, png + length);
 }
 
-// Set immediately before vk_draw on the rendering thread.
-static thread_local VkRect2D actor_rect{};
-MM3_UI_API void mm3_ui_actor_rect(int x, int y, int w, int h) {
-    actor_rect = {{x,y}, {uint32_t(w),uint32_t(h)}};
-}
-
-static void draw_actor_border(VkCommandBuffer cmd, int width, int height) {
-    const auto [x,y] = actor_rect.offset;
-    int w = int(actor_rect.extent.width), h = int(actor_rect.extent.height);
-    if (w < 8 || h < 8) return;
-    const auto& cfg = ui::app().settings;
-    int t = std::clamp((std::clamp(h / 55, 1, 6) * cfg.actor_width + 50) / 100, 1, std::min(w,h) / 4);
-    float phase = float((SDL_GetTicks() * cfg.actor_speed) % 100000) / 100000.f;
-    float pulse = 0.5f + 0.5f * std::cos(phase * 6.2831853f);
-    VkClearAttachment border{};
-    border.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    if (cfg.actor_color == 0) {
-        border.clearValue.color = {{0.55f + 0.45f*pulse, 0.32f + 0.62f*pulse, 0.05f + 0.45f*pulse, 1.f}};
-    } else {
-        const int rgb[][3] = {
-            {255,55,55}, {66,255,95}, {55,135,255}, {195,90,255}, {255,255,255}, {30,245,255},
-            {cfg.actor_red, cfg.actor_green, cfg.actor_blue}
-        };
-        const auto& c = rgb[std::clamp(cfg.actor_color, 1, 7) - 1];
-        float brightness = (0.4f + 0.6f * pulse) / 255.f;
-        border.clearValue.color = {{c[0]*brightness, c[1]*brightness, c[2]*brightness, 1.f}};
-    }
-    VkClearRect edges[4];
-    uint32_t count = 0;
-    auto edge = [&](int l, int top, int r, int b) {
-        l = std::max(0,l); top = std::max(0,top);
-        r = std::min(width,r); b = std::min(height,b);
-        if (l < r && top < b)
-            edges[count++] = {{{l,top},{uint32_t(r-l),uint32_t(b-top)}},0,1};
-    };
-    edge(x,y,x+w,y+t);
-    edge(x,y+h-t,x+w,y+h);
-    edge(x,y+t,x+t,y+h-t);
-    edge(x+w-t,y+t,x+w,y+h-t);
-    if (count) vkCmdClearAttachments(cmd,1,&border,count,edges);
-}
-
 namespace fs = std::filesystem;
 
 namespace ui::host {
@@ -362,7 +320,6 @@ void vk_draw(void* vkCommandBuffer, void* vkImage, void* vkImageView, uint32_t v
             width, height,
             static_cast<VkImageLayout>(currentLayout))) {
         // 先画通用位图 overlay，再画 RmlUi：保证设置窗口/对话框/Toast 永远盖在 overlay 之上。
-        draw_actor_border(static_cast<VkCommandBuffer>(vkCommandBuffer), width, height);
         s.renderer->RenderOverlay();
         s.context->Render();
         s.renderer->EndFrame();

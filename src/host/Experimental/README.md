@@ -172,9 +172,9 @@ ExperimentalFeatures 根据 battle.bike_skills 同步开关，默认关闭，联
 
 ExperimentalFeatures 按 ChineseMerged / ChineseBase 版本启用地址读取。Program 提交画面时调用 BattleActorHighlight.CurrentSlot。战斗结构 0x021A5C98 的 +0x28 为 3 时读取 +0x18 行动者，按 0x021A5EE8 + 槽号 × 0xB0 的 +6 检查活跃位。菜单 0x021A47F0 的 +0x48、+0x78 应为 1、4，+0x50 排除空闲及已提交的 0xBE。直接从指令菜单读档也能判断，不依赖进战斗事件。返回 -1 隐藏边框。
 
-调试时在指令栏读档，确认首人亮起、提交后切到下一人、行动时消失。当前验证了槽位 1 的普通双屏布局，拆分 HUD、变身和特殊子菜单仍需实机复核。位置见 FrameRenderer.ActorBounds，颜色和周期见 UI 的 host.cpp。
+调试时在指令栏读档，确认首人名字闪烁、提交后切到下一人、行动时消失。姓名范围见 Frame.slang 的 DrawFrame，配色及周期见 BattleActorHighlight.NameTint。拆分 HUD、变身和特殊子菜单仍需实机复核。
 
-生活质量更新中的高亮颜色按金、红、绿、蓝、紫、白、青、自定义 RGB 循环，对应 battle.actor_color 的 0–7。修改任一 RGB 滑块会自动选择自定义，battle.actor_red、battle.actor_green、battle.actor_blue 范围均为 0–255。切换预设会保留自定义数值。battle.actor_speed 为 0–200%，0 常亮，默认 100% 每秒一次。battle.actor_width 为 50–200%，默认 100%，按角色框高度换算并取整，最细 1 像素。用槽位 1 确认了自定义常亮和紫色预设，并验证了设置保存与重载。
+生活质量更新中的高亮颜色按金、红、绿、蓝、紫、白、青、自定义 RGB 循环，对应 battle.actor_color 的 0–7。修改任一 RGB 滑块会自动选择自定义，battle.actor_red、battle.actor_green、battle.actor_blue 范围均为 0–255。切换预设会保留自定义数值。battle.actor_speed 为 0–200%，0 常亮，默认 100% 每秒一次。白色预设通过明暗变化闪烁。旧 battle.actor_width 仅为配置兼容保留，不再绘制边框。
 
 ## 扩展战斗指令
 
