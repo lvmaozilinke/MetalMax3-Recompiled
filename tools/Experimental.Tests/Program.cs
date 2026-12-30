@@ -3340,6 +3340,25 @@ static void TestSharedVehiclePose()
         VehiclePassengerCombat.DrawSharedEffects(ctx, _ =>
             Check(M.Peek<uint>(second + 0x58) == 100, "shared effects use representative lane"));
         Check(M.Peek<uint>(second + 0x58) == 101, "shared effects restore hidden tank lane");
+        for (uint rider = 1; rider <= 2; rider++)
+        {
+            uint obj = pool + (5 + rider) * 0x120;
+            uint matrix = first + rider * 0x1000 + 0x30;
+            Check(VehiclePassengerCombat.SharedMuzzleModel(obj, matrix - 0x30) == first,
+                "shared tank muzzle lookup uses visible model");
+            foreach (uint caller in new uint[] { 0x0209CE33, 0x0209D83F, 0x020A2553, 0x020C5D1D })
+                Check(VehiclePassengerCombat.SharedEffectMatrix(obj, caller, matrix) == first + 0x30,
+                    "rider weapon effects originate at visible tank");
+            Check(VehiclePassengerCombat.SharedEffectMatrix(obj, 0x02098AF5, matrix) == matrix &&
+                VehiclePassengerCombat.SharedEffectMatrix(obj, 0x0209CD23, matrix + 8) == matrix + 8,
+                "keep action and special model matrices independent");
+        }
+        M.Poke<byte>(start + 12) = 0;
+        Check(VehiclePassengerCombat.SharedEffectMatrix(pool + 7 * 0x120, 0x0209CD23, first + 0x2030) == second + 0x30,
+            "effect follows next driver after first rider dismounts");
+        M.Poke<short>(tank + 2 * stride + 2) = 3;
+        Check(VehiclePassengerCombat.SharedEffectMatrix(pool + 7 * 0x120, 0x0209CD23, first + 0x2030) == first + 0x2030,
+            "separate tank keeps its own firing lane");
     }
     finally
     {
