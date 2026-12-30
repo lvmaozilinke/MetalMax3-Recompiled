@@ -1,6 +1,7 @@
 #include "prelaunch.hpp"
 
 #include "app.hpp"
+#include "changelog_data.hpp"
 #include "host.hpp"
 #include "menu_bar.hpp"
 #include "modal.hpp"
@@ -58,6 +59,10 @@ const Rml::String kDocumentSource = R"RML(
             <rom-version id="rom-version" />
         </rom-info>
         <version-info class="intro-item delay-6">
+            <version-row>
+                <version-badge id="version-badge">v2.0.0</version-badge>
+                <button id="changelog-btn" type="button">更新记录</button>
+            </version-row>
             <version-label>Build <version-number id="version-text">SDL3 + RmlUi Vulkan</version-number></version-label>
         </version-info>
     </content>
@@ -73,6 +78,75 @@ void apply_delay(Rml::Element* el, const char* cls) {
 }
 
 bool sCreditsOpen = false;
+bool sChangelogOpen = false;
+
+void show_changelog_modal() {
+    if (sChangelogOpen) return;
+    sChangelogOpen = true;
+    const auto dismiss = [](Modal& modal) {
+        sChangelogOpen = false;
+        modal.pop();
+    };
+
+    const Rml::String title = i18n::pick("版本更新记录", "版本更新記錄", "Changelog", "更新履歴");
+    const Rml::String closeLabel = i18n::pick("关闭", "關閉", "Close", "閉じる");
+
+    auto modal = std::make_unique<Modal>(Modal::Props{
+        .title = title,
+        .bodyRml = "",
+        .actions = {
+            ModalAction{
+                .label = closeLabel,
+                .onPressed = [dismiss](Modal& m) {
+                    play_sound(kSoundWindowClose);
+                    dismiss(m);
+                },
+            },
+        },
+        .onDismiss = dismiss,
+        .variant = "credits",
+    });
+
+    Rml::String rml;
+    rml.reserve(8192);
+    rml += "<div class=\"credits-note\" style=\"margin-bottom:4dp;\">";
+    rml += i18n::pick(
+        "当前版本：",
+        "目前版本：",
+        "Current Version: ",
+        "現在のバージョン：");
+    rml += changelog::kCurrentVersion;
+    rml += i18n::pick(
+        "（资料来源：发布归档与 GitHub 提交历史，已标注对应作者）",
+        "（資料來源：發布歸檔與 GitHub 提交歷史，已標註對應作者）",
+        " (Compiled from release notes and GitHub history with author credits)",
+        "（リリースノートおよび GitHub 履歴より作成・作者表記あり）");
+    rml += "</div>";
+
+    for (int i = 0; i < changelog::kVersionCount; ++i) {
+        const auto& v = changelog::kVersions[i];
+        rml += "<div class=\"credits-section\">";
+        rml += "<div class=\"credits-heading\">";
+        rml += Rml::String(v.version) + "  —  " + v.title;
+        rml += "</div>";
+        rml += "<div class=\"credits-subheading\">";
+        rml += Rml::String(v.date) + "  ·  " + i18n::pick("作者：", "作者：", "Authors: ", "作者：") + v.authors;
+        rml += "</div>";
+        for (int j = 0; j < v.itemCount; ++j) {
+            const auto& item = v.items[j];
+            rml += "<div class=\"changelog-item\">";
+            rml += "<span class=\"changelog-text\">• " + Rml::String(item.text) + "</span>";
+            rml += "<span class=\"changelog-author\">" + Rml::String(item.author) + "</span>";
+            rml += "</div>";
+        }
+        rml += "</div>";
+    }
+
+    if (auto* paneRoot = modal->content_pane().root()) {
+        paneRoot->SetInnerRML(rml);
+    }
+    push_document(std::move(modal));
+}
 
 void show_credits_modal() {
     if (sCreditsOpen) return;
@@ -139,14 +213,14 @@ void show_credits_modal() {
     rml += "<div class=\"credits-section\">";
     rml += "<div class=\"credits-heading\">" + secRecomp + "</div>";
     rml += "<div class=\"credits-note\">" + noteBase + "</div>";
+    rml += "<div class=\"credits-subheading\">" + secRecompDev + "</div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">游戏地图始</span><span class=\"credits-link\">https://space.bilibili.com/176906501</span></div>";
+    rml += "<div class=\"credits-row\"><span class=\"credits-key\">李李李李林林林林</span><span class=\"credits-link\">https://space.bilibili.com/122669805</span></div>";
     rml += "<div class=\"credits-subheading\">" + secOpt + "</div>";
     rml += "<div class=\"credits-row\"><span class=\"credits-key\">游戏地图始</span><span class=\"credits-link\">https://space.bilibili.com/176906501</span></div>";
     rml += "<div class=\"credits-row\"><span class=\"credits-key\">B站匿名大佬</span><span class=\"credits-val\">" + valSecret + "</span></div>";
     rml += "<div class=\"credits-row\"><span class=\"credits-key\">叶洛洛</span><span class=\"credits-link\">https://space.bilibili.com/302290904</span></div>";
     rml += "<div class=\"credits-row\"><span class=\"credits-key\">夜歌</span><span class=\"credits-val\"></span></div>";
-    rml += "<div class=\"credits-subheading\">" + secRecompDev + "</div>";
-    rml += "<div class=\"credits-row\"><span class=\"credits-key\">游戏地图始</span><span class=\"credits-link\">https://space.bilibili.com/176906501</span></div>";
-    rml += "<div class=\"credits-row\"><span class=\"credits-key\">李李李李林林林林</span><span class=\"credits-link\">https://space.bilibili.com/122669805</span></div>";
     rml += "</div>";
 
     if (auto* paneRoot = modal->content_pane().root()) {
@@ -168,6 +242,14 @@ Prelaunch::Prelaunch() : Document(kDocumentSource, false, DocumentScope::Prelaun
     mEyebrow = mDocument->GetElementById("eyebrow");
     mTitleText = mDocument->GetElementById("title-text");
     mVersion = mDocument->GetElementById("version-text");
+    mChangelogButton = mDocument->GetElementById("changelog-btn");
+    set_text_content(mDocument->GetElementById("version-badge"), changelog::kCurrentVersion);
+    if (mChangelogButton) {
+        listen(mChangelogButton, Rml::EventId::Click, [](Rml::Event&) {
+            play_sound(kSoundWindowOpen);
+            show_changelog_modal();
+        });
+    }
 
     listen(mDocument, Rml::EventId::Transitionend, [this](Rml::Event& event) {
         auto* target = event.GetTargetElement();
@@ -275,10 +357,17 @@ void Prelaunch::build_menu_buttons() {
 }
 
 void Prelaunch::rebuild_text() {
+#if defined(__ANDROID__) || defined(MM3_UI_ANDROID)
+    set_text_content(mEyebrow, i18n::pick("《重装机兵3》NDS 静态重编译 Android",
+                                          "《重裝機兵3》NDS 靜態重編譯 Android",
+                                          "Metal Max 3 — Android Recompilation",
+                                          "メタルマックス3 Android 静的再コンパイル版"));
+#else
     set_text_content(mEyebrow, i18n::pick("《重装机兵3》NDS 静态重编译 PC",
                                           "《重裝機兵3》NDS 靜態重編譯 PC",
                                           "Metal Max 3 — Static Recompilation",
                                           "メタルマックス3 静的再コンパイル版"));
+#endif
     set_text_content(mTitleText, i18n::pick("重装机兵3", "重裝機兵3", "METAL MAX 3", "METAL MAX 3"));
     if (mPlayButton) {
         const char* playLbl = app().telemetry.game_running
@@ -296,6 +385,7 @@ void Prelaunch::rebuild_text() {
     if (mOnlineButton) mOnlineButton->set_text(i18n::pick("联机对战", "連線對戰", "Online", "オンライン"));
     if (mSelectRomButton) mSelectRomButton->set_text(i18n::pick("选择 ROM...", "選擇 ROM...", "Select ROM...", "ROMを選択..."));
     if (mCreditsButton) mCreditsButton->set_text(i18n::pick("关于", "關於", "About", "概要"));
+    if (mChangelogButton) set_text_content(mChangelogButton, i18n::pick("更新记录", "更新記錄", "Changelog", "更新履歴"));
     if (mQuitButton) mQuitButton->set_text(i18n::pick("退出", "結束", "Quit", "終了"));
     mLastLang = app().settings.language;
     mLastServerOnline = -99;

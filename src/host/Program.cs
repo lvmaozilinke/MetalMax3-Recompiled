@@ -998,6 +998,11 @@ internal static unsafe class Program
         }
         else
         {
+            if (GameLogger.PendingPreviousCrash is { } prevCrash)
+            {
+                NativeDialog.ShowPreviousCrashDialog(prevCrash);
+            }
+
             if (!InitSdlWindow())
             {
                 s_startupStage = StartupStage.Window;

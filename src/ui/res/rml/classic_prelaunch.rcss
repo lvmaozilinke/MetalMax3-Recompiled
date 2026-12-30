@@ -124,15 +124,17 @@ menu-list {
 
 #menu-list button {
     width: 428dp;
-    height: 46dp;
-    padding: var(--space-sm) var(--space-lg);
+    min-height: 50dp;
+    height: auto;
+    padding: 6dp var(--space-lg);
     border-radius: var(--radius-panel);
     border-width: 0dp;
     background-color: rgba(10, 14, 18, 52%);
     text-align: left;
     text-transform: uppercase;
     font-family: var(--font-family-heading);
-    font-size: var(--font-size-6xl);
+    font-size: var(--font-size-4xl);
+    line-height: 1.2;
     font-weight: normal;
     cursor: pointer;
     /* Define a fully transparent gradient as the default state, otherwise a white flash occurs */
@@ -191,17 +193,58 @@ version-info {
     bottom: 72dp;
     display: flex;
     flex-direction: column;
-    gap: var(--space-md);
+    align-items: flex-end;
+    gap: var(--space-sm);
     text-align: right;
     font-size: var(--font-size-4xl);
     font-effect: glow(0dp 4dp 0dp 4dp black);
-    text-align: right;
 }
 
 body.mirrored version-info {
     right: auto;
     left: 96dp;
+    align-items: flex-start;
     text-align: left;
+}
+
+version-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8dp;
+}
+
+version-badge {
+    display: block;
+    padding: 3dp 10dp;
+    background-color: rgba(10, 14, 18, 82%);
+    border-width: 1dp;
+    border-color: #F2BC4E;
+    color: #F2BC4E;
+    font-family: var(--font-family-heading);
+    font-size: 16dp;
+    font-weight: bold;
+    letter-spacing: 0.8dp;
+}
+
+#changelog-btn {
+    padding: 3dp 12dp;
+    background-color: rgba(16, 22, 28, 84%);
+    border-width: 1dp;
+    border-color: rgba(242, 188, 78, 70%);
+    color: #FFFFFF;
+    font-family: var(--font-family-body);
+    font-size: 16dp;
+    cursor: pointer;
+    transition: background-color 0.08s linear-in-out, color 0.08s linear-in-out;
+}
+
+#changelog-btn:hover,
+#changelog-btn:focus-visible,
+#changelog-btn:focus {
+    background-color: #F2BC4E;
+    border-color: #FFE49E;
+    color: #14181C;
 }
 
 #rom-status {

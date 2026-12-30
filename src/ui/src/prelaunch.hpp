@@ -39,6 +39,7 @@ private:
     Rml::Element* mEyebrow = nullptr;
     Rml::Element* mTitleText = nullptr;
     Rml::Element* mVersion = nullptr;
+    Rml::Element* mChangelogButton = nullptr;
 
     std::unique_ptr<Button> mPlayButton;
     std::unique_ptr<Button> mRoguelikeButton;
