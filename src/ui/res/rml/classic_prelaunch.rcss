@@ -332,6 +332,90 @@ rom-version {
 }
 
 /* Compact landscape / short height layout */
+@media (max-height: 800dp) and (min-width: 1000dp) {
+    menu {
+        margin-left: 48dp;
+        margin-right: 48dp;
+        width: 100%;
+        max-width: none;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 32dp;
+    }
+
+    body.mirrored menu {
+        margin-left: 48dp;
+        margin-right: 48dp;
+        flex-direction: row-reverse;
+    }
+
+    hero {
+        flex: 1 1 0;
+        min-width: 0;
+        max-width: 48%;
+        gap: 8dp;
+    }
+
+    eyebrow {
+        font-size: 24dp;
+        line-height: 1.25;
+    }
+
+    hero title-text {
+        font-size: 52dp;
+        line-height: 1.1;
+    }
+
+    menu-list {
+        flex: 1 1 0;
+        min-width: 0;
+        max-width: 46%;
+        max-height: 600dp;
+        overflow-y: auto;
+        gap: 6dp;
+        align-items: flex-end;
+    }
+
+    body.mirrored #menu-list {
+        align-items: flex-start;
+    }
+
+    #menu-list button {
+        width: 100%;
+        max-width: 420dp;
+        min-height: 44dp;
+        height: auto;
+        padding: 6dp 16dp;
+        font-size: var(--font-size-2xl);
+        line-height: 1.2;
+        text-align: right;
+    }
+
+    body.mirrored #menu-list button {
+        text-align: left;
+    }
+
+    rom-info {
+        left: 48dp;
+        right: auto;
+        bottom: 18dp;
+        top: auto;
+        max-width: 48%;
+        font-size: var(--font-size-md);
+        gap: var(--space-xs);
+    }
+
+    version-info {
+        right: 48dp;
+        left: auto;
+        top: 18dp;
+        bottom: auto;
+        text-align: right;
+        font-size: var(--font-size-sm);
+    }
+}
+
 @media (max-height: 640dp) {
     body {
         --menu-button-decorator-hover: horizontal-gradient(#E6C77F00 #E6C77FFF);
