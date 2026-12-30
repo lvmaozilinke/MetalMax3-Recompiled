@@ -196,9 +196,10 @@ struct Mm3UiSettings {
     int32_t ng_difficulty, enemy_force_defaults;
     int32_t battle_actor_highlight;
     int32_t actor_color, actor_speed, actor_width, actor_red, actor_green, actor_blue;
+    int32_t battle_commands;
 	};
 
-static_assert(sizeof(Mm3UiSettings) == 756);
+static_assert(sizeof(Mm3UiSettings) == 760);
 
 struct Mm3DebugTelemetry {
     float fps;
@@ -441,6 +442,8 @@ MM3_UI_API void mm3_ui_roguelike_play_sound(int32_t soundKind);
 
 // Vulkan hooks (bridged from NDSRenderer.IRenderHooks)
 MM3_UI_API bool mm3_ui_vk_init(void* vkInstance, void* vkPhysicalDevice, void* vkDevice, void* vkQueue, uint32_t queueFamily);
+MM3_UI_API int mm3_ui_battle_commands(int cursor, int x, int y, int w, int h, int other, int dog, const char* rows, int selected);
+MM3_UI_API void mm3_ui_battle_settings();
 MM3_UI_API void mm3_ui_actor_rect(int x, int y, int w, int h);
 MM3_UI_API void mm3_ui_vk_draw(void* vkCommandBuffer, void* vkImage, void* vkImageView, uint32_t vkFormat, uint32_t width, uint32_t height, uint32_t currentLayout);
 MM3_UI_API void mm3_ui_vk_deinit();

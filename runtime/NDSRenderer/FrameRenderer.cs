@@ -409,7 +409,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// smoothly in a big window. <paramref name="insets"/> are drawn on top of the picture.
     /// </para>
     /// </summary>
-    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null, ReadOnlySpan<byte> dialog = default, bool hideHunterPrompt = false, ReadOnlySpan<byte> battleEffect = default)
+    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null, ReadOnlySpan<byte> dialog = default, bool hideHunterPrompt = false, ReadOnlySpan<byte> battleEffect = default, BattleBar battleBar = default)
     {
         lock (_submittedLock)
         {
@@ -417,8 +417,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             LastFrameHasFarBackground = ContainsFarBackground(rendering.Polygons);
             var polygons = SortPolygons(rendering.Polygons, rendering.Vertices, rendering.SwapParameters, _sortMainResult);
             List<SortedPolygon> marginPolygons = margins.Width == 0 ? [] : SortPolygons(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters, _sortMarginResult);
-            if (BattleSprite.Enabled && options?.InBattle == true)
-                battleEffect = CompositeBattleSprites(polygons, marginPolygons, rendering.Vertices, battleEffect);
+            var bodies = BattleSprite.Enabled && options?.InBattle == true
+                ? CompositeBattleSprites(polygons, marginPolygons, rendering.Vertices) : default;
+            _submittedBar = default;
+            if (battleBar.Enabled && _hooks != null && polygons.Exists(IsCommandPlate))
+            {
+                // During a native message the old list may still be underneath the dialog.
+                bool message = polygons.Exists(p => p.Polygon.Attributes == 0x301F00C0 && p.Polygon.Depths[0] == 1048064);
+                bool panel = battleBar.Rows != null || polygons.Exists(p =>
+                    p.Polygon.PaletteBase is 0xF19 or 0xF23 && p.Polygon.Depths[0] is 2555392 or 2620928);
+                _submittedBar = message ? battleBar with { Cursor = -1, Rows = null } : battleBar;
+                FilterCommandBar(polygons, rendering.Vertices, panel);
+                FilterCommandBar(marginPolygons, rendering.MarginVertices, panel);
+            }
             if (hideHunterPrompt)
             {
                 // 只过滤本帧排序副本，不能清除 ARM9 的正文、名牌或后续菜单需要的显存。
@@ -438,6 +449,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             int artOffset = size;
             if (hasArt) size += CharacterArt.MapSize * 4;
             const int planeBytes = 256 * 192 * 4;
+            int bodyOffset = size;
+            if (!bodies.IsEmpty) size += planeBytes + bodies.Length;
             int effectScale = battleEffect.Length switch
             {
                 planeBytes => 1, planeBytes * 4 => 2, planeBytes * 16 => 4, _ => 0
@@ -494,7 +507,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             MemoryMarshal.AsBytes(frame.Layouts.AsSpan(0, frame.LayoutCount * VideoFrame.VideoMemoryKilobytes)).CopyTo(block[LayoutsOffset..]);
             frame.Copies.AsSpan(0, frame.CopyCount * VideoFrame.KilobyteSize).CopyTo(block[copiesOffset..]);
             _skillMenu = ReadSkillMenu?.Invoke() ?? default;
-            DrawSkillMenu(block[copiesOffset..polygonsOffset], polygons);
+            if (!_skillMenu.Battle || !battleBar.Enabled)
+                DrawSkillMenu(block[copiesOffset..polygonsOffset], polygons);
             var offset = hasDialog && DialogOffset != default && DialogStart(polygons, rendering.Vertices) >= 0
                 ? DialogOffset : default;
             // 办事处的选择框占 y=57..136，保留它的光标和原版输入区域。
@@ -508,7 +522,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
             _hasDialogPlane = hasDialog;
             // GX replay can move the polygon tail and drop appended planes.
-            _dialogMoved = offset != default || hideHunterPrompt || hasEffect || hasArt;
+            _dialogMoved = _submittedBar.Enabled || offset != default || hideHunterPrompt || hasEffect || hasArt || !bodies.IsEmpty;
             uint placement = (uint)(1 | ((offset.X+4)<<8) | ((offset.Y+137)<<16));
             if (plate >= 0) placement |= 2;
             uint planeFlags = hideHunterPrompt ? 4u : hasDialog ? placement : 0u;
@@ -516,6 +530,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             {
                 planeFlags |= 64u;
                 MemoryMarshal.AsBytes<uint>(_artMap).CopyTo(block[artOffset..]);
+            }
+            if (!bodies.IsEmpty)
+            {
+                uint density = bodies.Length == planeBytes ? 1u : bodies.Length == planeBytes * 4 ? 2u : 4u;
+                planeFlags |= 128u | (density << 24);
+                MemoryMarshal.AsBytes<uint>(_spriteDepth).CopyTo(block[bodyOffset..]);
+                bodies.CopyTo(block[(bodyOffset + planeBytes)..]);
             }
             if (hasEffect)
             {
@@ -2633,6 +2654,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
 
             _frame.AsSpan(0, size).CopyTo(new Span<byte>(_staging, _frameCapacity));
+            _bar = _submittedBar;
             _overlay = _submittedOverlay;
             _overlay2 = _submittedOverlay2;
             _hasNewFrame = false;

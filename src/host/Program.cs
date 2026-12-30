@@ -60,6 +60,7 @@ internal static unsafe class Program
     private static readonly int[] DefaultCaptureMilestones = [150, 390, 600, 860, 1000, 1150, 1400, 1650];
 
     private static long s_frames;
+    internal static long GameFrame => Interlocked.Read(ref s_frames);
     private static bool s_inBattle;
     private static bool s_suppressBattleHudSplit;
     /// <summary>
@@ -1005,7 +1006,7 @@ internal static unsafe class Program
             try
             {
                 string[] vkExts = GetSdlVulkanExtensions();
-                _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks(() => _renderer?.ActorBounds ?? default));
+                _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks(() => _renderer));
             }
             catch (Exception ex)
             {
@@ -1240,7 +1241,8 @@ internal static unsafe class Program
                     EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle),
                     dialog: Experimental.HdDialogText.HdText.Prepare(frame),
                     hideHunterPrompt: Experimental.DialogueEvents.CommonEvents.ReplacesPrompt,
-                    battleEffect: Experimental.BattleEffects.NextFrame(IsInBattle()));
+                    battleEffect: Experimental.BattleEffects.NextFrame(IsInBattle()),
+                    battleBar: BattleCommandBar.Snapshot());
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 diagApplyMs = FrameRenderer.LastHdApplyMs;
                 diagApplyResized = FrameRenderer.LastHdApplyResized;
@@ -1284,6 +1286,7 @@ internal static unsafe class Program
                     VehicleDogSeat.Reset();
                     VehiclePassengerCombat.ResetTransfers();
                     BattleAttackMemory.ResetBattle();
+                    BattleCommandBar.Reset();
                 }
                 Console.Error.WriteLine($"[SLOT] {(isSlotSave ? "save" : "load")} slot={slot} ok={ok} msg={slotMessage}");
             }
@@ -1451,6 +1454,7 @@ internal static unsafe class Program
                 Experimental.DialogRenderProbe.Probe.Install(() => Interlocked.Read(ref s_frames));
 #endif
             BattleAttackMemory.ResetBattle();
+            BattleCommandBar.Reset();
             // 只有启动器的肉鸽入口可以切换电池存档；普通入口始终使用原版 mm3.sav。
             Game.SavePathOverride = RoguelikeRuntime.DedicatedSavePathForStartup;
             byte[]? startState = s_pendingLoadState;
@@ -1474,8 +1478,8 @@ internal static unsafe class Program
             {
                 Console.Error.WriteLine("GAME ERROR: " + msg);
                 errorSignal.Set();
-            }, startState, Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
-                ? rom => Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder) : null);
+            }, startState, rom => BattleArt.Prepare(Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
+                ? Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder) : rom));
             GameLogger.Info("EMU", $"StartEmulation: result={(ok ? "ok" : "failed")} model={model} " +
                                    $"rom={_activeRomPath ?? "(stored)"} headless={(headless ? 1 : 0)} args-driven");
             if (ok)
@@ -1713,6 +1717,7 @@ internal static unsafe class Program
 
                 var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
                 SyncCustomCheatsUi(force: false);
+
                 NativeGameUiData.Update(_emulationStarted);
                 GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default, _renderer?.SubScreenBounds ?? default);
                 MetalMax3.Experimental.SoldierTrial.PresentNotice();
@@ -2506,6 +2511,7 @@ internal static unsafe class Program
                 Volatile.Write(ref s_suppressBattleHudSplit, false);
                 VehiclePassengerCombat.ResetTransfers();
                 BattleAttackMemory.ResetBattle();
+                BattleCommandBar.Reset();
                 Console.Error.WriteLine("[BATTLE] exit via FUN_020955B4");
             }
         };
@@ -4574,6 +4580,7 @@ internal static unsafe class Program
         VehiclePassengerCombat.ResetTransfers();
         VehiclePassengerCombat.ResetPvpOpponentSeats();
         BattleAttackMemory.ResetBattle();
+        BattleCommandBar.Reset();
     }
 
     /// <summary>

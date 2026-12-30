@@ -1,0 +1,149 @@
+/* 战斗指令主题。通过 debug-battle-command.cmd 启动后，保存本文件约半秒即可预览。
+   八位色值按 #RRGGBBAA 排列，末两位从 00（透明）到 ff（不透明）。
+   全局字体和默认文字颜色在这里设置。输入由游戏处理，菜单不拦截鼠标。 */
+/* ===== 图标大小调节区 =====
+   width 和 height 是图标框的上限，图片以 contain 等比居中，不会拉伸。
+   调大高度后若不再变大，可适当加宽并检查是否压到文字。
+   列表宽度相对于整行，高度相对于单行。left 和 top 表示图标中心。 */
+.list-icon { position: absolute; top: 50%; left: 9%; transform: translate(-50%, -50%); }
+/* 特技列表每行的技能图标。只改这里不会影响上方头像和底部特技按钮。 */
+.skill-icon { width: 100%; height: 80%; }
+/* 特技标题栏的角色小头像。 */
+.actor-icon { left: 10%; width: 12%; height: 82%; }
+/* 道具列表图标和顶部分类图标可分别调整。 */
+.item-icon { width: 10%; height: 82%; }
+.item-header-icon { width: 100%; height: 110%; position: absolute; left: 8%;}
+/* 攻击指令的单行预览、展开后的武器、特殊炮弹。 */
+.preview-icon { left: 10%; width: 12%; height: 82%; }
+.weapon-icon { left: 10%; width: 12%; height: 82%; }
+.ammo-icon { left: 10%; width: 12%; height: 82%; }
+/* 想只改某张图，可按文件名追加规则，例如 .skill-icon.skill_heal { height: 90%; } */
+
+/* 主栏五个按钮。宽高相对于单个按钮，中心位于按钮左侧的图标区。 */
+.button-icon { position: absolute; top: 50%; left: 25%; transform: translate(-50%, -50%); }
+/* 攻击 */
+#cmd0 .button-icon { width: 62%; height: 87%; decorator: image("/res/static/icons/attack.png" contain); }
+/* 乘降 */
+#cmd1 .button-icon { width: 62%; height: 87%; decorator: image("/res/static/icons/ride.png" contain); }
+/* 特技 */
+#cmd2 .button-icon { width: 62%; height: 87%; decorator: image("/res/static/icons/skill.png" contain); }
+/* 道具 */
+#cmd3 .button-icon { width: 62%; height: 87%; decorator: image("/res/static/icons/item.png" contain); }
+/* 其他 */
+#cmd4 .button-icon { width: 62%; height: 87%; decorator: image("/res/static/icons/other.png" contain); }
+
+/* 手指靠右对齐，尺寸相对于一行高的正方形。第二条只影响主栏斜指。 */
+.hand-icon { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 80%; height: 71%; decorator: image("/res/static/icons/dlg_cursor.png" contain right center); }
+#hand.diagonal .hand-icon { width: 80%; height: 71%; }
+
+/* ===== 主栏与列表外观 ===== */
+body { pointer-events: none; margin: 0; font-family: Fusion Pixel 12; color: white; white-space: nowrap; }
+/* 公共定位。各面板的屏幕坐标、尺寸和字号由 battle_command.cpp 随窗口大小计算。 */
+#bar, #other, #battle-list, .cell, .band, .label, .count, #hand, #tip { position: absolute; }
+/* 主栏底色，按钮之间的缝隙会露出这一层。 */
+#bar { background-color: #100e0c; }
+/* 普通按钮。每格占主栏的 20%，上、左边框较亮，下边框较暗，形成凸起效果。 */
+.cell { box-sizing: border-box; top: 7%; height: 92%; width: 20%; background-color: #35322e; border: 2px #8d887f; border-top-color: #e2ddd3; border-left-color: #cfcac0; border-bottom-color: #141210; }
+/* 按钮顶部叠放三层半透明白色亮带。这里控制最宽的一层，列表标题也复用它。 */
+.band { width: 100%; left: 0; top: 0; height: 50%; background-color: #ffffff14; }
+/* 当前选中的按钮底色。调试热刷新时可以先改这里。 */
+.cell.selected { background-color: #4b4540; }
+/* 按钮文字。左侧留给图标，图标区域见 .button-icon。 */
+.caption { position: absolute; left: 40%; width: 58%; text-align: center; top: 0; }
+/* 当前指令上方的小三角颜色。位置和字号跟随选中的按钮。 */
+#tip { color: #ff8a1e; }
+/* 第二、三层亮带。高度越小，高光越集中在按钮上沿。 */
+.band.middle { height: 24%; }
+.band.shine { height: 10%; }
+/* 单行武器预览的内框。这里只调颜色，边框粗细由 draw_list 按行高计算。 */
+.rim.preview { border-color: #837b71aa; border-top-color: #d8d1c780; border-bottom-color: #201e1bbc; }
+/* 武器和特殊炮弹的标题。徽标占标题宽度的 18%，车名另起一栏。 */
+.vehicle-badge { position: absolute; left: 2%; top: 0; width: 28%; height: 100%; }
+.label.vehicle-name { left: 21%; width: 46%; }
+/* 三张图的透明留白不同，分别调图框大小。contain 保持原图比例。 */
+.vehicle-icon { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+/* 1、3、9 号摩托 */
+.bike .vehicle-icon { width: 135%; height: 215%; decorator: image("/res/static/icons/tank_0.png" contain); }
+/* 2 号赛车，车身在原图中略偏下。 */
+.racer .vehicle-icon { width: 106%; height: 220%; top: 41%; decorator: image("/res/static/icons/tank_1.png" contain); }
+/* 其余编号车使用坦克。 */
+.tank .vehicle-icon { width: 106%; height: 195%; decorator: image("/res/static/icons/tank_2.png" contain); }
+/* 白色编号叠在车身上，top 控制上下位置，字号相对标题文字。 */
+.vehicle-number { position: absolute; left: 0; top: 10%; width: 100%; height: 100%; text-align: center; font-size: 62%; color: #ffffff; font-effect: outline(1px #000000); }
+/* 带图标的行名向右移。武器和人物头像占用的图标栏更宽。 */
+.label.with-icon { left: 15%; }
+.label.weapon { left: 17%; }
+/* 摩托与步行模式切换。缺少自定义图标时用字体符号，active 表示当前模式。 */
+.mode-symbol { font-family: Material Symbols Rounded; color: #514e4a; }
+.mode-symbol.active { color: #52f4ff; }
+/* 使用自定义模式图标时，通过透明度区分当前模式和未选模式。 */
+.mode { display: inline-block; vertical-align: middle; opacity: 0.38; position: relative; bottom: 0.1em;}
+/* 摩托和步行切换图标。em 以标题字号为单位，缺少 PNG 时改下方字体符号的字号。 */
+.mode.motorcycle { width: 1.53em; height: 1.53em; decorator: image("/res/static/icons/mode_motorcycle.png" contain); }
+.mode.human { width: 1.53em; height: 1.53em; decorator: image("/res/static/icons/mode_human.png" contain); }
+.mode.motorcycle.active {
+    decorator: image("/res/static/icons/mode_motorcycle_active.png" contain);
+}
+.mode.human.active {
+    decorator: image("/res/static/icons/mode_human_active.png" contain);
+}
+.mode-symbol.motorcycle { font-size: 100%; }
+.mode-symbol.human { font-size: 100%; }
+.mode.active { opacity: 1; }
+/* “其他”弹窗和列表共用的半透明背景、圆角与外框。d9 约为 85% 不透明度。 */
+#other, #battle-list {
+    background-color: #3c3531d9;
+    border-radius: 0.32em;
+    box-sizing: border-box;
+    border: 2px #100e0d;
+}
+
+#battle-list .label{
+    position: relative;
+    left: 3em;
+    /*font-size: 1000px;*/
+}
+/* 贴合面板的浅色内框。调外框圆角时，可一起调整这里的圆角。 */
+.rim { border-radius: 0.25em; position: absolute; top: 0; left: 0; width: 100%; height: 100%; box-sizing: border-box; border: 2px #cfcac0; }
+/* “其他”菜单的文字对齐与锁定项颜色。波奇是否显示由宿主决定。 */
+.choice { text-align: center; }
+.locked { color: #9b958d; }
+/* 武器、特技、道具等列表的行。每行的 top 和 height 由 draw_list 计算。 */
+.row { position: absolute; left: 0; width: 100%; }
+/* 列表标题栏。仅顶部两角为圆角，底边与第一条数据分隔。 */
+.head { border-radius: 0.25em 0.25em 0 0; background-color: #a8a39aeb; border-bottom: 2px #141210; box-sizing: border-box; }
+/* 无图标时的名称起点与可用宽度。超出部分裁掉，避免覆盖右侧数量。 */
+.label { top: 0; width: 60%; left: 6%; overflow: hidden; }
+/* 右侧数值和分页区共用的右边距。 */
+.count { top: 0; right: 4%; text-align: right; }
+/* 页码的底色与文字颜色。下方两条分别控制正常箭头和按下时的箭头。 */
+.page { background-color: #0d0b09; color: #ffbe1e; text-align: center; }
+.arr { color: #ef2525; }
+.pressed { color: #14110e; font-effect: none; }
+/* 道具数量区。数字靠右排列，冒号由 .colon 固定在这一栏左端。 */
+.qty { width: 2.4em; }
+/* 弹药和技能次数分三列。总宽 4.3em = 当前值 1.9em + 斜杠 0.5em + 上限 1.9em。
+   修改数字栏宽时，同时调整总宽和 .slash 的 left，保持每行斜杠对齐。 */
+.ratio { width: 4.3em; }
+.ratio .current, .ratio .slash, .ratio .maximum { position: absolute; top: 0; width: 1.9em; text-align: right; }
+.ratio .current { left: 0; }
+.ratio .slash { left: 1.9em; width: 0.5em; text-align: center; }
+.ratio .maximum { right: 0; }
+/* 道具数量前的冒号。left 相对于 .qty 数量栏。 */
+.colon { position: absolute; left: 0; top: 0; }
+/* 主栏手指斜向往返。0.32s 为单程时长，translate 控制摆幅，rotate 控制指向。
+   列表和“其他”弹窗中的水平摆动由 battle_command.cpp 的 animate_hand 控制。 */
+#hand.diagonal { animation: 0.32s ease-in-out infinite alternate hand-nod; }
+@keyframes hand-nod {
+    from { transform: translate(-10%, -10%) rotate(42deg); }
+    to { transform: translate(4%, 4%) rotate(42deg); }
+}
+/* 让手指和小三角盖在面板上方。 */
+#hand, #tip { z-index: 5; }
+/* 五个按钮从左到右为攻击、乘降、特技、道具、其他。
+   若调整分栏比例，还要同步修改 .cell 的宽度和 C++ 中按五等分定位的光标。 */
+#cmd0 { left: 0%; }
+#cmd1 { left: 20%; }
+#cmd2 { left: 40%; }
+#cmd3 { left: 60%; }
+#cmd4 { left: 80%; }

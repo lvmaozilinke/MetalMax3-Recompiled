@@ -105,3 +105,5 @@ NativeRecords.PreviewModule 供合并中文版选档列表只读查询。用 Gam
 自编动作在 MotionMapping.cs 按本人的动作号和帧号读取姿势，保留技能事件。导出脚本与编辑器共用 tools/BattleEffects/lz11.py。详见 [人物动作编辑](../../../../tools/BattleEffects/README.md)。
 导入姿势由 Playback.Imports 保存。0206E914 仍使用原版图片和时序，0206E464 绘制当前姿势时给人物分部添加临时标记，切换到原生帧时取消。详见 [游戏端特效](../BattleEffects/README.md)。
 主角自身没有 54 或 97 时，MMFX 携带的姿势序列可借动作 11（次选 95）驱动原时间轴，显示打包图片。仅此显式绑定的序列或有效姿势可在副职关闭时借用缺失动作的时间轴。切回待机时清除播放绑定。
+与扩展战斗指令并用时，ReadSkillMenu 继续返回页码和总页数，FrameRenderer.Submit 跳过额外的战斗 BG3 分页。存档 1 可切换特技主副页，检查标题页码且左下角无重复箭头。
+BattleUseLimit 为扩展战斗指令提供只读上限，中文版 020E6D48 按技能 ID 取 14 字节记录，+5 判断次数限制，MaximumAt 复用 +4 学习等级、+6 初始次数和 +7 成长间隔。主副职分别传入对应等级，不修改剩余次数。
