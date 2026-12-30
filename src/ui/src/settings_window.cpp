@@ -2213,18 +2213,18 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                 commit();
             });
 
-            // auto& dogRow = pane.add_select_button({
-            //     .key = i18n::pick("允许狗上车", "允許狗上車", "Allow Dog Onboard", "犬の乗車を許可"),
-            //     .getValue = [] {
-            //         return Rml::String(cfg().allow_dog_vehicle
-            //             ? i18n::pick("开启", "開啟", "On", "オン")
-            //             : i18n::pick("关闭", "關閉", "Off", "オフ"));
-            //     },
-            // });
-            // dogRow.on_pressed([] {
-            //     cfg().allow_dog_vehicle = cfg().allow_dog_vehicle != 0 ? 0 : 1;
-            //     commit();
-            // });
+            auto& dogRow = pane.add_select_button({
+                .key = i18n::pick("允许狗上车", "允許狗上車", "Allow Dog Onboard", "犬の乗車を許可"),
+                .getValue = [] {
+                    return Rml::String(cfg().allow_dog_vehicle
+                        ? i18n::pick("开启", "開啟", "On", "オン")
+                        : i18n::pick("关闭", "關閉", "Off", "オフ"));
+                },
+            });
+            dogRow.on_pressed([] {
+                cfg().allow_dog_vehicle = cfg().allow_dog_vehicle != 0 ? 0 : 1;
+                commit();
+            });
 
             // 备注分成一段一条的要点,紧跟在两个开关后面（座位上限列表之前）。
             pane.add_section(i18n::pick("使用说明", "使用說明", "Notes", "注意事項"));
@@ -2250,10 +2250,10 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                      "注意：從戰鬥即時存檔切換至其他存檔也可能引發戰車重複，需要重啟修復。",
                      "Note: Switching from a battle quicksave to another save may also cause duplicate tanks; restart to resolve.",
                      "注意：戦闘中のクイックセーブから別のセーブに切り替えた場合も戦車が重複することがあり、再起動で修復できます。");
-            add_note("注意：狗狗上车后，战斗中无法主动下车，只能在战车损毁时离开。",
-                     "注意：狗狗上車後，戰鬥中無法主動下車，只能在戰車損毀時離開。",
-                     "Note: Once the dog boards, it cannot disembark voluntarily in battle; it can only leave if the tank is destroyed.",
-                     "注意：犬が乗車すると戦闘中に自発的に降りることができず、戦車が破壊された場合のみ降車します。");
+            add_note("开启扩展战斗指令后，在「其他 → 波奇」选择狗狗，已乘车时下车，徒步时选择有人驾驶且有空位的战车。",
+                     "開啟擴展戰鬥指令後，在「其他 → 波奇」選擇狗狗，已乘車時下車，徒步時選擇有人駕駛且有空位的戰車。",
+                     "With expanded battle commands, select Other > Pochi to dismount or choose a driven tank with a free seat.",
+                     "拡張戦闘コマンドの「その他 → ポチ」で犬を選び、降車するか、運転手がいて空席のある戦車に乗せます。");
             add_note("目前仅汉化版经过测试。",
                      "目前僅漢化版經過測試。",
                      "Only the Chinese-translated ROM has been tested so far.",

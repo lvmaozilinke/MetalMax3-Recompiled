@@ -1401,6 +1401,12 @@ try
     VehiclePassengerHooks.SetSeatLimits(dogOff.VehicleSeatLimits);
     Check(VehiclePassengerHooks.SeatLimit(0) == 1, "motorcycle seat limit is fixed at 1");
     Check(VehiclePassengerHooks.SeatLimit(1) == 2, "configured seat limit is read back");
+    Check(VehicleBattleTargets.FreeSeats([0, -1, 1], -1) is [{ Id: 1, Occupants: 1, Limit: 2 }],
+        "battle boarding excludes motorcycles and vacant slots");
+    Check(VehicleBattleTargets.FreeSeats([1, 1, -1], -1).Length == 0 &&
+          VehicleBattleTargets.FreeSeats([1, -1, -1], 1).Length == 0, "battle boarding accounts for all seats");
+    Check(VehicleBattleTargets.FreeSeats([3, 3, 1], -1) is [{ Id: 3, Occupants: 2 }, { Id: 1 }],
+        "shared battle vehicles appear once in party order");
     Check(VehiclePassengerHooks.CanAddPassenger(1, 1) && !VehiclePassengerHooks.CanAddPassenger(1, 2),
         "seat limit blocks a new rider only once full");
     Check(!VehiclePassengerHooks.CanAddPassenger(0, 1), "motorcycle stays single-seat");
@@ -1464,8 +1470,9 @@ finally
 // 战斗调试：敌人入场 HP 覆盖 + 敌方伤害倍率
 // ---------------------------------------------------------------------------
 {
-    // ABI 守卫：C# 与 C++ 的 Mm3UiSettings 必须完全一致（90 字段，728 字节）。
-    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 728 &&
+    // ABI 守卫：与 mm3_ui_api.h 对齐，包括行动者高亮及末尾的扩展战斗指令。
+    Check(Unsafe.SizeOf<UiBridge.Mm3UiSettings>() == 760 &&
+        System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleCommands)) == 756 &&
         System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.PipBorderWidthBias)) == 640 &&
         System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleActionGap)) == 668 &&
         System.Runtime.InteropServices.Marshal.OffsetOf<UiBridge.Mm3UiSettings>(nameof(UiBridge.Mm3UiSettings.BattleMessageSpeed)) == 672 &&
@@ -3064,6 +3071,143 @@ static void TestPvpMultiRideAndDogSeatSafety()
         M.Poke<sbyte>(0x0219F808) = 15;
         VehicleDogSeat.Update();
         Check(M.Peek<sbyte>(0x0219F808) == 15, "PvP flag protects opponent seat byte 0x0219F808");
+        VehiclePassengerHooks.Enabled = VehicleDogRowHooks.AllowDogVehicle = true;
+        Check(!VehiclePassengerCombat.TrySetDogVehicle(1) && M.Peek<sbyte>(0x0219F808) == 15,
+            "battle dog command cannot write opponent seats");
+        const uint unit = 0x021A5EE8, dog = unit + 3 * 0xB0, tank = unit + 4 * 0xB0;
+        uint[] fields = [0x0219F7F7, 0x021A0BCC + 7 * 0x70 + 12, dog + 6, dog + 0x48, dog + 0x49,
+            unit + 6, unit + 12, tank + 6, tank + 2, tank + 3, unit + 0xB0 + 6, unit + 0x160 + 6];
+        byte[] saved = fields.Select(addr => M.Peek<byte>(addr)).ToArray();
+        try
+        {
+            M.Poke<sbyte>(0x021A5C9A) = 0;
+            byte[] values = [7, 15, 1, 50, 0, 1, 1, 1, 1, 0, 0, 0];
+            for (int i = 0; i < fields.Length; i++) M.Poke<byte>(fields[i]) = values[i];
+            VehicleDogSeat.Reset();
+            Check(!VehiclePassengerCombat.TrySetDogVehicle(3), "cannot board an undriven vehicle");
+            Check(VehiclePassengerCombat.TrySetDogVehicle(1) && VehicleDogSeat.Vehicle == 1 &&
+                VehiclePassengerCombat.DogVehicle() == 1, "boarding updates both dog seats");
+            // 前两人同车，第三人另一车，狗随第一车。选择器按标签 1..4 遍历。
+            const uint objects = 0x021B0000;
+            var backup = new Dictionary<uint, byte>();
+            void PutByte(uint address, byte value)
+            {
+                backup.TryAdd(address, M.Peek<byte>(address));
+                M.Poke<byte>(address) = value;
+            }
+            try
+            {
+                for (uint i = 0; i < 4; i++)
+                {
+                    uint obj = objects + (i + 1) * 0x120;
+                    PutByte(obj + 0x68, 0x21);
+                    PutByte(obj + 0x6D, (byte)i);
+                    if (i == 3) continue;
+                    uint person = unit + i * 0xB0;
+                    PutByte(person + 6, 1);
+                    PutByte(person + 12, 1);
+                    PutByte(person + 0x48, 50);
+                    PutByte(tank + i * 0xB0 + 2, (byte)(i == 2 ? 3 : 1));
+                    PutByte(tank + i * 0xB0 + 3, 0);
+                }
+                foreach (int source in new[] { 0, 1, 2 })
+                {
+                    int mask = BattleCommandBar.MaskProtectionObjects(source, objects);
+                    Check(mask == (source == 2 ? 0b11100 : 0b10110), "protect lists only the other vehicle once");
+                    for (int i = 0; i < 4; i++)
+                        Check(BattleCommandBar.CanProtect(source, i) == (i == (source == 2 ? 0 : 2)),
+                            "protect confirm and native cursor use the same visible ally");
+                    BattleCommandBar.RestoreProtectionObjects(objects, mask);
+                    for (uint tag = 1; tag <= 4; tag++)
+                        Check(M.Peek<byte>(objects + tag * 0x120 + 0x68) == 0x21, "restore native target flags");
+                }
+            }
+            finally { foreach (var pair in backup) M.Poke<byte>(pair.Key) = pair.Value; }
+            bool phaseHidden = VehiclePassengerCombat.HideDogForPhase();
+            try
+            {
+                Check(phaseHidden && VehiclePassengerCombat.TrySetDogVehicle(-1), "second actor dismounts dog");
+                Check(M.Peek<byte>(dog + 6) == 0 && VehiclePassengerCombat.CanCommandDog &&
+                    VehiclePassengerCombat.TrySetDogVehicle(1), "same actor can immediately reopen Pochi and board");
+                M.Poke<byte>(unit + 12) = 0;
+                Check(VehiclePassengerCombat.TrySetDogVehicle(-1) && VehicleDogSeat.Vehicle == -1 &&
+                    VehiclePassengerCombat.DogVehicle() == -1, "hidden dog can leave after driver dismounts");
+            }
+            finally { VehiclePassengerCombat.RestoreDogAfterPhase(phaseHidden); }
+            M.Poke<byte>(dog + 6) = 0;
+            Check(!VehiclePassengerCombat.CanCommandDog, "inactive dog outside temporary mask stays unavailable");
+            M.Poke<byte>(dog + 6) = 1;
+            Check(BattleCommandBar.CanProtect(0, 3), "on-foot dog is selectable again");
+            const uint petObj = objects + 4 * 0x120, carObj = objects + 5 * 0x120;
+            uint oldPool = M.Peek<uint>(0x021A7540);
+            backup.Clear();
+            try
+            {
+                M.Poke<uint>(0x021A7540) = objects;
+                PutByte(dog, 4);
+                PutByte(tank, 5);
+                PutByte(unit + 12, 1);
+                PutByte(petObj + 0x6D, 3);
+                PutByte(carObj + 0x6D, 4);
+                const uint model = 0x02201000;
+                for (int i = 0; i < 4; i++)
+                {
+                    PutByte(petObj + 0x38 + (uint)i, (byte)(model >> (8*i)));
+                    PutByte(carObj + 0x38 + (uint)i, (byte)((model + 0x1000) >> (8*i)));
+                }
+                var ctx = new RecompContext(Processor.ARM9) { R0 = model };
+                int original = M.Peek<int>(model + 0x54);
+                for (int cycle = 0; cycle < 3; cycle++)
+                foreach (int destination in new[] { 1, -1 })
+                {
+                    Check(VehiclePassengerCombat.TrySetDogVehicle(destination), "start dog ride transition");
+                    bool visible = false, hidden = false, moved = false;
+                    for (int tick = 0; tick < 40 && VehiclePassengerCombat.DogMoving; tick++)
+                    {
+                        if (VehiclePassengerCombat.HideDogModel()) hidden = true;
+                        else
+                        {
+                            visible = true;
+                            VehiclePassengerCombat.DrawRideModel(ctx, c => moved |= M.Peek<int>(c.R0 + 0x54) != original);
+                            Check(M.Peek<int>(model + 0x54) == original, "render restores model position");
+                        }
+                        VehiclePassengerCombat.AdvanceDogRide();
+                    }
+                    Check(visible && hidden && moved && !VehiclePassengerCombat.DogMoving &&
+                        VehiclePassengerCombat.HideDogModel() == (destination >= 0),
+                        "dog visual transition ends without native action callbacks");
+                    if (destination == 1)
+                    {
+                        const uint car = model + 0x1000;
+                        PutByte(car + 0x54, (byte)(original ^ 1));
+                        int carX = M.Peek<int>(car + 0x54);
+                        PutByte(unit + 12, 0);
+                        int draws = 0;
+                        Check(VehiclePassengerCombat.DrawDogOnlyTank(ctx, c =>
+                        {
+                            draws++;
+                            Check(c.R0 == car && M.Peek<int>(car + 0x54) == original, "dog-only tank uses dog lane");
+                        }) && draws == 1 && ctx.R0 == model && M.Peek<int>(car + 0x54) == carX,
+                            "dog-only tank drawn once without moving driver model");
+                        PutByte(unit + 12, 1);
+                        Check(!VehiclePassengerCombat.DrawDogOnlyTank(ctx, _ => draws++) && draws == 1,
+                            "reboarding removes dog-lane duplicate");
+                    }
+                }
+            }
+            finally
+            {
+                M.Poke<uint>(0x021A7540) = oldPool;
+                foreach (var pair in backup) M.Poke<byte>(pair.Key) = pair.Value;
+            }
+        }
+        finally
+        {
+            for (int i = 0; i < fields.Length; i++) M.Poke<byte>(fields[i]) = saved[i];
+            M.Poke<sbyte>(0x021A5C9A) = 1;
+            M.Poke<sbyte>(0x0219F808) = 15;
+        }
+        VehiclePassengerHooks.Enabled = VehicleDogRowHooks.AllowDogVehicle = false;
 
         // 2. DeduplicatePvpOpponentSeats：合并可共乘车、保留单座摩托独立
         Span<sbyte> assigned1 = [15, 16, 17];
@@ -3124,19 +3268,13 @@ static void TestPvpMultiRideAndDogSeatSafety()
             }
             // 传入原座位 [4,4,4] 让 IsShareableBattleVehicle(15) 识别为可共乘战车
             M.Poke<sbyte>(0x021A5C9A) = 1;
-            var origRecv = F.Patches.FUN_02052ABC;
-            try
+            // 只测试座位读取，不在缺少原版栈和通信环境时执行整段收包函数。
             {
                 uint fakeR5 = 0x021C0000;
                 M.Poke<sbyte>(fakeR5 + 0x10E) = 4;
                 M.Poke<sbyte>(fakeR5 + 0x10F) = 4;
                 M.Poke<sbyte>(fakeR5 + 0x110) = 4;
-                VehiclePassengerCombat.Install(() => true);
-                F.Patches.FUN_02052ABC(new RecompContext(Processor.ARM9) { R0 = fakeR5, R14 = 0x020542AFu });
-            }
-            finally
-            {
-                F.Patches.FUN_02052ABC = origRecv;
+                VehiclePassengerCombat.CaptureOpponentSeats(new RecompContext(Processor.ARM9) { R0 = fakeR5, R14 = 0x020542AFu });
             }
             Check(!VehiclePassengerCombat.ShouldSuppressTankDraw(model0, 7, 11), "opponent representative tank (slot 11) is drawn");
             Check(VehiclePassengerCombat.ShouldSuppressTankDraw(model1, 7, 11), "opponent duplicate tank (slot 12) is suppressed");
@@ -3160,6 +3298,59 @@ static void TestPvpMultiRideAndDogSeatSafety()
 }
 
 TestPvpMultiRideAndDogSeatSafety();
+
+static void TestSharedVehiclePose()
+{
+    const uint start = 0x021A5EE8, stride = 0xB0, tank = start + 4 * stride;
+    var saved = Enumerable.Range(0, (int)(7 * stride)).Select(i => M.Peek<byte>(start + (uint)i)).ToArray();
+    const uint pool = 0x021B0000, first = 0x02201000, second = first + 0x1000;
+    var words = new Dictionary<uint, uint>();
+    void Write(uint address, uint value)
+    {
+        words.TryAdd(address, M.Peek<uint>(address));
+        M.Poke<uint>(address) = value;
+    }
+    bool enabled = VehiclePassengerHooks.Enabled;
+    byte mode = M.Peek<byte>(0x021A5C9A);
+    try
+    {
+        VehiclePassengerCombat.ResetTransfers();
+        VehiclePassengerHooks.Enabled = true;
+        M.Poke<byte>(0x021A5C9A) = 0;
+        for (uint i = 0; i < 3; i++)
+        {
+            M.Poke<byte>(start + i * stride + 6) = 1;
+            M.Poke<byte>(start + i * stride + 12) = 1;
+            M.Poke<byte>(tank + i * stride + 6) = 1;
+            M.Poke<byte>(tank + i * stride + 13) = 1;
+            M.Poke<short>(tank + i * stride + 2) = 4;
+            M.Poke<ushort>(tank + i * stride + 0x48) = (ushort)(i == 0 ? 120 : 250);
+        }
+        Write(0x021A7540, pool);
+        for (uint i = 0; i < 3; i++)
+        {
+            uint obj = pool + (5+i)*0x120;
+            M.Poke<byte>(tank + i * stride) = (byte)(5+i);
+            Write(obj + 0x6C, (4+i) << 8);
+            Write(obj + 0x38, first + i*0x1000);
+            Write(obj + 0xF0, 0);
+            Write(first + i*0x1000 + 0x58, 100 + i);
+        }
+        var ctx = new RecompContext(Processor.ARM9) { R0 = first };
+        VehiclePassengerCombat.DrawSharedEffects(ctx, _ =>
+            Check(M.Peek<uint>(second + 0x58) == 100, "shared effects use representative lane"));
+        Check(M.Peek<uint>(second + 0x58) == 101, "shared effects restore hidden tank lane");
+    }
+    finally
+    {
+        VehiclePassengerCombat.ResetTransfers();
+        VehiclePassengerHooks.Enabled = enabled;
+        M.Poke<byte>(0x021A5C9A) = mode;
+        foreach (var pair in words) M.Poke<uint>(pair.Key) = pair.Value;
+        for (int i = 0; i < saved.Length; i++) M.Poke<byte>(start + (uint)i) = saved[i];
+    }
+}
+TestSharedVehiclePose();
 TestBattleEffects();
 Console.WriteLine("Experimental features: ALL PASS");
 

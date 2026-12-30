@@ -1,4 +1,5 @@
 using NDSRenderer;
+using MetalMax3.Ui;
 using NTRModern.ARM9;
 using RecompiledFuncs.ARM9;
 
@@ -20,6 +21,7 @@ internal static partial class BattleCommandBar
     public static void Reset()
     {
         ResetGuards();
+        dogMenu = null;
         focus = Panel.None;
         cachedRows = null;
         cursor = 0;
@@ -37,7 +39,7 @@ internal static partial class BattleCommandBar
         {
             bool tick = ctx.R14 == 0x02024B83;
             poll(ctx);
-            if (tick && !LibRecomp.ARM9.Recomp.IsUnwinding) HandleInput();
+            if (tick && !LibRecomp.ARM9.Recomp.IsUnwinding) HandleInput(ctx);
         };
 
         var dispatch = Funcs.Patches.FUN_02085FFC;
@@ -120,14 +122,30 @@ internal static partial class BattleCommandBar
         Consume();
     }
 
-    private static void HandleInput()
+    private static void HandleInput(LibRecomp.RecompContext ctx)
     {
         if (NativePickerActive) return;
-        if (!Active) { focus = Panel.None; other = -1; return; }
+        if (!Active) { focus = Panel.None; other = -1; dogMenu = null; return; }
         Enter(CurrentPanel());
         if (focus == Panel.None) return;
+        if (VehiclePassengerCombat.DogMoving)
+        {
+            VehiclePassengerCombat.AdvanceDogRide();
+            Consume();
+            return;
+        }
         int pressed = Memory.Peek<ushort>(Keys);
         int directions = pressed | Memory.Peek<ushort>(Keys + 4);
+        if (dogMenu != null || other == 3 && !VehiclePassengerCombat.CanCommandDog)
+        {
+            bool empty = dogMenu?.Vehicles is { Length: 0 };
+            HandleDogMenu(pressed, directions);
+            Consume();
+            if ((pressed & 3) != 0)
+                NativeSe.Play(ctx, ctx.R14, (pressed & 2) != 0 ? NativeSe.Cancel :
+                    empty || dogMenu?.Vehicles is { Length: 0 } ? NativeSe.Deny : NativeSe.Click);
+            return;
+        }
         if (other < 0 && (pressed & 3) == 0)
         {
             Navigate(directions);
@@ -148,8 +166,14 @@ internal static partial class BattleCommandBar
                 other = -1;
                 return;
             }
-            if (other == 1) { CommitGuard(-1); return; }
+            if (other == 1)
+            {
+                CommitGuard(-1);
+                NativeSe.Play(ctx, ctx.R14, NativeSe.Click);
+                return;
+            }
             if (other == 2) OpenTargets();
+            if (other == 3) dogMenu = new DogMenu();
             if (other == 4)
             {
                 other = -1;
@@ -159,9 +183,13 @@ internal static partial class BattleCommandBar
         else if ((directions & 0xC0) != 0)
         {
             int delta = Direction(directions, 64, 128);
-            do { other = (other + delta + 5) % 5; } while (other == 3);
+            do { other = (other + delta + 5) % 5; } while (other == 3 && !VehiclePassengerCombat.CanCommandDog);
         }
         Consume();
+        // 逃走确认已交还原版。仅给被扩展菜单消费的 A/B 播放一次音效。
+        if ((pressed & 3) != 0)
+            NativeSe.Play(ctx, ctx.R14, (pressed & 2) != 0 ? NativeSe.Cancel :
+                other == 2 && protectActor < 0 ? NativeSe.Deny : NativeSe.Click);
     }
 
     private static void Consume()
@@ -176,13 +204,16 @@ internal static partial class BattleCommandBar
         if (NativePickerActive) return new(true, -1, -1, false, false);
         if (!Active)
         {
+            dogMenu = null;
             focus = Panel.None;
             other = -1;
             return default;
         }
         Enter(CurrentPanel());
+        if (dogMenu is { } picker)
+            return new(true, cursor, -1, true, true, picker.Text(), picker.Index);
         bool list = focus is Panel.Weapons or Panel.Items or Panel.Skills or Panel.Shells;
         string? rows = list ? ListText() : focus == Panel.Bar && cursor == 0 ? Preview() : null;
-        return new(true, cursor, other, NTRModern.VehiclePassengerHooks.Enabled, focus != Panel.None, rows, list ? row : -1);
+        return new(true, cursor, other, focus == Panel.Bar && VehiclePassengerCombat.CanCommandDog, focus != Panel.None, rows, list ? row : -1);
     }
 }
