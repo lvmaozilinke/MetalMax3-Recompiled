@@ -187,7 +187,7 @@ internal static class BattleAttackMemory
         uint control = Memory.Peek<byte>(record + 0x2E) < 100 ? Memory.Peek<ushort>(record + 0x28) : 0u;
         return chassis | control << 16;
     }
-    private static int? GetVehicle(uint actor)
+    internal static int? GetVehicle(uint actor)
     {
         if (actor >= 3 || Memory.Peek<byte>(Combatants + actor * Stride + 0xC) == 0)
             return null;

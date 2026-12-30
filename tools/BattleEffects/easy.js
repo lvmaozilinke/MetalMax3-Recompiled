@@ -2,7 +2,31 @@ const actors=/*ACTORS*/[],simple=()=>document.body.classList.contains('simple');
 let source=6;
 const art=()=>actors[+$('look').value]||actors[0];
 const originalPose=()=>+skills[$('what').value][1];
-const actorNames=['主角','男猎人','男机械师','男士兵','男护士','男摔跤手','男艺术家','女猎人','女机械师','女士兵','女护士','女摔跤手','女艺术家'];
+const actorNames=['主角','男猎人','男机械师','男士兵','男护士','男摔跤手','男艺术家','女猎人','女机械师','女士兵','女护士','女摔跤手','女艺术家','主角变身'];
+const jobs=['hunter','mechanic','soldier','nurse','wrestler','artist'];
+const looks=['hero-00',...jobs.map(j=>j+'-00'),...jobs.map(j=>j+'-01'),'hero-01'];
+function actionName(){
+ if(!project.actionType)return project.name;
+ const suffix=project.actionType==='skill'?'skill-'+String(project.bindings[0]?.skill).padStart(2,'0'):project.actionType;
+ return looks[+$('look').value]+'-'+suffix
+}
+function actionControls(){
+ const scoped=!!project.actionType,guard=scoped&&project.actionType!=='skill';
+ $('actionType').value=project.actionType||'';
+ $('who').parentElement.style.display=scoped?'none':'';
+ $('what').parentElement.style.display=guard?'none':'';
+ $('share').style.display=scoped?'none':'';
+ $('embedLook').parentElement.style.display=scoped?'none':'';
+ $('fx').disabled=guard;
+ $('destination').textContent=scoped?'源码放入 src/ui/res/static/sprites 后重新构建。测试放入 data/resources/static/sprites 后重启。':'放到游戏 data/battle_effects 后重启。';
+ $('direct').textContent=scoped?'另存动作':'保存到游戏目录';
+ $('finish').textContent=window.showSaveFilePicker?$('direct').textContent:'下载特效包';
+}
+$('actionType').onchange=()=>{
+ project.actionType=$('actionType').value;
+ if(['defend','protect'].includes(project.actionType)){$('fx').value='off';project.poseOnly=true}
+ actionControls();changed();gallery()
+};
 for(const [i,name] of actorNames.entries())$('look').add(new Option(name,i));
 $('who').innerHTML=$('actor').innerHTML;
 for(const [id,[name]] of Object.entries(skills))$('what').add(new Option(name+' · '+id,id));
@@ -34,6 +58,11 @@ function tile(parent,id,fn,label='',active=false){
  hero(can.getContext('2d'),id,32,60,64);b.append(can,label);return b
 }
 function recap(){
+ if(project.actionType){
+  $('recap').textContent=actionName()+'.mmfx';
+  $('lookHelp').textContent='按当前外观命名。导入的自绘帧会保持原样。';
+  return
+ }
  const own=project.sequence?.length&&project.sequence.every(k=>k.motion===-1);
  $('embedLook').disabled=!!own;
  $('embedLook').checked=!own&&(project.embedLook??true);
@@ -57,7 +86,7 @@ async function prepareMotionPack(pack){
   }
  }
  if(pack.bindings.length>128)throw Error('绑定超过 128 条');
- if(!$('embedLook').checked)return;
+ if(!pack.actionType&&!$('embedLook').checked)return;
  const clips=art().clips;
  let keys=pack.sequence;
  if(!keys?.length){
@@ -164,6 +193,7 @@ function bindEasy(){
  if(!project.renamed){project.name=$('who').selectedOptions[0].text+(shared.length?'+'+shared.join('+'):'')+'-'+skills[skill][0]+'-'+skill;$('name').value=project.name}
 }
 function syncEasy(){
+ actionControls();
  const b=project.bindings[0];
  $('who').value=b?.actor??0;$('what').value=b?.skill??7;
  $('look').value=actors[project.look]?project.look:0;

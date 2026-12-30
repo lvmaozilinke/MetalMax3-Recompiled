@@ -37,7 +37,8 @@ with (root/'src/host/Experimental/SoldierTrial/Skills.csv').open(encoding='utf-8
             skills[int(row[2])] = [row[3], int(row[6]), [int(n) for n in row[7].split('/') if n.strip()]]
 base = root/'build/battle-effects-v2/Battle'
 assets = list(library(base/'effect'))
-actors = [actor(base/'PC', i) for i in range(14) if i!=7]
+# Append transformed hero without shifting existing MMFX look indices.
+actors = [actor(base/'PC', i) for i in [0, *range(1, 7), *range(8, 14), 7]]
 page = (here/'editor.html').read_text(encoding='utf-8-sig')
 page = page.replace('/*EASY*/', (here/'easy.js').read_text(encoding='utf-8-sig') + '\n' + (here/'png.js').read_text(encoding='utf-8-sig'))
 page = page.replace('/*ACTORS*/[]', json.dumps(actors))

@@ -1545,6 +1545,12 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                                  "開啟後，可像《重裝機兵2R》一樣，按 Y 在戰車裝備清單和道具清單之間快速切換。整理道具的按鍵由 Y 改為 SELECT。重新啟動遊戲後生效，僅支援中文版 ROM。",
                                  "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
                                  "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
+            addToggle(i18n::pick("扩展战斗指令", "擴展戰鬥指令", "Battle command bar", "戦闘コマンドバー"),
+                      &Mm3UiSettings::battle_commands,
+                      i18n::pick("逃走和设定移入「其他」，上下选择，取消返回。防御作用于本人或所乘战车，保护需选择队友。仅中文版单机。",
+                                 "「其他」內可選逃走和設定，上下選擇，取消返回。灰色指令暫未開放。僅中文版單機。",
+                                 "More opens Flee and Settings. Grey commands are unavailable. Offline Chinese ROMs only.",
+                                 "「その他」から逃走と設定を選べます。灰色の項目は未対応です。中国語版のオフライン専用。"));
             addToggle(i18n::pick("战斗当前角色高亮", "戰鬥目前角色高亮", "Highlight active combatant", "戦闘中の入力キャラを強調"),
                       &Mm3UiSettings::battle_actor_highlight,
                       i18n::pick("选择战斗指令时，当前角色的状态框会闪烁金光。仅支持中文版。",

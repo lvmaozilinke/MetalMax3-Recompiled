@@ -495,7 +495,7 @@ internal static class VehiclePassengerCombat
         : AllocatedVehicle(vehicleBase, actor);
     private static int HumanVehicle(int actor) => HumanVehicle(LocalFirstHuman, LocalFirstVehicle, actor);
 
-    private static int DogVehicle() => s_dogBattleVehicle;
+    internal static int DogVehicle() => s_dogBattleVehicle;
 
     private static void ReadSide(Span<VehicleBattleTargets.Rider> party, int humanBase, int vehicleBase, bool includeDog)
     {
@@ -799,7 +799,7 @@ internal static class VehiclePassengerCombat
         }
     }
 
-    private static uint ReadModel(int slot)
+    internal static uint ReadModel(int slot)
     {
         uint battleObject = ReadBattleObject(slot);
         return battleObject == 0 ? 0 : Memory.Peek<uint>(battleObject + BattleModel);

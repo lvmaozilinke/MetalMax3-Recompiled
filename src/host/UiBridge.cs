@@ -210,6 +210,7 @@ internal static unsafe class UiBridge
         public int ActorRed;
         public int ActorGreen;
         public int ActorBlue;
+        public int BattleCommands;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -589,7 +590,16 @@ internal static unsafe class UiBridge
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     private static extern void mm3_ui_actor_rect(int x, int y, int width, int height);
 
-    public sealed class VulkanRenderHooks(Func<(int X, int Y, int W, int H)> actorBounds) : IRenderHooks
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void mm3_ui_set_portrait(int index, byte[] png, int length);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int mm3_ui_has_icon([MarshalAs(UnmanagedType.LPUTF8Str)] string key);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int mm3_ui_battle_commands(int cursor, int x, int y, int width, int height, int other, int dog, [MarshalAs(UnmanagedType.LPUTF8Str)] string rows, int selected);
+
+    public sealed class VulkanRenderHooks(Func<FrameRenderer?> renderer) : IRenderHooks
     {
         public bool Supports(Vk api, PhysicalDevice physicalDevice) => true;
 
@@ -609,7 +619,12 @@ internal static unsafe class UiBridge
 
         public void Draw(CommandBuffer commandBuffer, RenderTarget target)
         {
-            var rect = actorBounds();
+            var frame = renderer();
+            var rect = frame?.ActorBounds ?? default;
+            var bar = frame?.BattleCommandBounds ?? default;
+            var list = frame?.CurrentBattleBar ?? default;
+            Experimental.BattleCommandBar.DocumentReady =
+                mm3_ui_battle_commands(bar.Cursor, bar.X, bar.Y, bar.W, bar.H, bar.Other, bar.Dog ? 1 : 0, list.Rows ?? "", list.Selected) != 0;
             mm3_ui_actor_rect(rect.X, rect.Y, rect.W, rect.H);
             mm3_ui_vk_draw(
                 commandBuffer.Handle,

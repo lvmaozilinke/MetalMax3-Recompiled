@@ -123,3 +123,5 @@ Remove-Item Env:MM3_AUTOPRESS, Env:MM3_CAPTURE_EVERY
 - **控件类型改用 `ControlledSelectButton`（`Pane::add_select_button` + `on_pressed`）而不是 `BoolButton`**：`BoolButton::handle_nav_command` 会吞掉 `Left`/`Right`，在右栏按左右会误把开关切掉；`ControlledSelectButton` 只响应 `Confirm`（A 键切换），左右键交还给面板导航，按 B 键退回左栏。
 - **座位上限标题**：写作「各车座位上限（1~4 席；01/03/09 为摩托，固定 1 席不可改；13、14、15 为出租车位置）」——13/14/15 号即内部槽位 12/13/14，是出租车等特殊载具，同样可以多人共乘。
 - 生效方式不变：随既有流程「保存后重启生效」。
+扩展战斗指令通过 VehiclePassengerCombat.DogVehicle() 查询波奇座位，排除同车保护。共乘减伤按车辆编号合并，装甲共用仍由 ResolveArmorAddress 负责。
+ReadModel 供防御姿势按战斗槽查询模型指针，仅读取，不改变乘员或车辆。

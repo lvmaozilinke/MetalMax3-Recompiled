@@ -175,3 +175,7 @@ ExperimentalFeatures 按 ChineseMerged / ChineseBase 版本启用地址读取。
 调试时在指令栏读档，确认首人亮起、提交后切到下一人、行动时消失。当前验证了槽位 1 的普通双屏布局，拆分 HUD、变身和特殊子菜单仍需实机复核。位置见 FrameRenderer.ActorBounds，颜色和周期见 UI 的 host.cpp。
 
 生活质量更新中的高亮颜色按金、红、绿、蓝、紫、白、青、自定义 RGB 循环，对应 battle.actor_color 的 0–7。修改任一 RGB 滑块会自动选择自定义，battle.actor_red、battle.actor_green、battle.actor_blue 范围均为 0–255。切换预设会保留自定义数值。battle.actor_speed 为 0–200%，0 常亮，默认 100% 每秒一次。battle.actor_width 为 50–200%，默认 100%，按角色框高度换算并取整，最细 1 像素。用槽位 1 确认了自定义常亮和紫色预设，并验证了设置保存与重载。
+
+## 扩展战斗指令
+
+生活质量更新 → 扩展战斗指令由宿主管理主栏、武器、特殊炮弹、特技与道具的选择和分页，以及防御和保护结算，RmlUi 显示预览、列表与「其他」菜单。开关独立于角色高亮，地址、输入与验证范围见 [BattleCommands](BattleCommands/README.md)。
