@@ -355,23 +355,25 @@ ignored = [
                 Get-ChildItem $r2rDir -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
             }
         }
-        & $dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir
+        & $dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=true -o $distDir
         $publishOk = ($LASTEXITCODE -eq 0)
     }
     if (-not $publishOk) {
         Write-Warning "Host publish 多次在 ReadyToRun 阶段失败，回退为 PublishReadyToRun=false 再发布（功能不变，仅启动优化关闭）。"
-        & $dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -o $distDir -p:PublishReadyToRun=false
+        & $dotnet publish $hostProj -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=true -o $distDir -p:PublishReadyToRun=false
         if ($LASTEXITCODE -ne 0) { throw "Host publish failed (ReadyToRun retries and PublishReadyToRun=false fallback both failed)." }
     }
     Copy-Item $RomPath (Join-Path $distData 'mm3.nds') -Force
 
-    # 5. 原生 UI / SDL3 / MinGW 运行时:MSVC 产物在 src/ui/build/out(名为 mm3_ui.dll),
-    #    MinGW 便携产物在 src/ui/build-mingw/out(带 lib 前缀),这里统一成 dist 下可直接加载的文件名。
+    # 5. 原生 UI / SDL3 / MinGW 运行时统一放到 dist\lib\，保持 dist 根目录只有 mm3.exe 和文件夹。
+    $distLib = Join-Path $distDir 'lib'
+    $distLog = Join-Path $distDir 'log'
+    New-Item -ItemType Directory -Force -Path $distLib, $distLog | Out-Null
     foreach ($ui in @(
         (Join-Path $PSScriptRoot 'src\ui\build\out\mm3_ui.dll'),
         (Join-Path $PSScriptRoot 'src\ui\build-mingw\out\libmm3_ui.dll'))) {
         if (Test-Path $ui) {
-            Copy-Item $ui (Join-Path $distDir 'mm3_ui.dll') -Force
+            Copy-Item $ui (Join-Path $distLib 'mm3_ui.dll') -Force
             break
         }
     }
@@ -379,7 +381,7 @@ ignored = [
         (Join-Path $PSScriptRoot 'src\ui\build\_deps\sdl3-build\SDL3.dll'),
         (Join-Path $PSScriptRoot 'src\ui\build-mingw\_deps\sdl3-build\SDL3.dll'))) {
         if (Test-Path $sdl) {
-            Copy-Item $sdl (Join-Path $distDir 'SDL3.dll') -Force
+            Copy-Item $sdl (Join-Path $distLib 'SDL3.dll') -Force
             break
         }
     }
@@ -392,9 +394,34 @@ ignored = [
         foreach ($dll in 'libgcc_s_seh-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll') {
             $runtimeDll = Join-Path $gccDir $dll
             if (Test-Path $runtimeDll) {
-                Copy-Item $runtimeDll (Join-Path $distDir $dll) -Force
+                Copy-Item $runtimeDll (Join-Path $distLib $dll) -Force
             }
         }
+    }
+
+    # 6. 归类并清理 dist 根目录遗留的散落文件（旧版自包含 DLL / PDB / 日志 / 报告 / 测试脚本）
+    Get-ChildItem $distDir -File -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -like 'perf_report*.txt' -or $_.Name -in 'perf_spikes.log', 'perf_diag.log'
+    } | ForEach-Object {
+        Move-Item -LiteralPath $_.FullName -Destination (Join-Path $distLog $_.Name) -Force
+    }
+    $rootTheme = Join-Path $distDir 'theme.css'
+    $dataTheme = Join-Path $distData 'theme.css'
+    if (Test-Path $rootTheme) {
+        if (-not (Test-Path $dataTheme)) { Copy-Item $rootTheme $dataTheme -Force }
+        Remove-Item $rootTheme -Force -ErrorAction SilentlyContinue
+    }
+    Get-ChildItem $distDir -File -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -ne 'mm3.exe' -and $_.Extension -notin '.html' -and (
+            $_.Extension -in '.dll', '.pdb', '.xml' -or
+            $_.Name -like '*.bak-*' -or
+            $_.Name -in 'createdump.exe', 'mm3.deps.json', 'mm3.runtimeconfig.json' -or
+            $_.Name -like 'test_fast_*.bat'
+        )
+    } | Remove-Item -Force -ErrorAction SilentlyContinue
+    foreach ($sat in 'cs', 'de', 'es', 'fr', 'it', 'ja', 'ko', 'pl', 'pt-BR', 'ru', 'tr', 'zh-Hans', 'zh-Hant', 'runtimes') {
+        $satDir = Join-Path $distDir $sat
+        if (Test-Path $satDir) { Remove-Item -LiteralPath $satDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
     Write-Host ""

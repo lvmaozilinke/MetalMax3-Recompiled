@@ -1,0 +1,66 @@
+<rml>
+<head>
+<title>Battle commands</title>
+<!-- 加载随 DLL 打包的默认主题。调试脚本启动后由 refresh_theme 监听外部 RCSS。 -->
+<link type="text/rcss" href="/res/components/battle-command/theme.rcss"/>
+</head>
+<body id="battle-command">
+<!-- 主栏。cmd0 至 cmd4 与 name0 至 name4 按编号配对，C++ 负责设置选中状态和多语言文字。 -->
+<div id="bar">
+  <!-- 攻击。每个按钮依次绘制三层亮带、图标和文字。 -->
+  <div id="cmd0" class="cell">
+    <div class="band"></div>
+    <div class="band middle"></div>
+    <div class="band shine"></div>
+    <div class="button-icon"></div>
+    <div class="caption" id="name0"></div>
+  </div>
+  <!-- 乘降 -->
+  <div id="cmd1" class="cell">
+    <div class="band"></div>
+    <div class="band middle"></div>
+    <div class="band shine"></div>
+    <div class="button-icon"></div>
+    <div class="caption" id="name1"></div>
+  </div>
+  <!-- 特技 -->
+  <div id="cmd2" class="cell">
+    <div class="band"></div>
+    <div class="band middle"></div>
+    <div class="band shine"></div>
+    <div class="button-icon"></div>
+    <div class="caption" id="name2"></div>
+  </div>
+  <!-- 道具 -->
+  <div id="cmd3" class="cell">
+    <div class="band"></div>
+    <div class="band middle"></div>
+    <div class="band shine"></div>
+    <div class="button-icon"></div>
+    <div class="caption" id="name3"></div>
+  </div>
+  <!-- 其他 -->
+  <div id="cmd4" class="cell">
+    <div class="band"></div>
+    <div class="band middle"></div>
+    <div class="band shine"></div>
+    <div class="button-icon"></div>
+    <div class="caption" id="name4"></div>
+  </div>
+</div>
+<!-- 默认武器预览和展开列表共用此容器。标题、分页、行名和数量由 draw_list 动态生成。 -->
+<div id="battle-list"></div>
+<!-- 其他指令。各项按 ID 对应原生代码中的选项，未启用多人载具时隐藏波奇。 -->
+<div id="other">
+  <div class="rim"></div>
+  <div class="choice" id="flee"></div>
+  <div class="choice" id="defend"></div>
+  <div class="choice" id="protect"></div>
+  <div class="choice locked" id="dog"></div>
+  <div class="choice" id="settings"></div>
+</div>
+<!-- 小三角与手指独立定位。切换到列表时，手指从斜指变为水平指向当前行。 -->
+<div id="tip"></div>
+<div id="hand"><div class="hand-icon"></div></div>
+</body>
+</rml>

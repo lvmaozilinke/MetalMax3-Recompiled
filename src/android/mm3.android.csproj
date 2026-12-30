@@ -92,6 +92,7 @@
     <Compile Include="..\host\NativeGame\Entity\Item\*.cs" Link="NativeGame\Entity\Item\%(Filename)%(Extension)" />
     <Compile Include="..\host\NativeGame\Entity\Vehicle\*.cs" Link="NativeGame\Entity\Vehicle\%(Filename)%(Extension)" />
     <Compile Include="..\host\NativeGame\Service\*.cs" Link="NativeGame\Service\%(Filename)%(Extension)" />
+    <Compile Include="..\host\NativeGame\SaveExtensions\*.cs" Link="NativeGame\SaveExtensions\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\host\NativeGame\Resources\NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" WithCulture="false" />
     <EmbeddedResource Include="..\host\NativeGame\Resources\NativeGlyphMap.json" LogicalName="NativeGlyphMap.json" WithCulture="false" />
     <EmbeddedResource Include="..\host\NativeGame\Resources\NativeItemCatalog.json" LogicalName="NativeItemCatalog.json" WithCulture="false" />

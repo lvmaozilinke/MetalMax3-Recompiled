@@ -154,6 +154,14 @@ internal sealed unsafe class HostSettings
     public bool EnemyStatsHud { get; set; }
     public int EnemyDamageMultiplier { get; set; } = 1;
     public bool BattleBikeSkills { get; set; }
+    public bool BattleActorHighlight { get; set; }
+    public bool BattleCommands { get; set; }
+    public int ActorColor { get; set; } = 0;
+    public int ActorSpeed { get; set; } = 100;
+    public int ActorWidth { get; set; } = 100;
+    public int ActorRed { get; set; } = 255;
+    public int ActorGreen { get; set; } = 180;
+    public int ActorBlue { get; set; } = 40;
     /// <summary>战斗优化 · 变身可控（变身优化）：开启后变身形态仍由玩家下指令。默认关闭，联机时强制关闭。</summary>
     public bool BattleTransformControl { get; set; } = true;
     public bool BattleTransformAutoRelease { get; set; }
@@ -329,6 +337,14 @@ internal sealed unsafe class HostSettings
             BattleSettlement = BattleSettlement ? 1 : 0,
             BattleMessageSpeed = BattleMessageSpeed,
             BattleBikeSkills = BattleBikeSkills ? 1 : 0,
+            BattleActorHighlight = BattleActorHighlight ? 1 : 0,
+            BattleCommands = BattleCommands ? 1 : 0,
+            ActorColor = ActorColor,
+            ActorSpeed = ActorSpeed,
+            ActorWidth = ActorWidth,
+            ActorRed = ActorRed,
+            ActorGreen = ActorGreen,
+            ActorBlue = ActorBlue,
             BattleTransformControl = BattleTransformControl ? 1 : 0,
             BattleTransformAutoRelease = BattleTransformAutoRelease ? 1 : 0,
             BattleTransformReleaseHpPercent = Math.Clamp(BattleTransformReleaseHpPercent, 0, 99),
@@ -446,6 +462,14 @@ internal sealed unsafe class HostSettings
         BattleSettlement = n.BattleSettlement != 0;
         BattleMessageSpeed = n.BattleMessageSpeed == -1 ? -1 : Math.Clamp(n.BattleMessageSpeed, 1, 4);
         BattleBikeSkills = n.BattleBikeSkills != 0;
+        BattleActorHighlight = n.BattleActorHighlight != 0;
+        BattleCommands = n.BattleCommands != 0;
+        ActorColor = Math.Clamp(n.ActorColor, 0, 7);
+        ActorSpeed = Math.Clamp(n.ActorSpeed, 0, 200);
+        ActorWidth = Math.Clamp(n.ActorWidth, 50, 200);
+        ActorRed = Math.Clamp(n.ActorRed, 0, 255);
+        ActorGreen = Math.Clamp(n.ActorGreen, 0, 255);
+        ActorBlue = Math.Clamp(n.ActorBlue, 0, 255);
         BattleTransformControl = n.BattleTransformControl != 0;
         BattleTransformAutoRelease = n.BattleTransformAutoRelease != 0;
         BattleTransformReleaseHpPercent = Math.Clamp(n.BattleTransformReleaseHpPercent, 0, 99);
@@ -656,6 +680,11 @@ internal sealed unsafe class HostSettings
         2 => 0.0f,
         _ => 2.0f,
     };
+
+    // 仅手动配置，未设置时不写入公开配置文件。
+    private const string UnsafeSaveKey = "debug.allow_unsafe_savestate";
+    private bool? unsafeSavestate;
+    internal bool AllowUnsafeSavestate => unsafeSavestate == true;
 
     public static HostSettings Load(string path)
     {
@@ -879,6 +908,30 @@ internal sealed unsafe class HostSettings
                 case "battle.transform_auto_release":
                     if (bool.TryParse(val, out bool autoRelease)) s.BattleTransformAutoRelease = autoRelease;
                     break;
+                case "battle.actor_color":
+                    if (int.TryParse(val, out int actorColor)) s.ActorColor = Math.Clamp(actorColor, 0, 7);
+                    break;
+                case "battle.actor_speed":
+                    if (int.TryParse(val, out int actorSpeed)) s.ActorSpeed = Math.Clamp(actorSpeed, 0, 200);
+                    break;
+                case "battle.actor_width":
+                    if (int.TryParse(val, out int actorWidth)) s.ActorWidth = Math.Clamp(actorWidth, 50, 200);
+                    break;
+                case "battle.actor_red":
+                    if (int.TryParse(val, out int actorRed)) s.ActorRed = Math.Clamp(actorRed, 0, 255);
+                    break;
+                case "battle.actor_green":
+                    if (int.TryParse(val, out int actorGreen)) s.ActorGreen = Math.Clamp(actorGreen, 0, 255);
+                    break;
+                case "battle.actor_blue":
+                    if (int.TryParse(val, out int actorBlue)) s.ActorBlue = Math.Clamp(actorBlue, 0, 255);
+                    break;
+                case "battle.commands":
+                    if (bool.TryParse(val, out bool commands)) s.BattleCommands = commands;
+                    break;
+                case "battle.actor_highlight":
+                    if (bool.TryParse(val, out bool highlight)) s.BattleActorHighlight = highlight;
+                    break;
                 case "battle.bike_skills":
                     if (bool.TryParse(val, out bool bikeSkills)) s.BattleBikeSkills = bikeSkills;
                     break;
@@ -992,6 +1045,9 @@ internal sealed unsafe class HostSettings
                 case "video.render_scale_3d":
                     // 旧 INI 里的 8× 兼容降级映射为 6×，其它非法值保持默认。
                     if (int.TryParse(val, out int rs3) && TryNormalizeRenderScale3D(rs3, out int nrs3)) s.RenderScale3D = nrs3;
+                    break;
+                case UnsafeSaveKey:
+                    s.unsafeSavestate = val == "1";
                     break;
                 case "performance.cpu_budget_mode":
                     if (int.TryParse(val, out int cbm)) s.CpuBudgetMode = Math.Clamp(cbm, 0, 2);
@@ -1121,6 +1177,14 @@ internal sealed unsafe class HostSettings
             $"battle.settlement = {(BattleSettlement ? "true" : "false")}",
             $"battle.message_speed = {BattleMessageSpeed}",
             $"battle.bike_skills = {(BattleBikeSkills ? "true" : "false")}",
+            $"battle.actor_highlight = {(BattleActorHighlight ? "true" : "false")}",
+            $"battle.commands = {(BattleCommands ? "true" : "false")}",
+            $"battle.actor_color = {ActorColor}",
+            $"battle.actor_speed = {ActorSpeed}",
+            $"battle.actor_width = {ActorWidth}",
+            $"battle.actor_red = {ActorRed}",
+            $"battle.actor_green = {ActorGreen}",
+            $"battle.actor_blue = {ActorBlue}",
             $"battle.transform_control = {(BattleTransformControl ? "true" : "false")}",
             $"battle.transform_auto_release = {(BattleTransformAutoRelease ? "true" : "false")}",
             $"battle.transform_release_hp_percent = {Math.Clamp(BattleTransformReleaseHpPercent, 0, 99)}",
@@ -1183,6 +1247,8 @@ internal sealed unsafe class HostSettings
             lines.Add($"controls.scancode.{slotName} = {KeyScancodes[i]}");
             lines.Add($"controls.pad.{slotName} = {PadBindings[i]}");
         }
+        if (unsafeSavestate is bool enabled)
+            lines.Add($"{UnsafeSaveKey} = {(enabled ? 1 : 0)}");
         File.WriteAllLines(path, lines);
     }
 }

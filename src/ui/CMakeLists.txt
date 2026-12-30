@@ -69,9 +69,12 @@ FetchContent_MakeAvailable(RmlUi)
 # 4. Embed UI assets (.rcss & fonts)
 set(MM3_UI_RES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/res)
 file(GLOB MM3_UI_STYLES CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/rml/*.rcss)
-file(GLOB MM3_UI_IMAGES CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/images/*.png)
+file(GLOB MM3_UI_IMAGES CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/images/*.png
+  ${MM3_UI_RES_DIR}/static/icons/*.png)
 file(GLOB MM3_UI_PROMPTS CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/prompts/*.png)
 set(MM3_UI_ASSET_FILES
+  ${MM3_UI_RES_DIR}/components/battle-command/panel.rml
+  ${MM3_UI_RES_DIR}/components/battle-command/theme.rcss
   ${MM3_UI_RES_DIR}/components/subjob/panel.rml
   ${MM3_UI_RES_DIR}/components/scrap_transfer/panel.rml
   ${MM3_UI_RES_DIR}/components/subjob/theme.rcss
@@ -117,6 +120,7 @@ file(GLOB MM3_UI_SOURCES CONFIGURE_DEPENDS
 list(REMOVE_ITEM MM3_UI_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/sdl_compat_android.cpp)
 
 add_library(mm3_ui SHARED
+  res/components/battle-command/battle_command.cpp
   res/components/subjob/subjob.cpp
   res/components/scrap_transfer/scrap.cpp
   res/components/game-dialog/game_dialog.cpp

@@ -14,12 +14,33 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
 #ifdef __ANDROID__
 #include <android/log.h>
 #endif
+
+#include "mm3_ui_api.h"
+#include "app.hpp"
+#include <cmath>
+
+MM3_UI_API int mm3_ui_has_icon(const char* key) {
+    return key && ui::find_asset(std::string("res/static/icons/") + key + ".png") != nullptr;
+}
+
+// ROM portraits are dynamic resources. Keep them in memory, separate from user overrides.
+static std::mutex portrait_mutex;
+static std::unordered_map<std::string, std::vector<unsigned char>> portraits;
+MM3_UI_API void mm3_ui_set_portrait(int index, const unsigned char* png, int length) {
+    if (index < 0 || index >= 16 || !png || length <= 0 || length > 65536) return;
+    std::lock_guard lock(portrait_mutex);
+    char name[16];
+    std::snprintf(name, sizeof(name), "eye_%02d.png", index);
+    portraits[name].assign(png, png + length);
+}
 
 namespace fs = std::filesystem;
 
@@ -57,12 +78,39 @@ class EmbeddedFiles final : public Rml::FileInterface {
 
 public:
     Rml::FileHandle Open(const Rml::String& path) override {
-        const Asset* a = find_asset(normalize_path(path));
+        const auto normalized = normalize_path(path);
+        // A single public resource URL for every component. Custom icons take
+        // precedence over older battle-menu overrides and the bundled defaults.
+        constexpr std::string_view icons = "res/static/icons/";
+        if (normalized.starts_with(icons)) {
+            if (const char* base = SDL_GetBasePath()) {
+                const auto name = normalized.substr(icons.size());
+                for (auto folder : {"data/resources/static/icons/", "resources/static/icons/", "data/battle_menu/"}) {
+                    if (name.starts_with("eye_") && std::string_view(folder) == "data/battle_menu/") continue;
+                    auto file = fs::u8path(base) / folder / fs::u8path(name);
+                    if (auto handle = open_disk(file)) return handle;
+                }
+            }
+            if (const auto name = normalized.substr(icons.size()); name.starts_with("eye_")) {
+                std::lock_guard lock(portrait_mutex);
+                if (auto it = portraits.find(name); it != portraits.end())
+                    return reinterpret_cast<Rml::FileHandle>(new Handle{nullptr, it->second, 0});
+            }
+            if (const auto* a = find_asset(normalized))
+                return reinterpret_cast<Rml::FileHandle>(new Handle{a, {}, 0});
+            return 0;
+        }
+        const Asset* a = find_asset(normalized);
         if (a) return reinterpret_cast<Rml::FileHandle>(new Handle{a, {}, 0});
 
         // 运行时生成的槽位缩略图不在嵌入式资源里，按普通文件从磁盘读取。
+        fs::path diskPath = fs::u8path(path);
+        if (path.starts_with("data/battle_menu/") && path.find("..") == std::string::npos)
+            if (const char* base = SDL_GetBasePath()) diskPath = fs::u8path(base) / diskPath;
+        return open_disk(diskPath);
+    }
+    static Rml::FileHandle open_disk(const fs::path& diskPath) {
         std::error_code ec;
-        const fs::path diskPath = fs::u8path(path);
         if (fs::exists(diskPath, ec) && fs::is_regular_file(diskPath, ec)) {
             std::ifstream ifs(diskPath, std::ios::binary | std::ios::ate);
             if (ifs) {

@@ -49,3 +49,13 @@ settings_window.cpp 支持输入固定 HP 0～9999999，并提供四项入场百
 
 settings_window.cpp 的实验性工具新增「多周目难度设置」，重启生效。调试页的「调试倍率全部覆盖难度」及 HP 百分比输入用于新入场敌人。字段顺序须与 UiBridge.cs 一致。见[难度配置](../host/Experimental/NgDifficulty/README.md)。
 战斗调试中攻防速百分比范围为 1～6553500，修改 settings_window.cpp 的 stat_percent 时同步 HostSettings.MaxEnemyStatPct。
+
+## 战斗指令高亮
+
+实验性插件 → 生活质量更新的开关由 settings_window.cpp 绑定 battle_actor_highlight。Mm3UiSettings 与宿主 UiBridge 末尾字段需同步，当前大小 760 字节。actorSlider 调整 RGB 时自动选中自定义色，松开时提交。颜色顺序与 BattleActorHighlight.NameTint 保持一致。姓名闪烁由 DrawFrame 着色器绘制，原生 UI 不再绘制外框，actor_width 仅为兼容保留。调试时在战斗指令菜单切换颜色并确认姓名变化。
+
+## 扩展战斗指令
+
+生活质量更新中的 battle_commands 开关控制战斗主栏、默认武器预览、武器和主副职业特技、道具、特殊炮弹和保护目标列表。战斗图标与手形光标在公共 res/static/icons/ 目录，由 CMake 嵌入 DLL。组件、资源和调试说明见 [battle-command](res/components/battle-command/README.md)。宿主与 UI DLL 需要配套更新。
+扩展战斗指令的外部头像和技能 PNG 通过 host.cpp 优先从程序目录的 data/resources/static/icons 加载，配置与替换方法见宿主 Experimental/BattleCommands/README.md。
+按外观命名的防御、保护和特技动作统一放在 res/static/sprites，由宿主 mm3.csproj 嵌入并通过 MMFX 渲染，见该目录 README.md。

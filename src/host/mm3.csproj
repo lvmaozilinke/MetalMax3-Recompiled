@@ -21,13 +21,16 @@
     <InternalsVisibleTo Include="Experimental.Tests" />
     <Content Include="..\..\config\overlay_layouts.txt" Link="data\overlay_layouts.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Experimental/NgDifficulty/difficulty.json" Link="data/difficulty.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Experimental/DialogueEvents/dialogue.json" Link="data/dialogue-events/dialogue.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Experimental/DialogueEvents/extensions/**/*.json" Link="data/extensions/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Experimental/DialogueEvents/courier.json" Link="data/dialogue-events/courier.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Experimental/DialogueEvents/dialogue.json" LogicalName="dialogue-events/dialogue.json" />
+    <EmbeddedResource Include="Experimental/DialogueEvents/extensions/**/*.json" LogicalName="extensions/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Experimental/DialogueEvents/courier.json" LogicalName="dialogue-events/courier.json" />
     <Compile Include="../ui/res/components/hd-dialog/DialogSkin.cs" Link="Experimental/HdDialogText/DialogSkin.cs" />
     <!-- theme.rcss 不随发布复制到 dist/data/components/hd-dialog；需要自定义皮肤时手动放置该文件，缺失时 DialogSkin.Load 回退到 F1 菜单设置。 -->
     <EmbeddedResource Include="Experimental/TankMenu/Resources/*.4bpp" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
     <EmbeddedResource Include="NativeGame/Resources/NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" />
+    <EmbeddedResource Include="../ui/res/static/sprites/*.png" LogicalName="sprites/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../ui/res/static/sprites/*.mmfx" LogicalName="sprites/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Experimental/BattleCommands/skill_icons.json" LogicalName="BattleSkillIcons.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeSkillCatalog.json" LogicalName="NativeSkillCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeNpcRanges.json" LogicalName="NativeNpcRanges.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeNpcCatalog.json" LogicalName="NativeNpcCatalog.json" />
@@ -54,23 +57,25 @@
   <Target Name="CopyNativeUi" AfterTargets="Build">
     <PropertyGroup>
       <UiBuildDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', 'ui', 'build'))</UiBuildDir>
+      <NativeLibOutDir>$(OutDir)lib\</NativeLibOutDir>
     </PropertyGroup>
-    <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
-    <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll')" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json" DestinationFolder="$(OutDir)data\roguelike\" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json')" />
+    <MakeDir Directories="$(NativeLibOutDir)" />
+    <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(NativeLibOutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
+    <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(NativeLibOutDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll" DestinationFolder="$(NativeLibOutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(NativeLibOutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
   </Target>
 
   <Target Name="CopyNativeUiPublish" AfterTargets="Publish">
     <PropertyGroup>
       <UiBuildDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', 'ui', 'build'))</UiBuildDir>
+      <NativeLibPublishDir>$(PublishDir)lib\</NativeLibPublishDir>
     </PropertyGroup>
-    <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
-    <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll')" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json" DestinationFolder="$(PublishDir)data\roguelike\" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\Roguelike\roguelike_config.json')" />
+    <MakeDir Directories="$(NativeLibPublishDir)" />
+    <Copy SourceFiles="$(UiBuildDir)out\mm3_ui.dll" DestinationFolder="$(NativeLibPublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)out\mm3_ui.dll')" />
+    <Copy SourceFiles="$(UiBuildDir)_deps\sdl3-build\SDL3.dll" DestinationFolder="$(NativeLibPublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(UiBuildDir)_deps\sdl3-build\SDL3.dll')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll" DestinationFolder="$(NativeLibPublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\..\ui\third_party\libusb\bin\libusb-1.0.dll')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\native\dswan.dll" DestinationFolder="$(NativeLibPublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\native\dswan.dll')" />
   </Target>
 
   <ItemGroup>
@@ -78,7 +83,7 @@
     <EmbeddedResource Include="DialogContent/**/*.json" LogicalName="DialogContent/%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- 出售功能包的可调配色 theme.css（运行时读取；缺失回退默认色）。 -->
     <Content Include="Features/StampShopSell/theme.css">
-      <Link>theme.css</Link>
+      <Link>data\theme.css</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <!-- 图标覆盖源目录：把 PNG 放到 Features/StampShopSell/icons/ 下，编译/发布时整目录复制到输出 icons/。 -->

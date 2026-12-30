@@ -639,17 +639,17 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// smoothly in a big window. <paramref name="insets"/> are drawn on top of the picture.
     /// </para>
     /// </summary>
-    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null, ReadOnlySpan<byte> dialog = default, bool hideHunterPrompt = false, ReadOnlySpan<byte> battleEffect = default)
+    public void Submit(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null, ReadOnlySpan<byte> dialog = default, bool hideHunterPrompt = false, ReadOnlySpan<byte> battleEffect = default, BattleBar battleBar = default)
     {
         // ARM9/ARM7 的共享 VBlank 事件可能竞争；即使事件层已原子认领，这里再串行化整个提交，
         // 保护 _submitPolygons/_submitMarginPolygons/_frameBack，防止 header 与 size/counts 来自不同提交。
         lock (_submitGate)
         {
-            SubmitCore(frame, sizing, margins, scroll, insets, options, overlay, overlay2, dialog, hideHunterPrompt, battleEffect);
+            SubmitCore(frame, sizing, margins, scroll, insets, options, overlay, overlay2, dialog, hideHunterPrompt, battleEffect, battleBar);
         }
     }
 
-    private void SubmitCore(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null, ReadOnlySpan<byte> dialog = default, bool hideHunterPrompt = false, ReadOnlySpan<byte> battleEffect = default)
+    private void SubmitCore(VideoFrame frame, ScreenSizing sizing, FrameMargins margins, float scroll = 0, FrameInsets? insets = null, ViewOptions? options = null, TopOverlay? overlay = null, TopOverlay? overlay2 = null, ReadOnlySpan<byte> dialog = default, bool hideHunterPrompt = false, ReadOnlySpan<byte> battleEffect = default, BattleBar battleBar = default)
     {
         {
             int submitTid = Environment.CurrentManagedThreadId;
@@ -673,8 +673,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             {
                 marginPolygons = SortPolygons(rendering.MarginPolygons, rendering.MarginVertices, rendering.SwapParameters, _submitMarginPolygons);
             }
-            if (BattleSprite.Enabled && options?.InBattle == true)
-                battleEffect = CompositeBattleSprites(polygons, marginPolygons, rendering.Vertices, battleEffect);
+            var bodies = BattleSprite.Enabled && options?.InBattle == true
+                ? CompositeBattleSprites(polygons, marginPolygons, rendering.Vertices) : default;
+            _submittedBar = default;
+            if (battleBar.Enabled && _hooks != null && polygons.Exists(IsCommandPlate))
+            {
+                // During a native message the old list may still be underneath the dialog.
+                bool message = polygons.Exists(p => p.Polygon.Attributes == 0x301F00C0 && p.Polygon.Depths[0] == 1048064);
+                bool panel = battleBar.Rows != null || polygons.Exists(p =>
+                    p.Polygon.PaletteBase is 0xF19 or 0xF23 && p.Polygon.Depths[0] is 2555392 or 2620928);
+                _submittedBar = message ? battleBar with { Cursor = -1, Rows = null } : battleBar;
+                FilterCommandBar(polygons, rendering.Vertices, panel);
+                FilterCommandBar(marginPolygons, rendering.MarginVertices, panel);
+            }
             if (hideHunterPrompt)
             {
                 // 只过滤本帧排序副本，不能清除 ARM9 的正文、名牌或后续菜单需要的显存。
@@ -698,6 +709,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             int artOffset = size;
             if (hasArt) size += CharacterArt.MapSize * 4;
             const int planeBytes = 256 * 192 * 4;
+            int bodyOffset = size;
+            if (!bodies.IsEmpty) size += planeBytes + bodies.Length;
             int effectScale = battleEffect.Length switch
             {
                 planeBytes => 1, planeBytes * 4 => 2, planeBytes * 16 => 4, _ => 0
@@ -775,7 +788,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             MemoryMarshal.AsBytes(frame.Layouts.AsSpan(0, frame.LayoutCount * VideoFrame.VideoMemoryKilobytes)).CopyTo(block[LayoutsOffset..]);
             frame.Copies.AsSpan(0, frame.CopyCount * VideoFrame.KilobyteSize).CopyTo(block[copiesOffset..]);
             _skillMenu = ReadSkillMenu?.Invoke() ?? default;
-            DrawSkillMenu(block[copiesOffset..polygonsOffset], polygons);
+            if (!_skillMenu.Battle || !battleBar.Enabled)
+                DrawSkillMenu(block[copiesOffset..polygonsOffset], polygons);
             var offset = hasDialog && DialogOffset != default && DialogStart(polygons, rendering.Vertices) >= 0
                 ? DialogOffset : default;
             // 办事处的选择框占 y=57..136，保留它的光标和原版输入区域。
@@ -808,7 +822,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 _frame = back;
                 _hasDialogPlane = hasDialog;
                 // GX replay can move the polygon tail and drop appended planes.
-                _dialogMoved = offset != default || hideHunterPrompt || hasEffect || hasArt;
+                _dialogMoved = _submittedBar.Enabled || offset != default || hideHunterPrompt || hasEffect || hasArt || !bodies.IsEmpty;
                 uint placement = (uint)(1 | ((offset.X + 4) << 8) | ((offset.Y + 137) << 16));
                 if (plate >= 0) placement |= 2;
                 uint planeFlags = hideHunterPrompt ? 4u : hasDialog ? placement : 0u;
@@ -816,6 +830,13 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 {
                     planeFlags |= 64u;
                     MemoryMarshal.AsBytes<uint>(_artMap).CopyTo(block[artOffset..]);
+                }
+                if (!bodies.IsEmpty)
+                {
+                    uint density = bodies.Length == planeBytes ? 1u : bodies.Length == planeBytes * 4 ? 2u : 4u;
+                    planeFlags |= 128u | (density << 24);
+                    MemoryMarshal.AsBytes<uint>(_spriteDepth).CopyTo(block[bodyOffset..]);
+                    bodies.CopyTo(block[(bodyOffset + planeBytes)..]);
                 }
                 if (hasEffect)
                 {
@@ -1171,15 +1192,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _lastScreenshotSource = rendered.Source;
             ScheduleOverlayScreenshot(rendered.Source);
             // RenderFrame/TryUpload 会先应用 SetDisplayOptions 的即时覆盖，因此滤镜通道判定必须在它之后。
-            // 叠加布局可能单独调整上下屏不透明度（即使没有启用滤镜），也需要经过后处理通道。
+            // 叠加/画中画布局（CornerOverlay）需要将下屏纯黑底色透明穿透到上屏，
+            // 并支持单独调整上下屏不透明度，因此统一经过后处理合成通道。
+            bool useOverlayComposite = _sizing == ScreenSizing.CornerOverlay
+                && !(_options.InBattle && _options.BattleHudSplit && _options.OverlayLayout is null);
             usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter)
-                || _options.OverlayLayout is not null;
+                || useOverlayComposite || _options.OverlayLayout is not null;
             if (usePostFilter)
             {
                 EnsureFilterImage(_swapchain.Width, _swapchain.Height);
                 ClearTarget(_filterImage);
-                if (_options.OverlayLayout is not null)
+                if (useOverlayComposite || _options.OverlayLayout is not null)
                 {
+                    // 先保留一份只有上屏的画面，后处理用它与下屏做黑底穿透及 alpha 混合。
                     ClearTarget(_underlayImage);
                     Blit(_underlayImage, rendered.Destination, rendered.Source, topOnly: true);
                 }
@@ -2496,7 +2521,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             int barW = isRight ? rightBar : leftBar;
             if (barW >= 64)
             {
-                int outerPad = Math.Clamp(barW / 24, 6, 16);
+                int outerPad = 0;
                 int maxWinW = Math.Max(48, (int)targetWidth - 2 * outerPad);
                 int maxWinH = Math.Max(36, (int)targetHeight - 2 * outerPad);
                 int outerW = Math.Clamp(pipW, 48, maxWinW);
@@ -2521,7 +2546,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             }
         }
 
-        int pad = Math.Clamp((int)Math.Round(Math.Min(destination.Extent.Width, destination.Extent.Height) / 48.0), 6, 20);
+        // 开启「叠加视口位置优化」且无外侧黑边可借用时，默认 PiP 贴紧角落（pad=0），
+        // 避免与 (0,0) 的已保存布局之间切换时出现几十像素的右下偏移抖动。
+        int pad = options.PipPreferOutside
+            ? 0
+            : Math.Clamp((int)Math.Round(Math.Min(destination.Extent.Width, destination.Extent.Height) / 48.0), 6, 20);
         int x = isRight
             ? destination.Offset.X + (int)destination.Extent.Width - pipW - pad
             : destination.Offset.X + pad;
@@ -2840,10 +2869,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             int pipY = (int)pip.Offset.Y;
             int pipW = (int)pip.Extent.Width;
             int pipH = (int)pip.Extent.Height;
-            // 黑边宽度可由设置滑条实时调整：正值向外画黑边；负值向内裁掉源画面外围，
-            // 再把剩余的源区域铺满原 PiP 矩形。负值不能画黑底，也不能缩小目标矩形。
-            int border = Math.Clamp(_options.PipBorderWidth,
-                ViewOptions.MinPipBorderWidth, ViewOptions.MaxPipBorderWidth);
+            // 该滑条现已改为控制下屏纯黑底色保留大小（BlackBgScale），不再在副屏外围绘制实心黑边或向内裁剪。
+            int border = 0;
             int srcX1 = Math.Max(pipMarginPx + 1, (int)_outputWidth - pipMarginPx);
             var pipSource = ComputePipSourceCrop(
                 pipMarginPx, pipSrcY0, srcX1, pipSrcY1, pipW, pipH, border);
@@ -3355,8 +3382,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 {
                     _sizing = _overrideSizing;
                     _options = _overrideOptions;
+                    _animRawTarget = _options.OverlayLayout;
                     _hasDisplayOverride = false;
                 }
+                SmoothOverlayLayout();
                 return false;
             }
 
@@ -3410,6 +3439,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             LastUploadBytes = size;
             long copy1Start = Stopwatch.GetTimestamp();
             _frame.AsSpan(0, size).CopyTo(_renderFrame);
+            _bar = _submittedBar;
             _overlay = _submittedOverlay;
             _overlay2 = _submittedOverlay2;
             LastUploadCopy1Ms = (float)((Stopwatch.GetTimestamp() - copy1Start) * 1000.0 / Stopwatch.Frequency);
@@ -3431,6 +3461,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 _options = _overrideOptions;
                 _hasDisplayOverride = false;
             }
+            _animRawTarget = _options.OverlayLayout;
+            SmoothOverlayLayout();
         }
 
         long copy2Start = Stopwatch.GetTimestamp();
@@ -4970,6 +5002,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         public float TopOpacity;
         public float BottomOpacity;
         public uint OverlayActive;
+        public float BlackBgScale;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -5180,15 +5213,69 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         (_filterWidth, _filterHeight) = (0, 0);
     }
 
+    // ---- 叠加视口布局过渡：仅在开启「叠加视口位置优化」时对位置/大小/不透明度做短时缓动 ----
+    private OverlayLayout? _animRawTarget;
+    private OverlayLayout? _animCur;
+    private OverlayLayout? _animTarget;
+    private OverlayLayout _animStart;
+    private long _animStartTicks;
+    private const double OverlayTransitionSeconds = 0.16;
+
+    private static float LerpF(float a, float b, float t) => a + ((b - a) * t);
+
+    private void SmoothOverlayLayout()
+    {
+        if (!_options.PipPreferOutside || _animRawTarget is not OverlayLayout target)
+        {
+            _animCur = null;
+            _animTarget = null;
+            return;
+        }
+
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (_animCur is null)
+        {
+            // 首次进入叠加布局：从当前位置/不透明度平滑过渡，不再把已显示的下屏闪回透明。
+            _animCur = target with { TopX = 0f, TopY = 0f, TopWidth = 1f, TopHeight = 1f };
+            _animTarget = null;
+        }
+
+        if (_animTarget is not OverlayLayout known || known != target)
+        {
+            _animStart = _animCur.Value;
+            _animTarget = target;
+            _animStartTicks = now;
+        }
+
+        double elapsed = (now - _animStartTicks) / (double)System.Diagnostics.Stopwatch.Frequency;
+        float p = (float)Math.Clamp(elapsed / OverlayTransitionSeconds, 0.0, 1.0);
+        float e = 1f - ((1f - p) * (1f - p));
+        var s = _animStart;
+        var cur = p >= 1f ? target : new OverlayLayout(
+            LerpF(s.X, target.X, e), LerpF(s.Y, target.Y, e),
+            LerpF(s.Width, target.Width, e), LerpF(s.Height, target.Height, e),
+            LerpF(s.BottomOpacity, target.BottomOpacity, e), LerpF(s.TopOpacity, target.TopOpacity, e),
+            LerpF(s.TopX, target.TopX, e), LerpF(s.TopY, target.TopY, e),
+            LerpF(s.TopWidth, target.TopWidth, e), LerpF(s.TopHeight, target.TopHeight, e));
+        _animCur = cur;
+        _options = _options with { OverlayLayout = cur };
+    }
+
     private void ApplyPostFilter(Image target)
     {
+        bool overlayActive = _hasSubmittedFrame && (_options.OverlayLayout is not null
+            || (_sizing == ScreenSizing.CornerOverlay && !(_options.InBattle && _options.BattleHudSplit)));
         Barrier(_filterImage, ImageLayout.TransferDstOptimal, ImageLayout.General, AccessFlags.TransferWriteBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
-        if (_options.OverlayLayout is not null)
+        if (overlayActive)
         {
             Barrier(_underlayImage, ImageLayout.TransferDstOptimal, ImageLayout.General, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
         }
 
         uint pixelScale = Math.Max(1, (uint)Math.Round((double)_filterWidth / Math.Max(1.0, 2.0 * Width)));
+        float blackBgScale = Math.Clamp(
+            (_options.PipBorderWidth - ViewOptions.MinPipBorderWidth)
+            / (float)(ViewOptions.MaxPipBorderWidth - ViewOptions.MinPipBorderWidth),
+            0f, 1f);
         var parameters = new FilterParameters
         {
             TopMode = FilterMode(_options.Filter),
@@ -5208,7 +5295,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             BottomY1 = _bottomRectY1,
             TopOpacity = Math.Clamp(_options.OverlayLayout?.TopOpacity ?? 1f, 0f, 1f),
             BottomOpacity = Math.Clamp(_options.OverlayLayout?.BottomOpacity ?? 1f, 0f, 1f),
-            OverlayActive = _options.OverlayLayout is not null ? 1u : 0u,
+            OverlayActive = overlayActive ? 1u : 0u,
+            BlackBgScale = blackBgScale,
         };
 
         var descriptorSet = _filterDescriptorSet;
@@ -5638,5 +5726,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         public uint CaptureMask;
         /// <summary>当前帧触发的 DISPCAPCNT 寄存器值(仅 CaptureDisplay pass 使用)。</summary>
         public uint CaptureCnt;
+        public uint NameTint;
     }
 }

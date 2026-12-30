@@ -148,7 +148,7 @@ internal static class NativeSpecialDialogue
         var draw = F.Patches.FUN_0205BAA8;
         F.Patches.FUN_0205BAA8 = ctx =>
         {
-            if (s_current is { Session: { } session, Keep: false, Append: false } display && CanRun() && GameDialogs.IsPresented(session) &&
+            if (s_current is { Session: { } session, Takeover: true } display && CanRun() && GameDialogs.IsPresented(session) &&
                 ctx.R14 == (display.Centered ? 0x0206FB57u : 0x0206F845u))
             {
                 if (TryMeasureGlyph(ctx)) return;

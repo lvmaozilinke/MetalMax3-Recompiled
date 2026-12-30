@@ -41,7 +41,10 @@ internal enum RogueRunPhase
     Hub,
     ChoiceEvent,
     TownShop,
+    SupplyStation,
+    VehicleAssign,
     InBattle,
+    PostBattleEvent,
     RewardSelect,
     Victory,
 }
@@ -190,15 +193,45 @@ internal sealed record RogueDifficultyDef(
     float EnemyAtkMult,
     float GoldMult,
     int MaxChips,
-    string ClearTitle);
+    string ClearTitle,
+    int StartLevel = 15,
+    int BonusGold = 0,
+    (int ItemId, int Qty)[]? BonusItems = null,
+    float MonsterPoolMinPct = 0.0f,
+    float MonsterPoolMaxPct = 0.50f,
+    int BountyStartRank = 0,
+    int ExtraRewardLevels = 0,
+    int StarterVehicleOverride = -1,
+    int BonusGearTierOffset = 0);
 
 internal static class RogueDifficulties
 {
     internal static IReadOnlyList<RogueDifficultyDef> All { get; } =
     [
-        new("hunter", "荒野猎人", "STANDARD", "标准远征曲线 · 1.0× 敌方数值 · BS芯片上限 4 枚", 1.00f, 1.00f, 1.00f, 4, "红沙清剿者"),
-        new("coldblood", "冷血追猎", "VETERAN", "敌方 HP 1.25× / 攻击 1.15× · 赏金 +30% · BS芯片上限 5 枚", 1.25f, 1.15f, 1.30f, 5, "冷血党克星"),
-        new("cataclysm", "大破坏炼狱", "CATACLYSM", "敌方 HP 1.55× / 攻击 1.30× · 赏金 +60% · BS芯片上限 5 枚", 1.55f, 1.30f, 1.60f, 5, "大破坏征服者"),
+        new("hunter", "荒野猎人", "STANDARD",
+            "起步 Lv.15 · 常规怪池 · 赏金首从低到高 · 1.0× 敌方 · 芯片槽 4",
+            1.00f, 1.00f, 1.00f, 4, "红沙清剿者",
+            StartLevel: 15, BonusGold: 0, BonusItems: null,
+            MonsterPoolMinPct: 0.00f, MonsterPoolMaxPct: 0.50f, BountyStartRank: 0,
+            ExtraRewardLevels: 0, StarterVehicleOverride: -1, BonusGearTierOffset: 0),
+        new("coldblood", "冷血追猎", "VETERAN",
+            "起步 Lv.26 / +600G + 武器护甲 · 奖励额外+1级 · 怪池升级 · HP 1.12× / 赏金 +40%",
+            1.12f, 1.08f, 1.40f, 5, "冷血党克星",
+            StartLevel: 26, BonusGold: 600, BonusItems: [(563, 1), (391, 1), (20, 4), (62, 2)],
+            MonsterPoolMinPct: 0.18f, MonsterPoolMaxPct: 0.72f, BountyStartRank: 1,
+            ExtraRewardLevels: 1, StarterVehicleOverride: -1, BonusGearTierOffset: 1),
+        new("cataclysm", "大破坏炼狱", "CATACLYSM",
+            "起步 Lv.36 / +1200G + 赠「巡逻车」· 奖励额外+2级 · 高危怪池 · HP 1.25× / 赏金 +80%",
+            1.25f, 1.18f, 1.80f, 5, "大破坏征服者",
+            StartLevel: 36, BonusGold: 1200, BonusItems: [(558, 1), (394, 1), (61, 4), (20, 5)],
+            MonsterPoolMinPct: 0.38f, MonsterPoolMaxPct: 0.88f, BountyStartRank: 2,
+            ExtraRewardLevels: 2, StarterVehicleOverride: 1, BonusGearTierOffset: 1),
+        new("abyss", "末世死斗", "APEX",
+            "起步 Lv.46 / +2200G + 赠「主战坦克」· 奖励额外+3级 · 终盘怪池 · HP 1.38× / 赏金 +130% · 芯片槽 6",
+            1.38f, 1.28f, 2.30f, 6, "末世传说",
+            StartLevel: 46, BonusGold: 2200, BonusItems: [(558, 1), (394, 1), (64, 4), (28, 5), (81, 4)],
+            MonsterPoolMinPct: 0.55f, MonsterPoolMaxPct: 0.96f, BountyStartRank: 4,
+            ExtraRewardLevels: 3, StarterVehicleOverride: 3, BonusGearTierOffset: 2),
     ];
 
     internal static RogueDifficultyDef Find(string? id)

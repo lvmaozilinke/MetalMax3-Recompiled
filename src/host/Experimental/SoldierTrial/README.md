@@ -89,7 +89,7 @@ MotionMapping.cs 在 020C499C 的人类技能分支查询当前精灵 +A8 的动
 - 记忆中心正常保存后生成 data/saves/mm3.sav 和 mm3.mm3save。前者是原版 64 KiB EEPROM，可单独带回同版本原平台，外部设备实测待做。后者是 ZIP，含 manifest.json、original.sav 和 subjobs-1.json 至 subjobs-3.json。空槽写 null。Package.cs 校验版本、ROM 和四项 SHA-256，保留上一代 .bak。启动优先完整包，无包才用 .sav，并尝试迁移旧 mm3.sav.subjobs-N.json。包损坏或发现写入中断标志 .pending 时回退 .sav，建议先备份再重新保存。
 - 菜单「导出存档」默认备份 .mm3save，改用 .sav 后缀只导出原版。导出前先在记忆中心保存。菜单「导入存档」接受两种后缀，运行中导入会重启。导入纯 .sav 会建立空扩展档案，先导出完整包留底。手工覆盖 .sav 会被有效完整包还原。命令行 --slot-load 也按纯 .sav 导入。
 - NativeRecords.cs 在合并版 020D8C5C 成功返回后按槽号和 0x2800 字节记录摘要配对。020D8B2C 的游戏读取调用点 02053240 和 020D9774 恢复匹配记录。关闭后保存同槽只更新配对，保留副职数据。按槽保留也适用于覆盖旧进度，游戏内复制、删除还未同步。Snapshot.cs 按角色编号 0–8 保存当前职业索引和六组 Level、Exp、Uses。等级由累计经验核验，旧版可省略 Level。每组九个技能的剩余次数以 byte[] 的 Base64 表示，未初始化为 null。技能按职业等级解锁，原机制没有逐技能独立经验。狗不参与成长。潜能耳机尚未接入。
-- 即时槽在地图自由行动时 F7/F8 换槽，F5 保存，F6 读取。Snapshot.cs 使用 SaveExtensions 的 mm3.subjobs 版本 1，保存角色选择、各职业经验和剩余次数。等级从经验推导。MachineState 恢复后应用暂存的进度。复制时一同携带 slotN.mm3state 和 slotN.mm3state.extensions.json。即时槽与记忆中心按各自保存时点独立恢复，互不自动覆盖。
+- 即时槽在地图自由行动时 F7/F8 换槽，F5 保存，F6 读取。Snapshot.cs 使用 SaveExtensions 的 mm3.subjobs 版本 1，保存角色选择、各职业经验和剩余次数。等级从经验推导。MachineState 恢复后应用暂存的进度。新版只复制 slotN.mm3state，旧版还需 slotN.mm3state.extensions.json。即时槽与记忆中心按各自保存时点独立恢复，互不自动覆盖。
 
 测试使用临时副本，三个记忆中心档位写入不同进度后逐档还原，失配归零。原生第 3 档从 12347 EXP 经战斗外奖励到 14747，调用游戏保存并在新进程从标题继续后读回 14747。即时槽 12 组职业数据往返、旧档和错配保护测试通过。
 
@@ -105,3 +105,5 @@ NativeRecords.PreviewModule 供合并中文版选档列表只读查询。用 Gam
 自编动作在 MotionMapping.cs 按本人的动作号和帧号读取姿势，保留技能事件。导出脚本与编辑器共用 tools/BattleEffects/lz11.py。详见 [人物动作编辑](../../../../tools/BattleEffects/README.md)。
 导入姿势由 Playback.Imports 保存。0206E914 仍使用原版图片和时序，0206E464 绘制当前姿势时给人物分部添加临时标记，切换到原生帧时取消。详见 [游戏端特效](../BattleEffects/README.md)。
 主角自身没有 54 或 97 时，MMFX 携带的姿势序列可借动作 11（次选 95）驱动原时间轴，显示打包图片。仅此显式绑定的序列或有效姿势可在副职关闭时借用缺失动作的时间轴。切回待机时清除播放绑定。
+与扩展战斗指令并用时，ReadSkillMenu 继续返回页码和总页数，FrameRenderer.Submit 跳过额外的战斗 BG3 分页。存档 1 可切换特技主副页，检查标题页码且左下角无重复箭头。
+BattleUseLimit 为扩展战斗指令提供只读上限，中文版 020E6D48 按技能 ID 取 14 字节记录，+5 判断次数限制，MaximumAt 复用 +4 学习等级、+6 初始次数和 +7 成长间隔。主副职分别传入对应等级，不修改剩余次数。

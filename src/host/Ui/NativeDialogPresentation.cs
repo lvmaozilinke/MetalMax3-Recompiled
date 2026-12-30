@@ -228,11 +228,19 @@ internal static class NativeDialogPresentation
                 SetFrameVisibility(ctx, panel, false, entry.R14);
                 if (Recomp.IsUnwinding) return true;
                 uint text = Memory.Peek<uint>(DialogueTextObject);
-                if (!preserveNativeText && text is >= 0x02000000 and <= 0x023FFFD4)
+                if (text is >= 0x02000000 and <= 0x023FFFD4)
                 {
-                    ctx.R0 = text;
-                    ctx.R14 = entry.R14;
-                    F.FUN_0203C118(ctx);
+                    if (preserveNativeText)
+                    {
+                        // 只清可见文字像素，保留解释器游标（text + 0x28），避免原生正文与自绘窗口叠印。
+                        ClearScriptTextPixels(ctx);
+                    }
+                    else
+                    {
+                        ctx.R0 = text;
+                        ctx.R14 = entry.R14;
+                        F.FUN_0203C118(ctx);
+                    }
                     if (Recomp.IsUnwinding) return true;
                 }
             }

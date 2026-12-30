@@ -17,3 +17,6 @@ MMFX v1 为 UTF-8 JSON。bindings 是 actor、skill、motion 的整数数组条�
 序列项 motion=-1 时 frame 指向 spritePixels 内的 Base64 RGBA8 数据，每格按字节数区分 64、128 或 256 边长，可混用，按实际长度计入内存预算。逻辑脚下锚点 (32,54)。最多 32 格，越界或长度错误跳过该包。MotionMapping 按原动作事件挑选画面，在合并版 0206E464（LR 0206EDA7）根据 R5 精灵实例和 R4 分部标记非阴影几何命令。NTRModern 传递标记，FrameRenderer.BattleSprites.cs 仅在找到对应多边形时替换身体。主屏以外、原版遮挡及动态镜头仍待实机核验。修改切分与预览见 tools/BattleEffects/easy.js。
 跨职业画面由编辑器在保存时提取为 spritePixels。可选 motionFrames 按绑定动作号选择独立图片索引序列，优先于通用 sequence。主角台风猛烈削的 54 和 97 分别对应三段和四段。旧包仅有 look 字段不能提供其他职业的画面，需重新保存。
 多个角色共用同一个包的像素及特效数据，bindings 按存档角色、技能和原动作号匹配。角色 -1 为全部人类，单人优先。每条动作序列最多 32 帧，跨分支共用的 spritePixels 最多 128 张。简易版导出由 Skills.csv 自动补齐附加动作，不需要为不同角色编写代码。
+扩展战斗指令的防御和保护通过 ReadGuardFrames 读取 MMFX 自编人物主序列，不注册特技绑定，由 BattleCommands/DefenseArt.cs 直接使用 BattleSprite 的身体替换通道。姿势和脚下锚点沿用 MMFX 导入帧，见 src/ui/res/static/sprites/README.md。
+
+BattleActorAppearance.Read 从合并中文版人物记录 0x021A0BCC + 0x70 × 人物编号的 +0x0D 读取当前外观。0、7 为主角普通和变身，1～6 与 9～14 为六职业男女，其他值不匹配。Load 扫描内嵌 sprites 和外部 data/resources/static/sprites 的 -skill-NN.mmfx，后者同绑定优先。Trigger 先查传统 data/battle_effects 指令绑定，再查外观、特技、动作号。变身专属技能仍不经过普通技能入口。日志搜索 MMFX 或 DefenseArt，所有职业组合尚未逐个实机验证。

@@ -1057,7 +1057,7 @@ internal static unsafe class AndroidHost
                 if (h > 0) _height = h;
             });
 
-            var renderer = new FrameRenderer(AndroidVulkan.InstanceExtensions, createSurface, new UiBridge.VulkanRenderHooks(),
+            var renderer = new FrameRenderer(AndroidVulkan.InstanceExtensions, createSurface, new UiBridge.VulkanRenderHooks(() => _renderer),
                 AndroidVulkan.NativeContext);
             renderer.MaxRenderScale = (uint)Settings.RenderScale;
             int scale3d = Math.Clamp(Settings.RenderScale3D, 1, 4);

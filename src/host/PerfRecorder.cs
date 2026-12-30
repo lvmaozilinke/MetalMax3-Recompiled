@@ -363,7 +363,8 @@ internal static class PerfRecorder
         sb.AppendLine("================================================================");
 
         string text = sb.ToString();
-        string dir = string.IsNullOrWhiteSpace(OutputDirectory) ? AppContext.BaseDirectory : OutputDirectory!;
+        string dir = string.IsNullOrWhiteSpace(OutputDirectory) ? Path.Combine(AppContext.BaseDirectory, "log") : OutputDirectory!;
+        Directory.CreateDirectory(dir);
         string fixedPath = Path.Combine(dir, FixedReportName);
         string stampedPath = Path.Combine(dir, $"perf_report_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
 

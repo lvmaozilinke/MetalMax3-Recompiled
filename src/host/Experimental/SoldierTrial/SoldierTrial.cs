@@ -107,6 +107,13 @@ internal static partial class SoldierTrial
     private static uint Record(uint slot) => 0x020E6D48 + Skill(slot) * 14;
 
     private static int Maximum(uint slot) => MaximumAt(Record(slot), Level);
+    internal static int BattleUseLimit(int skillId, int level)
+    {
+        if (skillId is < 1 or > 76) return 0;
+        uint record = 0x020E6D48u + (uint)skillId * 14;
+        return M.Peek<byte>(record + 5) == 0 ? 0 : MaximumAt(record, level);
+    }
+
     private static int MaximumAt(uint row, int level)
     {
         int step = M.Peek<byte>(row + 7);

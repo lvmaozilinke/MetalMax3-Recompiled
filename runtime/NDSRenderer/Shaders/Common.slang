@@ -61,6 +61,7 @@ struct DrawParameters
     uint captureMask;
     // 当前帧触发的 DISPCAPCNT 寄存器值(仅 CaptureDisplay compute pass 使用)。
     uint captureCnt;
+    uint nameTint;
 };
 
 [[vk::push_constant]]

@@ -194,10 +194,12 @@ internal static class NativeScriptDialogue
                     s_showSpeaker = NativeSpeaker.IsRequested;
                     s_scriptFrameHidden = true;
                     NativeDialogPresentation.SetScriptFrameVisible(ctx, false, false);
+                    if (!Recomp.IsUnwinding && !Recomp.HasPendingResume)
+                        NativeDialogPresentation.ClearScriptTextPixels(ctx);
                 }
                 if (Recomp.IsUnwinding) return;
             }
-            if (s_observing && s_keepWaitPage && s_scriptFrameHidden && !Recomp.IsUnwinding && !Recomp.HasPendingResume &&
+            if (s_observing && s_scriptFrameHidden && !Recomp.IsUnwinding && !Recomp.HasPendingResume &&
                 ctx.R14 is (0x0205D46D or 0x0205D505))
                 NativeDialogPresentation.ClearScriptTextPixels(ctx);
             if (!Recomp.IsUnwinding) frame(ctx);

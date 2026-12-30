@@ -11,10 +11,12 @@ public sealed unsafe partial class FrameRenderer
         128 * 128 * 4 => 2,
         _ => 1
     };
-    private readonly Dictionary<BattleSprite, (int X, int Y, int Area)> _spriteAnchors = new();
+    private readonly Dictionary<BattleSprite, (int X, int Y, int Area, uint Depth)> _spriteAnchors = new();
+
+    private readonly uint[] _spriteDepth = new uint[256 * 192];
 
     private ReadOnlySpan<byte> CompositeBattleSprites(List<SortedPolygon> polygons,
-        List<SortedPolygon> margins, IReadOnlyList<GeometryEngine.Vertex> vertices, ReadOnlySpan<byte> effects)
+        List<SortedPolygon> margins, IReadOnlyList<GeometryEngine.Vertex> vertices)
     {
         _spriteAnchors.Clear();
         foreach (var p in polygons)
@@ -31,23 +33,22 @@ public sealed unsafe partial class FrameRenderer
             }
             int area = (right - left) * (bottom - top);
             if (area > 0 && (!_spriteAnchors.TryGetValue(sprite, out var old) || old.Area < area))
-                _spriteAnchors[sprite] = ((left + right) / (2 * Scale3D), bottom / Scale3D, area);
+                _spriteAnchors[sprite] = ((left + right) / (2 * Scale3D), bottom / Scale3D, area, (uint)p.Polygon.Depths[0]);
         }
-        if (_spriteAnchors.Count == 0) return effects;
+        if (_spriteAnchors.Count == 0) return default;
         polygons.RemoveAll(p => p.Polygon.Sprite is { } s && _spriteAnchors.ContainsKey(s));
         margins.RemoveAll(p => p.Polygon.Sprite is { } s && _spriteAnchors.ContainsKey(s));
         int scale = 1;
         foreach (var sprite in _spriteAnchors.Keys) scale = Math.Max(scale, Density(sprite));
         var plane = _spritePlanes[scale] ??= new byte[256 * 192 * 4 * scale * scale];
         Array.Clear(plane);
+        Array.Fill(_spriteDepth, uint.MaxValue);
         foreach (var (sprite, anchor) in _spriteAnchors)
-            BlendSprite(plane, sprite.Pixels, anchor.X - 32, anchor.Y - 54, 64, 64, scale, Density(sprite));
-        if (effects.Length == 256 * 192 * 4)
-            BlendSprite(plane, effects, 0, 0, 256, 192, scale, 1);
+            BlendSprite(plane, sprite.Pixels, anchor.X - 32, anchor.Y - 54, 64, 64, scale, Density(sprite), anchor.Depth);
         return plane;
     }
 
-    private static void BlendSprite(Span<byte> target, ReadOnlySpan<byte> source, int x, int y, int width, int height, int scale, int density)
+    private void BlendSprite(Span<byte> target, ReadOnlySpan<byte> source, int x, int y, int width, int height, int scale, int density, uint depth)
     {
         int repeat = scale / density;
         x *= scale;
@@ -60,6 +61,9 @@ public sealed unsafe partial class FrameRenderer
             int s = ((v / repeat) * (width / repeat) + u / repeat) * 4;
             int a = source[s + 3];
             if (a == 0) continue;
+            int cell = (v + y) / scale * 256 + (x + u) / scale;
+            if (_spriteDepth[cell] < depth) continue;
+            _spriteDepth[cell] = depth;
             int t = ((v + y) * 256 * scale + x + u) * 4;
             int b = (target[t + 3] * (255 - a) + 127) / 255;
             for (int k = 0; k < 3; k++)

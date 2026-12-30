@@ -1,5 +1,11 @@
 # MMFX 战斗特效工作台
 
+## 按外观导出到统一动作目录
+
+在 dist/MMFX.html 选「防御」「保护」或「特技 · 按外观」，再选预览外观。动作卡会自动嵌入人物帧，也可导入自绘帧。防御与保护无需选择技能。按外观特技使用第一条绑定的技能，沿用原有可替换技能范围。选择主角变身可预览、拼帧和导出 BPC07 的 13 组动作，工作台将其追加在外观列表末尾以兼容旧工程。变身专属技能尚未接入战斗特技替换。
+
+下载生成的例如 hunter-00-defend.mmfx、hunter-01-protect.mmfx、hero-01-defend.mmfx，直接放入 src/ui/res/static/sprites 后重建宿主。免构建调试放入 data/resources/static/sprites 后重启。完整命名表见该源码目录 README.md。build_editor.py 组装本地素材，easy.js 管理外观及命名，editor.html 保存并重新打开工程。下面的传统存档角色绑定仍使用 data/battle_effects。
+
 ## 简易版
 
 用 Chrome 或 Edge 打开 dist/MMFX.html。默认演示主角用「霸气爷们拳」改成挥击。

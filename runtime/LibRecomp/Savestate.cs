@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using NTRModern;
 
@@ -20,6 +21,37 @@ public static class Savestate
     // v5：修复捕获时先抓到的 CPU 继续执行导致「上下文旧、内存新」的不一致；
     // 旧快照可能存在坏栈/坏线程，统一拒绝并要求重新存档。
     public const int Version = 5;
+    private const int PackageVersion = 6;
+
+    /// <summary>单文件即时档包含原始 v5 快照、宿主扩展和整包摘要。</summary>
+    public static byte[] Pack(byte[] snapshot, byte[] extensions)
+    {
+        if (snapshot.Length > 64 * 1024 * 1024 || extensions.Length is 0 or > 64 * 1024 * 1024)
+            throw new InvalidDataException("即时档或扩展长度异常");
+        using var stream = new MemoryStream(16 + snapshot.Length + extensions.Length + SHA256.HashSizeInBytes);
+        using var writer = new BinaryWriter(stream);
+        writer.Write(Magic);
+        writer.Write(PackageVersion);
+        WriteBlock(writer, snapshot);
+        WriteBlock(writer, extensions);
+        writer.Write(SHA256.HashData(stream.GetBuffer().AsSpan(0, (int)stream.Length)));
+        return stream.GetBuffer();
+    }
+
+    /// <summary>兼容裸快照。单文件包损坏时抛出异常，不回退到外部扩展。</summary>
+    public static ReadOnlySpan<byte> Unpack(ReadOnlySpan<byte> file, out ReadOnlySpan<byte> extensions)
+    {
+        extensions = default;
+        var data = file;
+        if (data.Length < 8 || ReadWord(ref data) != Magic || ReadWord(ref data) != PackageVersion)
+            return file;
+        var snapshot = ReadBlock(ref data);
+        extensions = ReadBlock(ref data);
+        if (extensions.IsEmpty || data.Length != SHA256.HashSizeInBytes ||
+            !SHA256.HashData(file[..^SHA256.HashSizeInBytes]).AsSpan().SequenceEqual(data))
+            throw new InvalidDataException("即时存档包不完整或校验失败");
+        return snapshot;
+    }
 
     private static readonly ManualResetEventSlim s_snapshotReady = new(false);
     private static readonly ManualResetEventSlim s_release = new(false);
@@ -121,6 +153,7 @@ public static class Savestate
         arm7Pc = 0;
         try
         {
+            data = Unpack(data, out _);
             if (ReadWord(ref data) != Magic)
             {
                 error = "不是 MM3 即时存档(magic 不匹配)。";
@@ -325,7 +358,7 @@ public static class Savestate
         return value;
     }
 
-    private static ReadOnlySpan<byte> ReadBlock(ref ReadOnlySpan<byte> data)
+    private static ReadOnlySpan<byte> ReadBlock(scoped ref ReadOnlySpan<byte> data)
     {
         int length = (int)ReadWord(ref data);
         if (length < 0 || length > 64 * 1024 * 1024)

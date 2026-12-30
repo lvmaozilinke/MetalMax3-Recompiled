@@ -53,6 +53,8 @@ internal static unsafe partial class Program
     private static OverlayLayout s_overlayEditorDragStartLayout;
     private static bool s_overlayEditorTopTarget;
     private static int s_overlayActivePreset = -1;
+    private static int s_overlayPendingPreset = -1;
+    private static int s_overlayPendingCount;
     private static long s_overlayNextDetectTicks;
     private const int OverlayDetectIntervalMs = 40;
     private static readonly long OverlayDetectIntervalTicks = Stopwatch.Frequency * OverlayDetectIntervalMs / 1000;
@@ -62,6 +64,7 @@ internal static unsafe partial class Program
     private static long s_frames;
     /// <summary>功能3:遇敌率优化开关(宿主侧挂载点,默认关闭)。</summary>
     private static bool s_encounterRateOpt;
+    internal static long GameFrame => Interlocked.Read(ref s_frames);
     private static bool s_inBattle;
     private static bool s_suppressBattleHudSplit;
     /// <summary>
@@ -244,7 +247,7 @@ internal static unsafe partial class Program
     private static int s_lastGc1 = GC.CollectionCount(1);
     private static int s_lastGc2 = GC.CollectionCount(2);
     private static int s_lastOvLoadInFrame = -1;
-    private static readonly string PerfLogPath = Path.Combine(AppContext.BaseDirectory, "perf_spikes.log");
+    private static readonly string PerfLogPath = Path.Combine(AppContext.BaseDirectory, "log", "perf_spikes.log");
     private static uint s_lastDispA;
     private static uint s_lastDispB;
     private static uint s_lastBrightA;
@@ -404,7 +407,9 @@ internal static unsafe partial class Program
             {
                 try
                 {
-                    s_diagWriter = new StreamWriter(Path.Combine(AppContext.BaseDirectory, "perf_diag.log"), false, Encoding.UTF8) { AutoFlush = false };
+                    string logDir = Path.Combine(AppContext.BaseDirectory, "log");
+                    Directory.CreateDirectory(logDir);
+                    s_diagWriter = new StreamWriter(Path.Combine(logDir, "perf_diag.log"), false, Encoding.UTF8) { AutoFlush = false };
                 }
                 catch
                 {
@@ -1007,7 +1012,7 @@ internal static unsafe partial class Program
             try
             {
                 string[] vkExts = GetSdlVulkanExtensions();
-                _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks());
+                _renderer = new FrameRenderer(vkExts, CreateVulkanSurface, new UiBridge.VulkanRenderHooks(() => _renderer));
             }
             catch (Exception ex)
             {
@@ -1235,11 +1240,15 @@ internal static unsafe partial class Program
                 ScreenSizing sizing = GetEffectiveSizing();
                 UpdateBattleHudReveal();
                 UpdateBattleTransition(frame, engineBWordOffset);
-                _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions(),
+                _renderer.Submit(frame, sizing, margins, 0, null, GetViewOptions() with
+                    {
+                        NameTint = BattleActorHighlight.NameTint(_settings)
+                    },
                     EnemyHp.TakeOverlay(IsInBattle(), _settings.EnemyHpScope, _settings.EnemyHpStyle),
                     dialog: Experimental.HdDialogText.HdText.Prepare(frame),
                     hideHunterPrompt: Experimental.DialogueEvents.CommonEvents.ReplacesPrompt,
-                    battleEffect: Experimental.BattleEffects.NextFrame(IsInBattle()));
+                    battleEffect: Experimental.BattleEffects.NextFrame(IsInBattle()),
+                    battleBar: BattleCommandBar.Snapshot());
                 submitMs = (System.Diagnostics.Stopwatch.GetTimestamp() - subStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 diagApplyMs = FrameRenderer.LastHdApplyMs;
                 diagApplyResized = FrameRenderer.LastHdApplyResized;
@@ -1283,6 +1292,7 @@ internal static unsafe partial class Program
                     VehicleDogSeat.Reset();
                     VehiclePassengerCombat.ResetTransfers();
                     BattleAttackMemory.ResetBattle();
+                    BattleCommandBar.Reset();
                 }
                 Console.Error.WriteLine($"[SLOT] {(isSlotSave ? "save" : "load")} slot={slot} ok={ok} msg={slotMessage}");
             }
@@ -1320,7 +1330,12 @@ internal static unsafe partial class Program
                 {
                     lock (s_perfLogLock)
                     {
-                        try { File.AppendAllText(PerfLogPath, line); } catch { }
+                        try
+                        {
+                            if (Path.GetDirectoryName(PerfLogPath) is string d) Directory.CreateDirectory(d);
+                            File.AppendAllText(PerfLogPath, line);
+                        }
+                        catch { }
                     }
                 }, logLine, preferLocal: false);
             }
@@ -1450,13 +1465,33 @@ internal static unsafe partial class Program
                 Experimental.DialogRenderProbe.Probe.Install(() => Interlocked.Read(ref s_frames));
 #endif
             BattleAttackMemory.ResetBattle();
+            BattleCommandBar.Reset();
             // 只有启动器的肉鸽入口可以切换电池存档；普通入口始终使用原版 mm3.sav。
             Game.SavePathOverride = RoguelikeRuntime.DedicatedSavePathForStartup;
             byte[]? startState = s_pendingLoadState;
             SaveExtensions.Begin(Game.GetValidatedRomHash(GameId));
             RecordExtensions.Begin();
             if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged)
+            {
                 Experimental.SoldierTrial.RegisterSaveData();
+                // 修复 1.5.4 共享货架归还缺陷：
+                // 1) build.ps1 在 0x02082862 换装后以 mode=1 调用 FUN_020F91C0，原函数只归还 ID 已变化的槽位，
+                //    未选中的借用装备（ID 仍等于 origId）会被遗忘在当前战车货舱里并从原车消失。
+                // 2) 部分退出路径（如按 B 逐级退出）不经过 FUN_020F91C0，也会把借用装备留在当前战车货舱。
+                // 这里统一归还所有非空借用槽，并在离开借用视图时自动兜底归还。
+                s_shelfInstalled = true;
+                var origShelfOpen = RecompiledFuncs.ARM9.Funcs.Original.static_0_020E2250;
+                RecompiledFuncs.ARM9.Funcs.Patches.static_0_020E2250 = ctx =>
+                {
+                    origShelfOpen(ctx);
+                    uint view = NTRModern.ARM9.Memory.Peek<uint>(0x021A47F0u + 0x48u);
+                    uint screen = NTRModern.ARM9.Memory.Peek<uint>(0x021A47F0u + 0x50u);
+                    s_shelfActiveView = view;
+                    s_shelfActiveScreen = screen;
+                    s_shelfFrame = s_frames;
+                };
+                RecompiledFuncs.ARM9.Funcs.Patches.FUN_020F91C0 = _ => ReturnSharedShelfItems();
+            }
             NgDifficulty.RegisterSaveData();
             if(s_developerTools)
             {
@@ -1473,8 +1508,8 @@ internal static unsafe partial class Program
             {
                 Console.Error.WriteLine("GAME ERROR: " + msg);
                 errorSignal.Set();
-            }, startState, Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
-                ? rom => Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder) : null);
+            }, startState, rom => BattleArt.Prepare(Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
+                ? Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder) : rom));
             GameLogger.Info("EMU", $"StartEmulation: result={(ok ? "ok" : "failed")} model={model} " +
                                    $"rom={_activeRomPath ?? "(stored)"} headless={(headless ? 1 : 0)} args-driven");
             if (ok)
@@ -1712,7 +1747,9 @@ internal static unsafe partial class Program
 
                 var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
                 SyncCustomCheatsUi(force: false);
+
                 NativeGameUiData.Update(_emulationStarted);
+                FlushSharedShelfIfLeftMenu();
                 GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default, _renderer?.SubScreenBounds ?? default);
                 MetalMax3.Experimental.SoldierTrial.PresentNotice();
                 MetalMax3.Experimental.ScrapTransfer.Draw();
@@ -2527,6 +2564,7 @@ internal static unsafe partial class Program
                 Volatile.Write(ref s_suppressBattleHudSplit, false);
                 VehiclePassengerCombat.ResetTransfers();
                 BattleAttackMemory.ResetBattle();
+                BattleCommandBar.Reset();
                 Console.Error.WriteLine("[BATTLE] exit via FUN_020955B4");
             }
         };
@@ -2997,7 +3035,7 @@ internal static unsafe partial class Program
         if (s_stateSaveSlot > 0 && !s_stateSaveDone && Interlocked.Read(ref s_frames) >= 100)
         {
             s_stateSaveDone = true;
-            bool stateSaved = SaveSlots.SaveState(_dataFolder, s_stateSaveSlot, out string stateMessage);
+            bool stateSaved = SaveSlots.SaveState(_dataFolder, s_stateSaveSlot, out string stateMessage, _settings.AllowUnsafeSavestate);
             Console.Error.WriteLine($"[STATE] save slot {s_stateSaveSlot} ok={stateSaved} msg={stateMessage}");
             if (stateSaved)
             {
@@ -3146,6 +3184,54 @@ internal static unsafe partial class Program
     /// 把自定义金手指的正文/状态同步给原生 UI（只在版本变化或强制时拷贝，避免每帧分配）。
     /// 必须在 UI 线程调用；<see cref="CustomCheats.Version"/> 在文件热重载、保存、开关分组后自增。
     /// </summary>
+    private static bool s_shelfInstalled;
+    private static uint s_shelfActiveView;
+    private static uint s_shelfActiveScreen;
+    private static long s_shelfFrame;
+
+    private static void ReturnSharedShelfItems()
+    {
+        const uint tableAddr = 0x020FA7E8u;
+        const uint minVehicleAddr = 0x021A1B8Cu;
+        for (uint i = 0; i < 6; i++)
+        {
+            uint entry = tableAddr + i * 8u;
+            uint dst = NTRModern.ARM9.Memory.Read32(entry);
+            if (dst == 0u) continue;
+            if (dst >= minVehicleAddr)
+            {
+                uint src = NTRModern.ARM9.Memory.Read32(entry + 4u);
+                ushort curId = NTRModern.ARM9.Memory.Read16(dst);
+                if (curId != 0 && src >= minVehicleAddr)
+                {
+                    for (uint off = 0; off < 20u; off += 2u)
+                        NTRModern.ARM9.Memory.Write16(src + off, NTRModern.ARM9.Memory.Read16(dst + off));
+                    NTRModern.ARM9.Memory.Write16(dst, 0);
+                }
+            }
+            NTRModern.ARM9.Memory.Write32(entry, 0u);
+        }
+    }
+
+    private static void FlushSharedShelfIfLeftMenu()
+    {
+        if (!s_shelfInstalled || !_emulationStarted || s_frames <= s_shelfFrame + 2) return;
+        const uint tableAddr = 0x020FA7E8u;
+        bool hasAny = false;
+        for (uint i = 0; i < 6; i++)
+        {
+            if (NTRModern.ARM9.Memory.Peek<uint>(tableAddr + i * 8u) != 0u) { hasAny = true; break; }
+        }
+        if (!hasAny) return;
+        uint curView = NTRModern.ARM9.Memory.Peek<uint>(0x021A47F0u + 0x48u);
+        uint curScreen = NTRModern.ARM9.Memory.Peek<uint>(0x021A47F0u + 0x50u);
+        if (curView != s_shelfActiveView)
+        {
+            GameLogger.Info("SHELF", $"AUTO-RETURN view 0x{s_shelfActiveView:X}->0x{curView:X} screen 0x{s_shelfActiveScreen:X}->0x{curScreen:X}");
+            ReturnSharedShelfItems();
+        }
+    }
+
     private static void SyncCustomCheatsUi(bool force)
     {
         if (!_uiReady)
@@ -4427,6 +4513,8 @@ internal static unsafe partial class Program
     private static void ResetOverlayOptimizationState()
     {
         s_overlayActivePreset = -1;
+        s_overlayPendingPreset = -1;
+        s_overlayPendingCount = 0;
         s_overlayEditorActive = false;
         s_overlayEditorTopTarget = false;
         s_overlayEditorDragMode = 0;
@@ -4595,6 +4683,7 @@ internal static unsafe partial class Program
         VehiclePassengerCombat.ResetTransfers();
         VehiclePassengerCombat.ResetPvpOpponentSeats();
         BattleAttackMemory.ResetBattle();
+        BattleCommandBar.Reset();
     }
 
     /// <summary>
@@ -4805,13 +4894,13 @@ internal static unsafe partial class Program
                         break;
                     }
 
-                    if (!NativeFieldService.CanSave)
+                    if (!_settings.AllowUnsafeSavestate && !NativeFieldService.CanSave)
                     {
                         UiBridge.mm3_ui_show_toast("warning", Tr("即时存档", "即時存檔", "Save State", "ステート保存"),
                             Tr("请在地图上可以自由行动时存档。", "請在地圖上可以自由行動時存檔。", "Save while moving freely on the map.", "マップ上で自由に行動できる時に保存してください。"), 3200);
                         break;
                     }
-                    if (SaveSlots.SaveState(_dataFolder, slot, out string slotInfo))
+                    if (SaveSlots.SaveState(_dataFolder, slot, out string slotInfo, _settings.AllowUnsafeSavestate))
                     {
                         if (RoguelikeRuntime.IsDedicatedSaveSession && !IsInBattle() &&
                             SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out _))
@@ -6549,8 +6638,24 @@ internal static unsafe partial class Program
         int next = best >= 0 && error <= OverlayLayoutStore.MatchThreshold ? best : -1;
         if (next == s_overlayActivePreset)
         {
+            s_overlayPendingPreset = -1;
+            s_overlayPendingCount = 0;
             return;
         }
+        // 连续 2 次采样一致才真正切换布局，避免过场/渐变帧瞬时误匹配或短暂掉回普通 PiP 导致下屏抖动。
+        if (next != s_overlayPendingPreset)
+        {
+            s_overlayPendingPreset = next;
+            s_overlayPendingCount = 1;
+            return;
+        }
+        s_overlayPendingCount++;
+        if (s_overlayPendingCount < 2)
+        {
+            return;
+        }
+        s_overlayPendingPreset = -1;
+        s_overlayPendingCount = 0;
         int previous = s_overlayActivePreset;
         s_overlayActivePreset = next;
         if (next >= 0)
@@ -6825,14 +6930,20 @@ internal static unsafe partial class Program
                 _prevRogueMenuHeld = menuBtnDown;
 
                 bool shopView = RoguelikeRuntime.IsShopView;
-                bool lrLDown = shopView && (SlotKeyDown(ControlSlot.L) ||
+                bool starterView = !RoguelikeRuntime.StarterApplied &&
+                    RoguelikeRuntime.CurrentPhase is MetalMax3.Roguelike.RogueRunPhase.StarterSelect or MetalMax3.Roguelike.RogueRunPhase.Hub;
+                bool hubMapView = RoguelikeRuntime.StarterApplied &&
+                    RoguelikeRuntime.CurrentPhase == MetalMax3.Roguelike.RogueRunPhase.Hub && !shopView;
+                bool lrLDown = (shopView || starterView || hubMapView) && (SlotKeyDown(ControlSlot.L) ||
                     (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.L])));
-                bool lrRDown = shopView && (SlotKeyDown(ControlSlot.R) ||
+                bool lrRDown = (shopView || starterView || hubMapView) && (SlotKeyDown(ControlSlot.R) ||
                     (_activeGamepad != 0 && PadDown(_settings.PadBindings[(int)ControlSlot.R])));
                 if (lrLDown && !_prevRogueLHeld && _emulationStarted)
-                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_shop_tab_step:-1"));
+                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0,
+                        shopView ? "orig_shop_tab_step:-1" : starterView ? "orig_diff_step:-1" : "orig_map_pan:-1"));
                 if (lrRDown && !_prevRogueRHeld && _emulationStarted)
-                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0, "orig_shop_tab_step:1"));
+                    s_actionQueue.Enqueue((Mm3Action.Roguelike, 0,
+                        shopView ? "orig_shop_tab_step:1" : starterView ? "orig_diff_step:1" : "orig_map_pan:1"));
                 _prevRogueLHeld = lrLDown;
                 _prevRogueRHeld = lrRDown;
 

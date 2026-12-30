@@ -1,5 +1,9 @@
 # NPC 对话与通用事件实验
 
+## 配置加载（嵌入为默认，外部覆盖优先）
+
+dialogue.json、courier.json 与 extensions 下的 JSON 均由 mm3.csproj 以 EmbeddedResource 嵌入 mm3.dll，发布目录 data/ 下不再生成这些文件。PackResources.cs 统一读取：默认读嵌入资源，若 data/ 下手动放了同相对路径的文件则优先用它（如 data/extensions/npcs/courier/npc.json、data/dialogue-events/dialogue.json、data/roguelike/roguelike_config.json）。F8 保存 NPC 位置时，若外部文件尚不存在，会先把嵌入内容导出到 data/ 再写回。改内置配置请改源码后重编；临时试调可在运行目录 data/ 下放同名文件，重启生效。
+
 ## 交谈时面向玩家
 
 单机 --dev-tools 下，自建 NPC 被玩家按 A 选中后，CustomNpcInteraction.cs 在打开 game-dialog 前调用 FacePlayerForTalk。选项和通用事件执行期间保持面向玩家。结束或取消后恢复交谈前的现场方向，不改 npc.json。F8 预览、原版 NPC 和未认领节点不参与。
@@ -27,7 +31,7 @@ CustomNpcSnapshot.cs 注册 dev.npcs v1。读即时槽时先暂存配对信息�
 
 ### 如何改内容
 
-运行目录 data/extensions 与源码 [extensions](extensions) 结构一致，mm3.csproj 复制 JSON。修改运行目录的文件后重启。若目录 npcs 已存在，旧 data/dialogue-events/courier.json 不再读取。只有整个 npcs 目录缺失时才尝试旧版手动创建配置。已有旧版自定义台词请手动合并进新目录，勿重复定义共享事件。
+运行目录 data/extensions 与源码 [extensions](extensions) 结构一致，默认由 mm3.csproj 嵌入 mm3.dll，data/ 下同名文件可覆盖（见「配置加载」）。修改运行目录的文件后重启。若目录 npcs 已存在，旧 data/dialogue-events/courier.json 不再读取。只有整个 npcs 目录缺失时才尝试旧版手动创建配置。已有旧版自定义台词请手动合并进新目录，勿重复定义共享事件。
 
 |文件|编辑内容|
 |---|---|
@@ -56,7 +60,7 @@ CustomNpcRegistry.cs 启动扫描和校验。NativeFieldService.OnEnterField 在
 
 ### 内容与路由
 
-- 试玩时改游戏目录 data/dialogue-events/courier.json，改完重启。源码改 [courier.json](courier.json)，mm3.csproj 负责复制。此文件与办事处 dialogue.json 独立启用。enabled 关闭、配置无效或缺文件时，创建的载体仅有原版台词。
+- 试玩时改游戏目录 data/dialogue-events/courier.json，改完重启。源码改 [courier.json](courier.json)，mm3.csproj 负责嵌入。此文件与办事处 dialogue.json 独立启用。enabled 关闭、配置无效或缺文件时，创建的载体仅有原版台词。
 - id 是自定义身份 custom.courier.001，name 为名牌，greeting 为问候，options 为选项。binding 保留 DEMO_H01_24，它是本实验的挂接标记。原版载体仍用地图 164 的 H01 局部号 24 和 NPC010.TEX。没有增加新的 ROM 编号。独立事件字典中 31001 走 giveItem，itemId 22，amount 1。31002 是闲聊，0 结束当前分支。邮差结束分支后直接回地图。
 - ExperimentalFeatures 在猎人办事处扩展之后安装 CustomNpcInteraction.cs。02064AD4 选择交谈对象，02064B06 调用 0206F570 时核对 LR 02064B0B、R1 编号、R4 实际对象指针、当前地图、创建所有权和 NPCT 指纹。未命中或首次展示失败时交还原查询。成功展示后返回空记录走 02064D62，避免再次弹出原版文字。仅持有本次创建身份的对象可触发，切图或读档会失去身份。
 - CommonEvents.Choose → NativeDialogPresentation → GameDialogs 使用 [dialog.rml](../../../ui/res/components/game-dialog/dialog.rml) 和 [theme.rcss](../../../ui/res/components/game-dialog/theme.rcss)。修改样式会影响共用此模板的窗口。CommonEvents.Run 按事件号分派，ItemGift.Confirm 收到确认后在模拟线程调用 NativeGameActions.ChangeItem，读取前后数量和错误。新增业务动作要同步校验与执行器。
@@ -101,7 +105,7 @@ ItemGift.Confirm 处理动作页，[NativeGameActions.cs](../../NativeGame/Servi
 
 ## 写剧情
 
-- enabled 控制整包。改为 false 或移走文件后重启恢复原版。编译时 mm3.csproj 复制示例，正式发布前备份外部配置。
+- enabled 控制整包。改为 false 或移走文件后重启恢复原版。编译时 mm3.csproj 嵌入示例，正式发布前备份外部配置。
 - npcs 中 id 是作者定义的唯一 NPC 标识，binding 是连接原版的回调名，当前只接 H17_N1。name 用于扩展窗口标题。greeting 省略或填 null 时保留原版提问，示例已填入问候。填入最多 48 字可覆盖菜单显示期间的问候，不改变菜单出现前的原始台词或 ROM。
 - 根 options 可写 1 至 3 项，按顺序插在「没事」之前。每个选项有同级唯一的字符串 id、最多 16 字的 text、非负整数 eventId（0 结束当前分支）。不要把原版结果编号写在这里。
 - events 是共享字典的来源。每个事件的 id 必须是唯一正整数，text 是 1 至 256 字的普通文本，可用 JSON 换行。建议每行约 16 个汉字、每页两到三行。options 为空时显示「返回」，有选项时最多 5 项。事件内的 eventId 为 0 表示回到 NPC 主菜单，取消当前事件也返回主菜单。所有跳转都等待新确认，不会自动串行发奖。

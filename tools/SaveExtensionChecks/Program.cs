@@ -38,17 +38,39 @@ try
     SaveExtensions.Commit(b,other);
     Start(b);
     Check(SaveExtensions.Warning!=null && value==0,"高版本拒绝降级");
+    var before=File.ReadAllBytes(b);
     bool blocked=false;
     try { SaveExtensions.Commit(b,state); } catch(InvalidOperationException) { blocked=true; }
-    Check(blocked && File.ReadAllBytes(b).SequenceEqual(other),"拒绝覆盖");
+    Check(blocked && File.ReadAllBytes(b).SequenceEqual(before),"拒绝覆盖");
     Start(a);
     value=84;
     SaveExtensions.Commit(a,other);
     Start(a+".bak");
     Check(value==12,"备份可独立加载");
+    Check(!File.Exists(a+".extensions.json"),"单文件保存");
+    var package=File.ReadAllBytes(a);
+    File.WriteAllBytes(b,package);
+    Start(b);
+    Check(value==84,"只复制主文件恢复");
+    package[^33]^=1;
+    File.WriteAllBytes(b,package);
+    Start(b);
+    Check(SaveExtensions.Warning!=null,"损坏内嵌扩展");
+    string Side(byte[] bytes,int n)=>JsonSerializer.Serialize(new {
+        Schema=1,Rom=RomVersions.ChineseMerged,Snapshot=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)),
+        Modules=new Dictionary<string,object>{{"demo.quest",new { Version=1, Data=n }}} });
     File.WriteAllBytes(a,state);
+    File.WriteAllText(a+".extensions.json",Side(other,84));
+    File.WriteAllText(a+".bak.extensions.json",Side(state,12));
     Start(a);
     Check(value==12,"模拟扩展已切换而快照未提交");
+    value=19;
+    SaveExtensions.Commit(a,other);
+    Check(!File.Exists(a+".extensions.json") && !File.Exists(a+".bak.extensions.json"),"迁移清理");
+    Start(a+".bak");
+    Check(value==12,"旧档迁移备份");
+    Start(a);
+    Check(value==19,"迁移后新档");
     File.WriteAllBytes(a,other);
     File.WriteAllText(a+".extensions.json","{");
     Start(a);

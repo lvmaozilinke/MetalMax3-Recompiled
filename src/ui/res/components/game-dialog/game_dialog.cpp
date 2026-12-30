@@ -59,8 +59,32 @@ public:
     bool allows_menu_above() const override { return true; }
 
     void update_body(const char* body) {
-        set_body(ui::escape_lines(body));
+        if (!body) return;
+        const Rml::String next = ui::escape_lines(quote_body(body));
+        if (next == mLastBodyRml) return;
+        mLastBodyRml = next;
+        set_body(next);
         scrollBody = true;
+    }
+
+    static Rml::String quote_body(std::string_view text) {
+        constexpr char kQuote[] = "\xE3\x80\x8C";  // U+300C 「
+        Rml::String out;
+        out.reserve(text.size() + 16);
+        size_t start = 0;
+        while (start <= text.size()) {
+            const size_t end = text.find('\n', start);
+            const std::string_view line = text.substr(start, (end == std::string_view::npos ? text.size() : end) - start);
+            const bool has_quote = line.size() >= 3 && static_cast<unsigned char>(line[0]) == 0xE3 &&
+                                   static_cast<unsigned char>(line[1]) == 0x80 &&
+                                   static_cast<unsigned char>(line[2]) == 0x8C;
+            if (!line.empty() && !has_quote) out += kQuote;
+            out += line;
+            if (end == std::string_view::npos) break;
+            out += '\n';
+            start = end + 1;
+        }
+        return out;
     }
 
     void update() override {
@@ -116,6 +140,7 @@ public:
         Modal::update();
         update_prompt_bar();
         if (scrollBody) {
+            scrollBody = false;
             if (auto* element = raw()->QuerySelector("modal-body")) {
                 element->SetScrollTop(element->GetScrollHeight());
             }
@@ -146,6 +171,7 @@ private:
     }
 
     bool scrollBody = false;
+    Rml::String mLastBodyRml;
     bool mHasOptions = false;
     Rml::Element* mPromptBar = nullptr;
     uint64_t mLastPromptRev = 0;

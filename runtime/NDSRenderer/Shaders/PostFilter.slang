@@ -24,6 +24,7 @@ struct FilterParameters
     float TopOpacity;
     float BottomOpacity;
     uint OverlayActive;
+    float BlackBgScale;
 };
 
 [[vk::push_constant]]
@@ -194,11 +195,6 @@ void main(uint3 id : SV_DispatchThreadID)
         if (InsideRect(pos.x, pos.y, filter.BottomX0, filter.BottomY0, filter.BottomX1, filter.BottomY1))
         {
             float3 bottom = image[int2(pos)].rgb;
-            if (filter.BottomMode != 0 && filter.BottomStrength != 0)
-            {
-                bottom = ApplyFilter(filter.BottomMode, bottom, pos,
-                    clamp(float(filter.BottomStrength) / 100.0, 0.0, 1.0), scale);
-            }
             float3 top = underlay[int2(pos)].rgb;
             if (filter.TopMode != 0 && filter.TopStrength != 0)
             {
@@ -206,6 +202,34 @@ void main(uint3 id : SV_DispatchThreadID)
                     clamp(float(filter.TopStrength) / 100.0, 0.0, 1.0), scale, true);
             }
             top *= clamp(filter.TopOpacity, 0.0, 1.0);
+            // 叠加布局下，纯黑底色（rgb ≈ 0）按设置的 BlackBgScale 保留中心区域，
+            // 外圈向内收缩的部分变为透明（露出上屏）：1.0=保留全部黑底，0.8=向内收 20%，0.0=全透明。
+            if (max(bottom.r, max(bottom.g, bottom.b)) <= 0.004)
+            {
+                float bgScale = clamp(filter.BlackBgScale, 0.0, 1.0);
+                float bw = float(filter.BottomX1 - filter.BottomX0);
+                float bh = float(filter.BottomY1 - filter.BottomY0);
+                float padX = bw * (1.0 - bgScale) * 0.5;
+                float padY = bh * (1.0 - bgScale) * 0.5;
+                float fx = float(pos.x) + 0.5;
+                float fy = float(pos.y) + 0.5;
+                bool keepBlack = bgScale >= 1.0 || (
+                    bgScale > 0.0 &&
+                    fx >= float(filter.BottomX0) + padX &&
+                    fx < float(filter.BottomX1) - padX &&
+                    fy >= float(filter.BottomY0) + padY &&
+                    fy < float(filter.BottomY1) - padY);
+                if (!keepBlack)
+                {
+                    image[int2(pos)] = float4(top, 1.0);
+                    return;
+                }
+            }
+            if (filter.BottomMode != 0 && filter.BottomStrength != 0)
+            {
+                bottom = ApplyFilter(filter.BottomMode, bottom, pos,
+                    clamp(float(filter.BottomStrength) / 100.0, 0.0, 1.0), scale);
+            }
             float bottomAlpha = clamp(filter.BottomOpacity, 0.0, 1.0);
             image[int2(pos)] = float4(bottom * bottomAlpha + top * (1.0 - bottomAlpha), 1.0);
             return;

@@ -136,14 +136,14 @@ internal static class EnemyDamageMultiplier
             {
                 short monId = (short)Memory.Peek<ushort>(BattleSlots.Entry(curVictimSlot) + BattleSlots.MonsterIndexOffset);
                 var mon = MetalMax3.Roguelike.RoguelikeOriginalData.Monster(monId);
-                if (mon != null && mon.Defense > RoguelikeTargetDef * 1.25f)
+                if (mon != null && (mon.Defense > RoguelikeTargetDef * 1.10f || mon.Spd > 110))
                 {
-                    armorPenFloor = ComputeArmorPenFloor(RoguelikeTargetDef, mon.Defense);
+                    armorPenFloor = ComputeArmorPenFloor(RoguelikeTargetDef, Math.Max(mon.Defense, RoguelikeTargetDef));
                     if (armorPenFloor > 0)
                     {
                         armorPenFloor = Math.Clamp(
                             (int)Math.Round(armorPenFloor * Math.Clamp(RoguelikeChipArmorPenMult, 1.0f, 2.5f)),
-                            20, 360);
+                            35, 380);
                     }
                 }
             }
@@ -175,7 +175,7 @@ internal static class EnemyDamageMultiplier
             if (ours && raw > 0)
             {
                 int scaled = (int)Math.Clamp(Math.Round(raw * scale), 1, int.MaxValue);
-                if (armorPen && raw <= 15) scaled = Math.Max(scaled, armorPenFloor);
+                if (armorPen && raw <= 35) scaled = Math.Max(scaled, armorPenFloor);
                 if (BattleDebugOptions.TraceEnabled)
                 {
                     GameLogger.Info("BATTLEDBG",

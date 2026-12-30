@@ -318,7 +318,8 @@ internal static class GameLogger
         // 关键原生 DLL:缺失或版本错配是启动失败 / 联机不可用的最常见原因。
         foreach (string dll in NativeDlls)
         {
-            string path = Path.Combine(AppContext.BaseDirectory, dll);
+            string libPath = Path.Combine(AppContext.BaseDirectory, "lib", dll);
+            string path = File.Exists(libPath) ? libPath : Path.Combine(AppContext.BaseDirectory, dll);
             try
             {
                 var info = new FileInfo(path);

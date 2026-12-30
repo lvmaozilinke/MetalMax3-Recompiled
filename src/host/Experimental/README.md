@@ -165,3 +165,17 @@ ExperimentalFeatures 根据 battle.bike_skills 同步开关，默认关闭，联
 [废铁分装](ScrapTransfer/README.md) 在合并中文版单机的战车道具交换中按重量拆分、跨车移动或合并普通废铁，默认关闭。
 
 [多周目难度设置](NgDifficulty/README.md) 在合并中文版单机启动时读取 experimental.ng_difficulty 和 data/difficulty.json。标题按原版星数解锁，记忆中心分槽保存，BattleDebug 可覆盖敌人入场倍率。
+
+## 战斗当前角色高亮
+
+实验性插件 → 生活质量更新 → 战斗当前角色高亮，默认关闭。也可在 data/settings.ini 设置 `battle.actor_highlight = true`。只读游戏状态，无需重启游戏或修改存档。
+
+ExperimentalFeatures 按 ChineseMerged / ChineseBase 版本启用地址读取。Program 提交画面时调用 BattleActorHighlight.CurrentSlot。战斗结构 0x021A5C98 的 +0x28 为 3 时读取 +0x18 行动者，按 0x021A5EE8 + 槽号 × 0xB0 的 +6 检查活跃位。菜单 0x021A47F0 的 +0x48、+0x78 应为 1、4，+0x50 排除空闲及已提交的 0xBE。直接从指令菜单读档也能判断，不依赖进战斗事件。返回 -1 隐藏边框。
+
+调试时在指令栏读档，确认首人名字闪烁、提交后切到下一人、行动时消失。姓名范围见 Frame.slang 的 DrawFrame，配色及周期见 BattleActorHighlight.NameTint。拆分 HUD、变身和特殊子菜单仍需实机复核。
+
+生活质量更新中的高亮颜色按金、红、绿、蓝、紫、白、青、自定义 RGB 循环，对应 battle.actor_color 的 0–7。修改任一 RGB 滑块会自动选择自定义，battle.actor_red、battle.actor_green、battle.actor_blue 范围均为 0–255。切换预设会保留自定义数值。battle.actor_speed 为 0–200%，0 常亮，默认 100% 每秒一次。白色预设通过明暗变化闪烁。旧 battle.actor_width 仅为配置兼容保留，不再绘制边框。
+
+## 扩展战斗指令
+
+生活质量更新 → 扩展战斗指令由宿主管理主栏、武器、特殊炮弹、特技与道具的选择和分页，以及防御和保护结算，RmlUi 显示预览、列表与「其他」菜单。开关独立于角色高亮，地址、输入与验证范围见 [BattleCommands](BattleCommands/README.md)。
