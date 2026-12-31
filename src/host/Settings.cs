@@ -339,6 +339,7 @@ internal sealed unsafe class HostSettings
             BattleBikeSkills = BattleBikeSkills ? 1 : 0,
             BattleActorHighlight = BattleActorHighlight ? 1 : 0,
             BattleCommands = BattleCommands ? 1 : 0,
+            AllowUnsafeSavestate = AllowUnsafeSavestate ? 1 : 0,
             ActorColor = ActorColor,
             ActorSpeed = ActorSpeed,
             ActorWidth = ActorWidth,
@@ -464,6 +465,7 @@ internal sealed unsafe class HostSettings
         BattleBikeSkills = n.BattleBikeSkills != 0;
         BattleActorHighlight = n.BattleActorHighlight != 0;
         BattleCommands = n.BattleCommands != 0;
+        unsafeSavestate = n.AllowUnsafeSavestate != 0;
         ActorColor = Math.Clamp(n.ActorColor, 0, 7);
         ActorSpeed = Math.Clamp(n.ActorSpeed, 0, 200);
         ActorWidth = Math.Clamp(n.ActorWidth, 50, 200);
@@ -681,10 +683,14 @@ internal sealed unsafe class HostSettings
         _ => 2.0f,
     };
 
-    // 仅手动配置，未设置时不写入公开配置文件。
+    // 默认关闭(半即时存档安全模式)；在即时存档界面切换或手动配置时写入 settings.ini。
     private const string UnsafeSaveKey = "debug.allow_unsafe_savestate";
     private bool? unsafeSavestate;
-    internal bool AllowUnsafeSavestate => unsafeSavestate == true;
+    internal bool AllowUnsafeSavestate
+    {
+        get => unsafeSavestate == true;
+        set => unsafeSavestate = value;
+    }
 
     public static HostSettings Load(string path)
     {

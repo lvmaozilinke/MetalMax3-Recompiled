@@ -56,16 +56,24 @@ internal static class NativeDialogTools
     /// </summary>
     internal static bool ShowMessageAndChoice(RecompContext ctx, ReadOnlySpan<ushort> question, uint resumePc,
         ReadOnlySpan<ushort> no)
-        => ShowMessageAndChoice(ctx, question, resumePc, no, noFirst: true);
+        => ShowMessageAndChoice(ctx, question, resumePc, Yes, no, noFirst: true);
+
+    /// <summary>显示单行提示并等待玩家按 A/B 确认返回（复用已验证的双选项窗口）。</summary>
+    internal static bool ShowNotice(RecompContext ctx, ReadOnlySpan<ushort> message, uint resumePc,
+        ReadOnlySpan<ushort> okLabel, ReadOnlySpan<ushort> backLabel)
+        => ShowMessageAndChoice(ctx, message, resumePc, backLabel, okLabel, noFirst: true);
 
     private static bool ShowMessageAndChoice(RecompContext ctx, ReadOnlySpan<ushort> question, uint resumePc,
         ReadOnlySpan<ushort> no, bool noFirst)
+        => ShowMessageAndChoice(ctx, question, resumePc, Yes, no, noFirst);
+
+    private static bool ShowMessageAndChoice(RecompContext ctx, ReadOnlySpan<ushort> question, uint resumePc,
+        ReadOnlySpan<ushort> yes, ReadOnlySpan<ushort> no, bool noFirst)
     {
         if (question.IsEmpty || question.Length > 16 || question.Contains((ushort)0) || question.Contains((ushort)10))
             throw new ArgumentException("Expected a single line of 1–16 native glyphs.", nameof(question));
 
         // 三行文字都由组合框持有，避免读取当前地图对话资源里的选项。
-        ReadOnlySpan<ushort> yes = Yes;
         uint stack = ctx.R13;
         int bufferBytes = 16 + (question.Length + 1 + yes.Length + no.Length) * 2;
         uint rows = stack - (uint)((bufferBytes + 7) & ~7);

@@ -26,9 +26,22 @@ internal static class TankReplaceConfirm
     internal static volatile bool Enabled = true;
 
     // 中文版美术字库经过重映射，这些是字形码位，不是普通 Unicode：
-    // 是否替换装载 / 是 / 否。
+    // 是否替换装载 / 是 / 否 / 此物品无法直接替换 / 知道了 / 确定。
     private static ReadOnlySpan<ushort> Question => [0x50ED, 0x57D2, 0x6926, 0x5642, 0x88C5, 0x4E56];
     private static ReadOnlySpan<ushort> No => [0x57D2, 0];
+    private static ReadOnlySpan<ushort> CannotReplace => [0x5788, 0x4ED9, 0x52C7, 0x4E99, 0x4EAE, 0x56F3, 0x5C0A, 0x6926, 0x5642];
+    private static ReadOnlySpan<ushort> Known => [0x586B, 0x4E15, 0x4FDB, 0];
+    private static ReadOnlySpan<ushort> Ok => [0x6293, 0x4EB3, 0];
+
+    /// <summary>
+    /// 不可直接替换的任务/神秘货物（来源：vehicle-cargo-catalog.json）：
+    /// category=26（699 铅化蘑菇、700 巨大铅化蘑菇、701 鸟粪、702 信件印章）
+    /// 与 itemFlags=261（705 迷之油桶、707 信仰铜像、708 破烂、709..715 迷之部件）。
+    /// </summary>
+    private static bool IsProtectedCargo(ushort itemId) =>
+        itemId is 699 or 700 or 701 or 702
+            or 705 or 707 or 708
+            or 709 or 710 or 711 or 712 or 713 or 714 or 715;
 
     internal static void Install()
     {
@@ -40,7 +53,7 @@ internal static class TankReplaceConfirm
         var original = F.Patches.FUN_02025A28;
         F.Patches.FUN_02025A28 = ctx =>
         {
-            if (!Enabled || ctx.R14 != ReturnAddress || Recomp.IsUnwinding || Recomp.HasPendingResume)
+            if (ctx.R14 != ReturnAddress || Recomp.IsUnwinding || Recomp.HasPendingResume)
             {
                 original(ctx);
                 return;
@@ -55,7 +68,18 @@ internal static class TankReplaceConfirm
             bool trace = Environment.GetEnvironmentVariable("MM3_TANKCONFIRM_TRACE") == "1";
             if (trace)
                 Console.Error.WriteLine($"{Prefix} CALL tank=0x{tankBase:X8} sp=0x{ctx.R13:X8} row=0x{row:X8} slot={slot} old={oldId}");
-            if (oldId == 0)
+
+            // 鸟粪、铅化蘑菇与神秘货物等不可替换物品：无论确认弹窗开关是否开启，一律拦截并提示。
+            if (IsProtectedCargo(oldId))
+            {
+                if (!ShowCannotReplaceNotice(ctx, ctx.R14 & ~1u)) return;
+                RejectReplacement(ctx);
+                if (trace)
+                    Console.Error.WriteLine($"{Prefix} BLOCKED tank=0x{tankBase:X8} slot={slot} old={oldId} protected cargo");
+                return;
+            }
+
+            if (!Enabled || oldId == 0)
             {
                 original(ctx);
                 return;
@@ -70,13 +94,7 @@ internal static class TankReplaceConfirm
                 return;
             }
 
-            // 原版 02085CA2 会从 [sp+8] 取当前行并检查槽号是否越界。临时把该局部指向
-            // 栈上的一次性行记录（槽号 0x12），让原代码走已有的拒绝分支，不执行写入。
-            uint scratch = ctx.R13 - 0x18u;
-            Memory.Write32(scratch, 0);
-            Memory.Write32(scratch + 4u, SlotCount);
-            Memory.Write32(ctx.R13 + 8u, scratch);
-            ctx.R0 = 0;
+            RejectReplacement(ctx);
             if (trace)
                 Console.Error.WriteLine($"{Prefix} REPLACE tank=0x{tankBase:X8} slot={slot} old={oldId} cancelled");
         };
@@ -127,6 +145,32 @@ internal static class TankReplaceConfirm
             Memory.Write32(Menu + 0x2Cu, slot);
             return;
         }
+    }
+
+    private static void RejectReplacement(RecompContext ctx)
+    {
+        // 原版 02085CA2 会从 [sp+8] 取当前行并检查槽号是否越界。临时把该局部指向
+        // 栈上的一次性行记录（槽号 0x12），让原代码走已有的拒绝分支，不执行写入。
+        uint scratch = ctx.R13 - 0x18u;
+        Memory.Write32(scratch, 0);
+        Memory.Write32(scratch + 4u, SlotCount);
+        Memory.Write32(ctx.R13 + 8u, scratch);
+        ctx.R0 = 0;
+    }
+
+    private static bool ShowCannotReplaceNotice(RecompContext ctx, uint resumePc)
+    {
+        uint r0 = ctx.R0, r1 = ctx.R1, r2 = ctx.R2, r3 = ctx.R3;
+        uint r12 = ctx.R12, lr = ctx.R14, flags = ctx.CPSR;
+        if (!NativeDialogTools.ShowNotice(ctx, CannotReplace, resumePc, Known, Ok)) return false;
+        ctx.R0 = r0;
+        ctx.R1 = r1;
+        ctx.R2 = r2;
+        ctx.R3 = r3;
+        ctx.R12 = r12;
+        ctx.R14 = lr;
+        ctx.WriteCPSR(flags, 8);
+        return true;
     }
 
     private static bool Confirm(RecompContext ctx, uint resumePc, out bool confirmed)

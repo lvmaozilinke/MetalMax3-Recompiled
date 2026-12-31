@@ -197,9 +197,10 @@ struct Mm3UiSettings {
     int32_t battle_actor_highlight;
     int32_t actor_color, actor_speed, actor_width, actor_red, actor_green, actor_blue;
     int32_t battle_commands;
+    int32_t allow_unsafe_savestate;     // 0=半即时存档(安全限制), 1=即时存档(任意时机内存保存)
 	};
 
-static_assert(sizeof(Mm3UiSettings) == 760);
+static_assert(sizeof(Mm3UiSettings) == 764);
 
 struct Mm3DebugTelemetry {
     float fps;

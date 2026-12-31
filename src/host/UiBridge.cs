@@ -211,6 +211,7 @@ internal static unsafe class UiBridge
         public int ActorGreen;
         public int ActorBlue;
         public int BattleCommands;
+        public int AllowUnsafeSavestate; // 0=半即时存档(安全限制), 1=即时存档(任意时机内存保存)
     }
 
     [StructLayout(LayoutKind.Sequential)]
