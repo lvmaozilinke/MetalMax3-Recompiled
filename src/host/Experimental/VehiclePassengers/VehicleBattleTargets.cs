@@ -14,6 +14,23 @@ internal static class VehicleBattleTargets
 
     public readonly record struct Rider(bool Active, int VehicleNumber);
 
+    public readonly record struct Seat(int Id, int Occupants, int Limit);
+
+    // 只列战斗中仍有人驾驶的车。按车号去重，狗占座但不能充当驾驶员。
+    internal static Seat[] FreeSeats(ReadOnlySpan<int> driven, int dogVehicle)
+    {
+        var seats = new List<Seat>(driven.Length);
+        for (int i = 0; i < driven.Length; i++)
+        {
+            int id = driven[i];
+            if (!NTRModern.VehiclePassengerHooks.CanShareNumberedVehicle(id) || driven[..i].Contains(id)) continue;
+            int count = driven.Count(id) + (dogVehicle == id ? 1 : 0);
+            if (NTRModern.VehiclePassengerHooks.CanAddPassenger(id, count))
+                seats.Add(new(id, count, NTRModern.VehiclePassengerHooks.SeatLimit(id)));
+        }
+        return seats.ToArray();
+    }
+
     public static int Collect(ReadOnlySpan<Rider> riders, Span<Target> targets)
     {
         int count = 0;

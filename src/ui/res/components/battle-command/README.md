@@ -1,5 +1,11 @@
 # RmlUi 战斗指令
 
+橙色三角 #tip 只在攻击（cursor=0）显示。人物乘降（cursor=1）使用原版逻辑。只有波奇（cursor=4）使用 draw_ride_picker。开启扩展战斗指令后逐格移动检查三角显隐，并确认人物乘降不再打开列表。
+
+选狗行在 draw_ride_picker 中复用 .choice 居中，左右各预留 8% 的空间。车辆行仍按头像宽度左对齐车名。
+
+「其他 → 波奇」由宿主 BattleDogMenu 提供两层文本，cursor=4、selected>=0、other=-1 时走 draw_ride_picker。与“其他”右对齐，选狗只显示名字，选车按行显示包裹头像和存档车名，无标题、车号前缀和人数。行高与面板宽度在 battle_command.cpp，图标与高亮在 theme.rcss。开启多人乘车、允许狗上车和扩展战斗指令后测试 A 确认、B 逐层返回和空列表。当前仅支持一条狗。改动组件或图标后需重建 UI。
+
 实验性插件 → 生活质量更新 → 扩展战斗指令。panel.rml 定义五格主栏、武器预览、列表、页码和其他弹窗。battle_command.cpp 在 mm3_ui_battle_commands 中按上屏像素放置各面板。CMakeLists.txt 将 panel.rml 和 theme.rcss 嵌入 mm3_ui.dll。发布前重建 UI DLL。
 
 ## 样式注释

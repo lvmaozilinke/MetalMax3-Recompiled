@@ -67,6 +67,7 @@ internal static partial class BattleCommandBar
         cachedRows = null;
         previewKey = default;
         focus = panel;
+        dogMenu = null;
         actor = Actor;
         if (panel == Panel.Bar && orders[actor] != null) { orders[actor] = null; UpdateDefense(actor); }
         skillPage = sub;
