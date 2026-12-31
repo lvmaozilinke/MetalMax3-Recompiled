@@ -7278,6 +7278,9 @@ internal static unsafe class Program
             if (!Directory.Exists(dir)) continue;
             foreach (string file in Directory.EnumerateFiles(dir, "*.nds"))
             {
+                string fileName = Path.GetFileName(file);
+                if (fileName.Equals("mm2r.nds", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 if (!file.EndsWith("_for_recomp.nds", StringComparison.OrdinalIgnoreCase))
                 {
                     return file;
