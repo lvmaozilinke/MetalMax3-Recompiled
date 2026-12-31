@@ -62,7 +62,7 @@ internal sealed unsafe class HostSettings
     public bool SwapScreens { get; set; } = false;
     public int Scale { get; set; } = 2;
     public bool Fullscreen { get; set; } = false;
-    public int MarginWidth { get; set; } = 0;
+    public int MarginWidth { get; set; } = 43;
     public int Volume { get; set; } = 100;
     public bool Muted { get; set; } = false;
     public bool SkipLauncher { get; set; } = false;
@@ -88,7 +88,7 @@ internal sealed unsafe class HostSettings
     public int BattleTransitionMode { get; set; } = 3;
     /// <summary>进入战斗过渡效果强度（1..100）。</summary>
     public int BattleTransitionStrength { get; set; } = 70;
-    public bool TankMenuYSwitch { get; set; }
+    public bool TankMenuYSwitch { get; set; } = true;
     /// <summary>战车装载列表覆盖已有物品时先询问是否替换；默认开启，可即时关闭。</summary>
     public bool TankReplaceConfirm { get; set; } = true;
     /// <summary>界面风格：1=荒原终端（新版），2=经典版。可即时切换并保存。</summary>
@@ -102,7 +102,7 @@ internal sealed unsafe class HostSettings
     public int HdDialogSize { get; set; }
     public int HdDialogTint { get; set; }
     /// <summary>优化售出界面：用 1:1 下屏像素窗口显示商店批量出售（重启后生效）。</summary>
-    public bool StampShopSellUi { get; set; }
+    public bool StampShopSellUi { get; set; } = true;
     /// <summary>优化售出界面 Debug：输出 [STAMP-SELL] 日志（重启后生效）。</summary>
     public bool StampShopSellUiDebug { get; set; }
     public bool GuideEncounter { get; set; } = true;
@@ -137,15 +137,15 @@ internal sealed unsafe class HostSettings
     public int BattleAttackMemoryMode { get; set; } = 1;
     public int BattleActionGap { get; set; } = 1;
     public int BattleAnimationSpeed { get; set; } = 1;
-    public bool SubjobDedup { get; set; }
-    public bool ScrapTransfer { get; set; }
-    public bool Subjobs { get; set; }
+    public bool SubjobDedup { get; set; } = true;
+    public bool ScrapTransfer { get; set; } = true;
+    public bool Subjobs { get; set; } = true;
     internal bool SubjobsConfigured { get; private set; }
-    public bool BattleSettlement { get; set; }
+    public bool BattleSettlement { get; set; } = true;
     public int BattleMessageSpeed { get; set; } = 1;
     public const int MaxEnemyStatPct = ushort.MaxValue * 100;
     public const int MaxEnemyHpPct = MaxEnemyHpOverride * 100;
-    public bool NgDifficulty { get; set; }
+    public bool NgDifficulty { get; set; } = true;
     public bool EnemyForceDefaults { get; set; }
     public int EnemyHpPct { get; set; } = 100;
     public int EnemyAttackPct { get; set; } = 100;
@@ -154,8 +154,8 @@ internal sealed unsafe class HostSettings
     public bool EnemyStatsHud { get; set; }
     public int EnemyDamageMultiplier { get; set; } = 1;
     public bool BattleBikeSkills { get; set; }
-    public bool BattleActorHighlight { get; set; }
-    public bool BattleCommands { get; set; }
+    public bool BattleActorHighlight { get; set; } = true;
+    public bool BattleCommands { get; set; } = true;
     public int ActorColor { get; set; } = 0;
     public int ActorSpeed { get; set; } = 100;
     public int ActorWidth { get; set; } = 100;
@@ -184,10 +184,10 @@ internal sealed unsafe class HostSettings
     /// <summary>战斗 3D 高清背景材质包开关(默认关闭)。</summary>
     public bool HdBattleBg { get; set; } = false;
     /// <summary>
-    /// 实验性 120FPS 模式(默认关闭):开启 3D 帧间插值 + 高刷新呈现模式(Mailbox/Immediate),
+    /// 实验性 120FPS 模式(默认开启):开启 3D 帧间插值 + 高刷新呈现模式(Mailbox/Immediate),
     /// 并由宿主主循环的 120Hz 软限帧 Pacer 控速。持久化在 <c>[video]</c> 段的 <c>fps_120_experimental</c>。
     /// </summary>
-    public bool Fps120Experimental { get; set; } = false;
+    public bool Fps120Experimental { get; set; } = true;
     /// <summary>性能叠加层位掩码(默认 0x0F:全部显示)。位序与 <c>mm3_ui_api.h</c> 的 <c>overlay_flags</c> 一致。</summary>
     public int OverlayFlags { get; set; } = 0x0F;
     /// <summary>

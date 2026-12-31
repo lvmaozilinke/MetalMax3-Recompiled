@@ -2081,56 +2081,6 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
         });
     }
 
-    {
-        auto& sellUi = left.add_select_button({
-            .key = i18n::pick("优化售出界面", "優化售出介面", "Enhanced Sell UI", "売却画面の最適化"),
-            .getValue = [] {
-                return Rml::String(cfg().stamp_shop_sell_ui
-                    ? i18n::pick("开启", "開啟", "On", "オン")
-                    : i18n::pick("关闭", "關閉", "Off", "オフ"));
-            },
-        });
-        left.register_control(sellUi, right, [](Pane& pane) {
-            auto addToggle = [&pane](const char* title, int32_t Mm3UiSettings::*field) {
-                auto& toggle = pane.add_select_button({
-                    .key = title,
-                    .getValue = [field] {
-                        return Rml::String(cfg().*field
-                            ? i18n::pick("开启", "開啟", "On", "オン")
-                            : i18n::pick("关闭", "關閉", "Off", "オフ"));
-                    },
-                });
-                toggle.on_pressed([field] {
-                    cfg().*field = cfg().*field == 0 ? 1 : 0;
-                    commit();
-                });
-            };
-            addToggle(i18n::pick("优化售出界面", "優化售出介面", "Enhanced Sell UI", "売却画面の最適化"),
-                      &Mm3UiSettings::stamp_shop_sell_ui);
-            pane.add_text(i18n::pick(
-                "用 1:1 像素窗口显示商店的卖东西列表：支持多选 OK、数量选择、Y 批量卖出、战车 L/R 切换。重启后生效。",
-                "用 1:1 像素視窗顯示商店的賣東西清單：支援多選 OK、數量選擇、Y 批次賣出、戰車 L/R 切換。重新啟動後生效。",
-                "Show shop selling lists in a 1:1 pixel window with multi-select, quantity picker, batch sell and vehicle switching. Requires restart.",
-                "1:1のピクセルウィンドウで商店の売却リストを表示します（複数選択・数量選択・一括売却・戦車切替）。再起動後に反映されます。"));
-            addToggle(i18n::pick("Debug 日志模式", "Debug 日誌模式", "Debug Log", "デバッグログ"),
-                      &Mm3UiSettings::stamp_shop_sell_ui_debug);
-            pane.add_text(i18n::pick(
-                "输出出售窗口的调用点、切车、确认与结算日志（[STAMP-SELL]），排查问题时开启。重启后生效。",
-                "輸出出售視窗的呼叫點、切車、確認與結算日誌（[STAMP-SELL]），排查問題時開啟。重新啟動後生效。",
-                "Log sell-window call sites, vehicle switching and settlement under [STAMP-SELL]. Requires restart.",
-                "売却ウィンドウの呼び出し元・戦車切替・精算ログ（[STAMP-SELL]）を出力します。再起動後に反映されます。"));
-        });
-    }
-
-    bool_row(left, right,
-        i18n::pick("战车菜单：Y 切换，SELECT 整理", "戰車選單：Y 切換，SELECT 整理",
-                   "Vehicle Menu: Y to Switch, SELECT to Sort", "戦車メニュー：Yで切替、SELECTで整理"),
-        [](auto& s) -> int32_t& { return s.tank_menu_y_switch; },
-        i18n::pick("开启后，可像《重装机兵2R》一样，按 Y 在战车装备列表和道具列表之间快速切换。整理道具的按键由 Y 改为 SELECT。重启游戏后生效，仅支持中文版 ROM。",
-                   "開啟後，可像《重裝機兵2R》一樣，按 Y 在戰車裝備清單和道具清單之間快速切換。整理道具的按鍵由 Y 改為 SELECT。重新啟動遊戲後生效，僅支援中文版 ROM。",
-                   "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
-                   "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
-
     bool_row(left, right,
         i18n::pick("装载物品替换前确认", "裝載物品替換前確認",
                    "Confirm Item Replacement", "アイテム入れ替え確認"),
