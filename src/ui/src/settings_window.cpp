@@ -195,7 +195,7 @@ const char* battle_zoom_label(int mode) {
 
 const char* filter_label(int filter) {
     switch (filter) {
-    case 0: return i18n::pick("自动", "自動", "Auto", "自動");
+    case 0: return i18n::pick("默认", "預設", "Default", "デフォルト");
     case 1: return i18n::pick("像素点对点 (最近邻)", "像素點對點 (最近鄰)", "Pixel (Nearest)", "ドット絵 (ニアレスト)");
     case 2: return i18n::pick("平滑过滤 (线性)", "平滑過濾 (線性)", "Smooth (Linear)", "スムース (リニア)");
     case 3: return i18n::pick("锐化 (Sharp)", "銳化 (Sharp)", "Sharp", "シャープ");
@@ -208,7 +208,7 @@ const char* filter_label(int filter) {
     case 10: return i18n::pick("强锐化", "強銳化", "Ultra Sharp", "強シャープ");
     case 11: return i18n::pick("DMG 绿屏", "DMG 綠屏", "DMG Green", "DMG グリーン");
     case 12: return i18n::pick("高清增强", "高清增強", "HD Enhance", "HD エンハンス");
-    default: return i18n::pick("自动", "自動", "Auto", "自動");
+    default: return i18n::pick("默认", "預設", "Default", "デフォルト");
     }
 }
 
@@ -1183,10 +1183,10 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
     // Filter（上屏）
     {
         auto help = Rml::String(i18n::pick(
-            "选择上屏画面滤镜（快捷键 F4）：自动、像素点对点、平滑线性，以及锐化 / 扫描线 / LCD 子像素 / NDS 色彩校正 / 亮度对比度 / 饱和度 / NTSC 渗色 / 强锐化 / DMG 绿屏 / 高清增强。后处理只作用于游戏画面，菜单 UI 不受影响。亮度对比度与饱和度以 50 为中性，其余滤镜 0 为关闭、100 最强。",
-            "選擇上螢幕畫面濾鏡（快捷鍵 F4）：自動、像素點對點、平滑線性，以及銳化 / 掃描線 / LCD 子畫素 / NDS 色彩校正 / 亮度對比 / 飽和度 / NTSC 滲色 / 強銳化 / DMG 綠屏 / 高清增強。後處理只作用於遊戲畫面，選單 UI 不受影響。亮度對比與飽和度以 50 為中性，其餘濾鏡 0 為關閉、100 最強。",
-            "Top screen filter (shortcut F4): Auto, Pixel, Smooth, plus Sharp / Scanline / LCD / NDS Color / Brightness / Saturation / NTSC / Ultra Sharp / DMG / HD Enhance. Post filters affect the game image only; menus stay untouched. Brightness and Saturation are neutral at 50; others 0=off, 100=strongest.",
-            "上画面のフィルタを選択します (F4)：自動、ドット絵、スムース、シャープ / スキャンライン / LCD / NDS 色補正 / 明るさ / 彩度 / NTSC / 強シャープ / DMG / HD。後処理はゲーム画面のみ。明るさと彩度は 50 が中性、他は 0 でオフ・100 で最強です。"));
+            "选择上屏画面滤镜（快捷键 F4）：默认（不加滤镜）、像素点对点、平滑线性，以及锐化 / 扫描线 / LCD 子像素 / NDS 色彩校正 / 亮度对比度 / 饱和度 / NTSC 渗色 / 强锐化 / DMG 绿屏 / 高清增强。后处理只作用于游戏画面，菜单 UI 不受影响。亮度对比度与饱和度以 50 为中性，其余滤镜 0 为关闭、100 最强。",
+            "選擇上螢幕畫面濾鏡（快捷鍵 F4）：預設（不加濾鏡）、像素點對點、平滑線性，以及銳化 / 掃描線 / LCD 子畫素 / NDS 色彩校正 / 亮度對比 / 飽和度 / NTSC 滲色 / 強銳化 / DMG 綠屏 / 高清增強。後處理只作用於遊戲畫面，選單 UI 不受影響。亮度對比與飽和度以 50 為中性，其餘濾鏡 0 為關閉、100 最強。",
+            "Top screen filter (shortcut F4): Default (no filter), Pixel, Smooth, plus Sharp / Scanline / LCD / NDS Color / Brightness / Saturation / NTSC / Ultra Sharp / DMG / HD Enhance. Post filters affect the game image only; menus stay untouched. Brightness and Saturation are neutral at 50; others 0=off, 100=strongest.",
+            "上画面のフィルタを選択します (F4)：デフォルト（フィルタなし）、ドット絵、スムース、シャープ / スキャンライン / LCD / NDS 色補正 / 明るさ / 彩度 / NTSC / 強シャープ / DMG / HD。後処理はゲーム画面のみ。明るさと彩度は 50 が中性、他は 0 でオフ・100 で最強です。"));
 
         auto& btn = left.add_select_button({
             .key = i18n::pick("滤镜 (上屏, F4)", "濾鏡 (上螢幕, F4)", "Filter (Top, F4)", "フィルタ (上画面, F4)"),
@@ -1225,10 +1225,10 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
     // Filter（下屏独立）
     {
         auto help = Rml::String(i18n::pick(
-            "下屏独立滤镜：默认自动（不额外处理）。可与上屏设置不同，例如上屏用锐化、下屏用 NDS 色彩校正。自动 / 像素 / 平滑不参与后处理。",
-            "下螢幕獨立濾鏡：預設自動（不額外處理）。可與上螢幕設定不同，例如上螢幕用銳化、下螢幕用 NDS 色彩校正。自動 / 像素 / 平滑不參與後處理。",
-            "Independent bottom screen filter: Auto by default. Can differ from the top screen, e.g. Sharp on top and NDS Color on bottom. Auto / Pixel / Smooth are not post-processed.",
-            "下画面の独立フィルタ：既定は自動。上画面と異なる設定が可能です。自動 / ドット絵 / スムースは後処理対象外です。"));
+            "下屏独立滤镜：默认为不加滤镜。可与上屏设置不同，例如上屏用锐化、下屏用 NDS 色彩校正。默认 / 像素 / 平滑不参与后处理。",
+            "下螢幕獨立濾鏡：預設為不加濾鏡。可與上螢幕設定不同，例如上螢幕用銳化、下螢幕用 NDS 色彩校正。預設 / 像素 / 平滑不參與後處理。",
+            "Independent bottom screen filter: Default (no filter). Can differ from the top screen, e.g. Sharp on top and NDS Color on bottom. Default / Pixel / Smooth are not post-processed.",
+            "下画面の独立フィルタ：既定はデフォルト（フィルタなし）。上画面と異なる設定が可能です。デフォルト / ドット絵 / スムースは後処理対象外です。"));
 
         auto& btn = left.add_select_button({
             .key = i18n::pick("滤镜 (下屏)", "濾鏡 (下螢幕)", "Filter (Bottom)", "フィルタ (下画面)"),

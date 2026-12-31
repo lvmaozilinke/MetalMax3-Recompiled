@@ -83,7 +83,7 @@ internal sealed unsafe class HostSettings
     public bool PauseUnfocused { get; set; } = false;
     public int FieldCameraDist { get; set; } = 0; // 0=100%, 1=115%, 2=130%, 3=145%
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
-    public bool BattleHudSplit { get; set; } = false;
+    public bool BattleHudSplit { get; set; } = true;
     /// <summary>进入战斗时的画面过渡：0=关闭，1..9=九种动态转场效果。</summary>
     public int BattleTransitionMode { get; set; } = 3;
     /// <summary>进入战斗过渡效果强度（1..100）。</summary>

@@ -5312,7 +5312,7 @@ internal static unsafe class Program
                         GraphicsFilter.UltraSharp => "强锐化",
                         GraphicsFilter.Dmg => "DMG 绿屏",
                         GraphicsFilter.HdEnhance => "高清增强",
-                        _ => "自动",
+                        _ => "默认",
                     };
                     UiBridge.mm3_ui_show_toast("info", "滤镜", flt, 1400);
                     break;
