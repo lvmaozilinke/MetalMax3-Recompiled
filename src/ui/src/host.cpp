@@ -172,12 +172,55 @@ struct State {
 State s;
 
 void load_cjk_fallback_fonts(bool registerSimHeiAlias) {
+    auto try_load_file = [registerSimHeiAlias](const fs::path& path) -> bool {
+        std::error_code ec;
+        if (!fs::exists(path, ec)) return false;
+        std::ifstream ifs(path, std::ios::binary | std::ios::ate);
+        if (!ifs) return false;
+        const std::streamsize sz = ifs.tellg();
+        if (sz <= 0 || sz > 64 * 1024 * 1024) return false;
+        ifs.seekg(0, std::ios::beg);
+        std::vector<Rml::byte> buf(static_cast<size_t>(sz));
+        if (!ifs.read(reinterpret_cast<char*>(buf.data()), sz)) return false;
+        s.runtimeFonts.push_back(std::move(buf));
+        const auto& stored = s.runtimeFonts.back();
+        if (Rml::LoadFontFace({stored.data(), stored.size()}, "MM3CJK",
+                              Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, true, 0)) {
+            if (registerSimHeiAlias)
+                Rml::LoadFontFace({stored.data(), stored.size()}, "SimHei",
+                                  Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, false, 0);
+            std::fprintf(stderr, "mm3_ui: loaded CJK fallback font %s\n", path.string().c_str());
+            return true;
+        }
+        s.runtimeFonts.pop_back();
+        return false;
+    };
+
+    // 1. Optional portable font dropped into <app>/data/fonts/
+    const char* base = SDL_GetBasePath();
+    const fs::path baseDir = (base && *base) ? fs::path(base) : fs::current_path();
+    for (const char* rel : {
+             "data/fonts/NotoSansSC-Regular.ttf",
+             "data/fonts/NotoSansCJK-Regular.ttc",
+             "data/fonts/cjk.ttf",
+             "data/fonts/cjk.ttc",
+         }) {
+        if (try_load_file(baseDir / rel)) return;
+    }
+
+    // 2. OS system CJK fonts (plus Wine/Proton Z:/ paths for Steam Deck / Linux)
     static const char* const kCandidates[] = {
 #if defined(_WIN32)
         "C:/Windows/Fonts/msyh.ttc",
         "C:/Windows/Fonts/NotoSansSC-VF.ttf",
         "C:/Windows/Fonts/simhei.ttf",
         "C:/Windows/Fonts/YuGothR.ttc",
+        "Z:/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "Z:/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "Z:/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "Z:/usr/share/fonts/noto-cjk/NotoSansCJKsc-Regular.otf",
+        "Z:/usr/share/fonts/adobe-source-han-sans/SourceHanSansCN-Regular.otf",
+        "Z:/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
 #elif defined(__APPLE__)
         "/System/Library/Fonts/PingFang.ttc",
         "/System/Library/Fonts/Hiragino Sans GB.ttc",
@@ -189,26 +232,21 @@ void load_cjk_fallback_fonts(bool registerSimHeiAlias) {
 #endif
     };
     for (const char* path : kCandidates) {
-        std::error_code ec;
-        if (!fs::exists(path, ec)) continue;
-        std::ifstream ifs(path, std::ios::binary | std::ios::ate);
-        if (!ifs) continue;
-        const std::streamsize sz = ifs.tellg();
-        if (sz <= 0 || sz > 64 * 1024 * 1024) continue;
-        ifs.seekg(0, std::ios::beg);
-        std::vector<Rml::byte> buf(static_cast<size_t>(sz));
-        if (!ifs.read(reinterpret_cast<char*>(buf.data()), sz)) continue;
-        s.runtimeFonts.push_back(std::move(buf));
-        const auto& stored = s.runtimeFonts.back();
-        if (Rml::LoadFontFace({stored.data(), stored.size()}, "MM3CJK",
-                              Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, true, 0)) {
-            if (registerSimHeiAlias)
-                Rml::LoadFontFace({stored.data(), stored.size()}, "SimHei",
-                                  Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, false, 0);
-            break;
-        }
-        s.runtimeFonts.pop_back();
+        if (try_load_file(path)) return;
     }
+
+    // 3. Guaranteed fallback: embedded FusionPixel12-ZH so CJK UI never renders blank
+    if (const Asset* a = find_asset("res/fonts/FusionPixel12-ZH.ttf")) {
+        if (Rml::LoadFontFace({reinterpret_cast<const Rml::byte*>(a->data), a->size}, "MM3CJK",
+                              Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, true)) {
+            if (registerSimHeiAlias)
+                Rml::LoadFontFace({reinterpret_cast<const Rml::byte*>(a->data), a->size}, "SimHei",
+                                  Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, false);
+            std::fprintf(stderr, "mm3_ui: using embedded FusionPixel12-ZH as CJK fallback font\n");
+            return;
+        }
+    }
+    std::fprintf(stderr, "mm3_ui: warning: no CJK fallback font available\n");
 }
 
 void load_fonts() {
