@@ -3390,7 +3390,11 @@ void SettingsWindow::build_cheats_tab(Rml::Element* content) {
         i18n::pick("编辑自定义金手指", "編輯自訂金手指", "Edit Custom Cheats", "カスタムチートを編集"));
     editCheatsBtn.on_pressed([] {
         play_sound(kSoundClick);
+#if defined(__ANDROID__) || defined(MM3_UI_ANDROID)
+        app().emit(MM3_ACT_CUSTOM_CHEATS_OPEN);
+#else
         show_custom_cheats_editor();
+#endif
     });
     auto& openCheatsBtn = left.add_button(
         i18n::pick("用系统编辑器打开 custom.txt", "用系統編輯器開啟 custom.txt",

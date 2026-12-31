@@ -3793,9 +3793,20 @@ internal static unsafe class AndroidHost
         {
             try
             {
+                var metrics = activity.Resources?.DisplayMetrics;
+                float density = metrics?.Density ?? 1f;
+                int heightPx = metrics?.HeightPixels ?? (int)(720 * density);
+                // 横屏手机可用高度仅 ~360dp，限制编辑区高度并配合 AdjustResize，确保底部「保存并应用」按钮始终可见。
+                int maxEditPx = Math.Clamp((int)(heightPx * 0.28f), (int)(88 * density), (int)(240 * density));
+                int padH = (int)(16 * density);
+                int padV = (int)(4 * density);
+
                 var edit = new global::Android.Widget.EditText(activity);
                 edit.SetSingleLine(false);
                 edit.SetHorizontallyScrolling(false);
+                edit.VerticalScrollBarEnabled = true;
+                edit.SetMinHeight((int)(72 * density));
+                edit.SetMaxHeight(maxEditPx);
                 edit.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 12f);
                 edit.SetTextIsSelectable(true);
                 edit.Gravity = global::Android.Views.GravityFlags.Top | global::Android.Views.GravityFlags.Start;
@@ -3803,16 +3814,15 @@ internal static unsafe class AndroidHost
                 edit.Text = initial ?? "";
                 edit.SetSelection(edit.Text?.Length ?? 0);
 
-                float density = activity.Resources?.DisplayMetrics?.Density ?? 1f;
-                int pad = (int)(20 * density);
                 var container = new global::Android.Widget.FrameLayout(activity);
-                container.SetPadding(pad, (int)(8 * density), pad, 0);
+                container.SetPadding(padH, padV, padH, padV);
                 container.AddView(edit, new global::Android.Widget.FrameLayout.LayoutParams(
-                    global::Android.Views.ViewGroup.LayoutParams.MatchParent, (int)(320 * density)));
+                    global::Android.Views.ViewGroup.LayoutParams.MatchParent,
+                    global::Android.Views.ViewGroup.LayoutParams.WrapContent));
 
                 var builder = new global::Android.App.AlertDialog.Builder(activity);
                 builder.SetTitle("自定义金手指");
-                builder.SetMessage("编辑 data/cheats/custom.txt：支持「地址:值[:宽度]」与 Action Replay 码；保存后立即生效，联机时自动停用。");
+                builder.SetMessage("格式：地址:值[:宽度] 或 Action Replay 码；保存后立即生效。");
                 builder.SetView(container);
                 builder.SetPositiveButton("保存并应用", (_, _) =>
                 {
@@ -3828,7 +3838,22 @@ internal static unsafe class AndroidHost
                     }
                 });
                 builder.SetNegativeButton("取消", (_, _) => { });
-                builder.Create()?.Show();
+                var dialog = builder.Create();
+                if (dialog is not null)
+                {
+                    dialog.Window?.SetSoftInputMode(
+                        global::Android.Views.SoftInput.AdjustResize | global::Android.Views.SoftInput.StateVisible);
+                    dialog.ShowEvent += (_, _) =>
+                    {
+                        edit.RequestFocus();
+                        if (activity.GetSystemService(global::Android.Content.Context.InputMethodService)
+                            is global::Android.Views.InputMethods.InputMethodManager imm)
+                        {
+                            imm.ShowSoftInput(edit, global::Android.Views.InputMethods.ShowFlags.Implicit);
+                        }
+                    };
+                    dialog.Show();
+                }
             }
             catch (Exception e)
             {

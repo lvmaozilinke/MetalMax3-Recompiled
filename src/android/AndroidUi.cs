@@ -574,6 +574,46 @@ internal static unsafe class AndroidUi
         settings.EnemyHpScope = Math.Clamp(current.EnemyHpScope, 0, 3);
         settings.EnemyHpStyle = Math.Clamp(current.EnemyHpStyle, 0, 2);
         settings.EncounterRateOpt = current.EncounterRateOpt ? 1 : 0;
+        // 与 SettingsWindow::hide() 的重启判定字段对齐，避免重启后被 BuildSettings() 清零。
+        settings.RmiWindowed = current.RmiWindowed ? 1 : 0;
+        settings.RmiWindowedDebug = current.RmiWindowedDebug ? 1 : 0;
+        settings.NpcDialogueGlyphDebug = current.NpcDialogueGlyphDebug ? 1 : 0;
+        settings.DisabledNpcDialogueModes = current.DisabledNpcDialogueModes;
+        settings.HdDialogText = current.HdDialogText ? 1 : 0;
+        settings.HdDialogFont = Math.Clamp(current.HdDialogFont, 0, 3);
+        settings.HdDialogSize = Math.Clamp(current.HdDialogSize, 0, 4);
+        settings.HdDialogTint = Math.Clamp(current.HdDialogTint, 0, 4);
+        settings.StampShopSellUi = current.StampShopSellUi ? 1 : 0;
+        settings.StampShopSellUiDebug = current.StampShopSellUiDebug ? 1 : 0;
+        settings.Subjobs = current.Subjobs ? 1 : 0;
+        settings.SubjobDedup = current.SubjobDedup ? 1 : 0;
+        settings.ScrapTransfer = current.ScrapTransfer ? 1 : 0;
+        settings.NgDifficulty = current.NgDifficulty ? 1 : 0;
+        // 与桌面 Settings.ToNative 对齐：补全剩余 Mm3UiSettings 字段，避免清空数据后被置 0。
+        settings.PipBorderWidthBias = Math.Clamp(current.PipBorderWidth, NDSRenderer.ViewOptions.MinPipBorderWidth, NDSRenderer.ViewOptions.MaxPipBorderWidth)
+            - NDSRenderer.ViewOptions.MinPipBorderWidth + 1;
+        settings.TankReplaceConfirm = current.TankReplaceConfirm ? 1 : 0;
+        settings.UiStyle = current.UiStyle == 2 ? 2 : 1;
+        settings.BattleActionGap = Math.Clamp(current.BattleActionGap, 1, 4);
+        settings.BattleMessageSpeed = current.BattleMessageSpeed == -1 ? -1 : Math.Clamp(current.BattleMessageSpeed, 1, 4);
+        settings.BattleAnimationSpeed = current.BattleAnimationSpeed == 2 ? 2 : 1;
+        settings.BattleSettlement = current.BattleSettlement ? 1 : 0;
+        settings.BattleBikeSkills = current.BattleBikeSkills ? 1 : 0;
+        settings.EnemyForceDefaults = current.EnemyForceDefaults ? 1 : 0;
+        settings.EnemyHpPct = Math.Clamp(current.EnemyHpPct, 1, 1000000);
+        settings.EnemyAttackPct = Math.Clamp(current.EnemyAttackPct, 1, 6553500);
+        settings.EnemyDefensePct = Math.Clamp(current.EnemyDefensePct, 1, 6553500);
+        settings.EnemySpeedPct = Math.Clamp(current.EnemySpeedPct, 1, 6553500);
+        settings.EnemyStatsHud = current.EnemyStatsHud ? 1 : 0;
+        settings.BattleActorHighlight = current.BattleActorHighlight ? 1 : 0;
+        settings.ActorColor = Math.Clamp(current.ActorColor, 0, 7);
+        settings.ActorSpeed = Math.Clamp(current.ActorSpeed, 0, 200);
+        settings.ActorWidth = Math.Clamp(current.ActorWidth, 50, 200);
+        settings.ActorRed = Math.Clamp(current.ActorRed, 0, 255);
+        settings.ActorGreen = Math.Clamp(current.ActorGreen, 0, 255);
+        settings.ActorBlue = Math.Clamp(current.ActorBlue, 0, 255);
+        settings.BattleCommands = current.BattleCommands ? 1 : 0;
+        settings.AllowUnsafeSavestate = current.AllowUnsafeSavestate ? 1 : 0;
         // 1.9.2 主分支合并：遇敌转场、图鉴/赏金首诱敌、快捷攻击记忆与变身控制（与桌面 Settings.ToNative 对齐）。
         settings.BattleTransitionMode = Math.Clamp(current.BattleTransitionMode, 0, 9) + 1;
         settings.BattleTransitionStrength = Math.Clamp(current.BattleTransitionStrength, 1, 100);
@@ -605,9 +645,9 @@ internal static unsafe class AndroidUi
         settings.WanUdpPort = Math.Clamp(current.WanUdpPort, 1, 65535);
         WriteFixedUtf8(settings.WanServerUrl, 128, AndroidHost.WanServerUrl);
         WriteFixedUtf8(settings.WanNickname, 32, AndroidHost.WanNickname);
-        // Android has no keyboard, so the player can never press the desktop FPS hotkey: show the HUD by default.
-        settings.ShowPerfOverlay = 1;
-        settings.OverlayFlags = 0x0F;
+        // 与 PC 端 Settings.cs / defaults.ini 对齐：性能叠加层默认关闭，并支持在设置中开关与持久化。
+        settings.ShowPerfOverlay = current.ShowPerfOverlay ? 1 : 0;
+        settings.OverlayFlags = current.OverlayFlags & 0x0F;
         // 金手指：与桌面 Settings.ToNative 对齐，拆成低/高 32 位传给原生 UI（持久化值来自 android.ini）。
         settings.CheatFlags = (uint)(current.CheatFlags & 0xFFFFFFFFUL);
         settings.CheatFlagsHi = (uint)((current.CheatFlags >> 32) & AndroidSettings.CheatFlagsHiMask);
@@ -668,6 +708,53 @@ internal static unsafe class AndroidUi
         current.EnemyHpScope = Math.Clamp(native.EnemyHpScope, 0, 3);
         current.EnemyHpStyle = Math.Clamp(native.EnemyHpStyle, 0, 2);
         current.EncounterRateOpt = native.EncounterRateOpt != 0;
+        // 与桌面 Settings.FromNative 对齐，持久化需重启生效的实验性设置。
+        current.RmiWindowed = native.RmiWindowed != 0;
+        current.RmiWindowedDebug = native.RmiWindowedDebug != 0;
+        current.NpcDialogueGlyphDebug = native.NpcDialogueGlyphDebug != 0;
+        current.DisabledNpcDialogueModes = native.DisabledNpcDialogueModes;
+        current.HdDialogText = native.HdDialogText != 0;
+        current.HdDialogFont = Math.Clamp(native.HdDialogFont, 0, 3);
+        current.HdDialogSize = Math.Clamp(native.HdDialogSize, 0, 4);
+        current.HdDialogTint = Math.Clamp(native.HdDialogTint, 0, 4);
+        current.StampShopSellUi = native.StampShopSellUi != 0;
+        current.StampShopSellUiDebug = native.StampShopSellUiDebug != 0;
+        current.Subjobs = native.Subjobs != 0;
+        current.SubjobDedup = native.SubjobDedup != 0;
+        current.ScrapTransfer = native.ScrapTransfer != 0;
+        current.NgDifficulty = native.NgDifficulty != 0;
+        // 与桌面 Settings.FromNative 对齐：回写剩余 Mm3UiSettings 字段并持久化到 android.ini。
+        if (native.PipBorderWidthBias is >= 1 and <= 65)
+        {
+            current.PipBorderWidth = native.PipBorderWidthBias + NDSRenderer.ViewOptions.MinPipBorderWidth - 1;
+        }
+        current.TankReplaceConfirm = native.TankReplaceConfirm != 0;
+        if (native.UiStyle is 1 or 2)
+        {
+            current.UiStyle = native.UiStyle;
+        }
+        if (native.BattleActionGap > 0) current.BattleActionGap = Math.Clamp(native.BattleActionGap, 1, 4);
+        if (native.BattleMessageSpeed != 0) current.BattleMessageSpeed = native.BattleMessageSpeed == -1 ? -1 : Math.Clamp(native.BattleMessageSpeed, 1, 4);
+        if (native.BattleAnimationSpeed > 0) current.BattleAnimationSpeed = native.BattleAnimationSpeed == 2 ? 2 : 1;
+        current.BattleSettlement = native.BattleSettlement != 0;
+        current.BattleBikeSkills = native.BattleBikeSkills != 0;
+        current.EnemyForceDefaults = native.EnemyForceDefaults != 0;
+        if (native.EnemyHpPct > 0) current.EnemyHpPct = Math.Clamp(native.EnemyHpPct, 1, 1000000);
+        if (native.EnemyAttackPct > 0) current.EnemyAttackPct = Math.Clamp(native.EnemyAttackPct, 1, 6553500);
+        if (native.EnemyDefensePct > 0) current.EnemyDefensePct = Math.Clamp(native.EnemyDefensePct, 1, 6553500);
+        if (native.EnemySpeedPct > 0) current.EnemySpeedPct = Math.Clamp(native.EnemySpeedPct, 1, 6553500);
+        if (native.EnemyHpPct > 0) current.EnemyStatsHud = native.EnemyStatsHud != 0;
+        current.BattleActorHighlight = native.BattleActorHighlight != 0;
+        current.ActorColor = Math.Clamp(native.ActorColor, 0, 7);
+        current.ActorSpeed = Math.Clamp(native.ActorSpeed, 0, 200);
+        current.ActorWidth = Math.Clamp(native.ActorWidth, 50, 200);
+        current.ActorRed = Math.Clamp(native.ActorRed, 0, 255);
+        current.ActorGreen = Math.Clamp(native.ActorGreen, 0, 255);
+        current.ActorBlue = Math.Clamp(native.ActorBlue, 0, 255);
+        current.BattleCommands = native.BattleCommands != 0;
+        current.AllowUnsafeSavestate = native.AllowUnsafeSavestate != 0;
+        current.ShowPerfOverlay = native.ShowPerfOverlay != 0;
+        current.OverlayFlags = native.OverlayFlags & 0x0F;
         // 与桌面 Settings.FromNative 对齐：模式 1..10 → 内部 0..9，强度 1..100；其余为直接映射。
         if (native.BattleTransitionMode is >= 1 and <= 10)
         {

@@ -15,16 +15,13 @@ internal sealed class AndroidSettings
 {
     /// <summary>
     /// 0=stacked, 1=top only, 2=bottom only, 3=auto 3D, 4=horizontal, 5=corner overlay.
-    /// <para>
-    /// Defaults to horizontal: phones are 16:9+ in landscape, and stacking two 256x192 screens leaves huge side
-    /// bars, while side-by-side fills the panel much better. Cycle with the 布局 button.
-    /// </para>
+    /// Defaults to corner overlay (5) to match PC <c>defaults.ini</c> (<c>display.layout = corner</c>).
     /// </summary>
-    public int Layout { get; set; } = 4;
+    public int Layout { get; set; } = 5;
 
     public bool SwapScreens { get; set; }
 
-    public int MarginWidth { get; set; }
+    public int MarginWidth { get; set; } = 43;
 
     /// <summary>0..12 (matches NDSRenderer.GraphicsFilter).</summary>
     public int Filter { get; set; }
@@ -41,12 +38,12 @@ internal sealed class AndroidSettings
     /// <summary>0=top-left, 1=top-right, 2=bottom-left, 3=bottom-right.</summary>
     public int PipCorner { get; set; }
 
-    /// <summary>0..8, same table as the desktop PiP size setting.</summary>
-    public int PipSize { get; set; } = 1;
+    /// <summary>0..8, same table as the desktop PiP size setting (8 = mini / 20%, matches defaults.ini).</summary>
+    public int PipSize { get; set; } = 8;
 
-    public bool PipPreferOutside { get; set; } = true;
+    public bool PipPreferOutside { get; set; } = false;
 
-    public bool BattleHudSplit { get; set; }
+    public bool BattleHudSplit { get; set; } = true;
 
     /// <summary>Horizontal side-by-side split ratio (-150..150; 0 = equal, &lt;0 larger top, &gt;0 larger bottom).</summary>
     public int HorizontalSplit { get; set; }
@@ -67,9 +64,9 @@ internal sealed class AndroidSettings
     /// what "4x / 1024x768 game resolution" means. Separate from <see cref="RenderScale"/> (the 2D composite
     /// supersampling factor) because they cost very different amounts and only this one affects 3D sharpness.
     /// </summary>
-    public int RenderScale3D { get; set; } = 1;
+    public int RenderScale3D { get; set; } = 4;
 
-    /// <summary>实验性 120FPS / 3D 帧间插值开关（默认关闭；某些场景会产生果冻感/黑块闪烁，可在设置中手动开启）。</summary>
+    /// <summary>实验性 120FPS / 3D 帧间插值开关（安卓端默认关闭）。</summary>
     public bool Fps120Experimental { get; set; } = false;
 
     /// <summary>
@@ -86,20 +83,59 @@ internal sealed class AndroidSettings
 
     public string GameSpeedLabel => $"{GameSpeedMultiplier:0.#}x";
 
-    /// <summary>战斗 3D 高清背景材质包开关（重启后生效）。含高清素材包的整合包默认开启。</summary>
-#if HD_PACK_DEFAULT
+    /// <summary>战斗 3D 高清背景材质包开关（重启后生效；与 defaults.ini 对齐默认开启，无素材包时自动跳过）。</summary>
     public bool HdBattleBg { get; set; } = true;
-#else
-    public bool HdBattleBg { get; set; } = false;
-#endif
 
     // ---- experimental features (persisted to android.ini so UI toggles survive restart) ------------------------
     public int FieldCameraDist { get; set; }
     public int BattleCameraZoom { get; set; }
-    public bool TankMenuYSwitch { get; set; }
-    public int EnemyHpScope { get; set; }
+    public bool TankMenuYSwitch { get; set; } = true;
+    public int EnemyHpScope { get; set; } = 1;
     public int EnemyHpStyle { get; set; }
     public bool EncounterRateOpt { get; set; }
+
+    // ---- restart-required experimental settings (persisted to android.ini; defaults aligned with Settings.cs) ----
+    public bool RmiWindowed { get; set; }
+    public bool RmiWindowedDebug { get; set; }
+    public bool NpcDialogueGlyphDebug { get; set; }
+    public int DisabledNpcDialogueModes { get; set; }
+    public bool HdDialogText { get; set; }
+    public int HdDialogFont { get; set; }
+    public int HdDialogSize { get; set; }
+    public int HdDialogTint { get; set; }
+    public bool StampShopSellUi { get; set; } = true;
+    public bool StampShopSellUiDebug { get; set; }
+    public bool Subjobs { get; set; } = true;
+    public bool SubjobDedup { get; set; } = true;
+    public bool ScrapTransfer { get; set; } = true;
+    public bool NgDifficulty { get; set; } = true;
+
+    // ---- remaining Mm3UiSettings fields (defaults aligned with src/host/Settings.cs 377001d) ----
+    public int PipBorderWidth { get; set; } = NDSRenderer.ViewOptions.DefaultPipBorderWidth;
+    public bool TankReplaceConfirm { get; set; } = true;
+    public int UiStyle { get; set; } = 1;
+    public int BattleActionGap { get; set; } = 1;
+    public int BattleMessageSpeed { get; set; } = 1;
+    public int BattleAnimationSpeed { get; set; } = 1;
+    public bool BattleSettlement { get; set; } = true;
+    public bool BattleBikeSkills { get; set; }
+    public bool EnemyForceDefaults { get; set; }
+    public int EnemyHpPct { get; set; } = 100;
+    public int EnemyAttackPct { get; set; } = 100;
+    public int EnemyDefensePct { get; set; } = 100;
+    public int EnemySpeedPct { get; set; } = 100;
+    public bool EnemyStatsHud { get; set; }
+    public bool BattleActorHighlight { get; set; } = true;
+    public int ActorColor { get; set; }
+    public int ActorSpeed { get; set; } = 100;
+    public int ActorWidth { get; set; } = 100;
+    public int ActorRed { get; set; } = 255;
+    public int ActorGreen { get; set; } = 180;
+    public int ActorBlue { get; set; } = 40;
+    public bool BattleCommands { get; set; } = true;
+    public bool AllowUnsafeSavestate { get; set; }
+    public bool ShowPerfOverlay { get; set; } = false;
+    public int OverlayFlags { get; set; } = 0x0F;
 
     // ---- 1.9.2 主分支合并：战斗转场 / 图鉴与赏金首诱敌 / 攻击记忆 / 变身控制（与 PC 端默认值一致） ----
     /// <summary>遇敌转场样式（0..9；0=关闭，ToNative 时 +1 以兼容旧版原生 UI 的 0 占位）。</summary>
@@ -331,6 +367,45 @@ internal sealed class AndroidSettings
                     case "enemy_hp_scope": EnemyHpScope = Math.Clamp(Int(value, EnemyHpScope), 0, 3); break;
                     case "enemy_hp_style": EnemyHpStyle = Math.Clamp(Int(value, EnemyHpStyle), 0, 2); break;
                     case "encounter_rate_opt": EncounterRateOpt = Bool(value, EncounterRateOpt); break;
+                    case "rmi_windowed": RmiWindowed = Bool(value, RmiWindowed); break;
+                    case "rmi_windowed_debug": RmiWindowedDebug = Bool(value, RmiWindowedDebug); break;
+                    case "npc_dialogue_glyph_debug": NpcDialogueGlyphDebug = Bool(value, NpcDialogueGlyphDebug); break;
+                    case "disabled_npc_dialogue_modes": DisabledNpcDialogueModes = Int(value, DisabledNpcDialogueModes); break;
+                    case "hd_dialog_text": HdDialogText = Bool(value, HdDialogText); break;
+                    case "hd_dialog_font": HdDialogFont = Math.Clamp(Int(value, HdDialogFont), 0, 3); break;
+                    case "hd_dialog_size": HdDialogSize = Math.Clamp(Int(value, HdDialogSize), 0, 4); break;
+                    case "hd_dialog_tint": HdDialogTint = Math.Clamp(Int(value, HdDialogTint), 0, 4); break;
+                    case "stamp_shop_sell_ui": StampShopSellUi = Bool(value, StampShopSellUi); break;
+                    case "stamp_shop_sell_ui_debug": StampShopSellUiDebug = Bool(value, StampShopSellUiDebug); break;
+                    case "subjobs": Subjobs = Bool(value, Subjobs); break;
+                    case "subjob_dedup": SubjobDedup = Bool(value, SubjobDedup); break;
+                    case "scrap_transfer": ScrapTransfer = Bool(value, ScrapTransfer); break;
+                    case "ng_difficulty": NgDifficulty = Bool(value, NgDifficulty); break;
+                    case "pip_border_width": PipBorderWidth = Math.Clamp(Int(value, PipBorderWidth), NDSRenderer.ViewOptions.MinPipBorderWidth, NDSRenderer.ViewOptions.MaxPipBorderWidth); break;
+                    case "tank_replace_confirm": TankReplaceConfirm = Bool(value, TankReplaceConfirm); break;
+                    case "ui_style": UiStyle = Int(value, UiStyle) == 2 ? 2 : 1; break;
+                    case "battle_action_gap": BattleActionGap = Math.Clamp(Int(value, BattleActionGap), 1, 4); break;
+                    case "battle_message_speed": BattleMessageSpeed = Int(value, BattleMessageSpeed) == -1 ? -1 : Math.Clamp(Int(value, BattleMessageSpeed), 1, 4); break;
+                    case "battle_animation_speed": BattleAnimationSpeed = Int(value, BattleAnimationSpeed) == 2 ? 2 : 1; break;
+                    case "battle_settlement": BattleSettlement = Bool(value, BattleSettlement); break;
+                    case "battle_bike_skills": BattleBikeSkills = Bool(value, BattleBikeSkills); break;
+                    case "enemy_force_defaults": EnemyForceDefaults = Bool(value, EnemyForceDefaults); break;
+                    case "enemy_hp_pct": EnemyHpPct = Math.Clamp(Int(value, EnemyHpPct), 1, 1000000); break;
+                    case "enemy_attack_pct": EnemyAttackPct = Math.Clamp(Int(value, EnemyAttackPct), 1, 6553500); break;
+                    case "enemy_defense_pct": EnemyDefensePct = Math.Clamp(Int(value, EnemyDefensePct), 1, 6553500); break;
+                    case "enemy_speed_pct": EnemySpeedPct = Math.Clamp(Int(value, EnemySpeedPct), 1, 6553500); break;
+                    case "enemy_stats_hud": EnemyStatsHud = Bool(value, EnemyStatsHud); break;
+                    case "battle_actor_highlight": BattleActorHighlight = Bool(value, BattleActorHighlight); break;
+                    case "actor_color": ActorColor = Math.Clamp(Int(value, ActorColor), 0, 7); break;
+                    case "actor_speed": ActorSpeed = Math.Clamp(Int(value, ActorSpeed), 0, 200); break;
+                    case "actor_width": ActorWidth = Math.Clamp(Int(value, ActorWidth), 50, 200); break;
+                    case "actor_red": ActorRed = Math.Clamp(Int(value, ActorRed), 0, 255); break;
+                    case "actor_green": ActorGreen = Math.Clamp(Int(value, ActorGreen), 0, 255); break;
+                    case "actor_blue": ActorBlue = Math.Clamp(Int(value, ActorBlue), 0, 255); break;
+                    case "battle_commands": BattleCommands = Bool(value, BattleCommands); break;
+                    case "allow_unsafe_savestate": AllowUnsafeSavestate = Bool(value, AllowUnsafeSavestate); break;
+                    case "show_perf_overlay": ShowPerfOverlay = Bool(value, ShowPerfOverlay); break;
+                    case "overlay_flags": OverlayFlags = Int(value, OverlayFlags) & 0x0F; break;
                     case "battle_transition_mode": BattleTransitionMode = Math.Clamp(Int(value, BattleTransitionMode), 0, 9); break;
                     case "battle_transition_strength": BattleTransitionStrength = Math.Clamp(Int(value, BattleTransitionStrength), 1, 100); break;
                     case "guide_encounter": GuideEncounter = Bool(value, GuideEncounter); break;
@@ -443,6 +518,45 @@ internal sealed class AndroidSettings
                 $"enemy_hp_scope={Math.Clamp(EnemyHpScope, 0, 3)}",
                 $"enemy_hp_style={Math.Clamp(EnemyHpStyle, 0, 2)}",
                 $"encounter_rate_opt={(EncounterRateOpt ? 1 : 0)}",
+                $"rmi_windowed={(RmiWindowed ? 1 : 0)}",
+                $"rmi_windowed_debug={(RmiWindowedDebug ? 1 : 0)}",
+                $"npc_dialogue_glyph_debug={(NpcDialogueGlyphDebug ? 1 : 0)}",
+                $"disabled_npc_dialogue_modes={DisabledNpcDialogueModes}",
+                $"hd_dialog_text={(HdDialogText ? 1 : 0)}",
+                $"hd_dialog_font={Math.Clamp(HdDialogFont, 0, 3)}",
+                $"hd_dialog_size={Math.Clamp(HdDialogSize, 0, 4)}",
+                $"hd_dialog_tint={Math.Clamp(HdDialogTint, 0, 4)}",
+                $"stamp_shop_sell_ui={(StampShopSellUi ? 1 : 0)}",
+                $"stamp_shop_sell_ui_debug={(StampShopSellUiDebug ? 1 : 0)}",
+                $"subjobs={(Subjobs ? 1 : 0)}",
+                $"subjob_dedup={(SubjobDedup ? 1 : 0)}",
+                $"scrap_transfer={(ScrapTransfer ? 1 : 0)}",
+                $"ng_difficulty={(NgDifficulty ? 1 : 0)}",
+                $"pip_border_width={Math.Clamp(PipBorderWidth, NDSRenderer.ViewOptions.MinPipBorderWidth, NDSRenderer.ViewOptions.MaxPipBorderWidth)}",
+                $"tank_replace_confirm={(TankReplaceConfirm ? 1 : 0)}",
+                $"ui_style={(UiStyle == 2 ? 2 : 1)}",
+                $"battle_action_gap={Math.Clamp(BattleActionGap, 1, 4)}",
+                $"battle_message_speed={(BattleMessageSpeed == -1 ? -1 : Math.Clamp(BattleMessageSpeed, 1, 4))}",
+                $"battle_animation_speed={(BattleAnimationSpeed == 2 ? 2 : 1)}",
+                $"battle_settlement={(BattleSettlement ? 1 : 0)}",
+                $"battle_bike_skills={(BattleBikeSkills ? 1 : 0)}",
+                $"enemy_force_defaults={(EnemyForceDefaults ? 1 : 0)}",
+                $"enemy_hp_pct={Math.Clamp(EnemyHpPct, 1, 1000000)}",
+                $"enemy_attack_pct={Math.Clamp(EnemyAttackPct, 1, 6553500)}",
+                $"enemy_defense_pct={Math.Clamp(EnemyDefensePct, 1, 6553500)}",
+                $"enemy_speed_pct={Math.Clamp(EnemySpeedPct, 1, 6553500)}",
+                $"enemy_stats_hud={(EnemyStatsHud ? 1 : 0)}",
+                $"battle_actor_highlight={(BattleActorHighlight ? 1 : 0)}",
+                $"actor_color={Math.Clamp(ActorColor, 0, 7)}",
+                $"actor_speed={Math.Clamp(ActorSpeed, 0, 200)}",
+                $"actor_width={Math.Clamp(ActorWidth, 50, 200)}",
+                $"actor_red={Math.Clamp(ActorRed, 0, 255)}",
+                $"actor_green={Math.Clamp(ActorGreen, 0, 255)}",
+                $"actor_blue={Math.Clamp(ActorBlue, 0, 255)}",
+                $"battle_commands={(BattleCommands ? 1 : 0)}",
+                $"allow_unsafe_savestate={(AllowUnsafeSavestate ? 1 : 0)}",
+                $"show_perf_overlay={(ShowPerfOverlay ? 1 : 0)}",
+                $"overlay_flags={OverlayFlags & 0x0F}",
                 $"battle_transition_mode={Math.Clamp(BattleTransitionMode, 0, 9)}",
                 $"battle_transition_strength={Math.Clamp(BattleTransitionStrength, 1, 100)}",
                 $"guide_encounter={(GuideEncounter ? 1 : 0)}",
