@@ -154,6 +154,7 @@ static void draw_list(Rml::ElementDocument* doc, int x, int y, int w, int h, int
     if (rows.empty()) return;
     // selected 为负时显示单行武器预览。展开后首行为标题，数据行从 0 开始编号。
     const bool preview = selected < 0;
+    panel->SetClass("weapon-preview", preview);
     if (!preview && cursor == 4) return draw_ride_picker(doc, panel, x, y, w, h, rows, selected);
     const int count = 1 + int(std::count(rows.begin(), rows.end(), '\n'));
     // 特技和道具按一行标题加九行数据计算行高。末页只缩短面板，避免放大剩余几行。
@@ -165,14 +166,17 @@ static void draw_list(Rml::ElementDocument* doc, int x, int y, int w, int h, int
     // 从主栏上沿 y 向上排布，面板上下共留 6 像素，底部距主栏 3 像素。
     const int top = y - line * count - 9;
     position(panel, left, top, width, count * line + 6);
-    panel->SetProperty("font-size", px(std::max(1, std::min(line*62/100, width/14))));
+    const int font = preview ? std::min(line * 68 / 100, width / 15) : std::min(line * 62 / 100, width / 14);
+    panel->SetProperty("font-size", px(std::max(1, font)));
     panel->SetProperty("line-height", px(line));
     std::istringstream input(rows);
     std::string markup, text;
     if (preview) {
         // 预览没有标题栏，额外绘制金属内框。粗细随行高缩放，颜色见 .rim.preview。
-        const auto edge = px(std::max(2, line / 10));
-        markup = "<div class='rim preview' style='border-width:" + edge + "'></div>";
+        const auto edge = px(std::max(3, line / 7));
+        markup = "<div class='frame-h upper'></div><div class='frame-h lower'></div>"
+                 "<div class='frame-v west'></div><div class='frame-v east'></div>"
+                 "<div class='rim preview' style='border-width:" + edge + "'></div>";
     }
     for (int i = 0; std::getline(input, text); ++i) {
         auto tab = text.find('\t');
@@ -217,7 +221,8 @@ static void draw_list(Rml::ElementDocument* doc, int x, int y, int w, int h, int
             markup += "<div class='list-icon " + std::string(kind) + " " + art +
                 "' style='decorator: image(/" + root + art + ".png contain)'></div>";
         }
-        markup += "<div class='label" + std::string(vehicle ? " vehicle-name" : art.empty() ? "" : weapon ? " weapon" : " with-icon") +
+        const bool limited = preview && value.find('/') != std::string::npos;
+        markup += "<div class='label" + std::string(limited ? " limited" : vehicle ? " vehicle-name" : art.empty() ? "" : weapon ? " weapon" : " with-icon") +
             "' style='height:" + px(line) + "'>" + label + "</div>";
         if (head)
         {
@@ -237,7 +242,7 @@ static void draw_list(Rml::ElementDocument* doc, int x, int y, int w, int h, int
         else if (auto slash = value.find('/'); slash != std::string::npos)
             markup += "<div class='count ratio'><span class='current'>" + value.substr(0, slash) +
                 "</span><span class='slash'>/</span><span class='maximum'>" + value.substr(slash + 1) + "</span></div>";
-        else markup += "<div class='count'>" + value + "</div>";
+        else markup += "<div class='count" + std::string(preview && value == "∞" ? " unlimited" : "") + "'>" + value + "</div>";
         markup += "</div>";
     }
     panel->SetInnerRML(markup + "<div class='rim'></div>");

@@ -14,7 +14,7 @@
 .item-icon { width: 10%; height: 82%; }
 .item-header-icon { width: 100%; height: 110%; position: absolute; left: 8%;}
 /* 攻击指令的单行预览、展开后的武器、特殊炮弹。 */
-.preview-icon { left: 10%; width: 12%; height: 82%; }
+.preview-icon { left: 9.5%; width: 13.5%; height: 92%; }
 .weapon-icon { left: 10%; width: 12%; height: 82%; }
 .ammo-icon { left: 10%; width: 12%; height: 82%; }
 /* 想只改某张图，可按文件名追加规则，例如 .skill-icon.skill_heal { height: 90%; } */
@@ -41,27 +41,62 @@ body { pointer-events: none; margin: 0; font-family: Fusion Pixel 12; color: whi
 /* 公共定位。各面板的屏幕坐标、尺寸和字号由 battle_command.cpp 随窗口大小计算。 */
 #bar, #other, #battle-list, .cell, .band, .label, .count, #hand, #tip { position: absolute; }
 /* 主栏底色，按钮之间的缝隙会露出这一层。 */
-#bar { background-color: #100e0c; }
-/* 普通按钮。每格占主栏的 20%，上、左边框较亮，下边框较暗，形成凸起效果。 */
-.cell { box-sizing: border-box; top: 7%; height: 92%; width: 20%; background-color: #35322e; border: 2px #8d887f; border-top-color: #e2ddd3; border-left-color: #cfcac0; border-bottom-color: #141210; }
+#bar { background-color: #2b201bed; border-radius: 0.14em; }
+/* 每个 20% 槽位两侧各留 0.5%，用深色底边做出独立键帽的厚度。 */
+.cell {
+    box-sizing: border-box; top: 8%; height: 84%; width: 19%;
+    background-color: #333235; border-radius: 0.2em;
+    border: 0.05em #161417;
+    border-top-color: #777478; border-left-color: #58555a;
+    border-bottom: 0.10em #100e10;
+}
 /* 按钮顶部叠放三层半透明白色亮带。这里控制最宽的一层，列表标题也复用它。 */
 .band { width: 100%; left: 0; top: 0; height: 50%; background-color: #ffffff14; }
 /* 当前选中的按钮底色。调试热刷新时可以先改这里。 */
-.cell.selected { background-color: #4b4540; }
+.cell .band { height: 48%; border-radius: 0.14em 0.14em 0 0; background-color: #ffffff0d; }
+.cell .band.middle { height: 23%; background-color: #ffffff08; }
+.cell .band.shine { height: 7%; background-color: #ffffff1a; }
+.cell.selected {
+    background-color: #69676a;
+    border-color: #e3dfd8; border-top-color: #fffaf1;
+    border-bottom-color: #a19d99;
+}
+.cell.selected .band { background-color: #ffffff1a; }
 /* 按钮文字。左侧留给图标，图标区域见 .button-icon。 */
-.caption { position: absolute; left: 40%; width: 58%; text-align: center; top: 0; }
+.caption { position: absolute; left: 39%; width: 59%; text-align: center; top: 50%; transform: translateY(-50%); }
 /* 当前指令上方的小三角颜色。位置和字号跟随选中的按钮。 */
 #tip { color: #ff8a1e; }
 /* 第二、三层亮带。高度越小，高光越集中在按钮上沿。 */
 .band.middle { height: 24%; }
 .band.shine { height: 10%; }
 /* 单行武器预览的内框。这里只调颜色，边框粗细由 draw_list 按行高计算。 */
-.rim.preview { border-color: #837b71aa; border-top-color: #d8d1c780; border-bottom-color: #201e1bbc; }
+#battle-list.weapon-preview {
+    background-color: #504945f5; border: 0.10em #000000; border-radius: 0.21em;
+}
+/* 直边向外加厚，四角保留底框的细圆弧。 */
+#battle-list.weapon-preview .frame-h {
+    position: absolute; background-color: #000000; left: 0.14em; right: 0.14em; height: 0.15em;
+}
+#battle-list.weapon-preview .upper { top: -0.15em; }
+#battle-list.weapon-preview .lower { bottom: -0.15em; }
+#battle-list.weapon-preview .frame-v {
+    position: absolute; background-color: #000000; top: 0.14em; bottom: 0.14em; width: 0.15em;
+}
+#battle-list.weapon-preview .west { left: -0.15em; }
+#battle-list.weapon-preview .east { right: -0.15em; }
+#battle-list.weapon-preview .rim { border-radius: 0.10em; border-color: #e3d9ca; }
+#battle-list.weapon-preview .rim.preview {
+    border-color: #665c56; border-top-color: #877b70; border-bottom-color: #756961;
+}
+#battle-list.weapon-preview .label { position: absolute; left: 19%; width: 60%; }
+#battle-list.weapon-preview .label.limited { width: 48%; }
+#battle-list.weapon-preview .count { right: 5%; }
+#battle-list.weapon-preview .count.unlimited { right: 9%; font-size: 140%; }
 /* 武器和特殊炮弹的标题。徽标占标题宽度的 18%，车名另起一栏。 */
-.vehicle-badge { position: absolute; left: 2%; top: 0; width: 28%; height: 100%; }
+.vehicle-badge { position: absolute; left: 0%; top: 10%; width: 28%; height: 80%; }
 .label.vehicle-name { left: 21%; width: 46%; }
 /* 三张图的透明留白不同，分别调图框大小。contain 保持原图比例。 */
-.vehicle-icon { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.vehicle-icon { position: absolute; left: 30%; top: 50%; transform: translate(-50%, -50%); }
 /* 1、3、9 号摩托 */
 .bike .vehicle-icon { width: 135%; height: 215%; decorator: image("/res/static/icons/tank_0.png" contain); }
 /* 2 号赛车，车身在原图中略偏下。 */
@@ -69,7 +104,7 @@ body { pointer-events: none; margin: 0; font-family: Fusion Pixel 12; color: whi
 /* 其余编号车使用坦克。 */
 .tank .vehicle-icon { width: 106%; height: 195%; decorator: image("/res/static/icons/tank_2.png" contain); }
 /* 白色编号叠在车身上，top 控制上下位置，字号相对标题文字。 */
-.vehicle-number { position: absolute; left: 0; top: 10%; width: 100%; height: 100%; text-align: center; font-size: 62%; color: #ffffff; font-effect: outline(1px #000000); }
+.vehicle-number { position: absolute; left: -18%; top: -10%; width: 100%; height: 100%; text-align: center; font-size: 52%; color: #ffffff; font-effect: outline(1px #000000); }
 /* 带图标的行名向右移。武器和人物头像占用的图标栏更宽。 */
 .label.with-icon { left: 15%; }
 .label.weapon { left: 17%; }
@@ -144,8 +179,8 @@ body { pointer-events: none; margin: 0; font-family: Fusion Pixel 12; color: whi
 #hand, #tip { z-index: 5; }
 /* 五个按钮从左到右为攻击、乘降、特技、道具、其他。
    若调整分栏比例，还要同步修改 .cell 的宽度和 C++ 中按五等分定位的光标。 */
-#cmd0 { left: 0%; }
-#cmd1 { left: 20%; }
-#cmd2 { left: 40%; }
-#cmd3 { left: 60%; }
-#cmd4 { left: 80%; }
+#cmd0 { left: 0.5%; }
+#cmd1 { left: 20.5%; }
+#cmd2 { left: 40.5%; }
+#cmd3 { left: 60.5%; }
+#cmd4 { left: 80.5%; }
