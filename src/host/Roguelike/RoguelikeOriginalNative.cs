@@ -240,8 +240,8 @@ internal static class RoguelikeOriginalNative
         return cleaned;
     }
 
-    /// <summary>肉鸽开局初始化原版主存：清理角色名性别后缀、把主角拉到指定初始等级并确保存活满血满技能。</summary>
-    internal static void InitializeRunStartInRam(byte[] ram, int startLevel = 15)
+    /// <summary>肉鸽开局初始化原版主存：清理角色名性别后缀、按可选初始职业重算属性、拉到目标等级并确保存活满血满技能。</summary>
+    internal static void InitializeRunStartInRam(byte[] ram, int startLevel = 15, RogueStarterProfile? starterProfile = null)
     {
         if (ram.Length < RamSize) return;
         SanitizeHumanNamesInRam(ram);
@@ -250,19 +250,39 @@ internal static class RoguelikeOriginalNative
         {
             int h = HumanBase + lead * HumanStride;
             int stats = h + StatOffset;
-            int curLv = U16(ram, h + 0x10);
-            if (curLv < startLevel)
+            if (starterProfile != null)
             {
-                int delta = startLevel - Math.Max(1, curLv);
-                var growth = GetJobGrowth(ram[At(h + 0x0C)]);
-                W16(ram, h + 0x10, startLevel);
-                int nextMaxHp = Math.Clamp(U16(ram, stats) + growth.Hp * delta, 1, 9999);
+                int targetClass = Math.Clamp(starterProfile.ClassId, 0, 14);
+                ram[At(h + 0x0C)] = (byte)targetClass;
+                var growth = GetJobGrowth(targetClass);
+                int lv = Math.Clamp(startLevel, 1, 99);
+                int delta = Math.Max(0, lv - 1);
+                W16(ram, h + 0x10, lv);
+                int nextMaxHp = Math.Clamp(50 + growth.Hp * delta, 1, 9999);
                 W16(ram, stats, nextMaxHp);
                 ReadOnlySpan<int> gains = [growth.Str, growth.Sta, growth.Spd, growth.Combat, growth.Drive, growth.Destroy, growth.Man];
                 for (int i = 0; i < 7; i++)
                 {
                     int addr = stats + 2 + i * 2;
-                    W16(ram, addr, Math.Clamp(U16(ram, addr) + gains[i] * delta, 0, 9999));
+                    W16(ram, addr, Math.Clamp(8 + gains[i] * delta, 0, 9999));
+                }
+            }
+            else
+            {
+                int curLv = U16(ram, h + 0x10);
+                if (curLv < startLevel)
+                {
+                    int delta = startLevel - Math.Max(1, curLv);
+                    var growth = GetJobGrowth(ram[At(h + 0x0C)]);
+                    W16(ram, h + 0x10, startLevel);
+                    int nextMaxHp = Math.Clamp(U16(ram, stats) + growth.Hp * delta, 1, 9999);
+                    W16(ram, stats, nextMaxHp);
+                    ReadOnlySpan<int> gains = [growth.Str, growth.Sta, growth.Spd, growth.Combat, growth.Drive, growth.Destroy, growth.Man];
+                    for (int i = 0; i < 7; i++)
+                    {
+                        int addr = stats + 2 + i * 2;
+                        W16(ram, addr, Math.Clamp(U16(ram, addr) + gains[i] * delta, 0, 9999));
+                    }
                 }
             }
             ram[At(h + 0x0E)] = 0;

@@ -1,0 +1,1384 @@
+{
+  "mm2r": {
+    "label": "MM2R",
+    "rom": "C:\\Games\\MM2R\\重装机兵2R意译版（臭鼬蓝蛙）.nds",
+    "rom_size": 67108864,
+    "dir_count": 899,
+    "file_count": 916,
+    "groups": {
+      "Battle/": {
+        "dirs": 636,
+        "files": 636
+      },
+      "Char/": {
+        "dirs": 1,
+        "files": 1
+      },
+      "Tank/": {
+        "dirs": 53,
+        "files": 53
+      },
+      "World/": {
+        "dirs": 2,
+        "files": 2
+      },
+      "SubMap/": {
+        "dirs": 2,
+        "files": 2
+      },
+      "OBJ/": {
+        "dirs": 2,
+        "files": 2
+      },
+      "EVENT/": {
+        "dirs": 3,
+        "files": 3
+      },
+      "Script/": {
+        "dirs": 89,
+        "files": 89
+      },
+      "xls/": {
+        "dirs": 88,
+        "files": 89
+      }
+    },
+    "paks": {
+      "xls/data/pack_data.pak": {
+        "valid": true,
+        "size": 375672,
+        "raw_count": 77,
+        "member_pairs": 38,
+        "table_off": 1368,
+        "name_pool_size": 780,
+        "sample_frags": [
+          "ACT_MSG.NAM",
+          "MESSAGE.NAM",
+          "BTL_",
+          "ARR",
+          "NAM",
+          "NIT_INITDATA.",
+          "TEM.ARR",
+          "I",
+          "WEPON.ARR",
+          "AR",
+          "HASSIS.ARR",
+          "C",
+          "UNIT.ARR",
+          "COUNT_DATA.NAM",
+          "EN",
+          "E_MONSTER.",
+          "GINE.ARR",
+          "DEFINE.ARR",
+          "INIT.ARR",
+          "FLAG_"
+        ],
+        "top_magics": [
+          [
+            "00000000",
+            5
+          ],
+          [
+            "00009892",
+            3
+          ],
+          [
+            "00001400",
+            2
+          ],
+          [
+            "00002400",
+            1
+          ],
+          [
+            "02004305",
+            1
+          ],
+          [
+            "00002153",
+            1
+          ],
+          [
+            "01110000",
+            1
+          ],
+          [
+            "00001fff",
+            1
+          ]
+        ],
+        "member_sizes": [
+          27916,
+          5536,
+          1748,
+          630,
+          462,
+          6800,
+          7220,
+          612,
+          2780,
+          62424,
+          8536,
+          1476,
+          4158,
+          875,
+          2120,
+          2058
+        ]
+      },
+      "Char/pack_data.pak": {
+        "valid": true,
+        "size": 1280652,
+        "raw_count": 456,
+        "member_pairs": 228,
+        "table_off": 3272,
+        "name_pool_size": 286,
+        "sample_frags": [
+          ".TBL",
+          "NPC",
+          ".TEX",
+          "_01.TEX",
+          "1",
+          "2.TEX",
+          "3.TEX",
+          "3",
+          "4.TEX",
+          "5.TEX",
+          "5",
+          "1.TEX",
+          "_0",
+          "6.TEX",
+          "7.TEX",
+          "8.TEX",
+          "9.TEX",
+          "0",
+          "_",
+          "0.TEX"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            227
+          ],
+          [
+            "59020000",
+            1
+          ]
+        ],
+        "member_sizes": [
+          2404,
+          5472,
+          304,
+          5636,
+          5636,
+          312,
+          5636,
+          5504,
+          312,
+          1968,
+          640,
+          628,
+          5524,
+          724,
+          292,
+          284
+        ]
+      },
+      "Tank/pack_data.pak": {
+        "valid": true,
+        "size": 812260,
+        "raw_count": 138,
+        "member_pairs": 69,
+        "table_off": 892,
+        "name_pool_size": 204,
+        "sample_frags": [
+          "1_01.MOG",
+          "2_01.MOG",
+          "3_01.MOG",
+          "4_01.MOG",
+          "5_01.MOG",
+          "6_01.MOG",
+          "7_01.MOG",
+          "8_01.MOG",
+          "9_01.MOG",
+          "0",
+          "TANK",
+          "0_01.MOG",
+          "1",
+          "BACK01.MOG",
+          "1.MOG",
+          "2.MOG",
+          "3.MOG",
+          "4.MOG",
+          "5.MOG",
+          "6.MOG"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            69
+          ]
+        ],
+        "member_sizes": [
+          32380,
+          33140,
+          31292,
+          36892,
+          38736,
+          34384,
+          37920,
+          31892,
+          31304,
+          35352,
+          31512,
+          37200,
+          34292,
+          41964,
+          35368,
+          18496
+        ]
+      },
+      "World/pack_data.pak": {
+        "valid": true,
+        "size": 4193632,
+        "raw_count": 201,
+        "member_pairs": 100,
+        "table_off": 1522,
+        "name_pool_size": 156,
+        "sample_frags": [
+          "FMA",
+          "MOG",
+          "1.",
+          "2.",
+          "3.",
+          "4.",
+          "5.",
+          "6.",
+          "7.",
+          "8.",
+          "9.",
+          "0",
+          "A",
+          "0.",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            50
+          ],
+          [
+            "68000000",
+            47
+          ],
+          [
+            "c8000000",
+            2
+          ],
+          [
+            "88010000",
+            1
+          ]
+        ],
+        "member_sizes": [
+          104,
+          49740,
+          104,
+          52952,
+          104,
+          43672,
+          104,
+          77636,
+          104,
+          68656,
+          104,
+          72372,
+          200,
+          71260,
+          104,
+          50116
+        ]
+      },
+      "World/tex/pack_data.pak": {
+        "valid": true,
+        "size": 827572,
+        "raw_count": 281,
+        "member_pairs": 140,
+        "table_off": 2996,
+        "name_pool_size": 1076,
+        "sample_frags": [
+          "ANA1.TEX",
+          "BB1.TEX",
+          "ADD_",
+          "G01.TEX",
+          "IL01.TEX",
+          "BU",
+          "2.TEX",
+          "3.TEX",
+          "CR0",
+          "4.TEX",
+          "FALLPOINT.TEX",
+          "1.TEX",
+          "CON.TEX",
+          "GAKE.TEX",
+          "3_",
+          "6.TEX",
+          "7.TEX",
+          "8.TEX",
+          "0",
+          "11.TEX"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            140
+          ]
+        ],
+        "member_sizes": [
+          632,
+          2248,
+          1112,
+          1352,
+          2104,
+          2120,
+          1784,
+          8328,
+          24952,
+          24920,
+          1960,
+          3480,
+          6504,
+          1880,
+          25528,
+          25064
+        ]
+      },
+      "SubMap/pack_data.pak": {
+        "valid": true,
+        "size": 15670569,
+        "raw_count": 1656,
+        "member_pairs": 828,
+        "table_off": 14940,
+        "name_pool_size": 1376,
+        "sample_frags": [
+          "FMA",
+          "MOG",
+          ".",
+          "_ATT.COL",
+          "R01F01",
+          "1F01",
+          "R0",
+          "2F01",
+          "3F01",
+          "4F01",
+          "5F01",
+          "ATT.COL",
+          "ETENT.COP",
+          "_",
+          "OUT.COP",
+          "WTENT.COP",
+          "1",
+          "2",
+          "A0",
+          "A01"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            194
+          ],
+          [
+            "LOC.",
+            193
+          ],
+          [
+            "20100100",
+            68
+          ],
+          [
+            "60000000",
+            63
+          ],
+          [
+            "68000000",
+            40
+          ],
+          [
+            "0c700100",
+            38
+          ],
+          [
+            "4c000000",
+            19
+          ],
+          [
+            "42000000",
+            18
+          ]
+        ],
+        "member_sizes": [
+          280,
+          28012,
+          96,
+          9876,
+          216,
+          96,
+          10288,
+          276,
+          96,
+          10636,
+          224,
+          96,
+          11592,
+          280,
+          96,
+          8916
+        ]
+      },
+      "SubMap/tex/pack_data.pak": {
+        "valid": true,
+        "size": 5898996,
+        "raw_count": 3346,
+        "member_pairs": 1673,
+        "table_off": 30788,
+        "name_pool_size": 8946,
+        "sample_frags": [
+          "5.TEX",
+          "6.TEX",
+          "01R09AWALL0",
+          "7.TEX",
+          "8.TEX",
+          "A01.TEX",
+          "1.TEX",
+          "2.TEX",
+          "C",
+          "L00_COM",
+          "SNDOOR.TEX",
+          "A",
+          "04RUBBLEA01.TEX",
+          "B",
+          "ACK_0",
+          "B16GARE03.TEX",
+          "G",
+          "CON.TEX",
+          "3_",
+          ".TEX"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            1673
+          ]
+        ],
+        "member_sizes": [
+          1112,
+          1224,
+          1520,
+          2328,
+          808,
+          952,
+          808,
+          1336,
+          1048,
+          2408,
+          904,
+          648,
+          28424,
+          2264,
+          4424,
+          4552
+        ]
+      },
+      "Battle/MAP/pack_data.pak": {
+        "valid": true,
+        "size": 206398,
+        "raw_count": 106,
+        "member_pairs": 53,
+        "table_off": 850,
+        "name_pool_size": 62,
+        "sample_frags": [
+          "FMA",
+          "MOG",
+          "1.",
+          "2.",
+          "3.",
+          "4.",
+          "5.",
+          "6.",
+          "7.",
+          "8.",
+          "9.",
+          "0",
+          "BGB",
+          "0.",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "\u0001"
+        ],
+        "top_magics": [
+          [
+            "60000000",
+            27
+          ],
+          [
+            "CHNK",
+            26
+          ]
+        ],
+        "member_sizes": [
+          96,
+          4292,
+          96,
+          8544,
+          96,
+          2828,
+          96,
+          992,
+          96,
+          4664,
+          96,
+          5864,
+          96,
+          1512,
+          96,
+          3612
+        ]
+      },
+      "Battle/MAP/tex/pack_data.pak": {
+        "valid": true,
+        "size": 779356,
+        "raw_count": 353,
+        "member_pairs": 176,
+        "table_off": 4192,
+        "name_pool_size": 1768,
+        "sample_frags": [
+          "B26BELTCON.TEX",
+          "B",
+          "2.TEX",
+          "3.TEX",
+          "0",
+          "OR01.TEX",
+          "5FLO",
+          "CON.TEX",
+          "FLO06.TEX",
+          "9",
+          "PIER02.TEX",
+          "SEA.TEX",
+          "1.TEX",
+          "YUKA0",
+          "0SAND01.TEX",
+          "1",
+          "4.TEX",
+          "OR.TEX",
+          "FLO",
+          "SENTOUEN.TEX"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            176
+          ]
+        ],
+        "member_sizes": [
+          1336,
+          1272,
+          1256,
+          2200,
+          696,
+          2152,
+          2280,
+          1768,
+          2456,
+          1288,
+          8504,
+          2264,
+          1128,
+          360,
+          1676,
+          600
+        ]
+      },
+      "Battle/enemy/pack_data.pak": {
+        "valid": true,
+        "size": 8,
+        "raw_count": 0,
+        "member_pairs": 0,
+        "table_off": 6,
+        "name_pool_size": 8,
+        "sample_frags": [],
+        "top_magics": [],
+        "member_sizes": []
+      }
+    },
+    "battle_enemy_subdirs": [
+      "Battle/enemy/",
+      "Battle/enemy/ez001/",
+      "Battle/enemy/ez001/tex/",
+      "Battle/enemy/ez001/tex02/",
+      "Battle/enemy/ez001/tex03/",
+      "Battle/enemy/ez002/",
+      "Battle/enemy/ez002/tex/",
+      "Battle/enemy/ez002/tex02/",
+      "Battle/enemy/ez002/tex03/",
+      "Battle/enemy/ez002/tex04/",
+      "Battle/enemy/ez003/",
+      "Battle/enemy/ez003/tex/",
+      "Battle/enemy/ez003/tex02/",
+      "Battle/enemy/ez004/",
+      "Battle/enemy/ez004/tex/",
+      "Battle/enemy/ez004/tex02/",
+      "Battle/enemy/ez004/tex03/",
+      "Battle/enemy/ez005/",
+      "Battle/enemy/ez005/tex/",
+      "Battle/enemy/ez006/"
+    ],
+    "battle_pc_subdirs": [
+      "Battle/PC/",
+      "Battle/PC/BPC00/",
+      "Battle/PC/BPC01/",
+      "Battle/PC/BPC02/",
+      "Battle/PC/BPC03/",
+      "Battle/PC/BPC04/",
+      "Battle/PC/BPC05/",
+      "Battle/PC/BPC06/",
+      "Battle/PC/BPC07/",
+      "Battle/PC/BPC08/",
+      "Battle/PC/BPC09/",
+      "Battle/PC/BPC10/",
+      "Battle/PC/BPC11/",
+      "Battle/PC/BPC12/",
+      "Battle/PC/BPC13/",
+      "Battle/PC/BPC14/",
+      "Battle/PC/BPC15/",
+      "Battle/PC/BPC16/",
+      "Battle/PC/BPC17/",
+      "Battle/PC/BPC18/"
+    ],
+    "xls_npc_subdirs": [
+      "xls/npc/",
+      "xls/npc/C01/",
+      "xls/npc/C02/",
+      "xls/npc/C03/",
+      "xls/npc/C04/",
+      "xls/npc/C05/",
+      "xls/npc/C06/",
+      "xls/npc/C07/",
+      "xls/npc/C08/",
+      "xls/npc/C09/",
+      "xls/npc/C10/",
+      "xls/npc/C11/",
+      "xls/npc/C12/",
+      "xls/npc/C13/",
+      "xls/npc/C14/",
+      "xls/npc/C15/",
+      "xls/npc/C16/",
+      "xls/npc/C17/",
+      "xls/npc/C18/",
+      "xls/npc/C19/"
+    ]
+  },
+  "mm3": {
+    "label": "MM3",
+    "rom": "C:\\Games\\MM3\\MM3-StaticRecomp\\rom\\mm3.nds",
+    "rom_size": 66713600,
+    "dir_count": 174,
+    "file_count": 267,
+    "groups": {
+      "Battle/": {
+        "dirs": 60,
+        "files": 60
+      },
+      "Char/": {
+        "dirs": 1,
+        "files": 1
+      },
+      "Tank/": {
+        "dirs": 29,
+        "files": 29
+      },
+      "World/": {
+        "dirs": 2,
+        "files": 2
+      },
+      "SubMap/": {
+        "dirs": 2,
+        "files": 2
+      },
+      "OBJ/": {
+        "dirs": 2,
+        "files": 2
+      },
+      "EVENT/": {
+        "dirs": 2,
+        "files": 2
+      },
+      "Script/": {
+        "dirs": 52,
+        "files": 52
+      },
+      "xls/": {
+        "dirs": 3,
+        "files": 3
+      }
+    },
+    "paks": {
+      "xls/data/pack_data.pak": {
+        "valid": true,
+        "size": 300148,
+        "raw_count": 51,
+        "member_pairs": 25,
+        "table_off": 978,
+        "name_pool_size": 614,
+        "sample_frags": [
+          "ACT_MSG.NAM",
+          "MESSAGE.NAM",
+          "BTL_",
+          "ARR",
+          "NAM",
+          "NIT_INITDATA.",
+          "TEM.ARR",
+          "I",
+          "WEPON.ARR",
+          "AR",
+          "HASSIS.ARR",
+          "C",
+          "UNIT.ARR",
+          "E_MONSTER.",
+          "GINE.ARR",
+          "EN",
+          "DEFINE.ARR",
+          "INIT.ARR",
+          "FLAG_",
+          "GAIYOU.NAM"
+        ],
+        "top_magics": [
+          [
+            "0000c030",
+            3
+          ],
+          [
+            "00000000",
+            3
+          ],
+          [
+            "00002400",
+            1
+          ],
+          [
+            "0200ae04",
+            1
+          ],
+          [
+            "00004151",
+            1
+          ],
+          [
+            "32006400",
+            1
+          ],
+          [
+            "64005000",
+            1
+          ],
+          [
+            "19005000",
+            1
+          ]
+        ],
+        "member_sizes": [
+          25688,
+          4926,
+          1178,
+          398,
+          366,
+          7040,
+          21268,
+          480,
+          55620,
+          5966,
+          900,
+          6192,
+          640,
+          1246,
+          23998,
+          4360
+        ]
+      },
+      "Char/pack_data.pak": {
+        "valid": true,
+        "size": 1502719,
+        "raw_count": 496,
+        "member_pairs": 248,
+        "table_off": 3540,
+        "name_pool_size": 274,
+        "sample_frags": [
+          "DIRMAKE.BAT",
+          ".TBL",
+          "NPC",
+          ".TEX",
+          "_01.TEX",
+          "1",
+          "2.TEX",
+          "3.TEX",
+          "3",
+          "4.TEX",
+          "5.TEX",
+          "5",
+          "1.TEX",
+          "_0",
+          "6.TEX",
+          "7.TEX",
+          "8.TEX",
+          "9.TEX",
+          "0",
+          "_"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            246
+          ],
+          [
+            "0d0a6563",
+            1
+          ],
+          [
+            "10020000",
+            1
+          ]
+        ],
+        "member_sizes": [
+          235,
+          2112,
+          5472,
+          304,
+          5636,
+          5636,
+          312,
+          5636,
+          5504,
+          312,
+          1968,
+          640,
+          628,
+          5524,
+          724,
+          292
+        ]
+      },
+      "Tank/pack_data.pak": {
+        "valid": true,
+        "size": 713956,
+        "raw_count": 114,
+        "member_pairs": 57,
+        "table_off": 748,
+        "name_pool_size": 204,
+        "sample_frags": [
+          "1_01.MOG",
+          "2_01.MOG",
+          "3_01.MOG",
+          "4_01.MOG",
+          "5_01.MOG",
+          "6_01.MOG",
+          "7_01.MOG",
+          "8_01.MOG",
+          "9_01.MOG",
+          "0",
+          "TANK",
+          "0_01.MOG",
+          "1",
+          "BACK01.MOG",
+          "1.MOG",
+          "2.MOG",
+          "3.MOG",
+          "4.MOG",
+          "5.MOG",
+          "6.MOG"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            57
+          ]
+        ],
+        "member_sizes": [
+          33092,
+          31588,
+          31148,
+          31552,
+          38472,
+          36072,
+          23260,
+          21596,
+          33540,
+          25604,
+          27096,
+          43304,
+          35520,
+          43800,
+          31380,
+          788
+        ]
+      },
+      "World/pack_data.pak": {
+        "valid": true,
+        "size": 4354772,
+        "raw_count": 191,
+        "member_pairs": 95,
+        "table_off": 1494,
+        "name_pool_size": 156,
+        "sample_frags": [
+          "FMA",
+          "MOG",
+          "1.",
+          "2.",
+          "3.",
+          "4.",
+          "5.",
+          "6.",
+          "7.",
+          "8.",
+          "9.",
+          "0",
+          "A",
+          "0.",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6"
+        ],
+        "top_magics": [
+          [
+            "68000000",
+            48
+          ],
+          [
+            "CHNK",
+            47
+          ]
+        ],
+        "member_sizes": [
+          104,
+          17396,
+          104,
+          22192,
+          104,
+          46772,
+          104,
+          27684,
+          104,
+          25028,
+          104,
+          21684,
+          104,
+          50472,
+          104,
+          27556
+        ]
+      },
+      "World/tex/pack_data.pak": {
+        "valid": true,
+        "size": 608474,
+        "raw_count": 229,
+        "member_pairs": 114,
+        "table_off": 2650,
+        "name_pool_size": 1142,
+        "sample_frags": [
+          "AAA.TEX",
+          "ANA1.TEX",
+          "B1.TEX",
+          "OM1.TEX",
+          "B",
+          "CAR1.TEX",
+          "DRA1.TEX",
+          "IWA1.TEX",
+          "AN1.TEX",
+          "US1.TEX",
+          "K",
+          "NUMA1.TEX",
+          "ADD_",
+          "BUG01.TEX",
+          "BGF_",
+          "0MAKI.TEX",
+          "1.TEX",
+          ".TEX",
+          "TRC.TEX",
+          "1"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            114
+          ]
+        ],
+        "member_sizes": [
+          1160,
+          664,
+          2248,
+          712,
+          728,
+          728,
+          712,
+          2408,
+          616,
+          2296,
+          1112,
+          680,
+          4808,
+          3464,
+          2280,
+          4856
+        ]
+      },
+      "SubMap/pack_data.pak": {
+        "valid": true,
+        "size": 16738052,
+        "raw_count": 1499,
+        "member_pairs": 749,
+        "table_off": 13126,
+        "name_pool_size": 304,
+        "sample_frags": [
+          "FMA",
+          "MOG",
+          ".",
+          "_ATT.COL",
+          "L",
+          "P",
+          "_ATT.CO",
+          "1",
+          "2.",
+          "2",
+          "3",
+          "4",
+          "1R0",
+          "C0",
+          "0",
+          "1.",
+          "ODM",
+          "A01F0",
+          "1F0",
+          "A0"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            177
+          ],
+          [
+            "LOC.",
+            171
+          ],
+          [
+            "01000210",
+            39
+          ],
+          [
+            "42000000",
+            19
+          ],
+          [
+            "4c000000",
+            17
+          ],
+          [
+            "60000000",
+            16
+          ],
+          [
+            "68000000",
+            14
+          ],
+          [
+            "01000710",
+            13
+          ]
+        ],
+        "member_sizes": [
+          288,
+          40876,
+          8148,
+          468,
+          288,
+          54292,
+          8832,
+          424,
+          288,
+          69908,
+          8244,
+          304,
+          176,
+          8652,
+          480,
+          60
+        ]
+      },
+      "SubMap/tex/pack_data.pak": {
+        "valid": true,
+        "size": 4060766,
+        "raw_count": 2392,
+        "member_pairs": 1196,
+        "table_off": 24666,
+        "name_pool_size": 8830,
+        "sample_frags": [
+          "04BUILE01.TEX",
+          "01.TEX",
+          "GREEN.TEX",
+          "RED.TEX",
+          "_",
+          "LAMP",
+          "WALL01.TEX",
+          "11R08",
+          "1.TEX",
+          "2.TEX",
+          "WALL0",
+          "3.TEX",
+          "DRAG00.TEX",
+          "GUNST00.TEX",
+          "IMPACT00.TEX",
+          "E_B",
+          "A",
+          "0.TEX",
+          "I_ACOM0",
+          "B1.TEX"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            1196
+          ]
+        ],
+        "member_sizes": [
+          648,
+          1160,
+          632,
+          680,
+          344,
+          1992,
+          2056,
+          1972,
+          632,
+          1516,
+          696,
+          696,
+          968,
+          984,
+          968,
+          984
+        ]
+      },
+      "Battle/MAP/pack_data.pak": {
+        "valid": true,
+        "size": 687228,
+        "raw_count": 234,
+        "member_pairs": 117,
+        "table_off": 1792,
+        "name_pool_size": 72,
+        "sample_frags": [
+          "FMA",
+          "MOG",
+          "1.",
+          "2.",
+          "3.",
+          "4.",
+          "5.",
+          "6.",
+          "7.",
+          "8.",
+          "9.",
+          "0",
+          "BGB",
+          ".",
+          "0.",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5"
+        ],
+        "top_magics": [
+          [
+            "60000000",
+            58
+          ],
+          [
+            "CHNK",
+            58
+          ],
+          [
+            "c8000000",
+            1
+          ]
+        ],
+        "member_sizes": [
+          96,
+          8648,
+          96,
+          11664,
+          96,
+          18828,
+          96,
+          4688,
+          96,
+          684,
+          96,
+          744,
+          96,
+          6076,
+          96,
+          744
+        ]
+      },
+      "Battle/MAP/tex/pack_data.pak": {
+        "valid": true,
+        "size": 1416802,
+        "raw_count": 608,
+        "member_pairs": 304,
+        "table_off": 7558,
+        "name_pool_size": 3304,
+        "sample_frags": [
+          "04BUILE01.TEX",
+          "ARCADE.TEX",
+          "B",
+          "1.TEX",
+          "3.TEX",
+          "5.TEX",
+          "6.TEX",
+          "FLOOR0",
+          "WALL04.TEX",
+          "4",
+          "7DRAINAGE.TEX",
+          "2.TEX",
+          "8_0",
+          "4.TEX",
+          "7.TEX",
+          "0",
+          "48_01.TEX",
+          "2_00.TEX",
+          "6_00.TEX",
+          "5"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            304
+          ]
+        ],
+        "member_sizes": [
+          648,
+          2456,
+          232,
+          408,
+          696,
+          392,
+          696,
+          216,
+          584,
+          552,
+          216,
+          968,
+          312,
+          312,
+          7668,
+          1272
+        ]
+      },
+      "Battle/enemy/pack_data.pak": {
+        "valid": true,
+        "size": 4190086,
+        "raw_count": 166,
+        "member_pairs": 83,
+        "table_off": 974,
+        "name_pool_size": 120,
+        "sample_frags": [
+          ".MOG",
+          "_03.MOG",
+          "1",
+          "2.MOG",
+          "3.MOG",
+          "4.MOG",
+          "5.MOG",
+          "_01.MOG",
+          "5",
+          "6.MOG",
+          "7.MOG",
+          "8.MOG",
+          "9.MOG",
+          "0",
+          "0.MOG",
+          "1.MOG",
+          "2",
+          "7",
+          "3",
+          "_02.MOG"
+        ],
+        "top_magics": [
+          [
+            "CHNK",
+            83
+          ]
+        ],
+        "member_sizes": [
+          33912,
+          28640,
+          21852,
+          44136,
+          21940,
+          24184,
+          29448,
+          4812,
+          7348,
+          15588,
+          25984,
+          2364,
+          11236,
+          6528,
+          4904,
+          27392
+        ]
+      }
+    },
+    "battle_enemy_subdirs": [
+      "Battle/enemy/",
+      "Battle/enemy/tex/",
+      "Battle/enemy/tex02/",
+      "Battle/enemy/tex03/",
+      "Battle/enemy/tex04/",
+      "Battle/enemy/tex05/"
+    ],
+    "battle_pc_subdirs": [
+      "Battle/PC/",
+      "Battle/PC/BPC00/",
+      "Battle/PC/BPC01/",
+      "Battle/PC/BPC02/",
+      "Battle/PC/BPC03/",
+      "Battle/PC/BPC04/",
+      "Battle/PC/BPC05/",
+      "Battle/PC/BPC06/",
+      "Battle/PC/BPC07/",
+      "Battle/PC/BPC09/",
+      "Battle/PC/BPC10/",
+      "Battle/PC/BPC11/",
+      "Battle/PC/BPC12/",
+      "Battle/PC/BPC13/",
+      "Battle/PC/BPC14/",
+      "Battle/PC/BPC15/",
+      "Battle/PC/BPC50/",
+      "Battle/PC/BPC51/",
+      "Battle/PC/BPC52/",
+      "Battle/PC/BPC53/"
+    ],
+    "xls_npc_subdirs": [
+      "xls/npc/"
+    ]
+  }
+}

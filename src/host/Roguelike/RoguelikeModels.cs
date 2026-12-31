@@ -238,6 +238,35 @@ internal static class RogueDifficulties
         => All.FirstOrDefault(d => string.Equals(d.Id, id, StringComparison.Ordinal)) ?? All[0];
 }
 
+/// <summary>
+/// 肉鸽开局初始角色/职业模板（修改器式直写主存主角职业与属性）。
+/// 预留 SourceGame / CharacterPackId / BonusItems 字段，供后续接入 MM2R 角色与专属外观包。
+/// </summary>
+internal sealed record RogueStarterProfile(
+    string Id,
+    string Title,
+    int ClassId,
+    string Summary,
+    string SourceGame = "MM3",
+    string? CharacterPackId = null,
+    (int ItemId, int Qty)[]? BonusItems = null);
+
+internal static class RogueStarterProfiles
+{
+    internal static IReadOnlyList<RogueStarterProfile> All { get; } =
+    [
+        new("mm3_hunter", "猎人", 1, "均衡成长 · 驾驶与战斗兼修（默认职业）"),
+        new("mm3_soldier", "战士", 2, "高血高攻 · 步战突击与重武器核心"),
+        new("mm3_mechanic", "机械师", 3, "驾驶/破坏专精 · 战车维修与拆解特长"),
+        new("mm3_nurse", "护士", 4, "高速高续航 · 治疗与异常状态应对"),
+        new("mm3_wrestler", "摔跤手", 5, "超高HP/腕力 · 近战体术爆发型"),
+        new("mm3_artist", "艺术家", 6, "均衡机动 · 破坏与男子气概成长"),
+    ];
+
+    internal static RogueStarterProfile Find(string? id)
+        => All.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.Ordinal)) ?? All[0];
+}
+
 internal sealed record RogueChoiceOption(
     string Id,
     string Label,

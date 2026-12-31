@@ -102,6 +102,7 @@ internal sealed class RogueRunSaveSnapshot
     public string SavedAt { get; set; } = "";
     public string Summary { get; set; } = "";
     public string DifficultyId { get; set; } = "hunter";
+    public string StarterProfileId { get; set; } = "mm3_hunter";
     public string? ActiveChoiceEncounterId { get; set; }
     public List<string> DefeatedBounties { get; set; } = [];
     public int TotalGoldEarned { get; set; }
@@ -254,6 +255,8 @@ internal sealed class RoguelikeRunState
     internal RogueEventNode? ActiveBattleNode { get; private set; }
     internal string DifficultyId { get; private set; } = "hunter";
     internal RogueDifficultyDef CurrentDifficulty => RogueDifficulties.Find(DifficultyId);
+    internal string StarterProfileId { get; private set; } = "mm3_hunter";
+    internal RogueStarterProfile CurrentStarterProfile => RogueStarterProfiles.Find(StarterProfileId);
     internal int EffectiveMaxChips => CurrentDifficulty.MaxChips;
     internal string? ActiveChoiceEncounterId { get; private set; }
     internal List<string> DefeatedBounties { get; } = [];
@@ -272,7 +275,11 @@ internal sealed class RoguelikeRunState
 
     internal void Reset(bool preserveDifficulty = false)
     {
-        if (!preserveDifficulty) DifficultyId = "hunter";
+        if (!preserveDifficulty)
+        {
+            DifficultyId = "hunter";
+            StarterProfileId = "mm3_hunter";
+        }
         _endlessUnlocked = false;
         Stage = 1;
         ClearedBattles = 0;
@@ -305,6 +312,8 @@ internal sealed class RoguelikeRunState
     }
 
     internal void SetDifficulty(string? id) => DifficultyId = RogueDifficulties.Find(id).Id;
+
+    internal void SetStarterProfile(string? id) => StarterProfileId = RogueStarterProfiles.Find(id).Id;
 
     internal bool HasChip(string id)
         => ActiveChipIds.Any(x => string.Equals(x, id, StringComparison.Ordinal));
@@ -463,6 +472,7 @@ internal sealed class RoguelikeRunState
             SavedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
             Summary = $"[{CurrentDifficulty.Title}] {floorText} · {lvText} · 战车 {vehCount} 台 · {gold} G",
             DifficultyId = DifficultyId,
+            StarterProfileId = StarterProfileId,
             ActiveChoiceEncounterId = ActiveChoiceEncounterId,
             DefeatedBounties = DefeatedBounties.ToList(),
             TotalGoldEarned = TotalGoldEarned,
@@ -511,6 +521,7 @@ internal sealed class RoguelikeRunState
         CurrentMutator = RogueStageMutators.Find(data.CurrentMutatorId);
         ActiveBattleNode = null;
         SetDifficulty(data.DifficultyId);
+        SetStarterProfile(data.StarterProfileId);
         ActiveChoiceEncounterId = string.IsNullOrWhiteSpace(data.ActiveChoiceEncounterId)
             ? null
             : data.ActiveChoiceEncounterId;

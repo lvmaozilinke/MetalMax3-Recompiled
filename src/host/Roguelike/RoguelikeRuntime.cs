@@ -248,8 +248,9 @@ internal static class RoguelikeRuntime
         if (!s_starterApplied)
         {
             if (s_runState.CurrentStarterChoices.Count == 0) s_runState.RollStarterChoices();
-            // 视觉顺序从上到下：难度选择 -> 三张起步方案 -> 随机重抽
+            // 视觉顺序从上到下：难度选择 -> 初始职业 -> 三张起步方案 -> 随机重抽
             rows.Add(RogueDifficulties.All.Select(d => $"orig_set_difficulty:{d.Id}").ToList());
+            rows.Add(RogueStarterProfiles.All.Select(p => $"orig_set_job:{p.Id}").ToList());
             rows.Add(s_runState.CurrentStarterChoices.Select(k => $"orig_apply_starter:{k.Id}").ToList());
             rows.Add(["orig_reroll_starters"]);
             return rows;
@@ -1139,6 +1140,23 @@ internal static class RoguelikeRuntime
                 }
                 Render();
                 return RogueCommandOutcome.None;
+            case "orig_set_job":
+                if (!s_starterApplied)
+                {
+                    s_runState.SetStarterProfile(arg.Trim());
+                    var prof = s_runState.CurrentStarterProfile;
+                    s_originalError = false;
+                    s_originalStatus = $"已切换初始职业：{prof.Title}（{prof.Summary}）";
+                    TryPlayUiSound(5);
+                }
+                else
+                {
+                    s_originalError = true;
+                    s_originalStatus = "已开局，无法更改初始职业。";
+                    TryPlayUiSound(4);
+                }
+                Render();
+                return RogueCommandOutcome.None;
             case "orig_choice":
             {
                 byte[]? ram = NTRModern.WanHooks.MainRam;
@@ -1569,14 +1587,23 @@ internal static class RoguelikeRuntime
             return false;
         }
         var diff = s_runState.CurrentDifficulty;
+        var profile = s_runState.CurrentStarterProfile;
         try
         {
             byte[]? liveRam = NTRModern.WanHooks.MainRam;
             if (liveRam != null && liveRam.Length >= 0x400000)
-                RoguelikeOriginalNative.InitializeRunStartInRam(liveRam, diff.StartLevel);
+                RoguelikeOriginalNative.InitializeRunStartInRam(liveRam, diff.StartLevel, profile);
         }
         catch { }
-        var notes = new List<string> { healNote };
+        var notes = new List<string> { healNote, $"初始职业：{profile.Title}" };
+        if (profile.BonusItems is { Length: > 0 })
+        {
+            foreach ((int pItemId, int pQty) in profile.BonusItems)
+            {
+                if (RoguelikeOriginalNative.TryGrantItem(pItemId, pQty, out string pItemNote))
+                    notes.Add($"[{profile.Title}] {pItemNote}");
+            }
+        }
         int totalStartGold = kit.BonusGold + diff.BonusGold;
         if (!RoguelikeOriginalNative.TryAddGold(totalStartGold, out string goldNote))
         {
@@ -1629,10 +1656,10 @@ internal static class RoguelikeRuntime
         s_runState.GenerateNodesForStage(s_originalSnapshot);
         s_autoSaveRequested = true;
         string starterLog =
-            $"[ROGUELIKE_STARTER] applied=1 kit={kit.Id} gold={s_originalSnapshot.Gold} bags={s_originalSnapshot.Bags.Sum(b => b.Used)}";
+            $"[ROGUELIKE_STARTER] applied=1 kit={kit.Id} job={profile.Id} classId={profile.ClassId} gold={s_originalSnapshot.Gold} bags={s_originalSnapshot.Bags.Sum(b => b.Used)}";
         GameLogger.Info("ROGUELIKE", starterLog);
         Console.Error.WriteLine(starterLog);
-        status = $"[{s_runState.CurrentDifficulty.Title}] 已应用开局套组「{kit.Title}」：" + string.Join(" ", notes);
+        status = $"[{s_runState.CurrentDifficulty.Title} · {profile.Title}] 已应用开局套组「{kit.Title}」：" + string.Join(" ", notes);
         return true;
     }
 
