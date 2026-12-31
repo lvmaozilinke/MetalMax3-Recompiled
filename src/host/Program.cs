@@ -455,6 +455,7 @@ internal static unsafe class Program
     private static string _defaultsSettingsPath = "";
     private static HostSettings _defaultSettings = new();
     private static string _dataFolder = "";
+    private static string _userFolder = "";
     private static string? _activeRomPath;
     private static bool _romReady;
     private static bool _isFullscreen;
@@ -863,10 +864,13 @@ internal static unsafe class Program
         }
 
         _dataFolder = Path.Combine(AppContext.BaseDirectory, "data");
+        _userFolder = Path.Combine(AppContext.BaseDirectory, "user");
         Directory.CreateDirectory(_dataFolder);
+        Directory.CreateDirectory(_userFolder);
+        MigrateLegacyUserData(_dataFolder, _userFolder);
         if (s_stateLoadSlot > 0)
         {
-            string statePath = SaveSlots.StatePathOf(_dataFolder, s_stateLoadSlot);
+            string statePath = SaveSlots.StatePathOf(_userFolder, s_stateLoadSlot);
             try
             {
                 byte[] candidate = File.ReadAllBytes(statePath);
@@ -888,10 +892,9 @@ internal static unsafe class Program
         }
         // 必须在 --state-load 的槽位文件读入之后再登记，否则命令行读档会被当成普通启动。
         s_pendingLoadState = loadState;
-        string userFolder = Path.Combine(AppContext.BaseDirectory, "user");
         _defaultsSettingsPath = Path.Combine(_dataFolder, "defaults.ini");
         string legacySettingsPath = Path.Combine(_dataFolder, "settings.ini");
-        _settingsPath = Path.Combine(userFolder, "settings.ini");
+        _settingsPath = Path.Combine(_userFolder, "settings.ini");
         (_settings, _defaultSettings) = HostSettings.LoadLayered(_defaultsSettingsPath, _settingsPath, legacySettingsPath);
         s_overlayLayouts = OverlayLayoutStore.Load(ReadDefaultOverlayLayouts());
         // 玩家自己的录制/修改优先于随包默认值，但默认预设不能在读取 settings.ini 时被丢掉。
@@ -903,11 +906,11 @@ internal static unsafe class Program
         bool tankMenuY = _settings.TankMenuYSwitch;
         bool hdDialog = _settings.HdDialogText && !_settings.RmiWindowed;
         int dialogFont = _settings.HdDialogFont, dialogSize = _settings.HdDialogSize, dialogTint = _settings.HdDialogTint;
-        // 自定义金手指：文件位于 data/cheats/custom.txt，不存在时自动生成模板。
+        // 自定义金手指：文件位于 user/cheats/custom.txt，不存在时自动生成模板。
         // 必须在 UI 初始化前加载，这样「设置 → 金手指」页打开即可看到状态与分组列表。
-        CustomCheats.Initialize(_dataFolder);
-        // 肉鸽远征：独立存档位于 data/saves/roguelike，不占用原版存档槽。
-        RoguelikeRuntime.Initialize(_dataFolder);
+        CustomCheats.Initialize(_userFolder);
+        // 肉鸽远征：独立存档位于 user/saves/roguelike，不占用原版存档槽。
+        RoguelikeRuntime.Initialize(_userFolder);
         if (roguelike)
         {
             RoguelikeRuntime.PrepareDedicatedSave(resetToSeed: roguelikeReset);
@@ -953,6 +956,7 @@ internal static unsafe class Program
         }
 
         Game.RegisterConfigPath(_dataFolder);
+        Game.RegisterUserPath(_userFolder);
         Game.Register(new GameEntry(GameId, "METALMAX3", RomVersions.ChineseMerged, SaveType.EEPROM64K, RomVersions.ChineseBase));
 
         LibRecomp.ARM9.Recomp.RegisterSections(
@@ -1269,7 +1273,7 @@ internal static unsafe class Program
                 var captureWatch = System.Diagnostics.Stopwatch.StartNew();
                 byte[] snapshot = NTRModern.MachineState.Capture();
                 captureWatch.Stop();
-                string probeDir = Path.Combine(_dataFolder, "saves");
+                string probeDir = Path.Combine(_userFolder, "saves");
                 Directory.CreateDirectory(probeDir);
                 string probePath = Path.Combine(probeDir, "probe.mm3state");
                 try
@@ -1293,8 +1297,8 @@ internal static unsafe class Program
                 s_pendingSlotLoad = 0;
                 string slotMessage;
                 bool ok = isSlotSave
-                    ? SaveSlots.Save(_dataFolder, GameId, slot, out slotMessage)
-                    : SaveSlots.Load(_dataFolder, GameId, slot, out slotMessage);
+                    ? SaveSlots.Save(_userFolder, GameId, slot, out slotMessage)
+                    : SaveSlots.Load(_userFolder, GameId, slot, out slotMessage);
                 if (ok && !isSlotSave)
                 {
                     VehicleDogSeat.Reset();
@@ -1449,7 +1453,7 @@ internal static unsafe class Program
                 }
             }
             var userSettings = new UserSettings("PLAYER", "", Language.English, 0, 1, 1);
-            Model model = File.Exists(Path.Combine(_dataFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
+            Model model = File.Exists(Path.Combine(_userFolder, "saves", $"{GameId}.ds.firmware")) ? Model.DS : Model.DSLite;
             // Start 后 ROM 缓存会被释放，启动前固定本次会话的工具开关。
             s_developerTools = DeveloperTools.Enabled && Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged;
             if (s_developerTools) GameLogger.Info("DEV", "开发者工具已启用，快捷键见按键设置");
@@ -3021,7 +3025,7 @@ internal static unsafe class Program
         if (s_stateSaveSlot > 0 && !s_stateSaveDone && Interlocked.Read(ref s_frames) >= 100)
         {
             s_stateSaveDone = true;
-            bool stateSaved = SaveSlots.SaveState(_dataFolder, s_stateSaveSlot, out string stateMessage, _settings.AllowUnsafeSavestate);
+            bool stateSaved = SaveSlots.SaveState(_userFolder, s_stateSaveSlot, out string stateMessage, _settings.AllowUnsafeSavestate);
             Console.Error.WriteLine($"[STATE] save slot {s_stateSaveSlot} ok={stateSaved} msg={stateMessage}");
             if (stateSaved)
             {
@@ -3047,7 +3051,7 @@ internal static unsafe class Program
         var watch = System.Diagnostics.Stopwatch.StartNew();
         bool ok = LibRecomp.Savestate.Capture(out byte[] snapshot, out string message);
         watch.Stop();
-        string path = Path.Combine(_dataFolder, "saves", "test.mm3state");
+        string path = Path.Combine(_userFolder, "saves", "test.mm3state");
         if (ok)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -3098,7 +3102,7 @@ internal static unsafe class Program
     private static bool TrySaveSlotScreenshot(int slot)
     {
         // 新快照已写入：先清掉旧缩略图，抓图失败时宁可显示“暂无截图”，也不能显示旧画面。
-        SaveSlots.DeleteScreenshots(_dataFolder, slot);
+        SaveSlots.DeleteScreenshots(_userFolder, slot);
         if (_renderer is null)
         {
             return false;
@@ -3113,8 +3117,8 @@ internal static unsafe class Program
                 return false;
             }
 
-            Directory.CreateDirectory(SaveSlots.DirectoryOf(_dataFolder));
-            string path = SaveSlots.ScreenshotPathOf(_dataFolder, slot, DateTime.UtcNow.Ticks);
+            Directory.CreateDirectory(SaveSlots.DirectoryOf(_userFolder));
+            string path = SaveSlots.ScreenshotPathOf(_userFolder, slot, DateTime.UtcNow.Ticks);
             WritePngRgba(path, shot.Width, shot.Height, shot.Pixels);
             return true;
         }
@@ -3138,7 +3142,7 @@ internal static unsafe class Program
         for (int i = 0; i < count; i++)
         {
             int slot = i + 1;
-            string statePath = SaveSlots.StatePathOf(_dataFolder, slot);
+            string statePath = SaveSlots.StatePathOf(_userFolder, slot);
             if (!File.Exists(statePath))
             {
                 continue;
@@ -3147,10 +3151,10 @@ internal static unsafe class Program
             var info = new UiBridge.Mm3SaveSlotInfo
             {
                 Exists = 1,
-                SaveMode = SaveSlots.ReadSaveMode(_dataFolder, slot),
+                SaveMode = SaveSlots.ReadSaveMode(_userFolder, slot),
                 SavedAtUnix = new DateTimeOffset(File.GetLastWriteTimeUtc(statePath)).ToUnixTimeSeconds(),
             };
-            string? screenshot = SaveSlots.FindScreenshotPath(_dataFolder, slot);
+            string? screenshot = SaveSlots.FindScreenshotPath(_userFolder, slot);
             if (!string.IsNullOrEmpty(screenshot))
             {
                 byte* path = info.ScreenshotPath;
@@ -4858,7 +4862,7 @@ internal static unsafe class Program
                     else
                     {
                         nint ud = AllocFilter("MM3 (.mm3save, .sav)"u8, "mm3save;sav"u8, out var filter);
-                        string savesDir = Path.Combine(_dataFolder, "saves");
+                        string savesDir = Path.Combine(_userFolder, "saves");
                         Directory.CreateDirectory(savesDir);
                         Sdl3Native.SDL_ShowOpenFileDialog(&OnImportSaveDialogCallback, ud, _sdlWindow, filter, 1, savesDir, false);
                     }
@@ -4887,7 +4891,7 @@ internal static unsafe class Program
                             Tr("请在地图上可以自由行动时存档。", "請在地圖上可以自由行動時存檔。", "Save while moving freely on the map.", "マップ上で自由に行動できる時に保存してください。"), 3200);
                         break;
                     }
-                    if (SaveSlots.SaveState(_dataFolder, slot, out string slotInfo, _settings.AllowUnsafeSavestate))
+                    if (SaveSlots.SaveState(_userFolder, slot, out string slotInfo, _settings.AllowUnsafeSavestate))
                     {
                         if (RoguelikeRuntime.IsDedicatedSaveSession && !IsInBattle() &&
                             SaveSlots.SaveStateToPath(RoguelikeRuntime.RunResumeStatePath, out _))
@@ -4916,7 +4920,7 @@ internal static unsafe class Program
                         break;
                     }
                     int slot = item.Arg is >= 1 and <= SaveSlots.Count ? item.Arg : _saveSlot;
-                    string statePath = SaveSlots.StatePathOf(_dataFolder, slot);
+                    string statePath = SaveSlots.StatePathOf(_userFolder, slot);
                     var loadClock = Stopwatch.StartNew();
                     Console.Error.WriteLine($"[STATE] load slot {slot}: {statePath}");
                     if (!File.Exists(statePath))
@@ -5000,8 +5004,8 @@ internal static unsafe class Program
                 case Mm3Action.DeleteSlot:
                 {
                     int slot = item.Arg is >= 1 and <= SaveSlots.Count ? item.Arg : _saveSlot;
-                    bool hadState = SaveSlots.HasState(_dataFolder, slot);
-                    bool deleted = SaveSlots.DeleteState(_dataFolder, slot, out string deleteMessage);
+                    bool hadState = SaveSlots.HasState(_userFolder, slot);
+                    bool deleted = SaveSlots.DeleteState(_userFolder, slot, out string deleteMessage);
                     Console.Error.WriteLine($"[STATE] delete slot {slot} ok={deleted} msg={deleteMessage}");
                     PublishSaveSlots();
                     string deleteText = deleted
@@ -5214,7 +5218,7 @@ internal static unsafe class Program
                     else
                     {
                         nint ud = AllocFilter("MM3 (.mm3save, .sav)"u8, "mm3save;sav"u8, out var filter);
-                        string defPath = Path.Combine(_dataFolder, "saves", Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
+                        string defPath = Path.Combine(_userFolder, "saves", Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
                             ? "mm3_backup.mm3save" : "mm3_backup.sav");
                         Sdl3Native.SDL_ShowSaveFileDialog(&OnExportSaveDialogCallback, ud, _sdlWindow, filter, 1, defPath);
                     }
@@ -6010,7 +6014,7 @@ internal static unsafe class Program
 
     private static unsafe void RefreshAndPublishWanSaves()
     {
-        var (slots, defaultSlot) = WanBatterySaveReader.Read(_dataFolder);
+        var (slots, defaultSlot) = WanBatterySaveReader.Read(_userFolder);
         s_wanBatterySaves = slots;
         s_wanDefaultSaveSlot = defaultSlot;
         if (s_wanSelectedSaveSlot < 0 || s_wanSelectedSaveSlot >= slots.Length || !slots[s_wanSelectedSaveSlot].Valid)
@@ -6215,10 +6219,49 @@ internal static unsafe class Program
         _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
     }
 
+    private static void MigrateLegacyUserData(string dataFolder, string userFolder)
+    {
+        try
+        {
+            CopyDirectoryIfMissing(Path.Combine(dataFolder, "saves"), Path.Combine(userFolder, "saves"));
+            CopyFileIfMissing(Path.Combine(dataFolder, "cheats", "custom.txt"), Path.Combine(userFolder, "cheats", "custom.txt"));
+            CopyFileIfMissing(Path.Combine(dataFolder, "overlay_layouts.txt"), Path.Combine(userFolder, "overlay_layouts.txt"));
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[USER] legacy data migration skipped: {ex.Message}");
+        }
+    }
+
+    private static void CopyFileIfMissing(string src, string dst)
+    {
+        if (!File.Exists(src) || File.Exists(dst)) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+        File.Copy(src, dst, overwrite: false);
+    }
+
+    private static void CopyDirectoryIfMissing(string srcDir, string dstDir)
+    {
+        if (!Directory.Exists(srcDir) || Directory.Exists(dstDir)) return;
+        Directory.CreateDirectory(dstDir);
+        foreach (string dir in Directory.GetDirectories(srcDir, "*", SearchOption.AllDirectories))
+        {
+            Directory.CreateDirectory(Path.Combine(dstDir, Path.GetRelativePath(srcDir, dir)));
+        }
+        foreach (string file in Directory.GetFiles(srcDir, "*", SearchOption.AllDirectories))
+        {
+            string dstFile = Path.Combine(dstDir, Path.GetRelativePath(srcDir, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(dstFile)!);
+            File.Copy(file, dstFile, overwrite: false);
+        }
+    }
+
     private static string ReadDefaultOverlayLayouts()
     {
         try
         {
+            string userPath = Path.Combine(_userFolder, "overlay_layouts.txt");
+            if (File.Exists(userPath)) return File.ReadAllText(userPath);
             string path = Path.Combine(_dataFolder, "overlay_layouts.txt");
             return File.Exists(path) ? File.ReadAllText(path) : "";
         }

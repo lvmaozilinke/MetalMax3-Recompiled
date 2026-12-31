@@ -79,11 +79,14 @@ internal static class NgDifficulty
     internal static void Install()
     {
         if (installed) return;
-        try { levels = Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "data", "difficulty.json"))); }
+        string userDiffPath = Path.Combine(AppContext.BaseDirectory, "user", "difficulty.json");
+        string dataDiffPath = Path.Combine(AppContext.BaseDirectory, "data", "difficulty.json");
+        string diffPath = File.Exists(userDiffPath) ? userDiffPath : dataDiffPath;
+        try { levels = Parse(File.ReadAllText(diffPath)); }
         catch (Exception ex)
         {
             GameLogger.Info("NG", $"难度配置读取失败，保留原版流程。{ex.Message}");
-            GameDialogs.ShowDebugToast("难度配置无效，请检查 data/difficulty.json");
+            GameDialogs.ShowDebugToast("难度配置无效，请检查 difficulty.json");
             return;
         }
         installed = true;
