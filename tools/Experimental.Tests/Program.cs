@@ -3607,48 +3607,38 @@ static void TestRoguelikeStarterProfiles()
     {
         var live = Mm2rRomAssetProvider.ProbePath(realMm2r);
         Check(live.Available, "live mm2r.nds mounted");
-        Check(live.CharMembers == 228, $"live CharMembers ({live.CharMembers})");
-        Check(live.TankMembers == 69, $"live TankMembers ({live.TankMembers})");
+        Check(live.CharMembers == 456, $"live CharMembers ({live.CharMembers})");
+        Check(live.TankMembers == 138, $"live TankMembers ({live.TankMembers})");
         Check(live.BattlePcDirs == 31, $"live BattlePcDirs ({live.BattlePcDirs})");
         Check(live.BattleEnemyDirs == 204, $"live BattleEnemyDirs ({live.BattleEnemyDirs})");
-        Check(Mm2rRomAssetProvider.TryReadCharChunk(1, out byte[] ch1) && ch1.Length == 5472
-              && ch1[0] == (byte)'C' && ch1[1] == (byte)'H' && ch1[2] == (byte)'N' && ch1[3] == (byte)'K',
-              "live Char[1] CHNK read verified");
+        Check(Mm2rRomAssetProvider.TryReadCharChunk(295, out byte[] ch295) && ch295.Length == 5472
+              && ch295[0] == (byte)'C' && ch295[1] == (byte)'H' && ch295[2] == (byte)'N' && ch295[3] == (byte)'K',
+              "live Char[295] CHNK read verified");
         Console.WriteLine($"LIVE_MM2R_ROM OK: {live.Status}");
 
         if (Environment.GetEnvironmentVariable("MM3_ROM_TEST_PATH") is string realMm3 && File.Exists(realMm3))
         {
             byte[] mm3Bytes = File.ReadAllBytes(realMm3);
-            Check(Mm2rRomAssetProvider.TryReadCharChunk(69, out byte[] mm2r69), "read mm2r Char[69]");
             byte[] patched = Mm2rRomAssetProvider.ApplyCharPatchesFromMm2r(
-                mm3Bytes, [(70, 69), (72, 71)], out int applied, out string injNote);
-            Check(applied == 2, $"dual-ROM inject applied={applied} ({injNote})");
+                mm3Bytes, [(343, 295)], out int applied, out string injNote);
+            Check(applied == 1, $"dual-ROM PC00 inject applied={applied} ({injNote})");
             Check(!ReferenceEquals(patched, mm3Bytes), "original mm3Bytes not mutated in place");
 
-            // 重新解析 patched 内存副本的 Char/pack_data.pak[70]，验证与 mm2r Char[69] 逐字节一致
-            var patchedCheck = Mm2rRomAssetProvider.ProbePath(realMm3);
-            Check(patchedCheck.Available, "mm3 probe ok");
-            using var tmpFile = new MemoryStream(patched);
-            uint fntOff = BinaryPrimitives.ReadUInt32LittleEndian(patched.AsSpan(0x40, 4));
-            uint fatOff = BinaryPrimitives.ReadUInt32LittleEndian(patched.AsSpan(0x48, 4));
-            // 写入临时副本后用 ProbePath + TryReadCharChunk 端到端校验
-            string tmpNds = Path.Combine(Path.GetTempPath(), $"mm3_mm2r_inject_{Guid.NewGuid():N}.nds");
+            string tmpNds = Path.Combine(Path.GetTempPath(), $"mm3_mm2r_pc00_{Guid.NewGuid():N}.nds");
             try
             {
                 File.WriteAllBytes(tmpNds, patched);
                 Mm2rRomAssetProvider.ProbePath(tmpNds);
-                Check(Mm2rRomAssetProvider.TryReadCharChunk(70, out byte[] readBack70), "read back patched Char[70]");
-                Check(readBack70.AsSpan().SequenceEqual(mm2r69), "patched Char[70] matches mm2r Char[69] byte-for-byte");
+                Check(Mm2rRomAssetProvider.TryReadCharChunk(343, out byte[] readBack343), "read back patched PC00 Char[343]");
+                Check(readBack343.AsSpan().SequenceEqual(ch295), "patched PC00 Char[343] matches mm2r Char[295] byte-for-byte");
                 Check(Mm2rRomAssetProvider.TryReadCharChunk(2, out byte[] untouched2) && untouched2.Length == 5472,
                     "untouched Char[2] intact");
-                Console.WriteLine($"DUAL_ROM_INJECT OK: {injNote}");
+                Console.WriteLine($"DUAL_ROM_PC00_INJECT OK: {injNote}");
             }
             finally
             {
                 try { File.Delete(tmpNds); } catch { }
             }
-            _ = fntOff;
-            _ = fatOff;
         }
     }
     Mm2rRomAssetProvider.ResetCache();

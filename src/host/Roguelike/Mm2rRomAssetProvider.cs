@@ -195,8 +195,7 @@ internal static class Mm2rRomAssetProvider
         if (!TryReadFile(pakNitroPath, out byte[] pak) || pak.Length < 8) return false;
         ushort count = BinaryPrimitives.ReadUInt16LittleEndian(pak.AsSpan(0, 2));
         ushort tableOff = BinaryPrimitives.ReadUInt16LittleEndian(pak.AsSpan(2, 2));
-        int pairCount = count / 2;
-        if (memberIndex >= pairCount) return false;
+        if (memberIndex >= count) return false;
         int entryOff = tableOff + memberIndex * 8;
         if (entryOff + 8 > pak.Length) return false;
         uint size = BinaryPrimitives.ReadUInt32LittleEndian(pak.AsSpan(entryOff, 4));
@@ -262,13 +261,13 @@ internal static class Mm2rRomAssetProvider
         pak.ReadExactly(origHdr);
         ushort count = BinaryPrimitives.ReadUInt16LittleEndian(origHdr.AsSpan(0, 2));
         ushort tableOff = BinaryPrimitives.ReadUInt16LittleEndian(origHdr.AsSpan(2, 2));
-        int pairCount = count / 2;
+        int entryCount = count;
 
         bool grewPak = false;
         var spanBuf = new byte[8];
         foreach (var (mm3Idx, bytes) in replacements)
         {
-            if (mm3Idx < 0 || mm3Idx >= pairCount || bytes.Length == 0) continue;
+            if (mm3Idx < 0 || mm3Idx >= entryCount || bytes.Length == 0) continue;
             int eOff = tableOff + mm3Idx * 8;
             if (eOff + 8 > pak.Length) continue;
             pak.Position = eOff;
@@ -364,9 +363,14 @@ internal static class Mm2rRomAssetProvider
         if (flag != "1" && !string.Equals(flag, "true", StringComparison.OrdinalIgnoreCase))
             return mm3Rom;
 
-        // 同尺寸已验证的 MM2R->MM3 Char TXIF 样板槽位
-        byte[] patched = ApplyCharPatchesFromMm2r(mm3Rom, [(70, 69), (72, 71)], out int count, out string note);
-        GameLogger.Info("MM2R_INJECT", $"startup applied={count} {note}");
+        // 默认试验性映射：把 MM2R 20×30 角色行走图 (295) 注入到 MM3 主角 PC00 (343)
+        // 可通过环境变量 MM3_MM2R_CHAR_INDEX 覆盖（例如 289/291/293/295/297/299/304/308/316）
+        int mm2rCharIdx = 295;
+        if (int.TryParse(Environment.GetEnvironmentVariable("MM3_MM2R_CHAR_INDEX"), out int customIdx) && customIdx >= 0)
+            mm2rCharIdx = customIdx;
+
+        byte[] patched = ApplyCharPatchesFromMm2r(mm3Rom, [(343, mm2rCharIdx)], out int count, out string note);
+        GameLogger.Info("MM2R_INJECT", $"startup pc00<-mm2r[{mm2rCharIdx}] applied={count} {note}");
         return patched;
     }
 
@@ -432,8 +436,8 @@ internal static class Mm2rRomAssetProvider
         fs.ReadExactly(hdr);
         ushort count = BinaryPrimitives.ReadUInt16LittleEndian(hdr[0..2]);
         ushort tableOff = BinaryPrimitives.ReadUInt16LittleEndian(hdr[2..4]);
-        if (tableOff == 0 || tableOff + count * 4 > range.Size) return 0;
-        return count / 2;
+        if (tableOff == 0 || tableOff + count * 8 > range.Size) return 0;
+        return count;
     }
 
     private static int CountImmediateSubdirs(List<string> dirs, string prefix)
