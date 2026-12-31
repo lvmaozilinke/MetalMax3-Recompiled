@@ -212,6 +212,218 @@ internal static class Mm2rRomAssetProvider
     internal static bool TryReadTankChunk(int memberIndex, out byte[] data) =>
         TryReadPakMember("Tank/pack_data.pak", memberIndex, out data);
 
+    /// <summary>
+    /// 在 MM3 ROM 内存副本中按 NitroFS 路径查 FAT 索引并安全替换 `.pak` 内指定成员。
+    /// 若新成员 ≤ 原尺寸则原地零扩容写入副本；否则追加到 `.pak` 末尾（4 字节对齐）并把新 `.pak` 追加到 ROM 末尾（512 字节对齐）。
+    /// 全程不修改原始输入数组或磁盘上的任何 ROM 文件。
+    /// </summary>
+    internal static byte[] ApplyPakReplacementsToRom(
+        byte[] mm3Rom,
+        string pakNitroPath,
+        IReadOnlyList<(int Mm3EntryIndex, byte[] ReplacementBytes)> replacements,
+        out int appliedCount,
+        out string note)
+    {
+        appliedCount = 0;
+        if (mm3Rom.Length < 0x100 || replacements.Count == 0)
+        {
+            note = "无需注入";
+            return mm3Rom;
+        }
+
+        int fatIndex = FindNitroFileFatIndex(mm3Rom, pakNitroPath);
+        if (fatIndex < 0)
+        {
+            note = $"未在 MM3 ROM 中找到 {pakNitroPath}";
+            return mm3Rom;
+        }
+
+        uint fatOff = BinaryPrimitives.ReadUInt32LittleEndian(mm3Rom.AsSpan(0x48, 4));
+        uint fatSize = BinaryPrimitives.ReadUInt32LittleEndian(mm3Rom.AsSpan(0x4C, 4));
+        int fatEntryOff = checked((int)fatOff + fatIndex * 8);
+        if (fatEntryOff + 8 > fatOff + fatSize || fatEntryOff + 8 > mm3Rom.Length)
+        {
+            note = $"FAT 条目越界：{pakNitroPath} (#{fatIndex})";
+            return mm3Rom;
+        }
+
+        uint pakStart = BinaryPrimitives.ReadUInt32LittleEndian(mm3Rom.AsSpan(fatEntryOff, 4));
+        uint pakEnd = BinaryPrimitives.ReadUInt32LittleEndian(mm3Rom.AsSpan(fatEntryOff + 4, 4));
+        if (pakEnd <= pakStart || pakEnd > mm3Rom.Length || pakEnd - pakStart < 8)
+        {
+            note = $"PAK 范围无效：{pakNitroPath}";
+            return mm3Rom;
+        }
+
+        using var pak = new MemoryStream();
+        pak.Write(mm3Rom, (int)pakStart, (int)(pakEnd - pakStart));
+        byte[] origHdr = new byte[4];
+        pak.Position = 0;
+        pak.ReadExactly(origHdr);
+        ushort count = BinaryPrimitives.ReadUInt16LittleEndian(origHdr.AsSpan(0, 2));
+        ushort tableOff = BinaryPrimitives.ReadUInt16LittleEndian(origHdr.AsSpan(2, 2));
+        int pairCount = count / 2;
+
+        bool grewPak = false;
+        var spanBuf = new byte[8];
+        foreach (var (mm3Idx, bytes) in replacements)
+        {
+            if (mm3Idx < 0 || mm3Idx >= pairCount || bytes.Length == 0) continue;
+            int eOff = tableOff + mm3Idx * 8;
+            if (eOff + 8 > pak.Length) continue;
+            pak.Position = eOff;
+            pak.ReadExactly(spanBuf);
+            uint oldSize = BinaryPrimitives.ReadUInt32LittleEndian(spanBuf.AsSpan(0, 4));
+            uint oldOffset = BinaryPrimitives.ReadUInt32LittleEndian(spanBuf.AsSpan(4, 4));
+            if (oldOffset + oldSize > pak.Length) continue;
+
+            if (bytes.Length <= oldSize)
+            {
+                // 就地覆盖（零扩容），剩余空间清零
+                pak.Position = oldOffset;
+                pak.Write(bytes, 0, bytes.Length);
+                if (bytes.Length < oldSize)
+                    pak.Write(new byte[oldSize - bytes.Length], 0, (int)(oldSize - bytes.Length));
+                pak.Position = eOff;
+                BinaryPrimitives.WriteUInt32LittleEndian(spanBuf.AsSpan(0, 4), (uint)bytes.Length);
+                pak.Write(spanBuf, 0, 4);
+            }
+            else
+            {
+                int alignedPos = ((int)pak.Length + 3) & ~3;
+                pak.Position = pak.Length;
+                while (pak.Length < alignedPos) pak.WriteByte(0);
+                pak.Write(bytes, 0, bytes.Length);
+                BinaryPrimitives.WriteUInt32LittleEndian(spanBuf.AsSpan(0, 4), (uint)bytes.Length);
+                BinaryPrimitives.WriteUInt32LittleEndian(spanBuf.AsSpan(4, 4), (uint)alignedPos);
+                pak.Position = eOff;
+                pak.Write(spanBuf, 0, 8);
+                grewPak = true;
+            }
+            appliedCount++;
+        }
+
+        if (appliedCount == 0)
+        {
+            note = $"无有效替换项：{pakNitroPath}";
+            return mm3Rom;
+        }
+
+        byte[] pakBytes = pak.ToArray();
+        if (!grewPak && pakBytes.Length == pakEnd - pakStart)
+        {
+            byte[] copy = (byte[])mm3Rom.Clone();
+            Buffer.BlockCopy(pakBytes, 0, copy, (int)pakStart, pakBytes.Length);
+            note = $"已原地注入 {appliedCount} 项至 {pakNitroPath}（零扩容）";
+            return copy;
+        }
+
+        int newStart = (mm3Rom.Length + 511) & ~511;
+        int totalLen = (newStart + pakBytes.Length + 511) & ~511;
+        byte[] expanded = new byte[totalLen];
+        Buffer.BlockCopy(mm3Rom, 0, expanded, 0, mm3Rom.Length);
+        Buffer.BlockCopy(pakBytes, 0, expanded, newStart, pakBytes.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(expanded.AsSpan(fatEntryOff, 4), (uint)newStart);
+        BinaryPrimitives.WriteUInt32LittleEndian(expanded.AsSpan(fatEntryOff + 4, 4), (uint)(newStart + pakBytes.Length));
+        note = $"已扩容注入 {appliedCount} 项至 {pakNitroPath}（ROM +{totalLen - mm3Rom.Length} bytes）";
+        return expanded;
+    }
+
+    /// <summary>从已挂载的本地 MM2R ROM 直读指定 Char CHNK 块，注入到 MM3 ROM 内存副本。</summary>
+    internal static byte[] ApplyCharPatchesFromMm2r(
+        byte[] mm3Rom,
+        IReadOnlyList<(int Mm3EntryIndex, int Mm2rEntryIndex)> mapping,
+        out int appliedCount,
+        out string note)
+    {
+        appliedCount = 0;
+        if (!IsAvailable)
+        {
+            note = "未检测到可选 mm2r.nds，跳过 Char 注入";
+            return mm3Rom;
+        }
+
+        var patches = new List<(int Mm3EntryIndex, byte[] ReplacementBytes)>(mapping.Count);
+        foreach (var (mm3Idx, mm2rIdx) in mapping)
+        {
+            if (TryReadCharChunk(mm2rIdx, out byte[] chunk) &&
+                chunk.Length >= 4 &&
+                chunk[0] == (byte)'C' && chunk[1] == (byte)'H' &&
+                chunk[2] == (byte)'N' && chunk[3] == (byte)'K')
+            {
+                patches.Add((mm3Idx, chunk));
+            }
+        }
+        return ApplyPakReplacementsToRom(mm3Rom, "Char/pack_data.pak", patches, out appliedCount, out note);
+    }
+
+    /// <summary>按环境变量 MM3_ENABLE_MM2R_CHAR_INJECT=1 执行可选的双 ROM Char 试验性注入。</summary>
+    internal static byte[] ApplyOptionalStartupPatches(byte[] mm3Rom)
+    {
+        string? flag = Environment.GetEnvironmentVariable("MM3_ENABLE_MM2R_CHAR_INJECT");
+        if (flag != "1" && !string.Equals(flag, "true", StringComparison.OrdinalIgnoreCase))
+            return mm3Rom;
+
+        // 同尺寸已验证的 MM2R->MM3 Char TXIF 样板槽位
+        byte[] patched = ApplyCharPatchesFromMm2r(mm3Rom, [(70, 69), (72, 71)], out int count, out string note);
+        GameLogger.Info("MM2R_INJECT", $"startup applied={count} {note}");
+        return patched;
+    }
+
+    private static int FindNitroFileFatIndex(ReadOnlySpan<byte> rom, string targetNitroPath)
+    {
+        if (rom.Length < 0x50) return -1;
+        uint fntOff = BinaryPrimitives.ReadUInt32LittleEndian(rom.Slice(0x40, 4));
+        uint fntSize = BinaryPrimitives.ReadUInt32LittleEndian(rom.Slice(0x44, 4));
+        if (fntOff + fntSize > rom.Length || fntSize < 8) return -1;
+        var fnt = rom.Slice((int)fntOff, (int)fntSize);
+        ushort numDirs = BinaryPrimitives.ReadUInt16LittleEndian(fnt.Slice(6, 2));
+        var table = new (uint EntryOff, ushort FirstId)[numDirs];
+        for (int i = 0; i < numDirs; i++)
+        {
+            int o = i * 8;
+            if (o + 6 > fnt.Length) break;
+            table[i] = (
+                BinaryPrimitives.ReadUInt32LittleEndian(fnt.Slice(o, 4)),
+                BinaryPrimitives.ReadUInt16LittleEndian(fnt.Slice(o + 4, 2))
+            );
+        }
+
+        return Search(fnt, table, 0, "", targetNitroPath);
+
+        static int Search(ReadOnlySpan<byte> fnt, (uint EntryOff, ushort FirstId)[] table, int dirIndex, string prefix, string targetNitroPath)
+        {
+            if (dirIndex < 0 || dirIndex >= table.Length) return -1;
+            int pos = (int)table[dirIndex].EntryOff;
+            int fid = table[dirIndex].FirstId;
+            while (pos >= 0 && pos < fnt.Length)
+            {
+                byte tag = fnt[pos++];
+                if (tag == 0) break;
+                bool isDir = (tag & 0x80) != 0;
+                int len = tag & 0x7F;
+                if (pos + len > fnt.Length) break;
+                string name = Encoding.ASCII.GetString(fnt.Slice(pos, len));
+                pos += len;
+                if (isDir)
+                {
+                    if (pos + 2 > fnt.Length) break;
+                    ushort subId = BinaryPrimitives.ReadUInt16LittleEndian(fnt.Slice(pos, 2));
+                    pos += 2;
+                    int hit = Search(fnt, table, subId - 0xF000, prefix + name + "/", targetNitroPath);
+                    if (hit >= 0) return hit;
+                }
+                else
+                {
+                    if (string.Equals(prefix + name, targetNitroPath, StringComparison.Ordinal))
+                        return fid;
+                    fid++;
+                }
+            }
+            return -1;
+        }
+    }
+
     private static int GetPakMemberCountInternal(FileStream fs, Dictionary<string, FileRange> files, string path)
     {
         if (!files.TryGetValue(path, out var range) || range.Size < 8 || range.End > fs.Length) return 0;

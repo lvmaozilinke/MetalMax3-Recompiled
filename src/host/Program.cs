@@ -1521,7 +1521,9 @@ internal static unsafe class Program
                 Console.Error.WriteLine("GAME ERROR: " + msg);
                 errorSignal.Set();
             }, startState, rom => BattleArt.Prepare(Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
-                ? Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder) : rom));
+                ? MetalMax3.Roguelike.Mm2rRomAssetProvider.ApplyOptionalStartupPatches(
+                    Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder))
+                : rom));
             GameLogger.Info("EMU", $"StartEmulation: result={(ok ? "ok" : "failed")} model={model} " +
                                    $"rom={_activeRomPath ?? "(stored)"} headless={(headless ? 1 : 0)} args-driven");
             if (ok)
