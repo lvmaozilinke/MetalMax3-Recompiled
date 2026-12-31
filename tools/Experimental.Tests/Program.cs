@@ -3634,6 +3634,18 @@ static void TestRoguelikeStarterProfiles()
                 Check(Mm2rRomAssetProvider.TryReadCharChunk(2, out byte[] untouched2) && untouched2.Length == 5472,
                     "untouched Char[2] intact");
                 Console.WriteLine($"DUAL_ROM_PC00_INJECT OK: {injNote}");
+
+                // 测试战斗内 Battle/PC/BPC00 扩容注入（MM2R 22 项 > MM3 原尺寸）
+                Mm2rRomAssetProvider.ProbePath(realMm2r);
+                byte[] bpcPatched = Mm2rRomAssetProvider.ApplyBattlePcPatchFromMm2r(
+                    patched, "BPC00", "BPC00", 22, out int bpcApplied, out string bpcNote);
+                Check(bpcApplied == 22, $"dual-ROM BPC00 inject applied={bpcApplied} ({bpcNote})");
+                Check(Mm2rRomAssetProvider.TryReadPakMember("Battle/PC/BPC00/pack_data.pak", 0, out byte[] mm2rBpc0), "read mm2r BPC00[0]");
+                File.WriteAllBytes(tmpNds, bpcPatched);
+                Mm2rRomAssetProvider.ProbePath(tmpNds);
+                Check(Mm2rRomAssetProvider.TryReadPakMember("Battle/PC/BPC00/pack_data.pak", 0, out byte[] patchedBpc0), "read patched BPC00[0]");
+                Check(patchedBpc0.AsSpan().SequenceEqual(mm2rBpc0), "patched BPC00[0] matches mm2r BPC00[0] byte-for-byte");
+                Console.WriteLine($"DUAL_ROM_BPC00_INJECT OK: {bpcNote}");
             }
             finally
             {

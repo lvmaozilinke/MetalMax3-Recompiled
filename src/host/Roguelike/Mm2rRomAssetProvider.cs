@@ -374,7 +374,43 @@ internal static class Mm2rRomAssetProvider
 
         byte[] patched = ApplyCharPatchesFromMm2r(mm3Rom, [(343, mm2rCharIdx)], out int count, out string note);
         GameLogger.Info("MM2R_INJECT", $"startup pc00<-mm2r[{mm2rCharIdx}] applied={count} {note}");
+
+        // 同步注入战斗内主角贴图（Battle/PC/BPC00/pack_data.pak 的前 22 个动作 TXIF）
+        string bpcDir = Environment.GetEnvironmentVariable("MM3_MM2R_BPC_DIR") ?? "BPC00";
+        patched = ApplyBattlePcPatchFromMm2r(patched, "BPC00", bpcDir, 22, out int bpcCount, out string bpcNote);
+        GameLogger.Info("MM2R_INJECT", $"startup battle_bpc00<-mm2r[{bpcDir}] applied={bpcCount} {bpcNote}");
         return patched;
+    }
+
+    /// <summary>从本地 MM2R ROM 读取指定 Battle/PC/&lt;mm2rBpcDir&gt;/pack_data.pak 的 CHNK 条目并注入 MM3。</summary>
+    internal static byte[] ApplyBattlePcPatchFromMm2r(
+        byte[] mm3Rom,
+        string mm3BpcDir,
+        string mm2rBpcDir,
+        int maxEntries,
+        out int appliedCount,
+        out string note)
+    {
+        appliedCount = 0;
+        if (!IsAvailable)
+        {
+            note = "未检测到可选 mm2r.nds，跳过 Battle/PC 注入";
+            return mm3Rom;
+        }
+        string srcPath = $"Battle/PC/{mm2rBpcDir}/pack_data.pak";
+        string dstPath = $"Battle/PC/{mm3BpcDir}/pack_data.pak";
+        var patches = new List<(int Mm3EntryIndex, byte[] ReplacementBytes)>(maxEntries);
+        for (int i = 0; i < maxEntries; i++)
+        {
+            if (TryReadPakMember(srcPath, i, out byte[] chunk) &&
+                chunk.Length >= 4 &&
+                chunk[0] == (byte)'C' && chunk[1] == (byte)'H' &&
+                chunk[2] == (byte)'N' && chunk[3] == (byte)'K')
+            {
+                patches.Add((i, chunk));
+            }
+        }
+        return ApplyPakReplacementsToRom(mm3Rom, dstPath, patches, out appliedCount, out note);
     }
 
     private static int FindNitroFileFatIndex(ReadOnlySpan<byte> rom, string targetNitroPath)
