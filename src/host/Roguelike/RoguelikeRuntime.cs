@@ -248,9 +248,10 @@ internal static class RoguelikeRuntime
         if (!s_starterApplied)
         {
             if (s_runState.CurrentStarterChoices.Count == 0) s_runState.RollStarterChoices();
-            // 视觉顺序从上到下：难度选择 -> 初始职业 -> 三张起步方案 -> 随机重抽
+            // 视觉顺序从上到下：难度选择 -> MM3 职业 -> MM2R 预设 -> 三张起步方案 -> 随机重抽
             rows.Add(RogueDifficulties.All.Select(d => $"orig_set_difficulty:{d.Id}").ToList());
-            rows.Add(RogueStarterProfiles.All.Select(p => $"orig_set_job:{p.Id}").ToList());
+            rows.Add(RogueStarterProfiles.Mm3Jobs.Select(p => $"orig_set_job:{p.Id}").ToList());
+            rows.Add(RogueStarterProfiles.Mm2rPresets.Select(p => $"orig_set_job:{p.Id}").ToList());
             rows.Add(s_runState.CurrentStarterChoices.Select(k => $"orig_apply_starter:{k.Id}").ToList());
             rows.Add(["orig_reroll_starters"]);
             return rows;
@@ -1595,7 +1596,12 @@ internal static class RoguelikeRuntime
                 RoguelikeOriginalNative.InitializeRunStartInRam(liveRam, diff.StartLevel, profile);
         }
         catch { }
-        var notes = new List<string> { healNote, $"初始职业：{profile.Title}" };
+        var notes = new List<string> { healNote, $"初始角色：{profile.Title}({profile.SourceGame})" };
+        if (profile.CharacterPackId != null)
+        {
+            bool hasPack = RoguelikeOriginalNative.IsCharacterPackInstalled(profile.CharacterPackId);
+            notes.Add(hasPack ? $"[外观包已就绪:{profile.CharacterPackId}]" : $"[未装外观包:{profile.CharacterPackId}.mmchar]");
+        }
         if (profile.BonusItems is { Length: > 0 })
         {
             foreach ((int pItemId, int pQty) in profile.BonusItems)
@@ -1604,7 +1610,7 @@ internal static class RoguelikeRuntime
                     notes.Add($"[{profile.Title}] {pItemNote}");
             }
         }
-        int totalStartGold = kit.BonusGold + diff.BonusGold;
+        int totalStartGold = kit.BonusGold + diff.BonusGold + profile.BonusGold;
         if (!RoguelikeOriginalNative.TryAddGold(totalStartGold, out string goldNote))
         {
             status = $"应用开局套组「{kit.Title}」失败：{goldNote}";

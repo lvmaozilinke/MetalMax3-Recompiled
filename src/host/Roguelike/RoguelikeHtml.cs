@@ -620,18 +620,33 @@ internal static class RoguelikeHtml
         sb.Append($"<div class=\"gm-diff-summary\">{E(diff.Summary)}</div>");
         var jobProf = run.CurrentStarterProfile;
         sb.Append("<div class=\"gm-diff-bar\">");
-        sb.Append("<span class=\"gm-lr-badge\">职业</span>");
-        foreach (var p in RogueStarterProfiles.All)
+        sb.Append("<span class=\"gm-lr-badge\">MM3</span>");
+        foreach (var p in RogueStarterProfiles.Mm3Jobs)
         {
             string cmd = $"orig_set_job:{p.Id}";
             string cls = "gm-diff-btn"
                 + (string.Equals(jobProf.Id, p.Id, StringComparison.Ordinal) ? " gm-diff-btn-active" : "")
                 + (focused == cmd ? " gm-focused" : "");
-            string label = string.Equals(p.SourceGame, "MM3", StringComparison.Ordinal) ? p.Title : $"[{p.SourceGame}] {p.Title}";
-            sb.Append(GameBtn(cmd, label, cls));
+            sb.Append(GameBtn(cmd, p.Title, cls));
         }
         sb.Append("</div>");
-        sb.Append($"<div class=\"gm-diff-summary\">初始职业 · {E(jobProf.Title)}：{E(jobProf.Summary)}</div>");
+        sb.Append("<div class=\"gm-diff-bar\">");
+        sb.Append("<span class=\"gm-lr-badge\">MM2R</span>");
+        foreach (var p in RogueStarterProfiles.Mm2rPresets)
+        {
+            string cmd = $"orig_set_job:{p.Id}";
+            string cls = "gm-diff-btn"
+                + (string.Equals(jobProf.Id, p.Id, StringComparison.Ordinal) ? " gm-diff-btn-active" : "")
+                + (focused == cmd ? " gm-focused" : "");
+            sb.Append(GameBtn(cmd, p.Title, cls));
+        }
+        sb.Append("</div>");
+        string packHint = jobProf.CharacterPackId == null
+            ? ""
+            : RoguelikeOriginalNative.IsCharacterPackInstalled(jobProf.CharacterPackId)
+                ? $" · 外观包已安装：{jobProf.CharacterPackId}.mmchar"
+                : $" · 可选外观包：data/character_packs/{jobProf.CharacterPackId}.mmchar";
+        sb.Append($"<div class=\"gm-diff-summary\">[{E(jobProf.SourceGame)}] {E(jobProf.Title)}：{E(jobProf.Summary)}{E(packHint)}</div>");
         sb.Append("<div class=\"gm-deck\">");
         int idx = 1;
         foreach (var kit in run.CurrentStarterChoices)

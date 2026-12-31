@@ -1,0 +1,1223 @@
+{
+  "schema_version": 1,
+  "tool": "tools/dump_mm2r_character_and_gear.py",
+  "rom": "C:\\Games\\MM2R\\重装机兵2R意译版（臭鼬蓝蛙）.nds",
+  "rom_size": 67108864,
+  "char_pack": {
+    "path": "Char/pack_data.pak",
+    "present": true,
+    "valid": true,
+    "pack_size_bytes": 1280652,
+    "raw_count": 456,
+    "member_count": 228,
+    "member_pairs": 228,
+    "magic_distribution": {
+      "CHNK": 227,
+      "59020000": 1
+    },
+    "first_30_members": [
+      {
+        "index": 0,
+        "size": 2404,
+        "offset": 6920,
+        "magic": "59020000"
+      },
+      {
+        "index": 1,
+        "size": 5472,
+        "offset": 9324,
+        "magic": "CHNK"
+      },
+      {
+        "index": 2,
+        "size": 304,
+        "offset": 14796,
+        "magic": "CHNK"
+      },
+      {
+        "index": 3,
+        "size": 5636,
+        "offset": 15100,
+        "magic": "CHNK"
+      },
+      {
+        "index": 4,
+        "size": 5636,
+        "offset": 20736,
+        "magic": "CHNK"
+      },
+      {
+        "index": 5,
+        "size": 312,
+        "offset": 26372,
+        "magic": "CHNK"
+      },
+      {
+        "index": 6,
+        "size": 5636,
+        "offset": 26684,
+        "magic": "CHNK"
+      },
+      {
+        "index": 7,
+        "size": 5504,
+        "offset": 32320,
+        "magic": "CHNK"
+      },
+      {
+        "index": 8,
+        "size": 312,
+        "offset": 37824,
+        "magic": "CHNK"
+      },
+      {
+        "index": 9,
+        "size": 1968,
+        "offset": 38136,
+        "magic": "CHNK"
+      },
+      {
+        "index": 10,
+        "size": 640,
+        "offset": 40104,
+        "magic": "CHNK"
+      },
+      {
+        "index": 11,
+        "size": 628,
+        "offset": 40744,
+        "magic": "CHNK"
+      },
+      {
+        "index": 12,
+        "size": 5524,
+        "offset": 41372,
+        "magic": "CHNK"
+      },
+      {
+        "index": 13,
+        "size": 724,
+        "offset": 46896,
+        "magic": "CHNK"
+      },
+      {
+        "index": 14,
+        "size": 292,
+        "offset": 47620,
+        "magic": "CHNK"
+      },
+      {
+        "index": 15,
+        "size": 284,
+        "offset": 47912,
+        "magic": "CHNK"
+      },
+      {
+        "index": 16,
+        "size": 1312,
+        "offset": 48196,
+        "magic": "CHNK"
+      },
+      {
+        "index": 17,
+        "size": 1136,
+        "offset": 49508,
+        "magic": "CHNK"
+      },
+      {
+        "index": 18,
+        "size": 1180,
+        "offset": 50644,
+        "magic": "CHNK"
+      },
+      {
+        "index": 19,
+        "size": 412,
+        "offset": 51824,
+        "magic": "CHNK"
+      },
+      {
+        "index": 20,
+        "size": 5144,
+        "offset": 52236,
+        "magic": "CHNK"
+      },
+      {
+        "index": 21,
+        "size": 304,
+        "offset": 57380,
+        "magic": "CHNK"
+      },
+      {
+        "index": 22,
+        "size": 304,
+        "offset": 57684,
+        "magic": "CHNK"
+      },
+      {
+        "index": 23,
+        "size": 4740,
+        "offset": 57988,
+        "magic": "CHNK"
+      },
+      {
+        "index": 24,
+        "size": 5532,
+        "offset": 62728,
+        "magic": "CHNK"
+      },
+      {
+        "index": 25,
+        "size": 316,
+        "offset": 68260,
+        "magic": "CHNK"
+      },
+      {
+        "index": 26,
+        "size": 1152,
+        "offset": 68576,
+        "magic": "CHNK"
+      },
+      {
+        "index": 27,
+        "size": 4860,
+        "offset": 69728,
+        "magic": "CHNK"
+      },
+      {
+        "index": 28,
+        "size": 284,
+        "offset": 74588,
+        "magic": "CHNK"
+      },
+      {
+        "index": 29,
+        "size": 1968,
+        "offset": 74872,
+        "magic": "CHNK"
+      }
+    ]
+  },
+  "battle_pc": {
+    "prefix": "Battle/PC/",
+    "subdir_count": 31,
+    "subdirs": [
+      "Battle/PC/BPC00/",
+      "Battle/PC/BPC01/",
+      "Battle/PC/BPC02/",
+      "Battle/PC/BPC03/",
+      "Battle/PC/BPC04/",
+      "Battle/PC/BPC05/",
+      "Battle/PC/BPC06/",
+      "Battle/PC/BPC07/",
+      "Battle/PC/BPC08/",
+      "Battle/PC/BPC09/",
+      "Battle/PC/BPC10/",
+      "Battle/PC/BPC11/",
+      "Battle/PC/BPC12/",
+      "Battle/PC/BPC13/",
+      "Battle/PC/BPC14/",
+      "Battle/PC/BPC15/",
+      "Battle/PC/BPC16/",
+      "Battle/PC/BPC17/",
+      "Battle/PC/BPC18/",
+      "Battle/PC/BPC19/",
+      "Battle/PC/BPC20/",
+      "Battle/PC/BPC21/",
+      "Battle/PC/BPC50/",
+      "Battle/PC/BPC51/",
+      "Battle/PC/BPC52/",
+      "Battle/PC/BPC53/",
+      "Battle/PC/BPC54/",
+      "Battle/PC/BPCW/",
+      "Battle/PC/BTK/",
+      "Battle/PC/BTKW/",
+      "Battle/PC/RidePC/"
+    ],
+    "packs_found": 31,
+    "packs_missing": 0,
+    "total_pack_bytes": 1588194,
+    "total_member_bytes": 602644,
+    "packs": [
+      {
+        "dir": "Battle/PC/BPC00/",
+        "pak_path": "Battle/PC/BPC00/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 40,
+        "member_count": 20,
+        "member_pairs": 20,
+        "pack_size_bytes": 80206,
+        "total_member_size_bytes": 30312
+      },
+      {
+        "dir": "Battle/PC/BPC01/",
+        "pak_path": "Battle/PC/BPC01/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 39,
+        "member_count": 19,
+        "member_pairs": 19,
+        "pack_size_bytes": 75474,
+        "total_member_size_bytes": 23204
+      },
+      {
+        "dir": "Battle/PC/BPC02/",
+        "pak_path": "Battle/PC/BPC02/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 39,
+        "member_count": 19,
+        "member_pairs": 19,
+        "pack_size_bytes": 67770,
+        "total_member_size_bytes": 20252
+      },
+      {
+        "dir": "Battle/PC/BPC03/",
+        "pak_path": "Battle/PC/BPC03/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 44,
+        "member_count": 22,
+        "member_pairs": 22,
+        "pack_size_bytes": 79060,
+        "total_member_size_bytes": 32100
+      },
+      {
+        "dir": "Battle/PC/BPC04/",
+        "pak_path": "Battle/PC/BPC04/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 43,
+        "member_count": 21,
+        "member_pairs": 21,
+        "pack_size_bytes": 75538,
+        "total_member_size_bytes": 28776
+      },
+      {
+        "dir": "Battle/PC/BPC05/",
+        "pak_path": "Battle/PC/BPC05/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 39,
+        "member_count": 19,
+        "member_pairs": 19,
+        "pack_size_bytes": 70510,
+        "total_member_size_bytes": 26872
+      },
+      {
+        "dir": "Battle/PC/BPC06/",
+        "pak_path": "Battle/PC/BPC06/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 65,
+        "member_count": 32,
+        "member_pairs": 32,
+        "pack_size_bytes": 115148,
+        "total_member_size_bytes": 44984
+      },
+      {
+        "dir": "Battle/PC/BPC07/",
+        "pak_path": "Battle/PC/BPC07/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 48,
+        "member_count": 24,
+        "member_pairs": 24,
+        "pack_size_bytes": 114136,
+        "total_member_size_bytes": 35336
+      },
+      {
+        "dir": "Battle/PC/BPC08/",
+        "pak_path": "Battle/PC/BPC08/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 42,
+        "member_count": 21,
+        "member_pairs": 21,
+        "pack_size_bytes": 65280,
+        "total_member_size_bytes": 21760
+      },
+      {
+        "dir": "Battle/PC/BPC09/",
+        "pak_path": "Battle/PC/BPC09/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 43,
+        "member_count": 21,
+        "member_pairs": 21,
+        "pack_size_bytes": 61498,
+        "total_member_size_bytes": 19564
+      },
+      {
+        "dir": "Battle/PC/BPC10/",
+        "pak_path": "Battle/PC/BPC10/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 42,
+        "member_count": 21,
+        "member_pairs": 21,
+        "pack_size_bytes": 65854,
+        "total_member_size_bytes": 22528
+      },
+      {
+        "dir": "Battle/PC/BPC11/",
+        "pak_path": "Battle/PC/BPC11/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 46,
+        "member_count": 23,
+        "member_pairs": 23,
+        "pack_size_bytes": 69622,
+        "total_member_size_bytes": 23992
+      },
+      {
+        "dir": "Battle/PC/BPC12/",
+        "pak_path": "Battle/PC/BPC12/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 45,
+        "member_count": 22,
+        "member_pairs": 22,
+        "pack_size_bytes": 71498,
+        "total_member_size_bytes": 26456
+      },
+      {
+        "dir": "Battle/PC/BPC13/",
+        "pak_path": "Battle/PC/BPC13/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 39,
+        "member_count": 19,
+        "member_pairs": 19,
+        "pack_size_bytes": 66678,
+        "total_member_size_bytes": 20892
+      },
+      {
+        "dir": "Battle/PC/BPC14/",
+        "pak_path": "Battle/PC/BPC14/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 65,
+        "member_count": 32,
+        "member_pairs": 32,
+        "pack_size_bytes": 112628,
+        "total_member_size_bytes": 41196
+      },
+      {
+        "dir": "Battle/PC/BPC15/",
+        "pak_path": "Battle/PC/BPC15/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 24,
+        "member_count": 12,
+        "member_pairs": 12,
+        "pack_size_bytes": 29612,
+        "total_member_size_bytes": 14564
+      },
+      {
+        "dir": "Battle/PC/BPC16/",
+        "pak_path": "Battle/PC/BPC16/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 24,
+        "member_count": 12,
+        "member_pairs": 12,
+        "pack_size_bytes": 31044,
+        "total_member_size_bytes": 14564
+      },
+      {
+        "dir": "Battle/PC/BPC17/",
+        "pak_path": "Battle/PC/BPC17/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 24,
+        "member_count": 12,
+        "member_pairs": 12,
+        "pack_size_bytes": 33380,
+        "total_member_size_bytes": 15792
+      },
+      {
+        "dir": "Battle/PC/BPC18/",
+        "pak_path": "Battle/PC/BPC18/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 39,
+        "member_count": 19,
+        "member_pairs": 19,
+        "pack_size_bytes": 67430,
+        "total_member_size_bytes": 24248
+      },
+      {
+        "dir": "Battle/PC/BPC19/",
+        "pak_path": "Battle/PC/BPC19/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 4,
+        "member_count": 2,
+        "member_pairs": 2,
+        "pack_size_bytes": 4086,
+        "total_member_size_bytes": 2912
+      },
+      {
+        "dir": "Battle/PC/BPC20/",
+        "pak_path": "Battle/PC/BPC20/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 4,
+        "member_count": 2,
+        "member_pairs": 2,
+        "pack_size_bytes": 4590,
+        "total_member_size_bytes": 3312
+      },
+      {
+        "dir": "Battle/PC/BPC21/",
+        "pak_path": "Battle/PC/BPC21/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 4,
+        "member_count": 2,
+        "member_pairs": 2,
+        "pack_size_bytes": 5994,
+        "total_member_size_bytes": 4516
+      },
+      {
+        "dir": "Battle/PC/BPC50/",
+        "pak_path": "Battle/PC/BPC50/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 6,
+        "member_count": 3,
+        "member_pairs": 3,
+        "pack_size_bytes": 16980,
+        "total_member_size_bytes": 3296
+      },
+      {
+        "dir": "Battle/PC/BPC51/",
+        "pak_path": "Battle/PC/BPC51/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 4,
+        "member_count": 2,
+        "member_pairs": 2,
+        "pack_size_bytes": 4236,
+        "total_member_size_bytes": 2340
+      },
+      {
+        "dir": "Battle/PC/BPC52/",
+        "pak_path": "Battle/PC/BPC52/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 4,
+        "member_count": 2,
+        "member_pairs": 2,
+        "pack_size_bytes": 4020,
+        "total_member_size_bytes": 1856
+      },
+      {
+        "dir": "Battle/PC/BPC53/",
+        "pak_path": "Battle/PC/BPC53/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 4,
+        "member_count": 2,
+        "member_pairs": 2,
+        "pack_size_bytes": 4312,
+        "total_member_size_bytes": 2460
+      },
+      {
+        "dir": "Battle/PC/BPC54/",
+        "pak_path": "Battle/PC/BPC54/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 4,
+        "member_count": 2,
+        "member_pairs": 2,
+        "pack_size_bytes": 4074,
+        "total_member_size_bytes": 2044
+      },
+      {
+        "dir": "Battle/PC/BPCW/",
+        "pak_path": "Battle/PC/BPCW/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 45,
+        "member_count": 22,
+        "member_pairs": 22,
+        "pack_size_bytes": 30472,
+        "total_member_size_bytes": 14820
+      },
+      {
+        "dir": "Battle/PC/BTK/",
+        "pak_path": "Battle/PC/BTK/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 32,
+        "member_count": 16,
+        "member_pairs": 16,
+        "pack_size_bytes": 25216,
+        "total_member_size_bytes": 13992
+      },
+      {
+        "dir": "Battle/PC/BTKW/",
+        "pak_path": "Battle/PC/BTKW/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 318,
+        "member_count": 159,
+        "member_pairs": 159,
+        "pack_size_bytes": 97092,
+        "total_member_size_bytes": 46608
+      },
+      {
+        "dir": "Battle/PC/RidePC/",
+        "pak_path": "Battle/PC/RidePC/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 16,
+        "member_count": 8,
+        "member_pairs": 8,
+        "pack_size_bytes": 34756,
+        "total_member_size_bytes": 17096
+      }
+    ]
+  },
+  "battle_enemy": {
+    "prefix": "Battle/enemy/",
+    "total_dir_count": 204,
+    "packs_found": 204,
+    "packs_missing": 0,
+    "total_pack_bytes": 5493518,
+    "total_member_bytes": 655520,
+    "first_40_limit": 40,
+    "first_40": [
+      {
+        "dir": "Battle/enemy/ez001/",
+        "pak_path": "Battle/enemy/ez001/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 2,
+        "member_count": 1,
+        "member_pairs": 1,
+        "pack_size_bytes": 53370,
+        "total_member_size_bytes": 36656
+      },
+      {
+        "dir": "Battle/enemy/ez002/",
+        "pak_path": "Battle/enemy/ez002/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 21886,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez003/",
+        "pak_path": "Battle/enemy/ez003/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 47630,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez004/",
+        "pak_path": "Battle/enemy/ez004/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 24254,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez005/",
+        "pak_path": "Battle/enemy/ez005/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 2,
+        "member_count": 1,
+        "member_pairs": 1,
+        "pack_size_bytes": 58490,
+        "total_member_size_bytes": 22872
+      },
+      {
+        "dir": "Battle/enemy/ez006/",
+        "pak_path": "Battle/enemy/ez006/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 4806,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez007/",
+        "pak_path": "Battle/enemy/ez007/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 9230,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez008/",
+        "pak_path": "Battle/enemy/ez008/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 17622,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez009/",
+        "pak_path": "Battle/enemy/ez009/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 24006,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez010/",
+        "pak_path": "Battle/enemy/ez010/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 2394,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez011/",
+        "pak_path": "Battle/enemy/ez011/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 11454,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez012/",
+        "pak_path": "Battle/enemy/ez012/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 4950,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez013/",
+        "pak_path": "Battle/enemy/ez013/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 24762,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez014/",
+        "pak_path": "Battle/enemy/ez014/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 21970,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez015/",
+        "pak_path": "Battle/enemy/ez015/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 46890,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez016/",
+        "pak_path": "Battle/enemy/ez016/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 15142,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez017/",
+        "pak_path": "Battle/enemy/ez017/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 4666,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez018/",
+        "pak_path": "Battle/enemy/ez018/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 3326,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez019/",
+        "pak_path": "Battle/enemy/ez019/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 4118,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez020/",
+        "pak_path": "Battle/enemy/ez020/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 38022,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez021/",
+        "pak_path": "Battle/enemy/ez021/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 43830,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez022/",
+        "pak_path": "Battle/enemy/ez022/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 3578,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez023/",
+        "pak_path": "Battle/enemy/ez023/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 3202,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez024/",
+        "pak_path": "Battle/enemy/ez024/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 76490,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez025/",
+        "pak_path": "Battle/enemy/ez025/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 41710,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez026/",
+        "pak_path": "Battle/enemy/ez026/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 18214,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez027/",
+        "pak_path": "Battle/enemy/ez027/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 72322,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez029/",
+        "pak_path": "Battle/enemy/ez029/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 44582,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez030/",
+        "pak_path": "Battle/enemy/ez030/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 35550,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez031/",
+        "pak_path": "Battle/enemy/ez031/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 7346,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez032/",
+        "pak_path": "Battle/enemy/ez032/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 6010,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez033/",
+        "pak_path": "Battle/enemy/ez033/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 23846,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez034/",
+        "pak_path": "Battle/enemy/ez034/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 20406,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez035/",
+        "pak_path": "Battle/enemy/ez035/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 24366,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez036/",
+        "pak_path": "Battle/enemy/ez036/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 44262,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez037/",
+        "pak_path": "Battle/enemy/ez037/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 27102,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez041/",
+        "pak_path": "Battle/enemy/ez041/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 17058,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez042/",
+        "pak_path": "Battle/enemy/ez042/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 26598,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez047/",
+        "pak_path": "Battle/enemy/ez047/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 25266,
+        "total_member_size_bytes": 0
+      },
+      {
+        "dir": "Battle/enemy/ez051/",
+        "pak_path": "Battle/enemy/ez051/pack_data.pak",
+        "pack_present": true,
+        "valid": true,
+        "raw_count": 1,
+        "member_count": 0,
+        "member_pairs": 0,
+        "pack_size_bytes": 40350,
+        "total_member_size_bytes": 0
+      }
+    ]
+  },
+  "tank_pack": {
+    "path": "Tank/pack_data.pak",
+    "present": true,
+    "valid": true,
+    "pack_size_bytes": 812260,
+    "raw_count": 138,
+    "member_count": 69,
+    "member_pairs": 69,
+    "magic_distribution": {
+      "CHNK": 69
+    }
+  },
+  "xls_nam_candidates": {
+    "path": "xls/data/pack_data.pak",
+    "present": true,
+    "valid": true,
+    "pack_size_bytes": 375672,
+    "member_count": 38,
+    "candidate_count": 6,
+    "sampling": {
+      "max_strings_per_member": 20,
+      "max_chars_per_string": 32
+    },
+    "candidates": [
+      {
+        "index": 3,
+        "offset": 37184,
+        "size": 630,
+        "first_16_bytes_hex": "000021538189ca4ebd5400000000fe88",
+        "u16_strings_estimate": 46,
+        "u16_printable_ratio": 1.0,
+        "samples": [
+          "匡要今咽",
+          "裾瞬軒",
+          "酪恋尋",
+          "緋疾",
+          "病議",
+          "痔略",
+          "謹憂",
+          "恋畑撰軒",
+          "骨枝教",
+          "磨枝教",
+          "剛箪撰軒",
+          "一軽撰軒",
+          "兼痛",
+          "米剣獄",
+          "蘇憂",
+          "議憂",
+          "剛箪撰軒１咽",
+          "剛箪撰軒２咽",
+          "剛箪撰軒３咽",
+          "剛箪撰軒４咽"
+        ]
+      },
+      {
+        "index": 8,
+        "offset": 52912,
+        "size": 2780,
+        "first_16_bytes_hex": "00001fff1fff1fff1fff1fff1fff0000",
+        "u16_strings_estimate": 139,
+        "u16_printable_ratio": 0.9806,
+        "samples": [
+          "？？？？？？",
+          "白尼閏迦",
+          "廻式矛亀廟閏迦",
+          "白尼両邪溶牡",
+          "台弼影諌迦那",
+          "台弼影諌両却",
+          "灼燭尿汝閏迦",
+          "梱唖郎喧閏迦",
+          "陽久荘薫要偏",
+          "灼燭尿汝～穎屑錆閏迦",
+          "穎屑錆～添畑院遜閏迦",
+          "穎屑錆却邪溶牡",
+          "添畑院遜両邪葎各",
+          "畷亀欠閏迦",
+          "畷亀欠双邪灼忘",
+          "白尼却邪礁溶濃",
+          "沫歪祝覗征閏迦沫歪",
+          "閉汽葺地堰戊順閏迦",
+          "添畑院遜芸恋政梁受閏迦",
+          "恋政梁受双邪"
+        ]
+      },
+      {
+        "index": 10,
+        "offset": 118116,
+        "size": 8536,
+        "first_16_bytes_hex": "00009892b08a00000000b66e7b860000",
+        "u16_strings_estimate": 621,
+        "u16_printable_ratio": 0.997,
+        "samples": [
+          "銘誰",
+          "溶虻",
+          "戟兎血衆",
+          "脈琳鼠",
+          "悶各燕剣魁",
+          "狂其蜜駁",
+          "写趨殆攻",
+          "蛍融匡凹獄",
+          "狩第獄蝦蛸",
+          "混蟻獄",
+          "期屠胆梅冷",
+          "獅戊済済",
+          "溶餌",
+          "仏圧讃聞佑承",
+          "期屠胆",
+          "期屠胆宣具",
+          "檎仮吸或虚",
+          "戦扱滴汰",
+          "簿滴汰",
+          "靴袋受伎菌"
+        ]
+      },
+      {
+        "index": 24,
+        "offset": 187604,
+        "size": 262,
+        "first_16_bytes_hex": "00007d76b152ca4e0000065577510000",
+        "u16_strings_estimate": 30,
+        "u16_printable_ratio": 1.0,
+        "samples": [
+          "白励今",
+          "唆具",
+          "閉息層",
+          "歌具",
+          "貯佑",
+          "恩聞",
+          "楠肋",
+          "磨止",
+          "早教陳",
+          "教影",
+          "匡要今",
+          "緋久",
+          "欄",
+          "汗辿",
+          "家酔具",
+          "吟豊",
+          "釜樵",
+          "雲巷",
+          "仙畑",
+          "寅影"
+        ]
+      },
+      {
+        "index": 26,
+        "offset": 188764,
+        "size": 10,
+        "first_16_bytes_hex": "0000c030df30fc300000",
+        "u16_strings_estimate": 1,
+        "u16_printable_ratio": 1.0,
+        "samples": [
+          "ダミー"
+        ]
+      },
+      {
+        "index": 28,
+        "offset": 209272,
+        "size": 27074,
+        "first_16_bytes_hex": "0000cc6c0a620000000000003752575b",
+        "u16_strings_estimate": 1824,
+        "u16_printable_ratio": 0.9974,
+        "samples": [
+          "泌戊",
+          "刷字準滴戊",
+          "刑列戊",
+          "混渠戊",
+          "光私看梁戊",
+          "験碕看梁戊",
+          "釆戊",
+          "庚唾瓦究戊",
+          "ＡＰＦＳＤＳ戊",
+          "温漬戊",
+          "金屑戊",
+          "狩紫戊",
+          "堰戊",
+          "持換戊",
+          "餅隈戊",
+          "梱朔蔵画",
+          "冒嫌就韓桓",
+          "飾岸亀葬",
+          "嫌就韓桓ＥＸ",
+          "汗漣梁韓桓"
+        ]
+      }
+    ]
+  }
+}

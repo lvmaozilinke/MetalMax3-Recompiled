@@ -15,6 +15,13 @@ using Scheduler = NTRModern.ARM9.Scheduler;
 using MetalMax3.Roguelike;
 
 // 在独立进程内使用合成菜单和显存，避免接触玩家的 ROM 和存档。
+if (args is ["--roguelike-profiles"])
+{
+    TestRoguelikeStarterProfiles();
+    Console.WriteLine("ROGUELIKE_PROFILES PASS");
+    return;
+}
+
 if (args is ["--crash-reporter"])
 {
     TestCrashReporter();
@@ -3524,4 +3531,70 @@ static void TestCrashReporter()
     {
         try { Directory.Delete(tempDir, recursive: true); } catch { }
     }
+}
+
+static void TestRoguelikeStarterProfiles()
+{
+    Check(RogueStarterProfiles.Mm3Jobs.Count == 6, "MM3 job count is 6");
+    Check(RogueStarterProfiles.Mm2rPresets.Count == 6, "MM2R preset count is 6");
+    Check(RogueStarterProfiles.All.Count == 12, "Total starter profile count is 12");
+    Check(RogueStarterProfiles.All.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() == 12, "Profile IDs unique");
+    Check(RogueStarterProfiles.Find("non_existent_id").Id == "mm3_hunter", "Find unknown falls back to mm3_hunter");
+
+    // 合成 4 MiB RAM 并验证每个 MM3 职业与 MM2R 预设的直写逻辑
+    const int ramBase = 0x02000000;
+    const int partyOff = 0x0219F7F4 - ramBase;
+    const int humanBaseOff = 0x021A0BCC - ramBase;
+    const int statOff = 0x1A;
+
+    foreach (var prof in RogueStarterProfiles.All)
+    {
+        byte[] ram = new byte[0x400000];
+        ram[partyOff] = 0; // lead record = 0
+        ram[partyOff + 1] = 0xFF;
+        ram[partyOff + 2] = 0xFF;
+        ram[partyOff + 3] = 0xFF;
+        BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(humanBaseOff + 0x10, 2), 1);
+
+        RoguelikeOriginalNative.InitializeRunStartInRam(ram, 15, prof);
+        Check(ram[humanBaseOff + 0x0C] == (byte)prof.ClassId, $"{prof.Id} classId written");
+        Check(BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(humanBaseOff + 0x10, 2)) == 15, $"{prof.Id} level written");
+        int maxHp = BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(humanBaseOff + statOff, 2));
+        int hp = BinaryPrimitives.ReadUInt16LittleEndian(ram.AsSpan(humanBaseOff + 0x18, 2));
+        Check(maxHp > 50 && hp == maxHp, $"{prof.Id} hp filled ({hp}/{maxHp})");
+
+        if (prof.SourceGame == "MM2R" && prof.StatMods != null)
+        {
+            var baseProf = RogueStarterProfiles.Mm3Jobs.First(j => j.ClassId == prof.ClassId);
+            byte[] baseRam = new byte[0x400000];
+            baseRam[partyOff] = 0;
+            baseRam[partyOff + 1] = 0xFF;
+            baseRam[partyOff + 2] = 0xFF;
+            baseRam[partyOff + 3] = 0xFF;
+            RoguelikeOriginalNative.InitializeRunStartInRam(baseRam, 15, baseProf);
+            int baseMaxHp = BinaryPrimitives.ReadUInt16LittleEndian(baseRam.AsSpan(humanBaseOff + statOff, 2));
+            Check(maxHp == baseMaxHp + prof.StatMods.Hp, $"{prof.Id} HP StatMod applied ({maxHp} vs {baseMaxHp}+{prof.StatMods.Hp})");
+            Check(!RoguelikeOriginalNative.IsCharacterPackInstalled("__missing_mm2r_pack__"), "missing pack returns false safely");
+        }
+    }
+
+    // 验证存档快照往返保留 StarterProfileId
+    var state = new RoguelikeRunState();
+    state.SetDifficulty("coldblood");
+    state.SetStarterProfile("mm2r_mechanic");
+    var snap = state.ExportSaveSnapshot(new RogueOriginalSnapshot(), RogueRunPhase.StarterSelect, false, "");
+    Check(snap.StarterProfileId == "mm2r_mechanic", "save snapshot stores StarterProfileId");
+
+    var restored = new RoguelikeRunState();
+    restored.ImportSaveSnapshot(snap);
+    Check(restored.StarterProfileId == "mm2r_mechanic", "import restores StarterProfileId");
+    Check(restored.CurrentStarterProfile.SourceGame == "MM2R", "restored profile is MM2R");
+
+    // 验证开局 HTML 包含全部 12 个 orig_set_job 命令
+    var sb = new System.Text.StringBuilder();
+    RoguelikeHtml.AppendStarterDeck(sb, restored);
+    string html = sb.ToString();
+    foreach (var prof in RogueStarterProfiles.All)
+        Check(html.Contains($"orig_set_job:{prof.Id}", StringComparison.Ordinal), $"HTML contains {prof.Id}");
+    Check(html.Contains("mm2r_mechanic.mmchar", StringComparison.Ordinal), "HTML displays pack slot hint");
 }

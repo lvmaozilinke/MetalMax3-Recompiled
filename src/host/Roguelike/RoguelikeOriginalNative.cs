@@ -240,7 +240,25 @@ internal static class RoguelikeOriginalNative
         return cleaned;
     }
 
-    /// <summary>肉鸽开局初始化原版主存：清理角色名性别后缀、按可选初始职业重算属性、拉到目标等级并确保存活满血满技能。</summary>
+    /// <summary>检查指定角色外观包（.mmchar）是否已放置在运行目录 data/character_packs 或 user/character_packs。</summary>
+    internal static bool IsCharacterPackInstalled(string? packId)
+    {
+        if (string.IsNullOrWhiteSpace(packId)) return false;
+        string fileName = packId.EndsWith(".mmchar", StringComparison.OrdinalIgnoreCase) ? packId : packId + ".mmchar";
+        try
+        {
+            string baseDir = AppContext.BaseDirectory;
+            string[] candidates =
+            [
+                Path.Combine(baseDir, "data", "character_packs", fileName),
+                Path.Combine(baseDir, "user", "character_packs", fileName),
+            ];
+            return candidates.Any(File.Exists);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>肉鸽开局初始化原版主存：清理角色名性别后缀、按可选初始职业与偏向重算属性、拉到目标等级并确保存活满血满技能。</summary>
     internal static void InitializeRunStartInRam(byte[] ram, int startLevel = 15, RogueStarterProfile? starterProfile = null)
     {
         if (ram.Length < RamSize) return;
@@ -255,16 +273,22 @@ internal static class RoguelikeOriginalNative
                 int targetClass = Math.Clamp(starterProfile.ClassId, 0, 14);
                 ram[At(h + 0x0C)] = (byte)targetClass;
                 var growth = GetJobGrowth(targetClass);
+                var mod = starterProfile.StatMods;
                 int lv = Math.Clamp(startLevel, 1, 99);
                 int delta = Math.Max(0, lv - 1);
                 W16(ram, h + 0x10, lv);
-                int nextMaxHp = Math.Clamp(50 + growth.Hp * delta, 1, 9999);
+                int nextMaxHp = Math.Clamp(50 + growth.Hp * delta + (mod?.Hp ?? 0), 1, 9999);
                 W16(ram, stats, nextMaxHp);
                 ReadOnlySpan<int> gains = [growth.Str, growth.Sta, growth.Spd, growth.Combat, growth.Drive, growth.Destroy, growth.Man];
+                ReadOnlySpan<int> extras =
+                [
+                    mod?.Str ?? 0, mod?.Sta ?? 0, mod?.Spd ?? 0,
+                    mod?.Combat ?? 0, mod?.Drive ?? 0, mod?.Destroy ?? 0, mod?.Man ?? 0
+                ];
                 for (int i = 0; i < 7; i++)
                 {
                     int addr = stats + 2 + i * 2;
-                    W16(ram, addr, Math.Clamp(8 + gains[i] * delta, 0, 9999));
+                    W16(ram, addr, Math.Clamp(8 + gains[i] * delta + extras[i], 0, 9999));
                 }
             }
             else

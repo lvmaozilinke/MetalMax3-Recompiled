@@ -240,8 +240,19 @@ internal static class RogueDifficulties
 
 /// <summary>
 /// 肉鸽开局初始角色/职业模板（修改器式直写主存主角职业与属性）。
-/// 预留 SourceGame / CharacterPackId / BonusItems 字段，供后续接入 MM2R 角色与专属外观包。
+/// 预留 SourceGame / CharacterPackId / BonusGold / BonusItems / StatMods 字段，
+/// 供 MM3 原版职业与 MM2R 联动预设角色复用，并支持挂载外部 .mmchar 外观包。
 /// </summary>
+internal sealed record RogueStatMods(
+    int Hp = 0,
+    int Str = 0,
+    int Sta = 0,
+    int Spd = 0,
+    int Combat = 0,
+    int Drive = 0,
+    int Destroy = 0,
+    int Man = 0);
+
 internal sealed record RogueStarterProfile(
     string Id,
     string Title,
@@ -249,19 +260,50 @@ internal sealed record RogueStarterProfile(
     string Summary,
     string SourceGame = "MM3",
     string? CharacterPackId = null,
-    (int ItemId, int Qty)[]? BonusItems = null);
+    int BonusGold = 0,
+    (int ItemId, int Qty)[]? BonusItems = null,
+    RogueStatMods? StatMods = null);
 
 internal static class RogueStarterProfiles
 {
     internal static IReadOnlyList<RogueStarterProfile> All { get; } =
     [
+        // === MM3 原版职业 (6) ===
         new("mm3_hunter", "猎人", 1, "均衡成长 · 驾驶与战斗兼修（默认职业）"),
         new("mm3_soldier", "战士", 2, "高血高攻 · 步战突击与重武器核心"),
         new("mm3_mechanic", "机械师", 3, "驾驶/破坏专精 · 战车维修与拆解特长"),
         new("mm3_nurse", "护士", 4, "高速高续航 · 治疗与异常状态应对"),
         new("mm3_wrestler", "摔跤手", 5, "超高HP/腕力 · 近战体术爆发型"),
         new("mm3_artist", "艺术家", 6, "均衡机动 · 破坏与男子气概成长"),
+
+        // === MM2R 联动预设模板 (6) ===
+        // 说明：当前仅挂载 MM3 职业底板 + 风格化初始偏向与 .mmchar 外观包槽位；
+        //       放入 data/character_packs/<CharacterPackId>.mmchar 后可叠加外观资源。
+        new("mm2r_hunter", "2R猎人", 1, "赏金先锋预设 · HP+20 / 战斗+6 / 驾驶+6 / +100G",
+            SourceGame: "MM2R", CharacterPackId: "mm2r_hunter", BonusGold: 100,
+            StatMods: new(Hp: 20, Combat: 6, Drive: 6)),
+        new("mm2r_soldier", "2R战士", 2, "重装突击预设 · HP+35 / 腕力+8 / 体力+4",
+            SourceGame: "MM2R", CharacterPackId: "mm2r_soldier",
+            StatMods: new(Hp: 35, Str: 8, Sta: 4)),
+        new("mm2r_mechanic", "2R机械师", 3, "废土技师预设 · 驾驶+8 / 破坏+8 / 附赠修复道具",
+            SourceGame: "MM2R", CharacterPackId: "mm2r_mechanic",
+            BonusItems: [(29, 2)], StatMods: new(Drive: 8, Destroy: 8)),
+        new("mm2r_nurse", "2R护士", 4, "战地医护预设 · 速度+8 / 体力+6 / 附赠恢复饮料",
+            SourceGame: "MM2R", CharacterPackId: "mm2r_nurse",
+            BonusItems: [(24, 3)], StatMods: new(Sta: 6, Spd: 8)),
+        new("mm2r_wrestler", "2R摔跤手", 5, "铁拳斗士预设 · HP+50 / 腕力+10 / 男子气概+6",
+            SourceGame: "MM2R", CharacterPackId: "mm2r_wrestler",
+            StatMods: new(Hp: 50, Str: 10, Man: 6)),
+        new("mm2r_artist", "2R艺术家", 6, "荒野游侠预设 · 速度+6 / 破坏+8 / +150G",
+            SourceGame: "MM2R", CharacterPackId: "mm2r_artist", BonusGold: 150,
+            StatMods: new(Spd: 6, Destroy: 8)),
     ];
+
+    internal static IReadOnlyList<RogueStarterProfile> Mm3Jobs { get; } =
+        All.Where(p => string.Equals(p.SourceGame, "MM3", StringComparison.Ordinal)).ToList();
+
+    internal static IReadOnlyList<RogueStarterProfile> Mm2rPresets { get; } =
+        All.Where(p => string.Equals(p.SourceGame, "MM2R", StringComparison.Ordinal)).ToList();
 
     internal static RogueStarterProfile Find(string? id)
         => All.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.Ordinal)) ?? All[0];
