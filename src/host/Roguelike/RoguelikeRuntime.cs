@@ -1600,7 +1600,12 @@ internal static class RoguelikeRuntime
         if (profile.CharacterPackId != null)
         {
             bool hasPack = RoguelikeOriginalNative.IsCharacterPackInstalled(profile.CharacterPackId);
-            notes.Add(hasPack ? $"[外观包已就绪:{profile.CharacterPackId}]" : $"[未装外观包:{profile.CharacterPackId}.mmchar]");
+            if (hasPack)
+                notes.Add($"[外观包已就绪:{profile.CharacterPackId}]");
+            else if (Mm2rRomAssetProvider.IsAvailable)
+                notes.Add("[2R直读ROM已挂载]");
+            else
+                notes.Add("[未检测到mm2r.nds/外观包]");
         }
         if (profile.BonusItems is { Length: > 0 })
         {

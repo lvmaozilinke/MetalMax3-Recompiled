@@ -645,7 +645,9 @@ internal static class RoguelikeHtml
             ? ""
             : RoguelikeOriginalNative.IsCharacterPackInstalled(jobProf.CharacterPackId)
                 ? $" · 外观包已安装：{jobProf.CharacterPackId}.mmchar"
-                : $" · 可选外观包：data/character_packs/{jobProf.CharacterPackId}.mmchar";
+                : Mm2rRomAssetProvider.IsAvailable
+                    ? $" · 2R直读源：{Mm2rRomAssetProvider.GetSummary().Status}"
+                    : " · 放入 data/mm2r.nds 可直读 2R 资产";
         sb.Append($"<div class=\"gm-diff-summary\">[{E(jobProf.SourceGame)}] {E(jobProf.Title)}：{E(jobProf.Summary)}{E(packHint)}</div>");
         sb.Append("<div class=\"gm-deck\">");
         int idx = 1;

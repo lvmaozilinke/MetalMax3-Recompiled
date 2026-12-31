@@ -3596,5 +3596,25 @@ static void TestRoguelikeStarterProfiles()
     string html = sb.ToString();
     foreach (var prof in RogueStarterProfiles.All)
         Check(html.Contains($"orig_set_job:{prof.Id}", StringComparison.Ordinal), $"HTML contains {prof.Id}");
-    Check(html.Contains("mm2r_mechanic.mmchar", StringComparison.Ordinal), "HTML displays pack slot hint");
+    Check(html.Contains("mm2r.nds", StringComparison.Ordinal) || html.Contains("mm2r_mechanic.mmchar", StringComparison.Ordinal), "HTML displays MM2R ROM or pack hint");
+
+    // 验证 Mm2rRomAssetProvider 缺失文件安全降级 + 可选实测真实 mm2r.nds
+    var missing = Mm2rRomAssetProvider.ProbePath(Path.Combine(Path.GetTempPath(), "__no_such_mm2r__.nds"));
+    Check(!missing.Available, "missing mm2r.nds returns Available=false");
+    Check(!Mm2rRomAssetProvider.TryReadCharChunk(1, out _), "TryReadCharChunk returns false when unavailable");
+
+    if (Environment.GetEnvironmentVariable("MM2R_ROM_TEST_PATH") is string realMm2r && File.Exists(realMm2r))
+    {
+        var live = Mm2rRomAssetProvider.ProbePath(realMm2r);
+        Check(live.Available, "live mm2r.nds mounted");
+        Check(live.CharMembers == 228, $"live CharMembers ({live.CharMembers})");
+        Check(live.TankMembers == 69, $"live TankMembers ({live.TankMembers})");
+        Check(live.BattlePcDirs == 31, $"live BattlePcDirs ({live.BattlePcDirs})");
+        Check(live.BattleEnemyDirs == 204, $"live BattleEnemyDirs ({live.BattleEnemyDirs})");
+        Check(Mm2rRomAssetProvider.TryReadCharChunk(1, out byte[] ch1) && ch1.Length == 5472
+              && ch1[0] == (byte)'C' && ch1[1] == (byte)'H' && ch1[2] == (byte)'N' && ch1[3] == (byte)'K',
+              "live Char[1] CHNK read verified");
+        Console.WriteLine($"LIVE_MM2R_ROM OK: {live.Status}");
+    }
+    Mm2rRomAssetProvider.ResetCache();
 }
