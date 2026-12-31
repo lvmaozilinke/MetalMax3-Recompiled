@@ -560,6 +560,53 @@ internal static unsafe class AndroidHost
         }
     }
 
+    /// <summary>Copies a SAF-selected <c>.sav</c> file into active save storage (backing up any existing save to <c>.bak</c>).</summary>
+    public static (bool Ok, string Message) ImportSave(Stream input, string displayName)
+    {
+        if (!string.IsNullOrWhiteSpace(displayName))
+        {
+            string ext = Path.GetExtension(displayName);
+            if (!string.IsNullOrEmpty(ext) && !ext.Equals(".sav", StringComparison.OrdinalIgnoreCase))
+            {
+                return (false, $"请选择 .sav 格式的存档文件（当前：{ext}）。");
+            }
+        }
+
+        const int maxSavBytes = 0x20000;
+        try
+        {
+            using var memory = new MemoryStream();
+            byte[] buffer = new byte[16 * 1024];
+            int total = 0;
+            int read;
+            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                total += read;
+                if (total > maxSavBytes)
+                {
+                    return (false, $"无效的 .sav 存档大小（超过 128 KB 上限）。");
+                }
+
+                memory.Write(buffer, 0, read);
+            }
+
+            if (total == 0)
+            {
+                return (false, "所选存档文件为空。");
+            }
+
+            byte[] data = memory.ToArray();
+            string targetPath = Game.ApplySave(data, GameId);
+            AndroidLog.Info($"SAV imported: {displayName} ({data.Length} bytes) -> {targetPath}");
+            return (true, $"存档导入成功：{displayName}（{data.Length} 字节，原存档已备份为 .bak）");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("SAV import failed", e);
+            return (false, $"存档导入失败：{e.Message}");
+        }
+    }
+
     /// <summary>
     /// Installs content that was bundled into the APK at build time (<c>src/android/Assets/</c>). This exists only for
     /// a local, personal test package; normal builds embed nothing (see docs/BUILDING_ANDROID.md).

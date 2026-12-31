@@ -31,6 +31,7 @@ namespace MetalMax3.Android;
 public sealed class MainActivity : Activity, ISurfaceHolderCallback
 {
     private const int RomPickRequest = 1001;
+    private const int SavPickRequest = 1002;
 
     private GameSurfaceView? _gameSurface;
     private VirtualPadView? _pad;
@@ -50,6 +51,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private volatile bool _padEditMode;
     private bool _perfOverlay = true;
     private bool _romImporting;
+    private bool _savImporting;
     private int _safeLeft;
     private int _safeTop;
     private int _safeRight;
@@ -782,6 +784,11 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
         // Saves & Multiplayer
         AddSection("存档与联机");
+        AddAction("导入存档 (.sav)", () =>
+        {
+            CloseDrawer();
+            PickSav();
+        });
         AddAction("导出存档", ExportSave);
         AddAction("共享存档给对端", () =>
         {
@@ -1362,10 +1369,37 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         }
     }
 
+    private void PickSav()
+    {
+        var intent = new Intent(Intent.ActionOpenDocument);
+        intent.AddCategory(Intent.CategoryOpenable);
+        intent.SetType("*/*");
+        intent.PutExtra(Intent.ExtraMimeTypes, new[] { "application/octet-stream", "*/*" });
+        try
+        {
+            StartActivityForResult(intent, SavPickRequest);
+        }
+        catch (ActivityNotFoundException)
+        {
+            Toast.MakeText(this, "没有可用的文件选择器。", ToastLength.Long)?.Show();
+        }
+    }
+
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);
-        if (requestCode != RomPickRequest || resultCode != Result.Ok || data?.Data is not global::Android.Net.Uri uri)
+        if (resultCode != Result.Ok || data?.Data is not global::Android.Net.Uri uri)
+        {
+            return;
+        }
+
+        if (requestCode == SavPickRequest)
+        {
+            HandleSavPicked(uri);
+            return;
+        }
+
+        if (requestCode != RomPickRequest)
         {
             return;
         }
@@ -1415,6 +1449,66 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         {
             IsBackground = true,
             Name = "mm3-rom-import",
+        };
+        thread.Start();
+    }
+
+    private void HandleSavPicked(global::Android.Net.Uri uri)
+    {
+        if (_savImporting)
+        {
+            Toast.MakeText(this, "正在导入存档中，请稍候…", ToastLength.Short)?.Show();
+            return;
+        }
+
+        string displayName = ResolveDisplayName(uri);
+        _savImporting = true;
+        Toast.MakeText(this, $"正在导入存档：{displayName}", ToastLength.Short)?.Show();
+
+        var thread = new Thread(() =>
+        {
+            bool ok = false;
+            string message;
+            try
+            {
+                using var stream = ContentResolver?.OpenInputStream(uri);
+                if (stream is null)
+                {
+                    message = "无法读取所选存档文件。";
+                }
+                else
+                {
+                    (ok, message) = AndroidHost.ImportSave(stream, displayName);
+                    AndroidLog.Info($"SAF sav import ok={ok} name={displayName} uri={uri}");
+                }
+            }
+            catch (Exception e)
+            {
+                AndroidLog.Error("SAF sav read failed", e);
+                message = "存档导入失败：" + e.Message;
+            }
+
+            RunOnUiThread(() =>
+            {
+                _savImporting = false;
+                if (ok && AndroidHost.IsGameStarted)
+                {
+                    new AlertDialog.Builder(this)
+                        .SetTitle("存档导入成功")
+                        .SetMessage($"{message}\n\n当前游戏正在运行，建议立即重启以加载新存档。")
+                        .SetPositiveButton("立即重启", (_, _) => AndroidHost.RequestRestart())
+                        .SetNegativeButton("稍后", (_, _) => { })
+                        .Show();
+                }
+                else
+                {
+                    Toast.MakeText(this, message, ToastLength.Long)?.Show();
+                }
+            });
+        })
+        {
+            IsBackground = true,
+            Name = "mm3-sav-import",
         };
         thread.Start();
     }
