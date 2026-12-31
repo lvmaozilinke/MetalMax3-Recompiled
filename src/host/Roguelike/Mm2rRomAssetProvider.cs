@@ -361,7 +361,10 @@ internal static class Mm2rRomAssetProvider
     {
         string? flag = Environment.GetEnvironmentVariable("MM3_ENABLE_MM2R_CHAR_INJECT");
         if (flag != "1" && !string.Equals(flag, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            GameLogger.Info("MM2R_INJECT", $"skipped (MM3_ENABLE_MM2R_CHAR_INJECT='{flag ?? ""}')");
             return mm3Rom;
+        }
 
         // 默认试验性映射：把 MM2R 20×30 角色行走图 (295) 注入到 MM3 主角 PC00 (343)
         // 可通过环境变量 MM3_MM2R_CHAR_INDEX 覆盖（例如 289/291/293/295/297/299/304/308/316）

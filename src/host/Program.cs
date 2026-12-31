@@ -1516,11 +1516,12 @@ internal static unsafe class Program
             Experimental.DialogueEvents.CustomNpcRegistry.BeginRestore(startState!=null);
             if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged) SoldierTrial.PreparePackage();
             FrameRenderer.Characters = null;
+            bool isChineseMergedForPrepare = Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged;
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
                 Console.Error.WriteLine("GAME ERROR: " + msg);
                 errorSignal.Set();
-            }, startState, rom => BattleArt.Prepare(Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
+            }, startState, rom => BattleArt.Prepare(isChineseMergedForPrepare
                 ? MetalMax3.Roguelike.Mm2rRomAssetProvider.ApplyOptionalStartupPatches(
                     Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder))
                 : rom));
