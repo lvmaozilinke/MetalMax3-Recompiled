@@ -14,7 +14,7 @@
 .item-icon { width: 10%; height: 82%; }
 .item-header-icon { width: 100%; height: 110%; position: absolute; left: 8%;}
 /* 攻击指令的单行预览、展开后的武器、特殊炮弹。 */
-.preview-icon { left: 10%; width: 12%; height: 82%; }
+.preview-icon { left: 9.5%; width: 13.5%; height: 92%; }
 .weapon-icon { left: 10%; width: 12%; height: 82%; }
 .ammo-icon { left: 10%; width: 12%; height: 82%; }
 /* 想只改某张图，可按文件名追加规则，例如 .skill-icon.skill_heal { height: 90%; } */
@@ -70,7 +70,28 @@ body { pointer-events: none; margin: 0; font-family: Fusion Pixel 12; color: whi
 .band.middle { height: 24%; }
 .band.shine { height: 10%; }
 /* 单行武器预览的内框。这里只调颜色，边框粗细由 draw_list 按行高计算。 */
-.rim.preview { border-color: #837b71aa; border-top-color: #d8d1c780; border-bottom-color: #201e1bbc; }
+#battle-list.weapon-preview {
+    background-color: #504945f5; border: 0.10em #000000; border-radius: 0.21em;
+}
+/* 直边向外加厚，四角保留底框的细圆弧。 */
+#battle-list.weapon-preview .frame-h {
+    position: absolute; background-color: #000000; left: 0.14em; right: 0.14em; height: 0.15em;
+}
+#battle-list.weapon-preview .upper { top: -0.15em; }
+#battle-list.weapon-preview .lower { bottom: -0.15em; }
+#battle-list.weapon-preview .frame-v {
+    position: absolute; background-color: #000000; top: 0.14em; bottom: 0.14em; width: 0.15em;
+}
+#battle-list.weapon-preview .west { left: -0.15em; }
+#battle-list.weapon-preview .east { right: -0.15em; }
+#battle-list.weapon-preview .rim { border-radius: 0.10em; border-color: #e3d9ca; }
+#battle-list.weapon-preview .rim.preview {
+    border-color: #665c56; border-top-color: #877b70; border-bottom-color: #756961;
+}
+#battle-list.weapon-preview .label { position: absolute; left: 19%; width: 60%; }
+#battle-list.weapon-preview .label.limited { width: 48%; }
+#battle-list.weapon-preview .count { right: 5%; }
+#battle-list.weapon-preview .count.unlimited { right: 9%; font-size: 140%; }
 /* 武器和特殊炮弹的标题。徽标占标题宽度的 18%，车名另起一栏。 */
 .vehicle-badge { position: absolute; left: 0%; top: 10%; width: 28%; height: 80%; }
 .label.vehicle-name { left: 21%; width: 46%; }
