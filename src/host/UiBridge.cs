@@ -275,7 +275,7 @@ internal static unsafe class UiBridge
     public struct Mm3SaveSlotInfo
     {
         public int Exists;
-        public int Reserved;
+        public int SaveMode; // 0=未知/旧版存档, 1=安全(半即时), 2=自由(即时)
         public long SavedAtUnix;
         public fixed byte ScreenshotPath[320];
     }

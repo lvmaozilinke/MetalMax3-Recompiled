@@ -14,6 +14,27 @@ internal static class SaveSlots
     public static string StatePathOf(string dataFolder, int slot) =>
         Path.Combine(DirectoryOf(dataFolder), $"slot{Math.Clamp(slot, 1, Count)}.mm3state");
 
+    /// <summary>槽位保存模式侧车文件（记录 safe / free，不影响原存档二进制格式）。</summary>
+    public static string ModePathOf(string dataFolder, int slot) => StatePathOf(dataFolder, slot) + ".mode";
+
+    /// <summary>读取槽位保存模式：0=未知/旧版存档，1=安全（半即时），2=自由（即时）。</summary>
+    public static int ReadSaveMode(string dataFolder, int slot)
+    {
+        try
+        {
+            string path = ModePathOf(dataFolder, slot);
+            if (!File.Exists(path)) return 0;
+            string text = File.ReadAllText(path).Trim();
+            if (text.Equals("safe", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (text.Equals("free", StringComparison.OrdinalIgnoreCase)) return 2;
+        }
+        catch
+        {
+            // Ignore metadata read errors.
+        }
+        return 0;
+    }
+
     public static bool HasState(string dataFolder, int slot) => File.Exists(StatePathOf(dataFolder, slot));
 
     /// <summary>槽位缩略图的文件名前缀（每个槽位可能留有多张历史截图，读取时取最新一张）。</summary>
@@ -71,6 +92,7 @@ internal static class SaveSlots
 
             File.Delete(statePath);
             File.Delete(statePath+".extensions.json");
+            try { File.Delete(ModePathOf(dataFolder, slot)); } catch { }
             DeleteScreenshots(dataFolder, slot);
             message = $"已删除槽位 {slot} 的即时存档。";
             return true;
@@ -112,7 +134,8 @@ internal static class SaveSlots
         try
         {
             const string restricted = "请在地图上可以自由行动时存档。";
-            if (!allowUnsafe && !NativeGame.Service.NativeFieldService.CanSave) { message = restricted; return false; }
+            bool isSafe = NativeGame.Service.NativeFieldService.CanSave;
+            if (!allowUnsafe && !isSafe) { message = restricted; return false; }
             if (!LibRecomp.Savestate.Capture(out byte[] snapshot, out string captureMessage))
             {
                 message = "即时存档捕获失败: " + captureMessage;
@@ -120,10 +143,13 @@ internal static class SaveSlots
             }
 
             Directory.CreateDirectory(DirectoryOf(dataFolder));
-            if (!allowUnsafe && !NativeGame.Service.NativeFieldService.CanSave) { message = restricted; return false; }
+            isSafe = NativeGame.Service.NativeFieldService.CanSave;
+            if (!allowUnsafe && !isSafe) { message = restricted; return false; }
             string path = StatePathOf(dataFolder, slot);
             SaveExtensions.Commit(path,snapshot);
-            message = $"已保存到槽位 {slot}(内存即时存档,{snapshot.Length / 1024} KB)。";
+            try { File.WriteAllText(ModePathOf(dataFolder, slot), isSafe ? "safe" : "free"); } catch { }
+            string modeTag = isSafe ? "安全" : "自由";
+            message = $"已保存到槽位 {slot}([{modeTag}] 内存即时存档,{snapshot.Length / 1024} KB)。";
             return true;
         }
         catch (Exception e)

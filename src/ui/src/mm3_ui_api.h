@@ -310,7 +310,7 @@ struct Mm3NativeGameData {
 // 即时存档槽位元数据：宿主每次保存/删除/切换槽位后更新，UI 直接显示缩略图与时间。
 struct Mm3SaveSlotInfo {
     int32_t exists;           // 0=空槽位, 1=已有即时存档
-    int32_t reserved;
+    int32_t save_mode;        // 0=未知/旧版存档, 1=安全(半即时), 2=自由(即时)
     int64_t saved_at_unix;    // UTC Unix 秒；UI 转本地时间显示
     char    screenshot_path[320]; // UTF-8 绝对路径（正斜杠），空串表示没有缩略图
 };

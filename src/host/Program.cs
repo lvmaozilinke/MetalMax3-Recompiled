@@ -3142,6 +3142,7 @@ internal static unsafe class Program
             var info = new UiBridge.Mm3SaveSlotInfo
             {
                 Exists = 1,
+                SaveMode = SaveSlots.ReadSaveMode(_dataFolder, slot),
                 SavedAtUnix = new DateTimeOffset(File.GetLastWriteTimeUtc(statePath)).ToUnixTimeSeconds(),
             };
             string? screenshot = SaveSlots.FindScreenshotPath(_dataFolder, slot);

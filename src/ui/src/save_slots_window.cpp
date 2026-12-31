@@ -195,10 +195,19 @@ public:
         auto* left = make_div(mRoot, "save-slot-left");
         auto* infoColumn = make_div(left, "save-slot-info");
 
-        auto* title = make_div(infoColumn, "save-slot-title");
+        auto* titleRow = make_div(infoColumn, "save-slot-title-row");
+        auto* title = make_div(titleRow, "save-slot-title");
         Rml::String titleText = i18n::pick("槽位 ", "槽位 ", "Slot ", "スロット ");
         titleText += std::to_string(slot);
         append_text(title, titleText);
+
+        if (exists && (info.save_mode == 1 || info.save_mode == 2)) {
+            const bool isSafe = info.save_mode == 1;
+            auto* badge = make_div(titleRow, isSafe ? "save-slot-badge safe" : "save-slot-badge free");
+            append_text(badge, isSafe
+                ? i18n::pick("安全", "安全", "Safe", "安全")
+                : i18n::pick("自由", "自由", "Free", "自由"));
+        }
 
         auto* time = make_div(infoColumn, "save-slot-time");
         if (exists) {
