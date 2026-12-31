@@ -692,10 +692,38 @@ internal sealed unsafe class HostSettings
         set => unsafeSavestate = value;
     }
 
+    /// <summary>
+    /// 分层加载配置：代码默认值 -> 随包默认 (<paramref name="defaultsPath"/>) -> 玩家覆盖 (<paramref name="userPath"/>)。
+    /// 若 <paramref name="userPath"/> 尚不存在且存在旧版 <paramref name="legacyUserPath"/>，则自动回退读取旧配置。
+    /// </summary>
+    public static (HostSettings Effective, HostSettings Defaults) LoadLayered(
+        string defaultsPath, string userPath, string? legacyUserPath = null)
+    {
+        var defaults = Load(defaultsPath);
+        string activeUserPath = File.Exists(userPath)
+            ? userPath
+            : (!string.IsNullOrWhiteSpace(legacyUserPath) && File.Exists(legacyUserPath) ? legacyUserPath : userPath);
+        if (!File.Exists(activeUserPath))
+        {
+            return (Load(defaultsPath), defaults);
+        }
+
+        // 先加载 defaults 作为基底，再用玩家文件覆盖其上的已配置键。
+        var effective = Load(defaultsPath);
+        ApplyFile(effective, activeUserPath);
+        return (effective, defaults);
+    }
+
     public static HostSettings Load(string path)
     {
         var s = new HostSettings();
-        if (!File.Exists(path)) return s;
+        ApplyFile(s, path);
+        return s;
+    }
+
+    private static void ApplyFile(HostSettings s, string path)
+    {
+        if (!File.Exists(path)) return;
 
         bool? bountyEncounterOverride = null;
         foreach (string rawLine in File.ReadAllLines(path))
@@ -1120,7 +1148,6 @@ internal sealed unsafe class HostSettings
         }
         // 旧配置的图鉴诱敌开关曾同时控制两个入口。
         s.BountyEncounter = bountyEncounterOverride ?? s.GuideEncounter;
-        return s;
     }
 
     private static string FilterName(GraphicsFilter filter) => filter switch
@@ -1140,9 +1167,58 @@ internal sealed unsafe class HostSettings
         _ => "auto",
     };
 
-    public void Save(string path)
+    public void Save(string path) => Save(path, defaults: null);
+
+    /// <summary>
+    /// 保存配置。传入 <paramref name="defaults"/> 时仅写出与默认基底不同的键（稀疏覆盖），
+    /// 便于玩家迁移 <c>user/settings.ini</c> 到新版本时自动继承新版默认选项。
+    /// </summary>
+    public void Save(string path, HostSettings? defaults)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var lines = BuildIniLines();
+        if (defaults is not null)
+        {
+            var baseMap = ToKeyValueMap(defaults.BuildIniLines());
+            var filtered = new List<string>
+            {
+                "# Metal Max 3 Static Recompilation User Overrides",
+                "# 仅保存与随包默认 (data/defaults.ini) 不同的设置，更新版本时可直接复制 user/ 目录迁移。",
+            };
+            foreach (string line in lines)
+            {
+                if (line.Length == 0 || line.StartsWith('#') || line.StartsWith(';')) continue;
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = line[..eq].Trim();
+                string val = line[(eq + 1)..].Trim();
+                if (!baseMap.TryGetValue(key, out string? baseVal) || !string.Equals(val, baseVal, StringComparison.Ordinal))
+                {
+                    filtered.Add(line);
+                }
+            }
+            File.WriteAllLines(path, filtered);
+            return;
+        }
+        File.WriteAllLines(path, lines);
+    }
+
+    private static Dictionary<string, string> ToKeyValueMap(IEnumerable<string> lines)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string raw in lines)
+        {
+            string line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#') || line.StartsWith(';')) continue;
+            int eq = line.IndexOf('=');
+            if (eq <= 0) continue;
+            map[line[..eq].Trim()] = line[(eq + 1)..].Trim();
+        }
+        return map;
+    }
+
+    private List<string> BuildIniLines()
+    {
         var lines = new List<string>
         {
             "# Metal Max 3 Static Recompilation Settings",
@@ -1255,6 +1331,6 @@ internal sealed unsafe class HostSettings
         }
         if (unsafeSavestate is bool enabled)
             lines.Add($"{UnsafeSaveKey} = {(enabled ? 1 : 0)}");
-        File.WriteAllLines(path, lines);
+        return lines;
     }
 }

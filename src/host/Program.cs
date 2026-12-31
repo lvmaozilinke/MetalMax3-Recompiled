@@ -452,6 +452,8 @@ internal static unsafe class Program
     private static SdlAudioOut? _audioOut;
     private static HostSettings _settings = new();
     private static string _settingsPath = "";
+    private static string _defaultsSettingsPath = "";
+    private static HostSettings _defaultSettings = new();
     private static string _dataFolder = "";
     private static string? _activeRomPath;
     private static bool _romReady;
@@ -886,8 +888,11 @@ internal static unsafe class Program
         }
         // 必须在 --state-load 的槽位文件读入之后再登记，否则命令行读档会被当成普通启动。
         s_pendingLoadState = loadState;
-        _settingsPath = Path.Combine(_dataFolder, "settings.ini");
-        _settings = HostSettings.Load(_settingsPath);
+        string userFolder = Path.Combine(AppContext.BaseDirectory, "user");
+        _defaultsSettingsPath = Path.Combine(_dataFolder, "defaults.ini");
+        string legacySettingsPath = Path.Combine(_dataFolder, "settings.ini");
+        _settingsPath = Path.Combine(userFolder, "settings.ini");
+        (_settings, _defaultSettings) = HostSettings.LoadLayered(_defaultsSettingsPath, _settingsPath, legacySettingsPath);
         s_overlayLayouts = OverlayLayoutStore.Load(ReadDefaultOverlayLayouts());
         // 玩家自己的录制/修改优先于随包默认值，但默认预设不能在读取 settings.ini 时被丢掉。
         foreach (var preset in OverlayLayoutStore.Load(_settings.OverlayLayouts).Presets)
@@ -4651,7 +4656,7 @@ internal static unsafe class Program
     {
         var native = _settings.ToNative();
         UiBridge.mm3_ui_set_settings(&native);
-        _settings.Save(_settingsPath);
+        _settings.Save(_settingsPath, _defaultSettings);
         ApplyWindowSettings(forceResize: resizeWindow);
         _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
     }
@@ -5230,7 +5235,7 @@ internal static unsafe class Program
                     var native = _settings.ToNative();
                     UiBridge.mm3_ui_get_settings(&native);
                     _settings.FromNative(in native);
-                    _settings.Save(_settingsPath);
+                    _settings.Save(_settingsPath, _defaultSettings);
                     if (!_settings.PipPreferOutside)
                     {
                         ResetOverlayOptimizationState();
@@ -5326,7 +5331,7 @@ internal static unsafe class Program
                             _romReady = true;
                             _activeRomPath = item.Path;
                             _settings.CustomRomPath = item.Path;
-                            _settings.Save(_settingsPath);
+                            _settings.Save(_settingsPath, _defaultSettings);
                             UiBridge.mm3_ui_show_toast("info", "ROM", $"Loaded: {Path.GetFileName(item.Path)}", 2500);
                         }
                         else
@@ -5349,7 +5354,7 @@ internal static unsafe class Program
                     var native = _settings.ToNative();
                     UiBridge.mm3_ui_get_settings(&native);
                     _settings.FromNative(in native);
-                    _settings.Save(_settingsPath);
+                    _settings.Save(_settingsPath, _defaultSettings);
                     if (_emulationStarted && Game.FlushSave())
                     {
                         Console.Error.WriteLine("[RESTART] 电池存档已刷新到 data/saves/mm3.sav");
@@ -5657,7 +5662,7 @@ internal static unsafe class Program
                     };
                     // 旧快捷切换动作兼容:同步进设置并落盘,UI 设置面板下次打开显示的就是新地址。
                     _settings.WanServerUrl = s_wanServerUrl;
-                    _settings.Save(_settingsPath);
+                    _settings.Save(_settingsPath, _defaultSettings);
                     WanMultiplayer.ProbeServerHealth(s_wanServerUrl, force: true);
                     UiBridge.mm3_ui_show_toast("info", "WAN 服务器", s_wanServerUrl, 3000);
                     break;
@@ -6274,7 +6279,7 @@ internal static unsafe class Program
         string? saveError = null;
         try
         {
-            _settings.Save(_settingsPath);
+            _settings.Save(_settingsPath, _defaultSettings);
         }
         catch (Exception ex)
         {
