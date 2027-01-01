@@ -188,6 +188,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly Pipeline _drawObj;
     private readonly bool _hasObjPipeline;
     private readonly Pipeline _captureDisplay;
+    private readonly bool _hasCaptureDisplay;
+    /// <summary>Optional callback invoked before each compute pipeline is compiled: (stageName, percent).</summary>
+    public static Action<string, int>? PipelineProgressSink { get; set; }
     public static bool Fast2DEnabled = true;
     private static long s_fast2dFrames;
     private static long s_drawFrameFrames;
@@ -457,15 +460,46 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         string drawFrameEntry = vulkan.SupportsShaderInt64 ? "DrawFrame" : "DrawFrame_NoInt64";
         Log($"shader variant: {(vulkan.SupportsShaderInt64 ? "native int64" : "no-int64 / -O0 fallback")}");
 
+        vulkan.Api.GetPhysicalDeviceProperties(vulkan.PhysicalDevice, out var gpuProps);
+        string gpuName = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)gpuProps.DeviceName) ?? "unknown";
+        Log($"gpu: {gpuName} vendor=0x{gpuProps.VendorID:X4} device=0x{gpuProps.DeviceID:X4} driver=0x{gpuProps.DriverVersion:X8}");
+        bool isArmMali = gpuProps.VendorID == 0x13B5
+            || gpuName.Contains("Mali", StringComparison.OrdinalIgnoreCase)
+            || gpuName.Contains("Immortalis", StringComparison.OrdinalIgnoreCase);
+
         var failures = new List<string>();
+        PipelineProgressSink?.Invoke(rasterizeEntry, 14);
         _rasterize = TryCreatePipeline(rasterizeEntry, _pipelineLayout, failures);
+        PipelineProgressSink?.Invoke("FinishRendering", 20);
         _finishRendering = TryCreatePipeline("FinishRendering", _pipelineLayout, failures);
+        PipelineProgressSink?.Invoke(drawFrameEntry, 28);
         _drawFrame = TryCreatePipeline(drawFrameEntry, _pipelineLayout, failures);
-        _captureDisplay = TryCreatePipeline("CaptureDisplay", _pipelineLayout, failures);
+        if (OperatingSystem.IsAndroid() && isArmMali)
+        {
+            // ARM Mali / Immortalis Vulkan driver (libGLES_mali.so) triggers runaway memory allocation inside
+            // cmpbe_v2_compile_multiple_shaders -> _essl_mempool_alloc -> scudo::die() when compiling CaptureDisplay.
+            // Because the driver aborts natively, a managed try/catch cannot recover; skip compiling it entirely.
+            Log("CaptureDisplay skipped on ARM Mali/Immortalis GPU (avoids native compiler OOM crash)");
+            _captureDisplay = default;
+            _hasCaptureDisplay = false;
+        }
+        else
+        {
+            var captureFailures = new List<string>();
+            PipelineProgressSink?.Invoke("CaptureDisplay", 40);
+            _captureDisplay = TryCreatePipeline("CaptureDisplay", _pipelineLayout, captureFailures);
+            _hasCaptureDisplay = _captureDisplay.Handle != 0;
+            if (!_hasCaptureDisplay)
+            {
+                Log("CaptureDisplay unavailable (driver rejected shader); continuing without GPU display capture");
+            }
+        }
         var fastFailures = new List<string>();
+        PipelineProgressSink?.Invoke("DrawFrameFast", 46);
         long fastStart = Stopwatch.GetTimestamp();
         _drawFrameFast = TryCreatePipeline("DrawFrameFast", _pipelineLayout, fastFailures);
         Log($"DrawFrameFast pipeline create: {(Stopwatch.GetTimestamp() - fastStart) * 1000.0 / Stopwatch.Frequency:F1} ms");
+        PipelineProgressSink?.Invoke("DrawObj", 50);
         long objStart = Stopwatch.GetTimestamp();
         _drawObj = TryCreatePipeline("DrawObj", _pipelineLayout, fastFailures);
         Log($"DrawObj pipeline create: {(Stopwatch.GetTimestamp() - objStart) * 1000.0 / Stopwatch.Frequency:F1} ms");
@@ -477,6 +511,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
         _marginDescriptorSetLayout = CreateMarginDescriptorSetLayout();
         _marginPipelineLayout = CreateMarginPipelineLayout();
+        PipelineProgressSink?.Invoke("FillMargins", 53);
         _fillMargins = TryCreatePipeline("FillMargins", _marginPipelineLayout, failures);
         if (failures.Count > 0)
         {
@@ -1815,7 +1850,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawObj, null);
         }
-        _vulkan.Api.DestroyPipeline(_vulkan.Device, _captureDisplay, null);
+        if (_hasCaptureDisplay)
+        {
+            _vulkan.Api.DestroyPipeline(_vulkan.Device, _captureDisplay, null);
+        }
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _marginPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _filterPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _transitionPipelineLayout, null);
@@ -3710,9 +3748,12 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             uint sizeMode = (parameters.CaptureCnt >> 20) & 3u;
             uint capW = sizeMode == 0u ? 128u : 256u;
             uint capH = sizeMode == 0u ? 128u : sizeMode == 1u ? 64u : sizeMode == 2u ? 128u : 192u;
-            PushParameters(parameters);
-            _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _captureDisplay);
-            _vulkan.Api.CmdDispatch(_commandBuffer, (capW / 2 + 7) / 8, (capH + 7) / 8, 1);
+            if (_hasCaptureDisplay)
+            {
+                PushParameters(parameters);
+                _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _captureDisplay);
+                _vulkan.Api.CmdDispatch(_commandBuffer, (capW / 2 + 7) / 8, (capH + 7) / 8, 1);
+            }
 
             var postCapBarrier = new BufferMemoryBarrier
             {
