@@ -23,13 +23,41 @@
 #include "app.hpp"
 #include <cmath>
 
-MM3_UI_API int mm3_ui_has_icon(const char* key) {
-    return key && ui::find_asset(std::string("res/static/icons/") + key + ".png") != nullptr;
-}
+namespace fs = std::filesystem;
 
 // ROM portraits are dynamic resources. Keep them in memory, separate from user overrides.
 static std::mutex portrait_mutex;
 static std::unordered_map<std::string, std::vector<unsigned char>> portraits;
+
+namespace {
+bool is_icon_on_disk(const std::string& name) {
+    if (name.find("..") != std::string::npos) return false;
+    const char* base = SDL_GetBasePath();
+    if (!base) return false;
+    const auto baseDir = fs::u8path(base);
+    std::error_code ec;
+    for (auto folder : {"data/resources/static/icons/", "resources/static/icons/", "data/battle_menu/"}) {
+        if (name.starts_with("eye_") && std::string_view(folder) == "data/battle_menu/") continue;
+        auto file = baseDir / folder / fs::u8path(name);
+        if (fs::exists(file, ec) && fs::is_regular_file(file, ec)) return true;
+    }
+    return false;
+}
+
+bool has_memory_portrait(const std::string& name) {
+    if (!name.starts_with("eye_")) return false;
+    std::lock_guard lock(portrait_mutex);
+    return portraits.find(name) != portraits.end();
+}
+}
+
+MM3_UI_API int mm3_ui_has_icon(const char* key) {
+    if (!key || !*key) return 0;
+    const std::string name = std::string(key) + ".png";
+    if (is_icon_on_disk(name) || has_memory_portrait(name)) return 1;
+    return ui::find_asset("res/static/icons/" + name) != nullptr;
+}
+
 MM3_UI_API void mm3_ui_set_portrait(int index, const unsigned char* png, int length) {
     if (index < 0 || index >= 16 || !png || length <= 0 || length > 65536) return;
     std::lock_guard lock(portrait_mutex);
@@ -37,8 +65,6 @@ MM3_UI_API void mm3_ui_set_portrait(int index, const unsigned char* png, int len
     std::snprintf(name, sizeof(name), "eye_%02d.png", index);
     portraits[name].assign(png, png + length);
 }
-
-namespace fs = std::filesystem;
 
 namespace ui::host {
 namespace {
@@ -75,8 +101,8 @@ class EmbeddedFiles final : public Rml::FileInterface {
 public:
     Rml::FileHandle Open(const Rml::String& path) override {
         const auto normalized = normalize_path(path);
-        // A single public resource URL for every component. Custom icons take
-        // precedence over older battle-menu overrides and the bundled defaults.
+        // External asset pack lookup (data/resources/...) takes precedence over
+        // legacy override folders and any bundled fallback assets.
         constexpr std::string_view icons = "res/static/icons/";
         if (normalized.starts_with(icons)) {
             if (const char* base = SDL_GetBasePath()) {
@@ -95,6 +121,22 @@ public:
             if (const auto* a = find_asset(normalized))
                 return reinterpret_cast<Rml::FileHandle>(new Handle{a, {}, 0});
             return 0;
+        }
+        // External image & prompt packs: res/images/* and res/prompts/*
+        for (const auto& [prefix, folders] : std::vector<std::pair<std::string_view, std::vector<const char*>>>{
+                 {"res/images/", {"data/resources/images/", "resources/images/"}},
+                 {"res/prompts/", {"data/resources/prompts/", "resources/prompts/"}},
+             }) {
+            if (normalized.starts_with(prefix)) {
+                if (const char* base = SDL_GetBasePath()) {
+                    const auto name = normalized.substr(prefix.size());
+                    for (auto folder : folders) {
+                        auto file = fs::u8path(base) / folder / fs::u8path(name);
+                        if (auto handle = open_disk(file)) return handle;
+                    }
+                }
+                break;
+            }
         }
         const Asset* a = find_asset(normalized);
         if (a) return reinterpret_cast<Rml::FileHandle>(new Handle{a, {}, 0});

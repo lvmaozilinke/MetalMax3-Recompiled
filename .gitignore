@@ -46,6 +46,21 @@ __pycache__/
 .pytest_cache/
 pylibs/
 
+# === 图片资产（防止版权素材/覆盖图标误提交；已在仓库跟踪的非版权文件不受影响）===
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.bmp
+*.tga
+*.dds
+*.gif
+*.psd
+*.ico
+*.icns
+# 出售界面覆盖图标仅本地/打包保留，禁止提交（详见 src/host/Features/StampShopSell/icons/README.txt）
+src/host/Features/StampShopSell/icons/*.png
+
 # === 日志 / 截图 / 临时 ===
 *.log
 ring*.log
