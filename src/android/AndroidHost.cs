@@ -451,6 +451,7 @@ internal static unsafe class AndroidHost
         MetalMax3.Experimental.BattleTempo.Install(RomSha1, static () => Program.IsInBattleNow);
         if (supportedRom)
         {
+            MetalMax3.Experimental.TankReplaceConfirm.Install();
             MetalMax3.Experimental.BattleCommandBar.Install();
             BattleTransformControl.Install();
         }
@@ -466,6 +467,10 @@ internal static unsafe class AndroidHost
             if (Settings.NgDifficulty)
             {
                 MetalMax3.Experimental.NgDifficulty.Install();
+            }
+            if (Settings.ScrapTransfer)
+            {
+                MetalMax3.Experimental.ScrapTransfer.Install();
             }
         }
         MetalMax3.Experimental.EncounterRate.Enabled = Settings.EncounterRateOpt;
@@ -627,6 +632,162 @@ internal static unsafe class AndroidHost
             AndroidLog.Error("SAV import failed", e);
             return (false, $"存档导入失败：{e.Message}");
         }
+    }
+
+    /// <summary>Returns human-readable labels for save-state slots 1..8 (for picker dialogs).</summary>
+    public static (string[] Labels, bool[] Exists) GetSaveSlotLabels()
+    {
+        int count = SaveSlots.Count;
+        string[] labels = new string[count];
+        bool[] exists = new bool[count];
+        for (int i = 0; i < count; i++)
+        {
+            int slot = i + 1;
+            string path = SaveSlots.StatePathOf(AndroidPaths.DataDir, slot);
+            if (File.Exists(path))
+            {
+                var info = new FileInfo(path);
+                exists[i] = true;
+                labels[i] = $"槽位 {slot}（{info.Length / 1024} KB · {info.LastWriteTime:MM-dd HH:mm}）";
+            }
+            else
+            {
+                labels[i] = $"槽位 {slot}（空）";
+            }
+        }
+
+        return (labels, exists);
+    }
+
+    /// <summary>Imports a SAF-selected <c>.mm3state</c> / <c>.state</c> file into the chosen slot (backing up existing to <c>.bak</c>).</summary>
+    public static (bool Ok, string Message) ImportSaveState(Stream input, string displayName, int slot)
+    {
+        slot = Math.Clamp(slot, 1, SaveSlots.Count);
+        if (!string.IsNullOrWhiteSpace(displayName))
+        {
+            string ext = Path.GetExtension(displayName);
+            if (!string.IsNullOrEmpty(ext)
+                && !ext.Equals(".mm3state", StringComparison.OrdinalIgnoreCase)
+                && !ext.Equals(".state", StringComparison.OrdinalIgnoreCase))
+            {
+                return (false, $"请选择 .mm3state 或 .state 格式的即时存档（当前：{ext}）。");
+            }
+        }
+
+        const long maxStateBytes = 64L * 1024 * 1024;
+        string dir = SaveSlots.DirectoryOf(AndroidPaths.DataDir);
+        string targetPath = SaveSlots.StatePathOf(AndroidPaths.DataDir, slot);
+        string tempPath = targetPath + ".incoming";
+        try
+        {
+            Directory.CreateDirectory(dir);
+            long total = 0;
+            using (var output = File.Create(tempPath))
+            {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    total += read;
+                    if (total > maxStateBytes)
+                    {
+                        TryDelete(tempPath);
+                        return (false, "即时存档文件过大（超过 64 MB 上限）。");
+                    }
+
+                    output.Write(buffer, 0, read);
+                }
+            }
+
+            if (total == 0)
+            {
+                TryDelete(tempPath);
+                return (false, "所选即时存档文件为空。");
+            }
+
+            if (File.Exists(targetPath))
+            {
+                File.Copy(targetPath, targetPath + ".bak", overwrite: true);
+            }
+
+            File.Move(tempPath, targetPath, overwrite: true);
+            SaveSlots.DeleteScreenshots(AndroidPaths.DataDir, slot);
+            PublishSaveSlots();
+            AndroidLog.Info($"STATE imported: {displayName} ({total} bytes) -> slot {slot}");
+            return (true, $"已导入即时存档到槽位 {slot}：{displayName}（{total / 1024} KB）");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("STATE import failed", e);
+            TryDelete(tempPath);
+            return (false, $"即时存档导入失败：{e.Message}");
+        }
+    }
+
+    /// <summary>Copies the active <c>.sav</c> to <c>files/shared_saves</c> and launches Android's Share Sheet.</summary>
+    public static (bool Ok, string Message) ShareCurrentSave(Activity activity)
+    {
+        try
+        {
+            string shareDir = SaveShareProvider.GetSharedSavesDir(activity);
+            string fileName = $"mm3_{DateTime.Now:MMdd-HHmmss}.sav";
+            string destPath = Path.Combine(shareDir, fileName);
+            if (!Game.ExportSave(destPath, GameId, out string exportMsg))
+            {
+                return (false, $"没有可分享的 .sav 存档：{exportMsg}");
+            }
+
+            LaunchShareFileIntent(activity, fileName, "分享 MM3 存档 (.sav)", $"MM3 存档文件：{fileName}");
+            AndroidLog.Info($"save-share: shared {fileName}");
+            return (true, $"正在分享：{fileName}");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("save-share: .sav failed", e);
+            return (false, $"分享存档失败：{e.Message}");
+        }
+    }
+
+    /// <summary>Copies the specified slot's <c>.mm3state</c> to <c>files/shared_saves</c> and launches Android's Share Sheet.</summary>
+    public static (bool Ok, string Message) ShareSaveState(Activity activity, int slot)
+    {
+        slot = Math.Clamp(slot, 1, SaveSlots.Count);
+        try
+        {
+            string srcPath = SaveSlots.StatePathOf(AndroidPaths.DataDir, slot);
+            if (!File.Exists(srcPath))
+            {
+                return (false, $"槽位 {slot} 为空，没有可分享的即时存档。");
+            }
+
+            string shareDir = SaveShareProvider.GetSharedSavesDir(activity);
+            string fileName = $"slot{slot}_{DateTime.Now:MMdd-HHmmss}.mm3state";
+            string destPath = Path.Combine(shareDir, fileName);
+            File.Copy(srcPath, destPath, overwrite: true);
+
+            LaunchShareFileIntent(activity, fileName, $"分享即时存档（槽位 {slot}）", $"MM3 即时存档槽位 {slot}：{fileName}");
+            AndroidLog.Info($"save-share: shared {fileName} (slot {slot})");
+            return (true, $"正在分享：{fileName}");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("save-share: state failed", e);
+            return (false, $"分享即时存档失败：{e.Message}");
+        }
+    }
+
+    private static void LaunchShareFileIntent(Activity activity, string fileName, string chooserTitle, string text)
+    {
+        var uri = SaveShareProvider.GetUriForFile(fileName);
+        var shareIntent = new Intent(Intent.ActionSend);
+        shareIntent.SetType("application/octet-stream");
+        shareIntent.PutExtra(Intent.ExtraStream, uri);
+        shareIntent.PutExtra(Intent.ExtraText, text);
+        shareIntent.AddFlags(ActivityFlags.GrantReadUriPermission);
+
+        var chooser = Intent.CreateChooser(shareIntent, chooserTitle);
+        chooser?.AddFlags(ActivityFlags.GrantReadUriPermission);
+        activity.StartActivity(chooser ?? shareIntent);
     }
 
     /// <summary>
@@ -4318,6 +4479,8 @@ internal static unsafe class AndroidHost
     {
         bool multiplayer = WanMultiplayer.IsActive;
         MetalMax3.Experimental.SoldierTrial.Multiplayer = multiplayer;
+        MetalMax3.Experimental.ScrapTransfer.Multiplayer = multiplayer;
+        MetalMax3.Experimental.TankReplaceConfirm.Enabled = Settings.TankReplaceConfirm;
         GuideEncounter.CatalogEnabled = Settings.GuideEncounter;
         GuideEncounter.BountyEnabled = Settings.BountyEncounter;
         GuideEncounter.MixNeighbors = Settings.GuideEncounterMixNeighbors;

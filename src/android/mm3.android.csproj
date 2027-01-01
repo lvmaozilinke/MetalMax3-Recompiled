@@ -111,6 +111,9 @@
     <Compile Include="..\host\Ui\NativeSe.cs" Link="Ui\NativeSe.cs" />
     <Compile Include="..\host\SharedIcons.cs" Link="SharedIcons.cs" />
     <Compile Include="..\host\Experimental\NgDifficulty\NgDifficulty.cs" Link="Experimental\NgDifficulty\NgDifficulty.cs" />
+    <Compile Include="..\host\Experimental\TankReplaceConfirm\TankReplaceConfirm.cs" Link="Experimental\TankReplaceConfirm\TankReplaceConfirm.cs" />
+    <Compile Include="..\host\Experimental\ScrapTransfer\ScrapService.cs" Link="Experimental\ScrapTransfer\ScrapService.cs" />
+    <Compile Include="..\host\Experimental\ScrapTransfer\ScrapTransfer.cs" Link="Experimental\ScrapTransfer\ScrapTransfer.cs" />
     <Compile Include="..\host\Experimental\SoldierTrial\*.cs" Link="Experimental\SoldierTrial\%(Filename)%(Extension)" />
     <Compile Include="..\host\Experimental\BattleActorHighlight.cs" Link="Experimental\BattleActorHighlight.cs" />
     <Compile Include="..\host\Experimental\BattleTempo\BattleIntroWait.cs" Link="Experimental\BattleTempo\BattleIntroWait.cs" />

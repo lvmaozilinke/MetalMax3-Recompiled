@@ -251,12 +251,23 @@ internal static class ScrapTransfer
         return html + $"<div class='line bottom'>{left}　X全部　A确认</div>";
     }
 
+#if ANDROID
+    private readonly record struct OverlayRect(uint X0, uint Y0, uint X1, uint Y1)
+    {
+        public bool IsValid => X1 > X0 && Y1 > Y0;
+    }
+#endif
     private static string? drawn;
     private static OverlayRect bounds;
     internal static unsafe void Draw()
     {
         var text = markup;
+#if ANDROID
+        var s = MetalMax3.Android.AndroidHost.Renderer?.SubScreenBounds ?? default;
+        var area = new OverlayRect(s.X0, s.Y0, s.X1, s.Y1);
+#else
         var area = OverlayViewport.ListTarget;
+#endif
         if (text == drawn && area == bounds) return;
         bounds = area;
         if (text == null || !area.IsValid)

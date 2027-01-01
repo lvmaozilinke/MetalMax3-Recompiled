@@ -84,6 +84,8 @@ set(MM3_UI_ASSET_FILES
   "${MM3_UI_RES_DIR}/components/battle-command/theme.rcss"
   "${MM3_UI_RES_DIR}/components/subjob/panel.rml"
   "${MM3_UI_RES_DIR}/components/subjob/theme.rcss"
+  "${MM3_UI_RES_DIR}/components/scrap_transfer/panel.rml"
+  "${MM3_UI_RES_DIR}/components/scrap_transfer/theme.rcss"
   "${MM3_UI_RES_DIR}/components/game-dialog/dialog.rml"
   "${MM3_UI_RES_DIR}/components/game-dialog/theme.rcss"
   "${MM3_UI_RES_DIR}/components/hunter-intel/intel.rml"
@@ -122,6 +124,7 @@ file(GLOB MM3_UI_SOURCES CONFIGURE_DEPENDS "${MM3_UI_SRC_DIR}/src/*.cpp")
 add_library(mm3_ui SHARED
   "${MM3_UI_SRC_DIR}/res/components/battle-command/battle_command.cpp"
   "${MM3_UI_SRC_DIR}/res/components/subjob/subjob.cpp"
+  "${MM3_UI_SRC_DIR}/res/components/scrap_transfer/scrap.cpp"
   "${MM3_UI_SRC_DIR}/res/components/game-dialog/game_dialog.cpp"
   "${MM3_UI_SRC_DIR}/res/components/hunter-intel/hunter_intel.cpp"
   "${MM3_UI_SRC_DIR}/res/components/developer-tools/developer_tools.cpp"

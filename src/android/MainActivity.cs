@@ -32,6 +32,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 {
     private const int RomPickRequest = 1001;
     private const int SavPickRequest = 1002;
+    private const int StatePickRequest = 1003;
 
     private GameSurfaceView? _gameSurface;
     private VirtualPadView? _pad;
@@ -52,6 +53,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private bool _perfOverlay = true;
     private bool _romImporting;
     private bool _savImporting;
+    private bool _stateImporting;
+    private int _pendingStateImportSlot = 1;
     private int _safeLeft;
     private int _safeTop;
     private int _safeRight;
@@ -837,6 +840,22 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             CloseDrawer();
             PickSav();
         });
+        AddAction("导入即时存档", () =>
+        {
+            CloseDrawer();
+            ShowImportStateSlotPicker();
+        });
+        AddAction("分享存档 (.sav)", () =>
+        {
+            CloseDrawer();
+            var (_, message) = AndroidHost.ShareCurrentSave(this);
+            Toast.MakeText(this, message, ToastLength.Short)?.Show();
+        });
+        AddAction("分享即时存档", () =>
+        {
+            CloseDrawer();
+            ShowShareStateSlotPicker();
+        });
         AddAction("导出存档", ExportSave);
         AddAction("共享存档给对端", () =>
         {
@@ -1433,6 +1452,57 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         }
     }
 
+    private void ShowImportStateSlotPicker()
+    {
+        var (labels, _) = AndroidHost.GetSaveSlotLabels();
+        new AlertDialog.Builder(this)
+            .SetTitle("选择要导入的目标槽位")
+            .SetItems(labels, (_, args) =>
+            {
+                _pendingStateImportSlot = args.Which + 1;
+                PickState();
+            })
+            .SetNegativeButton("取消", (_, _) => { })
+            .Show();
+    }
+
+    private void ShowShareStateSlotPicker()
+    {
+        var (labels, exists) = AndroidHost.GetSaveSlotLabels();
+        if (!exists.Any(e => e))
+        {
+            Toast.MakeText(this, "当前没有可分享的即时存档槽位。", ToastLength.Short)?.Show();
+            return;
+        }
+
+        new AlertDialog.Builder(this)
+            .SetTitle("选择要分享的即时存档")
+            .SetItems(labels, (_, args) =>
+            {
+                int slot = args.Which + 1;
+                var (_, message) = AndroidHost.ShareSaveState(this, slot);
+                Toast.MakeText(this, message, ToastLength.Short)?.Show();
+            })
+            .SetNegativeButton("取消", (_, _) => { })
+            .Show();
+    }
+
+    private void PickState()
+    {
+        var intent = new Intent(Intent.ActionOpenDocument);
+        intent.AddCategory(Intent.CategoryOpenable);
+        intent.SetType("*/*");
+        intent.PutExtra(Intent.ExtraMimeTypes, new[] { "application/octet-stream", "*/*" });
+        try
+        {
+            StartActivityForResult(intent, StatePickRequest);
+        }
+        catch (ActivityNotFoundException)
+        {
+            Toast.MakeText(this, "没有可用的文件选择器。", ToastLength.Long)?.Show();
+        }
+    }
+
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);
@@ -1444,6 +1514,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         if (requestCode == SavPickRequest)
         {
             HandleSavPicked(uri);
+            return;
+        }
+
+        if (requestCode == StatePickRequest)
+        {
+            HandleStatePicked(uri, _pendingStateImportSlot);
             return;
         }
 
@@ -1557,6 +1633,54 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         {
             IsBackground = true,
             Name = "mm3-sav-import",
+        };
+        thread.Start();
+    }
+
+    private void HandleStatePicked(global::Android.Net.Uri uri, int slot)
+    {
+        if (_stateImporting)
+        {
+            Toast.MakeText(this, "正在导入即时存档中，请稍候…", ToastLength.Short)?.Show();
+            return;
+        }
+
+        string displayName = ResolveDisplayName(uri);
+        _stateImporting = true;
+        Toast.MakeText(this, $"正在导入即时存档到槽位 {slot}：{displayName}", ToastLength.Short)?.Show();
+
+        var thread = new Thread(() =>
+        {
+            string message;
+            try
+            {
+                using var stream = ContentResolver?.OpenInputStream(uri);
+                if (stream is null)
+                {
+                    message = "无法读取所选即时存档文件。";
+                }
+                else
+                {
+                    var (ok, msg) = AndroidHost.ImportSaveState(stream, displayName, slot);
+                    message = msg;
+                    AndroidLog.Info($"SAF state import ok={ok} slot={slot} name={displayName} uri={uri}");
+                }
+            }
+            catch (Exception e)
+            {
+                AndroidLog.Error("SAF state read failed", e);
+                message = "即时存档导入失败：" + e.Message;
+            }
+
+            RunOnUiThread(() =>
+            {
+                _stateImporting = false;
+                Toast.MakeText(this, message, ToastLength.Long)?.Show();
+            });
+        })
+        {
+            IsBackground = true,
+            Name = "mm3-state-import",
         };
         thread.Start();
     }
