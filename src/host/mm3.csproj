@@ -92,6 +92,11 @@
       <Link>icons/%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- 可选菜单汉化资源包（gitignored）：本地放到 ../resources/custom/submenu_zh_opt20/ 后，编译/发布自动复制到 data/texturepack/submenu_zh_opt20/；缺失时构建静默跳过。 -->
+    <Content Include="../resources/custom/submenu_zh_opt20/*.pak">
+      <Link>data/texturepack/submenu_zh_opt20/%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <InternalsVisibleTo Include="native_test" />
   </ItemGroup>
 

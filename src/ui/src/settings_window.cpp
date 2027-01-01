@@ -1363,17 +1363,17 @@ void SettingsWindow::build_quality_tab(Rml::Element* content) {
 
     // HD battle backdrop package
     bool_row(left, right,
-        i18n::pick("战斗场景高清材质包", "戰鬥場景高畫質材質包",
-                   "HD Battle Texture Pack", "戦闘シーン HD テクスチャパック"),
+        i18n::pick("战斗场景和大世界高清素材包", "戰鬥場景和大世界高畫質素材包",
+                   "HD Battle & World Texture Pack", "戦闘・ワールド HD テクスチャパック"),
         [](auto& s) -> int32_t& { return s.hd_battle_bg; },
-        i18n::pick("【需重启游戏生效】开启后战斗中加载外部高清 3D 背景材质包，并横向拓宽战斗 3D 背景，减少左右黑边。"
-                   "需要把材质包放在 data/hd_battle 目录；关闭时完全保持原版战斗画面。",
-                   "【需重啟遊戲生效】開啟後戰鬥中載入外部高畫質 3D 背景材質包，並橫向拓寬戰鬥 3D 背景，減少左右黑邊。"
-                   "需將材質包放在 data/hd_battle 目錄；關閉時完全保持原版戰鬥畫面。",
-                   "[Requires game restart] Loads the external HD 3D battle backdrop pack from data/hd_battle and widens the battle "
-                   "3D backdrop to cut the side black bars. When off, the original battle visuals are preserved bit-for-bit.",
-                   "【ゲーム再起動で反映】外部の高画質3D戦闘背景パックを data/hd_battle から読み込み、戦闘背景を横に広げて"
-                   "左右の黒帯を減らします。オフの場合はオリジナルの戦闘画面をそのまま維持します。"));
+        i18n::pick("【需重启游戏生效】开启后加载外部高清 3D 战斗背景与大世界远景素材包，并横向拓宽战斗 3D 背景，减少左右黑边。"
+                   "关闭时完全保持原版画面。",
+                   "【需重啟遊戲生效】開啟後載入外部高畫質 3D 戰鬥背景與大世界遠景素材包，並橫向拓寬戰鬥 3D 背景，減少左右黑邊。"
+                   "關閉時完全保持原版畫面。",
+                   "[Requires game restart] Loads the external HD 3D battle backdrop and world-map texture packs, and widens the battle "
+                   "3D backdrop to cut the side black bars. When off, the original visuals are preserved bit-for-bit.",
+                   "【ゲーム再起動で反映】外部の高画質3D戦闘背景とワールドマップのテクスチャパックを読み込み、戦闘背景を横に広げて"
+                   "左右の黒帯を減らします。オフの場合はオリジナル画面をそのまま維持します。"));
 
     // 120 FPS 实验性模式:即时生效,不进入 needsRestart 判定。
     bool_row(left, right,
@@ -1486,16 +1486,16 @@ void SettingsWindow::build_quality_tab(Rml::Element* content) {
                    "戦闘中、上画面上部にHDシーンアセットの読込進度と効果を表示します(L読込中 / R準備完了、一致数、キャッシュ命中、デコード時間、キャッシュ使用量)。既定はオフです。"));
 
     show_help(right, i18n::pick(
-        "画质与性能设置。注意：渲染分辨率与战斗场景高清材质包修改后需要重启游戏才会生效"
+        "画质与性能设置。注意：渲染分辨率与战斗场景和大世界高清素材包修改后需要重启游戏才会生效"
         "（关闭设置窗口时会询问是否立即重启）；其余选项立即生效。"
         "大世界 60 帧性能联动已在后台全分辨率自动开启，无需手动配置。",
-        "畫質與效能設定。注意：渲染解析度與戰鬥場景高畫質材質包修改後需要重啟遊戲才會生效"
+        "畫質與效能設定。注意：渲染解析度與戰鬥場景和大世界高畫質素材包修改後需要重啟遊戲才會生效"
         "（關閉設定視窗時會詢問是否立即重啟）；其餘選項立即生效。"
         "大世界 60 幀效能聯動已在背景全解析度自動開啟，無需手動設定。",
-        "Quality and performance settings. The render resolution and HD battle texture pack take effect only after a restart "
+        "Quality and performance settings. The render resolution and HD battle & world texture pack take effect only after a restart "
         "(you will be asked whether to restart now when closing this window); everything else applies immediately. "
         "The world-map 60 fps performance linkage is now enabled automatically at every resolution.",
-        "画質と性能の設定です。描画解像度と戦闘シーン HD テクスチャパックはゲームの再起動が必要です"
+        "画質と性能の設定です。描画解像度と戦闘・ワールド HD テクスチャパックはゲームの再起動が必要です"
         "（このウィンドウを閉じる際に確認されます）。その他は即時反映されます。"
         "ワールドマップ60fpsの性能連動は全解像度で自動的に有効になります。"));
 }

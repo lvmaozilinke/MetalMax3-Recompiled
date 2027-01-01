@@ -12,7 +12,8 @@
 [[vk::binding(3, 0)]]
 StructuredBuffer<uint> hdTextures;
 
-static const uint HdEntryWords = 6;
+//     [4]=hdW  [5]=hdH  [6]=format(0xFFFFFFFF=通配)  [7]=paletteBase(0xFFFFFFFF=通配)
+static const uint HdEntryWords = 8;
 
 static const uint PolygonWords = 55;
 static const uint VertexWords = 5;
@@ -718,7 +719,7 @@ uint Mix(uint color0, uint color1, uint weight0, uint weight1, uint shift)
 /// 因此 2x/4x 内部渲染时高清贴图能真正按子纹素采样,而不是每个 NDS 纹素吸附成一整块。
 /// 采样走 2x2 双线性,输出 BGR555 + 5bit alpha。
 /// </para>
-bool HdTextureLookup(uint vramOfsByte, uint origWidth, uint origHeight, int s, int t, int sFrac, int tFrac, bool isFarBackground, out uint color, out uint alpha)
+bool HdTextureLookup(uint vramOfsByte, uint origWidth, uint origHeight, uint format, uint paletteBase, int s, int t, int sFrac, int tFrac, bool isFarBackground, out uint color, out uint alpha)
 {
     color = 0;
     alpha = 31;
@@ -733,9 +734,13 @@ bool HdTextureLookup(uint vramOfsByte, uint origWidth, uint origHeight, int s, i
     {
         uint entry = 1 + i * HdEntryWords;
         uint key = hdTextures[entry];
+        uint entryFormat = hdTextures[entry + 6];
+        uint entryPalette = hdTextures[entry + 7];
         if ((key != vramOfsByte && key != (vramOfsByte >> 3))
             || hdTextures[entry + 1] != origWidth
-            || hdTextures[entry + 2] != origHeight)
+            || hdTextures[entry + 2] != origHeight
+            || (entryFormat != 0xFFFFFFFFu && entryFormat != format)
+            || (entryPalette != 0xFFFFFFFFu && entryPalette != paletteBase))
         {
             continue;
         }
@@ -846,7 +851,7 @@ void TextureLookup(uint parameters, uint paletteBase, int s, int t, int sHd, int
                 }
             }
         }
-        if (HdTextureLookup((parameters & 0xFFFF) << 3, uint(width), uint(height), sH, tH, sHd & 0xF, tHd & 0xF, isFarBackground, color, alpha))
+        if (HdTextureLookup((parameters & 0xFFFF) << 3, uint(width), uint(height), format, paletteBase, sH, tH, sHd & 0xF, tHd & 0xF, isFarBackground, color, alpha))
         {
             return;
         }
