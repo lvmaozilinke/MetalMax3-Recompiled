@@ -123,6 +123,9 @@ internal static unsafe class AndroidHost
     public static volatile string StartupStatusText = "正在初始化渲染器…\n\n首次启动需要编译着色器与预热引擎\n之后启动会复用缓存，快很多";
     public static volatile int StartupProgressPercent = 5;
     public static readonly long StartupInitTimestampMs = System.Environment.TickCount64;
+    /// <summary>When true, Vulkan shader compilation waits until the previous-crash dialog is dismissed.</summary>
+    public static volatile bool DeferRendererInit;
+    private static volatile bool _rendererInitPending;
 
     private static Thread? _presentThread;
     private static Context? _context;
@@ -1128,7 +1131,64 @@ internal static unsafe class AndroidHost
         }
     }
 
-    /// <summary>Copies the app's log files to the external files dir for <c>adb pull</c>.</summary>
+    /// <summary>Copies a crash report zip into Download/mm3logs/ via MediaStore (Android 10+).</summary>
+    public static (bool Ok, string Message) SaveFileToDownloadsLogs(Context context, string sourcePath, string? displayName = null)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+        {
+            return (false, "源文件不存在。");
+        }
+
+        string fileName = string.IsNullOrWhiteSpace(displayName) ? Path.GetFileName(sourcePath) : displayName;
+        try
+        {
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.Q)
+            {
+                var resolver = context.ContentResolver;
+                if (resolver is not null)
+                {
+                    var collection = MediaStore.Downloads.ExternalContentUri!;
+                    string mime = fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                        ? "application/zip"
+                        : "text/plain";
+                    var values = new ContentValues();
+                    values.Put(MediaStore.IMediaColumns.DisplayName, fileName);
+                    values.Put(MediaStore.IMediaColumns.MimeType, mime);
+                    values.Put(MediaStore.IMediaColumns.RelativePath, "Download/mm3logs");
+                    var uri = resolver.Insert(collection, values);
+                    if (uri is not null)
+                    {
+                        using var output = resolver.OpenOutputStream(uri);
+                        if (output is not null)
+                        {
+                            using var input = File.OpenRead(sourcePath);
+                            input.CopyTo(output);
+                            return (true, $"Download/mm3logs/{fileName}");
+                        }
+                    }
+                }
+            }
+
+            string? external = context.GetExternalFilesDir(null)?.AbsolutePath;
+            if (!string.IsNullOrEmpty(external))
+            {
+                string target = Path.Combine(external, "export", "logs");
+                Directory.CreateDirectory(target);
+                string dest = Path.Combine(target, fileName);
+                File.Copy(sourcePath, dest, overwrite: true);
+                return (true, dest);
+            }
+
+            return (false, "外部目录不可用。");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("SaveFileToDownloadsLogs failed", e);
+            return (false, e.Message);
+        }
+    }
+
+    /// <summary>Copies the app's log files to the external files dir and Download/mm3logs/.</summary>
     public static (bool Ok, string Message) ExportLogs(Context context)
     {
         try
@@ -1143,15 +1203,38 @@ internal static unsafe class AndroidHost
             Directory.CreateDirectory(target);
 
             int copied = 0;
+            int published = 0;
             foreach (string file in Directory.EnumerateFiles(AndroidPaths.LogDir))
             {
-                File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
+                string name = Path.GetFileName(file);
+                File.Copy(file, Path.Combine(target, name), overwrite: true);
                 copied++;
+                if (SaveFileToDownloadsLogs(context, file, name).Ok)
+                {
+                    published++;
+                }
             }
 
-            return copied > 0
-                ? (true, $"已导出 {copied} 个日志到\n{target}")
-                : (false, "没有日志文件可导出。");
+            string flight = AndroidLog.FlightRecorderPath;
+            if (!string.IsNullOrWhiteSpace(flight) && File.Exists(flight))
+            {
+                string name = Path.GetFileName(flight);
+                File.Copy(flight, Path.Combine(target, name), overwrite: true);
+                copied++;
+                if (SaveFileToDownloadsLogs(context, flight, name).Ok)
+                {
+                    published++;
+                }
+            }
+
+            if (copied == 0)
+            {
+                return (false, "没有日志文件可导出。");
+            }
+
+            return published > 0
+                ? (true, $"已导出 {published} 个日志到\nDownload/mm3logs/")
+                : (true, $"已导出 {copied} 个日志到\n{target}");
         }
         catch (Exception e)
         {
@@ -1288,6 +1371,33 @@ internal static unsafe class AndroidHost
         _height = height > 0 ? height : AndroidVulkan.QueryHeight(_nativeWindow);
         AndroidLog.Info($"Surface available {_width}x{_height} (window=0x{_nativeWindow:X})");
 
+        if (DeferRendererInit)
+        {
+            _rendererInitPending = true;
+            StartupProgressPercent = 0;
+            StartupStatusText = "检测到上次异常退出\n请先分享或保存崩溃日志，再点击「继续启动」";
+            AndroidLog.Info("Renderer init deferred until previous-crash dialog is dismissed");
+            return;
+        }
+
+        StartRendererInitThread();
+    }
+
+    /// <summary>Starts Vulkan shader compilation after the previous-crash dialog is dismissed.</summary>
+    public static void ResumeDeferredRendererInit()
+    {
+        DeferRendererInit = false;
+        if (!_rendererInitPending || _surfaceReady || _initializing || _nativeWindow == 0)
+        {
+            return;
+        }
+
+        _rendererInitPending = false;
+        StartRendererInitThread();
+    }
+
+    private static void StartRendererInitThread()
+    {
         // Vulkan device creation plus shader/pipeline compilation takes 10-20 s on an Adreno 6xx (the -O0 fallback
         // shaders dominate), so run it off the UI thread; MainActivity shows a progress view meanwhile. On later
         // runs the persisted pipeline cache makes this much shorter.

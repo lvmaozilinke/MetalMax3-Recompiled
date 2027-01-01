@@ -331,6 +331,9 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
         if (AndroidHost.ConsumePendingPreviousCrash() is { } prevCrash)
         {
+            // Pause Vulkan shader compilation BEFORE the surface callback starts compiling,
+            // so devices that crash during shader compile can still share/save logs safely.
+            AndroidHost.DeferRendererInit = true;
             ShowPreviousCrashDialog(prevCrash);
         }
 
@@ -1211,42 +1214,63 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     {
         try
         {
+            // Auto-copy crash zip to Download/mm3logs/ immediately so even if the user taps Cancel or the device
+            // crashes again, the log is already accessible in the system Downloads folder.
+            var (savedOk, savedPath) = AndroidHost.SaveFileToDownloadsLogs(this, bundle.ZipPath);
+            string autoSavedHint = savedOk ? $"\n已自动保存到：{savedPath}" : "";
             string dumpHint = bundle.HasDumpOrTrace ? "（已包含原生崩溃追踪信息）" : "";
-            string body = $"检测到上次游戏可能未正常退出，已打包崩溃日志{dumpHint}。\n\n" +
+            string body = $"检测到上次游戏可能未正常退出，已打包崩溃日志{dumpHint}。\n" +
+                          $"已暂停着色器编译，请先分享或保存日志后再继续启动。\n\n" +
                           $"时间：{bundle.StartedAtLocal:yyyy-MM-dd HH:mm:ss}\n" +
-                          $"原因：{bundle.ReasonSummary}\n\n" +
-                          $"日志包位置：\n{bundle.DisplayPath}";
+                          $"原因：{bundle.ReasonSummary}{autoSavedHint}\n\n" +
+                          $"原始包位置：\n{bundle.DisplayPath}";
 
             var dialog = new AlertDialog.Builder(this)
                 .SetTitle("检测到上次异常退出")
                 .SetMessage(body)
-                .SetPositiveButton("一键分享日志", (_, _) =>
+                .SetCancelable(false)
+                .SetPositiveButton("一键分享日志", (_, _) => { })
+                .SetNeutralButton("保存到 Download", (_, _) => { })
+                .SetNegativeButton("继续启动", (_, _) =>
+                {
+                    AndroidHost.ResumeDeferredRendererInit();
+                })
+                .Create();
+            if (dialog is null)
+            {
+                AndroidHost.ResumeDeferredRendererInit();
+                return;
+            }
+
+            dialog.Show();
+
+            // Override Positive & Neutral click listeners so tapping Share / Save does NOT dismiss the dialog
+            // or trigger shader compilation until the user explicitly taps「继续启动」.
+            var shareBtn = dialog.GetButton((int)DialogButtonType.Positive);
+            if (shareBtn is not null)
+            {
+                shareBtn.Click += (_, _) =>
                 {
                     AndroidCrashHandler.ShareCrashBundle(this, bundle);
-                })
-                .SetNeutralButton("复制路径", (_, _) =>
+                };
+            }
+
+            var saveBtn = dialog.GetButton((int)DialogButtonType.Neutral);
+            if (saveBtn is not null)
+            {
+                saveBtn.Click += (_, _) =>
                 {
-                    try
-                    {
-                        var cm = GetSystemService(Context.ClipboardService) as ClipboardManager;
-                        if (cm is not null)
-                        {
-                            cm.PrimaryClip = ClipData.NewPlainText("MM3 Crash Log Path", bundle.DisplayPath);
-                            Toast.MakeText(this, "已复制日志路径到剪贴板", ToastLength.Short)?.Show();
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        AndroidLog.Warn($"Copy crash path failed: {ex.Message}");
-                    }
-                })
-                .SetNegativeButton("忽略", (_, _) => { })
-                .Create();
-            dialog?.Show();
+                    var (ok, pathOrErr) = AndroidHost.SaveFileToDownloadsLogs(this, bundle.ZipPath);
+                    Toast.MakeText(this,
+                        ok ? $"已保存到 {pathOrErr}" : $"保存失败：{pathOrErr}",
+                        ToastLength.Long)?.Show();
+                };
+            }
         }
         catch (Exception ex)
         {
             AndroidLog.Warn($"ShowPreviousCrashDialog failed: {ex.Message}");
+            AndroidHost.ResumeDeferredRendererInit();
         }
     }
 
