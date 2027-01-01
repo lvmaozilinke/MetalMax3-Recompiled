@@ -1,5 +1,17 @@
 # RmlUi 战斗指令
 
+武器预览的纯黑外框在四角保留 0.10em 线宽，draw_list 添加的 .frame-h 和 .frame-v 将直边向外加厚到 0.15em。
+
+攻击按钮上方的单行武器预览独立使用 #battle-list.weapon-preview，黑色外框、浅色内线和灰褐色斜边由 theme.rcss 控制。draw_list 在展开列表时移除该类。预览图标中心在 9.5%，名称从 19% 开始，有限弹药用 .limited 缩短名称区，无限弹药用 .unlimited 放大并内收。测试切换人用枪、有限弹药战车武器及展开列表。
+
+主栏使用五个独立圆角按钮。theme.rcss 中每个 .cell 宽 19%，#cmd0 至 #cmd4 在各自的 20% 槽位内右移 0.5%，按钮间露出 1% 的深色底板。.cell .band 控制上沿高光，.cell.selected 控制选中时的浅色边框和底色。调整时检查五个按钮的图标、文字居中和手指位置，列表标题仍用独立的 .band 样式。
+
+橙色三角 #tip 只在攻击（cursor=0）显示。人物乘降（cursor=1）使用原版逻辑。只有波奇（cursor=4）使用 draw_ride_picker。开启扩展战斗指令后逐格移动检查三角显隐，并确认人物乘降不再打开列表。
+
+选狗行在 draw_ride_picker 中复用 .choice 居中，左右各预留 8% 的空间。车辆行仍按头像宽度左对齐车名。
+
+「其他 → 波奇」由宿主 BattleDogMenu 提供两层文本，cursor=4、selected>=0、other=-1 时走 draw_ride_picker。与“其他”右对齐，选狗只显示名字，选车按行显示包裹头像和存档车名，无标题、车号前缀和人数。行高与面板宽度在 battle_command.cpp，图标与高亮在 theme.rcss。开启多人乘车、允许狗上车和扩展战斗指令后测试 A 确认、B 逐层返回和空列表。当前仅支持一条狗。改动组件或图标后需重建 UI。
+
 实验性插件 → 生活质量更新 → 扩展战斗指令。panel.rml 定义五格主栏、武器预览、列表、页码和其他弹窗。battle_command.cpp 在 mm3_ui_battle_commands 中按上屏像素放置各面板。CMakeLists.txt 将 panel.rml 和 theme.rcss 嵌入 mm3_ui.dll。发布前重建 UI DLL。
 
 ## 样式注释

@@ -38,12 +38,16 @@ public static class Game
     private static (string GameId, byte[] ROM, string Sha1)? _runningROM;
 
     private static string? _configPath;
+    private static string? _userPath;
     private static SaveFile? _saveFile;
     private static Thread? _gameThread;
     private static volatile bool _isQuitting;
 
-    /// <summary>The folder where stored ROMs, saves and firmware are kept.</summary>
+    /// <summary>The folder where stored ROMs and read-only game assets are kept.</summary>
     public static string ConfigPath => _configPath ?? throw new InvalidOperationException("Call RegisterConfigPath first.");
+
+    /// <summary>The folder where player saves and firmware are kept (defaults to <see cref="ConfigPath"/>).</summary>
+    public static string UserPath => _userPath ?? ConfigPath;
 
     /// <summary>The game that <see cref="Start"/> is running, or null if nothing has been started yet.</summary>
     public static GameEntry? Current { get; private set; }
@@ -74,6 +78,12 @@ public static class Game
     public static void RegisterConfigPath(string path)
     {
         _configPath = path;
+    }
+
+    /// <summary>Sets <see cref="UserPath"/> for player saves and firmware. Optional; defaults to <see cref="ConfigPath"/>.</summary>
+    public static void RegisterUserPath(string path)
+    {
+        _userPath = path;
     }
 
     /// <summary>Adds a game that your project can run.</summary>
@@ -149,7 +159,7 @@ public static class Game
         _runningROM = _storedROM;
         _storedROM = null;
         Current = game;
-        var saveFile = new SaveFile(ResolveSavePath(gameId), Path.Combine(ConfigPath, "saves", $"{gameId}.{model}.firmware"));
+        var saveFile = new SaveFile(ResolveSavePath(gameId), Path.Combine(UserPath, "saves", $"{gameId}.{model}.firmware"));
         _saveFile = saveFile;
         _isQuitting = false;
         // 进程内重载时会重新 Start：先移除旧订阅，避免同一个帧回调被重复调用。
@@ -227,7 +237,7 @@ public static class Game
 
     private static string ResolveSavePath(string gameId) =>
         string.IsNullOrWhiteSpace(SavePathOverride)
-            ? Path.Combine(ConfigPath, "saves", $"{gameId}.sav")
+            ? Path.Combine(UserPath, "saves", $"{gameId}.sav")
             : Path.GetFullPath(SavePathOverride);
 
     /// <summary>Returns the active battery save path for <paramref name="gameId"/>.</summary>

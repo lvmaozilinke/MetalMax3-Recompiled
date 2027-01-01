@@ -27,13 +27,41 @@
 #include "app.hpp"
 #include <cmath>
 
-MM3_UI_API int mm3_ui_has_icon(const char* key) {
-    return key && ui::find_asset(std::string("res/static/icons/") + key + ".png") != nullptr;
-}
+namespace fs = std::filesystem;
 
 // ROM portraits are dynamic resources. Keep them in memory, separate from user overrides.
 static std::mutex portrait_mutex;
 static std::unordered_map<std::string, std::vector<unsigned char>> portraits;
+
+namespace {
+bool is_icon_on_disk(const std::string& name) {
+    if (name.find("..") != std::string::npos) return false;
+    const char* base = SDL_GetBasePath();
+    if (!base) return false;
+    const auto baseDir = fs::u8path(base);
+    std::error_code ec;
+    for (auto folder : {"data/resources/static/icons/", "resources/static/icons/", "data/battle_menu/"}) {
+        if (name.starts_with("eye_") && std::string_view(folder) == "data/battle_menu/") continue;
+        auto file = baseDir / folder / fs::u8path(name);
+        if (fs::exists(file, ec) && fs::is_regular_file(file, ec)) return true;
+    }
+    return false;
+}
+
+bool has_memory_portrait(const std::string& name) {
+    if (!name.starts_with("eye_")) return false;
+    std::lock_guard lock(portrait_mutex);
+    return portraits.find(name) != portraits.end();
+}
+}
+
+MM3_UI_API int mm3_ui_has_icon(const char* key) {
+    if (!key || !*key) return 0;
+    const std::string name = std::string(key) + ".png";
+    if (is_icon_on_disk(name) || has_memory_portrait(name)) return 1;
+    return ui::find_asset("res/static/icons/" + name) != nullptr;
+}
+
 MM3_UI_API void mm3_ui_set_portrait(int index, const unsigned char* png, int length) {
     if (index < 0 || index >= 16 || !png || length <= 0 || length > 65536) return;
     std::lock_guard lock(portrait_mutex);
@@ -41,8 +69,6 @@ MM3_UI_API void mm3_ui_set_portrait(int index, const unsigned char* png, int len
     std::snprintf(name, sizeof(name), "eye_%02d.png", index);
     portraits[name].assign(png, png + length);
 }
-
-namespace fs = std::filesystem;
 
 namespace ui::host {
 namespace {
@@ -79,8 +105,8 @@ class EmbeddedFiles final : public Rml::FileInterface {
 public:
     Rml::FileHandle Open(const Rml::String& path) override {
         const auto normalized = normalize_path(path);
-        // A single public resource URL for every component. Custom icons take
-        // precedence over older battle-menu overrides and the bundled defaults.
+        // External asset pack lookup (data/resources/...) takes precedence over
+        // legacy override folders and any bundled fallback assets.
         constexpr std::string_view icons = "res/static/icons/";
         if (normalized.starts_with(icons)) {
             if (const char* base = SDL_GetBasePath()) {
@@ -99,6 +125,22 @@ public:
             if (const auto* a = find_asset(normalized))
                 return reinterpret_cast<Rml::FileHandle>(new Handle{a, {}, 0});
             return 0;
+        }
+        // External image & prompt packs: res/images/* and res/prompts/*
+        for (const auto& [prefix, folders] : std::vector<std::pair<std::string_view, std::vector<const char*>>>{
+                 {"res/images/", {"data/resources/images/", "resources/images/"}},
+                 {"res/prompts/", {"data/resources/prompts/", "resources/prompts/"}},
+             }) {
+            if (normalized.starts_with(prefix)) {
+                if (const char* base = SDL_GetBasePath()) {
+                    const auto name = normalized.substr(prefix.size());
+                    for (auto folder : folders) {
+                        auto file = fs::u8path(base) / folder / fs::u8path(name);
+                        if (auto handle = open_disk(file)) return handle;
+                    }
+                }
+                break;
+            }
         }
         const Asset* a = find_asset(normalized);
         if (a) return reinterpret_cast<Rml::FileHandle>(new Handle{a, {}, 0});
@@ -182,12 +224,55 @@ struct State {
 State s;
 
 void load_cjk_fallback_fonts(bool registerSimHeiAlias) {
+    auto try_load_file = [registerSimHeiAlias](const fs::path& path) -> bool {
+        std::error_code ec;
+        if (!fs::exists(path, ec)) return false;
+        std::ifstream ifs(path, std::ios::binary | std::ios::ate);
+        if (!ifs) return false;
+        const std::streamsize sz = ifs.tellg();
+        if (sz <= 0 || sz > 64 * 1024 * 1024) return false;
+        ifs.seekg(0, std::ios::beg);
+        std::vector<Rml::byte> buf(static_cast<size_t>(sz));
+        if (!ifs.read(reinterpret_cast<char*>(buf.data()), sz)) return false;
+        s.runtimeFonts.push_back(std::move(buf));
+        const auto& stored = s.runtimeFonts.back();
+        if (Rml::LoadFontFace({stored.data(), stored.size()}, "MM3CJK",
+                              Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, true, 0)) {
+            if (registerSimHeiAlias)
+                Rml::LoadFontFace({stored.data(), stored.size()}, "SimHei",
+                                  Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, false, 0);
+            std::fprintf(stderr, "mm3_ui: loaded CJK fallback font %s\n", path.string().c_str());
+            return true;
+        }
+        s.runtimeFonts.pop_back();
+        return false;
+    };
+
+    // 1. Optional portable font dropped into <app>/data/fonts/
+    const char* base = SDL_GetBasePath();
+    const fs::path baseDir = (base && *base) ? fs::path(base) : fs::current_path();
+    for (const char* rel : {
+             "data/fonts/NotoSansSC-Regular.ttf",
+             "data/fonts/NotoSansCJK-Regular.ttc",
+             "data/fonts/cjk.ttf",
+             "data/fonts/cjk.ttc",
+         }) {
+        if (try_load_file(baseDir / rel)) return;
+    }
+
+    // 2. OS system CJK fonts (plus Wine/Proton Z:/ paths for Steam Deck / Linux)
     static const char* const kCandidates[] = {
 #if defined(_WIN32)
         "C:/Windows/Fonts/msyh.ttc",
         "C:/Windows/Fonts/NotoSansSC-VF.ttf",
         "C:/Windows/Fonts/simhei.ttf",
         "C:/Windows/Fonts/YuGothR.ttc",
+        "Z:/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "Z:/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "Z:/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "Z:/usr/share/fonts/noto-cjk/NotoSansCJKsc-Regular.otf",
+        "Z:/usr/share/fonts/adobe-source-han-sans/SourceHanSansCN-Regular.otf",
+        "Z:/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
 #elif defined(__APPLE__)
         "/System/Library/Fonts/PingFang.ttc",
         "/System/Library/Fonts/Hiragino Sans GB.ttc",
@@ -199,26 +284,21 @@ void load_cjk_fallback_fonts(bool registerSimHeiAlias) {
 #endif
     };
     for (const char* path : kCandidates) {
-        std::error_code ec;
-        if (!fs::exists(path, ec)) continue;
-        std::ifstream ifs(path, std::ios::binary | std::ios::ate);
-        if (!ifs) continue;
-        const std::streamsize sz = ifs.tellg();
-        if (sz <= 0 || sz > 64 * 1024 * 1024) continue;
-        ifs.seekg(0, std::ios::beg);
-        std::vector<Rml::byte> buf(static_cast<size_t>(sz));
-        if (!ifs.read(reinterpret_cast<char*>(buf.data()), sz)) continue;
-        s.runtimeFonts.push_back(std::move(buf));
-        const auto& stored = s.runtimeFonts.back();
-        if (Rml::LoadFontFace({stored.data(), stored.size()}, "MM3CJK",
-                              Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, true, 0)) {
-            if (registerSimHeiAlias)
-                Rml::LoadFontFace({stored.data(), stored.size()}, "SimHei",
-                                  Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, false, 0);
-            break;
-        }
-        s.runtimeFonts.pop_back();
+        if (try_load_file(path)) return;
     }
+
+    // 3. Guaranteed fallback: embedded FusionPixel12-ZH so CJK UI never renders blank
+    if (const Asset* a = find_asset("res/fonts/FusionPixel12-ZH.ttf")) {
+        if (Rml::LoadFontFace({reinterpret_cast<const Rml::byte*>(a->data), a->size}, "MM3CJK",
+                              Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, true)) {
+            if (registerSimHeiAlias)
+                Rml::LoadFontFace({reinterpret_cast<const Rml::byte*>(a->data), a->size}, "SimHei",
+                                  Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, false);
+            std::fprintf(stderr, "mm3_ui: using embedded FusionPixel12-ZH as CJK fallback font\n");
+            return;
+        }
+    }
+    std::fprintf(stderr, "mm3_ui: warning: no CJK fallback font available\n");
 }
 
 void load_fonts() {

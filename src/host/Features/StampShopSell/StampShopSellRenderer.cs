@@ -79,6 +79,18 @@ internal static unsafe class StampShopSellRenderer
     private static Bitmap GetCursorBitmap()
     {
         if (s_cursorBitmap is not null) return s_cursorBitmap;
+        string[] candidates =
+        [
+            Path.Combine(AppContext.BaseDirectory, "icons", "sell_cursor.png"),
+            Path.Combine(AppContext.BaseDirectory, "data", "resources", "static", "icons", "sell_cursor.png"),
+            Path.Combine(AppContext.BaseDirectory, "data", "resources", "sell_cursor.png"),
+        ];
+        string? external = candidates.FirstOrDefault(File.Exists);
+        if (external is not null)
+        {
+            s_cursorBitmap = new Bitmap(external);
+            return s_cursorBitmap;
+        }
         using var stream = typeof(StampShopSellRenderer).Assembly.GetManifestResourceStream("SellCursor.png");
         s_cursorBitmap = stream is null ? new Bitmap(46, 41) : new Bitmap(stream);
         return s_cursorBitmap;

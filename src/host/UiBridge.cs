@@ -214,6 +214,7 @@ internal static unsafe class UiBridge
         public int ActorGreen;
         public int ActorBlue;
         public int BattleCommands;
+        public int AllowUnsafeSavestate; // 0=半即时存档(安全限制), 1=即时存档(任意时机内存保存)
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -277,7 +278,7 @@ internal static unsafe class UiBridge
     public struct Mm3SaveSlotInfo
     {
         public int Exists;
-        public int Reserved;
+        public int SaveMode; // 0=未知/旧版存档, 1=安全(半即时), 2=自由(即时)
         public long SavedAtUnix;
         public fixed byte ScreenshotPath[320];
     }

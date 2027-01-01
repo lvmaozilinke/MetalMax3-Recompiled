@@ -365,6 +365,31 @@ ignored = [
     }
     Copy-Item $RomPath (Join-Path $distData 'mm3.nds') -Force
 
+    # 4.5 外置图片素材包（仅在本地源码目录存在对应图片时复制到 dist\data\resources\，仓库本身不提交图片）
+    $assetMaps = @(
+        @{ Src = (Join-Path $PSScriptRoot 'src\ui\res\static\icons'); Dst = (Join-Path $distData 'resources\static\icons') },
+        @{ Src = (Join-Path $PSScriptRoot 'src\ui\res\images');       Dst = (Join-Path $distData 'resources\images') },
+        @{ Src = (Join-Path $PSScriptRoot 'src\ui\res\prompts');      Dst = (Join-Path $distData 'resources\prompts') }
+    )
+    foreach ($m in $assetMaps) {
+        if (Test-Path $m.Src) {
+            $pngs = @(Get-ChildItem -Path $m.Src -Filter '*.png' -File -ErrorAction SilentlyContinue)
+            if ($pngs.Count -gt 0) {
+                New-Item -ItemType Directory -Force -Path $m.Dst | Out-Null
+                foreach ($p in $pngs) {
+                    Copy-Item -LiteralPath $p.FullName -Destination (Join-Path $m.Dst $p.Name) -Force
+                }
+                Write-Host "  [Assets] 已复制 $($pngs.Count) 个图片到 $($m.Dst)"
+            }
+        }
+    }
+    $sellCursorSrc = Join-Path $PSScriptRoot 'src\host\NativeGame\Resources\sell_cursor.png'
+    if (Test-Path $sellCursorSrc) {
+        $dstIcons = Join-Path $distData 'resources\static\icons'
+        New-Item -ItemType Directory -Force -Path $dstIcons | Out-Null
+        Copy-Item -LiteralPath $sellCursorSrc -Destination (Join-Path $dstIcons 'sell_cursor.png') -Force
+    }
+
     # 5. 原生 UI / SDL3 / MinGW 运行时统一放到 dist\lib\，保持 dist 根目录只有 mm3.exe 和文件夹。
     $distLib = Join-Path $distDir 'lib'
     $distLog = Join-Path $distDir 'log'

@@ -113,7 +113,7 @@ Rml::String server_health_text() {
         if (t.wan_server_ping_ms >= 0) return Rml::String(std::format("服务器在线 {}ms", t.wan_server_ping_ms));
         return "服务器在线";
     }
-    if (t.wan_server_online < 0) return "服务器离线";
+    if (t.wan_server_online < 0) return "服务器离线（请尝试关闭 VPN / 代理）";
     return "检测中...";
 }
 

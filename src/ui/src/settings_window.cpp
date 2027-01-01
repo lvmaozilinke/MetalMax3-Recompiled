@@ -195,7 +195,7 @@ const char* battle_zoom_label(int mode) {
 
 const char* filter_label(int filter) {
     switch (filter) {
-    case 0: return i18n::pick("自动", "自動", "Auto", "自動");
+    case 0: return i18n::pick("默认", "預設", "Default", "デフォルト");
     case 1: return i18n::pick("像素点对点 (最近邻)", "像素點對點 (最近鄰)", "Pixel (Nearest)", "ドット絵 (ニアレスト)");
     case 2: return i18n::pick("平滑过滤 (线性)", "平滑過濾 (線性)", "Smooth (Linear)", "スムース (リニア)");
     case 3: return i18n::pick("锐化 (Sharp)", "銳化 (Sharp)", "Sharp", "シャープ");
@@ -208,7 +208,7 @@ const char* filter_label(int filter) {
     case 10: return i18n::pick("强锐化", "強銳化", "Ultra Sharp", "強シャープ");
     case 11: return i18n::pick("DMG 绿屏", "DMG 綠屏", "DMG Green", "DMG グリーン");
     case 12: return i18n::pick("高清增强", "高清增強", "HD Enhance", "HD エンハンス");
-    default: return i18n::pick("自动", "自動", "Auto", "自動");
+    default: return i18n::pick("默认", "預設", "Default", "デフォルト");
     }
 }
 
@@ -1183,10 +1183,10 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
     // Filter（上屏）
     {
         auto help = Rml::String(i18n::pick(
-            "选择上屏画面滤镜（快捷键 F4）：自动、像素点对点、平滑线性，以及锐化 / 扫描线 / LCD 子像素 / NDS 色彩校正 / 亮度对比度 / 饱和度 / NTSC 渗色 / 强锐化 / DMG 绿屏 / 高清增强。后处理只作用于游戏画面，菜单 UI 不受影响。亮度对比度与饱和度以 50 为中性，其余滤镜 0 为关闭、100 最强。",
-            "選擇上螢幕畫面濾鏡（快捷鍵 F4）：自動、像素點對點、平滑線性，以及銳化 / 掃描線 / LCD 子畫素 / NDS 色彩校正 / 亮度對比 / 飽和度 / NTSC 滲色 / 強銳化 / DMG 綠屏 / 高清增強。後處理只作用於遊戲畫面，選單 UI 不受影響。亮度對比與飽和度以 50 為中性，其餘濾鏡 0 為關閉、100 最強。",
-            "Top screen filter (shortcut F4): Auto, Pixel, Smooth, plus Sharp / Scanline / LCD / NDS Color / Brightness / Saturation / NTSC / Ultra Sharp / DMG / HD Enhance. Post filters affect the game image only; menus stay untouched. Brightness and Saturation are neutral at 50; others 0=off, 100=strongest.",
-            "上画面のフィルタを選択します (F4)：自動、ドット絵、スムース、シャープ / スキャンライン / LCD / NDS 色補正 / 明るさ / 彩度 / NTSC / 強シャープ / DMG / HD。後処理はゲーム画面のみ。明るさと彩度は 50 が中性、他は 0 でオフ・100 で最強です。"));
+            "选择上屏画面滤镜（快捷键 F4）：默认（不加滤镜）、像素点对点、平滑线性，以及锐化 / 扫描线 / LCD 子像素 / NDS 色彩校正 / 亮度对比度 / 饱和度 / NTSC 渗色 / 强锐化 / DMG 绿屏 / 高清增强。后处理只作用于游戏画面，菜单 UI 不受影响。亮度对比度与饱和度以 50 为中性，其余滤镜 0 为关闭、100 最强。",
+            "選擇上螢幕畫面濾鏡（快捷鍵 F4）：預設（不加濾鏡）、像素點對點、平滑線性，以及銳化 / 掃描線 / LCD 子畫素 / NDS 色彩校正 / 亮度對比 / 飽和度 / NTSC 滲色 / 強銳化 / DMG 綠屏 / 高清增強。後處理只作用於遊戲畫面，選單 UI 不受影響。亮度對比與飽和度以 50 為中性，其餘濾鏡 0 為關閉、100 最強。",
+            "Top screen filter (shortcut F4): Default (no filter), Pixel, Smooth, plus Sharp / Scanline / LCD / NDS Color / Brightness / Saturation / NTSC / Ultra Sharp / DMG / HD Enhance. Post filters affect the game image only; menus stay untouched. Brightness and Saturation are neutral at 50; others 0=off, 100=strongest.",
+            "上画面のフィルタを選択します (F4)：デフォルト（フィルタなし）、ドット絵、スムース、シャープ / スキャンライン / LCD / NDS 色補正 / 明るさ / 彩度 / NTSC / 強シャープ / DMG / HD。後処理はゲーム画面のみ。明るさと彩度は 50 が中性、他は 0 でオフ・100 で最強です。"));
 
         auto& btn = left.add_select_button({
             .key = i18n::pick("滤镜 (上屏, F4)", "濾鏡 (上螢幕, F4)", "Filter (Top, F4)", "フィルタ (上画面, F4)"),
@@ -1225,10 +1225,10 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
     // Filter（下屏独立）
     {
         auto help = Rml::String(i18n::pick(
-            "下屏独立滤镜：默认自动（不额外处理）。可与上屏设置不同，例如上屏用锐化、下屏用 NDS 色彩校正。自动 / 像素 / 平滑不参与后处理。",
-            "下螢幕獨立濾鏡：預設自動（不額外處理）。可與上螢幕設定不同，例如上螢幕用銳化、下螢幕用 NDS 色彩校正。自動 / 像素 / 平滑不參與後處理。",
-            "Independent bottom screen filter: Auto by default. Can differ from the top screen, e.g. Sharp on top and NDS Color on bottom. Auto / Pixel / Smooth are not post-processed.",
-            "下画面の独立フィルタ：既定は自動。上画面と異なる設定が可能です。自動 / ドット絵 / スムースは後処理対象外です。"));
+            "下屏独立滤镜：默认为不加滤镜。可与上屏设置不同，例如上屏用锐化、下屏用 NDS 色彩校正。默认 / 像素 / 平滑不参与后处理。",
+            "下螢幕獨立濾鏡：預設為不加濾鏡。可與上螢幕設定不同，例如上螢幕用銳化、下螢幕用 NDS 色彩校正。預設 / 像素 / 平滑不參與後處理。",
+            "Independent bottom screen filter: Default (no filter). Can differ from the top screen, e.g. Sharp on top and NDS Color on bottom. Default / Pixel / Smooth are not post-processed.",
+            "下画面の独立フィルタ：既定はデフォルト（フィルタなし）。上画面と異なる設定が可能です。デフォルト / ドット絵 / スムースは後処理対象外です。"));
 
         auto& btn = left.add_select_button({
             .key = i18n::pick("滤镜 (下屏)", "濾鏡 (下螢幕)", "Filter (Bottom)", "フィルタ (下画面)"),
@@ -2081,56 +2081,6 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
         });
     }
 
-    {
-        auto& sellUi = left.add_select_button({
-            .key = i18n::pick("优化售出界面", "優化售出介面", "Enhanced Sell UI", "売却画面の最適化"),
-            .getValue = [] {
-                return Rml::String(cfg().stamp_shop_sell_ui
-                    ? i18n::pick("开启", "開啟", "On", "オン")
-                    : i18n::pick("关闭", "關閉", "Off", "オフ"));
-            },
-        });
-        left.register_control(sellUi, right, [](Pane& pane) {
-            auto addToggle = [&pane](const char* title, int32_t Mm3UiSettings::*field) {
-                auto& toggle = pane.add_select_button({
-                    .key = title,
-                    .getValue = [field] {
-                        return Rml::String(cfg().*field
-                            ? i18n::pick("开启", "開啟", "On", "オン")
-                            : i18n::pick("关闭", "關閉", "Off", "オフ"));
-                    },
-                });
-                toggle.on_pressed([field] {
-                    cfg().*field = cfg().*field == 0 ? 1 : 0;
-                    commit();
-                });
-            };
-            addToggle(i18n::pick("优化售出界面", "優化售出介面", "Enhanced Sell UI", "売却画面の最適化"),
-                      &Mm3UiSettings::stamp_shop_sell_ui);
-            pane.add_text(i18n::pick(
-                "用 1:1 像素窗口显示商店的卖东西列表：支持多选 OK、数量选择、Y 批量卖出、战车 L/R 切换。重启后生效。",
-                "用 1:1 像素視窗顯示商店的賣東西清單：支援多選 OK、數量選擇、Y 批次賣出、戰車 L/R 切換。重新啟動後生效。",
-                "Show shop selling lists in a 1:1 pixel window with multi-select, quantity picker, batch sell and vehicle switching. Requires restart.",
-                "1:1のピクセルウィンドウで商店の売却リストを表示します（複数選択・数量選択・一括売却・戦車切替）。再起動後に反映されます。"));
-            addToggle(i18n::pick("Debug 日志模式", "Debug 日誌模式", "Debug Log", "デバッグログ"),
-                      &Mm3UiSettings::stamp_shop_sell_ui_debug);
-            pane.add_text(i18n::pick(
-                "输出出售窗口的调用点、切车、确认与结算日志（[STAMP-SELL]），排查问题时开启。重启后生效。",
-                "輸出出售視窗的呼叫點、切車、確認與結算日誌（[STAMP-SELL]），排查問題時開啟。重新啟動後生效。",
-                "Log sell-window call sites, vehicle switching and settlement under [STAMP-SELL]. Requires restart.",
-                "売却ウィンドウの呼び出し元・戦車切替・精算ログ（[STAMP-SELL]）を出力します。再起動後に反映されます。"));
-        });
-    }
-
-    bool_row(left, right,
-        i18n::pick("战车菜单：Y 切换，SELECT 整理", "戰車選單：Y 切換，SELECT 整理",
-                   "Vehicle Menu: Y to Switch, SELECT to Sort", "戦車メニュー：Yで切替、SELECTで整理"),
-        [](auto& s) -> int32_t& { return s.tank_menu_y_switch; },
-        i18n::pick("开启后，可像《重装机兵2R》一样，按 Y 在战车装备列表和道具列表之间快速切换。整理道具的按键由 Y 改为 SELECT。重启游戏后生效，仅支持中文版 ROM。",
-                   "開啟後，可像《重裝機兵2R》一樣，按 Y 在戰車裝備清單和道具清單之間快速切換。整理道具的按鍵由 Y 改為 SELECT。重新啟動遊戲後生效，僅支援中文版 ROM。",
-                   "Press Y to switch between vehicle equipment and items, just like in Metal Max 2R. To sort items, press SELECT instead of Y. Requires a restart. Chinese ROM only.",
-                   "『メタルマックス2：リローデッド』と同様に、Yで戦車の装備一覧と道具一覧を切り替えられます。道具の整理はYからSELECTに変わります。再起動後に反映されます。中国語版ROMのみ対応。"));
-
     bool_row(left, right,
         i18n::pick("装载物品替换前确认", "裝載物品替換前確認",
                    "Confirm Item Replacement", "アイテム入れ替え確認"),
@@ -2221,18 +2171,18 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                 commit();
             });
 
-            // auto& dogRow = pane.add_select_button({
-            //     .key = i18n::pick("允许狗上车", "允許狗上車", "Allow Dog Onboard", "犬の乗車を許可"),
-            //     .getValue = [] {
-            //         return Rml::String(cfg().allow_dog_vehicle
-            //             ? i18n::pick("开启", "開啟", "On", "オン")
-            //             : i18n::pick("关闭", "關閉", "Off", "オフ"));
-            //     },
-            // });
-            // dogRow.on_pressed([] {
-            //     cfg().allow_dog_vehicle = cfg().allow_dog_vehicle != 0 ? 0 : 1;
-            //     commit();
-            // });
+            auto& dogRow = pane.add_select_button({
+                .key = i18n::pick("允许狗上车", "允許狗上車", "Allow Dog Onboard", "犬の乗車を許可"),
+                .getValue = [] {
+                    return Rml::String(cfg().allow_dog_vehicle
+                        ? i18n::pick("开启", "開啟", "On", "オン")
+                        : i18n::pick("关闭", "關閉", "Off", "オフ"));
+                },
+            });
+            dogRow.on_pressed([] {
+                cfg().allow_dog_vehicle = cfg().allow_dog_vehicle != 0 ? 0 : 1;
+                commit();
+            });
 
             // 备注分成一段一条的要点,紧跟在两个开关后面（座位上限列表之前）。
             pane.add_section(i18n::pick("使用说明", "使用說明", "Notes", "注意事項"));
@@ -2258,10 +2208,10 @@ void SettingsWindow::build_experimental_tab(Rml::Element* content) {
                      "注意：從戰鬥即時存檔切換至其他存檔也可能引發戰車重複，需要重啟修復。",
                      "Note: Switching from a battle quicksave to another save may also cause duplicate tanks; restart to resolve.",
                      "注意：戦闘中のクイックセーブから別のセーブに切り替えた場合も戦車が重複することがあり、再起動で修復できます。");
-            add_note("注意：狗狗上车后，战斗中无法主动下车，只能在战车损毁时离开。",
-                     "注意：狗狗上車後，戰鬥中無法主動下車，只能在戰車損毀時離開。",
-                     "Note: Once the dog boards, it cannot disembark voluntarily in battle; it can only leave if the tank is destroyed.",
-                     "注意：犬が乗車すると戦闘中に自発的に降りることができず、戦車が破壊された場合のみ降車します。");
+            add_note("开启扩展战斗指令后，在「其他 → 波奇」选择狗狗，已乘车时下车，徒步时选择有人驾驶且有空位的战车。",
+                     "開啟擴展戰鬥指令後，在「其他 → 波奇」選擇狗狗，已乘車時下車，徒步時選擇有人駕駛且有空位的戰車。",
+                     "With expanded battle commands, select Other > Pochi to dismount or choose a driven tank with a free seat.",
+                     "拡張戦闘コマンドの「その他 → ポチ」で犬を選び、降車するか、運転手がいて空席のある戦車に乗せます。");
             add_note("目前仅汉化版经过测试。",
                      "目前僅漢化版經過測試。",
                      "Only the Chinese-translated ROM has been tested so far.",

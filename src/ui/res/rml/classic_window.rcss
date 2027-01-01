@@ -269,12 +269,42 @@ scrollbarhorizontal sliderarrowinc {
     gap: var(--space-xs);
 }
 
+.save-slot-title-row {
+    display: flex;
+    flex-flow: row;
+    align-items: center;
+    gap: var(--space-sm);
+    flex: 0 0 auto;
+}
+
 .save-slot-title {
     flex: 0 0 auto;
     font-family: var(--font-family-heading);
     font-size: var(--font-size-2xl);
     font-weight: bold;
     color: var(--color-accent);
+}
+
+.save-slot-badge {
+    flex: 0 0 auto;
+    padding: 1dp 7dp;
+    border-radius: 3dp;
+    border-width: 1dp;
+    font-size: var(--font-size-sm);
+    font-weight: bold;
+    line-height: 1.2;
+}
+
+.save-slot-badge.safe {
+    background-color: rgba(118, 200, 110, 22%);
+    border-color: rgba(145, 225, 130, 75%);
+    color: #B6E57E;
+}
+
+.save-slot-badge.free {
+    background-color: rgba(242, 165, 75, 22%);
+    border-color: rgba(242, 188, 78, 80%);
+    color: #F2C96B;
 }
 
 .save-slot-time {

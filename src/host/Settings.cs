@@ -62,7 +62,7 @@ internal sealed unsafe class HostSettings
     public bool SwapScreens { get; set; } = false;
     public int Scale { get; set; } = 2;
     public bool Fullscreen { get; set; } = false;
-    public int MarginWidth { get; set; } = 0;
+    public int MarginWidth { get; set; } = 43;
     public int Volume { get; set; } = 100;
     public bool Muted { get; set; } = false;
     public bool SkipLauncher { get; set; } = false;
@@ -83,12 +83,12 @@ internal sealed unsafe class HostSettings
     public bool PauseUnfocused { get; set; } = false;
     public int FieldCameraDist { get; set; } = 0; // 0=100%, 1=115%, 2=130%, 3=145%
     public int BattleCameraZoom { get; set; } = 0; // 0=100%, 1=115%, 2=125%, 3=135%
-    public bool BattleHudSplit { get; set; } = false;
+    public bool BattleHudSplit { get; set; } = true;
     /// <summary>进入战斗时的画面过渡：0=关闭，1..9=九种动态转场效果。</summary>
     public int BattleTransitionMode { get; set; } = 3;
     /// <summary>进入战斗过渡效果强度（1..100）。</summary>
     public int BattleTransitionStrength { get; set; } = 70;
-    public bool TankMenuYSwitch { get; set; }
+    public bool TankMenuYSwitch { get; set; } = true;
     /// <summary>战车装载列表覆盖已有物品时先询问是否替换；默认开启，可即时关闭。</summary>
     public bool TankReplaceConfirm { get; set; } = true;
     /// <summary>界面风格：1=荒原终端（新版），2=经典版。可即时切换并保存。</summary>
@@ -102,7 +102,7 @@ internal sealed unsafe class HostSettings
     public int HdDialogSize { get; set; }
     public int HdDialogTint { get; set; }
     /// <summary>优化售出界面：用 1:1 下屏像素窗口显示商店批量出售（重启后生效）。</summary>
-    public bool StampShopSellUi { get; set; }
+    public bool StampShopSellUi { get; set; } = true;
     /// <summary>优化售出界面 Debug：输出 [STAMP-SELL] 日志（重启后生效）。</summary>
     public bool StampShopSellUiDebug { get; set; }
     public bool GuideEncounter { get; set; } = true;
@@ -137,15 +137,15 @@ internal sealed unsafe class HostSettings
     public int BattleAttackMemoryMode { get; set; } = 1;
     public int BattleActionGap { get; set; } = 1;
     public int BattleAnimationSpeed { get; set; } = 1;
-    public bool SubjobDedup { get; set; }
-    public bool ScrapTransfer { get; set; }
-    public bool Subjobs { get; set; }
+    public bool SubjobDedup { get; set; } = true;
+    public bool ScrapTransfer { get; set; } = true;
+    public bool Subjobs { get; set; } = true;
     internal bool SubjobsConfigured { get; private set; }
-    public bool BattleSettlement { get; set; }
+    public bool BattleSettlement { get; set; } = true;
     public int BattleMessageSpeed { get; set; } = 1;
     public const int MaxEnemyStatPct = ushort.MaxValue * 100;
     public const int MaxEnemyHpPct = MaxEnemyHpOverride * 100;
-    public bool NgDifficulty { get; set; }
+    public bool NgDifficulty { get; set; } = true;
     public bool EnemyForceDefaults { get; set; }
     public int EnemyHpPct { get; set; } = 100;
     public int EnemyAttackPct { get; set; } = 100;
@@ -154,8 +154,8 @@ internal sealed unsafe class HostSettings
     public bool EnemyStatsHud { get; set; }
     public int EnemyDamageMultiplier { get; set; } = 1;
     public bool BattleBikeSkills { get; set; }
-    public bool BattleActorHighlight { get; set; }
-    public bool BattleCommands { get; set; }
+    public bool BattleActorHighlight { get; set; } = true;
+    public bool BattleCommands { get; set; } = true;
     public int ActorColor { get; set; } = 0;
     public int ActorSpeed { get; set; } = 100;
     public int ActorWidth { get; set; } = 100;
@@ -184,10 +184,10 @@ internal sealed unsafe class HostSettings
     /// <summary>战斗 3D 高清背景材质包开关(默认关闭)。</summary>
     public bool HdBattleBg { get; set; } = false;
     /// <summary>
-    /// 实验性 120FPS 模式(默认关闭):开启 3D 帧间插值 + 高刷新呈现模式(Mailbox/Immediate),
+    /// 实验性 120FPS 模式(默认开启):开启 3D 帧间插值 + 高刷新呈现模式(Mailbox/Immediate),
     /// 并由宿主主循环的 120Hz 软限帧 Pacer 控速。持久化在 <c>[video]</c> 段的 <c>fps_120_experimental</c>。
     /// </summary>
-    public bool Fps120Experimental { get; set; } = false;
+    public bool Fps120Experimental { get; set; } = true;
     /// <summary>性能叠加层位掩码(默认 0x0F:全部显示)。位序与 <c>mm3_ui_api.h</c> 的 <c>overlay_flags</c> 一致。</summary>
     public int OverlayFlags { get; set; } = 0x0F;
     /// <summary>
@@ -339,6 +339,7 @@ internal sealed unsafe class HostSettings
             BattleBikeSkills = BattleBikeSkills ? 1 : 0,
             BattleActorHighlight = BattleActorHighlight ? 1 : 0,
             BattleCommands = BattleCommands ? 1 : 0,
+            AllowUnsafeSavestate = AllowUnsafeSavestate ? 1 : 0,
             ActorColor = ActorColor,
             ActorSpeed = ActorSpeed,
             ActorWidth = ActorWidth,
@@ -464,6 +465,7 @@ internal sealed unsafe class HostSettings
         BattleBikeSkills = n.BattleBikeSkills != 0;
         BattleActorHighlight = n.BattleActorHighlight != 0;
         BattleCommands = n.BattleCommands != 0;
+        unsafeSavestate = n.AllowUnsafeSavestate != 0;
         ActorColor = Math.Clamp(n.ActorColor, 0, 7);
         ActorSpeed = Math.Clamp(n.ActorSpeed, 0, 200);
         ActorWidth = Math.Clamp(n.ActorWidth, 50, 200);
@@ -681,15 +683,47 @@ internal sealed unsafe class HostSettings
         _ => 2.0f,
     };
 
-    // 仅手动配置，未设置时不写入公开配置文件。
+    // 默认关闭(半即时存档安全模式)；在即时存档界面切换或手动配置时写入 settings.ini。
     private const string UnsafeSaveKey = "debug.allow_unsafe_savestate";
     private bool? unsafeSavestate;
-    internal bool AllowUnsafeSavestate => unsafeSavestate == true;
+    internal bool AllowUnsafeSavestate
+    {
+        get => unsafeSavestate == true;
+        set => unsafeSavestate = value;
+    }
+
+    /// <summary>
+    /// 分层加载配置：代码默认值 -> 随包默认 (<paramref name="defaultsPath"/>) -> 玩家覆盖 (<paramref name="userPath"/>)。
+    /// 若 <paramref name="userPath"/> 尚不存在且存在旧版 <paramref name="legacyUserPath"/>，则自动回退读取旧配置。
+    /// </summary>
+    public static (HostSettings Effective, HostSettings Defaults) LoadLayered(
+        string defaultsPath, string userPath, string? legacyUserPath = null)
+    {
+        var defaults = Load(defaultsPath);
+        string activeUserPath = File.Exists(userPath)
+            ? userPath
+            : (!string.IsNullOrWhiteSpace(legacyUserPath) && File.Exists(legacyUserPath) ? legacyUserPath : userPath);
+        if (!File.Exists(activeUserPath))
+        {
+            return (Load(defaultsPath), defaults);
+        }
+
+        // 先加载 defaults 作为基底，再用玩家文件覆盖其上的已配置键。
+        var effective = Load(defaultsPath);
+        ApplyFile(effective, activeUserPath);
+        return (effective, defaults);
+    }
 
     public static HostSettings Load(string path)
     {
         var s = new HostSettings();
-        if (!File.Exists(path)) return s;
+        ApplyFile(s, path);
+        return s;
+    }
+
+    private static void ApplyFile(HostSettings s, string path)
+    {
+        if (!File.Exists(path)) return;
 
         bool? bountyEncounterOverride = null;
         foreach (string rawLine in File.ReadAllLines(path))
@@ -1114,7 +1148,6 @@ internal sealed unsafe class HostSettings
         }
         // 旧配置的图鉴诱敌开关曾同时控制两个入口。
         s.BountyEncounter = bountyEncounterOverride ?? s.GuideEncounter;
-        return s;
     }
 
     private static string FilterName(GraphicsFilter filter) => filter switch
@@ -1134,9 +1167,58 @@ internal sealed unsafe class HostSettings
         _ => "auto",
     };
 
-    public void Save(string path)
+    public void Save(string path) => Save(path, defaults: null);
+
+    /// <summary>
+    /// 保存配置。传入 <paramref name="defaults"/> 时仅写出与默认基底不同的键（稀疏覆盖），
+    /// 便于玩家迁移 <c>user/settings.ini</c> 到新版本时自动继承新版默认选项。
+    /// </summary>
+    public void Save(string path, HostSettings? defaults)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var lines = BuildIniLines();
+        if (defaults is not null)
+        {
+            var baseMap = ToKeyValueMap(defaults.BuildIniLines());
+            var filtered = new List<string>
+            {
+                "# Metal Max 3 Static Recompilation User Overrides",
+                "# 仅保存与随包默认 (data/defaults.ini) 不同的设置，更新版本时可直接复制 user/ 目录迁移。",
+            };
+            foreach (string line in lines)
+            {
+                if (line.Length == 0 || line.StartsWith('#') || line.StartsWith(';')) continue;
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = line[..eq].Trim();
+                string val = line[(eq + 1)..].Trim();
+                if (!baseMap.TryGetValue(key, out string? baseVal) || !string.Equals(val, baseVal, StringComparison.Ordinal))
+                {
+                    filtered.Add(line);
+                }
+            }
+            File.WriteAllLines(path, filtered);
+            return;
+        }
+        File.WriteAllLines(path, lines);
+    }
+
+    private static Dictionary<string, string> ToKeyValueMap(IEnumerable<string> lines)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string raw in lines)
+        {
+            string line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#') || line.StartsWith(';')) continue;
+            int eq = line.IndexOf('=');
+            if (eq <= 0) continue;
+            map[line[..eq].Trim()] = line[(eq + 1)..].Trim();
+        }
+        return map;
+    }
+
+    private List<string> BuildIniLines()
+    {
         var lines = new List<string>
         {
             "# Metal Max 3 Static Recompilation Settings",
@@ -1249,6 +1331,6 @@ internal sealed unsafe class HostSettings
         }
         if (unsafeSavestate is bool enabled)
             lines.Add($"{UnsafeSaveKey} = {(enabled ? 1 : 0)}");
-        File.WriteAllLines(path, lines);
+        return lines;
     }
 }

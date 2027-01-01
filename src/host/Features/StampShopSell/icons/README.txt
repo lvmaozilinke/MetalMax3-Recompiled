@@ -4,6 +4,7 @@
 把 PNG 放在源码目录 src\host\Features\StampShopSell\icons\（本目录），
 编译/打包时会整目录复制到输出目录 dist\icons\（与 mm3.exe 同级）；重启游戏后生效。
 （也可以直接把 PNG 丢到 dist\icons\ 覆盖，效果一样。）
+注意：本目录的 *.png 已被 .gitignore 忽略，禁止提交到 GitHub（仓库无图片时程序会回退内置绘制）。
   - 文件名 = 图标键 + .png，例如 weapon.png、med.png、chassis.png、items.png
   - 任意尺寸都可以：程序会自动等比缩放（contain）到 48×48 透明画布并居中，不变形、不裁切
   - 想要和内置图标一样大的视觉尺寸，建议四周留一点透明边（约 2~4px）
