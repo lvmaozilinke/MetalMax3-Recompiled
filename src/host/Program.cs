@@ -1526,12 +1526,14 @@ internal static unsafe class Program
             Experimental.DialogueEvents.CustomNpcRegistry.BeginRestore(startState!=null);
             if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged) SoldierTrial.PreparePackage();
             FrameRenderer.Characters = null;
+            string? validatedRomHash = Game.GetValidatedRomHash(GameId);
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
                 Console.Error.WriteLine("GAME ERROR: " + msg);
                 errorSignal.Set();
-            }, startState, rom => BattleArt.Prepare(Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
-                ? Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder) : rom));
+            }, startState, rom => BattleArt.Prepare(validatedRomHash == RomVersions.ChineseMerged
+                ? Experimental.SubmenuZhPackPatcher.Apply(Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder), _dataFolder)
+                : rom));
             GameLogger.Info("EMU", $"StartEmulation: result={(ok ? "ok" : "failed")} model={model} " +
                                    $"rom={_activeRomPath ?? "(stored)"} headless={(headless ? 1 : 0)} args-driven");
             if (ok)
