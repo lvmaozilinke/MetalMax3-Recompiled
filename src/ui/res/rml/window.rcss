@@ -343,6 +343,45 @@ scrollbarhorizontal sliderarrowinc {
     color: #F2C96B;
 }
 
+.save-slot-badge.tier-recent {
+    background-color: rgba(86, 178, 240, 22%);
+    border-color: rgba(110, 198, 255, 75%);
+    color: #8CD3FF;
+}
+
+.save-slot-badge.tier-hourly {
+    background-color: rgba(235, 185, 72, 22%);
+    border-color: rgba(245, 200, 95, 80%);
+    color: #F7D47A;
+}
+
+.save-slot-badge.tier-daily {
+    background-color: rgba(176, 132, 240, 22%);
+    border-color: rgba(196, 158, 255, 80%);
+    color: #D2B8FF;
+}
+
+.save-panel-tabs {
+    display: flex;
+    flex-flow: row;
+    gap: var(--space-sm);
+    width: 100%;
+    margin-bottom: var(--space-sm);
+}
+
+.save-panel-tabs button.save-panel-tab {
+    flex: 1 1 0;
+    padding: 8dp var(--space-md);
+    font-size: var(--font-size-xl);
+    opacity: 0.78;
+}
+
+.save-panel-tabs button.save-panel-tab.active {
+    opacity: 1.0;
+    border-color: var(--color-accent);
+    background-color: rgba(var(--color-interactive-rgb), 28%);
+}
+
 .save-slot-time {
     flex: 0 0 auto;
     font-size: var(--font-size-md);

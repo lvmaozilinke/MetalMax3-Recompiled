@@ -9,6 +9,7 @@
 namespace ui {
 
 constexpr int kSaveSlotCount = 8;
+constexpr int kAutoSaveSlotCount = MM3_AUTO_SAVE_SLOT_COUNT;
 constexpr int kWanMaxRooms = MM3_WAN_MAX_ROOMS;
 constexpr int kWanBatterySlots = MM3_WAN_BATTERY_SLOTS;
 constexpr int kWanMaxChatHistory = 80;
@@ -28,6 +29,11 @@ struct App {
     int save_slots_count = 0;
     int save_slots_revision = 0;
     int save_current_slot = 1;
+    Mm3AutoSaveSlotInfo auto_save_slots[kAutoSaveSlotCount]{};
+    int auto_save_slots_count = 0;
+    int auto_save_slots_revision = 0;
+    int auto_save_enabled = 1;
+    int auto_save_interval_minutes = 10;
     Mm3WanRoomInfo wan_rooms[kWanMaxRooms]{};
     int wan_rooms_count = 0;
     int wan_rooms_revision = 0;

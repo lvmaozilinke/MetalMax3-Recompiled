@@ -62,6 +62,10 @@ enum Mm3Action : int32_t {
     MM3_ACT_WAN_SET_READY = 46,             // 切换联机房间准备状态 (arg=1 准备, 0 取消)
     MM3_ACT_WAN_OPEN_LOBBY = 47,            // 打开联机大厅时通知宿主预热后台 DS 并读取 3 槽存档
     MM3_ACT_WAN_SELECT_CHAR = 48,           // 单人战模式外部选择出战角色 (arg=0..2)
+    MM3_ACT_LOAD_AUTO_SAVE = 49,            // path=自动存档 ID
+    MM3_ACT_DELETE_AUTO_SAVE = 50,          // path=自动存档 ID
+    MM3_ACT_PROMOTE_AUTO_SAVE = 51,         // arg=目标手动槽位 1..8(0=当前槽位), path=自动存档 ID
+    MM3_ACT_TOGGLE_AUTO_SAVE = 52,          // arg=0/1: 开关后台自动保存
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -315,6 +319,17 @@ struct Mm3SaveSlotInfo {
     char    screenshot_path[320]; // UTF-8 绝对路径（正斜杠），空串表示没有缩略图
 };
 
+// 后台自动即时存档槽位元数据（最多 10 个，按时间由近到远排列）。
+#define MM3_AUTO_SAVE_SLOT_COUNT 10
+struct Mm3AutoSaveSlotInfo {
+    int32_t exists;           // 0=空槽位, 1=已有自动存档
+    int32_t tier;             // 0=最近(10分钟), 1=小时, 2=每日
+    int32_t save_mode;        // 0=未知/旧版存档, 1=安全(半即时), 2=自由(即时)
+    int64_t saved_at_unix;    // UTC Unix 秒；UI 转本地时间显示
+    char    id[48];           // 唯一 ID（用于读取/删除/转存）
+    char    screenshot_path[320]; // UTF-8 绝对路径（正斜杠），空串表示没有缩略图
+};
+
 // 联机大厅房间元数据：宿主从 GET /api/lobby 拉取后推送给 UI。
 #define MM3_WAN_MAX_ROOMS 32
 struct Mm3WanRoomInfo {
@@ -388,6 +403,7 @@ MM3_UI_API bool mm3_ui_handle_event(const void* sdlEvent);
 MM3_UI_API void mm3_ui_update(const Mm3DebugTelemetry* telemetry);
 MM3_UI_API void mm3_ui_set_native_game_data(const Mm3NativeGameData* data);
 MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t count, int32_t revision, int32_t currentSlot);
+MM3_UI_API void mm3_ui_set_auto_save_slots(const Mm3AutoSaveSlotInfo* slots, int32_t count, int32_t revision, int32_t enabled, int32_t intervalMinutes);
 MM3_UI_API void mm3_ui_set_wan_rooms(const Mm3WanRoomInfo* rooms, int32_t count, int32_t revision);
 MM3_UI_API void mm3_ui_set_wan_save_slots(const Mm3WanSaveSlotInfo* slots, int32_t count, int32_t defaultSlot);
 MM3_UI_API void mm3_ui_set_wan_room_state(const Mm3WanRoomState* state);

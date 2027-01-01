@@ -142,6 +142,19 @@ MM3_UI_API void mm3_ui_set_save_slots(const Mm3SaveSlotInfo* slots, int32_t coun
     a.save_current_slot = currentSlot;
 }
 
+MM3_UI_API void mm3_ui_set_auto_save_slots(const Mm3AutoSaveSlotInfo* slots, int32_t count, int32_t revision, int32_t enabled, int32_t intervalMinutes) {
+    if (!sUiReady) return;
+    auto& a = ui::app();
+    int n = count < 0 ? 0 : (count > ui::kAutoSaveSlotCount ? ui::kAutoSaveSlotCount : count);
+    for (int i = 0; i < ui::kAutoSaveSlotCount; ++i) {
+        a.auto_save_slots[i] = (slots != nullptr && i < n) ? slots[i] : Mm3AutoSaveSlotInfo{};
+    }
+    a.auto_save_slots_count = n;
+    a.auto_save_slots_revision = revision;
+    a.auto_save_enabled = enabled != 0 ? 1 : 0;
+    a.auto_save_interval_minutes = intervalMinutes > 0 ? intervalMinutes : 10;
+}
+
 MM3_UI_API void mm3_ui_set_wan_rooms(const Mm3WanRoomInfo* rooms, int32_t count, int32_t revision) {
     if (!sUiReady) return;
     auto& a = ui::app();
