@@ -9,10 +9,31 @@ namespace MetalMax3.Experimental;
 
 internal sealed record EnemyRates(int Hp = 100, int Attack = 100, int Defense = 100, int Speed = 100)
 {
-    internal bool Valid => Hp is >= 1 and <= HostSettings.MaxEnemyHpPct &&
-        Attack is >= 1 and <= HostSettings.MaxEnemyStatPct &&
-        Defense is >= 1 and <= HostSettings.MaxEnemyStatPct &&
-        Speed is >= 1 and <= HostSettings.MaxEnemyStatPct;
+    internal bool Valid => Hp is >= 1 and <=
+#if ANDROID
+        1000000
+#else
+        HostSettings.MaxEnemyHpPct
+#endif
+        && Attack is >= 1 and <=
+#if ANDROID
+        6553500
+#else
+        HostSettings.MaxEnemyStatPct
+#endif
+        && Defense is >= 1 and <=
+#if ANDROID
+        6553500
+#else
+        HostSettings.MaxEnemyStatPct
+#endif
+        && Speed is >= 1 and <=
+#if ANDROID
+        6553500
+#else
+        HostSettings.MaxEnemyStatPct
+#endif
+        ;
 
     internal EnemyRates Override(bool force, int hp, int attack, int defense, int speed) =>
         new(force || hp != 100 ? hp : Hp, force || attack != 100 ? attack : Attack,
@@ -64,7 +85,9 @@ internal static class NgDifficulty
     internal static void RegisterSaveData()
     {
         Reset();
+#if !ANDROID
         DifficultyPreview.Clear();
+#endif
         if (installed) RegisterModules();
     }
 
@@ -86,11 +109,15 @@ internal static class NgDifficulty
         catch (Exception ex)
         {
             GameLogger.Info("NG", $"难度配置读取失败，保留原版流程。{ex.Message}");
+#if !ANDROID
             GameDialogs.ShowDebugToast("难度配置无效，请检查 difficulty.json");
+#endif
             return;
         }
         installed = true;
+#if !ANDROID
         DifficultyPreview.Install();
+#endif
         var titleCard = F.Patches.FUN_020D91C8;
         F.Patches.FUN_020D91C8 = c =>
         {
@@ -143,7 +170,9 @@ internal static class NgDifficulty
         var part = stars == 0 ? null : c.R0 == 3 ? new SaveExtensions.Part(1, Capture()) :
             SoldierTrial.PreviewModule(c.R0, Module);
         string name = PreviewName(levels, stars, part);
+#if !ANDROID
         DifficultyPreview.Set(c.R0, name, c.R14 is 0x020D9303 or 0x02043201);
+#endif
         GameLogger.Info("NG", $"预览 {c.R14:X8} 槽 {c.R0 + 1} 星 {stars} 难度 {name}");
     }
 
@@ -162,6 +191,9 @@ internal static class NgDifficulty
     private static bool Show(RecompContext c, out bool restart)
     {
         restart = false;
+#if ANDROID
+        return false;
+#else
         int stars = M.Peek<byte>(StarsAddress), slot = M.Peek<byte>(StarsAddress+1) + 1;
         string title = $"记忆 {slot}   ·   {stars} 星";
         var actions = new List<GameDialogs.Option> { new(0, "继续游戏") };
@@ -189,5 +221,6 @@ internal static class NgDifficulty
             return true;
         }
         return true;
+#endif
     }
 }

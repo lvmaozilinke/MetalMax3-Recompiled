@@ -1,4 +1,6 @@
+#if !ANDROID
 using System.Drawing;
+#endif
 using NTRModern;
 using RecompiledFuncs.ARM9;
 
@@ -35,6 +37,9 @@ internal static partial class BattleCommandBar
 
     private static byte[][] ReadGuardPng(Stream stream)
     {
+#if ANDROID
+        throw new PlatformNotSupportedException();
+#else
         if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1)) throw new PlatformNotSupportedException();
         using var image = new Bitmap(stream);
         int size = image.Height;
@@ -56,6 +61,7 @@ internal static partial class BattleCommandBar
             }
         }
         return frames;
+#endif
     }
 
     private static void UpdateDefense(int actor)

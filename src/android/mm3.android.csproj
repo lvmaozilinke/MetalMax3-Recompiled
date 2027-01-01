@@ -103,9 +103,28 @@
     <EmbeddedResource Include="..\host\NativeGame\Resources\VehicleLabels.json" LogicalName="VehicleLabels.json" WithCulture="false" />
     <!-- 战斗调试（敌人入场 HP 覆盖 / 敌方伤害倍率）与桌面端共用同一份宿主实现；联机中由 BattleDebugOptions 强制关闭。 -->
     <Compile Include="..\host\Experimental\BattleDebug\BattleDebugOptions.cs" Link="Experimental\BattleDebug\BattleDebugOptions.cs" />
+    <Compile Include="..\host\Experimental\BattleDebug\EnemyEntryStats.cs" Link="Experimental\BattleDebug\EnemyEntryStats.cs" />
     <Compile Include="..\host\Experimental\BattleDebug\EnemyHpOverride.cs" Link="Experimental\BattleDebug\EnemyHpOverride.cs" />
     <Compile Include="..\host\Experimental\BattleDebug\EnemyDamageMultiplier.cs" Link="Experimental\BattleDebug\EnemyDamageMultiplier.cs" />
     <Compile Include="..\host\Experimental\BattleDebug\BattleSlots.cs" Link="Experimental\BattleDebug\BattleSlots.cs" />
+    <!-- 第一批战斗增强补齐：战斗指令栏扩展、行动者高亮、战斗节奏、战斗特效、共享图标解析、副职业与难度 -->
+    <Compile Include="..\host\Ui\NativeSe.cs" Link="Ui\NativeSe.cs" />
+    <Compile Include="..\host\SharedIcons.cs" Link="SharedIcons.cs" />
+    <Compile Include="..\host\Experimental\NgDifficulty\NgDifficulty.cs" Link="Experimental\NgDifficulty\NgDifficulty.cs" />
+    <Compile Include="..\host\Experimental\SoldierTrial\*.cs" Link="Experimental\SoldierTrial\%(Filename)%(Extension)" />
+    <Compile Include="..\host\Experimental\BattleActorHighlight.cs" Link="Experimental\BattleActorHighlight.cs" />
+    <Compile Include="..\host\Experimental\BattleTempo\BattleIntroWait.cs" Link="Experimental\BattleTempo\BattleIntroWait.cs" />
+    <Compile Include="..\host\Experimental\BattleTempo\BattleTempo.cs" Link="Experimental\BattleTempo\BattleTempo.cs" />
+    <Compile Include="..\host\Experimental\BattleEffects\BattleActorAppearance.cs" Link="Experimental\BattleEffects\BattleActorAppearance.cs" />
+    <Compile Include="..\host\Experimental\BattleEffects\BattleEffects.cs" Link="Experimental\BattleEffects\BattleEffects.cs" />
+    <Compile Include="..\host\Experimental\BattleCommands\BattleArt.cs" Link="Experimental\BattleCommands\BattleArt.cs" />
+    <Compile Include="..\host\Experimental\BattleCommands\BattleCommandBar.cs" Link="Experimental\BattleCommands\BattleCommandBar.cs" />
+    <Compile Include="..\host\Experimental\BattleCommands\BattleDogMenu.cs" Link="Experimental\BattleCommands\BattleDogMenu.cs" />
+    <Compile Include="..\host\Experimental\BattleCommands\BattleGuards.cs" Link="Experimental\BattleCommands\BattleGuards.cs" />
+    <Compile Include="..\host\Experimental\BattleCommands\BattleLists.cs" Link="Experimental\BattleCommands\BattleLists.cs" />
+    <Compile Include="..\host\Experimental\BattleCommands\DefenseArt.cs" Link="Experimental\BattleCommands\DefenseArt.cs" />
+    <EmbeddedResource Include="..\host\Experimental\BattleCommands\skill_icons.json" LogicalName="BattleSkillIcons.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\NativeGame\Resources\NativeSkillCatalog.json" LogicalName="NativeSkillCatalog.json" WithCulture="false" />
     <!-- HD 加载状态叠加层：后台线程写入、presenter 线程经 telemetry 读取（性能叠加小窗里显示战斗高清加载状态）。 -->
     <Compile Include="..\host\HdStatusOverlay.cs" Link="HdStatusOverlay.cs" />
     <!-- 载具共乘：与桌面端共用同一份宿主实现（乘降菜单狗行、共乘战斗/地图钩子）。 -->

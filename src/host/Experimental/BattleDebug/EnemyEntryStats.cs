@@ -13,13 +13,24 @@ internal static class EnemyEntryStats
     private static volatile Profile? s_profile;
     private static volatile bool s_online;
 
-    internal static void Configure(HostSettings settings, bool multiplayerActive)
+    private const int DefaultMaxEnemyHpPct = 1000000;
+    private const int DefaultMaxEnemyStatPct = 6553500;
+
+#if !ANDROID
+    internal static void Configure(HostSettings settings, bool multiplayerActive) =>
+        Configure(settings.EnemyHpOverride, settings.EnemyHpPct, settings.EnemyAttackPct,
+            settings.EnemyDefensePct, settings.EnemySpeedPct, settings.EnemyForceDefaults, multiplayerActive);
+#endif
+
+    internal static void Configure(
+        int enemyHpOverride, int enemyHpPct, int enemyAttackPct,
+        int enemyDefensePct, int enemySpeedPct, bool enemyForceDefaults, bool multiplayerActive)
     {
         s_online = multiplayerActive;
-        bool force = settings.EnemyForceDefaults;
-        int fixedHp = Math.Clamp(settings.EnemyHpOverride, 0, BattleDebugOptions.MaxHpOverride);
-        int hp = settings.EnemyHpPct, attack = settings.EnemyAttackPct;
-        int defense = settings.EnemyDefensePct, speed = settings.EnemySpeedPct;
+        bool force = enemyForceDefaults;
+        int fixedHp = Math.Clamp(enemyHpOverride, 0, BattleDebugOptions.MaxHpOverride);
+        int hp = enemyHpPct, attack = enemyAttackPct;
+        int defense = enemyDefensePct, speed = enemySpeedPct;
         if (multiplayerActive || (!force && fixedHp == 0 && hp == 100 && attack == 100 && defense == 100 && speed == 100))
         {
             s_profile = null;
@@ -67,10 +78,22 @@ internal static class EnemyEntryStats
         (short)Memory.Peek<ushort>(entry + MonsterIndexOffset) >= 0;
 
     internal static uint ScaleHp(uint value, int percent) => value == 0 ? 0u :
-        (uint)Math.Clamp(((long)value * Math.Clamp(percent, 1, HostSettings.MaxEnemyHpPct) + 50) / 100, 1, EnemyHealth.Limit);
+        (uint)Math.Clamp(((long)value * Math.Clamp(percent, 1,
+#if ANDROID
+            DefaultMaxEnemyHpPct
+#else
+            HostSettings.MaxEnemyHpPct
+#endif
+            ) + 50) / 100, 1, EnemyHealth.Limit);
 
     internal static ushort Scale(ushort value, int percent) =>
-        (ushort)Math.Min(ScaleHp(value, Math.Clamp(percent, 1, HostSettings.MaxEnemyStatPct)), ushort.MaxValue);
+        (ushort)Math.Min(ScaleHp(value, Math.Clamp(percent, 1,
+#if ANDROID
+            DefaultMaxEnemyStatPct
+#else
+            HostSettings.MaxEnemyStatPct
+#endif
+            )), ushort.MaxValue);
 
     private static void Apply(uint entry, uint offset, int percent)
     {

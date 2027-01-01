@@ -621,13 +621,11 @@ internal static unsafe class UiBridge
 
         public void Draw(CommandBuffer commandBuffer, RenderTarget target)
         {
-#if !ANDROID
             var frame = renderer();
             var bar = frame?.BattleCommandBounds ?? default;
             var list = frame?.CurrentBattleBar ?? default;
             Experimental.BattleCommandBar.DocumentReady =
                 mm3_ui_battle_commands(bar.Cursor, bar.X, bar.Y, bar.W, bar.H, bar.Other, bar.Dog ? 1 : 0, list.Rows ?? "", list.Selected) != 0;
-#endif
             mm3_ui_vk_draw(
                 commandBuffer.Handle,
                 (nint)target.Image.Handle,

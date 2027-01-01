@@ -7,15 +7,29 @@ namespace MetalMax3.Experimental;
 
 internal static partial class SoldierTrial
 {
+#if ANDROID
+    private readonly record struct OverlayRect(uint X0, uint Y0, uint X1, uint Y1)
+    {
+        public bool IsValid => X1 > X0 && Y1 > Y0;
+    }
+#endif
     private static ManagerView? drawn;
     private static OverlayRect lastUpper, lastLower;
 
-    // SDL thread only. The emulation thread publishes immutable snapshots.
+    // SDL / presenter thread only. The emulation thread publishes immutable snapshots.
     private static unsafe void DrawManager()
     {
         var page = Volatile.Read(ref view);
+#if ANDROID
+        var r = MetalMax3.Android.AndroidHost.Renderer;
+        var m = r?.MainScreenBounds ?? default;
+        var s = r?.SubScreenBounds ?? default;
+        var upper = new OverlayRect(m.X0, m.Y0, m.X1, m.Y1);
+        var lower = new OverlayRect(s.X0, s.Y0, s.X1, s.Y1);
+#else
         var upper = OverlayViewport.MainScreen;
         var lower = OverlayViewport.ListTarget;
+#endif
         if (page == null || page.Choice == -2 || !lower.IsValid)
         {
             if (drawn != null) UiBridge.mm3_ui_subjob(null, null, 0);

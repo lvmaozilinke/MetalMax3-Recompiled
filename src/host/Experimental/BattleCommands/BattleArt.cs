@@ -1,5 +1,7 @@
+#if !ANDROID
 using System.Drawing;
 using System.Drawing.Imaging;
+#endif
 using System.Text.Json;
 
 namespace MetalMax3.Experimental;
@@ -47,6 +49,9 @@ internal static class BattleArt
     internal static byte[] Prepare(byte[] rom)
     {
         Array.Clear(Faces);
+#if ANDROID
+        return rom;
+#else
         if (!OperatingSystem.IsWindows()) return rom;
         try
         {
@@ -76,5 +81,6 @@ internal static class BattleArt
         }
         catch (Exception e) { GameLogger.Warn("BattleArt", e.Message); }
         return rom;
+#endif
     }
 }

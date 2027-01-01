@@ -283,7 +283,7 @@ internal static class AndroidCrashHandler
         }
     }
 
-    private static void RecordFatal(string source, Exception? ex, string? fallbackMessage = null)
+    internal static void RecordFatal(string source, Exception? ex, string? fallbackMessage = null)
     {
         FatalOccurred = true;
         string summary = ex is not null

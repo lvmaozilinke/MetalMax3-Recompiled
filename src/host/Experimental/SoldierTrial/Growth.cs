@@ -71,7 +71,12 @@ internal static partial class SoldierTrial
         return false;
     }
 
+#if ANDROID
+    private sealed record SubjobAward(string Name, string Job, int Before, int After, uint Gain, string[] Learned);
+    private static SubjobAward? Award(uint amount)
+#else
     private static BattleSettlement.Subjob? Award(uint amount)
+#endif
     {
         if (amount == 0 || Experience == 9_999_999) return null;
         if (!Current.Initialized) Refill();
@@ -104,9 +109,15 @@ internal static partial class SoldierTrial
             uint reward = Fresh && (field || battle) && Human(id) ? ctx.R1 : 0;
             level(ctx);
             if (!Fresh || reward == 0) return;
+#if ANDROID
+            SubjobAward? message = null;
+            ForMember(id, () => message = Award(reward));
+            if (message == null) return;
+#else
             BattleSettlement.Subjob? message = null;
             ForMember(id, () => message = Award(reward));
             if (message == null || (battle && BattleSettlement.AddSubjob(message))) return;
+#endif
             if (message.Before != message.After)
                 ShowLevel(ctx, [$"{message.Name}的副职业{message.Job}\n升到了{message.After}级！",
                     .. message.Learned.Select(name => $"习得了{name}！")]);

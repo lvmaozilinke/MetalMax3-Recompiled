@@ -8,22 +8,28 @@ internal static class BattleActorHighlight
 
     // 读档可直接恢复到指令循环内部，此时宿主尚未收到战斗相机事件。
     // 高两位为槽号，接下来六位为混合强度，低 24 位为 RGB。
-    public static uint NameTint(HostSettings settings)
+#if !ANDROID
+    public static uint NameTint(HostSettings settings) =>
+        NameTint(settings.BattleActorHighlight, settings.ActorColor, settings.ActorSpeed,
+            settings.ActorRed, settings.ActorGreen, settings.ActorBlue);
+#endif
+
+    public static uint NameTint(bool enabled, int actorColor, int actorSpeed, int actorRed, int actorGreen, int actorBlue)
     {
-        if (!settings.BattleActorHighlight) return 0;
+        if (!enabled) return 0;
         int slot = CurrentSlot();
         if (slot < 0) return 0;
-        uint rgb = settings.ActorColor switch
+        uint rgb = actorColor switch
         {
             1 => 0xFF3737, 2 => 0x42FF5F, 3 => 0x3787FF, 4 => 0xC35AFF,
             5 => 0xFFFFFF, 6 => 0x1EF5FF,
-            7 => (uint)(settings.ActorRed << 16 | settings.ActorGreen << 8 | settings.ActorBlue),
+            7 => (uint)(actorRed << 16 | actorGreen << 8 | actorBlue),
             _ => 0xFFC020
         };
-        double phase = Environment.TickCount64 * settings.ActorSpeed % 100000 / 100000.0;
+        double phase = Environment.TickCount64 * actorSpeed % 100000 / 100000.0;
         double pulse = 0.5 + 0.5 * Math.Cos(Math.Tau * phase);
         // 白色与原字色相同，靠明暗变化保持可见。
-        if (rgb == 0xFFFFFF && settings.ActorSpeed != 0)
+        if (rgb == 0xFFFFFF && actorSpeed != 0)
         {
             rgb = 0x999999;
             pulse = 1 - pulse;

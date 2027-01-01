@@ -232,6 +232,7 @@ internal static unsafe class AndroidHost
     public static VirtualPadView? VirtualPad { get; set; }
 
     public static bool IsGameStarted => _gameStarted;
+    internal static long GameFrame => Interlocked.Read(ref _frameCount);
 
     public static bool IsPaused => _paused;
 
@@ -445,14 +446,33 @@ internal static unsafe class AndroidHost
         }
         s_battleAttackMemorySupported = supportedRom;
         s_battleTransformControlSupported = supportedRom;
+        MetalMax3.Experimental.BattleActorHighlight.Supported = supportedRom;
+        MetalMax3.Experimental.BattleIntroWait.Install(RomSha1);
+        MetalMax3.Experimental.BattleTempo.Install(RomSha1, static () => Program.IsInBattleNow);
         if (supportedRom)
         {
+            MetalMax3.Experimental.BattleCommandBar.Install();
             BattleTransformControl.Install();
+        }
+        if (RomSha1 == RomVersions.ChineseMerged)
+        {
+            MetalMax3.Experimental.SoldierTrial.InstallLevelText();
+            if (Settings.Subjobs)
+            {
+                MetalMax3.Experimental.SoldierTrial.Install(Settings.Subjobs, Settings.SubjobDedup);
+            }
+            MetalMax3.Experimental.SoldierTrial.InstallNativeRecords();
+            MetalMax3.Experimental.SoldierTrial.InstallEffectPacks();
+            if (Settings.NgDifficulty)
+            {
+                MetalMax3.Experimental.NgDifficulty.Install();
+            }
         }
         MetalMax3.Experimental.EncounterRate.Enabled = Settings.EncounterRateOpt;
         MetalMax3.Experimental.EncounterRate.Install();
         MetalMax3.Experimental.EnemyHp.Install();
-        // 战斗调试（敌人入场 HP 覆盖 / 敌方伤害倍率）：与桌面端共用同一份 ARM9 钩子，联机中强制关闭。
+        // 战斗调试（敌人属性倍率 / 入场 HP 覆盖 / 敌方伤害倍率）：与桌面端共用同一份 ARM9 钩子，联机中强制关闭。
+        MetalMax3.Experimental.BattleDebug.EnemyEntryStats.Install();
         MetalMax3.Experimental.BattleDebug.EnemyHpOverride.Install();
         MetalMax3.Experimental.BattleDebug.EnemyDamageMultiplier.Install();
         MetalMax3.Experimental.BattleDebug.BattleDebugOptions.ApplyLiveSettings(
@@ -1014,6 +1034,7 @@ internal static unsafe class AndroidHost
             : Model.DSLite;
 
         BattleAttackMemory.ResetBattle();
+        MetalMax3.Experimental.BattleCommandBar.Reset();
         // 战斗桥仅在肉鸽专属会话下安装，绝不干扰普通单机游戏。
         if (MetalMax3.Roguelike.RoguelikeRuntime.IsDedicatedSaveSession)
             MetalMax3.Roguelike.RoguelikeBattleBridge.Install();
@@ -1037,6 +1058,7 @@ internal static unsafe class AndroidHost
             catch
             {
             }
+            AndroidCrashHandler.RecordFatal("GameThread", null, message);
             onError(message);
         }, state);
 
@@ -2169,7 +2191,9 @@ internal static unsafe class AndroidHost
             UpdateBattleHudReveal();
             UpdateBattleTransition(frame, engineBWordOffset);
             renderer.Submit(frame, EffectiveSizing(), Margins, 0, null, ViewOptions(),
-                MetalMax3.Experimental.EnemyHp.TakeOverlay(inBattleNow, Settings.EnemyHpScope, Settings.EnemyHpStyle));
+                MetalMax3.Experimental.EnemyHp.TakeOverlay(inBattleNow, Settings.EnemyHpScope, Settings.EnemyHpStyle),
+                battleEffect: MetalMax3.Experimental.BattleEffects.NextFrame(inBattleNow),
+                battleBar: MetalMax3.Experimental.BattleCommandBar.Snapshot());
             // R10: NO wait for this frame's cpu2d here. Submit returns immediately; the snapshot
             // copy + cpu2d run in parallel with the next emulated frame. submitMs no longer
             // includes the ~7-10ms _cpu2dDone.Wait(50).
@@ -2767,7 +2791,12 @@ internal static unsafe class AndroidHost
             Math.Clamp(Settings.BottomFilterStrength, 0, 100),
             Math.Clamp(Settings.BattleTransitionMode, 0, 9),
             Math.Clamp(Settings.BattleTransitionStrength, 1, 100),
-            overlay);
+            overlay)
+        {
+            NameTint = MetalMax3.Experimental.BattleActorHighlight.NameTint(
+                Settings.BattleActorHighlight, Settings.ActorColor, Settings.ActorSpeed,
+                Settings.ActorRed, Settings.ActorGreen, Settings.ActorBlue),
+        };
     }
 
     /// <summary>Touch on the game surface: map to an NDS stylus position (plan 搂8.4).</summary>
@@ -4288,11 +4317,19 @@ internal static unsafe class AndroidHost
     private static void ApplyLiveExperimentalSettings()
     {
         bool multiplayer = WanMultiplayer.IsActive;
+        MetalMax3.Experimental.SoldierTrial.Multiplayer = multiplayer;
         GuideEncounter.CatalogEnabled = Settings.GuideEncounter;
         GuideEncounter.BountyEnabled = Settings.BountyEncounter;
         GuideEncounter.MixNeighbors = Settings.GuideEncounterMixNeighbors;
         GuideEncounter.MaxCatalogEnemies = Math.Clamp(Settings.GuideEncounterMaxEnemies, 1, GuideEncounterInput.MaxCatalogEnemies);
         EncounterRate.Enabled = Settings.EncounterRateOpt;
+        MetalMax3.Experimental.BattleCommandBar.Enabled = !multiplayer && Settings.BattleCommands;
+        MetalMax3.Experimental.BattleTempo.ActionGap = multiplayer ? 1 : Math.Clamp(Settings.BattleActionGap, 1, 4);
+        MetalMax3.Experimental.BattleTempo.AnimationSpeed = multiplayer ? 1 : (Settings.BattleAnimationSpeed == 2 ? 2 : 1);
+        MetalMax3.Experimental.BattleTempo.MessageSpeed = multiplayer ? 1 : (Settings.BattleMessageSpeed == -1 ? -1 : Math.Clamp(Settings.BattleMessageSpeed, 1, 4));
+        MetalMax3.Experimental.BattleDebug.EnemyEntryStats.Configure(
+            Settings.EnemyHpOverride, Settings.EnemyHpPct, Settings.EnemyAttackPct,
+            Settings.EnemyDefensePct, Settings.EnemySpeedPct, Settings.EnemyForceDefaults, multiplayer);
         BattleAttackMemory.Mode = multiplayer ? 0 : Math.Clamp(Settings.BattleAttackMemoryMode, 0, 2);
         if (s_battleAttackMemorySupported && BattleAttackMemory.Mode != 0)
         {
@@ -4956,6 +4993,7 @@ internal static unsafe class AndroidHost
             MetalMax3.Experimental.VehicleDogSeat.Reset();
             MetalMax3.Experimental.VehiclePassengerCombat.ResetTransfers();
             BattleAttackMemory.ResetBattle();
+        MetalMax3.Experimental.BattleCommandBar.Reset();
             ResetBattleTransition();
             ResetFieldHdAndroid();
             AndroidLog.Info($"[STATE] loaded slot {slot} in process");
@@ -5093,6 +5131,7 @@ internal static unsafe class AndroidHost
                 MetalMax3.Experimental.VehicleDogSeat.Reset();
                 MetalMax3.Experimental.VehiclePassengerCombat.ResetTransfers();
                 BattleAttackMemory.ResetBattle();
+        MetalMax3.Experimental.BattleCommandBar.Reset();
                 ResetBattleTransition();
                 ResetFieldHdAndroid();
                 onSuccess();

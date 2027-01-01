@@ -360,6 +360,7 @@ internal static unsafe class AndroidUi
         DrainWanMessages();
         DrainPendingToasts();
         DrainPendingTextInput();
+        MetalMax3.Experimental.SoldierTrial.PresentNotice();
         // 文件热重载 / 保存 / 开关分组后版本号自增，把最新正文与状态同步给原生 UI（与桌面端每帧调用一致）。
         SyncCustomCheatsUi(force: false);
 
