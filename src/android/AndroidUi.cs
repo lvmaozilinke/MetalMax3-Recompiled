@@ -613,7 +613,6 @@ internal static unsafe class AndroidUi
         settings.ActorGreen = Math.Clamp(current.ActorGreen, 0, 255);
         settings.ActorBlue = Math.Clamp(current.ActorBlue, 0, 255);
         settings.BattleCommands = current.BattleCommands ? 1 : 0;
-        settings.AllowUnsafeSavestate = current.AllowUnsafeSavestate ? 1 : 0;
         // 1.9.2 主分支合并：遇敌转场、图鉴/赏金首诱敌、快捷攻击记忆与变身控制（与桌面 Settings.ToNative 对齐）。
         settings.BattleTransitionMode = Math.Clamp(current.BattleTransitionMode, 0, 9) + 1;
         settings.BattleTransitionStrength = Math.Clamp(current.BattleTransitionStrength, 1, 100);
@@ -752,7 +751,6 @@ internal static unsafe class AndroidUi
         current.ActorGreen = Math.Clamp(native.ActorGreen, 0, 255);
         current.ActorBlue = Math.Clamp(native.ActorBlue, 0, 255);
         current.BattleCommands = native.BattleCommands != 0;
-        current.AllowUnsafeSavestate = native.AllowUnsafeSavestate != 0;
         current.ShowPerfOverlay = native.ShowPerfOverlay != 0;
         current.OverlayFlags = native.OverlayFlags & 0x0F;
         // 与桌面 Settings.FromNative 对齐：模式 1..10 → 内部 0..9，强度 1..100；其余为直接映射。
