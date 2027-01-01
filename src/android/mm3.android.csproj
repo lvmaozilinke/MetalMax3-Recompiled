@@ -111,6 +111,7 @@
     <Compile Include="..\host\Ui\NativeSe.cs" Link="Ui\NativeSe.cs" />
     <Compile Include="..\host\SharedIcons.cs" Link="SharedIcons.cs" />
     <Compile Include="..\host\Experimental\NgDifficulty\NgDifficulty.cs" Link="Experimental\NgDifficulty\NgDifficulty.cs" />
+    <Compile Include="..\host\Experimental\SubmenuZhPackPatcher.cs" Link="Experimental\SubmenuZhPackPatcher.cs" />
     <Compile Include="..\host\Experimental\TankReplaceConfirm\TankReplaceConfirm.cs" Link="Experimental\TankReplaceConfirm\TankReplaceConfirm.cs" />
     <Compile Include="..\host\Experimental\ScrapTransfer\ScrapService.cs" Link="Experimental\ScrapTransfer\ScrapService.cs" />
     <Compile Include="..\host\Experimental\ScrapTransfer\ScrapTransfer.cs" Link="Experimental\ScrapTransfer\ScrapTransfer.cs" />
@@ -172,6 +173,10 @@
        and a default build carries no content. -->
   <ItemGroup>
     <AndroidAsset Include="Assets\**\*" />
+    <!-- 可选子菜单汉化资源包（gitignored，约 682 KB）：本地放到 src/resources/custom/submenu_zh_opt20/ 时自动打包到 assets/texturepack/submenu_zh_opt20/；缺失时构建静默跳过。 -->
+    <AndroidAsset Include="..\resources\custom\submenu_zh_opt20\*.pak">
+      <Link>Assets\texturepack\submenu_zh_opt20\%(Filename)%(Extension)</Link>
+    </AndroidAsset>
   </ItemGroup>
 
   <!-- Native UI layer, cross-compiled by android/native (Phase 1). -->

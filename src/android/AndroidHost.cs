@@ -876,6 +876,51 @@ internal static unsafe class AndroidHost
     {
         InstallEmbeddedHdPackRoot(assets, "texturepack/battle_3d", status);
         InstallEmbeddedHdPackRoot(assets, "texturepack/world_3d", status);
+        InstallEmbeddedSubmenuZhPack(assets);
+    }
+
+    private static void InstallEmbeddedSubmenuZhPack(global::Android.Content.Res.AssetManager assets)
+    {
+        const string assetRoot = "texturepack/submenu_zh_opt20";
+        try
+        {
+            string[] names = assets.List(assetRoot) ?? Array.Empty<string>();
+            if (names.Length == 0)
+            {
+                return;
+            }
+            string destDir = Path.Combine(AndroidPaths.DataDir, "texturepack", "submenu_zh_opt20");
+            Directory.CreateDirectory(destDir);
+            int copied = 0;
+            foreach (string name in names)
+            {
+                if (string.IsNullOrEmpty(name) || !name.EndsWith(".pak", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                string dest = Path.Combine(destDir, name);
+                if (File.Exists(dest) && AssetMatchesFile(assets, assetRoot + "/" + name, dest))
+                {
+                    continue;
+                }
+                string tmp = dest + ".tmp";
+                using (var src = assets.Open(assetRoot + "/" + name))
+                using (var dst = File.Create(tmp))
+                {
+                    src.CopyTo(dst);
+                }
+                File.Move(tmp, dest, overwrite: true);
+                copied++;
+            }
+            if (copied > 0)
+            {
+                AndroidLog.Info($"Installed {copied} submenu_zh_opt20 pak file(s) to {destDir}");
+            }
+        }
+        catch (Exception ex)
+        {
+            AndroidLog.Warn($"Failed to install embedded submenu_zh_opt20 pack: {ex.Message}");
+        }
     }
 
     private static bool InstallEmbeddedHdPackRoot(
@@ -1304,7 +1349,14 @@ internal static unsafe class AndroidHost
             }
             AndroidCrashHandler.RecordFatal("GameThread", null, message);
             onError(message);
-        }, state);
+        }, state, rom =>
+        {
+            if (RomSha1 != RomVersions.ChineseMerged)
+            {
+                return rom;
+            }
+            return MetalMax3.Experimental.SubmenuZhPackPatcher.Apply(rom, AndroidPaths.DataDir);
+        });
 
         if (ok)
         {
