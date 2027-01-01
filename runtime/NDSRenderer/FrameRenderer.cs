@@ -456,9 +456,19 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // Build every pipeline independently and report each one. Some mobile drivers (Adreno in particular) can
         // reject a single compute pipeline with VK_ERROR_UNKNOWN while accepting the others, and without this the
         // first failure hides which shader is actually too demanding for the driver.
-        string rasterizeEntry = vulkan.SupportsShaderInt64 ? "Rasterize" : "Rasterize_NoInt64";
-        string drawFrameEntry = vulkan.SupportsShaderInt64 ? "DrawFrame" : "DrawFrame_NoInt64";
-        Log($"shader variant: {(vulkan.SupportsShaderInt64 ? "native int64" : "no-int64 / -O0 fallback")}");
+        // Mobile Vulkan shader compilers (notably Adreno 850's libllvm-qgl.so) can hang or blow up memory (scudo OOM
+        // -> SIGABRT) when compiling the huge desktop-inlined DrawFrame.spv (~1 MB) / Rasterize.spv (~368 KB), even
+        // when the GPU advertises shaderInt64. On Android always prefer the compact -O0 no-int64 variants (~86/97 KB),
+        // which are bit-exact 32-bit limb arithmetic.
+        bool useNoInt64Variant = !vulkan.SupportsShaderInt64 || OperatingSystem.IsAndroid();
+        string rasterizeEntry = useNoInt64Variant ? "Rasterize_NoInt64" : "Rasterize";
+        string drawFrameEntry = useNoInt64Variant ? "DrawFrame_NoInt64" : "DrawFrame";
+        string variantReason = !vulkan.SupportsShaderInt64
+            ? "no-int64 / -O0 fallback"
+            : useNoInt64Variant
+                ? "no-int64 / -O0 (android safe)"
+                : "native int64";
+        Log($"shader variant: {variantReason}");
 
         vulkan.Api.GetPhysicalDeviceProperties(vulkan.PhysicalDevice, out var gpuProps);
         string gpuName = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)gpuProps.DeviceName) ?? "unknown";
@@ -474,12 +484,12 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _finishRendering = TryCreatePipeline("FinishRendering", _pipelineLayout, failures);
         PipelineProgressSink?.Invoke(drawFrameEntry, 28);
         _drawFrame = TryCreatePipeline(drawFrameEntry, _pipelineLayout, failures);
-        if (OperatingSystem.IsAndroid() && isArmMali)
+        if (OperatingSystem.IsAndroid())
         {
-            // ARM Mali / Immortalis Vulkan driver (libGLES_mali.so) triggers runaway memory allocation inside
-            // cmpbe_v2_compile_multiple_shaders -> _essl_mempool_alloc -> scudo::die() when compiling CaptureDisplay.
-            // Because the driver aborts natively, a managed try/catch cannot recover; skip compiling it entirely.
-            Log("CaptureDisplay skipped on ARM Mali/Immortalis GPU (avoids native compiler OOM crash)");
+            // Both ARM Mali/Immortalis (libGLES_mali.so OOM crash) and Qualcomm Adreno 850 (libllvm-qgl.so 5+ min hang)
+            // fail natively inside vkCreateComputePipelines for CaptureDisplay. Since CaptureDisplay is optional and
+            // guarded by _hasCaptureDisplay, skip compiling it on Android altogether.
+            Log($"CaptureDisplay skipped on Android GPU '{gpuName}' (avoids native compiler OOM/hang)");
             _captureDisplay = default;
             _hasCaptureDisplay = false;
         }
@@ -4927,8 +4937,16 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     {
         try
         {
+            long startTicks = Stopwatch.GetTimestamp();
+            Log($"pipeline start: {entryPoint}");
             var pipeline = CreatePipeline(entryPoint, layout);
-            Log($"pipeline ok: {entryPoint}");
+            double elapsedMs = (Stopwatch.GetTimestamp() - startTicks) * 1000.0 / Stopwatch.Frequency;
+            Log($"pipeline ok: {entryPoint} ({elapsedMs:F1} ms)");
+            if (OperatingSystem.IsAndroid())
+            {
+                // Persist incrementally on Android so a driver hang/abort in a later pipeline never drops earlier work.
+                SavePipelineCache();
+            }
             return pipeline;
         }
         catch (Exception e)
@@ -4944,6 +4962,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         using var stream = typeof(FrameRenderer).Assembly.GetManifestResourceStream($"{entryPoint}.spv")!;
         byte[] code = new byte[stream.Length];
         stream.ReadExactly(code);
+        Log($"pipeline spv: {entryPoint} ({code.Length} bytes)");
 
         fixed (byte* codePointer = code)
         fixed (byte* main = "main\0"u8)
