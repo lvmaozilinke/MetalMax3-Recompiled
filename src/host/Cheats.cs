@@ -59,7 +59,7 @@ internal enum CheatFlags : ulong
     /// <summary>bit10 · ARM9 补丁 · 移动速度 2 倍。</summary>
     MoveSpeed2x = 1UL << 10,
 
-    /// <summary>bit11 · ARM9 补丁 · 无视障碍物(按住 R 键穿墙)。</summary>
+    /// <summary>bit11 · ARM9 补丁 · 无视障碍物(按住 B 键穿墙)。</summary>
     WalkThroughWallsHoldR = 1UL << 11,
 
     /// <summary>bit12 · RAM · 迷彩盾 / 驱敌常开:0x021A9B03 起 2 字节 0xFF,0x01(奇地址按字节写)。</summary>
