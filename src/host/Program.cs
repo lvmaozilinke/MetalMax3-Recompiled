@@ -3904,7 +3904,7 @@ internal static unsafe class Program
                         cacheHits++;
                     }
                     // 战斗背景 HD 在着色器中仅允许远景背景多边形采样,避免敌人/前景复用同一 VRAM 地址/尺寸时串图。
-                    textures.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba));
+                    textures.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba, (uint)bg.Format, bg.PaletteBase));
                     Console.Error.WriteLine(
                         $"[A2-HASH] 匹配 {entry.Tex}: 当前 vramOfs=0x{bg.VramOfs:X} {bg.Width}x{bg.Height} " +
                         $"<- HD {hdW}x{hdH} ({Path.GetFileName(entry.FullPath)}){(hit ? " [缓存]" : "")}");
@@ -4179,7 +4179,7 @@ internal static unsafe class Program
                         cacheHits++;
                     }
                     // 与战斗共用 HdTexture 绑定表;着色器端仍以 isFarBackground 限定,前景/敌人贴图不会命中。
-                    textures.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba));
+                    textures.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba, (uint)bg.Format, bg.PaletteBase));
                     Console.Error.WriteLine(
                         $"[WORLD-HASH] 匹配 {entry.Tex}: 当前 vramOfs=0x{bg.VramOfs:X} {bg.Width}x{bg.Height} " +
                         $"<- HD {hdW}x{hdH} ({Path.GetFileName(entry.FullPath)}){(hit ? " [缓存]" : "")}");

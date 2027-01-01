@@ -2845,9 +2845,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     // ---- A2:外部 3D 高清贴图表(binding 3) ----
     // 布局(uint 字数):[0]=条目数 n;随后 n 个条目各 HdTextureEntryWords 字
-    // (vramOfs, w, h, 像素基址字偏移, hdW, hdH);像素区每像素 1 字: R | G<<8 | B<<16 | A<<24。
+    // (vramOfs, w, h, 像素基址字偏移, hdW, hdH, format, paletteBase)；像素区每像素 1 字: R | G<<8 | B<<16 | A<<24。
+    // format/paletteBase 传 uint.MaxValue 表示通配（兼容旧按文件名加载的战斗贴图）。
     // 所有条目只允许远景背景多边形采样(见 Rasterize.slang HdTextureLookup)。
-    private const int HdTextureEntryWords = 6;
+    private const int HdTextureEntryWords = 8;
     private const int HdTextureHeaderWords = 1;
     // HD 贴图表在首次收到实际数据时按预算上限一次性分配，之后只写入不重建。
     // 若从 header 的 4 字节起分配，首次加载战斗背景大贴图（约 30 MiB）必然在运行中
@@ -2868,7 +2869,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// <param name="HdWidth">外部高清贴图实际宽,可与 <paramref name="OrigWidth"/> 不同。</param>
     /// <param name="HdHeight">外部高清贴图实际高,可与 <paramref name="OrigHeight"/> 不同。</param>
     public readonly record struct HdTexture(
-        uint VramOfs, int OrigWidth, int OrigHeight, int HdWidth, int HdHeight, byte[] Rgba);
+        uint VramOfs, int OrigWidth, int OrigHeight, int HdWidth, int HdHeight, byte[] Rgba,
+        uint Format = uint.MaxValue, uint PaletteBase = uint.MaxValue);
 
     /// <summary>
     /// A2:贴图表总字节上限。默认 512 MiB（按需分配：只有当前场景实际用到的 HD 图才会占用）。
@@ -2990,6 +2992,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 words[entry + 3] = (uint)pixelCursor;
                 words[entry + 4] = (uint)texture.HdWidth;
                 words[entry + 5] = (uint)texture.HdHeight;
+                words[entry + 6] = texture.Format;
+                words[entry + 7] = texture.PaletteBase;
                 var rgba = texture.Rgba;
                 int pixels = texture.HdWidth * texture.HdHeight;
                 MemoryMarshal.Cast<byte, uint>(rgba.AsSpan(0, pixels * 4)).CopyTo(words.AsSpan(pixelCursor, pixels));
