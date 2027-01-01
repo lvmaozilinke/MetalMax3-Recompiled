@@ -110,3 +110,13 @@ android/dswan/tests/out/
 # === 安卓本地依赖与原生构建产物 ===
 .deps/
 android/native/build-*/
+
+# Local by default. Allow only reviewed source formats in specific folders.
+/src/resources/**
+!/src/resources/**/
+!/src/resources/README.md
+!/src/resources/ui/rml/**/*.rml
+!/src/resources/ui/rcss/**/*.rcss
+!/src/resources/data/**/*.json
+!/src/resources/localization/**/*.json
+!/src/resources/localization/**/*.csv

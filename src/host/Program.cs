@@ -471,6 +471,9 @@ internal static unsafe partial class Program
 
     /// <summary>当前即时存档槽位(1..<see cref="SaveSlots.Count"/>)。</summary>
     private static int _saveSlot = 1;
+    private static AutoSaveManager? s_autoSaveManager;
+    private static int s_autoSaveSlotsRevision;
+    private static long s_lastAutoSaveTickMs;
 
     /// <summary>调试/自动化:启动后第 30 帧执行一次槽位存/读(<c>--slot-save/--slot-load</c>)。</summary>
     private static int s_pendingSlotSave;
@@ -1066,7 +1069,14 @@ internal static unsafe partial class Program
                 _renderer.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
                 var initTelemetry = BuildTelemetry(0.0f);
                 UiBridge.mm3_ui_update(&initTelemetry);
+                s_autoSaveManager = new AutoSaveManager(
+                    _userFolder,
+                    _settings.AutoSaveEnabled,
+                    _settings.AutoSaveIntervalMinutes,
+                    WritePngRgba);
+                s_lastAutoSaveTickMs = Environment.TickCount64;
                 PublishSaveSlots();
+                PublishAutoSaveSlots();
                 SyncCustomCheatsUi(force: true);
                 RoguelikeRuntime.BindUi();
             }
@@ -1761,6 +1771,20 @@ internal static unsafe partial class Program
 
                 var telemetry = BuildTelemetry(measuredFps, measuredPresentFps);
                 SyncCustomCheatsUi(force: false);
+
+                if (s_autoSaveManager is not null)
+                {
+                    long autoNowMs = Environment.TickCount64;
+                    double autoDeltaSec = s_lastAutoSaveTickMs > 0 ? (autoNowMs - s_lastAutoSaveTickMs) / 1000.0 : 0.0;
+                    s_lastAutoSaveTickMs = autoNowMs;
+                    bool canAdvanceAuto = _emulationStarted && !_paused && !WanMultiplayer.IsActive && !UiBridge.mm3_ui_is_menu_open();
+                    bool canCaptureAuto = canAdvanceAuto && NativeFieldService.CanSave;
+                    s_autoSaveManager.Tick(autoDeltaSec, canAdvanceAuto, canCaptureAuto, CaptureAutoSavePayload);
+                    if (s_autoSaveManager.ConsumeDirty())
+                    {
+                        PublishAutoSaveSlots();
+                    }
+                }
 
                 NativeGameUiData.Update(_emulationStarted);
                 FlushSharedShelfIfLeftMenu();
@@ -3192,6 +3216,98 @@ internal static unsafe partial class Program
         fixed (UiBridge.Mm3SaveSlotInfo* ptr = slots)
         {
             UiBridge.mm3_ui_set_save_slots(ptr, count, s_saveSlotsRevision, _saveSlot);
+        }
+    }
+
+    private static AutoSaveCapturePayload? CaptureAutoSavePayload()
+    {
+        bool isSafe = NativeFieldService.CanSave;
+        if (!isSafe)
+        {
+            return null;
+        }
+        if (!LibRecomp.Savestate.Capture(out byte[] snapshot, out string captureMessage))
+        {
+            Console.Error.WriteLine($"[AUTOSAVE] capture failed: {captureMessage}");
+            return null;
+        }
+        // 再次确认仍在安全自由行动状态，与 SaveSlots.SaveState 一致。
+        if (!NativeFieldService.CanSave)
+        {
+            return null;
+        }
+
+        byte[] packaged = SaveExtensions.CapturePackage(snapshot);
+        int shotW = 0, shotH = 0;
+        byte[]? shotRgba = null;
+        if (_renderer is not null)
+        {
+            try
+            {
+                _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+                var shot = _renderer.TakeScreenshot();
+                if (shot is not null && shot.Width > 0 && shot.Height > 0 && shot.Pixels.Length > 0)
+                {
+                    shotW = shot.Width;
+                    shotH = shot.Height;
+                    shotRgba = shot.Pixels;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[AUTOSAVE] screenshot capture failed: {ex.Message}");
+            }
+        }
+
+        return new AutoSaveCapturePayload
+        {
+            PackagedSnapshot = packaged,
+            IsSafe = isSafe,
+            ShotWidth = shotW,
+            ShotHeight = shotH,
+            ShotRgba = shotRgba,
+        };
+    }
+
+    /// <summary>把最多 10 个后台自动存档元数据推送给 UI（按时间由近到远）。</summary>
+    private static void PublishAutoSaveSlots()
+    {
+        if (_sdlWindow == 0 || s_autoSaveManager is null)
+        {
+            return;
+        }
+
+        var entries = s_autoSaveManager.GetEntries();
+        int count = Math.Min(entries.Count, AutoSaveManager.MaxSlots);
+        var slots = new UiBridge.Mm3AutoSaveSlotInfo[AutoSaveManager.MaxSlots];
+        for (int i = 0; i < count; i++)
+        {
+            AutoSaveEntry e = entries[i];
+            var info = new UiBridge.Mm3AutoSaveSlotInfo
+            {
+                Exists = 1,
+                Tier = (int)e.Tier,
+                SaveMode = e.SaveMode,
+                SavedAtUnix = e.SavedAtUnix,
+            };
+            WriteFixedUtf8(info.Id, 48, e.Id);
+            string? screenshot = AutoSaveManager.GetScreenshotPath(_userFolder, e);
+            if (!string.IsNullOrEmpty(screenshot))
+            {
+                WriteFixedUtf8(info.ScreenshotPath, 320, screenshot.Replace('\\', '/'));
+            }
+            slots[i] = info;
+        }
+
+        s_autoSaveSlotsRevision++;
+        fixed (UiBridge.Mm3AutoSaveSlotInfo* ptr = slots)
+        {
+            UiBridge.mm3_ui_set_auto_save_slots(
+                ptr,
+                count,
+                s_autoSaveSlotsRevision,
+                s_autoSaveManager.Enabled ? 1 : 0,
+                s_autoSaveManager.IntervalMinutes);
         }
     }
 
@@ -5053,6 +5169,124 @@ internal static unsafe partial class Program
                     UiBridge.mm3_ui_show_toast("info", Tr("即时存档槽位", "即時存檔槽位", "Save State Slot", "セーブステート"),
                         Tr($"当前槽位 {_saveSlot}/{SaveSlots.Count}", $"目前槽位 {_saveSlot}/{SaveSlots.Count}",
                            $"Current slot {_saveSlot}/{SaveSlots.Count}", $"現在のスロット {_saveSlot}/{SaveSlots.Count}"), 1400);
+                    break;
+                }
+                case Mm3Action.LoadAutoSave:
+                {
+                    if (WanMultiplayer.IsActive)
+                    {
+                        UiBridge.mm3_ui_show_toast("warning", "联机对战", "联机对战期间已禁用即时存档/读档，防止双方掉线或不同步。", 3500);
+                        break;
+                    }
+                    string autoId = item.Path ?? string.Empty;
+                    if (s_autoSaveManager is null || !s_autoSaveManager.TryGetStatePath(autoId, out string statePath))
+                    {
+                        UiBridge.mm3_ui_show_toast("warning",
+                            Tr("自动即时存档", "自動即時存檔", "Auto Save State", "自動セーブステート"),
+                            Tr("找不到该自动存档文件。", "找不到該自動存檔檔案。", "Auto save state file not found.", "自動ステートが見つかりません。"), 3000);
+                        PublishAutoSaveSlots();
+                        break;
+                    }
+
+                    byte[] candidate;
+                    try
+                    {
+                        candidate = File.ReadAllBytes(statePath);
+                        if (!LibRecomp.Savestate.TryValidate(candidate, out string stateError))
+                        {
+                            Console.Error.WriteLine($"[AUTOSAVE] invalid id={autoId}: {stateError}");
+                            UiBridge.mm3_ui_show_toast("warning",
+                                Tr("自动即时存档", "自動即時存檔", "Auto Save State", "自動セーブステート"),
+                                Tr("该自动存档无效或版本不兼容。", "該自動存檔無效或版本不相容。",
+                                   "This auto save state is invalid or incompatible.", "この自動ステートは無効か互換性がありません。"), 3600);
+                            break;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"[AUTOSAVE] read id={autoId} failed: {ex.Message}");
+                        UiBridge.mm3_ui_show_toast("warning",
+                            Tr("自动即时存档", "自動即時存檔", "Auto Save State", "自動セーブステート"),
+                            Tr("读取自动存档失败。", "讀取自動存檔失敗。", "Failed to read the auto save state.", "自動ステートの読み込みに失敗しました。"), 3600);
+                        break;
+                    }
+
+                    s_pendingStatePath = statePath;
+                    bool loadedInProcess = false;
+                    if (_emulationStarted)
+                    {
+                        _paused = false;
+                        NativeFieldService.Reset();
+                        GameDialogs.CancelActive();
+                        if (Game.StopForReload())
+                        {
+                            _emulationStarted = false;
+                            ResetRecompiledFunctionTables();
+                            s_pendingLoadState = candidate;
+                            loadedInProcess = startEmulation();
+                            if (!loadedInProcess) s_pendingLoadState = null;
+                        }
+                    }
+                    else
+                    {
+                        s_pendingLoadState = candidate;
+                        loadedInProcess = startEmulation();
+                        if (!loadedInProcess) s_pendingLoadState = null;
+                    }
+
+                    if (!loadedInProcess)
+                    {
+                        RestartProcess(autoStart: true, loadStatePath: statePath);
+                    }
+                    break;
+                }
+                case Mm3Action.DeleteAutoSave:
+                {
+                    string autoId = item.Path ?? string.Empty;
+                    bool deleted = s_autoSaveManager is not null && s_autoSaveManager.DeleteEntry(autoId, out _);
+                    PublishAutoSaveSlots();
+                    UiBridge.mm3_ui_show_toast(deleted ? "info" : "warning",
+                        Tr("自动即时存档", "自動即時存檔", "Auto Save State", "自動セーブステート"),
+                        deleted
+                            ? Tr("已删除该自动存档。", "已刪除該自動存檔。", "Deleted the auto save state.", "自動ステートを削除しました。")
+                            : Tr("删除自动存档失败。", "刪除自動存檔失敗。", "Failed to delete the auto save state.", "自動ステートの削除に失敗しました。"),
+                        deleted ? 2600 : 3000);
+                    break;
+                }
+                case Mm3Action.PromoteAutoSave:
+                {
+                    int slot = item.Arg is >= 1 and <= SaveSlots.Count ? item.Arg : _saveSlot;
+                    string autoId = item.Path ?? string.Empty;
+                    string promoteMsg = Tr("转存失败。", "轉存失敗。", "Copy failed.", "コピーに失敗しました。");
+                    bool ok = s_autoSaveManager is not null && s_autoSaveManager.PromoteToManualSlot(autoId, slot, out promoteMsg);
+                    if (ok)
+                    {
+                        PublishSaveSlots();
+                    }
+                    UiBridge.mm3_ui_show_toast(ok ? "info" : "warning",
+                        Tr("自动即时存档", "自動即時存檔", "Auto Save State", "自動セーブステート"),
+                        ok
+                            ? Tr($"已转存到手动槽位 {slot}。", $"已轉存至手動槽位 {slot}。", $"Copied to manual slot {slot}.", $"手動スロット {slot} にコピーしました。")
+                            : promoteMsg,
+                        ok ? 2800 : 3200);
+                    break;
+                }
+                case Mm3Action.ToggleAutoSave:
+                {
+                    bool enabled = item.Arg != 0;
+                    _settings.AutoSaveEnabled = enabled;
+                    if (s_autoSaveManager is not null)
+                    {
+                        s_autoSaveManager.Enabled = enabled;
+                    }
+                    _settings.Save(_settingsPath, _defaultSettings);
+                    PublishAutoSaveSlots();
+                    UiBridge.mm3_ui_show_toast("info",
+                        Tr("自动即时存档", "自動即時存檔", "Auto Save State", "自動セーブステート"),
+                        enabled
+                            ? Tr("已开启后台自动存档。", "已開啟背景自動存檔。", "Auto save enabled.", "自動セーブを有効にしました。")
+                            : Tr("已关闭后台自动存档。", "已關閉背景自動存檔。", "Auto save disabled.", "自動セーブを無効にしました。"),
+                        2200);
                     break;
                 }
                 case Mm3Action.CustomCheatsSave:

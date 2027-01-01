@@ -2,7 +2,7 @@
 
 ride_vehicle_0.png 至 ride_vehicle_14.png 为用户提供的汉化版包裹选车图集，按图集顺序编号。2 号即时存档中 vram.data 偏移 0x34190 起按 32 像素宽、21 行间隔读取索引，0x8F260 为 BGR555 调色板，索引 0 透明。运行时只读嵌入 PNG，不读取该存档。替换时保留 32×20 透明画布。战斗选车使用 BattleDogMenu 的图号映射，摩托仍受乘车规则限制。
 
-游戏运行时将透明 PNG 放入 data/resources/static/icons，重启后生效。任意 RmlUi 组件均可使用 res/static/icons/文件名.png。host.cpp 的 EmbeddedFiles 按 data/resources/static/icons、旧 resources/static/icons、旧 data/battle_menu、内存头像或 DLL 内置图片的顺序查找。src/host/SharedIcons.cs 检查可选替换文件；没有独立素材时使用内置同类图。内置 PNG 源文件在 src/ui/res/static/icons，由 CMake 嵌入 mm3_ui.dll。
+游戏运行时将透明 PNG 放入 data/resources/static/icons，重启后生效。任意 RmlUi 组件均可使用 res/static/icons/文件名.png。host.cpp 的 EmbeddedFiles 按 data/resources/static/icons、旧 resources/static/icons、旧 data/battle_menu、内存头像或 DLL 内置图片的顺序查找。src/host/SharedIcons.cs 检查可选替换文件；没有独立素材时使用内置同类图。内置 PNG 源文件在 src/resources/ui/images/icons/shared，由 CMake 嵌入 mm3_ui.dll。
 
 | 类型 | 列表 | 标题 |
 | --- | --- | --- |

@@ -367,9 +367,9 @@ ignored = [
 
     # 4.5 外置图片素材包（仅在本地源码目录存在对应图片时复制到 dist\data\resources\，仓库本身不提交图片）
     $assetMaps = @(
-        @{ Src = (Join-Path $PSScriptRoot 'src\ui\res\static\icons'); Dst = (Join-Path $distData 'resources\static\icons') },
-        @{ Src = (Join-Path $PSScriptRoot 'src\ui\res\images');       Dst = (Join-Path $distData 'resources\images') },
-        @{ Src = (Join-Path $PSScriptRoot 'src\ui\res\prompts');      Dst = (Join-Path $distData 'resources\prompts') }
+        @{ Src = (Join-Path $PSScriptRoot 'src\resources\ui\images\icons\shared'); Dst = (Join-Path $distData 'resources\static\icons') },
+        @{ Src = (Join-Path $PSScriptRoot 'src\resources\ui\images');       Dst = (Join-Path $distData 'resources\images') },
+        @{ Src = (Join-Path $PSScriptRoot 'src\resources\ui\images\prompts');      Dst = (Join-Path $distData 'resources\prompts') }
     )
     foreach ($m in $assetMaps) {
         if (Test-Path $m.Src) {
@@ -383,7 +383,7 @@ ignored = [
             }
         }
     }
-    $sellCursorSrc = Join-Path $PSScriptRoot 'src\host\NativeGame\Resources\sell_cursor.png'
+    $sellCursorSrc = Join-Path $PSScriptRoot 'src\resources\ui\images\cursors\sell_cursor.png'
     if (Test-Path $sellCursorSrc) {
         $dstIcons = Join-Path $distData 'resources\static\icons'
         New-Item -ItemType Directory -Force -Path $dstIcons | Out-Null

@@ -685,12 +685,19 @@ internal sealed unsafe class HostSettings
 
     // 默认关闭(半即时存档安全模式)；在即时存档界面切换或手动配置时写入 settings.ini。
     private const string UnsafeSaveKey = "debug.allow_unsafe_savestate";
+    private const string AutoSaveEnabledKey = "savestate.auto_enabled";
+    private const string AutoSaveIntervalKey = "savestate.auto_interval_min";
     private bool? unsafeSavestate;
     internal bool AllowUnsafeSavestate
     {
         get => unsafeSavestate == true;
         set => unsafeSavestate = value;
     }
+
+    /// <summary>后台自动即时存档开关（默认开启，不占用 Mm3UiSettings ABI）。</summary>
+    internal bool AutoSaveEnabled { get; set; } = true;
+    /// <summary>后台自动即时存档间隔（分钟，默认 10，范围 1..60）。</summary>
+    internal int AutoSaveIntervalMinutes { get; set; } = 10;
 
     /// <summary>
     /// 分层加载配置：代码默认值 -> 随包默认 (<paramref name="defaultsPath"/>) -> 玩家覆盖 (<paramref name="userPath"/>)。
@@ -1083,6 +1090,12 @@ internal sealed unsafe class HostSettings
                 case UnsafeSaveKey:
                     s.unsafeSavestate = val == "1";
                     break;
+                case AutoSaveEnabledKey:
+                    if (bool.TryParse(val, out bool ase)) s.AutoSaveEnabled = ase;
+                    break;
+                case AutoSaveIntervalKey:
+                    if (int.TryParse(val, out int asi)) s.AutoSaveIntervalMinutes = Math.Clamp(asi, 1, 60);
+                    break;
                 case "performance.cpu_budget_mode":
                     if (int.TryParse(val, out int cbm)) s.CpuBudgetMode = Math.Clamp(cbm, 0, 2);
                     break;
@@ -1331,6 +1344,8 @@ internal sealed unsafe class HostSettings
         }
         if (unsafeSavestate is bool enabled)
             lines.Add($"{UnsafeSaveKey} = {(enabled ? 1 : 0)}");
+        lines.Add($"{AutoSaveEnabledKey} = {(AutoSaveEnabled ? "true" : "false")}");
+        lines.Add($"{AutoSaveIntervalKey} = {Math.Clamp(AutoSaveIntervalMinutes, 1, 60)}");
         return lines;
     }
 }

@@ -9,7 +9,7 @@
     <AssemblyName>mm3</AssemblyName>
     <RootNamespace>MetalMax3</RootNamespace>
     <Version>2.0.0</Version>
-    <ApplicationIcon Condition="Exists('Resources\mm3_icon.ico')">Resources\mm3_icon.ico</ApplicationIcon>
+    <ApplicationIcon Condition="Exists('../resources/ui/images/icons/app/mm3_icon.ico')">../resources/ui/images/icons/app/mm3_icon.ico</ApplicationIcon>
     <PublishReadyToRun>true</PublishReadyToRun>
     <NoWarn>$(NoWarn);CS0162;CS0164;CS0219;CS8509;CS0168;CS0414</NoWarn>
   </PropertyGroup>
@@ -39,7 +39,7 @@
     <EmbeddedResource Include="NativeGame/Resources/NativeGlyphMap.json" LogicalName="NativeGlyphMap.json" />
     <EmbeddedResource Include="NativeGame/Resources/npc-dialogue-all.json" LogicalName="NpcDialogueCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/NativeItemCatalog.json" LogicalName="NativeItemCatalog.json" />
-    <EmbeddedResource Include="NativeGame/Resources/sell_cursor.png" LogicalName="SellCursor.png" Condition="Exists('NativeGame/Resources/sell_cursor.png')" />
+    <EmbeddedResource Include="../resources/ui/images/cursors/sell_cursor.png" LogicalName="SellCursor.png" Condition="Exists('../resources/ui/images/cursors/sell_cursor.png')" />
     <EmbeddedResource Include="NativeGame/Resources/vehicle-equipment-catalog.json" LogicalName="VehicleEquipmentCatalog.json" />
     <EmbeddedResource Include="NativeGame/Resources/vehicle-cargo-catalog.json" LogicalName="VehicleCargoCatalog.json" />
     <EmbeddedResource Include="Roguelike/roguelike_catalog.json" LogicalName="roguelike_catalog.json" />
@@ -87,8 +87,8 @@
       <Link>data\theme.css</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <!-- 图标覆盖源目录：把 PNG 放到 Features/StampShopSell/icons/ 下，编译/发布时整目录复制到输出 icons/。 -->
-    <Content Include="Features/StampShopSell/icons/**/*">
+    <!-- 图标覆盖源目录：把 PNG 放到 ../resources/ui/images/icons/stamp-shop/ 下，编译/发布时复制 PNG 到输出 icons/。 -->
+    <Content Include="../resources/ui/images/icons/stamp-shop/**/*.png">
       <Link>icons/%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

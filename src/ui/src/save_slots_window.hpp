@@ -22,6 +22,7 @@ private:
     Pane* mLeftPane = nullptr;
     uint64_t mSignature = 0;
     float mPendingScrollTop = -1.0f;
+    int mActivePanel = 0;  // 0=手动存档, 1=自动存档
 };
 
 }  // namespace ui

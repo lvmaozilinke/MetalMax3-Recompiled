@@ -69,9 +69,10 @@ FetchContent_MakeAvailable(RmlUi)
 # 4. Embed UI assets (.rcss & fonts)
 set(MM3_UI_RES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/res)
 file(GLOB MM3_UI_STYLES CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/rml/*.rcss)
-file(GLOB MM3_UI_IMAGES CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/images/*.png
-  ${MM3_UI_RES_DIR}/static/icons/*.png)
-file(GLOB MM3_UI_PROMPTS CONFIGURE_DEPENDS ${MM3_UI_RES_DIR}/prompts/*.png)
+get_filename_component(MM3_PRIVATE_UI "${CMAKE_CURRENT_SOURCE_DIR}/../resources/ui/images" ABSOLUTE)
+file(GLOB MM3_UI_IMAGES CONFIGURE_DEPENDS ${MM3_PRIVATE_UI}/*.png
+  ${MM3_PRIVATE_UI}/icons/shared/*.png)
+file(GLOB MM3_UI_PROMPTS CONFIGURE_DEPENDS ${MM3_PRIVATE_UI}/prompts/*.png)
 set(MM3_UI_ASSET_FILES
   ${MM3_UI_RES_DIR}/components/battle-command/panel.rml
   ${MM3_UI_RES_DIR}/components/battle-command/theme.rcss
@@ -100,6 +101,7 @@ add_custom_command(
   OUTPUT ${MM3_UI_ASSETS_CPP}
   COMMAND ${CMAKE_COMMAND}
           -D BASE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+          -D PRIVATE_UI=${MM3_PRIVATE_UI}
           -D OUTPUT=${MM3_UI_ASSETS_CPP}
           "-DFILES=${MM3_UI_ASSET_FILES}"
           -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFiles.cmake

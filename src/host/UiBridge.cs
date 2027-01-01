@@ -75,10 +75,14 @@ internal enum Mm3Action : int
     WanSetReady = 46,
     WanOpenLobby = 47,
     WanSelectChar = 48,
+    LoadAutoSave = 49,
+    DeleteAutoSave = 50,
+    PromoteAutoSave = 51,
+    ToggleAutoSave = 52,
     /// <summary>安卓专属：宿主弹出原生输入框编辑联机服务器地址。</summary>
-    WanEditServer = 49,
+    WanEditServer = 53,
     /// <summary>安卓专属：宿主弹出原生输入框输入 6 位房间码加入。</summary>
-    WanJoinPrompt = 50,
+    WanJoinPrompt = 54,
 }
 
 internal static unsafe class UiBridge
@@ -280,6 +284,17 @@ internal static unsafe class UiBridge
         public int Exists;
         public int SaveMode; // 0=未知/旧版存档, 1=安全(半即时), 2=自由(即时)
         public long SavedAtUnix;
+        public fixed byte ScreenshotPath[320];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Mm3AutoSaveSlotInfo
+    {
+        public int Exists;           // 0=空, 1=已有自动存档
+        public int Tier;             // 0=最近(10分钟), 1=小时, 2=每日
+        public int SaveMode;         // 0=未知, 1=安全(半即时), 2=自由(即时)
+        public long SavedAtUnix;     // UTC Unix 秒
+        public fixed byte Id[48];
         public fixed byte ScreenshotPath[320];
     }
 
@@ -489,6 +504,10 @@ internal static unsafe class UiBridge
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_set_save_slots(
         Mm3SaveSlotInfo* slots, int count, int revision, int currentSlot);
+
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_set_auto_save_slots(
+        Mm3AutoSaveSlotInfo* slots, int count, int revision, int enabled, int intervalMinutes);
 
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_set_wan_rooms(

@@ -58,7 +58,7 @@
 | 不吃字/兼容布局 | `StampShopSellRenderer.cs` 的绘制坐标与 `Summary` 分页（`maxUnitsPerLine`/`maxLinesPerPage`） |
 
 ## 图标替换（PNG 覆盖，无需重新编译）
-- **源码位置（推荐）**：把 PNG 放到 `src/host/Features/StampShopSell/icons/<图标键>.png`，编译/发布时 csproj 会把整个 `icons/` 目录复制到 `dist/icons/`，重启游戏生效。
+- **源码位置（推荐）**：把 PNG 放到 `src/resources/ui/images/icons/stamp-shop/<图标键>.png`，编译/发布时 csproj 会把该目录中的 PNG复制到 `dist/icons/`，重启游戏生效。
 - 也可以直接放运行时目录 `dist/icons/<图标键>.png`（与 `mm3.exe` 同级）。
 - 任意尺寸都支持：`StampShopSellIconLoader` 自动等比缩放（contain）到 48×48 透明画布并居中；
   找不到 PNG 就回退到 `StampShopSellIcons.cs` 的内置 SVG 片段。
