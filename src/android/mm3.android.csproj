@@ -110,6 +110,7 @@
     <Compile Include="..\host\HdStatusOverlay.cs" Link="HdStatusOverlay.cs" />
     <!-- 载具共乘：与桌面端共用同一份宿主实现（乘降菜单狗行、共乘战斗/地图钩子）。 -->
     <Compile Include="..\host\Experimental\VehiclePassengers\VehicleBattleTargets.cs" Link="Experimental\VehiclePassengers\VehicleBattleTargets.cs" />
+    <Compile Include="..\host\Experimental\VehiclePassengers\VehicleDogModel.cs" Link="Experimental\VehiclePassengers\VehicleDogModel.cs" />
     <Compile Include="..\host\Experimental\VehiclePassengers\VehicleDogRow.cs" Link="Experimental\VehiclePassengers\VehicleDogRow.cs" />
     <Compile Include="..\host\Experimental\VehiclePassengers\VehicleDogSeat.cs" Link="Experimental\VehiclePassengers\VehicleDogSeat.cs" />
     <Compile Include="..\host\Experimental\VehiclePassengers\VehiclePassengerCombat.cs" Link="Experimental\VehiclePassengers\VehiclePassengerCombat.cs" />

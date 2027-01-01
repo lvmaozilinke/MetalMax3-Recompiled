@@ -66,6 +66,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private TextView? _startHint;
     private FrameLayout? _progress;
     private TextView? _progressText;
+    private ProgressBar? _progressBar;
+    private TextView? _progressPercentText;
     private Button? _roguelikeButton;
     private TextView? _gamepadBanner;
     private Java.Lang.Runnable? _hideBannerRunnable;
@@ -244,16 +246,46 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         // update until it is ready.
         _progress = new FrameLayout(this);
         _progress.SetBackgroundColor(Color.Argb(255, 12, 16, 12));
+        var progressBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        progressBox.SetGravity(GravityFlags.CenterHorizontal);
+        progressBox.SetPadding(Dp(40), Dp(28), Dp(40), Dp(28));
+
         _progressText = new TextView(this)
         {
             Text = AndroidHost.StartupStatusText,
-            TextSize = 16f,
+            TextSize = 15.5f,
         };
-        _progressText.SetTextColor(Color.Argb(230, 220, 230, 210));
+        _progressText.SetTextColor(Color.Argb(235, 224, 232, 214));
         _progressText.Gravity = GravityFlags.Center;
-        _progressText.SetPadding(Dp(32), Dp(32), Dp(32), Dp(32));
-        _progress.AddView(_progressText, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+        progressBox.AddView(_progressText, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
+        _progressBar = new ProgressBar(this, null, global::Android.Resource.Attribute.ProgressBarStyleHorizontal)
+        {
+            Max = 100,
+            Progress = AndroidHost.StartupProgressPercent,
+            Indeterminate = false,
+        };
+        _progressBar.ProgressTintList = global::Android.Content.Res.ColorStateList.ValueOf(Color.Rgb(240, 198, 102));
+        _progressBar.ProgressBackgroundTintList = global::Android.Content.Res.ColorStateList.ValueOf(Color.Argb(90, 220, 230, 210));
+        var barLp = new LinearLayout.LayoutParams(Dp(340), Dp(10));
+        barLp.TopMargin = Dp(18);
+        progressBox.AddView(_progressBar, barLp);
+
+        _progressPercentText = new TextView(this)
+        {
+            Text = $"{AndroidHost.StartupProgressPercent}%",
+            TextSize = 12.5f,
+        };
+        _progressPercentText.SetTextColor(Color.Argb(200, 240, 198, 102));
+        _progressPercentText.Gravity = GravityFlags.Center;
+        var pctLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
+        pctLp.TopMargin = Dp(8);
+        progressBox.AddView(_progressPercentText, pctLp);
+
+        _progress.AddView(progressBox, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Center));
         root.AddView(_progress, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
@@ -406,9 +438,25 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 {
                     bool ready = AndroidHost.RendererReady;
                     _progress.Visibility = ready ? ViewStates.Gone : ViewStates.Visible;
-                    if (!ready && _progressText is not null)
+                    if (!ready)
                     {
-                        _progressText.Text = AndroidHost.StartupStatusText;
+                        int pct = Math.Clamp(AndroidHost.StartupProgressPercent, 0, 100);
+                        long elapsedSec = Math.Max(0, (System.Environment.TickCount64 - AndroidHost.StartupInitTimestampMs) / 1000);
+                        // While Vulkan shader compilation blocks inside FrameRenderer ctor (10%), gently creep up to 48%
+                        // so the bar visibly reflects progress instead of looking frozen.
+                        int displayPct = pct == 10 ? Math.Min(48, 10 + (int)(elapsedSec * 2)) : pct;
+                        if (_progressText is not null)
+                        {
+                            _progressText.Text = AndroidHost.StartupStatusText;
+                        }
+                        if (_progressBar is not null)
+                        {
+                            _progressBar.SetProgress(displayPct, animate: true);
+                        }
+                        if (_progressPercentText is not null)
+                        {
+                            _progressPercentText.Text = $"{displayPct}% · 已耗时 {elapsedSec} 秒";
+                        }
                     }
                 }
 

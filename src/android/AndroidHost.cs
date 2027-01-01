@@ -121,6 +121,8 @@ internal static unsafe class AndroidHost
 
     /// <summary>鍚姩閬僵涓婂睍绀虹殑瀹炴椂鍒濆鍖?鐑紪璇戣繘搴︽彁绀恒€?/summary>
     public static volatile string StartupStatusText = "正在初始化渲染器…\n\n首次启动需要编译着色器与预热引擎\n之后启动会复用缓存，快很多";
+    public static volatile int StartupProgressPercent = 5;
+    public static readonly long StartupInitTimestampMs = System.Environment.TickCount64;
 
     private static Thread? _presentThread;
     private static Context? _context;
@@ -1123,8 +1125,12 @@ internal static unsafe class AndroidHost
                 if (h > 0) _height = h;
             });
 
+            StartupProgressPercent = 10;
+            StartupStatusText = "正在创建 Vulkan 渲染器与编译着色器…\n\n首次启动需要编译着色器，之后会复用缓存";
             var renderer = new FrameRenderer(AndroidVulkan.InstanceExtensions, createSurface, new UiBridge.VulkanRenderHooks(() => _renderer),
                 AndroidVulkan.NativeContext);
+            StartupProgressPercent = 55;
+            StartupStatusText = "正在应用渲染配置与分辨率…";
             renderer.MaxRenderScale = (uint)Settings.RenderScale;
             int scale3d = Math.Clamp(Settings.RenderScale3D, 1, 4);
             NTRModern.GeometryDebug.RenderScale3D = scale3d;
@@ -1146,18 +1152,24 @@ internal static unsafe class AndroidHost
 
             if (!s_hotMethodsWarmed)
             {
+                StartupProgressPercent = 65;
                 StartupStatusText = "正在预热核心引擎（热编译）…";
                 WarmupHotMethods();
                 s_hotMethodsWarmed = true;
             }
 
+            StartupProgressPercent = 85;
+            StartupStatusText = "正在初始化界面系统（RmlUi）…";
             AndroidUi.SetViewport(_width, _height, UiDensity());
             AndroidUi.Initialize();
+            StartupProgressPercent = 95;
+            StartupStatusText = "正在同步存档槽位与启动画面循环…";
             // 把 8 个即时存档槽位的存在/时间/缩略图路径推给原生 UI（之前 Android 从未调用，槽位卡片一直是空的）。
             PublishSaveSlots();
             // Set _running = true BEFORE _surfaceReady becomes true, so OnFrameFinished()
             // can never spawn mm3-cpu2d while _running is still false.
             _running = true;
+            StartupProgressPercent = 100;
             _surfaceReady = true;
             StartPresentLoop();
             _paused = false;
@@ -3782,6 +3794,108 @@ internal static unsafe class AndroidHost
                 AndroidLog.Error("wan-dialog: show failed", e);
             }
         });
+    }
+
+    /// <summary>
+    /// 通用 RmlUi 输入框原生弹窗：RmlUi 在安卓 SurfaceView 上没有自带软键盘，当任何 NumberButton / StringButton /
+    /// TextInput 获得焦点时由 <c>SystemInterface_SDL::ActivateKeyboard</c> 触发此弹窗并自动弹出软键盘。
+    /// </summary>
+    internal static void ShowRmlTextInputDialog(
+        int seq, bool isNumber, int maxLen, string initial, Action<int, bool, string> onResult)
+    {
+        if (_context is not global::Android.App.Activity activity)
+        {
+            onResult(seq, false, "");
+            return;
+        }
+
+        activity.RunOnUiThread(() =>
+        {
+            bool resolved = false;
+            void Finish(bool committed, string value)
+            {
+                if (resolved)
+                {
+                    return;
+                }
+                resolved = true;
+                onResult(seq, committed, value);
+            }
+
+            try
+            {
+                var edit = new global::Android.Widget.EditText(activity);
+                edit.SetSingleLine(true);
+                edit.InputType = isNumber
+                    ? (global::Android.Text.InputTypes.ClassNumber |
+                       global::Android.Text.InputTypes.NumberFlagSigned)
+                    : global::Android.Text.InputTypes.ClassText;
+                if (maxLen > 0)
+                {
+                    edit.SetFilters([new global::Android.Text.InputFilterLengthFilter(maxLen)]);
+                }
+
+                edit.Text = initial ?? "";
+                edit.SetSelectAllOnFocus(true);
+                edit.ImeOptions = global::Android.Views.InputMethods.ImeAction.Done;
+
+                float density = activity.Resources?.DisplayMetrics?.Density ?? 1f;
+                int pad = (int)(20 * density);
+                var container = new global::Android.Widget.FrameLayout(activity);
+                container.SetPadding(pad, (int)(10 * density), pad, 0);
+                container.AddView(edit);
+
+                var dialog = new global::Android.App.AlertDialog.Builder(activity)
+                    .SetTitle(isNumber ? "输入数值" : "输入文本")
+                    .SetView(container)
+                    .SetPositiveButton("确定", (_, _) => Finish(true, edit.Text ?? ""))
+                    .SetNegativeButton("取消", (_, _) => Finish(false, ""))
+                    .SetOnCancelListener(new DialogCancelListener(() => Finish(false, "")))
+                    .Create();
+
+                if (dialog is null)
+                {
+                    Finish(false, "");
+                    return;
+                }
+
+                edit.EditorAction += (_, args) =>
+                {
+                    if (args.ActionId == global::Android.Views.InputMethods.ImeAction.Done)
+                    {
+                        Finish(true, edit.Text ?? "");
+                        dialog.Dismiss();
+                        args.Handled = true;
+                    }
+                };
+
+                dialog.Window?.SetSoftInputMode(
+                    global::Android.Views.SoftInput.AdjustResize |
+                    global::Android.Views.SoftInput.StateVisible);
+                dialog.Show();
+                edit.RequestFocus();
+                edit.Post(() =>
+                {
+                    edit.SelectAll();
+                    if (activity.GetSystemService(global::Android.Content.Context.InputMethodService)
+                        is global::Android.Views.InputMethods.InputMethodManager imm)
+                    {
+                        imm.ShowSoftInput(edit, global::Android.Views.InputMethods.ShowFlags.Implicit);
+                    }
+                });
+            }
+            catch (Exception e)
+            {
+                AndroidLog.Error("rml-text-dialog: show failed", e);
+                Finish(false, "");
+            }
+        });
+    }
+
+    private sealed class DialogCancelListener(Action onCancel)
+        : Java.Lang.Object, global::Android.Content.IDialogInterfaceOnCancelListener
+    {
+        public void OnCancel(global::Android.Content.IDialogInterface? dialog) => onCancel();
     }
 
     /// <summary>在 UI 线程弹一个 Android 原生 Toast (RmlUi 的 ShowToast 只能在 presenter 线程调用)。</summary>

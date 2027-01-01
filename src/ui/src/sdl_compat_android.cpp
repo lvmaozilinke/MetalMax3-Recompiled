@@ -10,8 +10,11 @@
 #include <stb_image.h>
 
 #include "ui.hpp"
+#include "host.hpp"
 
 #include "RmlUi_Platform_SDL.h"
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
+#include <RmlUi/Core/Elements/ElementFormControlTextArea.h>
 
 #include <SDL3/SDL.h>
 
@@ -106,6 +109,18 @@ const char* ScancodeName(SDL_Scancode sc) {
 
 }  // namespace
 
+struct PendingTextInput {
+    bool pending = false;
+    bool dialogOpen = false;
+    int seq = 0;
+    int isNumber = 0;
+    int maxLen = 0;
+    Rml::String value;
+    Rml::ObserverPtr<Rml::Element> target;
+};
+
+static PendingTextInput gTextInput{};
+
 // ------------------------------------------------------------------------------------- managed-host entry points
 extern "C" {
 
@@ -178,6 +193,52 @@ bool mm3_ui_android_key(int scancode, int down) {
     ev.key.key = uint32_t(scancode);
     ev.key.repeat = false;
     return ui::handle_event(ev);
+}
+
+int mm3_ui_android_poll_text_input(int* outSeq, int* outIsNumber, int* outMaxLen, char* outValue, int outValueCap) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
+    if (!gTextInput.pending) {
+        return 0;
+    }
+    gTextInput.pending = false;
+    if (outSeq) *outSeq = gTextInput.seq;
+    if (outIsNumber) *outIsNumber = gTextInput.isNumber;
+    if (outMaxLen) *outMaxLen = gTextInput.maxLen;
+    if (outValue && outValueCap > 0) {
+        std::strncpy(outValue, gTextInput.value.c_str(), size_t(outValueCap - 1));
+        outValue[outValueCap - 1] = '\0';
+    }
+    return 1;
+}
+
+void mm3_ui_android_commit_text_input(int seq, int committed, const char* utf8Text) {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
+    if (seq != gTextInput.seq) {
+        return;
+    }
+    gTextInput.dialogOpen = false;
+    Rml::Element* target = gTextInput.target.get();
+    gTextInput.target.reset();
+    auto* ctx = ui::host::context();
+    if (!target || !ctx) {
+        return;
+    }
+
+    if (committed) {
+        const Rml::String value = utf8Text ? Rml::String(utf8Text) : Rml::String{};
+        if (auto* input = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(target)) {
+            input->SetValue(value);
+        } else if (auto* area = rmlui_dynamic_cast<Rml::ElementFormControlTextArea*>(target)) {
+            area->SetValue(value);
+        }
+        target->DispatchEvent(Rml::EventId::Change, {{"value", Rml::Variant(value)}});
+        // Send Return so BaseStringButton commits and closes editing cleanly.
+        ctx->ProcessKeyDown(Rml::Input::KI_RETURN, 0);
+        ctx->ProcessKeyUp(Rml::Input::KI_RETURN, 0);
+    } else {
+        ctx->ProcessKeyDown(Rml::Input::KI_ESCAPE, 0);
+        ctx->ProcessKeyUp(Rml::Input::KI_ESCAPE, 0);
+    }
 }
 
 bool mm3_ui_android_gamepad_button(int button, int down) {
@@ -473,7 +534,38 @@ void SystemInterface_SDL::GetClipboardText(Rml::String& text) {
 }
 
 void SystemInterface_SDL::ActivateKeyboard(Rml::Vector2f, float) {
-    // No soft keyboard on the Android UI yet; text entries are not used by the mobile menus.
+    auto* ctx = ui::host::context();
+    if (!ctx) {
+        return;
+    }
+    Rml::Element* focused = ctx->GetFocusElement();
+    if (!focused) {
+        return;
+    }
+    auto* input = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(focused);
+    auto* area = input ? nullptr : rmlui_dynamic_cast<Rml::ElementFormControlTextArea*>(focused);
+    if (!input && !area) {
+        return;
+    }
+    // Avoid spawning duplicate dialogs while one is already open for the same element.
+    if (gTextInput.dialogOpen && gTextInput.target.get() == focused) {
+        return;
+    }
+
+    gTextInput.seq++;
+    gTextInput.pending = true;
+    gTextInput.dialogOpen = true;
+    gTextInput.target = focused->GetObserverPtr();
+    if (input) {
+        const Rml::String type = input->GetAttribute("type", Rml::String{});
+        gTextInput.isNumber = (type == "number") ? 1 : 0;
+        gTextInput.maxLen = input->GetAttribute("maxlength", 0);
+        gTextInput.value = input->GetValue();
+    } else {
+        gTextInput.isNumber = 0;
+        gTextInput.maxLen = area->GetAttribute("maxlength", 0);
+        gTextInput.value = area->GetValue();
+    }
 }
 
 void SystemInterface_SDL::DeactivateKeyboard() {}

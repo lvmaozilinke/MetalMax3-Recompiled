@@ -74,4 +74,14 @@ internal static class UiBridgeAndroid
     /// <summary>Dumps the element tree with absolute offsets/sizes (dp) to logcat for layout debugging.</summary>
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_android_dump_layout();
+
+    /// <summary>Returns 1 when RmlUi focused a text/number input and fills out buffers for a native EditText dialog.</summary>
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern int mm3_ui_android_poll_text_input(
+        out int seq, out int isNumber, out int maxLen, byte[] valueBuf, int valueBufLen);
+
+    /// <summary>Commits or cancels the pending RmlUi text input session on the presenter thread.</summary>
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_android_commit_text_input(
+        int seq, int committed, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
 }
