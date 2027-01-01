@@ -55,9 +55,9 @@ diff --git a/ARM9/funcs_102.cs b/ARM9/funcs_102.cs
          L_020BE4C4:
              Scheduler.Cycles += 1 + CPUTiming.FetchCycles(0x020BE4C0u, 3, true);
              // 020BE4C4: adds r0, r5, #0x0
-+            // 金手指 bit11 无视障碍物(按住R键移动): 按住 R 时该指令改成 movs r0, #0。
++            // 金手指 bit11 无视障碍物(按住B键移动): 按住 B 时该指令改成 movs r0, #0。
 +            if ((NTRModern.WanHooks.ActiveCheatFlags & (1UL << 11)) != 0UL
-+                && (NTRModern.Keypad.Pressed & NTRModern.Buttons.R) != 0)
++                && (NTRModern.Keypad.Pressed & NTRModern.Buttons.B) != 0)
 +            {
 +                ctx.R0 = 0x0u;
 +            }

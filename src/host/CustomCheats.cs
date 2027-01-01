@@ -583,6 +583,7 @@ internal static class CustomCheats
         int simpleCount = 0;
         int arCount = 0;
         int ignored = 0;
+        int asmPatchCount = 0;
         bool sectionEnabled = true;
         Block? current = null;
 
@@ -653,6 +654,7 @@ internal static class CustomCheats
                 arCount++;
                 if (((op.Code >> 28) & 0x0Fu) == 0xEu)
                 {
+                    asmPatchCount++;
                     skipDataWords = (int)((op.Value + 3u) / 4u);
                 }
             }
@@ -707,6 +709,10 @@ internal static class CustomCheats
         string summary = ignored > 0
             ? $"已加载 {simpleCount} 条写入 + {arCount} 条 AR 码，忽略 {ignored} 行 · {displayPath}"
             : $"已加载 {simpleCount} 条写入 + {arCount} 条 AR 码 · {displayPath}";
+        if (asmPatchCount > 0)
+        {
+            summary += $"（检测到 {asmPatchCount} 条 E 码/ASM 注入，静态重编译版不支持改指令型金手指）";
+        }
 
         lock (s_gate)
         {
