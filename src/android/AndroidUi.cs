@@ -1030,6 +1030,10 @@ internal static unsafe class AndroidUi
                     s_pendingAutoSaveActions.Enqueue(((Mm3Action)action, arg, ReadUtf8Arg(path)));
                     break;
 
+                case Mm3Action.EditCustomLayout:
+                    AndroidHost.RequestEditCustomLayout();
+                    break;
+
                 default:
                     break;
             }

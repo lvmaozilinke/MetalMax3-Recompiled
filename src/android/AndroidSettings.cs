@@ -51,6 +51,9 @@ internal sealed class AndroidSettings
     /// <summary>Vertical position of the smaller screen in horizontal split mode (0=top, 1=center, 2=bottom).</summary>
     public int HorizontalSmallPos { get; set; } = 1;
 
+    /// <summary>Cross-platform normalized custom top/bottom screen layout (topX,topY,topW,topH,botX,botY,botW,botH).</summary>
+    public string CustomScreenLayout { get; set; } = "";
+
     /// <summary>
     /// Internal supersampling factor for the GPU rasterizer (1 = DS-native 256x192 per screen, 2 = 2x).
     /// The desktop default is driven by window size (up to 16x); a phone only needs a small factor. Defaults to 1
@@ -360,6 +363,7 @@ internal sealed class AndroidSettings
                     case "battle_hud_split": BattleHudSplit = Bool(value, BattleHudSplit); break;
                     case "horizontal_split": HorizontalSplit = Math.Clamp(Int(value, HorizontalSplit), -150, 150); break;
                     case "horizontal_small_pos": HorizontalSmallPos = Math.Clamp(Int(value, HorizontalSmallPos), 0, 2); break;
+                    case "custom_screen_layout": CustomScreenLayout = value; break;
                     case "volume": Volume = Int(value, Volume); break;
                     case "muted": Muted = Bool(value, Muted); break;
                     case "render_scale": RenderScale = Math.Clamp(Int(value, RenderScale), 1, 4); break;
@@ -513,6 +517,7 @@ internal sealed class AndroidSettings
                 $"battle_hud_split={(BattleHudSplit ? 1 : 0)}",
                 $"horizontal_split={Math.Clamp(HorizontalSplit, -150, 150)}",
                 $"horizontal_small_pos={Math.Clamp(HorizontalSmallPos, 0, 2)}",
+                $"custom_screen_layout={CustomScreenLayout}",
                 $"volume={Volume}",
                 $"muted={(Muted ? 1 : 0)}",
                 $"render_scale={Math.Clamp(RenderScale, 1, 4)}",

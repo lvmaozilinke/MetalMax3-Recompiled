@@ -45,12 +45,14 @@ internal static class OverlayFingerprint
     public const int GridWidth = 16;
     public const int GridHeight = 12;
 
-    /// <summary>把截图的完整下屏区域缩成 16x12 的 RGB 均值网格。</summary>
-    public static byte[] Compute(Screenshot screenshot)
+    /// <summary>把截图的完整下屏区域缩成 16x12 的 RGB 均值网格。可选 <paramref name="cropMarginX"/> 用于裁剪宽屏左右多余边距以对齐录制端视口。</summary>
+    public static byte[] Compute(Screenshot screenshot, int cropMarginX = 0)
     {
         int top = screenshot.PixelsStartAtBottom ? 0 : screenshot.Height / 2;
         int height = screenshot.Height - top;
-        if (screenshot.Width <= 0 || height <= 0 || screenshot.Pixels.Length < screenshot.Width * screenshot.Height * 4)
+        int xStart = Math.Clamp(cropMarginX, 0, Math.Max(0, screenshot.Width / 2 - 8));
+        int effWidth = screenshot.Width - 2 * xStart;
+        if (effWidth <= 0 || height <= 0 || screenshot.Pixels.Length < screenshot.Width * screenshot.Height * 4)
         {
             return [];
         }
@@ -67,8 +69,8 @@ internal static class OverlayFingerprint
             int dst = gy * GridWidth * 3;
             for (int gx = 0; gx < GridWidth; gx++)
             {
-                int x0 = gx * width / GridWidth;
-                int x1 = (gx + 1) * width / GridWidth;
+                int x0 = xStart + gx * effWidth / GridWidth;
+                int x1 = xStart + (gx + 1) * effWidth / GridWidth;
                 long sumR = 0, sumG = 0, sumB = 0, count = 0;
                 for (int y = y0; y < y1; y++)
                 {

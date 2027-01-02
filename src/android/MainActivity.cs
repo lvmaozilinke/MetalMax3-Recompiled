@@ -75,6 +75,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private bool _startupStallAutoExported;
     private Button? _roguelikeButton;
     private TextView? _gamepadBanner;
+    private FrameLayout? _root;
+    private CustomLayoutEditorView? _customLayoutEditor;
     private Java.Lang.Runnable? _hideBannerRunnable;
     private long _lastGamepadBannerMs;
     private Handler? _uiHandler;
@@ -126,6 +128,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         ApplyDisplayRefreshRate(AndroidHost.Settings.Fps120Experimental);
 
         var root = new FrameLayout(this);
+        _root = root;
         _gameSurface = new GameSurfaceView(this, RestorePadFromTouch);
         _gameSurface.Holder?.AddCallback(this);
         root.AddView(_gameSurface, new FrameLayout.LayoutParams(
@@ -247,6 +250,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         { TopMargin = Dp(14) });
 
         SetContentView(root);
+        AndroidHost.EditCustomLayoutRequested = () => RunOnUiThread(ShowCustomLayoutEditor);
 
         // Startup progress: Vulkan pipeline compilation blocks for 10-20 s on the first run (the -O0 fallback
         // shaders dominate), and the renderer is now built off the UI thread so this view stays visible and can
@@ -2748,5 +2752,36 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
             return base.OnTouchEvent(e);
         }
+    }
+
+    private void ShowCustomLayoutEditor()
+    {
+        if (_root is null || _customLayoutEditor is not null) return;
+        var editor = new CustomLayoutEditorView(
+            this,
+            AndroidHost.GetCustomScreenLayout(),
+            AndroidHost.UpdateCustomLayoutPreview,
+            layout =>
+            {
+                AndroidHost.SaveCustomLayout(layout);
+                HideCustomLayoutEditor();
+                Toast.MakeText(this, "已保存自定义上下屏布局", ToastLength.Short)?.Show();
+            },
+            () =>
+            {
+                AndroidHost.CancelCustomLayoutEdit();
+                HideCustomLayoutEditor();
+            },
+            AndroidHost.DefaultCustomScreenLayout);
+        _customLayoutEditor = editor;
+        _root.AddView(editor, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+    }
+
+    private void HideCustomLayoutEditor()
+    {
+        if (_customLayoutEditor is null) return;
+        _root?.RemoveView(_customLayoutEditor);
+        _customLayoutEditor = null;
     }
 }

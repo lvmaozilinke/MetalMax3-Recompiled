@@ -117,6 +117,9 @@ internal static unsafe class AndroidHost
     private static OverlayLayoutStore s_overlayLayouts = new();
     private static int s_overlayActivePreset = -1;
     private static long s_overlayNextDetectTicks;
+    private static long s_overlayNextDiagTicks;
+    private static OverlayLayout? s_editingCustomLayout;
+    public static Action? EditCustomLayoutRequested;
     private const int OverlayDetectIntervalMs = 40;
     private static readonly long OverlayDetectIntervalTicks =
         System.Diagnostics.Stopwatch.Frequency * OverlayDetectIntervalMs / 1000;
@@ -751,16 +754,39 @@ internal static unsafe class AndroidHost
         try
         {
             string shareDir = SaveShareProvider.GetSharedSavesDir(activity);
-            string fileName = $"mm3_{DateTime.Now:MMdd-HHmmss}.sav";
-            string destPath = Path.Combine(shareDir, fileName);
+            string stamp = DateTime.Now.ToString("MMdd-HHmmss");
+            string savName = $"mm3_{stamp}.sav";
+            string destPath = Path.Combine(shareDir, savName);
             if (!Game.ExportSave(destPath, GameId, out string exportMsg))
             {
                 return (false, $"没有可分享的 .sav 存档：{exportMsg}");
             }
 
-            LaunchShareFileIntent(activity, fileName, "分享 MM3 存档 (.sav)", $"MM3 存档文件：{fileName}");
-            AndroidLog.Info($"save-share: shared {fileName}");
-            return (true, $"正在分享：{fileName}");
+            string extSrc = Path.ChangeExtension(Game.GetSavePath(GameId), ".mm3save");
+            if (File.Exists(extSrc))
+            {
+                string extName = $"mm3_{stamp}.mm3save";
+                File.Copy(extSrc, Path.Combine(shareDir, extName), overwrite: true);
+                var uris = new List<global::Android.OS.IParcelable>
+                {
+                    SaveShareProvider.GetUriForFile(savName),
+                    SaveShareProvider.GetUriForFile(extName),
+                };
+                var multiIntent = new Intent(Intent.ActionSendMultiple);
+                multiIntent.SetType("application/octet-stream");
+                multiIntent.PutParcelableArrayListExtra(Intent.ExtraStream, uris);
+                multiIntent.PutExtra(Intent.ExtraText, $"MM3 存档（含扩展存档）：{savName} + {extName}");
+                multiIntent.AddFlags(ActivityFlags.GrantReadUriPermission);
+                var chooser = Intent.CreateChooser(multiIntent, "分享 MM3 存档（含扩展存档）");
+                chooser?.AddFlags(ActivityFlags.GrantReadUriPermission);
+                activity.StartActivity(chooser ?? multiIntent);
+                AndroidLog.Info($"save-share: shared {savName} + {extName}");
+                return (true, $"正在分享：{savName} + {extName}");
+            }
+
+            LaunchShareFileIntent(activity, savName, "分享 MM3 存档 (.sav)", $"MM3 存档文件：{savName}");
+            AndroidLog.Info($"save-share: shared {savName}");
+            return (true, $"正在分享：{savName}");
         }
         catch (Exception e)
         {
@@ -1364,6 +1390,10 @@ internal static unsafe class AndroidHost
         {
             AndroidLog.Warn($"[SAVE-EXT] {extWarn}");
             AndroidUi.ShowToast("扩展存档", extWarn, "warning", 6500);
+        }
+        if (RomSha1 == RomVersions.ChineseMerged)
+        {
+            MetalMax3.Experimental.SoldierTrial.PreparePackage();
         }
         s_pendingStatePath = null;
 
@@ -3092,6 +3122,7 @@ internal static unsafe class AndroidHost
         3 => ScreenSizing.Auto,
         4 => Settings.SwapScreens ? ScreenSizing.HorizontalSwapped : ScreenSizing.Horizontal,
         5 => Settings.SwapScreens ? ScreenSizing.CornerOverlaySwapped : ScreenSizing.CornerOverlay,
+        6 => Settings.SwapScreens ? ScreenSizing.CustomSwapped : ScreenSizing.Custom,
         _ => ScreenSizing.Even,
     };
 
@@ -3134,6 +3165,52 @@ internal static unsafe class AndroidHost
         }
     }
 
+    public static OverlayLayout GetCustomScreenLayout() =>
+        string.IsNullOrWhiteSpace(Settings.CustomScreenLayout)
+            ? CustomScreenLayoutStore.MakeDefault(_width, _height, Settings.MarginWidth)
+            : CustomScreenLayoutStore.Parse(Settings.CustomScreenLayout);
+
+    public static OverlayLayout DefaultCustomScreenLayout() =>
+        CustomScreenLayoutStore.MakeDefault(_width, _height, Settings.MarginWidth);
+
+    public static void RequestEditCustomLayout()
+    {
+        if (Settings.Layout != 6) return;
+        s_editingCustomLayout = GetCustomScreenLayout();
+        _renderer?.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+        EditCustomLayoutRequested?.Invoke();
+    }
+
+    public static void UpdateCustomLayoutPreview(OverlayLayout layout)
+    {
+        s_editingCustomLayout = CustomScreenLayoutStore.Normalize(layout);
+        _renderer?.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+    }
+
+    public static void SaveCustomLayout(OverlayLayout layout)
+    {
+        var normalized = CustomScreenLayoutStore.Normalize(layout);
+        Settings.CustomScreenLayout = CustomScreenLayoutStore.Serialize(normalized);
+        s_editingCustomLayout = null;
+        SaveAndApplySettings();
+    }
+
+    public static void CancelCustomLayoutEdit()
+    {
+        s_editingCustomLayout = null;
+        _renderer?.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+    }
+
+    private static void LogOverlayDiag(string msg)
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (now >= s_overlayNextDiagTicks)
+        {
+            s_overlayNextDiagTicks = now + System.Diagnostics.Stopwatch.Frequency;
+            AndroidLog.Telemetry(msg);
+        }
+    }
+
     private static void UpdateOverlayLayoutDetection(FrameRenderer renderer)
     {
         if (!Settings.PipPreferOutside)
@@ -3146,20 +3223,24 @@ internal static unsafe class AndroidHost
             }
             return;
         }
-        if (!OverlayLayoutPolicy.ShouldDetect(
-                Settings.PipPreferOutside, AndroidUi.Ready, _gameStarted, _paused, false))
+        bool shouldDetect = OverlayLayoutPolicy.ShouldDetect(
+            Settings.PipPreferOutside, AndroidUi.Ready, _gameStarted, _paused, s_editingCustomLayout.HasValue);
+        if (!shouldDetect)
         {
             renderer.CancelOverlayScreenshot();
+            LogOverlayDiag($"overlay-diag: skip shouldDetect=false presets={s_overlayLayouts.Presets.Count} layout={Settings.Layout} swap={Settings.SwapScreens} ui={AndroidUi.Ready} started={_gameStarted} paused={_paused} edit={s_editingCustomLayout.HasValue}");
             return;
         }
-        if (s_overlayLayouts.Presets.Count == 0 || EffectiveSizing() != ScreenSizing.CornerOverlay)
+        var sizing = EffectiveSizing();
+        if (s_overlayLayouts.Presets.Count == 0 || sizing != ScreenSizing.CornerOverlay)
         {
             renderer.CancelOverlayScreenshot();
             if (s_overlayActivePreset != -1)
             {
                 s_overlayActivePreset = -1;
-                renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+                renderer.SetDisplayOptions(sizing, ViewOptions());
             }
+            LogOverlayDiag($"overlay-diag: skip presets={s_overlayLayouts.Presets.Count} sizing={sizing} layout={Settings.Layout} swap={Settings.SwapScreens}");
             return;
         }
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -3171,11 +3252,20 @@ internal static unsafe class AndroidHost
         }
         if (shot is null)
         {
+            LogOverlayDiag($"overlay-diag: wait-shot presets={s_overlayLayouts.Presets.Count} active={s_overlayActivePreset}");
             return;
         }
-        byte[] fingerprint = OverlayFingerprint.Compute(shot);
+        // PC 端 16 组叠加视口指纹是在 margin_width=43（16:9）下录制的；安卓若使用更宽边距（如 64），
+        // 先裁去左右多余边距使 16x12 网格与录制端像素对齐，避免 err 虚高（如 15.86 > 10.0）导致无法命中。
+        const int refMargin = 43;
+        int curMargin = Math.Max(0, Settings.MarginWidth);
+        int cropMarginX = curMargin > refMargin
+            ? (int)Math.Round(shot.Width * ((curMargin - refMargin) / (double)(FrameRenderer.Width + 2 * curMargin)))
+            : 0;
+        byte[] fingerprint = OverlayFingerprint.Compute(shot, cropMarginX);
         int best = s_overlayLayouts.FindBest(fingerprint, out double error);
         int next = best >= 0 && error <= OverlayLayoutStore.MatchThreshold ? best : -1;
+        LogOverlayDiag($"overlay-diag: presets={s_overlayLayouts.Presets.Count} shot={shot.Width}x{shot.Height} m={curMargin} cropX={cropMarginX} best={best} err={error:F2} thr={OverlayLayoutStore.MatchThreshold:F1} next={next} active={s_overlayActivePreset} battleSplit={Settings.BattleHudSplit && Program.IsInBattleNow}");
         if (next == s_overlayActivePreset)
         {
             return;
@@ -3197,12 +3287,15 @@ internal static unsafe class AndroidHost
 
     private static ViewOptions ViewOptions()
     {
+        var sizing = EffectiveSizing();
         bool inBattle = Program.IsInBattleNow;
         bool battleHudSplit = Settings.BattleHudSplit && inBattle;
-        OverlayLayout? overlay = EffectiveSizing() == ScreenSizing.CornerOverlay && !battleHudSplit
-            ? OverlayLayoutPolicy.GetActiveLayout(
-                Settings.PipPreferOutside, false, default, s_overlayActivePreset, s_overlayLayouts.Presets)
-            : null;
+        OverlayLayout? overlay = sizing is ScreenSizing.Custom or ScreenSizing.CustomSwapped
+            ? (s_editingCustomLayout ?? GetCustomScreenLayout())
+            : (sizing == ScreenSizing.CornerOverlay && !battleHudSplit
+                ? OverlayLayoutPolicy.GetActiveLayout(
+                    Settings.PipPreferOutside, false, default, s_overlayActivePreset, s_overlayLayouts.Presets)
+                : null);
         return new(
             (PipCorner)Settings.PipCorner,
             Settings.PipPercent,
