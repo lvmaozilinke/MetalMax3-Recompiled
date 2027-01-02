@@ -59,8 +59,9 @@
     <!-- The UI bridge is platform-neutral (P/Invoke into mm3_ui + a Vulkan IRenderHooks), so Android reuses it
          instead of keeping a second copy of the struct layouts in sync. -->
     <Compile Include="..\host\UiBridge.cs" Link="UiBridge.cs" />
-    <!-- 即时存档槽位存储层（与桌面端共用同一份：槽位文件命名/缩略图/捕获调用）。 -->
+    <!-- 即时存档槽位存储层与后台自动存档管理器（与桌面端共用同一份实现）。 -->
     <Compile Include="..\host\SaveSlots.cs" Link="SaveSlots.cs" />
+    <Compile Include="..\host\AutoSaveManager.cs" Link="AutoSaveManager.cs" />
     <!-- 2.0 跨平台崩溃检测、脱敏与日志打包核心（与桌面端共用）。 -->
     <Compile Include="..\host\CrashReporter.cs" Link="CrashReporter.cs" />
     <!-- WAN 联机: 与 PC 端共用同一份 WanMultiplayer (P/Invoke "dswan" → libdswan.so, 与 dswan.dll 同源同 ABI)。
@@ -109,6 +110,18 @@
     <Compile Include="..\host\Experimental\BattleDebug\BattleSlots.cs" Link="Experimental\BattleDebug\BattleSlots.cs" />
     <!-- 第一批战斗增强补齐：战斗指令栏扩展、行动者高亮、战斗节奏、战斗特效、共享图标解析、副职业与难度 -->
     <Compile Include="..\host\Ui\NativeSe.cs" Link="Ui\NativeSe.cs" />
+    <Compile Include="..\host\Ui\BitmapOverlay.cs" Link="Ui\BitmapOverlay.cs" />
+    <Compile Include="..\host\Ui\GameDialogs.cs" Link="Ui\GameDialogs.cs" />
+    <Compile Include="..\host\Ui\IOverlayController.cs" Link="Ui\IOverlayController.cs" />
+    <Compile Include="..\host\Ui\NativeDialogPresentation.cs" Link="Ui\NativeDialogPresentation.cs" />
+    <Compile Include="..\host\Ui\UiModule.cs" Link="Ui\UiModule.cs" />
+    <!-- 公共对话框/功能模块：改车复原（ChassisRestoration）、批量出售（StampShopSell）、仓库批量寄存（StorageDeposit）与多周目默认配置 -->
+    <Compile Include="..\host\Features\NpcDialog\*.cs" Link="Features\NpcDialog\%(Filename)%(Extension)" />
+    <Compile Include="..\host\Features\ChassisRestoration\*.cs" Link="Features\ChassisRestoration\%(Filename)%(Extension)" />
+    <Compile Include="..\host\Features\StampShopSell\*.cs" Link="Features\StampShopSell\%(Filename)%(Extension)" />
+    <Compile Include="..\host\Features\StorageDeposit\*.cs" Link="Features\StorageDeposit\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\host\Features\StampShopSell\icons\*.png" LogicalName="StampShopIcon.%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="..\host\Experimental\NgDifficulty\difficulty.json" LogicalName="difficulty.json" WithCulture="false" />
     <Compile Include="..\host\SharedIcons.cs" Link="SharedIcons.cs" />
     <Compile Include="..\host\Experimental\NgDifficulty\NgDifficulty.cs" Link="Experimental\NgDifficulty\NgDifficulty.cs" />
     <Compile Include="..\host\Experimental\TankReplaceConfirm\TankReplaceConfirm.cs" Link="Experimental\TankReplaceConfirm\TankReplaceConfirm.cs" />

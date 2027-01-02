@@ -134,6 +134,8 @@ internal sealed class AndroidSettings
     public int ActorBlue { get; set; } = 40;
     public bool BattleCommands { get; set; } = true;
     public bool AllowUnsafeSavestate { get; set; }
+    public bool AutoSaveEnabled { get; set; } = true;
+    public int AutoSaveIntervalMinutes { get; set; } = AutoSaveManager.DefaultIntervalMinutes;
     public bool ShowPerfOverlay { get; set; } = false;
     public int OverlayFlags { get; set; } = 0x0F;
 
@@ -404,6 +406,8 @@ internal sealed class AndroidSettings
                     case "actor_blue": ActorBlue = Math.Clamp(Int(value, ActorBlue), 0, 255); break;
                     case "battle_commands": BattleCommands = Bool(value, BattleCommands); break;
                     case "allow_unsafe_savestate": AllowUnsafeSavestate = Bool(value, AllowUnsafeSavestate); break;
+                    case "auto_save_enabled": AutoSaveEnabled = Bool(value, AutoSaveEnabled); break;
+                    case "auto_save_interval_minutes": AutoSaveIntervalMinutes = Math.Clamp(Int(value, AutoSaveIntervalMinutes), 1, 60); break;
                     case "show_perf_overlay": ShowPerfOverlay = Bool(value, ShowPerfOverlay); break;
                     case "overlay_flags": OverlayFlags = Int(value, OverlayFlags) & 0x0F; break;
                     case "battle_transition_mode": BattleTransitionMode = Math.Clamp(Int(value, BattleTransitionMode), 0, 9); break;
@@ -555,6 +559,8 @@ internal sealed class AndroidSettings
                 $"actor_blue={Math.Clamp(ActorBlue, 0, 255)}",
                 $"battle_commands={(BattleCommands ? 1 : 0)}",
                 $"allow_unsafe_savestate={(AllowUnsafeSavestate ? 1 : 0)}",
+                $"auto_save_enabled={(AutoSaveEnabled ? 1 : 0)}",
+                $"auto_save_interval_minutes={Math.Clamp(AutoSaveIntervalMinutes, 1, 60)}",
                 $"show_perf_overlay={(ShowPerfOverlay ? 1 : 0)}",
                 $"overlay_flags={OverlayFlags & 0x0F}",
                 $"battle_transition_mode={Math.Clamp(BattleTransitionMode, 0, 9)}",

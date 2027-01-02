@@ -102,16 +102,27 @@ internal static class NgDifficulty
     internal static void Install()
     {
         if (installed) return;
+#if ANDROID
+        string userDiffPath = Path.Combine(MetalMax3.Android.AndroidPaths.UserDir, "difficulty.json");
+        string dataDiffPath = Path.Combine(MetalMax3.Android.AndroidPaths.DataDir, "difficulty.json");
+        string? diffJson = File.Exists(userDiffPath) ? File.ReadAllText(userDiffPath)
+            : File.Exists(dataDiffPath) ? File.ReadAllText(dataDiffPath)
+            : ReadEmbeddedDifficultyJson();
+        try
+        {
+            if (string.IsNullOrWhiteSpace(diffJson)) throw new FileNotFoundException("未找到 difficulty.json（外部与内嵌均缺失）");
+            levels = Parse(diffJson);
+        }
+#else
         string userDiffPath = Path.Combine(AppContext.BaseDirectory, "user", "difficulty.json");
         string dataDiffPath = Path.Combine(AppContext.BaseDirectory, "data", "difficulty.json");
         string diffPath = File.Exists(userDiffPath) ? userDiffPath : dataDiffPath;
         try { levels = Parse(File.ReadAllText(diffPath)); }
+#endif
         catch (Exception ex)
         {
             GameLogger.Info("NG", $"难度配置读取失败，保留原版流程。{ex.Message}");
-#if !ANDROID
             GameDialogs.ShowDebugToast("难度配置无效，请检查 difficulty.json");
-#endif
             return;
         }
         installed = true;
@@ -188,12 +199,17 @@ internal static class NgDifficulty
         return name.Length > 2 && name.EndsWith("难度", StringComparison.Ordinal) ? name[..^2] : name;
     }
 
+    private static string? ReadEmbeddedDifficultyJson()
+    {
+        using var stream = typeof(NgDifficulty).Assembly.GetManifestResourceStream("difficulty.json");
+        if (stream is null) return null;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
     private static bool Show(RecompContext c, out bool restart)
     {
         restart = false;
-#if ANDROID
-        return false;
-#else
         int stars = M.Peek<byte>(StarsAddress), slot = M.Peek<byte>(StarsAddress+1) + 1;
         string title = $"记忆 {slot}   ·   {stars} 星";
         var actions = new List<GameDialogs.Option> { new(0, "继续游戏") };
@@ -221,6 +237,5 @@ internal static class NgDifficulty
             return true;
         }
         return true;
-#endif
     }
 }

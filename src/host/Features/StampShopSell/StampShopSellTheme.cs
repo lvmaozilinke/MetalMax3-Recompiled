@@ -1,3 +1,4 @@
+#if !MM3_ANDROID
 using System.Drawing;
 
 namespace MetalMax3.Features.StampShopSell;
@@ -94,3 +95,4 @@ internal static class StampShopSellTheme
         return $"#{c.R:X2}{c.G:X2}{c.B:X2}";
     }
 }
+#endif

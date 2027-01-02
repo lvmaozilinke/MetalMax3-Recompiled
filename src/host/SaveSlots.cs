@@ -133,13 +133,9 @@ internal static class SaveSlots
     {
         try
         {
-#if !ANDROID
             const string restricted = "请在地图上可以自由行动时存档。";
             bool isSafe = NativeGame.Service.NativeFieldService.CanSave;
             if (!allowUnsafe && !isSafe) { message = restricted; return false; }
-#else
-            bool isSafe = true;
-#endif
             if (!LibRecomp.Savestate.Capture(out byte[] snapshot, out string captureMessage))
             {
                 message = "即时存档捕获失败: " + captureMessage;
@@ -147,16 +143,10 @@ internal static class SaveSlots
             }
 
             Directory.CreateDirectory(DirectoryOf(dataFolder));
-#if !ANDROID
             isSafe = NativeGame.Service.NativeFieldService.CanSave;
             if (!allowUnsafe && !isSafe) { message = restricted; return false; }
-#endif
             string path = StatePathOf(dataFolder, slot);
-#if !ANDROID
-            SaveExtensions.Commit(path,snapshot);
-#else
-            File.WriteAllBytes(path, snapshot);
-#endif
+            SaveExtensions.Commit(path, snapshot);
             try { File.WriteAllText(ModePathOf(dataFolder, slot), isSafe ? "safe" : "free"); } catch { }
             string modeTag = isSafe ? "安全" : "自由";
             message = $"已保存到槽位 {slot}([{modeTag}] 内存即时存档,{snapshot.Length / 1024} KB)。";
@@ -214,13 +204,9 @@ internal static class SaveSlots
             }
 
             string info;
-#if !MM3_ANDROID
             bool imported = gameId == "mm3"
                 ? Experimental.SoldierTrial.ImportSave(path, out info)
                 : LibRecomp.Game.ImportSave(path, gameId, out info);
-#else
-            bool imported = LibRecomp.Game.ImportSave(path, gameId, out info);
-#endif
             if (!imported)
             {
                 message = "读档失败: " + info;

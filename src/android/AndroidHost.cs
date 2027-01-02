@@ -182,7 +182,7 @@ internal static unsafe class AndroidHost
         {
             try
             {
-                Settings.Save(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+                Settings.Save(AndroidPaths.SettingsPath);
                 // 让原生联机面板的"服务器地址 / 昵称"显示跟上宿主侧改动。
                 AndroidUi.MarkWanSettingsDirty();
             }
@@ -305,7 +305,7 @@ internal static unsafe class AndroidHost
     {
         PerfRecorder.Stop();
         StopWanQuietly("restart");
-        Settings.Save(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+        Settings.Save(AndroidPaths.SettingsPath);
         SaveNow();
         var ctx = _context;
         if (ctx is not null)
@@ -391,17 +391,24 @@ internal static unsafe class AndroidHost
         }
 
         NTRModern.GeometryDebug.UnlockGeometryCycles = true;
-        AndroidLog.Info($"Android host init: data={AndroidPaths.DataDir} flight={AndroidLog.FlightRecorderPath} budget={Video.CpuBudgetScale:0.##}x unlockGe={NTRModern.GeometryDebug.UnlockGeometryCycles}");
+        AndroidLog.Info($"Android host init: data={AndroidPaths.DataDir} user={AndroidPaths.UserDir} flight={AndroidLog.FlightRecorderPath} budget={Video.CpuBudgetScale:0.##}x unlockGe={NTRModern.GeometryDebug.UnlockGeometryCycles}");
 
-        Settings.Load(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+        Settings.Load(AndroidPaths.SettingsPath);
         AndroidGamepad.SwapAbXy = Settings.GamepadSwapAbXy;
         LoadOverlayLayouts();
-        // 金手指：文件驱动自定义金手指（AR 码）默认位于 data/cheats/custom.txt（不存在则生成模板）。
+        // 金手指：文件驱动自定义金手指（AR 码）统一位于 user/cheats/custom.txt（不存在则生成模板）。
         // 必须在 UI 初始化前完成，这样「设置 → 金手指」页一打开就能看到状态与分组列表（与桌面 Program 启动顺序一致）。
-        CustomCheats.Initialize(AndroidPaths.DataDir);
+        CustomCheats.Initialize(AndroidPaths.UserDir);
         AndroidLog.Info($"cheats: initialized custom file={CustomCheats.FilePath} status={CustomCheats.Status}");
-        // 肉鸽远征：独立存档位于 data/saves/roguelike，不占用原版存档槽。
-        MetalMax3.Roguelike.RoguelikeRuntime.Initialize(AndroidPaths.DataDir);
+        // 肉鸽远征：独立存档位于 user/saves/roguelike，不占用原版存档槽。
+        MetalMax3.Roguelike.RoguelikeRuntime.Initialize(AndroidPaths.UserDir);
+        // 后台自动即时存档管理器：统一存储在 user/saves/slots/auto/，与 PC 端同格式。
+        s_autoSaveManager = new AutoSaveManager(
+            AndroidPaths.UserDir,
+            Settings.AutoSaveEnabled,
+            Settings.AutoSaveIntervalMinutes,
+            WritePngRgba);
+        s_lastAutoSaveTickMs = System.Environment.TickCount64;
         // 侧边抽屉里选择的游戏速度（0.5x~4x）：帧节拍倍率，跨启动持久化。
         Video.SetSpeedMultiplier(Settings.GameSpeedMultiplier);
         if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MM3_HD_BATTLE_BG")))
@@ -425,11 +432,12 @@ internal static unsafe class AndroidHost
         FrameRenderer.DefaultPipelineCachePath = Path.Combine(AndroidPaths.DataDir, "vk-pipelines.cache");
 
         Game.RegisterConfigPath(AndroidPaths.DataDir);
+        Game.RegisterUserPath(AndroidPaths.UserDir);
         Game.Register(new GameEntry(GameId, InternalName, RomSha1, SaveType.EEPROM64K));
 
         Program.RegisterRecompiledSections();
         Program.InstallCleanPatches();
-        WanNativeBattleDriver.SetDataFolder(AndroidPaths.DataDir);
+        WanNativeBattleDriver.SetDataFolder(AndroidPaths.UserDir);
         WanNativeBattleDriver.InstallHooks();
 
         // Shared battle HD backdrop pack & experimental features (same code as desktop host).
@@ -505,6 +513,8 @@ internal static unsafe class AndroidHost
             MetalMax3.Experimental.VehiclePassengerField.Install(inBattle);
         }
         ApplyLiveExperimentalSettings();
+        var hostSettings = HostSettings.FromAndroid(Settings);
+        MetalMax3.Ui.UiModuleRegistry.InstallAll(new MetalMax3.Ui.UiModuleContext(RomSha1, hostSettings.RmiWindowedDebug, hostSettings));
 
         LibRecomp.Game.OnMissingFunction = OnMissingFunction;
 
@@ -646,7 +656,7 @@ internal static unsafe class AndroidHost
         for (int i = 0; i < count; i++)
         {
             int slot = i + 1;
-            string path = SaveSlots.StatePathOf(AndroidPaths.DataDir, slot);
+            string path = SaveSlots.StatePathOf(AndroidPaths.UserDir, slot);
             if (File.Exists(path))
             {
                 var info = new FileInfo(path);
@@ -678,8 +688,8 @@ internal static unsafe class AndroidHost
         }
 
         const long maxStateBytes = 64L * 1024 * 1024;
-        string dir = SaveSlots.DirectoryOf(AndroidPaths.DataDir);
-        string targetPath = SaveSlots.StatePathOf(AndroidPaths.DataDir, slot);
+        string dir = SaveSlots.DirectoryOf(AndroidPaths.UserDir);
+        string targetPath = SaveSlots.StatePathOf(AndroidPaths.UserDir, slot);
         string tempPath = targetPath + ".incoming";
         try
         {
@@ -714,7 +724,7 @@ internal static unsafe class AndroidHost
             }
 
             File.Move(tempPath, targetPath, overwrite: true);
-            SaveSlots.DeleteScreenshots(AndroidPaths.DataDir, slot);
+            SaveSlots.DeleteScreenshots(AndroidPaths.UserDir, slot);
             PublishSaveSlots();
             AndroidLog.Info($"STATE imported: {displayName} ({total} bytes) -> slot {slot}");
             return (true, $"已导入即时存档到槽位 {slot}：{displayName}（{total / 1024} KB）");
@@ -757,7 +767,7 @@ internal static unsafe class AndroidHost
         slot = Math.Clamp(slot, 1, SaveSlots.Count);
         try
         {
-            string srcPath = SaveSlots.StatePathOf(AndroidPaths.DataDir, slot);
+            string srcPath = SaveSlots.StatePathOf(AndroidPaths.UserDir, slot);
             if (!File.Exists(srcPath))
             {
                 return (false, $"槽位 {slot} 为空，没有可分享的即时存档。");
@@ -1285,6 +1295,25 @@ internal static unsafe class AndroidHost
         else
             MetalMax3.Roguelike.RoguelikeBattleBridge.ResetActive();
         Game.SavePathOverride = MetalMax3.Roguelike.RoguelikeRuntime.DedicatedSavePathForStartup;
+
+        // 扩展存档（SaveExtensions）：与 PC 端完全一致地注册子职业/多周目难度等扩展模块，
+        // 并在读档时自动恢复配对的扩展模块数据。
+        MetalMax3.Ui.GameDialogs.CancelActive();
+        SaveExtensions.Begin(RomSha1);
+        RecordExtensions.Begin();
+        if (RomSha1 == RomVersions.ChineseMerged)
+        {
+            MetalMax3.Experimental.SoldierTrial.RegisterSaveData();
+        }
+        MetalMax3.Experimental.NgDifficulty.RegisterSaveData();
+        SaveExtensions.Restore(s_pendingStatePath, state);
+        if (SaveExtensions.Warning is string extWarn)
+        {
+            AndroidLog.Warn($"[SAVE-EXT] {extWarn}");
+            AndroidUi.ShowToast("扩展存档", extWarn, "warning", 6500);
+        }
+        s_pendingStatePath = null;
+
         ResetBattleTransition();
         ResetFieldHdAndroid();
         bool ok = Game.Start(GameId, model, userSettings, message =>
@@ -2655,7 +2684,10 @@ internal static unsafe class AndroidHost
                 _lastPresentedFrame = submittedNow;
                 lastPresentTs = nowTs;
                 renderer.Present(_width, _height);
+                MetalMax3.Ui.GameDialogs.UpdateUi(renderer.MainScreenBounds, renderer.SubScreenBounds);
+                MetalMax3.Ui.BitmapOverlay.Flush();
                 UpdateOverlayLayoutDetection(renderer);
+                TickAutoSave();
                 NDSRenderer.FrameRenderer.ForceRedrawPresent = false;
                 if (hasNewGameFrame)
                 {
@@ -2838,6 +2870,12 @@ internal static unsafe class AndroidHost
         // Visibility of the on-screen pad is owned by MainActivity's UI-thread poller (a View must not be touched
         // from this thread, and it also has to hide while the RmlUi UI is open).
         if (WanNativeBattleDriver.ShouldBlockUserInput)
+        {
+            Keypad.Pressed = 0;
+            return;
+        }
+
+        if (MetalMax3.Ui.GameDialogs.RouteButtons(buttons, suspended: _paused))
         {
             Keypad.Pressed = 0;
             return;
@@ -3585,7 +3623,7 @@ internal static unsafe class AndroidHost
         s_wanDsLaunchTriggered = true;
         s_wanRandomMapIndex = Random.Shared.Next(0, 1024);
         AndroidUi.CloseWanWindowAndPrelaunch();
-        WanNativeBattleDriver.SetDataFolder(AndroidPaths.DataDir);
+        WanNativeBattleDriver.SetDataFolder(AndroidPaths.UserDir);
         WanNativeBattleDriver.SetRandomMapIndex(s_wanRandomMapIndex);
         WanNativeBattleDriver.ArmDirectHost(s_wanSelectedSaveSlot, s_wanRules, s_wanSelectedCharSlot);
         PublishWanMatchLoadingIfChanged();
@@ -3605,7 +3643,7 @@ internal static unsafe class AndroidHost
 
     public static void WanOpenLobby()
     {
-        WanNativeBattleDriver.SetDataFolder(AndroidPaths.DataDir);
+        WanNativeBattleDriver.SetDataFolder(AndroidPaths.UserDir);
         s_wanSavesDirty = true;
         s_wanRoomStateDirty = true;
         WanMultiplayer.ProbeServerHealth(WanServerUrl, force: true);
@@ -3756,7 +3794,7 @@ internal static unsafe class AndroidHost
                     }
                     AndroidLog.Info($"wan: received DS_OPEN payload={payload}, arming direct guest battle");
                     AndroidUi.CloseWanWindowAndPrelaunch();
-                    WanNativeBattleDriver.SetDataFolder(AndroidPaths.DataDir);
+                    WanNativeBattleDriver.SetDataFolder(AndroidPaths.UserDir);
                     WanNativeBattleDriver.ArmDirectGuest(s_wanSelectedSaveSlot, s_wanSelectedCharSlot);
                     PublishWanMatchLoadingIfChanged();
                     LaunchWanDirectEmulation();
@@ -3802,7 +3840,7 @@ internal static unsafe class AndroidHost
             s_wanSavesDirty = false;
             try
             {
-                var (slots, defaultSlot) = WanBatterySaveReader.Read(AndroidPaths.DataDir);
+                var (slots, defaultSlot) = WanBatterySaveReader.Read(AndroidPaths.UserDir);
                 s_wanBatterySaves = slots;
                 s_wanDefaultSaveSlot = defaultSlot;
                 if (s_wanSelectedSaveSlot < 0 || s_wanSelectedSaveSlot >= slots.Length || !slots[s_wanSelectedSaveSlot].Valid)
@@ -3949,7 +3987,7 @@ internal static unsafe class AndroidHost
             s_wanSavesDirty = true;
             try
             {
-                var (slots, defaultSlot) = WanBatterySaveReader.Read(AndroidPaths.DataDir);
+                var (slots, defaultSlot) = WanBatterySaveReader.Read(AndroidPaths.UserDir);
                 s_wanBatterySaves = slots;
                 s_wanDefaultSaveSlot = defaultSlot;
                 if (s_wanSelectedSaveSlot < 0 || s_wanSelectedSaveSlot >= slots.Length || !slots[s_wanSelectedSaveSlot].Valid)
@@ -4374,7 +4412,7 @@ internal static unsafe class AndroidHost
                 try
                 {
                     // 只改 WAN 地址: 直接落盘 android.ini, 不调用 ApplyDisplayOptions (避免在 UI 线程碰渲染器)。
-                    Settings.Save(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+                    Settings.Save(AndroidPaths.SettingsPath);
                 }
                 catch (Exception e)
                 {
@@ -5020,7 +5058,7 @@ internal static unsafe class AndroidHost
 
     private static void SaveAndApply()
     {
-        Settings.Save(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+        Settings.Save(AndroidPaths.SettingsPath);
         ApplyLiveExperimentalSettings();
         ApplyDisplayOptions();
         _audio?.SetVolume(Settings.Volume, Settings.Muted);
@@ -5046,7 +5084,7 @@ internal static unsafe class AndroidHost
     public static void CycleRenderScale()
     {
         Settings.RenderScale = Settings.RenderScale >= 4 ? 1 : Settings.RenderScale + 1;
-        Settings.Save(Path.Combine(AndroidPaths.DataDir, "android.ini"));
+        Settings.Save(AndroidPaths.SettingsPath);
         ApplyDisplayOptions();
         AndroidLog.Info($"render scale -> {Settings.RenderScale}x");
     }
@@ -5055,8 +5093,12 @@ internal static unsafe class AndroidHost
 
     private static int _saveSlot = 1;
     private static int s_saveSlotsRevision;
+    private static AutoSaveManager? s_autoSaveManager;
+    private static int s_autoSaveSlotsRevision;
+    private static long s_lastAutoSaveTickMs;
+    private static string? s_pendingStatePath;
 
-    /// <summary>把 8 个即时存档槽位的存在/时间/缩略图路径发给原生 UI，并递增版本号。</summary>
+    /// <summary>把 8 个即时存档槽位的存在/模式/时间/缩略图路径发给原生 UI，并递增版本号。</summary>
     private static void PublishSaveSlots()
     {
         if (!AndroidUi.Ready)
@@ -5069,7 +5111,7 @@ internal static unsafe class AndroidHost
         for (int i = 0; i < count; i++)
         {
             int slot = i + 1;
-            string statePath = SaveSlots.StatePathOf(AndroidPaths.DataDir, slot);
+            string statePath = SaveSlots.StatePathOf(AndroidPaths.UserDir, slot);
             if (!File.Exists(statePath))
             {
                 continue;
@@ -5078,9 +5120,10 @@ internal static unsafe class AndroidHost
             var info = new UiBridge.Mm3SaveSlotInfo
             {
                 Exists = 1,
+                SaveMode = SaveSlots.ReadSaveMode(AndroidPaths.UserDir, slot),
                 SavedAtUnix = new DateTimeOffset(File.GetLastWriteTimeUtc(statePath)).ToUnixTimeSeconds(),
             };
-            string? screenshot = SaveSlots.FindScreenshotPath(AndroidPaths.DataDir, slot);
+            string? screenshot = SaveSlots.FindScreenshotPath(AndroidPaths.UserDir, slot);
             if (!string.IsNullOrEmpty(screenshot))
             {
                 byte* path = info.ScreenshotPath;
@@ -5095,6 +5138,165 @@ internal static unsafe class AndroidHost
         {
             UiBridge.mm3_ui_set_save_slots(ptr, count, s_saveSlotsRevision, _saveSlot);
         }
+        PublishAutoSaveSlots();
+    }
+
+    /// <summary>把最多 10 个后台自动存档元数据推送给原生 UI（按时间由近到远）。</summary>
+    private static void PublishAutoSaveSlots()
+    {
+        if (!AndroidUi.Ready || s_autoSaveManager is null)
+        {
+            return;
+        }
+
+        var entries = s_autoSaveManager.GetEntries();
+        int count = Math.Min(entries.Count, AutoSaveManager.MaxSlots);
+        var slots = new UiBridge.Mm3AutoSaveSlotInfo[AutoSaveManager.MaxSlots];
+        for (int i = 0; i < count; i++)
+        {
+            AutoSaveEntry e = entries[i];
+            var info = new UiBridge.Mm3AutoSaveSlotInfo
+            {
+                Exists = 1,
+                Tier = (int)e.Tier,
+                SaveMode = e.SaveMode,
+                SavedAtUnix = e.SavedAtUnix,
+            };
+            WriteFixedUtf8(info.Id, 48, e.Id);
+            string? screenshot = AutoSaveManager.GetScreenshotPath(AndroidPaths.UserDir, e);
+            if (!string.IsNullOrEmpty(screenshot))
+            {
+                WriteFixedUtf8(info.ScreenshotPath, 320, screenshot.Replace('\\', '/'));
+            }
+            slots[i] = info;
+        }
+
+        s_autoSaveSlotsRevision++;
+        fixed (UiBridge.Mm3AutoSaveSlotInfo* ptr = slots)
+        {
+            UiBridge.mm3_ui_set_auto_save_slots(
+                ptr,
+                count,
+                s_autoSaveSlotsRevision,
+                s_autoSaveManager.Enabled ? 1 : 0,
+                s_autoSaveManager.IntervalMinutes);
+        }
+    }
+
+    private static void WritePngRgba(string path, int width, int height, byte[] rgba)
+    {
+        if (width <= 0 || height <= 0 || rgba.Length < width * height * 4) return;
+        var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(
+            width, height, global::Android.Graphics.Bitmap.Config.Argb8888!);
+        if (bitmap is null) return;
+        try
+        {
+            var pixels = new int[width * height];
+            for (int i = 0, p = 0; i < pixels.Length; i++, p += 4)
+            {
+                pixels[i] = (rgba[p + 3] << 24) | (rgba[p] << 16)
+                            | (rgba[p + 1] << 8) | rgba[p + 2];
+            }
+            bitmap.SetPixels(pixels, 0, width, 0, 0, width, height);
+            using var stream = new FileStream(path, FileMode.Create, FileAccess.Write);
+            bitmap.Compress(global::Android.Graphics.Bitmap.CompressFormat.Png!, 100, stream);
+        }
+        finally
+        {
+            bitmap.Recycle();
+        }
+    }
+
+    private static void TickAutoSave()
+    {
+        if (s_autoSaveManager is null) return;
+        long nowMs = System.Environment.TickCount64;
+        double deltaSec = s_lastAutoSaveTickMs > 0 ? (nowMs - s_lastAutoSaveTickMs) / 1000.0 : 0.0;
+        s_lastAutoSaveTickMs = nowMs;
+        bool canAdvance = _gameStarted && !_paused && !WanMultiplayer.IsActive && !AndroidUi.IsMenuOpen;
+        bool canCapture = canAdvance && MetalMax3.NativeGame.Service.NativeFieldService.CanSave;
+        s_autoSaveManager.Tick(deltaSec, canAdvance, canCapture, () => CaptureAutoSavePayload(canCapture));
+        if (s_autoSaveManager.ConsumeDirty())
+        {
+            PublishAutoSaveSlots();
+        }
+    }
+
+    private static AutoSaveCapturePayload? CaptureAutoSavePayload(bool isSafe)
+    {
+        if (!LibRecomp.Savestate.Capture(out byte[] snapshot, out string captureMessage))
+        {
+            AndroidLog.Warn($"[AUTOSAVE] capture failed: {captureMessage}");
+            return null;
+        }
+        if (!MetalMax3.NativeGame.Service.NativeFieldService.CanSave)
+        {
+            return null;
+        }
+        byte[] packaged = SaveExtensions.CapturePackage(snapshot);
+        int shotW = 0, shotH = 0;
+        byte[]? shotRgba = null;
+        if (_renderer is not null)
+        {
+            try
+            {
+                _renderer.Render(FrameRenderer.Width, FrameRenderer.Height);
+                var shot = _renderer.TakeScreenshot();
+                if (shot is not null && shot.Width > 0 && shot.Height > 0 && shot.Pixels.Length > 0)
+                {
+                    shotW = shot.Width;
+                    shotH = shot.Height;
+                    shotRgba = shot.Pixels;
+                }
+            }
+            catch (Exception ex)
+            {
+                AndroidLog.Warn($"[AUTOSAVE] screenshot failed: {ex.Message}");
+            }
+        }
+        return new AutoSaveCapturePayload
+        {
+            PackagedSnapshot = packaged,
+            IsSafe = isSafe,
+            ShotWidth = shotW,
+            ShotHeight = shotH,
+            ShotRgba = shotRgba,
+        };
+    }
+
+    public static void LoadAutoSave(string id)
+    {
+        if (s_autoSaveManager is null || !s_autoSaveManager.TryGetStatePath(id, out string statePath))
+        {
+            AndroidUi.ShowToast("自动即时存档", "找不到指定的自动存档。", "warning", 3000);
+            return;
+        }
+        LoadStateFromPath(statePath, "自动即时存档");
+    }
+
+    public static void DeleteAutoSave(string id)
+    {
+        bool ok = s_autoSaveManager is not null && s_autoSaveManager.DeleteEntry(id, out _);
+        PublishAutoSaveSlots();
+        AndroidUi.ShowToast("自动即时存档", ok ? "已删除该条自动存档。" : "删除自动存档失败。", ok ? "info" : "warning", 2400);
+    }
+
+    public static void PromoteAutoSave(string id, int arg)
+    {
+        int slot = ResolveSlot(arg);
+        string msg = "";
+        bool ok = s_autoSaveManager is not null && s_autoSaveManager.PromoteToManualSlot(id, slot, out msg);
+        PublishSaveSlots();
+        AndroidUi.ShowToast("自动即时存档", ok ? $"已转存到手动槽位 {slot}。" : msg, ok ? "info" : "warning", 2800);
+    }
+
+    public static void ToggleAutoSave(bool enabled)
+    {
+        Settings.AutoSaveEnabled = enabled;
+        if (s_autoSaveManager is not null) s_autoSaveManager.Enabled = enabled;
+        Settings.Save(AndroidPaths.SettingsPath);
+        PublishAutoSaveSlots();
+        AndroidUi.ShowToast("自动即时存档", enabled ? "已开启后台自动存档。" : "已关闭后台自动存档。", "info", 2200);
     }
 
     private static void WriteFixedUtf8(byte* dest, int capacity, string? value)
@@ -5121,7 +5323,7 @@ internal static unsafe class AndroidHost
     private static bool TrySaveSlotScreenshot(int slot)
     {
         // 新快照已写入：先清掉旧缩略图，抓图失败时宁可显示“暂无截图”，也不能显示旧画面。
-        SaveSlots.DeleteScreenshots(AndroidPaths.DataDir, slot);
+        SaveSlots.DeleteScreenshots(AndroidPaths.UserDir, slot);
         if (_renderer is null)
         {
             return false;
@@ -5136,8 +5338,8 @@ internal static unsafe class AndroidHost
                 return false;
             }
 
-            Directory.CreateDirectory(SaveSlots.DirectoryOf(AndroidPaths.DataDir));
-            string path = SaveSlots.ScreenshotPathOf(AndroidPaths.DataDir, slot, DateTime.UtcNow.Ticks);
+            Directory.CreateDirectory(SaveSlots.DirectoryOf(AndroidPaths.UserDir));
+            string path = SaveSlots.ScreenshotPathOf(AndroidPaths.UserDir, slot, DateTime.UtcNow.Ticks);
             var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(
                 shot.Width, shot.Height, global::Android.Graphics.Bitmap.Config.Argb8888!);
             if (bitmap is null)
@@ -5187,17 +5389,17 @@ internal static unsafe class AndroidHost
 
         try
         {
-            if (SaveSlots.SaveState(AndroidPaths.DataDir, slot, out string slotInfo))
+            if (SaveSlots.SaveState(AndroidPaths.UserDir, slot, out string slotInfo, allowUnsafe: Settings.AllowUnsafeSavestate))
             {
                 TrySaveSlotScreenshot(slot);
                 PublishSaveSlots();
                 AndroidLog.Info($"[STATE] saved slot {slot}: {slotInfo}");
-                AndroidUi.ShowToast("即时存档槽位", $"已保存到槽位 {slot}。", "info", 2600);
+                AndroidUi.ShowToast("即时存档槽位", slotInfo, "info", 2600);
             }
             else
             {
                 AndroidLog.Error($"[STATE] save slot {slot} failed: {slotInfo}");
-                AndroidUi.ShowToast("即时存档槽位", "保存即时存档失败。", "warning", 3200);
+                AndroidUi.ShowToast("即时存档槽位", slotInfo, "warning", 3200);
             }
         }
         catch (Exception ex)
@@ -5218,10 +5420,15 @@ internal static unsafe class AndroidHost
     public static void LoadSlot(int arg)
     {
         int slot = ResolveSlot(arg);
-        string statePath = SaveSlots.StatePathOf(AndroidPaths.DataDir, slot);
+        string statePath = SaveSlots.StatePathOf(AndroidPaths.UserDir, slot);
+        LoadStateFromPath(statePath, $"槽位 {slot}");
+    }
+
+    private static void LoadStateFromPath(string statePath, string label)
+    {
         if (!File.Exists(statePath))
         {
-            AndroidUi.ShowToast("即时存档槽位", $"槽位 {slot} 还没有即时存档。", "warning", 3000);
+            AndroidUi.ShowToast("即时存档槽位", $"{label} 还没有即时存档。", "warning", 3000);
             return;
         }
 
@@ -5231,60 +5438,59 @@ internal static unsafe class AndroidHost
             candidate = File.ReadAllBytes(statePath);
             if (!LibRecomp.Savestate.TryRead(candidate, out _, out _, out _, out _, out _, out string stateError))
             {
-                AndroidLog.Error($"[STATE] invalid slot {slot}: {stateError}");
-                AndroidUi.ShowToast("即时存档槽位", $"槽位 {slot} 的存档无效或版本不兼容。", "warning", 3600);
+                AndroidLog.Error($"[STATE] invalid {label}: {stateError}");
+                AndroidUi.ShowToast("即时存档槽位", $"{label} 的存档无效或版本不兼容。", "warning", 3600);
                 return;
             }
         }
         catch (Exception ex)
         {
-            AndroidLog.Error($"[STATE] read slot {slot} failed", ex);
-            AndroidUi.ShowToast("即时存档槽位", $"读取槽位 {slot} 失败。", "warning", 3600);
+            AndroidLog.Error($"[STATE] read {label} failed", ex);
+            AndroidUi.ShowToast("即时存档槽位", $"读取 {label} 失败。", "warning", 3600);
             return;
         }
 
         EnsureAudio();
         if (_gameStarted)
         {
-            // 与桌面端一致：先放行（暂停状态下游戏线程停在帧尾不会看到退出标记），再停止旧游戏线程。
             _paused = false;
             if (!Game.StopForReload())
             {
-                AndroidLog.Error($"[STATE] stop for reload timed out (slot {slot})");
-                AndroidUi.ShowToast("即时存档槽位", $"读取槽位 {slot} 失败：当前游戏无法停止，请稍后重试。", "warning", 3600);
+                AndroidLog.Error($"[STATE] stop for reload timed out ({label})");
+                AndroidUi.ShowToast("即时存档槽位", $"读取 {label} 失败：当前游戏无法停止，请稍后重试。", "warning", 3600);
                 return;
             }
             _gameStarted = false;
-            // 清掉上一局动态加载/卸载过的 overlay 映射并重新登记续点表（Program.RegisterRecompiledSections 含 ResumeTargets）。
             Program.RegisterRecompiledSections();
         }
 
-        bool ok = StartGame(message => AndroidLog.Error($"[STATE] load slot {slot} start failed: {message}"), candidate);
+        s_pendingStatePath = statePath;
+        bool ok = StartGame(message => AndroidLog.Error($"[STATE] load {label} start failed: {message}"), candidate);
         if (ok)
         {
-            // 与桌面读档路径一致：清理宿主侧共乘暂存状态与狗的乘车记录。
             MetalMax3.Experimental.VehicleDogSeat.Reset();
             MetalMax3.Experimental.VehiclePassengerCombat.ResetTransfers();
             BattleAttackMemory.ResetBattle();
-        MetalMax3.Experimental.BattleCommandBar.Reset();
+            MetalMax3.Experimental.BattleCommandBar.Reset();
             ResetBattleTransition();
             ResetFieldHdAndroid();
-            AndroidLog.Info($"[STATE] loaded slot {slot} in process");
+            AndroidLog.Info($"[STATE] loaded {label} in process");
             PublishSaveSlots();
-            AndroidUi.ShowToast("即时存档槽位", $"已读取槽位 {slot}。", "info", 2600);
+            AndroidUi.ShowToast("即时存档槽位", $"已读取 {label}。", "info", 2600);
         }
         else
         {
+            s_pendingStatePath = null;
             _gameStarted = false;
-            AndroidUi.ShowToast("即时存档槽位", $"读取槽位 {slot} 失败。", "warning", 3200);
+            AndroidUi.ShowToast("即时存档槽位", $"读取 {label} 失败。", "warning", 3200);
         }
     }
 
     public static void DeleteSlot(int arg)
     {
         int slot = ResolveSlot(arg);
-        bool hadState = SaveSlots.HasState(AndroidPaths.DataDir, slot);
-        bool deleted = SaveSlots.DeleteState(AndroidPaths.DataDir, slot, out string deleteMessage);
+        bool hadState = SaveSlots.HasState(AndroidPaths.UserDir, slot);
+        bool deleted = SaveSlots.DeleteState(AndroidPaths.UserDir, slot, out string deleteMessage);
         AndroidLog.Info($"[STATE] delete slot {slot} ok={deleted} msg={deleteMessage}");
         PublishSaveSlots();
         string text = deleted

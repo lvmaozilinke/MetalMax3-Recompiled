@@ -1,3 +1,4 @@
+#if !MM3_ANDROID
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -150,3 +151,4 @@ internal static class StampShopSellIconLoader
         return true;
     }
 }
+#endif

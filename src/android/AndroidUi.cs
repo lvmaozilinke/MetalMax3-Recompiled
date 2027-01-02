@@ -1022,6 +1022,13 @@ internal static unsafe class AndroidUi
                     s_pendingSlotActions.Enqueue(((Mm3Action)action, arg));
                     break;
 
+                case Mm3Action.LoadAutoSave:
+                case Mm3Action.DeleteAutoSave:
+                case Mm3Action.PromoteAutoSave:
+                case Mm3Action.ToggleAutoSave:
+                    s_pendingAutoSaveActions.Enqueue(((Mm3Action)action, arg, ReadUtf8Arg(path)));
+                    break;
+
                 default:
                     break;
             }
@@ -1034,6 +1041,7 @@ internal static unsafe class AndroidUi
 
     // 槽位动作队列: OnAction(Android 主线程) 入队, presenter 线程 (Update / 暂停分支) 排空执行。
     private static readonly System.Collections.Concurrent.ConcurrentQueue<(Mm3Action Action, int Arg)> s_pendingSlotActions = new();
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<(Mm3Action Action, int Arg, string? Path)> s_pendingAutoSaveActions = new();
 
     // 自定义金手指动作队列（OnAction 主线程入队，presenter 线程排空；path 已在入队时从原生缓冲区拷成托管字符串）。
     private static readonly System.Collections.Concurrent.ConcurrentQueue<(Mm3Action Action, int Arg, string? Path)> s_pendingCheatActions = new();
@@ -1219,6 +1227,32 @@ internal static unsafe class AndroidUi
             catch (Exception e)
             {
                 AndroidLog.Error($"slot action {pending.Action} failed", e);
+            }
+        }
+
+        while (s_pendingAutoSaveActions.TryDequeue(out var auto))
+        {
+            try
+            {
+                switch (auto.Action)
+                {
+                    case Mm3Action.LoadAutoSave:
+                        AndroidHost.LoadAutoSave(auto.Path ?? "");
+                        break;
+                    case Mm3Action.DeleteAutoSave:
+                        AndroidHost.DeleteAutoSave(auto.Path ?? "");
+                        break;
+                    case Mm3Action.PromoteAutoSave:
+                        AndroidHost.PromoteAutoSave(auto.Path ?? "", auto.Arg);
+                        break;
+                    case Mm3Action.ToggleAutoSave:
+                        AndroidHost.ToggleAutoSave(auto.Arg != 0);
+                        break;
+                }
+            }
+            catch (Exception e)
+            {
+                AndroidLog.Error($"auto-save action {auto.Action} failed", e);
             }
         }
     }
