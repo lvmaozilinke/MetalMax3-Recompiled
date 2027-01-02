@@ -14,8 +14,8 @@
     <AssemblyName>mm3_android</AssemblyName>
 
     <ApplicationId>io.github.mm3recomp.android</ApplicationId>
-    <ApplicationVersion>6</ApplicationVersion>
-    <ApplicationDisplayVersion>2.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>7</ApplicationVersion>
+    <ApplicationDisplayVersion>2.2.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- 让共享源码区分 Android（无桌面端 HostSettings）与桌面宿主。 -->
     <DefineConstants>$(DefineConstants);MM3_ANDROID</DefineConstants>
