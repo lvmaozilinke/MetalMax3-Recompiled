@@ -166,6 +166,27 @@ try {
         throw "-SkipRecompile was given but build\recompiled is missing. Run without it first."
     }
 
+    # Verify ARM9 recompiled cache contains all required SoldierTrialHooks calls before packaging.
+    $arm9Dir = Join-Path $repo 'build\recompiled\ARM9'
+    $requiredArm9Hooks = @(
+        @{ File = 'funcs_74.cs'; Pattern = 'SoldierTrialHooks\.HasPassive' },
+        @{ File = 'funcs_76.cs'; Pattern = 'SoldierTrialHooks\.HasPassive' },
+        @{ File = 'funcs_76.cs'; Pattern = 'SoldierTrialHooks\.SwitchPage' },
+        @{ File = 'funcs_76.cs'; Pattern = 'SoldierTrialHooks\.BuildList' },
+        @{ File = 'funcs_76.cs'; Pattern = 'SoldierTrialHooks\.Maximum' },
+        @{ File = 'funcs_76.cs'; Pattern = 'SoldierTrialHooks\.Selected' }
+    )
+    foreach ($chk in $requiredArm9Hooks) {
+        $fp = Join-Path $arm9Dir $chk.File
+        if (-not (Test-Path $fp) -or -not (Select-String -Path $fp -Pattern $chk.Pattern -Quiet)) {
+            throw "build\recompiled\ARM9\$($chk.File) is missing $($chk.Pattern)! Re-run without -SkipRecompile to regenerate ARM9."
+        }
+    }
+    if (-not $EmbedHd -and (Test-Path (Join-Path $assetsDir 'texturepack\battle_3d'))) {
+        Write-Warning "Leftover HD pack found in '$assetsDir' while -EmbedHd is not set; cleaning it to avoid bloating the APK."
+        Remove-Item (Join-Path $assetsDir 'texturepack\battle_3d'), (Join-Path $assetsDir 'texturepack\world_3d') -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
     # ---------------------------------------------------------------- 2. native UI cross-compile
     $nativeDir = Join-Path $repo 'android\native'
     # Native output directories use the historical names build-arm64 / build-x64; mm3.android.csproj references
@@ -313,8 +334,33 @@ try {
     $target = Join-Path $outDir $targetName
     Copy-Item $apk.FullName $target -Force
 
+    # Verify final signed APK actually carries SoldierTrialHooks inside lib/<abi>/libassembly-store.so.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $storeEntryName = "lib/$Abi/libassembly-store.so"
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($target)
+    try {
+        $storeEntry = $zip.GetEntry($storeEntryName)
+        if (-not $storeEntry) {
+            throw "APK is missing '$storeEntryName'; cannot verify compiled hooks."
+        }
+        $ms = New-Object System.IO.MemoryStream
+        try {
+            $stream = $storeEntry.Open()
+            try { $stream.CopyTo($ms) } finally { $stream.Dispose() }
+            $storeText = [System.Text.Encoding]::Latin1.GetString($ms.ToArray())
+            foreach ($sym in @('SoldierTrialHooks', 'SwitchPage', 'BuildList', 'Maximum')) {
+                if (-not $storeText.Contains($sym)) {
+                    throw "APK '$storeEntryName' is missing symbol '$sym'! Aborting to prevent shipping a stale mm3_recompiled.dll."
+                }
+            }
+        }
+        finally { $ms.Dispose() }
+    }
+    finally { $zip.Dispose() }
+
     Write-Host ""
     Write-Host "APK: $target ($([math]::Round($apk.Length / 1MB, 1)) MB)"
+    Write-Host "Verify: $storeEntryName contains SoldierTrialHooks (OK)"
 
     if ($Install) {
         $adb = Join-Path $sdkRoot 'platform-tools\adb.exe'
