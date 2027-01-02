@@ -57,7 +57,7 @@ internal sealed class AndroidSettings
     /// because the fallback (-O0) shader path used by Adreno 6xx-class GPUs is pixel bound - 2x costs 4x the work
     /// for content that is only 256x192 to begin with.
     /// </summary>
-    public int RenderScale { get; set; } = 1;
+    public int RenderScale { get; set; } = 4;
 
     /// <summary>
     /// 3D internal render scale (1..4): the compute rasterizer draws the 3D layer at 256*scale x 192*scale, which is
@@ -66,7 +66,7 @@ internal sealed class AndroidSettings
     /// </summary>
     public int RenderScale3D { get; set; } = 4;
 
-    /// <summary>实验性 120FPS / 3D 帧间插值开关（安卓端默认关闭）。</summary>
+    /// <summary>实验性 120FPS / 3D 帧间插值开关（安卓端默认关闭以保证稳定 60Hz 逻辑与音频；可在抽屉手动开启）。</summary>
     public bool Fps120Experimental { get; set; } = false;
 
     /// <summary>
@@ -111,7 +111,11 @@ internal sealed class AndroidSettings
     public bool NgDifficulty { get; set; } = true;
 
     // ---- remaining Mm3UiSettings fields (defaults aligned with src/host/Settings.cs 377001d) ----
-    public int PipBorderWidth { get; set; } = NDSRenderer.ViewOptions.DefaultPipBorderWidth;
+    /// <summary>
+    /// 默认取 MaxPipBorderWidth (32) 使 blackBgScale=1.0，在默认 CornerOverlay 且无滤镜时跳过全屏 2560x1564 PostFilter 通道
+    /// （移动端实测可省 ~11ms/帧）。用户手动调低黑底比例或开启滤镜/透明度时仍自动走完整 PostFilter。
+    /// </summary>
+    public int PipBorderWidth { get; set; } = NDSRenderer.ViewOptions.MaxPipBorderWidth;
     public bool TankReplaceConfirm { get; set; } = true;
     public int UiStyle { get; set; } = 1;
     public int BattleActionGap { get; set; } = 1;
@@ -356,8 +360,8 @@ internal sealed class AndroidSettings
                     case "horizontal_small_pos": HorizontalSmallPos = Math.Clamp(Int(value, HorizontalSmallPos), 0, 2); break;
                     case "volume": Volume = Int(value, Volume); break;
                     case "muted": Muted = Bool(value, Muted); break;
-                    case "render_scale": RenderScale = Int(value, RenderScale); break;
-                    case "render_scale_3d": RenderScale3D = Int(value, RenderScale3D); break;
+                    case "render_scale": RenderScale = Math.Clamp(Int(value, RenderScale), 1, 4); break;
+                    case "render_scale_3d": RenderScale3D = Math.Clamp(Int(value, RenderScale3D), 1, 4); break;
                     case "fps_120_experimental": Fps120Experimental = Bool(value, Fps120Experimental); break;
                     case "game_speed": GameSpeed = Math.Clamp(Int(value, GameSpeed), 0, GameSpeedMultipliers.Length - 1); break;
                     case "hd_battle_bg": HdBattleBg = Bool(value, HdBattleBg); break;
@@ -507,8 +511,8 @@ internal sealed class AndroidSettings
                 $"horizontal_small_pos={Math.Clamp(HorizontalSmallPos, 0, 2)}",
                 $"volume={Volume}",
                 $"muted={(Muted ? 1 : 0)}",
-                $"render_scale={RenderScale}",
-                $"render_scale_3d={RenderScale3D}",
+                $"render_scale={Math.Clamp(RenderScale, 1, 4)}",
+                $"render_scale_3d={Math.Clamp(RenderScale3D, 1, 4)}",
                 $"fps_120_experimental={(Fps120Experimental ? 1 : 0)}",
                 $"game_speed={Math.Clamp(GameSpeed, 0, GameSpeedMultipliers.Length - 1)}",
                 $"hd_battle_bg={(HdBattleBg ? 1 : 0)}",

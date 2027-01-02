@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds the Android (arm64-v8a) APK of Metal Max 3 from your own .nds ROM.
 

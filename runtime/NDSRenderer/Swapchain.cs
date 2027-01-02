@@ -29,6 +29,7 @@ internal sealed unsafe class Swapchain : IDisposable
 
     /// <summary>当前交换链实际使用的呈现模式。默认 <see cref="PresentModeKHR.FifoKhr"/>,与原版行为一致。</summary>
     public PresentModeKHR ActivePresentMode { get; private set; } = PresentModeKHR.FifoKhr;
+    public event Action? Recreated;
 
     /// <summary>
     /// 当前呈现模式是否被垂直同步锁定(只能按显示器刷新率呈现)。
@@ -179,11 +180,10 @@ internal sealed unsafe class Swapchain : IDisposable
             preTransform = SurfaceTransformFlagsKHR.IdentityBitKhr;
         }
 
+        var presentMode = ChoosePresentMode();
         LogSwapchain($"extent={extent.Width}x{extent.Height} requested={width}x{height} " +
                      $"currentTransform={capabilities.CurrentTransform} using={preTransform} " +
-                     $"identitySupported={identitySupported}");
-
-        var presentMode = ChoosePresentMode();
+                     $"identitySupported={identitySupported} presentMode={presentMode}");
 
         var info = new SwapchainCreateInfoKHR
         {
@@ -222,6 +222,7 @@ internal sealed unsafe class Swapchain : IDisposable
         (Width, Height, Format) = (extent.Width, extent.Height, format.Format);
         _needsRecreating = false;
         _hasSwapchain = true;
+        Recreated?.Invoke();
         return true;
     }
 

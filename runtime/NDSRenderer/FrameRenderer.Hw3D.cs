@@ -135,6 +135,8 @@ public sealed unsafe partial class FrameRenderer
     private bool _hw3dCheckAwaitingReadback;
     private uint _hw3dCheckClearPixel;
     private uint _hw3dCheckMargin;
+    private bool _hw3dDirectColorValid;
+    private uint _hw3dDirectMargin;
 
     private int _hw3dOpaqueVertexCount;
     private int _hw3dTranslucentVertexCount;
@@ -940,6 +942,8 @@ public sealed unsafe partial class FrameRenderer
         DestroyHw3DTargets();
         CreateHw3DTargets(scale3D);
         UpdateHw3DPackDescriptor();
+        _hw3dDirectColorValid = false;
+        UpdateHwCompositeHw3DDescriptors();
         Log($"Hw3D targets resized -> {_hw3dTargetWidth}x{_hw3dTargetHeight} ({_hw3dScale}x)");
     }
 
@@ -1568,7 +1572,20 @@ public sealed unsafe partial class FrameRenderer
         }
     }
 
-    private bool TryPackHw3DVertices(uint disp3dcnt, uint margin)
+    private bool IsEngineABg0HofsZero()
+    {
+        int stride = VideoFrame.WordsPerLine * sizeof(uint);
+        for (int line = 0; line < Video.VisibleLines; line++)
+        {
+            if ((ReadFrameU16(line * stride + 0x10) & 0x1FFu) != 0u)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private bool TryPackHw3DVertices(uint disp3dcnt, uint margin, bool zeroBg0Hofs)
     {
         int mainCount = _uploadedMainPolygonCount;
         int mainOffset = _uploadedPolygonsOffset;
@@ -1589,14 +1606,27 @@ public sealed unsafe partial class FrameRenderer
         }
 
         int writeCursor = 0;
-        if (!PackHw3DWindow(ScreenWindow, screenOffset, screenCount, disp3dcnt, 0, ref writeCursor, cullX: screenCullX))
+        int w3d = (int)_hw3dTargetWidth;
+        if (!PackHw3DWindow(ScreenWindow, screenOffset, screenCount, disp3dcnt, 0, ref writeCursor, cullX: screenCullX, cullMinX: 0, cullMaxX: w3d))
         {
             return false;
         }
         if (margin > 0)
         {
-            if (!PackHw3DWindow(LeftWindow, marginOffset, marginCount, disp3dcnt, -(int)_hw3dTargetWidth, ref writeCursor, cullX: true) ||
-                !PackHw3DWindow(RightWindow, marginOffset, marginCount, disp3dcnt, (int)_hw3dTargetWidth, ref writeCursor, cullX: true))
+            int marginPx = Math.Clamp((int)margin * _hw3dScale, 0, w3d);
+            int leftCullMin = -w3d;
+            int leftCullMax = 0;
+            int rightCullMin = w3d;
+            int rightCullMax = w3d * 2;
+            if (zeroBg0Hofs && marginPx > 0 && marginPx < w3d)
+            {
+                int leftX0 = (w3d - marginPx) & ~31;
+                int rightW = Math.Min(w3d, (marginPx + 31) & ~31);
+                leftCullMin = -w3d + leftX0;
+                rightCullMax = w3d + rightW;
+            }
+            if (!PackHw3DWindow(LeftWindow, marginOffset, marginCount, disp3dcnt, -w3d, ref writeCursor, cullX: true, cullMinX: leftCullMin, cullMaxX: leftCullMax) ||
+                !PackHw3DWindow(RightWindow, marginOffset, marginCount, disp3dcnt, w3d, ref writeCursor, cullX: true, cullMinX: rightCullMin, cullMaxX: rightCullMax))
             {
                 return false;
             }
@@ -1618,9 +1648,8 @@ public sealed unsafe partial class FrameRenderer
         return hi >= minX && lo < maxX;
     }
 
-    private bool PackHw3DWindow(uint windowIndex, int listOffset, int polygonCount, uint disp3dcnt, int originPx, ref int writeCursor, bool cullX)
+    private bool PackHw3DWindow(uint windowIndex, int listOffset, int polygonCount, uint disp3dcnt, int originPx, ref int writeCursor, bool cullX, int cullMinX, int cullMaxX)
     {
-        int windowMaxX = originPx + (int)_hw3dTargetWidth;
         int opaqueVertices = 0;
         int translucentVertices = 0;
         for (int i = 0; i < polygonCount; i++)
@@ -1632,7 +1661,7 @@ public sealed unsafe partial class FrameRenderer
             {
                 continue;
             }
-            if (cullX && !PolygonIntersectsWindowX(polyOffset + PolygonHeaderWords * sizeof(uint), vertexCount, originPx, windowMaxX))
+            if (cullX && !PolygonIntersectsWindowX(polyOffset + PolygonHeaderWords * sizeof(uint), vertexCount, cullMinX, cullMaxX))
             {
                 continue;
             }
@@ -1669,7 +1698,7 @@ public sealed unsafe partial class FrameRenderer
             {
                 continue;
             }
-            if (cullX && !PolygonIntersectsWindowX(polyOffset + PolygonHeaderWords * sizeof(uint), vertexCount, originPx, windowMaxX))
+            if (cullX && !PolygonIntersectsWindowX(polyOffset + PolygonHeaderWords * sizeof(uint), vertexCount, cullMinX, cullMaxX))
             {
                 continue;
             }
@@ -1861,7 +1890,7 @@ public sealed unsafe partial class FrameRenderer
         Log($"hw3d-stats: polys={polygonCount} opaque={opaque} translucent={translucent} tri={tri} quad={quad} >4={more} wire={wire} dot={dot} shadowMask={shadowMask} shadow={shadow} fmt={string.Join('/', formats)} uniqueTex={unique} atlasCached={_hw3dAtlasCache.Count} uploads={_hw3dPendingUploads.Count} estRgbaKB={textureBytes / 1024} disp3dcnt=0x{disp3d:X4} texKb={mappedTexKb} palKb={mappedPalKb} vram={vramHex}");
     }
 
-    private bool TryRunHw3D(DrawParameters parameters, bool force = false)
+    private bool TryRunHw3D(DrawParameters parameters, bool force = false, bool directComposite = false)
     {
         if (!CanUseHw3D(parameters, force))
         {
@@ -1869,9 +1898,10 @@ public sealed unsafe partial class FrameRenderer
         }
 
         uint disp3dcnt = ReadFrameU32(RenderingOffset) & 0xFFFFu;
+        bool zeroBg0Hofs = IsEngineABg0HofsZero();
 
         long packStart = Stopwatch.GetTimestamp();
-        if (!TryPackHw3DVertices(disp3dcnt, parameters.Margin))
+        if (!TryPackHw3DVertices(disp3dcnt, parameters.Margin, zeroBg0Hofs))
         {
             return false;
         }
@@ -2026,6 +2056,10 @@ public sealed unsafe partial class FrameRenderer
         ulong vbOffset = 0;
         uint mode = (uint)Hw3DDebugMode;
 
+        int marginPx = Math.Clamp((int)parameters.Margin * _hw3dScale, 0, (int)_hw3dTargetWidth);
+        int leftX0 = ((int)_hw3dTargetWidth - marginPx) & ~31;
+        int rightW = Math.Min((int)_hw3dTargetWidth, (marginPx + 31) & ~31);
+        bool skipPackCopy = directComposite && !force;
         for (int p = 0; p < _hw3dWindowPassCount; p++)
         {
             var pass = _hw3dWindowPasses[p];
@@ -2035,9 +2069,41 @@ public sealed unsafe partial class FrameRenderer
             packBegin.Framebuffer = _hw3dPackFramebuffer[wi];
             DescriptorSet packSet = _hw3dPackSets[wi];
 
+            Rect2D passArea = renderArea;
+            Rect2D passScissor = renderArea;
+            if (marginPx > 0 && marginPx < (int)_hw3dTargetWidth)
+            {
+                if (wi == 1)
+                {
+                    if (zeroBg0Hofs)
+                    {
+                        passArea = new Rect2D(new Offset2D(leftX0, 0), new Extent2D((uint)((int)_hw3dTargetWidth - leftX0), _hw3dTargetHeight));
+                        passScissor = passArea;
+                    }
+                    else
+                    {
+                        passScissor = new Rect2D(new Offset2D((int)_hw3dTargetWidth - marginPx, 0), new Extent2D((uint)marginPx, _hw3dTargetHeight));
+                    }
+                }
+                else if (wi == 2)
+                {
+                    if (zeroBg0Hofs)
+                    {
+                        passArea = new Rect2D(new Offset2D(0, 0), new Extent2D((uint)rightW, _hw3dTargetHeight));
+                        passScissor = passArea;
+                    }
+                    else
+                    {
+                        passScissor = new Rect2D(new Offset2D(0, 0), new Extent2D((uint)marginPx, _hw3dTargetHeight));
+                    }
+                }
+            }
+            begin.RenderArea = passArea;
+            packBegin.RenderArea = passArea;
+
             _vulkan.Api.CmdBeginRenderPass(_commandBuffer, &begin, SubpassContents.Inline);
             _vulkan.Api.CmdSetViewport(_commandBuffer, 0, 1, &viewport);
-            _vulkan.Api.CmdSetScissor(_commandBuffer, 0, 1, &renderArea);
+            _vulkan.Api.CmdSetScissor(_commandBuffer, 0, 1, &passScissor);
             _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Graphics, _hw3dLayout, 0, 1, &sceneSet, 0, null);
             _vulkan.Api.CmdBindVertexBuffers(_commandBuffer, 0, 1, &vb, &vbOffset);
             _vulkan.Api.CmdPushConstants(_commandBuffer, _hw3dLayout, ShaderStageFlags.FragmentBit, 0, sizeof(uint), &mode);
@@ -2082,39 +2148,47 @@ public sealed unsafe partial class FrameRenderer
             }
             _vulkan.Api.CmdEndRenderPass(_commandBuffer);
 
-            // Pass 2: Fullscreen-triangle pack pass ([0,1] -> exact NDS 6-bit RGB / 5-bit Alpha bytes).
-            _vulkan.Api.CmdBeginRenderPass(_commandBuffer, &packBegin, SubpassContents.Inline);
-            _vulkan.Api.CmdSetViewport(_commandBuffer, 0, 1, &viewport);
-            _vulkan.Api.CmdSetScissor(_commandBuffer, 0, 1, &renderArea);
-            _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Graphics, _hw3dPackPipeline);
-            _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Graphics, _hw3dPackLayout, 0, 1, &packSet, 0, null);
-            _vulkan.Api.CmdDraw(_commandBuffer, 3, 1, 0, 0);
-            _vulkan.Api.CmdEndRenderPass(_commandBuffer);
-
-            // Copy packed target image into Output3D section of _renderingBuffer for this window.
-            var region = new BufferImageCopy
+            if (!skipPackCopy)
             {
-                BufferOffset = pass.WindowIndex * windowSizeBytes + Hw3DOutputOffsetBytesDynamic,
-                BufferRowLength = 0,
-                BufferImageHeight = 0,
-                ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-                ImageOffset = new Offset3D(0, 0, 0),
-                ImageExtent = new Extent3D(_hw3dTargetWidth, _hw3dTargetHeight, 1),
-            };
-            _vulkan.Api.CmdCopyImageToBuffer(_commandBuffer, _hw3dPacked[wi], ImageLayout.TransferSrcOptimal, _renderingBuffer, 1, &region);
+                // Pass 2: Fullscreen-triangle pack pass ([0,1] -> exact NDS 6-bit RGB / 5-bit Alpha bytes).
+                _vulkan.Api.CmdBeginRenderPass(_commandBuffer, &packBegin, SubpassContents.Inline);
+                _vulkan.Api.CmdSetViewport(_commandBuffer, 0, 1, &viewport);
+                _vulkan.Api.CmdSetScissor(_commandBuffer, 0, 1, &passScissor);
+                _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Graphics, _hw3dPackPipeline);
+                _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Graphics, _hw3dPackLayout, 0, 1, &packSet, 0, null);
+                _vulkan.Api.CmdDraw(_commandBuffer, 3, 1, 0, 0);
+                _vulkan.Api.CmdEndRenderPass(_commandBuffer);
+
+                // Copy packed target image into Output3D section of _renderingBuffer for this window.
+                var region = new BufferImageCopy
+                {
+                    BufferOffset = pass.WindowIndex * windowSizeBytes + Hw3DOutputOffsetBytesDynamic,
+                    BufferRowLength = 0,
+                    BufferImageHeight = 0,
+                    ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                    ImageOffset = new Offset3D(0, 0, 0),
+                    ImageExtent = new Extent3D(_hw3dTargetWidth, _hw3dTargetHeight, 1),
+                };
+                _vulkan.Api.CmdCopyImageToBuffer(_commandBuffer, _hw3dPacked[wi], ImageLayout.TransferSrcOptimal, _renderingBuffer, 1, &region);
+            }
         }
 
-        var outputBarrier = new BufferMemoryBarrier
+        if (!skipPackCopy)
         {
-            SType = StructureType.BufferMemoryBarrier,
-            SrcAccessMask = AccessFlags.TransferWriteBit,
-            DstAccessMask = AccessFlags.ShaderReadBit,
-            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
-            DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
-            Buffer = _renderingBuffer,
-            Size = Vk.WholeSize,
-        };
-        _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &outputBarrier, 0, null);
+            var outputBarrier = new BufferMemoryBarrier
+            {
+                SType = StructureType.BufferMemoryBarrier,
+                SrcAccessMask = AccessFlags.TransferWriteBit,
+                DstAccessMask = AccessFlags.ShaderReadBit,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Buffer = _renderingBuffer,
+                Size = Vk.WholeSize,
+            };
+            _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &outputBarrier, 0, null);
+        }
+        _hw3dDirectColorValid = !force;
+        _hw3dDirectMargin = parameters.Margin;
         Interlocked.Increment(ref s_hw3dDrawFrames);
         return true;
     }

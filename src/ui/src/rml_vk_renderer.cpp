@@ -596,6 +596,14 @@ void RmlVkRenderer::EndFrame() {
     mCmd = VK_NULL_HANDLE;
 }
 
+void RmlVkRenderer::InvalidateFramebuffers() {
+    if (!mDevice) return;
+    for (auto& [k, fb] : mFramebuffers) {
+        vkDestroyFramebuffer(mDevice, fb, nullptr);
+    }
+    mFramebuffers.clear();
+}
+
 void RmlVkRenderer::WaitPendingUpload() {
     if (!mUploadInFlight) return;
     vkWaitForFences(mDevice, 1, &mUploadFence, VK_TRUE, UINT64_MAX);

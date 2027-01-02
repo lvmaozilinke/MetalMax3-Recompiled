@@ -118,6 +118,9 @@ public readonly record struct ViewOptions(
     int PipBorderWidth = ViewOptions.DefaultPipBorderWidth,
     uint NameTint = 0)
 {
+    /// <summary>战斗拆分 HUD 卡片的整体缩放倍率（PC 默认 1.0，安卓端可放大以提高小屏可读性）。</summary>
+    public float BattleHudScale { get; init; } = 1.0f;
+
     /// <summary>画中画副屏黑边的可调范围（物理像素；负值向内收，0 无黑边，正值向外扩）。</summary>
     public const int MinPipBorderWidth = -32;
     public const int MaxPipBorderWidth = 32;

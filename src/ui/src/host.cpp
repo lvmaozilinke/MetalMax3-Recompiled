@@ -431,6 +431,12 @@ void vk_deinit() {
     }
 }
 
+void vk_invalidate_framebuffers() {
+    if (s.renderer) {
+        s.renderer->InvalidateFramebuffers();
+    }
+}
+
 bool set_overlay_bitmap(int32_t slot, const uint8_t* rgba, int32_t width, int32_t height,
                       uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
     if (!s.renderer) return false;

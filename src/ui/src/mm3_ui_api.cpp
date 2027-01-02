@@ -428,6 +428,11 @@ MM3_UI_API void mm3_ui_vk_deinit() {
     ui::host::vk_deinit();
 }
 
+MM3_UI_API void mm3_ui_vk_invalidate_framebuffers() {
+    std::scoped_lock<std::recursive_mutex> lock(ui::api_mutex());
+    ui::host::vk_invalidate_framebuffers();
+}
+
 #if defined(MM3_UI_ANDROID)
 // Android-only: whether the UI is actually covering the game with a real document (menu bar, window, launcher).
 // mm3_ui_is_menu_open() reports any_document_visible(), which is always true because the Overlay document is
