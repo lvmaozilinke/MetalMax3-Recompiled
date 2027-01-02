@@ -98,8 +98,8 @@
     <EmbeddedResource Include="..\host\NativeGame\Resources\NativeEncounterCatalog.json" LogicalName="NativeEncounterCatalog.json" WithCulture="false" />
     <EmbeddedResource Include="..\host\NativeGame\Resources\NativeGlyphMap.json" LogicalName="NativeGlyphMap.json" WithCulture="false" />
     <EmbeddedResource Include="..\host\NativeGame\Resources\NativeItemCatalog.json" LogicalName="NativeItemCatalog.json" WithCulture="false" />
-    <EmbeddedResource Include="..\host\NativeGame\Resources\vehicle-cargo-catalog.json" LogicalName="vehicle-cargo-catalog.json" WithCulture="false" />
-    <EmbeddedResource Include="..\host\NativeGame\Resources\vehicle-equipment-catalog.json" LogicalName="vehicle-equipment-catalog.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\NativeGame\Resources\vehicle-cargo-catalog.json" LogicalName="VehicleCargoCatalog.json" WithCulture="false" />
+    <EmbeddedResource Include="..\host\NativeGame\Resources\vehicle-equipment-catalog.json" LogicalName="VehicleEquipmentCatalog.json" WithCulture="false" />
     <EmbeddedResource Include="..\host\NativeGame\Resources\VehicleLabels.json" LogicalName="VehicleLabels.json" WithCulture="false" />
     <!-- 战斗调试（敌人入场 HP 覆盖 / 敌方伤害倍率）与桌面端共用同一份宿主实现；联机中由 BattleDebugOptions 强制关闭。 -->
     <Compile Include="..\host\Experimental\BattleDebug\BattleDebugOptions.cs" Link="Experimental\BattleDebug\BattleDebugOptions.cs" />
