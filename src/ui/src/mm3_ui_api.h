@@ -68,6 +68,7 @@ enum Mm3Action : int32_t {
     MM3_ACT_TOGGLE_AUTO_SAVE = 52,          // arg=0/1: 开关后台自动保存
     MM3_ACT_WAN_EDIT_SERVER = 53,           // 安卓专属: 宿主弹出原生输入框编辑联机服务器地址
     MM3_ACT_WAN_JOIN_PROMPT = 54,           // 安卓专属: 宿主弹出原生输入框输入 6 位房间码加入
+    MM3_ACT_EDIT_CUSTOM_LAYOUT = 55,        // 关闭菜单并进入自定义上下屏交互式布局编辑器
 };
 
 enum Mm3ControlIndex : int32_t {
@@ -97,7 +98,7 @@ enum Mm3ControlIndex : int32_t {
 
 struct Mm3UiSettings {
     int32_t language;           // 0=zh-CN, 1=zh-TW, 2=en, 3=ja
-    int32_t screen_layout;      // 0=Stacked, 1=TopOnly, 2=BottomOnly, 3=Auto, 4=Horizontal, 5=CornerOverlay
+    int32_t screen_layout;      // 0=Stacked, 1=TopOnly, 2=BottomOnly, 3=Auto, 4=Horizontal, 5=CornerOverlay, 6=Custom
     int32_t swap_screens;       // 0/1
     int32_t window_scale;       // 1..6
     int32_t fullscreen;         // 0/1

@@ -44,6 +44,12 @@ public enum ScreenSizing
 
     /// <summary>Full bottom screen with the top screen overlaid in a corner (Picture-in-Picture).</summary>
     CornerOverlaySwapped,
+
+    /// <summary>User-defined normalized top and bottom screen rectangles anywhere inside the window.</summary>
+    Custom,
+
+    /// <summary>User-defined normalized rectangles with top and bottom screens swapped.</summary>
+    CustomSwapped,
 }
 
 /// <summary>Corner where the overlaid secondary screen sits in <see cref="ScreenSizing.CornerOverlay"/>.</summary>

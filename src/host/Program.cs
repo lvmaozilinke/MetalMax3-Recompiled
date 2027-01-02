@@ -1528,12 +1528,14 @@ internal static unsafe partial class Program
             Experimental.DialogueEvents.CustomNpcRegistry.BeginRestore(startState!=null);
             if (Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged) SoldierTrial.PreparePackage();
             FrameRenderer.Characters = null;
+            string? validatedRomHash = Game.GetValidatedRomHash(GameId);
             bool ok = Game.Start(GameId, model, userSettings, msg =>
             {
                 Console.Error.WriteLine("GAME ERROR: " + msg);
                 errorSignal.Set();
-            }, startState, rom => BattleArt.Prepare(Game.GetValidatedRomHash(GameId) == RomVersions.ChineseMerged
-                ? Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder) : rom));
+            }, startState, rom => BattleArt.Prepare(validatedRomHash == RomVersions.ChineseMerged
+                ? Experimental.SubmenuZhPackPatcher.Apply(Experimental.CharacterPacks.Appearance.Apply(rom, _dataFolder), _dataFolder)
+                : rom));
             GameLogger.Info("EMU", $"StartEmulation: result={(ok ? "ok" : "failed")} model={model} " +
                                    $"rom={_activeRomPath ?? "(stored)"} headless={(headless ? 1 : 0)} args-driven");
             if (ok)
@@ -1791,6 +1793,10 @@ internal static unsafe partial class Program
                 GameDialogs.UpdateUi(_renderer?.MainScreenBounds ?? default, _renderer?.SubScreenBounds ?? default);
                 MetalMax3.Experimental.SoldierTrial.PresentNotice();
                 MetalMax3.Experimental.ScrapTransfer.Draw();
+                if (CustomScreenLayoutEditor.IsActive)
+                {
+                    CustomScreenLayoutEditor.RenderOverlay(_width, _height);
+                }
                 BitmapOverlay.Flush();
                 // 先消费本帧 UI 命令与肉鸽状态机（出击/结算/自动重开），再刷新 RmlUi 画面。
                 RoguelikeRuntime.Tick(IsInBattle(), _emulationStarted);
@@ -3813,6 +3819,7 @@ internal static unsafe partial class Program
             {
                 ScreenLayoutMode.Horizontal => ScreenSizing.HorizontalSwapped,
                 ScreenLayoutMode.CornerOverlay => ScreenSizing.CornerOverlaySwapped,
+                ScreenLayoutMode.Custom => ScreenSizing.CustomSwapped,
                 ScreenLayoutMode.TopOnly => ScreenSizing.BottomOnly,
                 ScreenLayoutMode.BottomOnly => ScreenSizing.TopOnly,
                 ScreenLayoutMode.Auto3D => ScreenSizing.Auto,
@@ -3823,6 +3830,7 @@ internal static unsafe partial class Program
         {
             ScreenLayoutMode.Horizontal => ScreenSizing.Horizontal,
             ScreenLayoutMode.CornerOverlay => ScreenSizing.CornerOverlay,
+            ScreenLayoutMode.Custom => ScreenSizing.Custom,
             ScreenLayoutMode.TopOnly => ScreenSizing.TopOnly,
             ScreenLayoutMode.BottomOnly => ScreenSizing.BottomOnly,
             ScreenLayoutMode.Auto3D => ScreenSizing.Auto,
@@ -3926,7 +3934,7 @@ internal static unsafe partial class Program
                         cacheHits++;
                     }
                     // 战斗背景 HD 在着色器中仅允许远景背景多边形采样,避免敌人/前景复用同一 VRAM 地址/尺寸时串图。
-                    textures.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba));
+                    textures.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba, (uint)bg.Format, bg.PaletteBase));
                     Console.Error.WriteLine(
                         $"[A2-HASH] 匹配 {entry.Tex}: 当前 vramOfs=0x{bg.VramOfs:X} {bg.Width}x{bg.Height} " +
                         $"<- HD {hdW}x{hdH} ({Path.GetFileName(entry.FullPath)}){(hit ? " [缓存]" : "")}");
@@ -4201,7 +4209,7 @@ internal static unsafe partial class Program
                         cacheHits++;
                     }
                     // 与战斗共用 HdTexture 绑定表;着色器端仍以 isFarBackground 限定,前景/敌人贴图不会命中。
-                    textures.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba));
+                    textures.Add(new FrameRenderer.HdTexture(bg.VramOfs, bg.Width, bg.Height, hdW, hdH, rgba, (uint)bg.Format, bg.PaletteBase));
                     Console.Error.WriteLine(
                         $"[WORLD-HASH] 匹配 {entry.Tex}: 当前 vramOfs=0x{bg.VramOfs:X} {bg.Width}x{bg.Height} " +
                         $"<- HD {hdW}x{hdH} ({Path.GetFileName(entry.FullPath)}){(hit ? " [缓存]" : "")}");
@@ -4623,10 +4631,17 @@ internal static unsafe partial class Program
     {
         // 战斗 HUD 拆分是战斗内的专用布局，优先级高于普通下屏聚焦布局；编辑时仍允许临时预览。
         bool battleHudSplit = IsBattleHudSplitActive();
-        OverlayLayout? overlay = GetEffectiveSizing() == ScreenSizing.CornerOverlay
-            && (!battleHudSplit || s_overlayEditorActive)
-            ? GetActiveOverlayLayout()
-            : null;
+        ScreenSizing sizing = GetEffectiveSizing();
+        OverlayLayout? overlay = sizing is ScreenSizing.Custom or ScreenSizing.CustomSwapped
+            ? (CustomScreenLayoutEditor.IsActive
+                ? CustomScreenLayoutEditor.CurrentLayout
+                : (string.IsNullOrWhiteSpace(_settings.CustomScreenLayout)
+                    ? CustomScreenLayoutStore.MakeDefault(_width, _height, _settings.MarginWidth)
+                    : CustomScreenLayoutStore.Parse(_settings.CustomScreenLayout)))
+            : sizing == ScreenSizing.CornerOverlay
+                && (!battleHudSplit || s_overlayEditorActive)
+                ? GetActiveOverlayLayout()
+                : null;
         return new(_settings.PipCorner, _settings.GetPipPercent(), _settings.Filter, _settings.PipPreferOutside,
             IsInBattle(), battleHudSplit, _settings.HorizontalSplit, _settings.HorizontalSmallPos,
             _settings.FilterStrength, _settings.BottomFilter, _settings.BottomFilterStrength,
@@ -5271,6 +5286,32 @@ internal static unsafe partial class Program
                         ok ? 2800 : 3200);
                     break;
                 }
+                case Mm3Action.EditCustomLayout:
+                {
+                    _settings.Layout = ScreenLayoutMode.Custom;
+                    ApplyWindowSettings(forceResize: false);
+                    var initial = string.IsNullOrWhiteSpace(_settings.CustomScreenLayout)
+                        ? CustomScreenLayoutStore.MakeDefault(_width, _height, _settings.MarginWidth)
+                        : CustomScreenLayoutStore.Parse(_settings.CustomScreenLayout);
+                    CustomScreenLayoutEditor.Begin(
+                        initial,
+                        _settings.MarginWidth,
+                        _width,
+                        _height,
+                        saved =>
+                        {
+                            _settings.CustomScreenLayout = CustomScreenLayoutStore.Serialize(saved);
+                            _settings.Layout = ScreenLayoutMode.Custom;
+                            _settings.Save(_settingsPath, _defaultSettings);
+                            UiBridge.mm3_ui_show_toast("info",
+                                Tr("自定义上下屏", "自訂上下螢幕", "Custom Layout", "カスタム配置"),
+                                Tr("已保存自定义上下屏布局。", "已儲存自訂上下螢幕配置。", "Custom screen layout saved.", "カスタム画面配置を保存しました。"),
+                                2400);
+                        },
+                        () => _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions()),
+                        () => { });
+                    break;
+                }
                 case Mm3Action.ToggleAutoSave:
                 {
                     bool enabled = item.Arg != 0;
@@ -5522,6 +5563,16 @@ internal static unsafe partial class Program
                     _settings.WanUdpPort = Math.Clamp(_settings.WanUdpPort, 1, 65535);
                     s_wanUdpPort = (ushort)_settings.WanUdpPort;
                     ExperimentalFeatures.ApplyLiveSettings(_settings, WanMultiplayer.IsActive);
+                    if (oldMargin != _settings.MarginWidth && _settings.Layout == ScreenLayoutMode.Custom)
+                    {
+                        var baseLayout = string.IsNullOrWhiteSpace(_settings.CustomScreenLayout)
+                            ? CustomScreenLayoutStore.MakeDefault(_width, _height, _settings.MarginWidth)
+                            : CustomScreenLayoutStore.FitTopAspect(
+                                CustomScreenLayoutStore.Parse(_settings.CustomScreenLayout),
+                                _width, _height, _settings.MarginWidth);
+                        _settings.CustomScreenLayout = CustomScreenLayoutStore.Serialize(baseLayout);
+                        _settings.Save(_settingsPath, _defaultSettings);
+                    }
                     ApplyWindowSettings(forceResize: oldScale != _settings.Scale || oldLayout != _settings.Layout || oldMargin != _settings.MarginWidth);
                     _renderer?.SetDisplayOptions(GetEffectiveSizing(), GetViewOptions());
                     // 需要重启才生效的项(渲染分辨率 / 高清材质包)不再弹 Toast:
@@ -5537,7 +5588,8 @@ internal static unsafe partial class Program
                     _settings.Layout = _settings.Layout switch
                     {
                         ScreenLayoutMode.Horizontal => ScreenLayoutMode.CornerOverlay,
-                        ScreenLayoutMode.CornerOverlay => ScreenLayoutMode.Stacked,
+                        ScreenLayoutMode.CornerOverlay => ScreenLayoutMode.Custom,
+                        ScreenLayoutMode.Custom => ScreenLayoutMode.Stacked,
                         ScreenLayoutMode.Stacked => ScreenLayoutMode.TopOnly,
                         ScreenLayoutMode.TopOnly => ScreenLayoutMode.BottomOnly,
                         ScreenLayoutMode.BottomOnly => ScreenLayoutMode.Auto3D,
@@ -5548,6 +5600,7 @@ internal static unsafe partial class Program
                     {
                         ScreenLayoutMode.Horizontal => "左右并排（横屏）",
                         ScreenLayoutMode.CornerOverlay => "画中画叠加（角落小屏）",
+                        ScreenLayoutMode.Custom => "自定义上下屏",
                         ScreenLayoutMode.Stacked => "上下并排",
                         ScreenLayoutMode.TopOnly => "仅上屏",
                         ScreenLayoutMode.BottomOnly => "仅下屏",
@@ -7008,6 +7061,12 @@ internal static unsafe partial class Program
                 }
 
                 // 叠加视口下屏布局编辑器（F12）优先于原生 UI 与游戏触摸。
+                if (CustomScreenLayoutEditor.IsActive)
+                {
+                    Sdl3Native.SDL_GetWindowSize(_sdlWindow, out int cslLogW, out int cslLogH);
+                    if (CustomScreenLayoutEditor.TryHandleEvent(type, ev, _width, _height, cslLogW, cslLogH))
+                        continue;
+                }
                 if (TryHandleOverlayEditorEvent(type, ev))
                 {
                     continue;

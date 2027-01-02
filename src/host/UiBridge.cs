@@ -83,6 +83,8 @@ internal enum Mm3Action : int
     WanEditServer = 53,
     /// <summary>安卓专属：宿主弹出原生输入框输入 6 位房间码加入。</summary>
     WanJoinPrompt = 54,
+    /// <summary>进入自定义上下屏交互式布局编辑器（关闭设置菜单后直接拖拽/缩放上下屏）。</summary>
+    EditCustomLayout = 55,
 }
 
 internal static unsafe class UiBridge

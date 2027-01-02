@@ -21,6 +21,7 @@ internal enum ScreenLayoutMode
     Auto3D = 3,
     Horizontal = 4,
     CornerOverlay = 5,
+    Custom = 6,
 }
 
 internal enum ControlSlot
@@ -213,6 +214,8 @@ internal sealed unsafe class HostSettings
     public string? CustomRomPath { get; set; }
     /// <summary>叠加视口下屏布局录制（F12 保存）。空字符串表示尚未录制任何聚焦布局。</summary>
     public string OverlayLayouts { get; set; } = "";
+    /// <summary>自定义上下屏归一化布局（topX,topY,topW,topH,botX,botY,botW,botH，跨平台兼容 Android）。</summary>
+    public string CustomScreenLayout { get; set; } = "";
 
     /// <summary><c>wan_server_url</c> 固定缓冲容量(必须与 ABI 的 <c>char[128]</c> 一致)。</summary>
     public const int WanServerUrlCapacity = 128;
@@ -385,7 +388,7 @@ internal sealed unsafe class HostSettings
     public void FromNative(in UiBridge.Mm3UiSettings n)
     {
         Language = (AppLanguage)Math.Clamp(n.Language, 0, 3);
-        Layout = (ScreenLayoutMode)Math.Clamp(n.ScreenLayout, 0, 5);
+        Layout = (ScreenLayoutMode)Math.Clamp(n.ScreenLayout, 0, 6);
         SwapScreens = n.SwapScreens != 0;
         Scale = Math.Clamp(n.WindowScale, 1, 6);
         Fullscreen = n.Fullscreen != 0;
@@ -772,6 +775,7 @@ internal sealed unsafe class HostSettings
                         "auto" => ScreenLayoutMode.Auto3D,
                         "horizontal" => ScreenLayoutMode.Horizontal,
                         "corner" => ScreenLayoutMode.CornerOverlay,
+                        "custom" => ScreenLayoutMode.Custom,
                         _ => s.Layout,
                     };
                     break;
@@ -888,6 +892,9 @@ internal sealed unsafe class HostSettings
                     break;
                 case "display.overlay_layouts":
                     s.OverlayLayouts = val ?? "";
+                    break;
+                case "display.custom_screen_layout":
+                    s.CustomScreenLayout = val ?? "";
                     break;
                 case "display.enemy_hp_scope":
                     if (int.TryParse(val, out int scope) && scope is >= 0 and <= 3) s.EnemyHpScope = scope;
@@ -1238,7 +1245,7 @@ internal sealed unsafe class HostSettings
             $"ui.language = {Language switch { AppLanguage.ZhCn => "zh-CN", AppLanguage.ZhTw => "zh-TW", AppLanguage.En => "en", AppLanguage.Ja => "ja", _ => "zh-CN" }}",
             $"ui.skip_launcher = {(SkipLauncher ? "true" : "false")}",
             $"ui.scale = {UiScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
-            $"display.layout = {Layout switch { ScreenLayoutMode.Stacked => "stacked", ScreenLayoutMode.TopOnly => "top", ScreenLayoutMode.BottomOnly => "bottom", ScreenLayoutMode.Auto3D => "auto", ScreenLayoutMode.Horizontal => "horizontal", ScreenLayoutMode.CornerOverlay => "corner", _ => "horizontal" }}",
+            $"display.layout = {Layout switch { ScreenLayoutMode.Stacked => "stacked", ScreenLayoutMode.TopOnly => "top", ScreenLayoutMode.BottomOnly => "bottom", ScreenLayoutMode.Auto3D => "auto", ScreenLayoutMode.Horizontal => "horizontal", ScreenLayoutMode.CornerOverlay => "corner", ScreenLayoutMode.Custom => "custom", _ => "horizontal" }}",
             $"display.horizontal_split = {Math.Clamp(HorizontalSplit, -150, 150)}",
             $"display.horizontal_small_pos = {Math.Clamp(HorizontalSmallPos, 0, 2)}",
             $"display.pip_corner = {PipCorner switch { PipCorner.TopRight => "topright", PipCorner.BottomLeft => "bottomleft", PipCorner.BottomRight => "bottomright", _ => "topleft" }}",
@@ -1259,6 +1266,7 @@ internal sealed unsafe class HostSettings
             $"display.battle_transition_mode = {Math.Clamp(BattleTransitionMode, 0, 9)}",
             $"display.battle_transition_strength = {Math.Clamp(BattleTransitionStrength, 1, 100)}",
             $"display.overlay_layouts = {OverlayLayouts}",
+            $"display.custom_screen_layout = {CustomScreenLayout}",
             $"ui.style = {(UiStyle == 2 ? "classic" : "terminal")}",
             $"display.enemy_hp_scope = {EnemyHpScope}",
             $"display.enemy_hp_style = {EnemyHpStyle}",

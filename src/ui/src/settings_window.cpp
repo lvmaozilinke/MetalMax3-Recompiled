@@ -132,6 +132,7 @@ const char* layout_label(int layout) {
     switch (layout) {
     case 4: return i18n::pick("左右并排（横屏）", "左右並排（橫屏）", "Side-by-Side (Landscape)", "左右並び（横画面）");
     case 5: return i18n::pick("画中画叠加 (角落叠加)", "畫中畫疊加 (角落疊加)", "Corner Overlay (PiP)", "ピクチャーインピクチャー");
+    case 6: return i18n::pick("自定义上下屏", "自訂上下螢幕", "Custom Layout", "カスタム配置");
     case 0: return i18n::pick("上下并排", "上下並排", "Stacked (Even)", "上下表示");
     case 1: return i18n::pick("仅上屏", "僅上螢幕", "Top Screen Only", "上画面のみ");
     case 2: return i18n::pick("仅下屏", "僅下螢幕", "Bottom Screen Only", "下画面のみ");
@@ -457,7 +458,7 @@ const CheatEntry kCheatCombat[] = {
 
 // 分类 2:探索与遇敌(bit 11..18、41;bit10 已迁移为「移动速度倍率」多档位)。
 const CheatEntry kCheatExplore[] = {
-    {11, "无视障碍物（按住 R 键穿墙）", "按住 R 键移动即可穿过墙壁、岩石等地形障碍。"},
+    {11, "无视障碍物（按住 B 键穿墙）", "按住 B 键移动即可穿过墙壁、岩石等地形障碍。"},
     {12, "迷彩盾 / 驱敌常开", "迷彩盾效果常驻，无需使用驱敌道具即可持续生效。"},
     {13, "完全不遇敌", "野外移动完全不触发随机遇敌。"},
     {14, "必定遇敌", "野外每一步都会触发随机遇敌。"},
@@ -479,7 +480,6 @@ const CheatEntry kCheatTank[] = {
     {23, "守备力 / 特殊弹仓 0~127 自由改", "改造时守备力与特殊弹仓容量可在 0~127 之间任意设定。"},
     {24, "解除人 / 车全装备限制", "解除角色与战车的全部装备（武器 / 防具 / 饰品）限制。"},
     {25, "制造无需素材 / 改造无需稀有金属", "制造战车部件不再消耗素材，改造不再消耗稀有金属。"},
-    {26, "改造可改到最大（满级后循环重来）", "改造等级可直接拉到上限，满级后继续改造会循环重新计算。"},
 };
 
 // 分类 4:商店、道具与角色(bit 27..40、51..54)。
@@ -491,8 +491,6 @@ const CheatEntry kCheatShop[] = {
     {31, "贩卖机必中奖", "自动贩卖机抽奖必定中奖。"},
     {32, "可购入非卖车用品", "商店中可以买到原本属于非卖的车辆用品。"},
     {33, "店内商品无款式限制", "商店不再限制可选款式，任意款式都可以购买。"},
-    {34, "商店卖全物品（START+↑人/←车/→弹）",
-     "商店出售全部物品；进入商店后按住 START，再按 ↑（人物）/ ←（战车）/ →（炮弹）切换分类。"},
     {35, "特斯拉铁桶 120%", "特斯拉铁桶效果提升到 120%。"},
     {36, "全员经验值 99999999", "我方全员经验值直接设为 99999999。"},
     {37, "全员能力 9999", "我方全员各项能力值设为 9999。"},
@@ -995,7 +993,7 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
             .getValue = [] { return Rml::String(layout_label(cfg().screen_layout)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
-            for (int mode : {4, 5, 0, 1, 2, 3}) {
+            for (int mode : {4, 5, 6, 0, 1, 2, 3}) {
                 auto& opt = pane.add_button({
                     .text = layout_label(mode),
                     .isSelected = [mode] { return cfg().screen_layout == mode; },
@@ -1006,6 +1004,30 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
                     commit();
                 });
             }
+            pane.add_text(help);
+        });
+    }
+
+    // Custom top/bottom screen layout editor button (visible / enabled when Custom layout is selected).
+    {
+        auto help = Rml::String(i18n::pick(
+            "选择「自定义上下屏」后，点击「配置」进入编辑模式：拖动上下屏到任意位置，拖动四角手柄（或右键拖动）缩放大小；按住 Shift 可解锁自由比例。编辑界面顶部提供「重置 / 取消 / 保存」按钮。坐标采用 0~1 归一化比例，跨分辨率且兼容后续安卓端。",
+            "選擇「自訂上下螢幕」後，點擊「配置」進入編輯模式：拖曳上下螢幕到任意位置，拖曳四角手把（或右鍵拖曳）縮放大小；按住 Shift 可解鎖自由比例。編輯介面頂部提供「重設 / 取消 / 儲存」按鈕。",
+            "When Custom Layout is selected, click Configure to enter the live editor: drag either screen anywhere, drag any corner handle (or right-drag) to resize; hold Shift for free aspect ratio. Top toolbar provides Reset / Cancel / Save.",
+            "「カスタム配置」を選択後、「設定」で編集モードに入ります。上下画面を自由に移動し、四隅ハンドル（または右ドラッグ）でサイズ変更できます。Shift で自由比率。上部バーにリセット/キャンセル/保存があります。"));
+
+        auto& cfgBtn = left.add_button({
+            .text = i18n::pick("配置自定义上下屏", "配置自訂上下螢幕", "Configure Custom Layout", "カスタム配置を編集"),
+            .isDisabled = [] { return cfg().screen_layout != 6; },
+        });
+        cfgBtn.on_pressed([] {
+            if (cfg().screen_layout != 6) return;
+            play_sound(kSoundClick);
+            commit();
+            close_all_documents();
+            app().emit(MM3_ACT_EDIT_CUSTOM_LAYOUT);
+        });
+        left.register_control(cfgBtn, right, [help](Pane& pane) {
             pane.add_text(help);
         });
     }
@@ -1366,17 +1388,17 @@ void SettingsWindow::build_quality_tab(Rml::Element* content) {
 
     // HD battle backdrop package
     bool_row(left, right,
-        i18n::pick("战斗场景高清材质包", "戰鬥場景高畫質材質包",
-                   "HD Battle Texture Pack", "戦闘シーン HD テクスチャパック"),
+        i18n::pick("战斗场景和大世界高清素材包", "戰鬥場景和大世界高畫質素材包",
+                   "HD Battle & World Texture Pack", "戦闘・ワールド HD テクスチャパック"),
         [](auto& s) -> int32_t& { return s.hd_battle_bg; },
-        i18n::pick("【需重启游戏生效】开启后战斗中加载外部高清 3D 背景材质包，并横向拓宽战斗 3D 背景，减少左右黑边。"
-                   "需要把材质包放在 data/hd_battle 目录；关闭时完全保持原版战斗画面。",
-                   "【需重啟遊戲生效】開啟後戰鬥中載入外部高畫質 3D 背景材質包，並橫向拓寬戰鬥 3D 背景，減少左右黑邊。"
-                   "需將材質包放在 data/hd_battle 目錄；關閉時完全保持原版戰鬥畫面。",
-                   "[Requires game restart] Loads the external HD 3D battle backdrop pack from data/hd_battle and widens the battle "
-                   "3D backdrop to cut the side black bars. When off, the original battle visuals are preserved bit-for-bit.",
-                   "【ゲーム再起動で反映】外部の高画質3D戦闘背景パックを data/hd_battle から読み込み、戦闘背景を横に広げて"
-                   "左右の黒帯を減らします。オフの場合はオリジナルの戦闘画面をそのまま維持します。"));
+        i18n::pick("【需重启游戏生效】开启后加载外部高清 3D 战斗背景与大世界远景素材包，并横向拓宽战斗 3D 背景，减少左右黑边。"
+                   "关闭时完全保持原版画面。",
+                   "【需重啟遊戲生效】開啟後載入外部高畫質 3D 戰鬥背景與大世界遠景素材包，並橫向拓寬戰鬥 3D 背景，減少左右黑邊。"
+                   "關閉時完全保持原版畫面。",
+                   "[Requires game restart] Loads the external HD 3D battle backdrop and world-map texture packs, and widens the battle "
+                   "3D backdrop to cut the side black bars. When off, the original visuals are preserved bit-for-bit.",
+                   "【ゲーム再起動で反映】外部の高画質3D戦闘背景とワールドマップのテクスチャパックを読み込み、戦闘背景を横に広げて"
+                   "左右の黒帯を減らします。オフの場合はオリジナル画面をそのまま維持します。"));
 
     // 120 FPS 实验性模式:即时生效,不进入 needsRestart 判定。
     bool_row(left, right,
@@ -1489,16 +1511,16 @@ void SettingsWindow::build_quality_tab(Rml::Element* content) {
                    "戦闘中、上画面上部にHDシーンアセットの読込進度と効果を表示します(L読込中 / R準備完了、一致数、キャッシュ命中、デコード時間、キャッシュ使用量)。既定はオフです。"));
 
     show_help(right, i18n::pick(
-        "画质与性能设置。注意：渲染分辨率与战斗场景高清材质包修改后需要重启游戏才会生效"
+        "画质与性能设置。注意：渲染分辨率与战斗场景和大世界高清素材包修改后需要重启游戏才会生效"
         "（关闭设置窗口时会询问是否立即重启）；其余选项立即生效。"
         "大世界 60 帧性能联动已在后台全分辨率自动开启，无需手动配置。",
-        "畫質與效能設定。注意：渲染解析度與戰鬥場景高畫質材質包修改後需要重啟遊戲才會生效"
+        "畫質與效能設定。注意：渲染解析度與戰鬥場景和大世界高畫質素材包修改後需要重啟遊戲才會生效"
         "（關閉設定視窗時會詢問是否立即重啟）；其餘選項立即生效。"
         "大世界 60 幀效能聯動已在背景全解析度自動開啟，無需手動設定。",
-        "Quality and performance settings. The render resolution and HD battle texture pack take effect only after a restart "
+        "Quality and performance settings. The render resolution and HD battle & world texture pack take effect only after a restart "
         "(you will be asked whether to restart now when closing this window); everything else applies immediately. "
         "The world-map 60 fps performance linkage is now enabled automatically at every resolution.",
-        "画質と性能の設定です。描画解像度と戦闘シーン HD テクスチャパックはゲームの再起動が必要です"
+        "画質と性能の設定です。描画解像度と戦闘・ワールド HD テクスチャパックはゲームの再起動が必要です"
         "（このウィンドウを閉じる際に確認されます）。その他は即時反映されます。"
         "ワールドマップ60fpsの性能連動は全解像度で自動的に有効になります。"));
 }
