@@ -99,7 +99,7 @@ internal static class CrashReporter
             // Fall through to default.
         }
 
-        s_cachedVersion = "2.0.0";
+        s_cachedVersion = "2.1.0";
         return s_cachedVersion;
     }
 

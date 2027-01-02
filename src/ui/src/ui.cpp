@@ -572,6 +572,7 @@ Insets safe_area_insets(Rml::Context* context) noexcept {
     if (windowSize.width == 0 || windowSize.height == 0) return {};
     SDL_Rect safeRect{};
     if (!SDL_GetWindowSafeArea(window, &safeRect)) return {};
+    if (safeRect.w <= 0 || safeRect.h <= 0) return {};
     const Rml::Vector2i contextSize = context->GetDimensions();
     const float scaleX = static_cast<float>(contextSize.x) / static_cast<float>(windowSize.width);
     const float scaleY = static_cast<float>(contextSize.y) / static_cast<float>(windowSize.height);
