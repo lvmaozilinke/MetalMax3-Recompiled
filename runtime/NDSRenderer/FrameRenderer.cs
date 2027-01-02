@@ -776,13 +776,14 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             // 并支持单独调整上下屏不透明度，因此统一经过后处理合成通道。
             bool useOverlayComposite = _sizing == ScreenSizing.CornerOverlay
                 && !(_options.InBattle && _options.BattleHudSplit && _options.OverlayLayout is null);
+            bool hasOverlayAlpha = !IsCustom(_sizing) && _options.OverlayLayout is not null;
             usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter)
-                || useOverlayComposite || _options.OverlayLayout is not null;
+                || useOverlayComposite || hasOverlayAlpha;
             if (usePostFilter)
             {
                 EnsureFilterImage(_swapchain.Width, _swapchain.Height);
                 ClearTarget(_filterImage);
-                if (useOverlayComposite || _options.OverlayLayout is not null)
+                if (useOverlayComposite || hasOverlayAlpha)
                 {
                     // 先保留一份只有上屏的画面，后处理用它与下屏做黑底穿透及 alpha 混合。
                     ClearTarget(_underlayImage);
@@ -798,7 +799,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         else
         {
             usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter)
-                || _options.OverlayLayout is not null;
+                || (!IsCustom(_sizing) && _options.OverlayLayout is not null);
             if (usePostFilter)
             {
                 EnsureFilterImage(_swapchain.Width, _swapchain.Height);
@@ -893,6 +894,36 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         var picture = Fit((uint)Math.Max(windowWidth, 0), (uint)Math.Max(windowHeight, 0), viewWidth, viewHeight);
         if (picture.Extent.Width == 0 || picture.Extent.Height == 0)
         {
+            return false;
+        }
+
+        if (IsCustom(sizing))
+        {
+            bool swapped = sizing == ScreenSizing.CustomSwapped;
+            var windowRect = new Rect2D(new Offset2D(0, 0), new Extent2D((uint)Math.Max(windowWidth, 0), (uint)Math.Max(windowHeight, 0)));
+            OverlayLayout layout = options.OverlayLayout ?? new OverlayLayout(0.56f, 0.44f, 0.40f, 0.50f, 1f, 1f, 0.04f, 0.06f, 0.52f, 0.65f);
+            Rect2D topDst = ComputeNormalizedRect(windowRect, layout.TopX, layout.TopY, layout.TopWidth, layout.TopHeight);
+            Rect2D botDst = ComputeNormalizedRect(windowRect, layout.X, layout.Y, layout.Width, layout.Height);
+            if (swapped) (topDst, botDst) = (botDst, topDst);
+
+            if (botDst.Extent.Width > 0 && botDst.Extent.Height > 0 &&
+                windowX >= botDst.Offset.X && windowX < botDst.Offset.X + botDst.Extent.Width &&
+                windowY >= botDst.Offset.Y && windowY < botDst.Offset.Y + botDst.Extent.Height)
+            {
+                float px = (windowX - botDst.Offset.X) * Width / botDst.Extent.Width;
+                float py = (windowY - botDst.Offset.Y) * Video.VisibleLines / botDst.Extent.Height;
+                (x, y) = (Math.Clamp((int)px, 0, Width - 1), Math.Clamp((int)py, 0, Video.VisibleLines - 1) + Video.VisibleLines);
+                return true;
+            }
+            if (topDst.Extent.Width > 0 && topDst.Extent.Height > 0 &&
+                windowX >= topDst.Offset.X && windowX < topDst.Offset.X + topDst.Extent.Width &&
+                windowY >= topDst.Offset.Y && windowY < topDst.Offset.Y + topDst.Extent.Height)
+            {
+                float topCol = (windowX - topDst.Offset.X) * Width / topDst.Extent.Width;
+                float topRow = (windowY - topDst.Offset.Y) * Video.VisibleLines / topDst.Extent.Height;
+                (x, y) = (Math.Clamp((int)topCol, 0, Width - 1), Math.Clamp((int)topRow, 0, Video.VisibleLines - 1));
+                return true;
+            }
             return false;
         }
 
@@ -1698,7 +1729,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             uploaded = true;
         }
 
-        var shaderSizing = (IsHorizontal(_sizing) || IsCornerOverlay(_sizing)) ? ScreenSizing.Even : _sizing;
+        var shaderSizing = (IsHorizontal(_sizing) || IsCornerOverlay(_sizing) || IsCustom(_sizing)) ? ScreenSizing.Even : _sizing;
         var (shaderViewW, shaderViewH) = ViewSize(shaderSizing, _margins);
         var (presentViewW, presentViewH) = ViewSize(_sizing, _margins, _options);
         var destination = Fit(targetWidth, targetHeight, presentViewW, presentViewH);
@@ -1843,6 +1874,8 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private static bool IsHorizontal(ScreenSizing sizing) => sizing is ScreenSizing.Horizontal or ScreenSizing.HorizontalSwapped;
 
     private static bool IsCornerOverlay(ScreenSizing sizing) => sizing is ScreenSizing.CornerOverlay or ScreenSizing.CornerOverlaySwapped;
+
+    private static bool IsCustom(ScreenSizing sizing) => sizing is ScreenSizing.Custom or ScreenSizing.CustomSwapped;
 
     internal static Rect2D ComputePipRect(Rect2D destination, ViewOptions options) =>
         ComputePipRect(destination, (uint)(destination.Offset.X + destination.Extent.Width), (uint)(destination.Offset.Y + destination.Extent.Height), options);
@@ -2080,6 +2113,51 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     private void Blit(Image target, Rect2D destination, Image presentSource, bool topOnly = false)
     {
+        if (IsCustom(_sizing))
+        {
+            int srcHalfH = (int)_outputHeight / 2;
+            bool swapped = _sizing == ScreenSizing.CustomSwapped;
+            var windowRect = new Rect2D(new Offset2D(0, 0), new Extent2D(_swapchain!.Width, _swapchain.Height));
+            OverlayLayout layout = _options.OverlayLayout ?? new OverlayLayout(0.56f, 0.44f, 0.40f, 0.50f, 1f, 1f, 0.04f, 0.06f, 0.52f, 0.65f);
+            Rect2D topDst = ComputeNormalizedRect(windowRect, layout.TopX, layout.TopY, layout.TopWidth, layout.TopHeight);
+            Rect2D botDst = ComputeNormalizedRect(windowRect, layout.X, layout.Y, layout.Width, layout.Height);
+            if (swapped) (topDst, botDst) = (botDst, topDst);
+
+            uint totalUnits = Width + (2 * _margins.Width);
+            int marginPx = totalUnits > 0 ? (int)((ulong)_margins.Width * _outputWidth / totalUnits) : 0;
+
+            // 上屏（保留 16:9 扩展视野）
+            var topBlit = new ImageBlit
+            {
+                SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            };
+            topBlit.SrcOffsets[0] = new Offset3D(0, 0, 0);
+            topBlit.SrcOffsets[1] = new Offset3D((int)_outputWidth, srcHalfH, 1);
+            topBlit.DstOffsets[0] = new Offset3D(topDst.Offset.X, topDst.Offset.Y, 0);
+            topBlit.DstOffsets[1] = new Offset3D(topDst.Offset.X + (int)topDst.Extent.Width, topDst.Offset.Y + (int)topDst.Extent.Height, 1);
+            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &topBlit, ResolveFilter(topDst.Extent.Height, (uint)srcHalfH));
+
+            // 下屏（裁掉 16:9 扩展边距，保持原始 256×192）
+            int botSrcX0 = Math.Clamp(marginPx, 0, (int)_outputWidth - 1);
+            int botSrcX1 = Math.Max(botSrcX0 + 1, (int)_outputWidth - marginPx);
+            var botBlit = new ImageBlit
+            {
+                SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            };
+            botBlit.SrcOffsets[0] = new Offset3D(botSrcX0, srcHalfH, 0);
+            botBlit.SrcOffsets[1] = new Offset3D(botSrcX1, (int)_outputHeight, 1);
+            botBlit.DstOffsets[0] = new Offset3D(botDst.Offset.X, botDst.Offset.Y, 0);
+            botBlit.DstOffsets[1] = new Offset3D(botDst.Offset.X + (int)botDst.Extent.Width, botDst.Offset.Y + (int)botDst.Extent.Height, 1);
+            _vulkan.Api.CmdBlitImage(_commandBuffer, presentSource, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &botBlit, ResolveFilter(botDst.Extent.Height, (uint)srcHalfH));
+
+            SetScreenRects(
+                topDst.Offset.X, topDst.Offset.Y, topDst.Offset.X + (int)topDst.Extent.Width, topDst.Offset.Y + (int)topDst.Extent.Height,
+                botDst.Offset.X, botDst.Offset.Y, botDst.Offset.X + (int)botDst.Extent.Width, botDst.Offset.Y + (int)botDst.Extent.Height);
+            return;
+        }
+
         if (IsCornerOverlay(_sizing))
         {
             int srcHalfH = (int)_outputHeight / 2;
@@ -4044,7 +4122,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// <summary>转场着色器实际拿到的画面里，上屏所在的像素范围 [0, TopHeight)。其余部分原样复制。</summary>
     private uint BattleTransitionTopHeight()
     {
-        var sizing = (IsHorizontal(_sizing) || IsCornerOverlay(_sizing)) ? ScreenSizing.Even : _sizing;
+        var sizing = (IsHorizontal(_sizing) || IsCornerOverlay(_sizing) || IsCustom(_sizing)) ? ScreenSizing.Even : _sizing;
         if (sizing == ScreenSizing.BottomOnly) return 0;
         if (sizing == ScreenSizing.TopOnly) return _outputHeight;
         if (sizing is ScreenSizing.Scrolled or ScreenSizing.Cropped)

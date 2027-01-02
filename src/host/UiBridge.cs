@@ -79,6 +79,8 @@ internal enum Mm3Action : int
     DeleteAutoSave = 50,
     PromoteAutoSave = 51,
     ToggleAutoSave = 52,
+    /// <summary>进入自定义上下屏交互式布局编辑器（关闭设置菜单后直接拖拽/缩放上下屏）。</summary>
+    EditCustomLayout = 53,
 }
 
 internal static unsafe class UiBridge

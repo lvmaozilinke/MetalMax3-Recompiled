@@ -132,6 +132,7 @@ const char* layout_label(int layout) {
     switch (layout) {
     case 4: return i18n::pick("左右并排（横屏）", "左右並排（橫屏）", "Side-by-Side (Landscape)", "左右並び（横画面）");
     case 5: return i18n::pick("画中画叠加 (角落叠加)", "畫中畫疊加 (角落疊加)", "Corner Overlay (PiP)", "ピクチャーインピクチャー");
+    case 6: return i18n::pick("自定义上下屏", "自訂上下螢幕", "Custom Layout", "カスタム配置");
     case 0: return i18n::pick("上下并排", "上下並排", "Stacked (Even)", "上下表示");
     case 1: return i18n::pick("仅上屏", "僅上螢幕", "Top Screen Only", "上画面のみ");
     case 2: return i18n::pick("仅下屏", "僅下螢幕", "Bottom Screen Only", "下画面のみ");
@@ -992,7 +993,7 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
             .getValue = [] { return Rml::String(layout_label(cfg().screen_layout)); },
         });
         left.register_control(btn, right, [help](Pane& pane) {
-            for (int mode : {4, 5, 0, 1, 2, 3}) {
+            for (int mode : {4, 5, 6, 0, 1, 2, 3}) {
                 auto& opt = pane.add_button({
                     .text = layout_label(mode),
                     .isSelected = [mode] { return cfg().screen_layout == mode; },
@@ -1003,6 +1004,30 @@ void SettingsWindow::build_display_tab(Rml::Element* content) {
                     commit();
                 });
             }
+            pane.add_text(help);
+        });
+    }
+
+    // Custom top/bottom screen layout editor button (visible / enabled when Custom layout is selected).
+    {
+        auto help = Rml::String(i18n::pick(
+            "选择「自定义上下屏」后，点击「配置」进入编辑模式：拖动上下屏到任意位置，拖动四角手柄（或右键拖动）缩放大小；按住 Shift 可解锁自由比例。编辑界面顶部提供「重置 / 取消 / 保存」按钮。坐标采用 0~1 归一化比例，跨分辨率且兼容后续安卓端。",
+            "選擇「自訂上下螢幕」後，點擊「配置」進入編輯模式：拖曳上下螢幕到任意位置，拖曳四角手把（或右鍵拖曳）縮放大小；按住 Shift 可解鎖自由比例。編輯介面頂部提供「重設 / 取消 / 儲存」按鈕。",
+            "When Custom Layout is selected, click Configure to enter the live editor: drag either screen anywhere, drag any corner handle (or right-drag) to resize; hold Shift for free aspect ratio. Top toolbar provides Reset / Cancel / Save.",
+            "「カスタム配置」を選択後、「設定」で編集モードに入ります。上下画面を自由に移動し、四隅ハンドル（または右ドラッグ）でサイズ変更できます。Shift で自由比率。上部バーにリセット/キャンセル/保存があります。"));
+
+        auto& cfgBtn = left.add_button({
+            .text = i18n::pick("配置自定义上下屏", "配置自訂上下螢幕", "Configure Custom Layout", "カスタム配置を編集"),
+            .isDisabled = [] { return cfg().screen_layout != 6; },
+        });
+        cfgBtn.on_pressed([] {
+            if (cfg().screen_layout != 6) return;
+            play_sound(kSoundClick);
+            commit();
+            close_all_documents();
+            app().emit(MM3_ACT_EDIT_CUSTOM_LAYOUT);
+        });
+        left.register_control(cfgBtn, right, [help](Pane& pane) {
             pane.add_text(help);
         });
     }
