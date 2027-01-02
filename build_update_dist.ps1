@@ -349,6 +349,32 @@ if ($missing.Count -gt 0) { throw "dist 缺少关键文件: $($missing -join ', 
 if (-not (Test-UiExport (Join-Path $dist 'lib\mm3_ui.dll'))) {
     throw "dist\lib\mm3_ui.dll 缺少 mm3_ui_set_custom_cheats_text 导出。"
 }
+# 校验 ARM9 重编译缓存与 mm3_recompiled.dll 是否包含副职业全部 SoldierTrialHooks 钩子，防止旧缓存静默打包。
+$arm9Dir = Join-Path $buildDir 'recompiled\ARM9'
+$requiredArm9Hooks = @(
+    @{ File = 'funcs_74.cs'; Pattern = 'SoldierTrialHooks\.HasPassive' },
+    @{ File = 'funcs_76.cs'; Pattern = 'SoldierTrialHooks\.HasPassive' },
+    @{ File = 'funcs_76.cs'; Pattern = 'SoldierTrialHooks\.SwitchPage' },
+    @{ File = 'funcs_76.cs'; Pattern = 'SoldierTrialHooks\.BuildList' },
+    @{ File = 'funcs_76.cs'; Pattern = 'SoldierTrialHooks\.Maximum' },
+    @{ File = 'funcs_76.cs'; Pattern = 'SoldierTrialHooks\.Selected' }
+)
+foreach ($chk in $requiredArm9Hooks) {
+    $fp = Join-Path $arm9Dir $chk.File
+    if (-not (Test-Path $fp) -or -not (Select-String -Path $fp -Pattern $chk.Pattern -Quiet)) {
+        throw "build\recompiled\ARM9\$($chk.File) 缺少 $($chk.Pattern)！请加 -ForceRecomp 重新编译 ARM9。"
+    }
+}
+$recompDll = Join-Path $root 'src\recompiled_lib\bin\Release\net10.0\mm3_recompiled.dll'
+if (Test-Path $recompDll) {
+    $dllBytes = [System.IO.File]::ReadAllBytes($recompDll)
+    $dllText = [System.Text.Encoding]::Latin1.GetString($dllBytes)
+    foreach ($sym in @('SoldierTrialHooks', 'SwitchPage', 'BuildList', 'HasPassive', 'Maximum', 'Selected')) {
+        if (-not $dllText.Contains($sym)) {
+            throw "mm3_recompiled.dll 缺少关键符号 '$sym'！请检查 build\recompiled\ARM9 并重新编译。"
+        }
+    }
+}
 $hdManifest = Join-Path $dataDir 'texturepack\battle_3d\manifest.json'
 $hdCount = 0
 if (Test-Path $hdManifest) {
