@@ -10,6 +10,9 @@
 
 #include <algorithm>
 #include <cmath>
+#if defined(MM3_UI_ANDROID)
+#include <android/log.h>
+#endif
 
 namespace ui {
 namespace {
@@ -182,6 +185,84 @@ void Window::update_safe_area() noexcept {
     }
 
     Rml::Context* context = mDocument->GetContext();
+    const float dpRatio = std::max(0.01f, context->GetDensityIndependentPixelRatio());
+    const auto dimensions = context->GetDimensions();
+    const float widthDp = static_cast<float>(dimensions.x) / dpRatio;
+    const float heightDp = static_cast<float>(dimensions.y) / dpRatio;
+
+#if defined(MM3_UI_ANDROID)
+    const float padHDp = (widthDp < 900.0f) ? 8.0f : (heightDp <= 760.0f ? 10.0f : 12.0f);
+    const float padVDp = (heightDp <= 760.0f) ? 6.0f : 12.0f;
+    const float padHPx = padHDp * dpRatio;
+    const float padVPx = padVDp * dpRatio;
+    Insets safeInsets = safe_area_insets(context);
+    safeInsets = {
+        std::round(std::max(padVPx, safeInsets.top)),
+        std::round(std::max(padHPx, safeInsets.right)),
+        std::round(std::max(padVPx, safeInsets.bottom)),
+        std::round(std::max(padHPx, safeInsets.left)),
+    };
+
+    const int dpKey = static_cast<int>(std::lround(dpRatio * 100.0f));
+    const bool viewportChanged =
+        mRoot != nullptr &&
+        (mRoot->GetAttribute<int>("data-aw", 0) != dimensions.x ||
+         mRoot->GetAttribute<int>("data-ah", 0) != dimensions.y ||
+         mRoot->GetAttribute<int>("data-adp", 0) != dpKey);
+
+    if (safeInsets == mBodyPadding && !viewportChanged) {
+        return;
+    }
+
+    mBodyPadding = safeInsets;
+    mDocument->SetProperty("box-sizing", "border-box");
+    mDocument->SetProperty(
+        Rml::PropertyId::PaddingTop, Rml::Property(safeInsets.top, Rml::Unit::PX));
+    mDocument->SetProperty(
+        Rml::PropertyId::PaddingRight, Rml::Property(safeInsets.right, Rml::Unit::PX));
+    mDocument->SetProperty(
+        Rml::PropertyId::PaddingBottom, Rml::Property(safeInsets.bottom, Rml::Unit::PX));
+    mDocument->SetProperty(
+        Rml::PropertyId::PaddingLeft, Rml::Property(safeInsets.left, Rml::Unit::PX));
+
+    // Dynamically size <window> in explicit px directly from the real viewport on Android.
+    // This eliminates reliance on brittle @media (max-height: 800dp) breakpoints that failed on
+    // high-res/low-DPI tablets (e.g. Lenovo Y700) and square-ish foldables (e.g. Xiaomi 18 Fold),
+    // preventing RmlUi's percentage-flex window collapse to 0x0 in the top-left corner.
+    if (mRoot != nullptr && dimensions.x > 0 && dimensions.y > 0) {
+        mRoot->SetAttribute("data-aw", dimensions.x);
+        mRoot->SetAttribute("data-ah", dimensions.y);
+        mRoot->SetAttribute("data-adp", dpKey);
+
+        const float availW = std::max(1.0f, static_cast<float>(dimensions.x) - safeInsets.left - safeInsets.right);
+        const float availH = std::max(1.0f, static_cast<float>(dimensions.y) - safeInsets.top - safeInsets.bottom);
+        const bool isSmall = mRoot->IsClassSet("small") || mRoot->IsClassSet("modal");
+
+        if (isSmall) {
+            mRoot->SetProperty(Rml::PropertyId::MaxWidth, Rml::Property(availW, Rml::Unit::PX));
+            mRoot->SetProperty(Rml::PropertyId::MaxHeight, Rml::Property(availH, Rml::Unit::PX));
+            mRoot->SetProperty("margin", "auto");
+        } else {
+            const float winW = std::floor(std::min(availW, 1260.0f * dpRatio));
+            const float winH = std::floor(std::min(availH, 820.0f * dpRatio));
+            mRoot->SetProperty(Rml::PropertyId::FlexGrow, Rml::Property(0.0f, Rml::Unit::NUMBER));
+            mRoot->SetProperty(Rml::PropertyId::FlexShrink, Rml::Property(0.0f, Rml::Unit::NUMBER));
+            mRoot->SetProperty(Rml::PropertyId::FlexBasis, Rml::Property(winW, Rml::Unit::PX));
+            mRoot->SetProperty(Rml::PropertyId::Width, Rml::Property(winW, Rml::Unit::PX));
+            mRoot->SetProperty(Rml::PropertyId::Height, Rml::Property(winH, Rml::Unit::PX));
+            mRoot->SetProperty(Rml::PropertyId::MaxWidth, Rml::Property(winW, Rml::Unit::PX));
+            mRoot->SetProperty(Rml::PropertyId::MaxHeight, Rml::Property(winH, Rml::Unit::PX));
+            mRoot->SetProperty("margin", "auto");
+            __android_log_print(ANDROID_LOG_INFO, "mm3ui",
+                "win-size: vp=%dx%d dp=%.2f pad=%.0f,%.0f,%.0f,%.0f avail=%.0fx%.0f win=%.0fx%.0f",
+                dimensions.x, dimensions.y, dpRatio,
+                safeInsets.top, safeInsets.right, safeInsets.bottom, safeInsets.left,
+                availW, availH, winW, winH);
+        }
+    }
+#else
+    (void)widthDp;
+    (void)heightDp;
     const float basePadding = base_body_padding(context);
     Insets safeInsets = safe_area_insets(context);
     safeInsets = {
@@ -203,6 +284,7 @@ void Window::update_safe_area() noexcept {
         Rml::PropertyId::PaddingBottom, Rml::Property(safeInsets.bottom, Rml::Unit::PX));
     mDocument->SetProperty(
         Rml::PropertyId::PaddingLeft, Rml::Property(safeInsets.left, Rml::Unit::PX));
+#endif
 }
 
 bool Window::set_active_tab(int index) {

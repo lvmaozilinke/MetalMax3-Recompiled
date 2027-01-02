@@ -71,6 +71,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     private TextView? _progressText;
     private ProgressBar? _progressBar;
     private TextView? _progressPercentText;
+    private Button? _progressShareLogButton;
+    private bool _startupStallAutoExported;
     private Button? _roguelikeButton;
     private TextView? _gamepadBanner;
     private Java.Lang.Runnable? _hideBannerRunnable;
@@ -287,6 +289,22 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         pctLp.TopMargin = Dp(8);
         progressBox.AddView(_progressPercentText, pctLp);
 
+        _progressShareLogButton = new Button(this)
+        {
+            Text = "编译超时？保存并分享日志",
+            TextSize = 13.5f,
+            Visibility = ViewStates.Gone,
+        };
+        _progressShareLogButton.SetAllCaps(false);
+        _progressShareLogButton.SetTextColor(Color.Rgb(255, 248, 228));
+        _progressShareLogButton.SetPadding(Dp(20), Dp(10), Dp(20), Dp(10));
+        _progressShareLogButton.Background = MakeRoundedBg(Color.Argb(220, 44, 58, 44), Color.Rgb(240, 198, 102), 18);
+        _progressShareLogButton.Click += (_, _) => ExportAndShareStartupLogs();
+        var shareLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
+        shareLp.TopMargin = Dp(22);
+        progressBox.AddView(_progressShareLogButton, shareLp);
+
         _progress.AddView(progressBox, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Center));
         root.AddView(_progress, new FrameLayout.LayoutParams(
@@ -462,6 +480,28 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                         if (_progressPercentText is not null)
                         {
                             _progressPercentText.Text = $"{displayPct}% · 已耗时 {elapsedSec} 秒";
+                        }
+                        if (_progressShareLogButton is not null)
+                        {
+                            bool showShare = elapsedSec >= 180;
+                            if (showShare && !_startupStallAutoExported)
+                            {
+                                _startupStallAutoExported = true;
+                                try
+                                {
+                                    AndroidHost.ExportLogs(this);
+                                    Toast.MakeText(this, "着色器编译耗时较长，已自动保存日志到 Download/mm3logs/", ToastLength.Long)?.Show();
+                                }
+                                catch (Exception ex)
+                                {
+                                    AndroidLog.Warn($"Auto-export startup logs failed: {ex.Message}");
+                                }
+                            }
+                            var desired = showShare ? ViewStates.Visible : ViewStates.Gone;
+                            if (_progressShareLogButton.Visibility != desired)
+                            {
+                                _progressShareLogButton.Visibility = desired;
+                            }
                         }
                     }
                 }
@@ -1208,6 +1248,88 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         var (ok, message) = AndroidHost.ExportLogs(this);
         Toast.MakeText(this, message, ToastLength.Long)?.Show();
         AndroidLog.Info($"Export logs ok={ok}: {message}");
+    }
+
+    /// <summary>
+    /// Shown on the shader compilation screen after 3+ minutes: exports logs to Download/mm3logs/,
+    /// packages a zip under crashes/ for CrashShareProvider, and opens the system Share Sheet.
+    /// </summary>
+    private void ExportAndShareStartupLogs()
+    {
+        try
+        {
+            long elapsedSec = Math.Max(0, (System.Environment.TickCount64 - AndroidHost.StartupInitTimestampMs) / 1000);
+            AndroidHost.ExportLogs(this);
+
+            string crashesDir = System.IO.Path.Combine(AndroidPaths.LogDir, "crashes");
+            Directory.CreateDirectory(crashesDir);
+            string zipName = $"mm3_shader_stall_{DateTime.Now:yyyyMMdd_HHmmss}.zip";
+            string zipPath = System.IO.Path.Combine(crashesDir, zipName);
+
+            string deviceInfo =
+                $"{Build.Manufacturer} {Build.Model} / " +
+                $"Android {Build.VERSION.Release} (API {(int)Build.VERSION.SdkInt})";
+
+            using (var fs = File.Create(zipPath))
+            using (var zip = new System.IO.Compression.ZipArchive(fs, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                var addedEntries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                var summaryEntry = zip.CreateEntry("startup_status.txt");
+                addedEntries.Add("startup_status.txt");
+                using (var sw = new StreamWriter(summaryEntry.Open()))
+                {
+                    sw.WriteLine($"Time: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+                    sw.WriteLine($"ElapsedSeconds: {elapsedSec}");
+                    sw.WriteLine($"ProgressPercent: {AndroidHost.StartupProgressPercent}");
+                    sw.WriteLine($"Device: {deviceInfo}");
+                    sw.WriteLine($"StatusText:\n{AndroidHost.StartupStatusText}");
+                }
+
+                foreach (string file in Directory.EnumerateFiles(AndroidPaths.LogDir))
+                {
+                    string name = System.IO.Path.GetFileName(file);
+                    if (!addedEntries.Add(name)) continue;
+                    using var src = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    var entry = zip.CreateEntry(name);
+                    using var dst = entry.Open();
+                    src.CopyTo(dst);
+                }
+
+                string flight = AndroidLog.FlightRecorderPath;
+                if (!string.IsNullOrWhiteSpace(flight) && File.Exists(flight))
+                {
+                    string name = System.IO.Path.GetFileName(flight);
+                    if (addedEntries.Add(name))
+                    {
+                        using var src = new FileStream(flight, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                        var entry = zip.CreateEntry(name);
+                        using var dst = entry.Open();
+                        src.CopyTo(dst);
+                    }
+                }
+            }
+
+            var (savedOk, savedMsg) = AndroidHost.SaveFileToDownloadsLogs(this, zipPath, zipName);
+            Toast.MakeText(
+                this,
+                savedOk ? $"已保存日志到 {savedMsg}" : "日志打包完成，正在打开分享面板",
+                ToastLength.Long)?.Show();
+
+            var uri = CrashShareProvider.GetUriForFile(zipName);
+            var sendIntent = new Intent(Intent.ActionSend);
+            sendIntent.SetType("application/zip");
+            sendIntent.PutExtra(Intent.ExtraStream, uri);
+            sendIntent.PutExtra(Intent.ExtraSubject, $"MM3 着色器编译卡住日志 ({elapsedSec}s)");
+            sendIntent.PutExtra(Intent.ExtraText, $"Metal Max 3 着色器编译超时报告\n已等待：{elapsedSec} 秒\n当前状态：{AndroidHost.StartupStatusText}");
+            sendIntent.AddFlags(ActivityFlags.GrantReadUriPermission);
+            StartActivity(Intent.CreateChooser(sendIntent, "分享编译日志给作者"));
+        }
+        catch (Exception ex)
+        {
+            AndroidLog.Error("ExportAndShareStartupLogs failed", ex);
+            Toast.MakeText(this, $"保存或分享日志失败：{ex.Message}", ToastLength.Long)?.Show();
+        }
     }
 
     private void ShowPreviousCrashDialog(CrashReportBundle bundle)

@@ -395,10 +395,19 @@ void vk_draw(void* vkCommandBuffer, void* vkImage, void* vkImageView, uint32_t v
         s.context->SetDimensions({int(width), int(height)});
     }
     const float baseScale = window_size().scale;
+#if defined(MM3_UI_ANDROID)
+    // On Android, AndroidHost::UiDensity() already computes the safe logical DIP ratio for the device
+    // (capped so logical viewport >= 1280x720dp). Do not let desktop autoScale (1380x860) override it
+    // upward and push tablets/foldables into unexpected layout buckets.
+    const float dp = s.uiScale > 0.0f
+        ? s.uiScale
+        : std::clamp(baseScale, 0.75f, 3.0f);
+#else
     const float autoScale = std::min(float(width) / 1380.0f, float(height) / 860.0f);
     const float dp = s.uiScale > 0.0f
         ? s.uiScale
         : std::clamp(std::max(baseScale, autoScale), 0.75f, 3.0f);
+#endif
     s.context->SetDensityIndependentPixelRatio(dp);
     s.context->Update();
 

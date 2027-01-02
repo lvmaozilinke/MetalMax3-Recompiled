@@ -188,6 +188,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     private readonly Pipeline _drawObj;
     private readonly bool _hasObjPipeline;
     private readonly Pipeline _captureDisplay;
+    private readonly bool _hasCaptureDisplay;
+    /// <summary>Optional callback invoked before each compute pipeline is compiled: (stageName, percent).</summary>
+    public static Action<string, int>? PipelineProgressSink { get; set; }
     public static bool Fast2DEnabled = true;
     private static long s_fast2dFrames;
     private static long s_drawFrameFrames;
@@ -453,19 +456,60 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // Build every pipeline independently and report each one. Some mobile drivers (Adreno in particular) can
         // reject a single compute pipeline with VK_ERROR_UNKNOWN while accepting the others, and without this the
         // first failure hides which shader is actually too demanding for the driver.
-        string rasterizeEntry = vulkan.SupportsShaderInt64 ? "Rasterize" : "Rasterize_NoInt64";
-        string drawFrameEntry = vulkan.SupportsShaderInt64 ? "DrawFrame" : "DrawFrame_NoInt64";
-        Log($"shader variant: {(vulkan.SupportsShaderInt64 ? "native int64" : "no-int64 / -O0 fallback")}");
+        // Mobile Vulkan shader compilers (notably Adreno 850's libllvm-qgl.so) can hang or blow up memory (scudo OOM
+        // -> SIGABRT) when compiling the huge desktop-inlined DrawFrame.spv (~1 MB) / Rasterize.spv (~368 KB), even
+        // when the GPU advertises shaderInt64. On Android always prefer the compact -O0 no-int64 variants (~86/97 KB),
+        // which are bit-exact 32-bit limb arithmetic.
+        bool useNoInt64Variant = !vulkan.SupportsShaderInt64 || OperatingSystem.IsAndroid();
+        string rasterizeEntry = useNoInt64Variant ? "Rasterize_NoInt64" : "Rasterize";
+        string drawFrameEntry = useNoInt64Variant ? "DrawFrame_NoInt64" : "DrawFrame";
+        string variantReason = !vulkan.SupportsShaderInt64
+            ? "no-int64 / -O0 fallback"
+            : useNoInt64Variant
+                ? "no-int64 / -O0 (android safe)"
+                : "native int64";
+        Log($"shader variant: {variantReason}");
+
+        vulkan.Api.GetPhysicalDeviceProperties(vulkan.PhysicalDevice, out var gpuProps);
+        string gpuName = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)gpuProps.DeviceName) ?? "unknown";
+        Log($"gpu: {gpuName} vendor=0x{gpuProps.VendorID:X4} device=0x{gpuProps.DeviceID:X4} driver=0x{gpuProps.DriverVersion:X8}");
+        bool isArmMali = gpuProps.VendorID == 0x13B5
+            || gpuName.Contains("Mali", StringComparison.OrdinalIgnoreCase)
+            || gpuName.Contains("Immortalis", StringComparison.OrdinalIgnoreCase);
 
         var failures = new List<string>();
+        PipelineProgressSink?.Invoke(rasterizeEntry, 14);
         _rasterize = TryCreatePipeline(rasterizeEntry, _pipelineLayout, failures);
+        PipelineProgressSink?.Invoke("FinishRendering", 20);
         _finishRendering = TryCreatePipeline("FinishRendering", _pipelineLayout, failures);
+        PipelineProgressSink?.Invoke(drawFrameEntry, 28);
         _drawFrame = TryCreatePipeline(drawFrameEntry, _pipelineLayout, failures);
-        _captureDisplay = TryCreatePipeline("CaptureDisplay", _pipelineLayout, failures);
+        if (OperatingSystem.IsAndroid())
+        {
+            // Both ARM Mali/Immortalis (libGLES_mali.so OOM crash) and Qualcomm Adreno 850 (libllvm-qgl.so 5+ min hang)
+            // fail natively inside vkCreateComputePipelines for CaptureDisplay. Since CaptureDisplay is optional and
+            // guarded by _hasCaptureDisplay, skip compiling it on Android altogether.
+            Log($"CaptureDisplay skipped on Android GPU '{gpuName}' (avoids native compiler OOM/hang)");
+            _captureDisplay = default;
+            _hasCaptureDisplay = false;
+        }
+        else
+        {
+            var captureFailures = new List<string>();
+            PipelineProgressSink?.Invoke("CaptureDisplay", 40);
+            _captureDisplay = TryCreatePipeline("CaptureDisplay", _pipelineLayout, captureFailures);
+            _hasCaptureDisplay = _captureDisplay.Handle != 0;
+            if (!_hasCaptureDisplay)
+            {
+                Log("CaptureDisplay unavailable (driver rejected shader); continuing without GPU display capture");
+            }
+        }
         var fastFailures = new List<string>();
+        PipelineProgressSink?.Invoke("DrawFrameFast", 46);
         long fastStart = Stopwatch.GetTimestamp();
         _drawFrameFast = TryCreatePipeline("DrawFrameFast", _pipelineLayout, fastFailures);
         Log($"DrawFrameFast pipeline create: {(Stopwatch.GetTimestamp() - fastStart) * 1000.0 / Stopwatch.Frequency:F1} ms");
+        PipelineProgressSink?.Invoke("DrawObj", 50);
         long objStart = Stopwatch.GetTimestamp();
         _drawObj = TryCreatePipeline("DrawObj", _pipelineLayout, fastFailures);
         Log($"DrawObj pipeline create: {(Stopwatch.GetTimestamp() - objStart) * 1000.0 / Stopwatch.Frequency:F1} ms");
@@ -477,6 +521,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         }
         _marginDescriptorSetLayout = CreateMarginDescriptorSetLayout();
         _marginPipelineLayout = CreateMarginPipelineLayout();
+        PipelineProgressSink?.Invoke("FillMargins", 53);
         _fillMargins = TryCreatePipeline("FillMargins", _marginPipelineLayout, failures);
         if (failures.Count > 0)
         {
@@ -1846,7 +1891,10 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         {
             _vulkan.Api.DestroyPipeline(_vulkan.Device, _drawObj, null);
         }
-        _vulkan.Api.DestroyPipeline(_vulkan.Device, _captureDisplay, null);
+        if (_hasCaptureDisplay)
+        {
+            _vulkan.Api.DestroyPipeline(_vulkan.Device, _captureDisplay, null);
+        }
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _marginPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _filterPipelineLayout, null);
         _vulkan.Api.DestroyPipelineLayout(_vulkan.Device, _transitionPipelineLayout, null);
@@ -3788,9 +3836,12 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             uint sizeMode = (parameters.CaptureCnt >> 20) & 3u;
             uint capW = sizeMode == 0u ? 128u : 256u;
             uint capH = sizeMode == 0u ? 128u : sizeMode == 1u ? 64u : sizeMode == 2u ? 128u : 192u;
-            PushParameters(parameters);
-            _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _captureDisplay);
-            _vulkan.Api.CmdDispatch(_commandBuffer, (capW / 2 + 7) / 8, (capH + 7) / 8, 1);
+            if (_hasCaptureDisplay)
+            {
+                PushParameters(parameters);
+                _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _captureDisplay);
+                _vulkan.Api.CmdDispatch(_commandBuffer, (capW / 2 + 7) / 8, (capH + 7) / 8, 1);
+            }
 
             var postCapBarrier = new BufferMemoryBarrier
             {
@@ -4968,8 +5019,16 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     {
         try
         {
+            long startTicks = Stopwatch.GetTimestamp();
+            Log($"pipeline start: {entryPoint}");
             var pipeline = CreatePipeline(entryPoint, layout);
-            Log($"pipeline ok: {entryPoint}");
+            double elapsedMs = (Stopwatch.GetTimestamp() - startTicks) * 1000.0 / Stopwatch.Frequency;
+            Log($"pipeline ok: {entryPoint} ({elapsedMs:F1} ms)");
+            if (OperatingSystem.IsAndroid())
+            {
+                // Persist incrementally on Android so a driver hang/abort in a later pipeline never drops earlier work.
+                SavePipelineCache();
+            }
             return pipeline;
         }
         catch (Exception e)
@@ -4985,6 +5044,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         using var stream = typeof(FrameRenderer).Assembly.GetManifestResourceStream($"{entryPoint}.spv")!;
         byte[] code = new byte[stream.Length];
         stream.ReadExactly(code);
+        Log($"pipeline spv: {entryPoint} ({code.Length} bytes)");
 
         fixed (byte* codePointer = code)
         fixed (byte* main = "main\0"u8)

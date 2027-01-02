@@ -60,7 +60,7 @@ const Rml::String kDocumentSource = R"RML(
         </rom-info>
         <version-info class="intro-item delay-6">
             <version-row>
-                <version-badge id="version-badge">v2.0.0</version-badge>
+                <version-badge id="version-badge">v2.1.0</version-badge>
                 <button id="changelog-btn" type="button">更新记录</button>
             </version-row>
             <version-label>Build <version-number id="version-text">SDL3 + RmlUi Vulkan</version-number></version-label>

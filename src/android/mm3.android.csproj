@@ -14,8 +14,8 @@
     <AssemblyName>mm3_android</AssemblyName>
 
     <ApplicationId>io.github.mm3recomp.android</ApplicationId>
-    <ApplicationVersion>5</ApplicationVersion>
-    <ApplicationDisplayVersion>2.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>6</ApplicationVersion>
+    <ApplicationDisplayVersion>2.1.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- 让共享源码区分 Android（无桌面端 HostSettings）与桌面宿主。 -->
     <DefineConstants>$(DefineConstants);MM3_ANDROID</DefineConstants>
@@ -124,6 +124,7 @@
     <EmbeddedResource Include="..\host\Experimental\NgDifficulty\difficulty.json" LogicalName="difficulty.json" WithCulture="false" />
     <Compile Include="..\host\SharedIcons.cs" Link="SharedIcons.cs" />
     <Compile Include="..\host\Experimental\NgDifficulty\NgDifficulty.cs" Link="Experimental\NgDifficulty\NgDifficulty.cs" />
+    <Compile Include="..\host\Experimental\SubmenuZhPackPatcher.cs" Link="Experimental\SubmenuZhPackPatcher.cs" />
     <Compile Include="..\host\Experimental\TankReplaceConfirm\TankReplaceConfirm.cs" Link="Experimental\TankReplaceConfirm\TankReplaceConfirm.cs" />
     <Compile Include="..\host\Experimental\ScrapTransfer\ScrapService.cs" Link="Experimental\ScrapTransfer\ScrapService.cs" />
     <Compile Include="..\host\Experimental\ScrapTransfer\ScrapTransfer.cs" Link="Experimental\ScrapTransfer\ScrapTransfer.cs" />
@@ -185,6 +186,10 @@
        and a default build carries no content. -->
   <ItemGroup>
     <AndroidAsset Include="Assets\**\*" />
+    <!-- 可选子菜单汉化资源包（gitignored，约 682 KB）：本地放到 src/resources/custom/submenu_zh_opt20/ 时自动打包到 assets/texturepack/submenu_zh_opt20/；缺失时构建静默跳过。 -->
+    <AndroidAsset Include="..\resources\custom\submenu_zh_opt20\*.pak">
+      <Link>Assets\texturepack\submenu_zh_opt20\%(Filename)%(Extension)</Link>
+    </AndroidAsset>
   </ItemGroup>
 
   <!-- Native UI layer, cross-compiled by android/native (Phase 1). -->

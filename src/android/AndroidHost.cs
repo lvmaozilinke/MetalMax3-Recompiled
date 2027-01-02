@@ -886,6 +886,51 @@ internal static unsafe class AndroidHost
     {
         InstallEmbeddedHdPackRoot(assets, "texturepack/battle_3d", status);
         InstallEmbeddedHdPackRoot(assets, "texturepack/world_3d", status);
+        InstallEmbeddedSubmenuZhPack(assets);
+    }
+
+    private static void InstallEmbeddedSubmenuZhPack(global::Android.Content.Res.AssetManager assets)
+    {
+        const string assetRoot = "texturepack/submenu_zh_opt20";
+        try
+        {
+            string[] names = assets.List(assetRoot) ?? Array.Empty<string>();
+            if (names.Length == 0)
+            {
+                return;
+            }
+            string destDir = Path.Combine(AndroidPaths.DataDir, "texturepack", "submenu_zh_opt20");
+            Directory.CreateDirectory(destDir);
+            int copied = 0;
+            foreach (string name in names)
+            {
+                if (string.IsNullOrEmpty(name) || !name.EndsWith(".pak", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                string dest = Path.Combine(destDir, name);
+                if (File.Exists(dest) && AssetMatchesFile(assets, assetRoot + "/" + name, dest))
+                {
+                    continue;
+                }
+                string tmp = dest + ".tmp";
+                using (var src = assets.Open(assetRoot + "/" + name))
+                using (var dst = File.Create(tmp))
+                {
+                    src.CopyTo(dst);
+                }
+                File.Move(tmp, dest, overwrite: true);
+                copied++;
+            }
+            if (copied > 0)
+            {
+                AndroidLog.Info($"Installed {copied} submenu_zh_opt20 pak file(s) to {destDir}");
+            }
+        }
+        catch (Exception ex)
+        {
+            AndroidLog.Warn($"Failed to install embedded submenu_zh_opt20 pack: {ex.Message}");
+        }
     }
 
     private static bool InstallEmbeddedHdPackRoot(
@@ -1333,7 +1378,14 @@ internal static unsafe class AndroidHost
             }
             AndroidCrashHandler.RecordFatal("GameThread", null, message);
             onError(message);
-        }, state);
+        }, state, rom =>
+        {
+            if (RomSha1 != RomVersions.ChineseMerged)
+            {
+                return rom;
+            }
+            return MetalMax3.Experimental.SubmenuZhPackPatcher.Apply(rom, AndroidPaths.DataDir);
+        });
 
         if (ok)
         {
@@ -1449,6 +1501,11 @@ internal static unsafe class AndroidHost
 
             StartupProgressPercent = 10;
             StartupStatusText = "正在创建 Vulkan 渲染器与编译着色器…\n\n首次启动需要编译着色器，之后会复用缓存";
+            FrameRenderer.PipelineProgressSink = (stage, pct) =>
+            {
+                StartupProgressPercent = pct;
+                StartupStatusText = $"正在编译着色器：{stage}…\n\n首次启动需要编译着色器，之后会复用缓存";
+            };
             var renderer = new FrameRenderer(AndroidVulkan.InstanceExtensions, createSurface, new UiBridge.VulkanRenderHooks(() => _renderer),
                 AndroidVulkan.NativeContext);
             StartupProgressPercent = 55;
@@ -1584,10 +1641,15 @@ internal static unsafe class AndroidHost
         _paused = true;
         _surfaceReady = false;
 
-        // If the renderer is still being built (shader compilation), tell it to discard its work and wait for it:
-        // disposing a half-initialised renderer from two threads is what aborted the process before.
+        // If the renderer is still being built (shader compilation), mark it cancelled and return immediately
+        // instead of blocking the Android main thread for up to 20s (which triggers ANR during long Adreno compiles).
+        // InitializeRenderer() checks _initCancelled as soon as FrameRenderer finishes and disposes it off-thread.
         _initCancelled = true;
-        WaitForInit(20000);
+        if (_initializing)
+        {
+            AndroidLog.Info("Surface destroyed while renderer init is running; deferring disposal to worker thread.");
+            return;
+        }
 
         WaitForParked(500);
 

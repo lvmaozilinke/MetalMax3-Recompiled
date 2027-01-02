@@ -131,7 +131,10 @@ void mm3_ui_android_set_viewport(int width_px, int height_px, float scale, int s
     gWindow.widthPx = width_px > 0 ? width_px : gWindow.widthPx;
     gWindow.heightPx = height_px > 0 ? height_px : gWindow.heightPx;
     gWindow.scale = scale > 0.0f ? scale : 1.0f;
-    gWindow.safe = SDL_Rect{safe_l, safe_t, safe_r, safe_b};
+    // safe_l/t/r/b are insets; SDL_GetWindowSafeArea expects the usable content rect (x, y, w, h).
+    const int safeW = std::max(0, gWindow.widthPx - std::max(0, safe_l) - std::max(0, safe_r));
+    const int safeH = std::max(0, gWindow.heightPx - std::max(0, safe_t) - std::max(0, safe_b));
+    gWindow.safe = SDL_Rect{std::max(0, safe_l), std::max(0, safe_t), safeW, safeH};
 }
 
 // phase: 0 down, 1 move, 2 up, 3 cancel
@@ -325,7 +328,11 @@ float SDL_GetWindowDisplayScale(SDL_Window*) {
 
 bool SDL_GetWindowSafeArea(SDL_Window*, SDL_Rect* rect) {
     if (!rect) return false;
-    *rect = gWindow.safe;
+    if (gWindow.safe.w <= 0 || gWindow.safe.h <= 0) {
+        *rect = SDL_Rect{0, 0, gWindow.widthPx, gWindow.heightPx};
+    } else {
+        *rect = gWindow.safe;
+    }
     return true;
 }
 
