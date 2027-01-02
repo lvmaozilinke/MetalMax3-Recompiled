@@ -172,8 +172,8 @@ internal sealed unsafe class HostSettings
     public int BattleSteelClawDamagePercent { get; set; } = 100;
     public int BattleAtSlashDamagePercent { get; set; } = 100;
     public int BattleHunterKillerDamagePercent { get; set; } = 100;
-    /// <summary>遇敌率优化(低遇敌)。默认关闭;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
-    public bool EncounterRateOpt { get; set; } = false;
+    /// <summary>遇敌率优化(低遇敌)。默认开启;开启后由宿主侧挂载 ARM9 遇敌曲线补丁。</summary>
+    public bool EncounterRateOpt { get; set; } = true;
     public bool ShowPerfOverlay { get; set; } = false;
     /// <summary>战斗高清贴图加载状态叠加层(显示匹配数/缓存命中/解码耗时/缓存占用)。默认关闭。</summary>
     public bool HdStatusOverlay { get; set; } = false;
