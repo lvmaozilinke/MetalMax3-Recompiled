@@ -71,6 +71,9 @@ internal static class UiBridgeAndroid
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_android_set_perf_overlay(int on);
 
+    [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void mm3_ui_vk_invalidate_framebuffers();
+
     /// <summary>Dumps the element tree with absolute offsets/sizes (dp) to logcat for layout debugging.</summary>
     [DllImport("mm3_ui", CallingConvention = CallingConvention.Cdecl)]
     public static extern void mm3_ui_android_dump_layout();

@@ -29,6 +29,9 @@ public:
     bool BeginFrame(VkCommandBuffer cmd, VkImage targetImage, VkImageView targetView, VkFormat format,
                     uint32_t width, uint32_t height, VkImageLayout currentLayout);
     void EndFrame();
+    // Called right after the swapchain is recreated (GPU idle) so stale VkFramebuffer handles
+    // bound to destroyed VkImageView pointers are never reused.
+    void InvalidateFramebuffers();
 
     // 直接把一张 RGBA 位图贴到交换链矩形（通用 overlay，与 RmlUi 文档独立）。
     // 坐标为交换链像素；仅在内容变化时调用，静止帧不重复上传。

@@ -433,6 +433,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     {
         _hooks = hooks;
         _swapchain = new Swapchain(_vulkan);
+        _swapchain.Recreated += () => SwapchainRecreated?.Invoke();
         var info = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
         for (int i = 0; i < MaxFramesInFlight; i++)
         {
@@ -576,6 +577,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // 方案 A:读取 MM3_GX_VERIFY 等调试开关,并同步“是否需要录制 GX 命令流”。
         EnsureGxConfiguration();
         ApplyGxRecordingSetting();
+        CreateHwCompositeResources();
     }
 
     /// <summary>
@@ -603,6 +605,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
     /// 宿主据此决定是否需要自己的高刷新软限帧(避免 vsync + 软限帧叠加导致掉帧)。
     /// </summary>
     public bool PresentIsVsyncLocked => _swapchain is null || _swapchain.IsVsyncLocked;
+    public event Action? SwapchainRecreated;
 
     /// <summary>设置 3D 内部渲染倍率。支持 1 / 2 / 3 / 4(更高值钳到 4)。</summary>
     public void SetScale3D(int scale)
@@ -1213,19 +1216,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         BeginRecording();
         bool usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter)
             || _options.OverlayLayout is not null;
-        if ((DebugSkipMask & 8) == 0)
-        {
-            if (usePostFilter)
-            {
-                EnsureFilterImage(_swapchain.Width, _swapchain.Height);
-                ClearTarget(_filterImage);
-            }
-            else
-            {
-                ClearTarget(target);
-            }
-        }
-
         Rect2D destination = default;
         Image presentSource = default;
         if (_hasSubmittedFrame && (DebugSkipMask & 1) == 0)
@@ -1237,32 +1227,36 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _lastScreenshotSource = rendered.Source;
             ScheduleOverlayScreenshot(rendered.Source);
             // RenderFrame/TryUpload 会先应用 SetDisplayOptions 的即时覆盖，因此滤镜通道判定必须在它之后。
-            // 叠加/画中画布局（CornerOverlay）需要将下屏纯黑底色透明穿透到上屏，
-            // 并支持单独调整上下屏不透明度，因此统一经过后处理合成通道。
-            bool useOverlayComposite = _sizing == ScreenSizing.CornerOverlay
-                && !(_options.InBattle && _options.BattleHudSplit && _options.OverlayLayout is null);
-            bool hasOverlayAlpha = !IsCustom(_sizing) && _options.OverlayLayout is not null;
-            usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter)
-                || useOverlayComposite || hasOverlayAlpha;
-            if (usePostFilter)
+            // 叠加/画中画布局（CornerOverlay）在存在透明度/黑底裁切/滤镜时才需要后处理合成通道。
+            float blackBgScale = Math.Clamp(
+                (_options.PipBorderWidth - ViewOptions.MinPipBorderWidth)
+                / (float)(ViewOptions.MaxPipBorderWidth - ViewOptions.MinPipBorderWidth),
+                0f, 1f);
+            bool overlayNeedsFilter = !IsCustom(_sizing) && (_options.OverlayLayout is { } ol
+                ? (ol.TopOpacity < 0.999f || ol.BottomOpacity < 0.999f || blackBgScale < 0.999f)
+                : (_sizing == ScreenSizing.CornerOverlay && !(_options.InBattle && _options.BattleHudSplit) && blackBgScale < 0.999f));
+            usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter) || overlayNeedsFilter;
+            if ((DebugSkipMask & 8) == 0)
             {
-                EnsureFilterImage(_swapchain.Width, _swapchain.Height);
-                ClearTarget(_filterImage);
-                if (useOverlayComposite || hasOverlayAlpha)
+                if (usePostFilter)
                 {
-                    // 先保留一份只有上屏的画面，后处理用它与下屏做黑底穿透及 alpha 混合。
-                    ClearTarget(_underlayImage);
-                    Blit(_underlayImage, rendered.Destination, rendered.Source, topOnly: true);
+                    EnsureFilterImage(_swapchain.Width, _swapchain.Height);
+                    ClearTarget(_filterImage);
+                    if (overlayNeedsFilter)
+                    {
+                        // 先保留一份只有上屏的画面，后处理用它与下屏做黑底穿透及 alpha 混合。
+                        ClearTarget(_underlayImage);
+                        Blit(_underlayImage, rendered.Destination, rendered.Source, topOnly: true);
+                    }
+                }
+                else
+                {
+                    ClearTarget(target);
                 }
             }
-            else
-            {
-                ClearTarget(target);
-            }
-            Blit(usePostFilter ? _filterImage : target, rendered.Destination, rendered.Source);
             LastRenderFrameMs = (float)((Stopwatch.GetTimestamp() - renderStart) * 1000.0 / Stopwatch.Frequency);
         }
-        else
+        else if ((DebugSkipMask & 8) == 0)
         {
             usePostFilter = IsPostFilter(_options.Filter) || IsPostFilter(_options.BottomFilter)
                 || (!IsCustom(_sizing) && _options.OverlayLayout is not null);
@@ -1870,6 +1864,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             _vramCaptureBuffer = default;
             _vramCaptureMemory = default;
         }
+        DestroyHwCompositeResources();
         _vulkan.Api.DestroyCommandPool(_vulkan.Device, _commandPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _marginDescriptorPool, null);
         _vulkan.Api.DestroyDescriptorPool(_vulkan.Device, _filterDescriptorPool, null);
@@ -2906,9 +2901,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             {
                 int dsW = Math.Max(1, (int)_outputWidth - 2 * pipMarginPx);
                 int dsH = Math.Max(1, pipSrcY1 - pipSrcY0);
-                int pad = Math.Clamp((int)Math.Round(destination.Extent.Width / 120.0), 4, 12);
-                int gap = Math.Clamp((int)Math.Round(destination.Extent.Height / 120.0), 2, 7);
-                int cardH = Math.Clamp((int)Math.Round(destination.Extent.Height * 0.095), 24, 104);
+                float hudScale = Math.Clamp(_options.BattleHudScale, 0.5f, 2.5f);
+                int pad = Math.Clamp((int)Math.Round(destination.Extent.Width / 120.0), 4, (int)Math.Round(12 * hudScale));
+                int gap = Math.Clamp((int)Math.Round(destination.Extent.Height / 120.0 * hudScale), 2, (int)Math.Round(7 * hudScale));
+                int maxFitCardH = Math.Max(24, ((int)destination.Extent.Height - (2 * pad) - (3 * gap)) / 4);
+                int cardH = Math.Clamp((int)Math.Round(destination.Extent.Height * 0.095 * hudScale), 24, Math.Min((int)Math.Round(104 * hudScale), maxFitCardH));
                 int portW = (int)Math.Round(cardH * (88.0 / 72.0));
                 int infoW = (int)Math.Round(cardH * (74.0 / 60.0));
                 int cardW = portW + infoW;
@@ -3543,8 +3540,9 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 uploadedMainOffset >= 0 && uploadedMarginOffset >= 0 &&
                 mainEnd <= declaredEnd && uploadedMarginOffset == mainEnd;
             bool countsMatchFields = uploadedMainCount == fieldMainCount && uploadedMarginCount == fieldMarginCount;
+            bool marginOnlyInterp = _submittedMargins.Width > 0 && uploadedMainCount == 0 && uploadedMarginCount > 0;
             bool interpolatedCountsOk = InterpolationEnabled && _gxActive &&
-                GxPolygonCountPlausible(uploadedMainCount, fieldMainCount) &&
+                (marginOnlyInterp || GxPolygonCountPlausible(uploadedMainCount, fieldMainCount)) &&
                 GxPolygonCountPlausible(uploadedMarginCount, fieldMarginCount);
             bool rangesOk = declaredEnd <= _frame.Length && declaredEnd <= _frameCapacity && declaredEnd <= int.MaxValue;
             int uploadSize = rangesOk ? Math.Max(_frameSize, (int)declaredEnd) : 0;
@@ -3647,9 +3645,20 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
         UploadArt(_nextArt);
         ApplyPendingHdTextures();
-        var oldLayout = isNewOutput ? ImageLayout.Undefined : ImageLayout.TransferSrcOptimal;
-        Barrier(_output, oldLayout, ImageLayout.General, AccessFlags.TransferReadBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
 
+        // 3D 输入整帧没变 → Rasterize/FinishRendering 全部跳过(rendering 缓冲里还是上一帧的结果)。
+        bool skip3D = SkipUnchanged3D && _frameUnchanged;
+        // 整帧级去重(实验开关 SkipUnchangedFrame):输入没变 **且** 绘制参数没变，
+        // 连 DrawFrame 也一起跳过 —— output 图像里还是上一次合成的结果，后面照常 blit 到 swapchain。
+        // 此时 _output 已处于 TransferSrcOptimal，直接返回避免无谓 barrier。
+        bool skipEverything = SkipUnchangedFrame && _frameUnchanged && _outputValid && _lastDrawParameters.Equals(parameters);
+        DbgSkipEverything = skipEverything;
+        if (skipEverything)
+        {
+            return;
+        }
+
+        var oldLayout = isNewOutput ? ImageLayout.Undefined : ImageLayout.TransferSrcOptimal;
         var descriptorSet = _descriptorSet;
         _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Compute, _pipelineLayout, 0, 1, &descriptorSet, 0, null);
         uint[] windows = parameters.Margin == 0 ? WindowsSingle : WindowsAll;
@@ -3657,23 +3666,6 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         // 3D 内部渲染网格:宽 256*scale3D、高 192*scale3D。
         // Rasterize 用 numthreads(256,1,1),所以每行按 256 列切一组,共 scale3D 组 x 192*scale3D 行。
         uint scale3D = parameters.Scale3D < 1u ? 1u : parameters.Scale3D;
-        _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _rasterize);
-        // 3D 输入整帧没变 → Rasterize/FinishRendering 全部跳过(rendering 缓冲里还是上一帧的结果)。
-        bool skip3D = SkipUnchanged3D && _frameUnchanged;
-
-        // 整帧级去重(实验开关 SkipUnchangedFrame):输入没变 **且** 绘制参数没变，
-        // 连 DrawFrame 也一起跳过 —— output 图像里还是上一次合成的结果，后面照常 blit 到 swapchain。
-        // 同输入同参数 => 同输出，所以这跟 skip3D 是同一个论证。
-        // 注意:不依赖 skip3D —— 整帧跳过本身就包含 3D。
-        bool skipEverything = SkipUnchangedFrame && _frameUnchanged && _outputValid && _lastDrawParameters.Equals(parameters);
-        DbgSkipEverything = skipEverything;
-        if (skipEverything)
-        {
-            Barrier(_output, ImageLayout.General, ImageLayout.TransferSrcOptimal,
-                    AccessFlags.ShaderWriteBit, AccessFlags.TransferReadBit,
-                    PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
-            return;
-        }
 
         _lastDrawParameters = parameters;
         _thisPresentRanShader = true;
@@ -3683,23 +3675,105 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             Hw3DCheckRemaining = Math.Max(Hw3DCheckRemaining, 5);
         }
 
+        bool useFast2D = Fast2DEnabled && _hasFastPipeline && _hasObjPipeline && _submittedFastEligible &&
+                         (DebugFlags & 8u) != 0 && (DebugFlags & 2u) == 0 &&
+                         parameters.Scale >= 1 && parameters.Scale <= 4 && _hasBgPlaneBuffer && _bgPlaneUploadedOnce && _hasObjPlaneBuffer && _uploadedInsets == 0;
+        if (useFast2D)
+        {
+            // 先跑 Compute DrawObj，避免 Hw3D -> DrawObj -> HwResolve2D 的帧中管线域切换。
+            PushParameters(parameters);
+            _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _drawObj);
+            _vulkan.Api.CmdDispatch(_commandBuffer, 256 / 8, 384 / 8, 1);
+            var objBarrier = new BufferMemoryBarrier
+            {
+                SType = StructureType.BufferMemoryBarrier,
+                SrcAccessMask = AccessFlags.ShaderWriteBit,
+                DstAccessMask = AccessFlags.ShaderReadBit,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Buffer = _objPlaneBuffer,
+                Size = Vk.WholeSize,
+            };
+            _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.ComputeShaderBit,
+                PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, 0, 0, null, 1, &objBarrier, 0, null);
+        }
+
         bool hw3dCheck = Hw3DCheckRemaining > 0 && !skip3D && Scale3D <= 2 && CanUseHw3D(parameters, true);
+        bool canTryHwComposite = HwCompositeEnabled && _hwCompAvailable && useFast2D && !doCapture && !hw3dCheck;
+        uint hasMarginBgMask = 0u;
+        bool wantDirectHwComposite = canTryHwComposite && PrepareHwCompositeInputs(parameters, out hasMarginBgMask);
+        bool useHwComposite = false;
         bool hw3dRan = false;
-        if (!skip3D && !hw3dCheck && Hw3DEnabled && CanUseHw3D(parameters))
+        if (skip3D)
+        {
+            useHwComposite = wantDirectHwComposite && Hw3DEnabled && CanUseHw3D(parameters) &&
+                             _hw3dDirectColorValid && _hw3dScale == (int)scale3D && _hw3dDirectMargin == parameters.Margin;
+            if (!useHwComposite && _hw3dDirectColorValid)
+            {
+                skip3D = false;
+            }
+        }
+        else if (!hw3dCheck && Hw3DEnabled && CanUseHw3D(parameters))
         {
             long hwStart = Stopwatch.GetTimestamp();
-            hw3dRan = TryRunHw3D(parameters);
+            hw3dRan = TryRunHw3D(parameters, force: false, directComposite: wantDirectHwComposite);
             if (hw3dRan)
             {
                 _hw3dPackTicks = Stopwatch.GetTimestamp() - hwStart;
+                useHwComposite = wantDirectHwComposite;
             }
         }
 
+        if (useHwComposite)
+        {
+            if ((DebugSkipMask & 128) == 0)
+            {
+                Interlocked.Increment(ref s_drawFrameFrames);
+                Interlocked.Increment(ref s_fast2dFrames);
+                Interlocked.Increment(ref s_hwCompFrames);
+                RecordHwCompositePasses(parameters, hasMarginBgMask);
+            }
+            else if (isNewOutput)
+            {
+                Barrier(_output, ImageLayout.Undefined, ImageLayout.TransferSrcOptimal,
+                    0, AccessFlags.TransferReadBit, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit);
+            }
+
+            _outputValid = true;
+            if (MarginBackdropEnabled && _options.InBattle && parameters.Margin > 0)
+            {
+                EnsureBackdropUploaded();
+                Barrier(_output, ImageLayout.TransferSrcOptimal, ImageLayout.General, AccessFlags.TransferReadBit, AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+                var marginSet = _marginDescriptorSet;
+                _vulkan.Api.CmdBindDescriptorSets(_commandBuffer, PipelineBindPoint.Compute, _marginPipelineLayout, 0, 1, &marginSet, 0, null);
+                _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _fillMargins);
+                uint totalUnits = Width + (2 * parameters.Margin);
+                int marginPx = totalUnits > 0 ? (int)((ulong)parameters.Margin * _outputWidth / totalUnits) : 0;
+                var mp = stackalloc int[] { BackdropCoverAll ? (int)_outputWidth : marginPx, (int)_outputWidth, (int)_outputHeight, BackdropNoDim ? 2 : 1 };
+                _vulkan.Api.CmdPushConstants(_commandBuffer, _marginPipelineLayout, ShaderStageFlags.ComputeBit, 0, 16, mp);
+                _vulkan.Api.CmdDispatch(_commandBuffer, (_outputWidth + 15) / 16, (_outputHeight + 15) / 16, 1);
+                if (!DrawTopOverlay(parameters, ImageLayout.General))
+                    Barrier(_output, ImageLayout.General, ImageLayout.TransferSrcOptimal, AccessFlags.ShaderWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+            }
+            else
+            {
+                DrawTopOverlay(parameters, ImageLayout.TransferSrcOptimal);
+            }
+            return;
+        }
+
+        Barrier(_output, oldLayout, ImageLayout.General, AccessFlags.TransferReadBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+
         if (!hw3dRan)
         {
+            if (!skip3D)
+            {
+                _hw3dDirectColorValid = false;
+            }
+            _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _rasterize);
             foreach (uint window in skip3D ? [] : windows)
             {
-            PushParameters(parameters with { Window = window });
+                PushParameters(parameters with { Window = window });
                 if ((DebugSkipMask & 32) == 0)
                 {
                     _vulkan.Api.CmdDispatch(_commandBuffer, scale3D, (uint)Video.VisibleLines * scale3D, 1);
@@ -3767,26 +3841,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             Hw3DCheckRemaining--;
         }
 
-        bool useFast2D = Fast2DEnabled && _hasFastPipeline && _hasObjPipeline && _submittedFastEligible &&
-                         (DebugFlags & 8u) != 0 && (DebugFlags & 2u) == 0 &&
-                         parameters.Scale >= 1 && parameters.Scale <= 4 && _hasBgPlaneBuffer && _bgPlaneUploadedOnce && _hasObjPlaneBuffer && _uploadedInsets == 0;
         PushParameters(parameters);
-        if (useFast2D)
-        {
-            _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, _drawObj);
-            _vulkan.Api.CmdDispatch(_commandBuffer, 256 / 8, 384 / 8, 1);
-            var objBarrier = new BufferMemoryBarrier
-            {
-                SType = StructureType.BufferMemoryBarrier,
-                SrcAccessMask = AccessFlags.ShaderWriteBit,
-                DstAccessMask = AccessFlags.ShaderReadBit,
-                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
-                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
-                Buffer = _objPlaneBuffer,
-                Size = Vk.WholeSize,
-            };
-            _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &objBarrier, 0, null);
-        }
         _vulkan.Api.CmdBindPipeline(_commandBuffer, PipelineBindPoint.Compute, useFast2D ? _drawFrameFast : _drawFrame);
         if ((DebugSkipMask & 128) == 0)
         {
@@ -3876,7 +3931,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
 
     // Composite before layout blits so screenshots, PiP and horizontal layouts use the same pixels.
     // 支持两层叠加:slot0 = EnemyHp HUD,slot1 = A2 HD 加载状态。各自用独立的 staging 区段。
-    private bool DrawTopOverlay(DrawParameters parameters)
+    private bool DrawTopOverlay(DrawParameters parameters, ImageLayout currentLayout = ImageLayout.General)
     {
         if (parameters.Sizing == (uint)ScreenSizing.BottomOnly)
             return false;
@@ -3917,7 +3972,11 @@ public sealed unsafe partial class FrameRenderer : IDisposable
                 ImageExtent = new Extent3D((uint)width, (uint)(height * scale), 1),
             };
             if (!any)
-                Barrier(_output, ImageLayout.General, ImageLayout.TransferDstOptimal, AccessFlags.ShaderWriteBit, AccessFlags.TransferWriteBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+            {
+                var srcAccess = currentLayout == ImageLayout.TransferSrcOptimal ? AccessFlags.TransferReadBit : AccessFlags.ShaderWriteBit;
+                var srcStage = currentLayout == ImageLayout.TransferSrcOptimal ? PipelineStageFlags.TransferBit : PipelineStageFlags.ComputeShaderBit;
+                Barrier(_output, currentLayout, ImageLayout.TransferDstOptimal, srcAccess, AccessFlags.TransferWriteBit, srcStage, PipelineStageFlags.TransferBit);
+            }
             _vulkan.Api.CmdCopyBufferToImage(_commandBuffer, _stagingBuffer, _output, ImageLayout.TransferDstOptimal, 1, &region);
             any = true;
         }
@@ -4286,7 +4345,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             ArrayLayers = 1,
             Samples = SampleCountFlags.Count1Bit,
             Tiling = ImageTiling.Optimal,
-            Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit,
+            Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.ColorAttachmentBit,
             SharingMode = SharingMode.Exclusive,
             InitialLayout = ImageLayout.Undefined,
         };
@@ -4353,12 +4412,14 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _outputWidth = width;
         _outputValid = false;
         _outputHeight = height;
+        RecreateHwCompositeOutputFramebuffer();
         Log($"output target resized -> {width}x{height} (scale3D={Scale3D})");
         return true;
     }
 
     private void DestroyOutput()
     {
+        DestroyHwCompositeOutputFramebuffer();
         _vulkan.Api.DestroyImageView(_vulkan.Device, _outputView, null);
         _vulkan.Api.DestroyImage(_vulkan.Device, _output, null);
         _vulkan.Api.FreeMemory(_vulkan.Device, _outputMemory, null);
@@ -4779,7 +4840,7 @@ public sealed unsafe partial class FrameRenderer : IDisposable
             Buffer = _bgPlaneBuffer,
             Size = Vk.WholeSize,
         };
-        _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, 0, 0, null, 1, &barrier, 0, null);
+        _vulkan.Api.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, 0, 0, null, 1, &barrier, 0, null);
     }
 
     private void BindStorageBuffer(uint binding, Buffer buffer)
@@ -5447,20 +5508,18 @@ public sealed unsafe partial class FrameRenderer : IDisposable
         _vulkan.Api.CmdPushConstants(_commandBuffer, _filterPipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(FilterParameters), &parameters);
         _vulkan.Api.CmdDispatch(_commandBuffer, (_filterWidth + 7) / 8, (_filterHeight + 7) / 8, 1);
 
-        // 滤镜处理完拷贝回交换链目标（1:1 blit，Nearest，不做二次缩放）。
+        // 滤镜处理完拷贝回交换链目标（1:1 DMA copy，不做二次缩放或无意义的 ClearTarget）。
         Barrier(_filterImage, ImageLayout.General, ImageLayout.TransferSrcOptimal, AccessFlags.ShaderWriteBit, AccessFlags.TransferReadBit, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
-        // 启用滤镜时 target 未走 ClearTarget，需先把 Undefined 转换到 TransferDstOptimal 才能作为 blit 目标。
-        ClearTarget(target);
-        var blit = new ImageBlit
+        Barrier(target, ImageLayout.Undefined, ImageLayout.TransferDstOptimal, 0, AccessFlags.TransferWriteBit, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit);
+        var copyRegion = new ImageCopy
         {
             SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            SrcOffset = new Offset3D(0, 0, 0),
             DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            DstOffset = new Offset3D(0, 0, 0),
+            Extent = new Extent3D(_filterWidth, _filterHeight, 1),
         };
-        blit.SrcOffsets[0] = new Offset3D(0, 0, 0);
-        blit.SrcOffsets[1] = new Offset3D((int)_filterWidth, (int)_filterHeight, 1);
-        blit.DstOffsets[0] = new Offset3D(0, 0, 0);
-        blit.DstOffsets[1] = new Offset3D((int)_filterWidth, (int)_filterHeight, 1);
-        _vulkan.Api.CmdBlitImage(_commandBuffer, _filterImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &blit, Filter.Nearest);
+        _vulkan.Api.CmdCopyImage(_commandBuffer, _filterImage, ImageLayout.TransferSrcOptimal, target, ImageLayout.TransferDstOptimal, 1, &copyRegion);
     }
 
     private bool EnsureTransitionImage(uint width, uint height)

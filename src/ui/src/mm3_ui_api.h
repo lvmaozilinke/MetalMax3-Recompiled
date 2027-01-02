@@ -465,3 +465,4 @@ MM3_UI_API int mm3_ui_battle_commands(int cursor, int x, int y, int w, int h, in
 MM3_UI_API void mm3_ui_battle_settings();
 MM3_UI_API void mm3_ui_vk_draw(void* vkCommandBuffer, void* vkImage, void* vkImageView, uint32_t vkFormat, uint32_t width, uint32_t height, uint32_t currentLayout);
 MM3_UI_API void mm3_ui_vk_deinit();
+MM3_UI_API void mm3_ui_vk_invalidate_framebuffers();

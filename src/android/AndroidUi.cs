@@ -191,6 +191,7 @@ internal static unsafe class AndroidUi
 
     /// <summary>True when a real UI document covers the game; the host hides its own overlay controls then.</summary>
     public static bool IsUiOpen => Ready && UiBridgeAndroid.mm3_ui_android_is_ui_open();
+    public static void InvalidateFramebuffers() { if (Ready) UiBridgeAndroid.mm3_ui_vk_invalidate_framebuffers(); }
 
     /// <summary>Sends the F1 hotkey, used for the UI's own hotkey handling.</summary>
     public static void SendHotkey(int scancode)
@@ -701,7 +702,7 @@ internal static unsafe class AndroidUi
         if (newScale3d != current.RenderScale3D)
         {
             current.RenderScale3D = newScale3d;
-            current.RenderScale = Math.Clamp(newScale3d, 1, 2);
+            current.RenderScale = newScale3d;
         }
         current.HdBattleBg = native.HdBattleBg != 0;
         current.Fps120Experimental = native.Fps120Experimental != 0;

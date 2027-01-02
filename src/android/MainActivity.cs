@@ -122,6 +122,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         RegisterDiagReceiver();
 
         AndroidHost.Initialize(this);
+        AndroidHost.HighRefreshModeChanged += high => RunOnUiThread(() => ApplyDisplayRefreshRate(high, _gameSurface?.Holder?.Surface));
+        ApplyDisplayRefreshRate(AndroidHost.Settings.Fps120Experimental);
 
         var root = new FrameLayout(this);
         _gameSurface = new GameSurfaceView(this, RestorePadFromTouch);
@@ -763,8 +765,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
         static string PresetName(int composite, int scale3d) => (composite, scale3d) switch
         {
             (1, 1) => "流畅",
-            (1, 2) => "平衡",
-            (1, 4) => "清晰",
+            (2, 2) => "平衡",
+            (4, 4) => "清晰",
             _ => "自定义",
         };
 
@@ -777,8 +779,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             var s = AndroidHost.Settings;
             (s.RenderScale, s.RenderScale3D) = (s.RenderScale, s.RenderScale3D) switch
             {
-                (1, 1) => (1, 2),
-                (1, 2) => (1, 4),
+                (1, 1) => (2, 2),
+                (2, 2) => (4, 4),
                 _ => (1, 1),
             };
             AndroidHost.SaveAndApplySettings();
@@ -792,13 +794,22 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             _ => "4x (1024x768)",
         }, () =>
         {
-            AndroidHost.Settings.RenderScale3D = AndroidHost.Settings.RenderScale3D >= 4
+            int next = AndroidHost.Settings.RenderScale3D >= 4
                 ? 1
                 : AndroidHost.Settings.RenderScale3D + 1;
+            AndroidHost.Settings.RenderScale3D = next;
+            AndroidHost.Settings.RenderScale = next;
             AndroidHost.SaveAndApplySettings();
         });
 
         AddSetting("2D 内部画质", () => $"{AndroidHost.Settings.RenderScale}x", AndroidHost.CycleRenderScale);
+
+        AddSetting("120FPS 流畅插值", () => AndroidHost.Settings.Fps120Experimental ? "开" : "关", () =>
+        {
+            AndroidHost.Settings.Fps120Experimental = !AndroidHost.Settings.Fps120Experimental;
+            ApplyDisplayRefreshRate(AndroidHost.Settings.Fps120Experimental, _gameSurface?.Holder?.Surface);
+            AndroidHost.SaveAndApplySettings();
+        });
 
         AddSetting("帧率叠加层", () => _perfOverlay ? "开" : "关", () =>
         {
@@ -1849,9 +1860,87 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
 
     // ------------------------------------------------------- surface events
 
+    private void ApplyDisplayRefreshRate(bool highRefresh, Surface? surface = null)
+    {
+        try
+        {
+            float targetHz = 60f;
+            if (OperatingSystem.IsAndroidVersionAtLeast(23) && Window is not null)
+            {
+                var display = OperatingSystem.IsAndroidVersionAtLeast(30) ? Display : WindowManager?.DefaultDisplay;
+                var modes = display?.GetSupportedModes();
+                if (display is not null && modes is { Length: > 0 })
+                {
+                    var current = display.GetMode();
+                    int curW = current?.PhysicalWidth ?? 0;
+                    int curH = current?.PhysicalHeight ?? 0;
+                    Display.Mode? chosen = null;
+
+                    foreach (var mode in modes)
+                    {
+                        if (mode is null) continue;
+                        if (curW > 0 && curH > 0 && (mode.PhysicalWidth != curW || mode.PhysicalHeight != curH))
+                        {
+                            continue;
+                        }
+
+                        if (highRefresh)
+                        {
+                            if (mode.RefreshRate <= 120.5f && (chosen is null || mode.RefreshRate > chosen.RefreshRate))
+                            {
+                                chosen = mode;
+                            }
+                        }
+                        else
+                        {
+                            if (chosen is null || Math.Abs(mode.RefreshRate - 60f) < Math.Abs(chosen.RefreshRate - 60f))
+                            {
+                                chosen = mode;
+                            }
+                        }
+                    }
+
+                    if (chosen is not null)
+                    {
+                        targetHz = chosen.RefreshRate;
+                        var attrs = Window.Attributes;
+                        if (attrs is not null)
+                        {
+                            attrs.PreferredDisplayModeId = chosen.ModeId;
+                            attrs.PreferredRefreshRate = chosen.RefreshRate;
+                            Window.Attributes = attrs;
+                        }
+                    }
+                }
+            }
+
+            if (surface is not null && surface.IsValid && OperatingSystem.IsAndroidVersionAtLeast(30))
+            {
+                try
+                {
+                    float reqHz = highRefresh ? Math.Min(targetHz, 120f) : 60f;
+                    // Surface.FRAME_RATE_COMPATIBILITY_DEFAULT = 0
+                    surface.SetFrameRate(reqHz, 0);
+                }
+                catch
+                {
+                }
+            }
+
+            int roundedHz = (int)Math.Clamp(Math.Round(targetHz), 60, 120);
+            AndroidHost.TargetDisplayRefreshHz = highRefresh ? roundedHz : 60;
+            AndroidLog.Info($"display-hz: highRefresh={highRefresh} target={targetHz:F2}Hz effective={AndroidHost.TargetDisplayRefreshHz}Hz");
+        }
+        catch (Exception e)
+        {
+            AndroidLog.Error("ApplyDisplayRefreshRate failed", e);
+        }
+    }
+
     public void SurfaceCreated(ISurfaceHolder holder)
     {
         var frame = holder.SurfaceFrame;
+        ApplyDisplayRefreshRate(AndroidHost.Settings.Fps120Experimental, holder.Surface);
         AndroidHost.OnSurfaceAvailable(holder.Surface!, frame?.Width() ?? 0, frame?.Height() ?? 0);
         AndroidHost.EnsureAudio();
         RefreshStatus();
@@ -1867,6 +1956,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
     protected override void OnResume()
     {
         base.OnResume();
+        ApplyDisplayRefreshRate(AndroidHost.Settings.Fps120Experimental, _gameSurface?.Holder?.Surface);
         if (AndroidGamepad.Sample() == NTRModern.Buttons.None)
         {
             AndroidGamepad.LastInputWasPhysical = false;
@@ -1969,7 +2059,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             int scale = intent?.GetIntExtra("scale", 0) ?? 0;
             if (scale > 0)
             {
-                AndroidHost.Settings.RenderScale = scale;
+                AndroidHost.Settings.RenderScale = Math.Clamp(scale, 1, 4);
                 AndroidHost.SaveAndApplySettings();
                 AndroidLog.Info($"diag: render scale -> {scale}x");
             }
@@ -1978,7 +2068,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             int scale3d = intent?.GetIntExtra("scale3d", 0) ?? 0;
             if (scale3d > 0)
             {
-                AndroidHost.Settings.RenderScale3D = scale3d;
+                AndroidHost.Settings.RenderScale3D = Math.Clamp(scale3d, 1, 4);
                 AndroidHost.SaveAndApplySettings();
                 AndroidLog.Info($"diag: 3D render scale -> {scale3d}x");
             }
@@ -1990,6 +2080,28 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
                 AndroidHost.Settings.Fps120Experimental = fps120;
                 AndroidHost.SaveAndApplySettings();
                 AndroidLog.Info($"diag: fps120 -> {fps120}");
+            }
+
+            // `--ei speedidx 1`: set GameSpeed index (0=0.5x, 1=1.0x, 2=1.5x, 3=2.0x, ...).
+            if (intent?.HasExtra("speedidx") == true)
+            {
+                int idx = Math.Clamp(intent.GetIntExtra("speedidx", 1), 0, AndroidSettings.GameSpeedMultipliers.Length - 1);
+                AndroidHost.Settings.GameSpeed = idx;
+                NTRModern.Video.SetSpeedMultiplier(AndroidHost.Settings.GameSpeedMultiplier);
+                AndroidHost.SaveAndApplySettings();
+                AndroidLog.Info($"diag: game speed -> {AndroidHost.Settings.GameSpeedLabel}");
+            }
+
+            // `--ei pipborder 32`: adjust PiP black-bg border width (-32..32; 32 skips full-screen PostFilter).
+            if (intent?.HasExtra("pipborder") == true)
+            {
+                int pipBorder = Math.Clamp(
+                    intent.GetIntExtra("pipborder", NDSRenderer.ViewOptions.MaxPipBorderWidth),
+                    NDSRenderer.ViewOptions.MinPipBorderWidth,
+                    NDSRenderer.ViewOptions.MaxPipBorderWidth);
+                AndroidHost.Settings.PipBorderWidth = pipBorder;
+                AndroidHost.SaveAndApplySettings();
+                AndroidLog.Info($"diag: pipborder -> {pipBorder}");
             }
 
             // `--es perf start|stop|toggle`: F9 性能录制器（桌面 Program.cs 的 F9 等价入口）。
@@ -2061,6 +2173,12 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback
             {
                 NDSRenderer.FrameRenderer.Hw3DEnabled = intent.GetBooleanExtra("hw3d", false);
                 AndroidLog.Info($"diag: hw3d -> {NDSRenderer.FrameRenderer.Hw3DEnabled}");
+            }
+
+            if (intent?.HasExtra("hwcomp") == true)
+            {
+                NDSRenderer.FrameRenderer.HwCompositeEnabled = intent.GetBooleanExtra("hwcomp", true);
+                AndroidLog.Info($"diag: hwcomp -> {NDSRenderer.FrameRenderer.HwCompositeEnabled}");
             }
 
             if (intent?.HasExtra("hw3dmode") == true)

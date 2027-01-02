@@ -644,3 +644,227 @@ top diffs: compute=(0,0,0,31) hw=(63,63,63,31) at (1..5,0)
 - **FPS只部分回升，未达R33目标**：R33/R34/R35两轮/R36 run1/R36 run2的flight gameFps中位58.8/57.8/25.5/40.0/**48.0/33.05**，mean54.09/53.45/34.58/33.72/**45.50/35.98**，min34.7/30.4/0.7/0.2/**8.9/17.3**；Perf VBlank51.67/49.89/33.00/32.92/**43.77/35.22**，3D Swap40.00/38.65/24.73/24.94/**33.35/30.01**；dtAvg/P95/Max run1=22.61/48.03/1843.20、run2=28.08/54.86/7722.31（启动OOM）。run1/run2 flight polys中位665/1739（mean575/1714），run2明显更重，不能直接同负载横比。
 - **无Gen0风暴时重场景仍慢**：run1 09:54:32–38 fps24–27.6、polys1138、arm9 24.6–26.3ms、sw5.5–11.7ms、GC0–1/s；run2 09:59:02–09:59:08 fps17.3–20.6、polys1716–2082、arm9 23.3–29.5ms、sw17.2–19.6ms、GC0–2/s、c7=825/c6 1286–1920。剩余瓶颈更指向重场景ARM9/绘制工作量和CPU调度（CPU7未绑、c6降频），不是继续只盯GC；本轮仍未单独打点JIT。
 - 其他：`hw3dDiag rst/miss=0`；aud ur中位9/22/s、max26、dr=0、buf=0；4X截图非黑屏。run2首帧OOM导致G1/G2偏高和dtMax7722ms，启动线程OOM仍未根除。结论：保留缓存，GC改善已验证；CPU7绑定、c7降频、R33级FPS与启动稳定性未达成，当前不能算60fps改善版发布。报告：`dist/android-acceptance-r36-20261219/R36_REPORT.md`，状态文档 §18。
+
+
+### 10.25 画面分辨率、120FPS 与场景加载音频专项优化（`perf/android-graphics-120fps-audio`，2027-01-02）
+
+- **设备**：小米平板 5（`701964a5`，`21051182G`，SD860 / Adreno 640，Android 13，2560×1600 @ 120Hz）
+- **主要改动**：
+  1. **3D 分辨率真实输出**：`AndroidSettings.RenderScale` 默认由 `1` 改为 `4`（钳制 `1..4`），`AndroidHost` 中 `MaxRenderScale = max(RenderScale, RenderScale3D)`，移除 `AndroidUi.cs` 的 `1..2` 上限，画质预设改为 `(1,1)/(2,2)/(4,4)`，确保 `target=1368x1536@x4(cap4,scale3D=4)` 真实生效。
+  2. **120FPS 与渲染管线优化**：
+     - 默认开启 `Fps120Experimental=true`，`MainActivity` 通过 `PreferredDisplayModeId` + `Surface.SetFrameRate` 请求 120Hz（`Swapchain` 确认 `PresentModeMailboxKhr`），`PresentLoop` 设置 `PR_SET_TIMERSLACK=1ns` 并对齐 PC 120Hz 亚毫秒截止时间节拍。
+     - `FrameRenderer.cs` 移除 `Present()` 中重复的 `ClearTarget(_filterImage)` 与重复全屏 `Blit`，`ApplyPostFilter()` 用布局转换 `Barrier` + `CmdCopyImage` 替代 `ClearTarget` + `CmdBlitImage`。
+     - `AndroidSettings.PipBorderWidth` 默认改为 `MaxPipBorderWidth(32)` 并在 `AndroidHost.ViewOptions()` 补齐透传，默认 `CornerOverlay` 无滤镜时跳过全屏 2560×1564 `PostFilter`。
+     - `DrawFrameFast.slang` 新增 `simpleOpaque3D` 快速路径（`-O2`，`121,528B → 76,088B`）；`DrawObj.spv` 由 `-O0 (30,840B)` 升至 `-O2 (54,916B)`。
+     - `FrameRenderer.Hw3D.cs` 对左右宽屏边距窗口（`wi=1/2`）按可见 `margin * Scale3D` 裁剪 `Scissor`。
+  3. **场景/UI 加载防卡顿与音频缓冲**：
+     - 新增 `AndroidJitWarmup.cs`，在游戏启动后于小核低优先级分批预热全部 ARM7/ARM9/Overlay 重编译方法（含 550MB RSS 保护）。
+     - `AndroidAudioOut.cs` 提升 `mm3-audio` 至 `ThreadPriority.Audio` + `PR_SET_TIMERSLACK=1ns`，环形缓冲扩大至 `49152`、AudioTrack ~160ms、起播预缓冲 `4096`、块大小 `512`，并加入 64 帧淡出/淡入软欠载静音消除爆音。
+- **实机对比数据（`701964a5`，`polys=215..229`）**：
+  - **4x 3D（`1368×1536@x4, scale3D=4`）**：`presentMs 25.2–26.2ms → 18.0–20.1ms`，`rfWait 22.4–24.2ms → 16.0–17.4ms`，`dispFps/presFps 38.7–40.0 → 49.0–53.6`（**+28% FPS**），`gameFps=59.3–60.8`。
+  - **2x 3D（`684×768@x2, scale3D=2`）**：`presentMs 16.3–16.8ms`，`rfWait 14.2–14.5ms`，`dispFps/presFps 60.8–61.5`。
+  - **120Hz 呈现链路上限（`skip=162`）**：`dispFps=120.0 / presFps=120.0`，`presentMs=1.9ms`，`rfWait=0.0ms`。
+  - **JIT 预热**：`jit-warm: arm7=1699 (556ms), arm9=6440 (2499ms), overlays=135 (72ms, rssStop=False), total=3128ms, rss=466MB`。
+  - **音频稳态**：`aud(ur=0, dr=0, buf=1536..5632)`（此前为 `ur=20..308/s, buf=0`）；全程 `logcat -b crash` **0 崩溃**。
+
+### 10.26 第二轮专项优化：直通 Hw3D + 纯图形双阶段合成 `HwComposite`（`perf/android-graphics-120fps-audio`，2027-01-02）
+
+- **设备**：小米平板 5（`701964a5`，无线调试 `192.168.77.105:33229`，SD860 / Adreno 640，Android 13，2560×1600 @ 120Hz）
+- **瓶颈定位（A/B 阶段拆解，4× `1368×1536@x4, scale3D=4`, `polys=219..314`, `pipborder=32`）**：
+  - `skip=224`（仅 `DrawObj + Blit + RmlUi`）：`presMs=2.0ms`, `rfWait=0.0ms`, **119.5 FPS**；
+  - `skip=128`（`Hw3D + DrawObj + Blit + RmlUi`，跳过 `DrawFrameFast`）：`presMs=9.9–10.6ms`, `rfWait=6.9–8.2ms` → 定位 `Hw3D` 中 3 路 `Hw3DPack` 全屏通道 + `CmdCopyImageToBuffer`（9.44MB）+ 边距窗口未收缩 `RenderArea` 占 ~7.5–8.5ms；
+  - `skip=96`（无 3D，仅 `DrawObj + DrawFrameFast + Blit + RmlUi`）：即使用 52KB 精简测试版 `DrawFrameFast` 仍耗时 `presMs=11.8ms`, `rfWait=10.2ms` → 定位 Compute `RWTexture2D` 离散写绕过 Adreno GMEM 是另一半瓶颈。
+- **核心架构改动**：
+  1. **恢复无损 `DrawFrameFast.spv`**：以 `-DMM3_NO_INT64=1 -DMM3_OPT_WITH_NOINLINE -DMM3_INLINE_LEVEL=2 -O2 -g0` 重新编译 `DrawFrameFast.slang` 至 `77,512 B`（替代 `HEAD` 的 `121,528 B`），用于回退路径。
+  2. **直通 Hw3D 与边距 `RenderArea` 收缩（`FrameRenderer.Hw3D.cs`）**：启用 `directComposite` 且非 `hw3dcheck` 时彻底跳过 `Hw3DPack`（3 路 1024×768 通道）与 `CmdCopyImageToBuffer`（9.44MB）；当引擎 A 全 192 行 `BG0HOFS == 0` 时，将左右宽屏边距窗口（`wi=1/2`）的 `RenderArea`、`Scissor` 与顶点 X 剔除同步收缩至 32px 对齐的可见边距条带（`~192×768`，省去 ~81% 无效瓦片）。
+  3. **纯图形双阶段合成（`FrameRenderer.HwComposite.cs` + `HwResolve2D.frag.slang` + `HwComposite.frag.slang`）**：
+     - `DrawObj`（Compute）前置到 `Hw3D`（Graphics）之前，消除帧中 `Graphics → Compute → Graphics` 域切换，并为 `_bgPlaneBuffer` / `_objPlaneBuffer` 屏障补齐 `FragmentShaderBit`。
+     - Pass A `HwResolve2D`（1× 原生分辨率 `342×384`，双 MRT `R8G8B8A8Unorm`，`HwResolve2DFrag.spv` 25,532 B）：读取 CPU 预构建 18KB 行信息表、`_bgPlaneBuffer`、`_objPlaneBuffer` 及按需 CPU 解码的宽屏边距 BG 缓冲，输出 `flat2D` 与精确混合模式编码（`mode 0..6`）。
+     - Pass B `HwComposite`（全输出分辨率直写 `_output` GMEM 附件，`HwCompositeFrag.spv` 10,504 B，`FinalLayout = TransferSrcOptimal`）：纯 2D 像素（含整个下屏）直出 `rt0.rgb`；含 3D 像素直接采样 UBWC 压缩的 `_hw3dColor[0..2]` 并执行完整 DS 混合与 `MasterBright`。
+     - Android 默认开启 `HwCompositeEnabled = true`（PC 保持 `false`），新增 `perf:` 字段 `hwcomp=%` 与诊断开关 `--ez hwcomp true/false`。
+- **真机实测对照（`192.168.77.105:33229`，`pipborder=32`，0 崩溃）**：
+  - **4× 3D 实景（`1368×1536@x4, scale3D=4`, `polys=219..336`）**：
+    - `hwcomp=false`（Compute `DrawFrameFast` + `Hw3DPack`）：`presMs=18.0–20.0ms`, `rfWait=16.3–17.8ms`, **`49.0–53.1 FPS`**；
+    - `hwcomp=true`（直通 `Hw3D` + `HwComposite`, `hwcomp=100%`）：`presMs=10.5–11.6ms`, `rfWait=8.3–9.4ms`, **`84.3–91.6 FPS`**（较第一轮 **+76%–85%**，较优化前基线 39 FPS **+125%**）。
+  - **4× 存档/菜单画面（`polys=91`）**：`hwcomp=false` `44.6–45.1 FPS` → `hwcomp=true` **`79.4–82.7 FPS`**（**+80%**），双截图 PNG 体积 **`573,003 B` vs `573,003 B` 逐字节一致**。
+  - **2× 3D 实景（`684×768@x2, scale3D=2`, `polys=219..324`）**：`presMs=5.3–9.5ms`, `rfWait=3.6–7.8ms`, **`102.6–111.6 FPS`**（较第一轮 61 FPS **+83%**）。
+  - **1× 3D 实景（`342×384@x1, scale3D=1`, `polys=219`）**：`presMs=8.1–9.7ms`, `rfWait=6.6–7.9ms`, **`108.1–111.6 FPS`**。
+  - **稳定性与启动**：缓存命中后 `HwComposite` 管线创建耗时 **11.9 ms**；小核 `jit-warm` 完成 `arm7=1699, arm9=6440, overlays=135 (total=5564ms, rss=473MB)`；多倍率切换与菜单/场景切换全程 `gameFps=59.0–60.8`、`logcat -b crash` **0 崩溃**。
+
+### 10.27 即时存档 1 实机移动卡顿（PPT）根因修复与复测（2027-01-02）
+
+- **用户现场问题**：标题/存档界面虽高帧，但读取**即时存档 1**（`polys=553..962` 重 3D 城镇）后移动时画面与音频严重卡顿（PPT），而叠加层仍显示 70+ FPS。
+- **从现场 `flight_recorder.log`（10:53:12–10:53:55）定位的 4 个根因与修复**：
+  1. **`TryUpload` 误拒宽屏 `marginOnly` 插值帧（主因）**：宽屏移动时 `PrepareGxInterpolatedFrame`（`FrameRenderer.Gx.cs:274`）有意写 `headerMain=0`、`headerMargin=347..553`，而 `FrameRenderer.cs:3463` 用 `GxPolygonCountPlausible(0, 211)` 拒绝并丢弃**每秒 60 帧**，同时向 `/sdcard/.../flight_recorder.log` 疯狂写错误日志（膨胀至 11.5 MB）。已在 `TryUpload` 中放行 `marginOnlyInterp = _submittedMargins.Width > 0 && uploadedMainCount == 0 && uploadedMarginCount > 0`。
+  2. **CPU 抢核与频域被压低**：`AndroidEnvironment.txt` 中 `MM3_CPU_BOOST_CPUS=4,6,7` 导致 `cpu6` 抢占 ARM9、`cpu7` 绑核失败（`got=0x10`）退回 CPU4，引起 `swMs=6–28ms` 且 `[4,5,6]` 频域跌至 `1612MHz`。已改为 `MM3_CPU_BOOST_CPUS=4`，把 CPU6/CPU5 留给 ARM9/ARM7。
+  3. **音频欠载防断音**：`AndroidAudioOut.cs` 增加基于平滑缓冲水位的动态采样率调节（DRC，死区 `[3072, 6144]` 保持 `1.0x`，低水位柔和降速 `0.55x..1.0x`，高水位轻微追赶 `1.0x..1.05x`）。
+  4. **叠加层帧率诚实化**：`AndroidHost.cs` 开启插值时改为显示 `min(displayFps, presentFps)`，避免实际掉帧时虚高显示 70+ FPS。
+- **即时存档 1 真实移动复测（`192.168.77.105:33229`，4× `1024×768`，`polys=615..962`）**：
+  - `TryUpload rejected`：**60 次/秒 → `0` 次**。
+  - `swMs`：**`6–28 ms` → `0.0–2.5 ms`**（静止 0.0ms）；`c4/c5/c6` 稳定锁在 **`2227 MHz`**，无 `cpu7` 失败日志。
+  - **静止（存档 1 后台，menu 打开，`polys=829+829`）**：`gameFps=53.6–58.0`, `dispFps=53.6–56.5`, **`aud(ur=0, dr=0, buf=0..1536)`**。
+  - **多方向持续移动 16s（`in=0x0010/0x0040/0x0090/0x0020`, `polys=617..962`）**：`gameFps` 由 `16.9–29.0` 提升至 **`35.9–52.0`**（`dispFps=51.0–62.3`，`presFps=60.0–76.4`），叠加层真实显示 `55.3–59.5 FPS`；角色与战车移动清晰正常，全程 `logcat -b crash` **0 崩溃**。
+  - **待继续优化**：在 `617–962` 面重场景高速移动时，`gameFps` 仍会回落至 `36–48 FPS`（ARM9 约 `14–19ms` + GPU 约 `13–17ms`），同时 `aud(ur)` 仍有 `5..22/s`（`buf=0..1024`），后续如需进一步丝滑可专项排查重场景 ARM9 负载与音频 DRC 响应曲线/重预缓冲阈值。
+
+### 10.28 第四轮排查：修复热降频死循环、0.55× 音频降调与 120Hz 插值假帧率（2027-01-02，纯性能日志验收，无截图）
+
+- **用户现场反馈**：静止也很卡、声音卡且变慢、移动角色速度变慢、叠加层显示 60+ 帧、体验甚至比优化前更差；要求**停止截图测试，改用性能日志检测**。
+- **从现场 `flight_recorder.log`（11:01–11:04）+ `top -H` + 温度传感器 + A/B 性能矩阵定位的 4 个根因**：
+  1. **硬件温控死循环（`MM3_CPU_BOOST=1`）**：`mm3-boost4`（`tid=16151`）累计满载空转 **4:36.66**，把骁龙 860 烤至 **`75.7°C`**（`lmh-dcvs-00/01=75000`）触发硬件降频；而降频后 `scaling_cur_freq` 低于目标阈值（`max*0.98`）又使其 100% 持续自旋，形成恶性循环，`c4..c6` 在 `2227→1804→1171→1056MHz` 之间波动，ARM9 在相同 `2.24M` 周期下从 `11ms` 暴涨至 `20–23ms`，静止 `gameFps` 跌至 **`26.8–36.7`**。
+  2. **音频 DRC 过度降调（`0.55×`）**：`AndroidAudioOut.cs` 在缓冲低于 `3072` 时将播放速率压低到 `0.55×`（降调近一个八度），且每次欠载重起播重置回 `1.0×` 导致剧烈振荡与破音/慢放。
+  3. **120Hz 插值在 Adreno 640 上制造假帧率与不均匀帧间隔**：实测 A/B 矩阵（`192.168.77.105:33229`）：
+     - `4x/4x fps120=true hwcomp=true`：`disp=66–70 FPS`（`presMs=13.7–15.9ms, rfWait=10.7–11.9ms`），但实际 `gameFps=29–36.7`；
+     - `2x/2x fps120=true hwcomp=true`：`disp=75–78 FPS`（`presMs=12.0–13.8ms, rfWait=9.3–10.1ms`），仍远不到 120FPS 且 `gameFps=35.7–38.5`；
+     - `4x/4x fps120=false hwcomp=true`：**`presMs=1.9ms, rfWait=0.0ms`**；
+     - `4x/4x fps120=false hwcomp=false`：`presMs=1.8–21.7ms, rfWait=0.0–7.7ms, disp=34–46 FPS`（证实 `HwComposite` 收益巨大）。
+  4. **ARM9 未绑到 2.96GHz Prime CPU7**：`CpuAffinity.cs` 两处（`s_primeBlocked` 永久锁死、`PreferredArm9Cpu()` 依赖在 MIUI 上为 `false` 的 `AndroidAdpf.IsArm9SessionActive`）导致 ARM9 被长期锁在 `CPU6`（2.23GHz），而 `CPU7`（2.96GHz）空闲在 `825MHz`。
+- **修复内容**：
+  - `src/android/AndroidEnvironment.txt`：`MM3_CPU_BOOST=0`（消除 75°C 热降频自旋死循环）。
+  - `src/android/AndroidAudioOut.cs`：DRC 收窄为柔和 `±3%`（`0.97×..1.03×`，EMA `0.96/0.04`，调整阈值 `>=128Hz`，起播时 `_smoothFill = buffered`），避免任何可闻降调/慢放。
+  - `src/android/AndroidSettings.cs`：`Fps120Experimental` 默认改为 `false`（保留抽屉手动开关，默认保证真实 60Hz 逻辑与帧率诚实显示，保留 `RenderScale=4` + `RenderScale3D=4` + `HwCompositeEnabled=true`）。
+  - `src/android/CpuAffinity.cs`：移除 `s_primeBlocked` 永久锁死与 `PreferredArm9Cpu()` 中的 `IsArm9SessionActive` 门控，允许 MIUI 动态放开 `allowed` 时将 ARM9 绑上 `CPU7`（2.96GHz）。
+- **真机纯性能日志复测（`192.168.77.105:33229`，Release APK 90MB，真 4× 3D + `HwComposite`，无截图）**：
+  - **开场 3D 场景（219–324 面）**：`gameFps=dispFps=presFps=59.5–60.0 FPS`，`presMs=1.7–2.1ms`，`swMs=0.0ms`，`aud(ur=0, dr=0, buf=1536..5120)`，`c4..c6=2419MHz`，`cpu_therm=45.9°C`。
+  - **即时存档 1 静止（`polys=829+829`）**：`gameFps=dispFps=presFps=` **`56.8–60.0 FPS`**（较优化前 `26.8–36.7` 翻倍，完全诚实帧率），`presMs=2.3–3.0ms`（较 `14.3–15.8ms` 快 6×），`swMs=0.0ms`，**`aud(ur=0, dr=0, buf=1024..3584)`**，`gDt=14.7/18.0/20.3(0,0)`、`pDt=15.7/17.8/18.8(0,0)`（零尖峰），期间 `a9Cpu=7` 时 `c7=2841..2956MHz`。
+  - **即时存档 1 主动移动（`polys=877→816→751→467→357`）**：`gameFps=dispFps=presFps=` **`46.0–54.6 FPS`**（较此前 `33–41` 显著提升），`presMs=2.0–2.8ms`，`swMs=0.0–0.9ms`；后半段 MIUI cpuset 将 ARM9 移回 `CPU6`（`cpu-1-6-usr=73.7°C`），仍存在约 `13–15ms` 的 ARM9 重场景开销导致移动时 `aud(ur=6..21)`（但已无 `0.55×` 降调怪声）。
+- **待用户确认**：实机体验静止、移动速度、音频是否恢复正常；若重场景移动仍觉得不够丝滑，下一步专门优化重场景 `ARM9` 热点与 `mm3-cpu2d`/MIUI 调度。
+
+### 10.29 第五轮专项：修复大世界入口卡顿（`mm3-present` 锁小核 `cpu1` 与 `710MHz` 掉频）（2027-01-02，纯性能日志，无截图）
+
+- **用户复现路径**：读取即时存档 1 → 一直向下移动进入大世界；反馈进入大世界初期非常卡顿，且移动帧率与静止不一致。
+- **现场定位的两个新根因**：
+  1. **`mm3-present` 被永久锁死在小核 `cpu1`（`Cpus_allowed_list: 1`）**：启动期 5 次快速绑核失败后，`CpuAffinity.cs` 原兜底直接 `TrySet([1])`，导致大世界仅 53 面时 `presMs` 仍飙升至 `12.3–21.6ms`。
+  2. **`MM3_CPU_BOOST=0` 放任大核跌回 `710MHz` 地板**：完全关闭 boost 后，`schedutil` 在加载/静止波动期将 `c4..c6` 压至 `710MHz` 甚至把 `ARM9` 调度到小核 `cpu0/cpu1/cpu3`，出现 `arm9Ms=35–56ms`、`gameFps=12.4–17.9`。
+- **修复内容**：
+  - `src/android/CpuAffinity.cs`：
+    - `mm3-present` 禁止退回小核 `cpu1`，改为回退到 `PerfBigCores`（`[4,5,6]`）；
+    - `BoostLoop` 目标频率改为凉爽地板 **`1.80 GHz`**（`Math.Min(maxKhz * 75 / 100, 1800000)`），且达标后 `Thread.Sleep(10)`（几乎 0% CPU 占用），既消除 `710MHz` 暴跌又避免此前 `2.37GHz` 满载烤到 `75.7°C` 触发温控降频。
+  - `src/android/AndroidEnvironment.txt`：恢复 `MM3_CPU_BOOST=1`、`MM3_CPU_BOOST_CPUS=4`。
+- **真机全链路性能日志复测（`192.168.77.105:33229`，Release APK 90MB，真 4× 3D + `HwComposite`，无截图）**：
+  - `mm3-present` 实测固定在大核 `cpu=4`（`Cpus_allowed_list: 4`）；芯片温度保持凉爽（`cpu_therm=45.8°C`, `cpu-1-6-usr=62.1°C`, `cpu-1-7-usr=61.4°C`, `gpuss-0-usr=56.3°C`）。
+  - **城镇静止（存档 1，`polys=829+829`）**：`gameFps=` **`56.5–59.3 FPS`**（修复前 `12.4–17.9`），`presMs=2.7–3.3ms`，`aud(ur=0, dr=0)`，`a9Cpu=7`（`c7=2841/c4..c6=2419MHz`）。
+  - **向下离镇进入大世界（`polys=558→374→0→46→54`）**：`gameFps=` **`36.9–52.0 FPS`**（修复前 `13.8–16.3`），`c4..c6=2227MHz`，`presMs=1.5–10.4ms`。
+  - **大世界静止（`polys=32+32`, `lay=14..15`）**：`gameFps=` **`54.0–57.8 FPS`**，`arm9Ms=11.1–11.6ms`，`presMs=1.7–2.1ms`，**`aud(ur=0, dr=0, buf=0..1024)`**，`gDt=15.9/18.8/20.9(0,0)`。
+  - **大世界持续移动（`polys=37..46`, `lay=14..17`）**：`gameFps=` **`46.6–53.8 FPS`**，`arm9Ms=11.7–13.7ms`，`subMs=0.6–1.3ms`，`presMs=1.8–5.6ms`（偶发 1 次 `38.5ms`）。
+- **关于“移动帧率低于静止”的客观原因**：
+  - 大世界移动时游戏本体 `a9Halt` 从 `954K` 降至 `642K`（`-33%`，表示 ARM9 需多跑约 33% 的地图流式加载与碰撞逻辑），导致 `arm9Ms` 从 `11.1ms` 增至 `13.7ms`、`subMs` 从 `0.6ms` 增至 `1.3ms`；同时 `a9Cpu=6`（`2.23GHz`）未驻留在 `CPU7`（`2.96GHz`）。GPU 在两种状态下均极空闲（`presMs=1.7–2.6ms`）。
+
+### 10.30 第六轮排查：定位用户实机 31–36 FPS 半速真凶（`CPU7` 被锁 `825MHz` 陷阱）（2027-01-02，纯性能日志，无截图）
+
+- **用户现场反馈**：体感仍明显低于未优化基线，帧率低、卡顿、音频掉帧、游戏与移动速度变慢。
+- **拉取用户 `11:30` 亲自游玩日志的铁证（同一大世界 46 面静止场景）**：
+  - `11:30:02–11:30:51`（连续 50 秒）：`a9Cpu=7`、`c7=825MHz`（MIUI 将 `CPU7` 锁在最低频）、`arm9Ms=20.2–22.8ms`、**`gameFps=31.4–36.4 FPS`**（半速慢放）、`aud(ur=18..20)`；
+  - `11:30:52.936 → 11:30:53.932`（切换回 `CPU6` 瞬间）：`a9Cpu=6`、`c6=1401MHz`、`arm9Ms` 瞬间从 `22.6ms` 降至 **`11.7ms`**、**`gameFps` 从 `31.4` 瞬间跃升至 `57.0 FPS`**、`swMs=0.0ms`、`aud(ur)` 从 `18` 降至 `6`！
+- **根因**：此前第 4 轮为尝试使用 `CPU7`（2.96GHz）移除了 `CpuAffinity.cs` 中单超大核的 `AndroidAdpf.IsArm9SessionActive` 保护和 `s_primeBlocked` 锁，结果 MIUI 在单超大核拓扑上把 `CPU7` 长期压在 `825MHz`。
+- **修复**：
+  - `src/android/AndroidEnvironment.txt`：显式设置 `MM3_ARM9_CPU6=1`；
+  - `src/android/CpuAffinity.cs`：恢复 `AndroidAdpf.IsArm9SessionActive` 门控与 `s_primeBlocked`，强制 `ARM9` 稳住 `CPU6`（保留 `mm3-present` 大核回退与 `1.8GHz` 凉爽 `BoostLoop` 地板）。
+- **真机稳态复测（`192.168.77.105:33229`，Release APK 90MB，真 4× 3D + `HwComposite`，无截图）**：
+  - `a9Cpu` 分布：`6` 占 **61/68** 次（开场 3D 全程 `59.8–60.0 FPS`、`aud(ur=0, dr=0)`、`cpu_therm=44.2°C`）；
+  - **城镇静止（存档 1，829 面）**：**`56.0–60.5 FPS`**，`presMs=2.2–2.7ms`，`swMs=0.0ms`，**`aud(ur=0, dr=0)`**，`c4..c6=2419MHz`，全程 `a9Cpu=6`；
+  - **大世界静止（20s 稳态，35 面）**：**`56.3–56.6 FPS`**，`presMs=1.8–1.9ms`，**`aud(ur=0, dr=0)`**，`c4..c6=2227MHz`，全程 `a9Cpu=6`；
+  - **大世界移动（29–45 面）**：**`46.8–54.3 FPS`**，`presMs=1.7–3.7ms`，`c4..c6=2227MHz`，全程 `a9Cpu=6`（转场 `polys=93→0` 期间 `gameFps=47.8–56.5`）。
+
+### 10.31 第七轮排查：恢复 `feature/android-arm64` CPU 基线并定位长时游玩 `12–22 FPS` 真凶（2027-01-02，纯性能日志，无截图）
+
+- **用户现场反馈（`11:40–11:41`）**：仍出现城镇掉帧、声音变慢、大世界更卡、音频频繁掉帧；质疑短时间测试与真人连续游玩结果不一致。
+- **对比分析（为什么短测看不出来）**：
+  - 短时冷启动测试（20–60s）在 MIUI 后台调度（`MiCpuSet` / `Joyose`）介入前就结束了；
+  - 此前将 `MM3_CPU_BOOST_CPUS` 从 `4,6,7` 改为 `4` 且 `BoostLoop` 改为 `1.8GHz + Sleep(10ms)` 后，长时游玩（`flight_user_1141.log`，118s）中 `c4..c6` 跌至 `710–1171MHz`（`avg=1734MHz`），`a9Cpu=6` 占比仅 `68/118`（58%），`gameFps` 中位数跌至 `42.1`、`aud ur` 中位数升至 `10.5/s`。
+- **回滚操作**：
+  - 执行 `git checkout feature/android-arm64 -- src/android/AndroidEnvironment.txt src/android/CpuAffinity.cs`，完整恢复基线配置：`MM3_CPU_BOOST=1`、`MM3_CPU_BOOST_CPUS=4,6,7`、`MM3_ADPF=1`、`MM3_ARM9_CPU6=0`、`MM3_SPLIT_PRESENT_GAME=1`。
+- **真机长时连续遥测复测（`192.168.77.105:33229`，Release APK 90MB，真 4× 3D + `HwComposite`，无截图，`flight_baseline_cpu_real.log`）**：
+  - **三组日志横向对比**：
+
+| 指标 | `11:30`（强锁 CPU7） | `11:41`（`BOOST_CPUS=4` + 1.8GHz 睡眠） | **本次：恢复基线 CPU（`11:47–11:49`，147s）** |
+|---|---|---|---|
+| `c4..c6` 频率 (MHz) | min 710 / med 1708 / avg 1679 | min 710 / med 2016 / avg 1734 | **min 2131 / med 2227 / avg 2224** |
+| `a9Cpu=6` 占比 | 218/547（40%） | 68/118（58%） | **121/147（82%）**（`6:121, 4:13, 7:11, 5:2`） |
+| 城镇静止 `gameFps` | — | — | **min 49.8 / med 53.6 / avg 53.6 / max 56.1**（`a9Cpu=6` 31/31，`aud ur` med 7.0） |
+| 离镇进入大世界（16s） | — | — | min 29.9 / med 45.8 / avg 44.6 / max 57.5（`a9Cpu=6` 16/16，`aud ur` med 14.5） |
+| 大世界静止（60s） | 31.4–36.4 | 19.5–41.7 | **min 15.5 / med 52.4 / avg 45.5 / max 57.5**（`a9Cpu=6` 时 **51.8–57.3**，`aud ur=0–4`） |
+| 大世界移动（33s） | — | — | **min 12.3 / med 40.8 / avg 35.8 / max 57.8**（`a9Cpu=6` 时 **38.5–54.1**，`aud ur` med 11.0） |
+| GPU `presMs`（4× 3D + HwComposite） | med 2.4ms | med 2.3ms | **med 2.0ms**（城镇 2.4ms，大世界 1.8–1.9ms） |
+| 终态温度 | — | — | `cpu-1-6-usr=72.2°C` / `cpu_therm=48.1°C` |
+
+- **本次新发现的 100% 根因（`simSwitchMs` 暴涨）**：
+  - 恢复基线 CPU 后，`c4..c6` **全程稳锁 `2131–2227MHz`**，GPU `presMs` **全程 `1.8–2.4ms`**（完全不是 GPU 瓶颈）。
+  - 但长时游玩中 MIUI 仍会偶发将 `ARM9` 从 `CPU6` 赶到 `CPU7` / `CPU4` / `CPU5`，一旦离开 `CPU6`，**`swMs`（`simSwitchMs`，OS 线程抢占/等待空洞）立即从 `0–2.3ms` 暴涨到 `26.0–59.0ms`**：
+    - `11:48:40`（`a9Cpu=6`）：`arm9Ms=11.2`, **`swMs=2.1`**, `gameFps=56.3`, `aud(ur=0)`
+    - `11:48:43–45`（`a9Cpu=7`, `c7=825MHz`）：`arm9Ms=25.2–27.2`, **`swMs=26.0–29.5`**, `gameFps=15.6–16.9`
+    - `11:49:18–23`（`a9Cpu=4`/`5`, `c4/c5=2227MHz`）：`arm9Ms=14.1–17.9`, **`swMs=28.8–59.0`**, `gameFps=12.3–20.2`
+    - `11:49:25–31`（回到 `a9Cpu=6`）：`arm9Ms=12.9–14.5`, **`swMs=4.3–6.0`**, `gameFps=38.5–43.7`
+  - 同时发现基线 `CpuAffinity.cs` 中 `mm3-present` 在启动期仍会回退到小核 `CPU1`（`cpu-affinity: [1] <- mm3-present`），但 `presMs` 仍仅 `1.8–2.4ms`。
+  - 另外记录到读档瞬间出现 3 次 `FIRSTCHANCE: System.OutOfMemoryException`（`rss=481–498MB`），未导致崩溃。
+
+### 10.32 第八轮优化与终极根因定位：抓获 MIUI `MiCpuSet` 内核级 `cpuset` 踢核（`EINVAL`）与温控自旋修复（2027-01-02，纯性能日志，无截图）
+
+- **本轮三项代码修复**：
+  1. `src/android/CpuAffinity.cs` `RetryPinArm9ToBestCore()`：结合 `NTRModern.SystemClock.LastArm9Cpu`，即使 `curMask == primaryMask` 但实际运行核已偏离 `CPU6` 也强制放宽重绑，并输出节流 `arm9-evict` `logcat` 诊断。
+  2. `src/android/CpuAffinity.cs` `BoostLoop()`：同时读取 `scaling_max_freq`，将自旋目标设为 `min(cpuinfo_max * 98%, scaling_max * 96%)`，达标后 `Thread.Sleep(5)`；避免在温控降频（如 `1804MHz`）后仍 100% 满载自旋烤机。
+  3. `src/android/AndroidHost.cs` `PresentLoop` + `CpuAffinity.Arm9BestCpu`：新增零开销快速回拉路径（正常在 `CPU6` 仅 1 次 `Volatile.Read`；一旦检测到偏离立即按 `16ms` 节流触发 `RetryPinArm9ToBestCore()`）。
+- **三轮真机对比关键数据（小米平板 5，真 4× 3D + `HwComposite`，无截图）**：
+
+| 轮次 / 日志 | `a9Cpu=6` 占比 | 城镇静止 `gameFps` | 大世界静止 `gameFps` | 大世界移动 `gameFps` | 终态温度 (`cpu-1-6-usr` / `cpu_therm`) |
+|---|---|---|---|---|---|
+| `flight_baseline_cpu_real.log`（恢复基线） | 121/147 (82%) | med 53.6 | min 15.5 / med 52.4 | min 12.3 / med 40.8 | `72.2°C` / `48.1°C` |
+| `flight_repin_fix.log`（`arm9-evict` 修复） | **136/140 (97.1%)** | med 46.1 (`c6=1804`) | **min 37.4 / med 51.7** | med 43.9 | `66.8°C` / `49.3°C` |
+| `flight_fast_snap.log`（温控 `BoostLoop` + `16ms` 回拉） | 78/139 (56%) | med 46.0 (`c6=1804`) | min 12.6 / med 28.6 | min 24.6 / med 31.9 | **`61.4°C` / `47.4°C`（`CPU6 -5.8°C`）** |
+
+- **终极根因铁证（`logcat` 捕获，应用层无法绕过）**：
+  ```text
+  arm9-evict: obsCpu=7 target=CPU6 tid=10577 curMask=0x80 rc=0 best=7 errno=22
+  arm9-evict: obsCpu=4 target=CPU6 tid=10577 curMask=0x30 rc=-1 best=0 errno=22
+  ```
+  - MIUI 后台 `MiCpuSet` 守护进程会强制将 `ARM9` 线程迁移进不同 `cpuset`：
+    - `g-top1`（`curMask=0x80`，**仅 `CPU7`**，且 MIUI 将 `CPU7` 长期压在 `825MHz`）→ `sched_setaffinity(CPU6)` 返回 `errno=22 (EINVAL)`；
+    - `g-top2`（`curMask=0x30`，**仅 `CPU4–5`**）→ `CPU6` 与 `CPU7` 均返回 `errno=22 (EINVAL)`。
+  - 这解释了为何**即便完全恢复 `feature/android-arm64` 基线**，长时游玩仍会在 `CPU6`（`46–57 FPS`）与 `CPU7/4/5`（`12–28 FPS` + 音频掉帧）之间大幅波动。
+- **GPU 与温度结论**：
+  - 真 4× 3D + `HwComposite` 全程 `presMs=2.0–2.9ms`，完全不是 GPU 瓶颈；
+  - 温控感知 `BoostLoop` 成功将 `cpu-1-6-usr` 降低 **`5.8°C`**（`67.2°C → 61.4°C`），避免触顶温控上限后的无效满载烤机。
+
+### 10.33 切换一加 13（`SM8750` 骁龙 8 至尊版）真机验证：4× 分辨率稳定 **120 FPS**（2027-01-02，纯性能日志，无截图）
+
+- **设备与清理**：
+  - 一加 13（`PJZ110` / `SM8750`，`192.168.77.190:37739`，6×`3.53GHz` + 2×`4.32GHz` Oryon，`walt` 调度器，Android 17，屏幕 `3168×1440 @ 120Hz`）；
+  - 已移除小米平板 5 专属改动：`git checkout feature/android-arm64 -- src/android/CpuAffinity.cs src/android/AndroidEnvironment.txt`，并移除 `AndroidHost.cs` 的 `16ms` 快速回拉补丁；
+  - 保留通用渲染/音频/120Hz 优化：`HwComposite`、4× 3D、120Hz `softPace` 节拍、`PR_SET_TIMERSLACK=1ns`、轻柔 `±3%` 音频 DRC、`AndroidJitWarmup`。
+- **一加 13 线程拓扑与驱动状态**：
+  - 全部线程 `allowed=0xFF`，无 `MiCpuSet` 踢核：`ARM9 -> [7]`（`4.32GHz`）、`mm3-cpu2d -> [6]`（`4.32GHz`）、`ARM7 -> [5]`、`mm3-present/Game -> [4]`；
+  - ADPF 正常生效：`adpf(armR=2409, armMs=10.3, c2dR=2408, c2dMs=1.9)`；
+  - 交换链：`hz=120`、`vsync=False`（Mailbox/Immediate 无垂直同步锁）。
+- **定位并解决的两个关键点**：
+  1. 一加 13 持久化配置中此前开了 `speedMul=1.50`（`game_speed=2`），导致 `gameFps=90.0` 且 `aud(dr=32)` 溢出丢音；新增 `--ei speedidx 1` 切回 `1.0x` 原速后 `aud dr=0`。
+  2. `diag --ez startgame true` 直接启动游戏时未关闭启动器文档，`AndroidUi.IsUiOpen` 保持 `true`（`ui=True gi=False cb=True`），屏蔽了 `inGameInterp`；正常从启动器点击「开始游戏」时无此问题（本轮额外加入 `--ez forcegi true` 诊断开关供无截图自动化测试绕过该门控）。
+- **4×/4× + `1.0x` + `fps120=true` + `hwcomp=true` 稳态实测（`flight_op13_120_verified.log`，37 个连续 60Hz 逻辑样本）**：
+  - **`gameFps`**：`min=51.0 / med=59.8 / avg=59.4 / max=60.0`
+  - **`dispFps`**：**`med=119.0 / avg=117.7 / max=120.5`**（稳定 `120 FPS`！）
+  - **`presFps`**：**`med=119.0 / avg=117.9 / max=120.5`**
+  - **`presMs` (GPU)**：**`min=0.5 / med=1.0 / avg=1.8 / max=8.4 ms`**（`gpuWaitMs=0.0 ms`, `hwcomp=100%`, `hw3d=100%`, `target=1536x1536@x4(cap4,scale3D=4)`）
+  - **`swMs`**：**`0.0 ms`**
+  - **`aud`**：**`ur: min=0.0 / med=0.0 / avg=0.0 / max=1.0` | `dr: 0.0`**（零丢音、零欠载）
+  - **`pacerWaitMs`**：`9.5–11.5 ms`（`c7` 仅运行在 `med=1017 / avg=1917 MHz`，远未触及 `4320 MHz` 满频）。
+- **待用户实机体验确认**：
+  - 在一加 13 上从启动器正常点击「开始游戏」，进入城镇/大世界/战斗实测 4× + 120 FPS 体感与声音；确认满意后再用详细中文 commit 日志提交到 `perf/android-graphics-120fps-audio` 分支。
+
+### 10.34 修复 120→60→120 切换外部 UI 闪烁/消失 + 高清贴图包体限制验证（2027-01-02）
+
+- **Bug 根因与修复（`120fps ↔ 60fps` 切换外部 UI 闪烁/不显示）**：
+  - `src/ui/src/rml_vk_renderer.cpp` 的 `mFramebuffers` 仅以 `VkImageView` 指针（`uint64_t`）为键缓存 `VkFramebuffer`。运行中切换 `120↔60` 触发 `Swapchain.Recreate()` 销毁并重建交换链 `ImageView` 后，Adreno 会复用/打乱句柄地址，导致 RmlUi 向过期/错误的 `VkFramebuffer` 渲染（`120→60` 闪烁，`60→120` UI 消失）。
+  - 修复链路：
+    - `src/ui/src/rml_vk_renderer.{hpp,cpp}`：新增 `InvalidateFramebuffers()`，销毁并清空 `mFramebuffers`。
+    - `src/ui/src/host.{hpp,cpp}` & `mm3_ui_api.{h,cpp}`：导出 `mm3_ui_vk_invalidate_framebuffers()`。
+    - `src/android/UiBridge.Android.cs` & `AndroidUi.cs`：绑定 `AndroidUi.InvalidateFramebuffers()`。
+    - `runtime/NDSRenderer/Swapchain.cs` & `FrameRenderer.cs`：新增 `Recreated` / `SwapchainRecreated` 事件（在 `vkDeviceWaitIdle` 并重建新 `ImageView` 后触发）。
+    - `src/android/AndroidHost.cs`：挂载 `renderer.SwapchainRecreated += AndroidUi.InvalidateFramebuffers;`。
+- **一加 13 实机验证（无截图，`mm3-android-arm64-v8a-release.apk` 45.6 MB，含重编 `libmm3_ui.so`）**：
+  - `fps120 -> False`（`14:37:47`）：稳态 **`gameFps=59.8 / dispFps=59.8 / presFps=59.8`**，`presMs=1.2–1.4ms`，`aud(ur=0,dr=0)`。
+  - `fps120 -> True`（`14:37:50`）：稳态 **`gameFps=60.0 / dispFps=120.0 / presFps=120.0`**，`presMs=2.2–2.3ms`，`aud(ur=0,dr=0)`，`swMs=0.0`，`c7=1017MHz`。
+  - `logcat` 零 Vulkan 错误、零崩溃。**待用户目视确认外部 UI 与叠加层不再闪烁或消失。**
+- **高清贴图包压缩核实与打包成功**：
+  - 此前误读了 `MM3-StaticRecomp\dist\data\texturepack` 的**未压缩原图**（`battle_3d` 2,980.6 MB + `world_3d` 1,161.2 MB = 4.14 GB，触发 `APT2124`）。
+  - 对比历史发版包 `MetalMax3-Recompiled-2.1.0-android-arm64-hd.apk`（975.7 MB），确认其内嵌的是同一套 **819 个文件**（`battle_3d` 588 张 + `world_3d` 228 张，零差异），长边等比压缩至 **1024px**：
+    - `battle_3d`：`692.4 MB`（`2048×2048 → 1024×1024`、`1408×2816 → 512×1024` 等）
+    - `world_3d`：`236.8 MB`
+  - 已提取至 `C:\Games\MM3\work\hd_pack_1024\` 并成功构建 `dist\android\mm3-android-arm64-v8a-release-hd-test.apk`（**931.5 MB**，0 错误，默认开启高清背景且包含 `libmm3_ui.so` 闪烁修复）。

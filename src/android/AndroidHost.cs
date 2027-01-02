@@ -27,12 +27,19 @@ namespace MetalMax3.Android;
 internal static unsafe class AndroidHost
 {
     private const int PR_SET_NAME = 15;
+    private const int PR_SET_TIMERSLACK = 29;
     private const string GameId = "mm3";
     private const string RomSha1 = "BAC7455BFDB8F350E3F36E6CC7DAAB0E035847E0";
     private const string InternalName = "METALMAX3";
 
+    public static volatile int TargetDisplayRefreshHz = 60;
+    public static event Action<bool>? HighRefreshModeChanged;
+
     [DllImport("libc", EntryPoint = "prctl")]
     private static extern int prctl(int option, byte* arg2, nuint arg3, nuint arg4, nuint arg5);
+
+    [DllImport("libc", EntryPoint = "prctl")]
+    private static extern int prctl(int option, nint arg2, nint arg3, nint arg4, nint arg5);
 
     /// <summary>璁剧疆褰撳墠 Linux 绾跨▼鐨勫師鐢熷悕绉帮紙鏈€闀?15 瀛楄妭锛夛紱浠呯敤浜庤瘖鏂紝澶辫触涓嶅奖鍝嶈繍琛屻€?/summary>
     private static void SetNativeThreadName(string name)
@@ -70,6 +77,7 @@ internal static unsafe class AndroidHost
         NDSRenderer.FrameRenderer.UseCpuComposition = true;
         // 纭欢 3D 榛樿寮€鍚紙闃舵 2 已在小米平板 5 通过 97.34% IoU 涓?60 绉掔ǔ瀹氭€ч獙鏀讹級锛涘彲通过 `--ez hw3d false` 鍥為€€ Compute 3D銆?
         NDSRenderer.FrameRenderer.Hw3DEnabled = true;
+        NDSRenderer.FrameRenderer.HwCompositeEnabled = true;
         // 解锁几何引擎 FIFO 鍛ㄦ湡闃诲涓?GXSTAT 忙等，避免每帧在 0x0201E51C 澶勭┖杞嚜鏃嬨€?
         NTRModern.GeometryDebug.UnlockGeometryCycles = true;
         // 每个模拟线程(Game/ARM9/ARM7/瀹綋鍐呯嚎绋?鍚姩鏃惰嚜鍔ㄦ妸鍏ㄩ儴妯℃嫙绾跨▼閽夊埌澶ф牳 4~7锛?
@@ -1395,6 +1403,7 @@ internal static unsafe class AndroidHost
             _boostDelayedDone = false;
             // 鍦?UI 绾跨▼棰勫垱寤猴紙缁ф壙涓荤嚎绋嬪鎺╃爜锛夛紝闅忓悗绾跨▼鑷繁閽夊皬鏍革紱閬垮厤浠庡凡閽夊ぇ鏍哥殑妯℃嫙绾跨▼鍒涘缓鍚庣户鎵垮ぇ鏍告帺鐮併€?
             EnsureCpu2dWorker();
+            AndroidJitWarmup.Start();
             AndroidLog.Info("Game started.");
         }
         else
@@ -1510,12 +1519,15 @@ internal static unsafe class AndroidHost
                 AndroidVulkan.NativeContext);
             StartupProgressPercent = 55;
             StartupStatusText = "正在应用渲染配置与分辨率…";
-            renderer.MaxRenderScale = (uint)Settings.RenderScale;
             int scale3d = Math.Clamp(Settings.RenderScale3D, 1, 4);
+            int effectiveRenderScale = Math.Max(Math.Clamp(Settings.RenderScale, 1, 4), scale3d);
+            renderer.MaxRenderScale = (uint)effectiveRenderScale;
             NTRModern.GeometryDebug.RenderScale3D = scale3d;
             renderer.SetScale3D(scale3d);
             renderer.SetHighRefreshMode(Settings.Fps120Experimental);
             renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+            renderer.SwapchainRecreated += AndroidUi.InvalidateFramebuffers;
+            HighRefreshModeChanged?.Invoke(Settings.Fps120Experimental);
 
             if (_initCancelled)
             {
@@ -2177,18 +2189,24 @@ internal static unsafe class AndroidHost
         return $"{min:F1}/{p95:F1}/{max:F1}({s22},{s33})";
     }
 
-    private static string ReadRssMb()
+    internal static int ReadRssMbValue()
     {
         try
         {
             string[] parts = File.ReadAllText("/proc/self/statm").Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length >= 2 && long.TryParse(parts[1], out long pages))
             {
-                return $"{pages * 4 / 1024}";
+                return (int)(pages * 4 / 1024);
             }
         }
         catch { }
-        return "?";
+        return 0;
+    }
+
+    private static string ReadRssMb()
+    {
+        int mb = ReadRssMbValue();
+        return mb > 0 ? mb.ToString() : "?";
     }
 
     private static string ReadCpuFreqs(long nowMs)
@@ -2632,8 +2650,10 @@ internal static unsafe class AndroidHost
     private static void PresentLoop()
     {
         SetNativeThreadName("mm3-present");
+        try { _ = prctl(PR_SET_TIMERSLACK, 1, 0, 0, 0); } catch { }
         ApplyCpuAffinity();
         long lastPresentTs = 0;
+        long nextPresentDeadline = System.Diagnostics.Stopwatch.GetTimestamp();
         double recentGameFps = 0;
         long nextAffinityAuditTs = 0;
         while (_running && _surfaceReady)
@@ -2710,23 +2730,16 @@ internal static unsafe class AndroidHost
                 continue;
             }
             bool interpActive = NDSRenderer.FrameRenderer.InterpolationEnabled;
-            // Short-term convergence sweet spot (sub-ms Stopwatch timing): heavy/slow scenes
-            // (gameFps<34) use 15ms (66.7Hz target), light/fast scenes use 14ms (71.4Hz) --
-            // enough present/GPU margin to hold display >=60 without DU's 70-79Hz waste.
-            const int interpIntervalMs = 10;
-            // With cpu2d moved to CPU6 (g-top2) submitMs drops ~7ms and heavy guest rises to ~116%;
-            // spend that headroom on display: tighter 12ms always-cadence (~83Hz target) should keep
-            // display >=60 while heavy guest stays >=100%.
-            int cadenceMs = 12;
+            int targetHz = Math.Clamp(TargetDisplayRefreshHz, 60, 120);
+            long targetFrameTicks = Math.Max(1L, System.Diagnostics.Stopwatch.Frequency / targetHz);
+            double targetIntervalMs = 1000.0 / targetHz;
             bool inGameInterp = interpActive && !uiActive;
             bool canBlendNow = interpActive && renderer.WouldInterpolateNow();
-            bool interpDue = canBlendNow && sinceLastPresent >= interpIntervalMs;
-            bool staticDue = inGameInterp && sinceLastPresent >= cadenceMs;
-            bool newFrameDue = hasNewGameFrame && (!inGameInterp || canBlendNow || sinceLastPresent >= cadenceMs);
-            // Any present without a new game frame must run the GPU shader (redraw the latest
-            // output) so displayFps counts it; cached-frame skips previously wasted present cycles
-            // (light scenes: present 62.5 vs display 56.3 in DY4).
-            NDSRenderer.FrameRenderer.ForceRedrawPresent = inGameInterp && !hasNewGameFrame && sinceLastPresent >= cadenceMs;
+            bool interpDue = canBlendNow && sinceLastPresent >= targetIntervalMs * 0.85;
+            bool staticDue = inGameInterp && sinceLastPresent >= targetIntervalMs;
+            bool newFrameDue = hasNewGameFrame && (!inGameInterp || canBlendNow || sinceLastPresent >= targetIntervalMs * 0.85);
+            // Redraw on blended/new frames or periodic cadence so 120Hz interpolated output stays smooth.
+            NDSRenderer.FrameRenderer.ForceRedrawPresent = inGameInterp && !hasNewGameFrame && (canBlendNow || sinceLastPresent >= targetIntervalMs);
             bool needPresent = newFrameDue ||
                                _screenshotPending ||
                                NDSRenderer.FrameRenderer.DebugForceRender ||
@@ -2735,7 +2748,7 @@ internal static unsafe class AndroidHost
             if (!needPresent)
             {
                 int waitMs = interpActive && !uiActive
-                    ? (int)Math.Clamp(interpIntervalMs - sinceLastPresent, 1.0, 8.0)
+                    ? (int)Math.Clamp(targetIntervalMs - sinceLastPresent, 1.0, 4.0)
                     : (uiActive ? (int)Math.Clamp(16.0 - sinceLastPresent, 1.0, 16.0) : 16);
                 _frameAvailable.WaitOne(waitMs);
                 continue;
@@ -2782,6 +2795,8 @@ internal static unsafe class AndroidHost
                     double fast2dPercent = drawFrameFrames > 0 ? fast2dFrames * 100.0 / drawFrameFrames : 0;
                     renderer.TakeHw3DStats(out long hw3dFrames, out long hw3dDrawFrames, out double hw3dPackMs);
                     double hw3dPercent = drawFrameFrames > 0 ? hw3dFrames * 100.0 / drawFrameFrames : 0;
+                    renderer.TakeHwCompStats(out long hwCompFrames);
+                    double hwCompPercent = drawFrameFrames > 0 ? hwCompFrames * 100.0 / drawFrameFrames : 0;
                     long framesDelta = submits - _lastPerfSubmits;
                     NTRModern.HostTuning.TakeSchedulerTicks(out long handoffTicks, out long eventTicks);
                     NTRModern.HostTuning.TakeExecTicks(out long arm9Ticks, out long arm7Ticks);
@@ -2808,9 +2823,11 @@ internal static unsafe class AndroidHost
                     double arm9HaltPerFrame = arm9HaltRaw / perFrameDivisor;
                     double arm7HaltPerFrame = arm7HaltRaw / perFrameDivisor;
                     (_lastPerfMs, _lastPerfSubmits, _lastPerfPresents) = (now, submits, presents);
-                    // 对齐 AGENTS.md 搂4 口径：叠加层 FPS 鍙?min(VBlank FPS, GPU Present FPS)，避免?SkipUnchangedFrame 导致显示虚低。?
+                    // 显示真实呈现到屏幕的帧率：开启 120FPS 插值时取 min(displayFps, presentFps)，避免掉帧时虚高。
                     _lastFps = (float)(_gameStarted
-                        ? Math.Min(gameFps, presentFps)
+                        ? (NDSRenderer.FrameRenderer.InterpolationEnabled && displayFps > 0.5
+                            ? Math.Min(displayFps, presentFps)
+                            : Math.Min(gameFps, presentFps))
                         : presentFps);
                     AndroidLog.Info($"perf: gameFps={gameFps:F1} displayFps={displayFps:F1} presentFps={presentFps:F1} frameMs={frameMs:F1} " +
                                     $"gpuWaitMs={NDSRenderer.FrameRenderer.LastWaitGpuMs:F1} " +
@@ -2834,7 +2851,9 @@ internal static unsafe class AndroidHost
                                     $"arm9Syncs={arm9SyncsPerFrame:F1} arm7Syncs={arm7SyncsPerFrame:F1} arm9Cycles={arm9CyclesPerFrame:F0} arm7Cycles={arm7CyclesPerFrame:F0} arm9Halt={arm9HaltPerFrame:F0} arm7Halt={arm7HaltPerFrame:F0} " +
                                     $"gpuAvg={gpuAvg:F1} gpuP95={gpuP95:F1} gpuFrames={gpuFrames} " +
                                     $"fast2d={fast2dPercent:F0}% " +
+                                    $"hwcomp={hwCompPercent:F0}% " +
                                     $"hw3d={hw3dPercent:F0}% hw3dPackMs={hw3dPackMs:F2} " +
+                                    $"hz={targetHz} vsync={renderer.PresentIsVsyncLocked} ui={uiActive} gi={inGameInterp} cb={canBlendNow} " +
                                     $"target={NDSRenderer.FrameRenderer.LastRenderTarget} " +
                                     $"frames={submits} presents={presents} " +
                                     $"handoffs={Interlocked.Read(ref Video.SyncHandOffs)} size={_width}x{_height} " +
@@ -2911,6 +2930,42 @@ internal static unsafe class AndroidHost
                 // Layout diagnostics run on this (the presenter) thread: they walk the RmlUi element tree, which must
                 // not be touched from other threads. No-op unless explicitly enabled.
                 AndroidUi.TickLayoutDump();
+
+                // PC-equivalent sub-ms deadline pacing for non-vsync-locked (Mailbox/Immediate) 120Hz presentation.
+                bool softPace = inGameInterp && !renderer.PresentIsVsyncLocked;
+                if (softPace)
+                {
+                    nextPresentDeadline += targetFrameTicks;
+                    long paceNow = System.Diagnostics.Stopwatch.GetTimestamp();
+                    if (paceNow > nextPresentDeadline + targetFrameTicks * 2)
+                    {
+                        nextPresentDeadline = paceNow;
+                    }
+                    else
+                    {
+                        while (true)
+                        {
+                            long remainTicks = nextPresentDeadline - System.Diagnostics.Stopwatch.GetTimestamp();
+                            if (remainTicks <= 0)
+                            {
+                                break;
+                            }
+
+                            if (remainTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency > 1.5)
+                            {
+                                Thread.Sleep(1);
+                            }
+                            else
+                            {
+                                Thread.SpinWait(64);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    nextPresentDeadline = System.Diagnostics.Stopwatch.GetTimestamp();
+                }
             }
             catch (Exception e)
             {
@@ -3164,9 +3219,12 @@ internal static unsafe class AndroidHost
             Math.Clamp(Settings.BattleTransitionStrength, 1, 100),
             overlay)
         {
+            PipBorderWidth = Math.Clamp(Settings.PipBorderWidth, NDSRenderer.ViewOptions.MinPipBorderWidth, NDSRenderer.ViewOptions.MaxPipBorderWidth),
             NameTint = MetalMax3.Experimental.BattleActorHighlight.NameTint(
                 Settings.BattleActorHighlight, Settings.ActorColor, Settings.ActorSpeed,
                 Settings.ActorRed, Settings.ActorGreen, Settings.ActorBlue),
+            // 安卓手机横屏视距远大于 PC 桌面，放大战斗拆分 HUD 卡片（1.65x ≈ +65% 高度）以提升可读性。
+            BattleHudScale = 1.65f,
         };
     }
 
@@ -4586,14 +4644,14 @@ internal static unsafe class AndroidHost
         {
             if (_renderer is not null)
             {
-                _renderer.MaxRenderScale = (uint)Settings.RenderScale;
-                // Android never used to call this, so the 3D layer was always rasterised at DS-native 256x192 no
-                // matter what "内部画质" said. Wire it to its own setting so "4x / 1024x768" is actually reachable.
                 int scale3d = Math.Clamp(Settings.RenderScale3D, 1, 4);
+                int effectiveRenderScale = Math.Max(Math.Clamp(Settings.RenderScale, 1, 4), scale3d);
+                _renderer.MaxRenderScale = (uint)effectiveRenderScale;
                 NTRModern.GeometryDebug.RenderScale3D = scale3d;
                 _renderer.SetScale3D(scale3d);
                 _renderer.SetHighRefreshMode(Settings.Fps120Experimental);
                 _renderer.SetDisplayOptions(EffectiveSizing(), ViewOptions());
+                HighRefreshModeChanged?.Invoke(Settings.Fps120Experimental);
             }
         }
         catch (Exception e)

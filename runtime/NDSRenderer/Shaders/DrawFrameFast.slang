@@ -496,6 +496,20 @@ MM3_NOINL void Resolve2D(uint line, uint engine, int x, uint hiddenLayers, float
     underPrio = 4u;
     uint found = 0;
 
+    uint bgKind[4];
+    uint bgPrio[4];
+    bool bgShown[4];
+    bool onScreen = !IsPastScreen(x);
+    bool skipBg = (parameters.debugFlags & 4u) != 0;
+    uint bgPlaneRow = (engine * 192u + line) * 1024u;
+    for (uint bg = 0; bg < 4; bg++)
+    {
+        uint kind = BackgroundKind(line, engine, bg);
+        bgKind[bg] = kind;
+        bgShown[bg] = (kind != Kind3D) && (kind != KindNone) && ((dispcnt & (0x100u << bg)) != 0) && ((window & (1u << bg)) != 0);
+        bgPrio[bg] = bgShown[bg] ? (Register(line, engine, BG0CNT + bg * 2) & 3u) : 4u;
+    }
+
     for (uint priority = 0; priority < 4 && found < 2; priority++)
     {
         if (object.color != Transparent && object.priority == priority)
@@ -507,20 +521,25 @@ MM3_NOINL void Resolve2D(uint line, uint engine, int x, uint hiddenLayers, float
 
         for (uint bg = 0; bg < 4 && found < 2; bg++)
         {
-            uint kind = BackgroundKind(line, engine, bg);
-            if (kind == Kind3D)
-            {
-                continue;
-            }
-            bool isShown = (dispcnt & (0x100u << bg)) != 0 && (window & (1u << bg)) != 0 && kind != KindNone;
-            if (!isShown || (Register(line, engine, BG0CNT + bg * 2) & 3) != priority)
+            if (!bgShown[bg] || bgPrio[bg] != priority)
             {
                 continue;
             }
 
-            uint color = (parameters.debugFlags & 4u) != 0
-                             ? Transparent
-                             : BackgroundPixel(line, engine, bg, kind, x);
+            uint color;
+            if (skipBg)
+            {
+                color = Transparent;
+            }
+            else if (onScreen)
+            {
+                uint packed = bgPlanes[bgPlaneRow + (bg * 256u) + uint(x)];
+                color = (packed >> 24) == 0 ? Transparent : (packed & 0x7FFFu);
+            }
+            else
+            {
+                color = BackgroundPixel(line, engine, bg, bgKind[bg], x);
+            }
             if (color == Transparent)
             {
                 continue;
@@ -683,6 +702,10 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
 
     uint rowBase = isScrolled ? outBase.y + parameters.scroll : outBase.y;
     uint lines3D = Lines3D();
+    uint bldcnt = Register(line, engine, BLDCNT);
+    bool simpleOpaque3D = (bg0Prio < topPrio || (bg0Prio == topPrio && top2D.layer != LayerOBJ)) &&
+                          (((bldcnt & 0xC0u) == 0u) || ((window & 0x20u) == 0u));
+    bool hasMasterBright = (masterBright >> 14) != 0u;
     bool hasFlat = false;
     float4 flat2D = float4(0.0, 0.0, 0.0, 1.0);
     for (uint dy = 0; dy < scale; dy++)
@@ -692,7 +715,14 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
         {
             int col3D = int(floor(float(x * int(scale) + int(dx)) * float(scale3D) / float(scale)));
             uint rendered = RenderedPixel(line, x, int2(col3D, row3D));
-            if ((rendered >> 24) == 0u && hasFlat)
+            uint alpha = (rendered >> 24) & 0x1Fu;
+            if (simpleOpaque3D && alpha == 31u)
+            {
+                uint3 c = uint3(rendered & 0x3Fu, (rendered >> 8) & 0x3Fu, (rendered >> 16) & 0x3Fu);
+                if (hasMasterBright) c = ApplyMasterBrightness(c, masterBright);
+                output[outBase + uint2(dx, dy)] = float4(float3(c) / 63.0, 1.0);
+            }
+            else if (alpha == 0u && hasFlat)
             {
                 output[outBase + uint2(dx, dy)] = flat2D;
             }
@@ -702,7 +732,7 @@ void DrawFrame(uint3 id : SV_DispatchThreadID)
                 Merge3D(bg0Prio, rendered, top2D, under2D, topPrio, underPrio, top, under);
                 uint3 c = ApplyMasterBrightness(CompositeLayers(line, engine, top, under, window, object), masterBright);
                 float4 px = float4(float3(c) / 63.0, 1.0);
-                if ((rendered >> 24) == 0u)
+                if (alpha == 0u)
                 {
                     flat2D = px;
                     hasFlat = true;

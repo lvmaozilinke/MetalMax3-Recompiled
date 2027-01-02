@@ -41,3 +41,13 @@ FrameRenderer.CharacterArt.cs 在 Submit 时按 8 字节对齐查找索引纹理
 
 开启扩展战斗指令后，Submit 接收 BattleBar 快照。FrameRenderer.BattleCommands.cs 匹配中文版底板的纹理、属性、调色板和深度，窗口渲染时只要底板仍在，就从排序副本剔除五格、主栏手形和文字，不依赖主菜单状态。底板、文字与手形的纹理参数仅匹配高 16 位，低 16 位为不同战斗可能重新分配的显存地址。宿主接管光标时过滤所有位置的原版菜单手形，交给原版选敌后保留目标光标。有预览或列表时，FilterCommandBar 按菜单深度、属性和调色板过滤原版窗口、手形与图标，页码由托管菜单提供。出现原生提示时让出绘制区域。跳过该帧 GX 重放，防止原版多边形被重新写入。BattleCommandBounds 从上屏扣除宽屏边距，将底部 19 行换算为交换链像素交给 UiBridge。调试先核对 IsCommandPlate，再检查 IsCommandPart 和画面边距。
 FrameRenderer.Submit 在 battleBar.Enabled 且 SkillMenu.Battle 时跳过 DrawSkillMenu，包含列表为空和切换中的帧，页码由扩展战斗指令显示。地图、强度和未开启扩展指令时保留副职分页。
+
+## Android 直通 Hw3D 与纯图形双阶段合成（HwComposite）
+
+为消除 Adreno 640 等瓦片 GPU 上 `Hw3DPack`、`CmdCopyImageToBuffer` 搬运以及 `DrawFrameFast` Compute `RWTexture2D` 离散写入瓶颈，`FrameRenderer.HwComposite.cs` 实现了面向硬件 3D 的纯图形合成路径（默认 `HwCompositeEnabled = false`，PC 端保持不变；Android 端默认与 `Hw3DEnabled = true` 同步开启，可用 `--ez hwcomp true/false` 诊断切换）：
+
+- **直通 Hw3D（`FrameRenderer.Hw3D.cs`）**：启用 `directComposite` 且非 `hw3dcheck` 时，跳过 `Hw3DPack` 全屏打包通道与 `_renderingBuffer` 回拷，由后续片元着色器直接按 `ShaderReadOnlyOptimal` 采样 `_hw3dColor[0..2]`；当引擎 A 所有扫描行 `BG0HOFS == 0` 时，左右宽屏边距窗口（`wi=1/2`）同步缩小 `RenderArea`、`Scissor` 与顶点 X 剔除范围至 32px 对齐的可见边距条带，保持 `Viewport` 全幅不变以维持 NDC 映射一致。
+- **Pass A（`Shaders/HwResolve2D.frag.slang` → `HwResolve2DFrag.spv`）**：复用 `Hw3DPackVert.spv`，在 1× 原生分辨率上将 CPU 预打包的行信息缓冲（`HwCompLineInfo`，384×48B）、`_bgPlaneBuffer`、`_objPlaneBuffer` 与按需在 CPU 解码的宽屏边距 BG 缓冲（`SuppliedColumns != 0` 时才解码）合成为两张 `R8G8B8A8Unorm` MRT（`rt0`: `flat2D/63` 与混合模式编码 `0..6`；`rt1`: `top2D/255` 与附加参数）。
+- **Pass B（`Shaders/HwComposite.frag.slang` → `HwCompositeFrag.spv`）**：在完整输出分辨率下直接写入 `_output` GMEM 颜色附件（`FinalLayout = TransferSrcOptimal`）。纯 2D 像素（`mode == 0`）直接返回 `rt0.rgb`；含 3D 像素按 `mode 1..6` 读取 `_hw3dColor[0..2]` 并执行完整 DS 混合与 `MasterBright`。
+- **回退条件**：涉及 `hw3dcheck`、`doCapture`、`CoveredLayers != 0`、`displayMode == 2`（VRAM 显示模式）、`Scrolled`/`Cropped` 布局、`margin > 96` 或 Compute 3D 时自动回退到既有 `Hw3DPack + DrawFrameFast/DrawFrame` 路径。修改两个 `.frag.slang` 后需用 `C:/Games/MM3/work/slang/bin/slangc.exe ... -target spirv -entry main -O2 -g0 -o C:/Games/MM3/work/<Name>.spv` 编译并覆盖回 `Shaders/`（规避 ACL 写入限制）。
+- **待验证事项**：已在小米平板 5（Adreno 640）接入真机对照测试，后续需继续覆盖更多场景（战斗半透明特效、VRAM 显示模式、宽屏边距滚动、`BG0HOFS != 0` 地图）验证画面一致性。
